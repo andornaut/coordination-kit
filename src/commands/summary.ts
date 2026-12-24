@@ -11,8 +11,8 @@ import {
   problemLine,
   textOf,
 } from "../core/cli/text.ts";
-import { closeSummary, planSummary, type SummarySelection } from "../work/summarize.ts";
-import { formatCovers, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
+import { closeSummary, startSummary, type SummarySelection } from "../work/summarize.ts";
+import { formatCovers, parseIds, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
 import { selectApp } from "./workJournal.ts";
@@ -22,7 +22,9 @@ export const SUMMARY_START_OPTIONS = {
   limit: { type: "string" },
 } as const;
 
-type Plan = Awaited<ReturnType<typeof planSummary>>;
+export const SUMMARY_CLOSE_OPTIONS = { uncited: { type: "string" } } as const;
+
+type Plan = Awaited<ReturnType<typeof startSummary>>;
 type Closed = Awaited<ReturnType<typeof closeSummary>>;
 
 /** One line per limit that is close or, in `summary start`, exceeded. */
@@ -59,6 +61,7 @@ function startText(plan: Plan): string {
     instructions,
     limits,
     remaining,
+    resumed,
     summaries,
     summaryBytes,
     waiting,
@@ -75,6 +78,7 @@ function startText(plan: Plan): string {
     ]);
   }
   return textOf([
+    ...(resumed ? ["Resuming the summary start that is not closed yet"] : []),
     `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
     ...docs.map(
@@ -82,6 +86,9 @@ function startText(plan: Plan): string {
         `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: ${oneLine(title ?? "")}`,
     ),
     `Directory: ${directory}`,
+    ...(resumed
+      ? []
+      : [`Wrote ${join(SUMMARY_DIR, SUMMARY_INDEX)}, which now covers these work files`]),
     `Existing summaries: ${
       summaries.length === 0
         ? "none"
@@ -97,7 +104,15 @@ function startText(plan: Plan): string {
   ]);
 }
 
-function closeText({ app, deleted, directory, events, problems, warnings }: Closed): string {
+function closeText({
+  app,
+  deleted,
+  directory,
+  events,
+  problems,
+  relinked,
+  warnings,
+}: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
@@ -117,6 +132,7 @@ function closeText({ app, deleted, directory, events, problems, warnings }: Clos
       : [
           `Deleted ${counted(deleted.length, "work file").toLowerCase()} of ${app}: ${formatCovers(deleted)}`,
         ]),
+    ...(relinked.length === 0 ? [] : [`Replaced the links to them in ${relinked.join(", ")}`]),
     ...(events === null
       ? []
       : [
@@ -142,7 +158,7 @@ export const summaryStart = summary(
   SUMMARY_START_OPTIONS,
   (context, values, [app]) => {
     const selected = selection(values);
-    return planSummary(context, selectApp(context, app), selected);
+    return startSummary(context, selectApp(context, app), selected);
   },
   startText,
   ["[APP]"],
@@ -150,9 +166,14 @@ export const summaryStart = summary(
 
 export const summaryClose = summary(
   "summary close",
-  {},
-  async (context, _values, [app]) => {
-    const result = await closeSummary(hostname(), context, selectApp(context, app));
+  SUMMARY_CLOSE_OPTIONS,
+  async (context, values, [app]) => {
+    const given = text(values, "uncited");
+    const uncited = given === undefined ? new Set<string>() : parseIds(given);
+    if (uncited === null) {
+      throw new Usage("--uncited takes work IDs and ranges, such as ck-0001 to ck-0004, ck-0009");
+    }
+    const result = await closeSummary(hostname(), context, selectApp(context, app), uncited);
     const named = <P extends object>(problem: P) => ({ ...problem, subject: result.app });
     return {
       ...result,

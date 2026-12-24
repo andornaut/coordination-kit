@@ -1,25 +1,29 @@
 // The `summary` verbs: `start` selects the closed work files that closed first for an agent to
 // consolidate into topic summaries, and `close` deletes the files the summaries cover with their
 // store records.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, posix } from "node:path";
 
 import type { SummaryLimits } from "../core/configuration/config.ts";
 import { readFilesAt } from "../core/git.ts";
 import { withStore } from "../store/context.ts";
 import { storeForget } from "../store/maintenance/prune.ts";
-import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { StoreError } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 import { checkSummaries } from "../workfiles/check.ts";
 import { CONVENTION_FILE, parseFrontMatter, WORK_DIR } from "../workfiles/files.ts";
 import {
+  citedIds,
   coveredIds,
   formatCovers,
+  stampUpdated,
   SUMMARY_DIR,
   SUMMARY_INDEX,
+  summaryFiles,
   summarySizeFindings,
   summarySizes,
   summaryWarnings,
+  writeIndex,
 } from "../workfiles/summaries.ts";
 import {
   type App,
@@ -31,6 +35,7 @@ import {
 } from "./apps.ts";
 import { committedCovers, indexInvalid, isOpen } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { relink } from "./relink.ts";
 import { summaryInstructions } from "./summaryInstructions.ts";
 import { worktreeFor } from "./worktree.ts";
 
@@ -152,27 +157,27 @@ const summaryLimits = (context: WorkContext, app: App): SummaryLimits =>
 const docPath = (id: string) => join(WORK_DIR, `${id}.md`);
 
 /**
- * The closed work files to summarize now, first closed first, with what the agent needs to write
- * the summaries. A file whose item the store still tracks waits for its `work close`.
+ * `summary start`: the closed work files to summarize now, first closed first, with what the agent
+ * needs to write the summaries, and the index that covers them. While covered files still exist, it
+ * resumes with those instead of the selection. A file whose item the store still tracks waits for
+ * its `work close`.
  */
-export async function planSummary(context: WorkContext, app: App, selection: SummarySelection) {
+export async function startSummary(context: WorkContext, app: App, selection: SummarySelection) {
   const files = committedFiles(context, app);
   const root = appRoot(context, app);
   const covered = coveredIds(root);
   if (covered === null) {
     throw indexInvalid(`in ${root}`);
   }
-  if ([...files.keys()].some((id) => covered.has(id) && existsSync(join(root, docPath(id))))) {
-    throw new ReasonedStoreError(
-      "summaries-unfinished",
-      "docs/summaries/README.md covers work files that still exist: finish the summaries and run " +
-        "summary close, or take those IDs out of covers to start again",
-    );
-  }
+  const pending = new Set(
+    [...files.keys()].filter((id) => covered.has(id) && existsSync(join(root, docPath(id)))),
+  );
   const statuses = new Map(
     [...files].flatMap(([id, text]) => {
       const status = statusOf(text);
-      return status === null || isOpen(status) || covered.has(id) ? [] : [[id, status] as const];
+      return status === null || isOpen(status) || (covered.has(id) && !pending.has(id))
+        ? []
+        : [[id, status] as const];
     }),
   );
   const records = await appRecords(context, app);
@@ -193,8 +198,11 @@ export async function planSummary(context: WorkContext, app: App, selection: Sum
       (left, right) =>
         (left.closedAt ?? "").localeCompare(right.closedAt ?? "") || (left.id < right.id ? -1 : 1),
     );
-  const selected =
-    "before" in selection
+  const fresh = closed.filter(({ id }) => !pending.has(id));
+  const resumed = pending.size > 0;
+  const selected = resumed
+    ? closed.filter(({ id }) => pending.has(id))
+    : "before" in selection
       ? closed.filter(({ closedAt }) => (closedAt ?? "") < selection.before)
       : closed.slice(
           0,
@@ -204,16 +212,18 @@ export async function planSummary(context: WorkContext, app: App, selection: Sum
         );
   const limits = summaryLimits(context, app);
   const sizes = summarySizes(root);
-  const covers = formatCovers([...covered, ...selected.map(({ id }) => id)]);
+  if (selected.length > 0 && !resumed) {
+    writeIndex(new Set([...covered, ...selected.map(({ id }) => id)]), root);
+  }
   return {
     app: app.id,
     bytes: selected.reduce((sum, { id }) => sum + Buffer.byteLength(files.get(id)!), 0),
-    covers,
     directory: root,
     docs: selected,
-    instructions: selected.length === 0 ? null : summaryInstructions(limits, covers),
+    instructions: selected.length === 0 ? null : summaryInstructions(limits),
     limits,
-    remaining: closed.length - selected.length,
+    remaining: resumed ? fresh.length : fresh.length - selected.length,
+    resumed,
     schema: 1,
     summaries: sizes.files.map(({ path }) => path),
     summaryBytes: sizes.total,
@@ -230,54 +240,37 @@ interface SummaryProblem {
   readonly message: string;
 }
 
-/** Each Markdown link outside `gone` that points at one of its files, by path or repository URL. */
-function linksTo(context: WorkContext, app: App, gone: ReadonlySet<string>): SummaryProblem[] {
-  const top = worktreeFor(context, appCheckout(app));
-  const deleted = new Map([...gone].map((id) => [workFilePath(app, id), id]));
-  const listing = context.git(top, [
-    "ls-files",
-    "-z",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "--",
-    "*.md",
-  ]);
-  return [...new Set(listing.split("\0"))]
-    .filter((path) => path !== "" && !deleted.has(path) && existsSync(join(top, path)))
-    .sort()
-    .flatMap((path) =>
-      readFileSync(join(top, path), "utf8")
-        .split("\n")
-        .flatMap((text, index) =>
-          [...text.matchAll(/(?:\]\(|^\s{0,3}\[[^\]]+\]:\s*)<?([^\s)>]+)/gu)].flatMap(
-            ([, link = ""]) => {
-              const target = link.replace(/[#?].*$/u, "");
-              const found = /^[a-z][a-z0-9+.-]*:/iu.test(target)
-                ? [...deleted].find(([file]) => target.endsWith(`/${file}`))?.[1]
-                : deleted.get(posix.normalize(posix.join(dirname(path), target)));
-              return found === undefined
-                ? []
-                : [
-                    {
-                      code: "summarized-linked",
-                      line: index + 1,
-                      message: `links to ${found}, which is about to be deleted: name the ID without a link`,
-                      path,
-                    },
-                  ];
-            },
-          ),
-        ),
+/** The text of each summary, by path relative to the app; on the default branch with `committed`. */
+function summaryTexts(context: WorkContext, app: App, root: string, committed: boolean) {
+  if (!committed) {
+    return new Map(
+      summaryFiles(root).map((name) => {
+        const path = posix.join(SUMMARY_DIR, name);
+        return [path, readFileSync(join(root, path), "utf8")];
+      }),
     );
+  }
+  try {
+    const directory = posix.join(app.within, SUMMARY_DIR);
+    const files = readFilesAt(context.git, appCheckout(app), defaultBranchRef(app), directory);
+    return new Map([...files].map(([path, text]) => [posix.relative(app.within, path), text]));
+  } catch (error) {
+    throw error instanceof StoreError ? error : appGitFailed(error);
+  }
 }
 
 /**
- * `summary close`: check the summaries, then delete the work files they cover from the worktree and
- * the store records of the covered items. With any problem it deletes nothing. A repeat does what
- * remains.
+ * `summary close`: date the changed summaries, write the index and check both, then delete the work
+ * files they cover from the worktree, the links to them and the store records of the covered items.
+ * With any problem it deletes nothing. A repeat does what remains. `uncited` are the IDs the agent
+ * vouches for: nothing in them holds that no summary states.
  */
-export async function closeSummary(hostname: string, context: WorkContext, app: App) {
+export async function closeSummary(
+  hostname: string,
+  context: WorkContext,
+  app: App,
+  uncited: ReadonlySet<string>,
+) {
   const root = appRoot(context, app);
   const files = committedFiles(context, app);
   const covered = coveredIds(root) ?? new Set();
@@ -285,6 +278,15 @@ export async function closeSummary(hostname: string, context: WorkContext, app: 
   const present = new Set([...covered].filter((id) => existsSync(file(id))));
   const records = await appRecords(context, app);
   const limits = summaryLimits(context, app);
+  const before = summaryTexts(context, app, root, true);
+  if (present.size > 0) {
+    for (const [path, text] of summaryTexts(context, app, root, false)) {
+      if (before.get(path) !== text || !/^updated:/mu.test(text)) {
+        writeFileSync(join(root, path), stampUpdated(new Date().toISOString().slice(0, 10), text));
+      }
+    }
+    writeIndex(covered, root);
+  }
   const problems: SummaryProblem[] = [...checkSummaries(hostname, limits, root)];
   const dropped = [...(committedCovers(context.git, app) ?? [])].filter((id) => !covered.has(id));
   if (dropped.length > 0) {
@@ -314,8 +316,45 @@ export async function closeSummary(hostname: string, context: WorkContext, app: 
       });
     }
   }
-  if (present.size > 0) {
-    problems.push(...linksTo(context, app, present));
+  const texts = summaryTexts(context, app, root, false);
+  const homes = new Map(
+    [...texts].flatMap(([path, text]) =>
+      citedIds(text).map((id) => [id, posix.join(app.within, path)] as const),
+    ),
+  );
+  const cited = [...before].flatMap(([path, text]) =>
+    basename(path) === SUMMARY_INDEX ? [] : citedIds(text),
+  );
+  const lost = (ids: Iterable<string>) =>
+    new Set([...ids].filter((id) => !homes.has(id) && !uncited.has(id)));
+  const [unread, vanished] = [lost(present), lost(cited)];
+  if (present.size > 0 && unread.size + vanished.size > 0) {
+    const parts = [
+      ...(unread.size === 0 ? [] : [`no summary cites ${formatCovers(unread)}`]),
+      ...(vanished.size === 0
+        ? []
+        : [`the summaries on ${app.branch} cite ${formatCovers(vanished)}, these do not`]),
+    ];
+    problems.push({
+      code: "summarized-uncited",
+      message:
+        `${parts.join("; ")}: read them again and add what still holds, or confirm that ` +
+        `nothing is lost with --uncited "${formatCovers([...unread, ...vanished])}"`,
+      path: SUMMARY_DIR,
+    });
+  }
+  const top = worktreeFor(context, appCheckout(app));
+  const gone = new Map([...present].map((id) => [workFilePath(app, id), id]));
+  const relinked = present.size === 0 ? [] : relink(context.git, gone, homes, top);
+  for (const { left, path } of relinked) {
+    problems.push(
+      ...left.map(({ id, line }) => ({
+        code: "summarized-linked",
+        line,
+        message: `links to ${id}, which is about to be deleted and no summary cites`,
+        path,
+      })),
+    );
   }
   const base = {
     app: app.id,
@@ -324,7 +363,10 @@ export async function closeSummary(hostname: string, context: WorkContext, app: 
     warnings: summaryWarnings(limits, summarySizes(root)),
   };
   if (problems.length > 0) {
-    return { ...base, deleted: [], events: null, problems };
+    return { ...base, deleted: [], events: null, problems, relinked: [] };
+  }
+  for (const { path, text } of relinked) {
+    writeFileSync(join(top, path), text);
   }
   for (const id of present) {
     rmSync(file(id));
@@ -333,5 +375,11 @@ export async function closeSummary(hostname: string, context: WorkContext, app: 
     covered.size === 0
       ? null
       : await storeForget(context, new Set([...covered].map((id) => `${app.id}:${id}`)));
-  return { ...base, deleted: [...present], events, problems };
+  return {
+    ...base,
+    deleted: [...present],
+    events,
+    problems,
+    relinked: relinked.map(({ path }) => path),
+  };
 }

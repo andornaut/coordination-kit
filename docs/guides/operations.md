@@ -145,8 +145,10 @@ with a few [topic summaries](../reference/work-files.md#summaries). Run `summary
    cutoff such as `--before 2026-11-01`, and to follow what it prints. It writes or updates
    `docs/summaries/`. When a [size limit](../reference/configuration.md#apps-and-crews) is close,
    the command warns and the agent asks you whether to raise it.
-2. The agent runs `ck summary close`, which checks the summaries, then deletes the work files they
-   cover and their store records.
+2. The agent runs `ck summary close`, which dates the summaries, writes their index and checks them,
+   then deletes the work files they cover, the links to those files and their store records. It
+   refuses while a work file is cited by no summary, until the agent confirms that nothing in it was
+   lost. If the agent stops halfway, run `ck summary start` again: it resumes with the same files.
 3. Read the summaries, and any reference doc the agent moved a rule to. Git still has the deleted
    files, but nothing restores the store records.
 4. Commit the summaries and the deletions together, and land the commit on the default branch.

@@ -1359,34 +1359,45 @@ coordination-kit summary start [APP] --limit N|N%
 coordination-kit summary start [APP] --before ISO_TIMESTAMP
 ```
 
-Lists the closed work files of the default branch that closed first and tells the agent how to
-summarize them. It writes nothing. An item closed when the newest commit that set its present
-`status` was made.
+Lists the closed work files of the default branch that closed first, tells the agent how to
+summarize them, and writes their IDs to `covers` of the index. An item closed when the newest commit
+that set its present `status` was made. Until [summary close](#summary-close) deletes the covered
+files, every `summary start` resumes with the same ones; to give up, restore `docs/summaries/` with
+Git.
 
 - `--limit` takes a count such as `50`, or a share such as `50%`, rounded up, of the closed work
   files that are not `waiting`.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining,
-summaries, summaryBytes, waiting, warnings}`.
-  `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the value for the index
-  and `limits` the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is
-  the size of the present summaries without the index, which counts towards `maxTotalKB`.
+- The JSON is `{schema, app, bytes, directory, docs, instructions, limits, remaining, resumed,
+summaries, summaryBytes, waiting, warnings}`. `docs` lists `{id, path, title, closedAt}` in closing
+  order, and `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes`
+  is the size of the present summaries without the index, which counts towards `maxTotalKB`.
   `instructions` is null when nothing is selected. `warnings` names each limit that is
   [close](work-files.md#summaries) or exceeded.
-- `summaries-unfinished` refuses while a file that the index covers still exists, and
-  `summary-index-invalid` an index without a valid `covers`.
+- `summary-index-invalid` refuses an index without a valid `covers`.
 
 ### summary close
 
 ```text
-coordination-kit summary close [APP]
+coordination-kit summary close [APP] [--uncited IDS]
 ```
 
-Checks the summaries, then deletes each work file the index covers from the worktree, and what the
-store holds about the covered items: their work events and the closed messages that name no other
-work. Questions stay. It does not commit: commit the summaries and the deletions together. Git can
-restore the files, but not the store records.
+While covered work files exist, it first sets `updated` in each changed summary and writes the index
+from the titles and `read-when` lines. It then checks the summaries and, without a problem:
+
+- replaces each link to a covered work file with a link to the summary that cites its ID, else with
+  the ID;
+- deletes the covered work files from the worktree;
+- deletes what the store holds about the covered items: their work events and the closed messages that
+  name no other work. Questions stay.
+
+It does not commit: commit the summaries and the deletions together. Git can restore the files, but
+not the store records.
+
+Each covered ID, and each ID that the summaries on the default branch cite, must be cited in a
+summary. `--uncited` confirms the others, as IDs and ranges such as `"ck-0001 to ck-0004, ck-0009"`:
+nothing in them holds that no document states.
 
 Repeating it does what remains, such as removing the records from the store of another clone that
 pulled the deletions. With [`workSync`](configuration.md#apps-and-crews), a [work sync](#work-sync)
@@ -1394,16 +1405,18 @@ imports the published records again while the clone's default branch still has t
 `summary close` again once it does not.
 
 The text names the deleted IDs. The JSON is `{schema, app, directory, deleted, events, problems,
-warnings}`, with the deleted IDs as `deleted`, and `events` as `{before, after}`, or null when none
+relinked, warnings}`, with the deleted IDs as `deleted`, the files with
+replaced links as `relinked`, and `events` as `{before, after}`, or null when none
 were removed. With any problem it deletes nothing and exits 1. The problems are those
 [check](work-files.md#check) reports for summaries, and:
 
-| Code                     | Problem                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------ |
-| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                            |
-| `summarized-linked`      | A Markdown file that stays links to a work file about to be deleted.                 |
-| `summarized-open`        | A covered item is not closed in its work file or in the store.                       |
-| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. |
+| Code                     | Problem                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                             |
+| `summarized-linked`      | A link definition names a work file about to be deleted that no summary cites.        |
+| `summarized-open`        | A covered item is not closed in its work file or in the store.                        |
+| `summarized-uncited`     | No summary cites a covered ID, or one cited before, and `--uncited` does not name it. |
+| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text.  |
 
 ## Store
 

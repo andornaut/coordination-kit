@@ -130,9 +130,10 @@ they differ. An agent writes them as [`summary start`](commands.md#summary-start
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
 with dashes. Its front matter has `title`, `read-when` (what a reader is about to change) and
 `updated` (a date). Its sections are Current state, Decisions and Limits, without empty ones. A
-decision names the work ID that made it.
+decision or limit names the work ID that made it, or links its source.
 
-`docs/summaries/README.md` is the index. It links every summary, and its front matter has one field,
+`docs/summaries/README.md` is the index, which the two commands write. It links every summary, and its
+front matter has one field,
 `covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay
 taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may
 name them. The deleted files stay in the Git history.
@@ -162,9 +163,9 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                            |
 | `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                          |
 | `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                           |
-| `summary-invalid`                                 | A [summary](#summaries) has `title`, `read-when` and `updated`, a date.                                                                                                                                                                 |
+| `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                    |
 | `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
-| `summary-unlisted`                                | The index links every summary.                                                                                                                                                                                                          |
+| `summary-unlisted`                                | The index links every summary, and `docs/README.md`, if there is one, links the index.                                                                                                                                                  |
 | `summary-too-large`, `summaries-too-large`        | The summaries are within the app's [size limits](configuration.md#apps-and-crews).                                                                                                                                                      |
 | `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                 |
 

@@ -16,7 +16,7 @@ import {
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
 import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
-import { SUMMARY_START_OPTIONS } from "./summary.ts";
+import { SUMMARY_CLOSE_OPTIONS, SUMMARY_START_OPTIONS } from "./summary.ts";
 import {
   WORK_BLOCK_OPTIONS,
   WORK_CLOSE_OPTIONS,
@@ -368,11 +368,12 @@ export const SPECS = {
     values: { limit: "N|N%" },
   },
   "summary close": {
-    forms: [["[APP]"]],
-    options: {},
+    forms: [["[APP]", "uncited?"]],
+    options: SUMMARY_CLOSE_OPTIONS,
     summary:
-      "check the summaries, then delete the work files they cover and their store records, " +
-      "without committing",
+      "check the summaries and write their index, then delete the work files they cover, the links " +
+      "to them and their store records, without committing; --uncited confirms IDs that no summary cites",
+    values: { uncited: "IDS" },
   },
 } as const satisfies Readonly<Record<string, CommandSpec>>;
 /* eslint-enable sort-keys */

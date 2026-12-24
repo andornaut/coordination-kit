@@ -1,10 +1,10 @@
 // The topic summaries of an app's closed work, `docs/summaries/*.md`, and their index README.md,
 // whose `covers` names every work item they replaced.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CONFIG_FILE_NAME, type SummaryLimits } from "../core/configuration/config.ts";
-import { WORK_ID } from "../core/ids.ts";
+import { WORK_ID, WORK_ID_SOURCE } from "../core/ids.ts";
 import { parseFrontMatter } from "./files.ts";
 
 export const SUMMARY_DIR = join("docs", "summaries");
@@ -63,18 +63,21 @@ function rangeIds(entry: string): string[] | null {
   });
 }
 
-/** The entries of the `covers` of the index text; none without a value. */
-function coverEntries(text: string): string[] {
+/** The `covers` of the index text; empty without a value. */
+function coversOf(text: string): string {
   const covers = parseFrontMatter(text)?.fields.covers;
-  return typeof covers !== "string" || covers === "" ? [] : covers.split(",");
+  return typeof covers === "string" ? covers : "";
+}
+
+/** The work IDs of a list such as `ck-0001 to ck-0004, ck-0009`; null when an entry is invalid. */
+export function parseIds(list: string): Set<string> | null {
+  const ids = list.split(",").map(rangeIds);
+  return ids.includes(null) ? null : new Set(ids.flatMap((entry) => entry ?? []));
 }
 
 /** The work IDs the index text covers; null when it has no valid `covers`. */
 export function parseCovers(text: string): Set<string> | null {
-  const ids = coverEntries(text).map(rangeIds);
-  return ids.length === 0 || ids.includes(null)
-    ? null
-    : new Set(ids.flatMap((entry) => entry ?? []));
+  return parseIds(coversOf(text));
 }
 
 /** Work IDs as the value of `covers`: ascending, with consecutive numbers as `FIRST to LAST`. */
@@ -117,7 +120,54 @@ export function summaryFiles(root: string): string[] {
     : [];
 }
 
-function fieldProblem(text: string): string | null {
+const SECTIONS = ["Current state", "Decisions", "Limits"];
+const CITED = new RegExp(`\\b${WORK_ID_SOURCE}\\b`, "gu");
+
+/** The work IDs a summary cites. */
+export const citedIds = (text: string): string[] => text.match(CITED) ?? [];
+
+/** The file name of a summary: its title in lowercase with dashes. */
+const fileName = (title: string) =>
+  `${title
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-|-$/gu, "")}.md`;
+
+/** The first departure of a summary's body from the format, null when it has none. */
+function bodyProblem(directory: string, text: string): string | null {
+  const [, ...sections] = text.split(/^## /mu);
+  const order = sections.map((section) => SECTIONS.indexOf(section.split("\n", 1)[0]!.trim()));
+  if (sections.length === 0 || order.some((at, index) => at <= (order[index - 1] ?? -1))) {
+    return `its sections must be ${SECTIONS.map((name) => `## ${name}`).join(", ")}, in this order`;
+  }
+  for (const [index, section] of sections.entries()) {
+    const name = SECTIONS[order[index]!]!;
+    const body = section.slice(section.indexOf("\n") + 1).trim();
+    if (body === "") {
+      return `${name} is empty: leave it out`;
+    }
+    const uncited =
+      order[index] === 0
+        ? undefined
+        : body
+            .split(/^- /mu)
+            .slice(1)
+            .find((bullet) => citedIds(bullet).length === 0 && !bullet.includes("]("));
+    if (uncited !== undefined) {
+      const start = uncited.split("\n", 1)[0]!.slice(0, 60);
+      return `a bullet of ${name} cites neither a work ID nor a link: ${start}`;
+    }
+  }
+  const broken = [...text.matchAll(/\]\(<?([^\s)>]+)/gu)]
+    .map(([, link = ""]) => link.replace(/[#?].*$/u, ""))
+    .find(
+      (link) =>
+        link !== "" && !/^[a-z][a-z0-9+.-]*:/iu.test(link) && !existsSync(join(directory, link)),
+    );
+  return broken === undefined ? null : `links to ${broken}, which does not exist`;
+}
+
+function fieldProblem(name: string, text: string): string | null {
   const front = parseFrontMatter(text);
   if (front === null) {
     return "does not open with ---";
@@ -132,6 +182,10 @@ function fieldProblem(text: string): string | null {
   if (missing !== undefined) {
     return `${missing} is required`;
   }
+  const expected = fileName(front.fields.title as string);
+  if (name !== expected) {
+    return `its title gives the file name ${expected}`;
+  }
   return DATE.test(front.fields.updated as string) ? null : "updated must be a date, YYYY-MM-DD";
 }
 
@@ -143,9 +197,36 @@ function indexProblem(index: string | undefined): string | null {
   if (parseCovers(index) !== null) {
     return null;
   }
-  const invalid = coverEntries(index).find((entry) => rangeIds(entry) === null);
+  const invalid = coversOf(index)
+    .split(",")
+    .find((entry) => entry.trim() !== "" && rangeIds(entry) === null);
   const rule = "covers must list work IDs and ranges, such as ck-0001 to ck-0040, ck-0042";
   return invalid === undefined ? rule : `${JSON.stringify(invalid.trim())} is invalid: ${rule}`;
+}
+
+/** Write the index: `covers` and a link to each summary with its read-when. */
+export function writeIndex(covers: ReadonlySet<string>, root: string): void {
+  const rows = summaryFiles(root).map((name) => {
+    const fields = parseFrontMatter(readFileSync(join(root, SUMMARY_DIR, name), "utf8"))?.fields;
+    return `- [${String(fields?.title ?? name)}](${name}): ${String(fields?.["read-when"] ?? "")}`;
+  });
+  mkdirSync(join(root, SUMMARY_DIR), { recursive: true });
+  writeFileSync(
+    join(root, SUMMARY_DIR, SUMMARY_INDEX),
+    `---\ncovers: ${formatCovers(covers)}\n---\n\n# Summaries\n${
+      rows.length === 0 ? "" : `\nEach link says when to read it.\n\n${rows.join("\n")}\n`
+    }`,
+  );
+}
+
+/** Set `updated` in the front matter of a summary; a text without front matter stays as it is. */
+export function stampUpdated(date: string, text: string): string {
+  const [, front, rest] = /^(---\n[\s\S]*?)(\n---(?:\n|$)[\s\S]*)$/u.exec(text) ?? [];
+  if (front === undefined) {
+    return text;
+  }
+  const kept = front.split("\n").filter((line) => !line.startsWith("updated:"));
+  return `${[...kept, `updated: ${date}`].join("\n")}${rest}`;
 }
 
 interface SummarySizes {
@@ -239,13 +320,21 @@ export function summaryFindings(limits: SummaryLimits, root: string): SummaryFin
   }
   for (const name of summaryFiles(root)) {
     const path = join(SUMMARY_DIR, name);
-    const problem = fieldProblem(readFileSync(join(root, path), "utf8"));
+    const text = readFileSync(join(root, path), "utf8");
+    const problem = fieldProblem(name, text) ?? bodyProblem(join(root, SUMMARY_DIR), text);
     if (problem !== null) {
       findings.push({ code: "summary-invalid", message: problem, path });
     }
     if (index?.includes(`](${name})`) !== true) {
       findings.push({ code: "summary-unlisted", message: `is not linked in ${indexPath}`, path });
     }
+  }
+  const main = join("docs", "README.md");
+  if (
+    existsSync(join(root, main)) &&
+    !readFileSync(join(root, main), "utf8").includes("summaries/README.md)")
+  ) {
+    findings.push({ code: "summary-unlisted", message: `does not link ${indexPath}`, path: main });
   }
   return [...findings, ...summarySizeFindings(limits, summarySizes(root))];
 }

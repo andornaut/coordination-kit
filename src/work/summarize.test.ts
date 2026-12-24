@@ -77,7 +77,7 @@ function closedFixture(extra: Record<string, string> = {}): Fixture {
   return fixture;
 }
 
-const summary = (body = "- A rule (sk-0003).\n") =>
+const summary = (body = "- A rule (sk-0001, sk-0002, sk-0003).\n") =>
   `---\ntitle: Rules\nread-when: You change a rule\nupdated: 2026-11-02\n---\n\n## Decisions\n\n${body}`;
 const index = (covers: string) =>
   `---\ncovers: ${covers}\n---\n\n# Summaries\n\n- [Rules](rules.md): you change a rule\n`;
@@ -115,28 +115,40 @@ describe("covers", () => {
   });
 });
 
+/** A `summary start` of its own: without the index that an earlier one wrote. */
+async function start(fixture: Fixture, ...args: string[]) {
+  rmSync(join(fixture.kit, "docs/summaries"), { force: true, recursive: true });
+  return run(fixture, "start", ...args);
+}
+
 describe("summary start and close", () => {
   it("selects closed work files in closing order by count, share or date", async () => {
     const fixture = closedFixture();
-    const one = await run(fixture, "start", "--limit", "1");
+    const one = await start(fixture, "--limit", "1");
     expect(one).toMatchObject({
       code: EXIT_OK,
-      json: { app: KIT, covers: "sk-0003", limits: { maxFileKB: 6, maxTotalKB: 40 }, remaining: 2 },
+      json: { app: KIT, resumed: false, limits: { maxFileKB: 6, maxTotalKB: 40 }, remaining: 2 },
     });
     expect(ids(one.json)).toEqual(["sk-0003"]);
-    expect(ids((await run(fixture, "start", "--limit", "50%")).json)).toEqual([
-      "sk-0003",
-      "sk-0001",
-    ]);
-    const all = (await run(fixture, "start", "--limit", "100")).json;
+    const written = readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8");
+    expect(written).toBe("---\ncovers: sk-0003\n---\n\n# Summaries\n");
+    // Until summary close, a start resumes with the same files, whatever it selects.
+    const resumed = (await run(fixture, "start", "--limit", "100")).json;
+    expect(ids(resumed)).toEqual(["sk-0003"]);
+    expect(resumed).toMatchObject({ remaining: 2, resumed: true });
+    expect(ids((await start(fixture, "--limit", "50%")).json)).toEqual(["sk-0003", "sk-0001"]);
+    const all = (await start(fixture, "--limit", "100")).json;
     expect(ids(all)).toEqual(["sk-0003", "sk-0001", "sk-0002"]);
     const closings = (all!.docs as { closedAt: string | null }[]).map(({ closedAt }) => closedAt);
     expect(closings).not.toContain(null);
-    // An item that closed at the cutoff itself stays.
+    // An item that closed at the cutoff itself stays, and selecting nothing writes nothing.
+    rmSync(join(fixture.kit, "docs/summaries"), { recursive: true });
     expect((await text(fixture, "start", "--before", closings[0]!)).out).toBe(
       "No closed work files of sample-kit to summarize\nClosed work files that stay: 3\n",
     );
-    expect(ids((await run(fixture, "start", "--before", "2100-01-01")).json)).toHaveLength(3);
+    expect(existsSync(join(fixture.kit, "docs/summaries"))).toBe(false);
+    expect(await text(fixture, "close")).toEqual({ code: EXIT_OK, out: nothingToClose(fixture) });
+    expect(ids((await start(fixture, "--before", "2100-01-01")).json)).toHaveLength(3);
     for (const args of [
       [],
       ["--limit", "0"],
@@ -147,18 +159,18 @@ describe("summary start and close", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(fixture, "start", ...args)).code, args.join(" ")).toBe(EXIT_USAGE);
     }
+    await start(fixture, "--limit", "2");
     const { out } = await text(fixture, "start", "--limit", "2", KIT);
+    expect(out).toMatch(/^Resuming /u);
     expect(out).toContain("2 closed work files of sample-kit to summarize");
-    expect(out).toContain("\ncovers: sk-0001, sk-0003\n");
     expect(out).toContain("Next: summary close sample-kit");
-    expect(await text(fixture, "close")).toEqual({ code: EXIT_OK, out: nothingToClose(fixture) });
     // An item that reopened counts from its last close.
     for (const status of ["approved", "done"]) {
       commit(fixture.kit, "Reopen, then close", {
         [DOC("sk-0003")]: workFile("sk-0003", "Third", status),
       });
     }
-    expect(ids((await run(fixture, "start", "--limit", "100")).json)).toEqual([
+    expect(ids((await start(fixture, "--limit", "100")).json)).toEqual([
       "sk-0001",
       "sk-0002",
       "sk-0003",
@@ -177,10 +189,6 @@ describe("summary start and close", () => {
     store.close();
 
     summarized(fixture, "sk-0001, sk-0003");
-    expect(await run(fixture, "start", "--limit", "1")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringMatching(/summaries-unfinished.*take those IDs out of covers/u),
-    });
     const closed = await run(fixture, "close", KIT);
     expect(closed).toMatchObject({
       code: EXIT_OK,
@@ -210,9 +218,13 @@ describe("summary start and close", () => {
 
     // The next run keeps what is covered, and no new item reuses a covered ID.
     expect((await run(fixture, "start", "--limit", "100")).json).toMatchObject({
-      covers: "sk-0001 to sk-0003",
+      docs: [{ id: "sk-0002" }],
       summaryBytes: Buffer.byteLength(summary()),
     });
+    expect(readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8")).toBe(
+      "---\ncovers: sk-0001 to sk-0003\n---\n\n# Summaries\n\n" +
+        "Each link says when to read it.\n\n- [Rules](rules.md): You change a rule\n",
+    );
     const io = liveIo(fixture, fixture.kit);
     const create = ["work", "new", "sk-0003", "--title", "Again", "--scope", "Reuse."];
     expect(await main(io, create)).toBe(EXIT_REFUSED);
@@ -223,7 +235,7 @@ describe("summary start and close", () => {
     const fixture = closedFixture({
       "docs/guide.md":
         `See [it](work/sk-0003.md#scope), [kept](work/sk-0002.md) and ` +
-        `[web](https://example.invalid/x/blob/main/${DOC("sk-0003")}).\n`,
+        `[web](https://example.invalid/x/blob/main/${DOC("sk-0003")}).\n\n[ref]: work/sk-0001.md\n`,
     });
     const config = JSON.parse(
       readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"),
@@ -234,7 +246,7 @@ describe("summary start and close", () => {
     commit(fixture.root, "Lower the limits", { "coordination-kit.json": JSON.stringify(config) });
     summarized(fixture, "sk-0001, sk-0003 to sk-0004", {
       "docs/summaries/extra.md": "No front matter.\n",
-      "docs/summaries/rules.md": summary(`- ${"Long. ".repeat(200)}\n`),
+      "docs/summaries/rules.md": summary(`- ${"Long. ".repeat(200)}(sk-0002, sk-0003)\n`),
     });
     git(fixture.kit, "rm", "-q", "--cached", DOC("sk-0001"));
     git(fixture.kit, "commit", "-qm", "Untrack");
@@ -246,16 +258,95 @@ describe("summary start and close", () => {
     expect(problems.map(({ code, path }) => `${code} ${path}`).sort()).toEqual([
       "summaries-too-large docs/summaries",
       "summarized-linked docs/guide.md",
-      "summarized-linked docs/guide.md",
       `summarized-open ${DOC("sk-0004")}`,
+      "summarized-uncited docs/summaries",
       `summarized-uncommitted ${DOC("sk-0001")}`,
       `summarized-uncommitted ${DOC("sk-0003")}`,
       "summary-invalid docs/summaries/extra.md",
       "summary-too-large docs/summaries/rules.md",
-      "summary-unlisted docs/summaries/extra.md",
     ]);
+    expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toContain("sk-0003.md#scope");
     expect(existsSync(join(fixture.kit, DOC("sk-0003")))).toBe(true);
     expect((await text(fixture, "close")).out).toContain("nothing was deleted");
+  });
+
+  it("dates changed summaries, writes the index and replaces the links to deleted files", async () => {
+    const web = "https://example.invalid/x/blob/main/docs";
+    const fixture = closedFixture({
+      "docs/guide.md":
+        "See [the rule](work/sk-0003.md#scope), [sk-0001](work/sk-0001.md), [old](./work/sk-0001.md) " +
+        `and [web](${web}/work/sk-0003.md).\n\n[ref]: work/sk-0003.md\n`,
+    });
+    await run(fixture, "start", "--limit", "2");
+    const file = join(fixture.kit, "docs/summaries/rules.md");
+    const body = "- A rule ([sk-0003](../work/sk-0003.md)).\n";
+    writeFileSync(file, summary(body).replace(/updated: .*\n/u, ""));
+    const refused = await run(fixture, "close");
+    expect(refused).toMatchObject({ code: EXIT_INVALID, json: { deleted: [], relinked: [] } });
+    expect(refused.json!.problems).toMatchObject([
+      { code: "summarized-uncited", message: expect.stringContaining('--uncited "sk-0001"') },
+    ]);
+    expect((await run(fixture, "close", "--uncited", "sk-1")).code).toBe(EXIT_USAGE);
+    const closed = (await run(fixture, "close", "--uncited", "sk-0001")).json;
+    expect(closed).toMatchObject({
+      deleted: ["sk-0001", "sk-0003"],
+      problems: [],
+      relinked: ["docs/guide.md", "docs/summaries/rules.md"],
+    });
+    expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toBe(
+      "See [the rule](summaries/rules.md), sk-0001, old (sk-0001) " +
+        `and [web](${web}/summaries/rules.md).\n\n[ref]: summaries/rules.md\n`,
+    );
+    const written = readFileSync(file, "utf8");
+    expect(written).toMatch(/^updated: 20\d\d-\d\d-\d\d$/mu);
+    expect(written).toContain("- A rule (sk-0003).\n");
+    expect(readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8")).toContain(
+      "\n- [Rules](rules.md): You change a rule\n",
+    );
+    // An ID that the summaries on the default branch cite does not vanish unnoticed either.
+    commit(fixture.kit, "Summarize", {
+      "docs/summaries/README.md": index("sk-0001, sk-0003"),
+      "docs/summaries/rules.md": written,
+    });
+    await run(fixture, "start", "--limit", "1");
+    writeFileSync(file, written.replace("(sk-0003)", "(sk-0002)"));
+    expect((await run(fixture, "close")).json!.problems).toMatchObject([
+      {
+        code: "summarized-uncited",
+        message: expect.stringContaining("main cite sk-0003, these do not:"),
+      },
+    ]);
+  });
+
+  it.each([
+    ["## Notes\n\n- A rule (sk-0003).\n", "its sections must be"],
+    ["## Limits\n\n- A gap (sk-0003).\n\n## Decisions\n\n- A rule (sk-0003).\n", "in this order"],
+    ["## Decisions\n\n- A rule (sk-0003).\n\n## Limits\n", "Limits is empty"],
+    ["## Decisions\n\n- A rule (sk-0003).\n- Bare.\n", "cites neither a work ID nor a link: Bare."],
+    [
+      "## Decisions\n\n- A rule ([code](../gone.md)).\n",
+      "links to ../gone.md, which does not exist",
+    ],
+  ])("reports a summary whose body departs from the format: %j", async (body, message) => {
+    const fixture = closedFixture();
+    summarized(fixture, "sk-0003", {
+      "docs/summaries/rules.md": summary().replace(/## Decisions[\s\S]*/u, body),
+    });
+    expect((await run(fixture, "close", "--uncited", "sk-0001 to sk-0003")).json).toMatchObject({
+      problems: [{ code: "summary-invalid", message: expect.stringContaining(message) }],
+    });
+  });
+
+  it("reports a file name that is not the title and a docs index without the summaries", async () => {
+    const fixture = closedFixture({ "docs/README.md": "# Docs\n" });
+    commit(fixture.kit, "Summarize", {
+      "docs/summaries/README.md": index("sk-0003"),
+      "docs/summaries/other.md": summary(),
+    });
+    expect((await run(fixture, "close")).json!.problems).toMatchObject([
+      { code: "summary-unlisted", path: "docs/README.md" },
+      { code: "summary-invalid", message: "its title gives the file name rules.md" },
+    ]);
   });
 
   it("leaves out a closed work file whose item the store still tracks", async () => {
@@ -359,7 +450,8 @@ describe("summary start and close", () => {
     ) as { apps: Record<string, object> };
     config.apps[KIT] = { ...config.apps[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
     commit(fixture.root, "Lower the limits", { "coordination-kit.json": JSON.stringify(config) });
-    const long = (size: number) => summary(`- ${"x".repeat(size - summary("- \n").length)}\n`);
+    const long = (size: number) =>
+      summary(`- ${"x".repeat(size - summary("-  (sk-0003)\n").length)} (sk-0003)\n`);
     const near = ["summary-near-limit", "summaries-near-limit"];
     const codes = (json: Record<string, unknown> | null) =>
       (json!.warnings as { code: string }[]).map(({ code }) => code);
@@ -367,8 +459,8 @@ describe("summary start and close", () => {
     summarized(fixture, "sk-0003", { "docs/summaries/rules.md": long(819) });
     expect(codes((await run(fixture, "close")).json)).toEqual([]);
     summarized(fixture, "sk-0003", { "docs/summaries/rules.md": long(820) });
-    const start = await run(fixture, "start", "--limit", "1");
-    expect(codes(start.json)).toEqual(near);
+    const begun = await run(fixture, "start", "--limit", "1");
+    expect(codes(begun.json)).toEqual(near);
     expect((await text(fixture, "start", "--limit", "1")).out).toMatch(
       /\nwarning: [^\n]+ 0\.8 of 1 KB: raise summaries\.maxTotalKB [^\n]+\(summaries-near-limit\)\n/u,
     );

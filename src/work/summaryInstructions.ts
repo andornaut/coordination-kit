@@ -1,7 +1,7 @@
 // What `summary start` tells the agent that writes the summaries.
 import type { SummaryLimits } from "../core/configuration/config.ts";
 
-export function summaryInstructions(limits: SummaryLimits, covers: string): string {
+export function summaryInstructions(limits: SummaryLimits): string {
   return `Work files, "docs" below, record what was decided at one time. They pile up and contradict each
 other. A summary states what holds now for one topic, so a newcomer reads it instead of the docs.
 
@@ -52,17 +52,13 @@ and suggest a value. Set the answer under summaries of the app in coordination-k
      lists every rule, condition and reason that still holds and that neither the summaries nor any
      other doc states. Put each one back, or into the reference doc of its subject.
 7. List what the docs leave open, and record what is still open under Limits.
-8. Compare each file with its read-when and its index row, and fix the one that is wrong.
-9. In files that stay, replace each mention of a listed doc as a source with a link to the summary
-   that holds its content, and other links to it with the plain ID. Remove index rows that only point
-   at one. Link docs/summaries/README.md from the main index of the docs.
+8. Compare each file with its title and read-when, and fix the one that is wrong.
 
 One file per topic in docs/summaries/, named after its title in lowercase with dashes:
 
 ---
 title: Messages and wakes
 read-when: You change sending, the inbox or how sessions are woken
-updated: YYYY-MM-DD
 ---
 
 ## Current state
@@ -78,12 +74,9 @@ docs.
 
 - One known gap or accepted rough edge that still exists (ck-0043).
 
-Leave out an empty section. docs/summaries/README.md is the index. It links every summary, with its
-read-when, and opens with exactly:
-
----
-covers: ${covers}
----
+Every bullet cites a work ID or links its source. Leave out an empty section. summary close writes the
+index docs/summaries/README.md, the dates and the links to the deleted docs: do not edit them. It
+names each doc that no summary cites. Read those again before you confirm them with --uncited.
 
 Never invent a reason: without one in the docs, state the rule only. Leave out test counts, hashes,
 rollout steps, release chores, host names, session IDs and home paths. Tell the user which existing
