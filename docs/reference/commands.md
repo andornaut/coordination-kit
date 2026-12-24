@@ -1357,10 +1357,11 @@ summarize them. It writes nothing. An item closed when the newest commit that se
 - `--limit` takes a count such as `50`, or a share of all closed work files such as `50%`, rounded up.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, waiting}`.
+- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, summaryBytes, waiting}`.
   `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the value for the index
-  and `limits` the app's [size limits](configuration.md#apps-and-crews). `instructions` is null when
-  nothing is selected.
+  and `limits` the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is
+  the size of the present summaries without the index, which counts towards `maxTotalKB`.
+  `instructions` is null when nothing is selected.
 - `summaries-unfinished` refuses while a file that the index covers still exists.
 
 ### summary close

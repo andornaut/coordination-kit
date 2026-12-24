@@ -1,7 +1,7 @@
 // The `summary` verbs: `start` selects the closed work files that closed first for an agent to
 // consolidate into topic summaries, and `close` deletes the files the summaries cover with their
 // store records.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
 
 import type { SummaryLimits } from "../core/configuration/config.ts";
@@ -212,6 +212,10 @@ export async function planSummary(context: WorkContext, app: App, selection: Sum
     remaining: closed.length - selected.length,
     schema: 1,
     summaries: summaryFiles(root).map((name) => join(SUMMARY_DIR, name)),
+    summaryBytes: summaryFiles(root).reduce(
+      (sum, name) => sum + statSync(join(root, SUMMARY_DIR, name)).size,
+      0,
+    ),
     waiting,
   };
 }

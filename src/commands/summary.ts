@@ -43,7 +43,18 @@ function selection(values: Values): SummarySelection {
 }
 
 function startText(plan: Plan): string {
-  const { app, bytes, directory, docs, instructions, remaining, summaries, waiting } = plan;
+  const {
+    app,
+    bytes,
+    directory,
+    docs,
+    instructions,
+    limits,
+    remaining,
+    summaries,
+    summaryBytes,
+    waiting,
+  } = plan;
   const held =
     waiting.length === 0 ? [] : [`Left out until work close records them: ${waiting.join(", ")}`];
   if (instructions === null) {
@@ -57,7 +68,11 @@ function startText(plan: Plan): string {
         `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: ${oneLine(title ?? "")}`,
     ),
     `Directory: ${directory}`,
-    `Existing summaries: ${summaries.length === 0 ? "none" : summaries.join(", ")}`,
+    `Existing summaries: ${
+      summaries.length === 0
+        ? "none"
+        : `${(summaryBytes / 1024).toFixed(1)} of ${limits.maxTotalKB} KB: ${summaries.join(", ")}`
+    }`,
     `Closed work docs that stay: ${remaining}`,
     ...held,
     "",

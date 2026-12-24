@@ -10,23 +10,47 @@ earlier, an existing summary. A work ID says when a doc was created, not when it
 summary is a draft, never a source of truth.
 
 1. Read every listed doc completely, in the listed order, then every existing summary.
-2. Go through each line of the existing summaries and keep, change or remove it because of the docs.
-   Look for lines the docs contradict without saying so: a component, command or rule that was
-   replaced takes every statement about it along, also in other summaries.
-   Then take each line that says what cannot, must not or only may happen, and look for docs that
-   extend the same feature: a later doc often lifts a limit without naming it.
-3. Add what the docs decided and still holds at their end. A decision that a later doc reverses never
-   appears. Leave out criteria that ended with their change, such as conditions for one migration.
-4. State only what holds now. Do not tell what was tried, replaced or removed. When a rule exists
-   because an alternative failed, say so in its reason, in one clause.
-5. Choose the topics from the material. Rename, split or merge files when the topics change. One file
-   may have at most ${limits.maxFileKB} KB (of 1024 bytes) and all of them together at most ${limits.maxTotalKB} KB,
-   without the index. When space runs out, shorten and merge first, then remove what
-   matters least to someone who changes the project. Never drop the newest decision on a subject
-   while an older one stays.
-6. Check every line against the code and the reference docs, and correct or remove what no longer
-   holds. Use another agent for this check when you can.
-7. In files that stay, replace links to the listed docs with their plain IDs.
+2. Go through each line of the existing summaries and keep, change or remove it because of the docs,
+   the code or a newer doc that stays.
+   - Look for lines contradicted without being named: a component, command or rule that was replaced
+     takes every statement about it along, also in other summaries.
+   - Take each line that says what cannot, must not or only may happen, and look for what extends the
+     same feature: later work often lifts a limit without naming it.
+3. Add what the docs decided and still holds, each with its reason, which often stands in the evidence
+   or risks of a doc. Where a later change reversed a decision, state the rule that holds now. Leave
+   out criteria that ended with their change, such as conditions for one migration.
+4. Keep a line, old or new, only when a reader would change the project differently because of it: a
+   reason, a constraint that spans parts of the project, or a known gap.
+   - Current state says how the topic works from start to finish, also when a reference doc does. A
+     reader of the summary alone must know the normal path.
+   - When a reference doc states the details, keep the rule and its reason and link the details.
+   - State each rule once, in the topic whose reader would change it; other files link there.
+   - State only what holds now. Do not tell what was tried, replaced or removed, and do not name what
+     no longer exists. When a rule exists because an alternative failed, say so in its reason, in one
+     clause.
+5. Choose the topics from the material. Rename, split or merge files when the topics change. Put the
+   rules a change breaks most easily first, and group more than eight bullets under subheadings. One
+   file may have at most ${limits.maxFileKB} KB and all of them together at most
+   ${limits.maxTotalKB} KB, of 1024 bytes, without the index. While there is room, keep every rule
+   that holds. When space runs out:
+   - Cut repeats first, then lines that a linked page also states; find that page before you cut.
+   - Keep reasons, known gaps and what happens on failure or in doubt.
+   - A shortened line keeps every exception and condition, and a reason stays with the part it
+     explains. Drop a whole line rather than its exception.
+6. Have the result checked by other agents when you can, else check it yourself:
+   - One for about every five files treats every sentence as unproven, old ones too, and looks in the
+     code, not in comments, for a case that breaks it, above all behind "never", "only", "always",
+     "every", "such as" and any list. A cited doc must state the whole line; otherwise link the code
+     or reference doc that does. Docs that stay may be cited, and deleted ones are in Git. Correct or
+     remove what fails.
+   - One more compares the listed docs and the previous summaries, from Git, with the new files. It
+     lists every rule, condition and reason that still holds and that neither the summaries nor any
+     other doc states. Put each one back, or into the reference doc of its subject.
+7. List what the docs leave open, and record what is still open under Limits.
+8. Compare each file with its read-when and its index row, and fix the one that is wrong.
+9. In files that stay, replace each mention of a listed doc as a source with a link to the summary
+   that holds its content, and other links to it with the plain ID. Remove index rows that only point
+   at one. Link docs/summaries/README.md from the main index of the docs.
 
 One file per topic in docs/summaries/, named after its title in lowercase with dashes:
 
@@ -38,7 +62,8 @@ updated: YYYY-MM-DD
 
 ## Current state
 
-What exists now, in a few lines, with links to the reference docs.
+How the topic works now, from start to finish, in a few sentences with links to the reference
+docs.
 
 ## Decisions
 

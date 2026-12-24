@@ -141,7 +141,10 @@ with a few [topic summaries](../reference/work-files.md#summaries):
 1. Ask an agent to run `ck summary start --limit 50%`, or with a count such as `--limit 50` or a
    cutoff such as `--before 2026-11-01`, and to follow what it prints. It writes or updates
    `docs/summaries/`.
-2. Read the summaries.
+   When the present summaries almost fill
+   [`maxTotalKB`](../reference/configuration.md#apps-and-crews), raise it first, or the agent has to
+   drop rules that still hold.
+2. Read the summaries, and any reference doc the agent moved a rule to.
 3. Run `ck summary close`, which checks the summaries, then deletes the work files they cover and
    their store records. Commit the result.
 

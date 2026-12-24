@@ -177,6 +177,7 @@ describe("summary start and close", () => {
     // The next run keeps what is covered, and no new item reuses a covered ID.
     expect((await run(fixture, "start", "--limit", "100")).json).toMatchObject({
       covers: "sk-0001 to sk-0003",
+      summaryBytes: Buffer.byteLength(summary()),
     });
     const io = liveIo(fixture, fixture.kit);
     const create = ["work", "new", "sk-0003", "--title", "Again", "--scope", "Reuse."];
