@@ -307,6 +307,11 @@ describe("checkWork", () => {
     appendFileSync(join(root, "docs/work/dk-0010.md"), `\nSee ${path}.\n`);
     appendFileSync(join(root, "docs/work/dk-0011.md"), "\n0f8fad5b-d9cb-469f-a165-70867728950e\n");
     appendFileSync(join(root, "docs/work/README.md"), `\n${["", "Users", "x"].join("/")}/notes\n`);
+    appendFileSync(
+      join(root, "docs/work/dk-0012.md"),
+      `\nSee src${path} and example.com${path}.\n`,
+    );
+    appendFileSync(join(root, "docs/work/dk-0013.md"), `\nSee /var${path}.\n`);
     const findings = checkWork(NO_HOST, root).findings.filter((finding) =>
       ["home-path", "session-uuid"].includes(finding.code),
     );
@@ -314,6 +319,7 @@ describe("checkWork", () => {
       ["docs/work/README.md", "home-path"],
       ["docs/work/dk-0010.md", "home-path"],
       ["docs/work/dk-0011.md", "session-uuid"],
+      ["docs/work/dk-0013.md", "home-path"],
     ]);
     expect(JSON.stringify(findings)).not.toContain("someone");
   });

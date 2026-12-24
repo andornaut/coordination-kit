@@ -11,7 +11,7 @@ import { storeForget } from "../store/maintenance/prune.ts";
 import { StoreError } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 import { checkSummaries } from "../workfiles/check.ts";
-import { CONVENTION_FILE, parseFrontMatter, WORK_DIR } from "../workfiles/files.ts";
+import { CONVENTION_FILE, fieldIds, parseFrontMatter, WORK_DIR } from "../workfiles/files.ts";
 import {
   citedIds,
   coveredIds,
@@ -48,6 +48,9 @@ import { worktreeFor } from "./worktree.ts";
 export type SummarySelection =
   { readonly count: number } | { readonly percent: number } | { readonly before: string };
 
+/** The most work files one run takes, in bytes, so an agent can read them all and still write. */
+const MAX_RUN_BYTES = 80 * 1024;
+
 interface ClosedDoc {
   readonly id: string;
   readonly path: string;
@@ -56,6 +59,8 @@ interface ClosedDoc {
   readonly closedAt: string | null;
   /** The work files that name it and closed later or not yet: one of them may have changed it. */
   readonly namedBy: readonly string[];
+  /** The work files whose `supersedes` names it. */
+  readonly supersededBy: readonly string[];
 }
 
 /** The text of each of the app's work files on its default branch, by ID. */
@@ -188,6 +193,12 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
   const waiting = [...statuses.keys()].filter((id) => unfinished(records.get(id))).sort();
   const times = closingTimes(context, app, statuses);
   const named = new Map([...files].map(([id, text]) => [id, new Set(citedIds(text))]));
+  const superseding = new Map(
+    [...files].map(([id, text]) => [
+      id,
+      new Set(fieldIds(parseFrontMatter(text)?.fields.supersedes)),
+    ]),
+  );
   /** Whether `other` closed after `id`, or has not closed. */
   const later = (id: string, other: string) =>
     !times.has(other) || times.get(other)! > (times.get(id) ?? "");
@@ -203,6 +214,10 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
           .map(([other]) => other)
           .sort(),
         path: docPath(id),
+        supersededBy: [...superseding]
+          .filter(([, targets]) => targets.has(id))
+          .map(([other]) => other)
+          .sort(),
         title: typeof title === "string" ? title : null,
       };
     })
@@ -212,16 +227,23 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
     );
   const fresh = closed.filter(({ id }) => !pending.has(id));
   const resumed = pending.size > 0;
-  const selected = resumed
-    ? closed.filter(({ id }) => pending.has(id))
-    : "before" in selection
-      ? closed.filter(({ closedAt }) => (closedAt ?? "") < selection.before)
-      : closed.slice(
-          0,
-          "count" in selection
-            ? selection.count
-            : Math.ceil((closed.length * selection.percent) / 100),
-        );
+  const matching =
+    "before" in selection
+      ? fresh.filter(({ closedAt }) => (closedAt ?? "") < selection.before)
+      : resumed
+        ? []
+        : fresh.slice(
+            0,
+            "count" in selection
+              ? selection.count
+              : Math.ceil((fresh.length * selection.percent) / 100),
+          );
+  const size = ({ id }: ClosedDoc) => Buffer.byteLength(files.get(id)!);
+  let used = 0;
+  const cut = matching.findIndex((doc) => (used += size(doc)) > MAX_RUN_BYTES);
+  // A file larger than a run still gets one.
+  const run = cut === -1 ? matching : matching.slice(0, Math.max(cut, 1));
+  const selected = resumed ? closed.filter(({ id }) => pending.has(id)) : run;
   const limits = summaryLimits(context, app);
   const sizes = summarySizes(root);
   if (selected.length > 0 && !resumed) {
@@ -229,12 +251,13 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
   }
   return {
     app: app.id,
-    bytes: selected.reduce((sum, { id }) => sum + Buffer.byteLength(files.get(id)!), 0),
+    bytes: selected.reduce((sum, doc) => sum + size(doc), 0),
     directory: root,
     docs: selected,
     firstClosedAt: fresh.find(({ closedAt }) => closedAt !== null)?.closedAt ?? null,
     instructions: selected.length === 0 ? null : summaryInstructions(limits),
     limits,
+    postponed: matching.length - (resumed ? 0 : selected.length),
     remaining: resumed ? fresh.length : fresh.length - selected.length,
     resumed,
     schema: 1,
@@ -364,7 +387,7 @@ export async function closeSummary(
   }
   const top = worktreeFor(context, appCheckout(app));
   const gone = new Map([...present].map((id) => [workFilePath(app, id), id]));
-  const relinked = present.size === 0 ? [] : relink(context.git, gone, homes, top);
+  const relinked = present.size === 0 ? [] : relink(context.git, app.branch, gone, homes, top);
   for (const { left, path } of relinked) {
     problems.push(
       ...left.map(({ id, line }) => ({

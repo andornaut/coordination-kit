@@ -18,6 +18,7 @@ nothing until the user has read the summaries.
 
 1. Read every listed doc completely, in the listed order, then every existing summary. "named later
    by" lists newer docs that may have changed what a doc decided: check them, also those that stay.
+   Not every change names the doc it changes. Cite the newer doc, not one "superseded by" it.
    When a doc only shortens a fuller record, such as an older commit of itself, read that too.
 2. Go through each line of the existing summaries and keep, change or remove it because of the docs,
    the code or a newer doc that stays.
@@ -34,8 +35,9 @@ nothing until the user has read the summaries.
      reader of the summary alone must know the normal path.
    - When a reference doc states the details, keep the rule and its reason and link the details.
    - State each rule once, in the topic whose reader would change it; other files link there.
-   - Before you write "never", "only", "always" or "every", look in the code for the exception. Name it,
-     or drop the word: most wrong lines are such claims.
+   - Verify each line in the code as you write it, not from notes: later commits without a doc change
+     rules too. For "never", "only", "always" or "every", look for the exception and name it, or drop
+     the word: most wrong lines are such claims. Take a reason from its source, not from memory.
    - State only what holds now. Do not tell what was tried, replaced or removed, and do not name what
      no longer exists. When a rule exists because an alternative failed, say so in its reason, in one
      clause.
@@ -59,6 +61,8 @@ nothing until the user has read the summaries.
    - One more compares the listed docs and the previous summaries, from Git, with the new files. It
      lists every rule, condition and reason that still holds and that neither the summaries nor any
      other doc states. Put each one back, or into the reference doc of its subject.
+   - Tell the crew that owns a reference doc what is wrong or missing in it, when that is not you. A
+     summary belongs to no crew: whoever changes a rule updates it.
 7. List what the docs leave open, and record what is still open under Limits.
 8. Compare each file with its title and read-when, and fix the one that is wrong.
 

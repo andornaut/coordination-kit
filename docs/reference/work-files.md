@@ -135,8 +135,10 @@ decision or limit names the work ID that made it, or links its source.
 `docs/summaries/README.md` is the index, which the two commands write. It links every summary, and its
 front matter has one field,
 `covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay
-taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and `related` and `supersedes` may
-name them. The deleted files stay in the Git history.
+taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and `related` and
+`supersedes` may name them. The deleted files stay in the Git history.
+
+A summary belongs to no crew: whoever changes a rule updates the summary that states it.
 
 From 80% of a [size limit](configuration.md#apps-and-crews), `summary start`, `summary close` and
 [`check`](commands.md#check) warn: `summary-near-limit` for one file and `summaries-near-limit` for

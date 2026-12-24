@@ -197,6 +197,38 @@ describe("summary start and close", () => {
     expect(out).toContain("sk-0003 (named later by sk-0001, sk-0004)\n");
   });
 
+  it("marks a listed file that another supersedes, once", async () => {
+    const fixture = closedFixture();
+    commit(fixture.kit, "Supersede", {
+      [DOC("sk-0004")]: workFile("sk-0004", "Fourth", "approved", { supersedes: ["sk-0003"] }),
+    });
+    expect((await start(fixture, "--limit", "1")).json!.docs).toMatchObject([
+      { id: "sk-0003", supersededBy: ["sk-0004"] },
+    ]);
+    const { out } = await text(fixture, "start", "--limit", "1");
+    expect(out).toContain("Third (superseded by sk-0004)\n");
+  });
+
+  it("takes at most 80 KB in one run and leaves the rest for the next", async () => {
+    const fixture = closedFixture();
+    const big = (id: string, kilobytes: number) => ({
+      [DOC(id)]: `${workFile(id, id, "done")}\n${"x".repeat(kilobytes * 1024)}\n`,
+    });
+    commit(fixture.kit, "Grow", { ...big("sk-0003", 90), ...big("sk-0001", 50) });
+    // The first file alone exceeds a run and is still taken.
+    const first = (await start(fixture, "--before", "2100-01-01")).json;
+    expect(ids(first)).toEqual(["sk-0003"]);
+    expect(first).toMatchObject({ postponed: 2, remaining: 2 });
+    const again = await text(fixture, "start", "--before", "2100-01-01");
+    expect(again.out).toContain("Left for the next run: 2. ");
+    // Without a commit in between, the next run takes the others.
+    writeFileSync(join(fixture.kit, "docs/summaries/rules.md"), summary("- A rule (sk-0003).\n"));
+    expect((await run(fixture, "close")).json).toMatchObject({ deleted: ["sk-0003"] });
+    const next = (await run(fixture, "start", "--before", "2100-01-01")).json;
+    expect(ids(next)).toEqual(["sk-0001", "sk-0002"]);
+    expect(next).toMatchObject({ postponed: 0, remaining: 0, resumed: false });
+  });
+
   it("warns at the start about a docs index that does not link the summaries", async () => {
     const fixture = closedFixture({ "docs/README.md": "# Docs\n" });
     const warning = { code: "summary-unlisted", path: "docs/README.md" };
@@ -303,7 +335,8 @@ describe("summary start and close", () => {
     const fixture = closedFixture({
       "docs/guide.md":
         "See [the rule](work/sk-0003.md#scope), [sk-0001](work/sk-0001.md), [old](./work/sk-0001.md) " +
-        `and [web](${web}/work/sk-0003.md), [sk-0003](work/sk-0003.md).\n\n[ref]: work/sk-0003.md\n`,
+        `and [web](${web}/work/sk-0003.md), [sk-0003](work/sk-0003.md), ` +
+        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md).\n\n[ref]: work/sk-0003.md\n`,
     });
     await run(fixture, "start", "--limit", "2");
     const file = join(fixture.kit, "docs/summaries/rules.md");
@@ -323,7 +356,8 @@ describe("summary start and close", () => {
     });
     expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toBe(
       "See [the rule](summaries/rules.md), sk-0001, old (sk-0001) " +
-        `and [web](${web}/summaries/rules.md), [sk-0003 (Rules)](summaries/rules.md).\n\n` +
+        `and [web](${web}/summaries/rules.md), [sk-0003 (Rules)](summaries/rules.md), ` +
+        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md).\n\n` +
         "[ref]: summaries/rules.md\n",
     );
     const written = readFileSync(file, "utf8");

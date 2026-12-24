@@ -25,10 +25,12 @@ interface Relinked {
  * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by path
  * or repository URL, with those links replaced: by the summary in `homes` that cites the ID, else by
  * the text of the link and the ID. A link text that is only the ID gains the title of the summary. A
- * file in `homes` itself names the ID without a link.
+ * file in `homes` itself names the ID without a link. A URL of another revision than `branch` stays:
+ * the file still exists there.
  */
 export function relink(
   git: GitRunner,
+  branch: string,
   gone: ReadonlyMap<string, string>,
   homes: ReadonlyMap<string, Home>,
   top: string,
@@ -53,7 +55,7 @@ export function relink(
       const resolve = (link: string) => {
         const target = link.replace(/[#?].*$/u, "");
         const file = ABSOLUTE.test(target)
-          ? [...gone.keys()].find((name) => target.endsWith(`/${name}`))
+          ? [...gone.keys()].find((name) => target.endsWith(`/${branch}/${name}`))
           : posix.normalize(posix.join(dirname(path), target));
         const id = file === undefined ? undefined : gone.get(file);
         if (id === undefined) {

@@ -1,6 +1,6 @@
 // What public text, such as a work file or a recorded decision, must not hold.
 
-const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
+const HOME_PATH = /(?<![\w.-])(?:(?:\/var)?\/(?:home|Users)\/[A-Za-z0-9._-]+|\/root(?=\/))/;
 /** The shape of a session ID. */
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 

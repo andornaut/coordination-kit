@@ -52,6 +52,9 @@ function selection(values: Values): SummarySelection {
   return percent === "%" ? { percent: value } : { count: value };
 }
 
+const noted = (relation: string, ids: readonly string[]) =>
+  ids.length === 0 ? "" : ` (${relation} ${formatCovers(ids)})`;
+
 function startText(plan: Plan): string {
   const {
     app,
@@ -61,6 +64,7 @@ function startText(plan: Plan): string {
     firstClosedAt,
     instructions,
     limits,
+    postponed,
     remaining,
     resumed,
     summaries,
@@ -84,10 +88,16 @@ function startText(plan: Plan): string {
     ...(resumed ? ["Resuming the summary start that is not closed yet"] : []),
     `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
-    ...docs.map(
-      ({ closedAt, namedBy, path, title }) =>
-        `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: ` +
-        `${oneLine(title ?? "")}${namedBy.length === 0 ? "" : ` (named later by ${formatCovers(namedBy)})`}`,
+    ...docs.map(({ closedAt, namedBy, path, supersededBy, title }) =>
+      [
+        `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: `,
+        oneLine(title ?? ""),
+        noted("superseded by", supersededBy),
+        noted(
+          "named later by",
+          namedBy.filter((id) => !supersededBy.includes(id)),
+        ),
+      ].join(""),
     ),
     `Directory: ${directory}`,
     ...(resumed
@@ -98,6 +108,12 @@ function startText(plan: Plan): string {
         ? "none"
         : `${(summaryBytes / 1024).toFixed(1)} of ${limits.maxTotalKB} KB: ${summaries.join(", ")}`
     }`,
+    ...(postponed === 0
+      ? []
+      : [
+          `Left for the next run: ${postponed}. After summary close, repeat summary start for them; ` +
+            "one commit can hold all runs",
+        ]),
     stay,
     ...held,
     ...warningLines(app, warnings),

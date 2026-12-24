@@ -1368,12 +1368,16 @@ Git.
 - `--limit` takes a count such as `50`, or a share such as `50%`, rounded up, of the closed work
   files that are not `waiting`.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
+- One run takes at most 80 KB of work files, or one larger file, so an agent can read them all. After
+  `summary close`, repeat `summary start` for the rest; one commit can hold all runs.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, directory, docs, firstClosedAt, instructions, limits, remaining,
-resumed, summaries, summaryBytes, waiting, warnings}`.
-  - `docs` lists `{id, path, title, closedAt, namedBy}` in closing order. `namedBy` holds the work
-    files that name it and closed later or are open.
+- The JSON is `{schema, app, bytes, directory, docs, firstClosedAt, instructions, limits, postponed,
+remaining, resumed, summaries, summaryBytes, waiting, warnings}`.
+  - `docs` lists `{id, path, title, closedAt, namedBy, supersededBy}` in closing order.
+    `namedBy` holds the work files that name it and closed later or are open, and `supersededBy`
+    those whose `supersedes` does.
   - `firstClosedAt` is when the first of the `remaining` files closed, or null.
+  - `postponed` counts the selected files left for the next run.
   - `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is the
     size of the present summaries without the index, which counts towards `maxTotalKB`.
   - `instructions` is null when nothing is selected.
@@ -1391,7 +1395,8 @@ While covered work files exist, it first sets `updated` in each changed summary 
 from the titles and `read-when` lines. It then checks the summaries and, without a problem:
 
 - replaces each link to a covered work file with a link to the summary that cites its ID, else with
-  the ID. A link text that is only the ID gains the title of the summary;
+  the ID. A link text that is only the ID gains the title of the summary. A URL of another
+  revision than the default branch stays;
 - deletes the covered work files from the worktree;
 - deletes what the store holds about the covered items: their work events and the closed messages that
   name no other work. Questions stay.
