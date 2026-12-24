@@ -341,7 +341,7 @@ describe("checkWork", () => {
     mkdirSync(join(root, "docs", "summaries"));
     writeFileSync(join(root, "docs/summaries/README.md"), `See ${path}.\n`);
     writeFileSync(join(root, "docs/summaries/rules.md"), "Ran on Build-Host-7.\n");
-    const findings = checkSummaries("build-host-7", { maxFileKB: 6, maxTotalKB: 40 }, root);
+    const findings = checkSummaries("build-host-7", { maxFileKB: 10, maxTotalKB: 100 }, root);
     expect(
       findings
         .filter(({ code }) => ["home-path", "host-name"].includes(code))

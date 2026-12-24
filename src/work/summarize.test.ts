@@ -127,7 +127,7 @@ describe("summary start and close", () => {
     const one = await start(fixture, "--limit", "1");
     expect(one).toMatchObject({
       code: EXIT_OK,
-      json: { app: KIT, resumed: false, limits: { maxFileKB: 6, maxTotalKB: 40 }, remaining: 2 },
+      json: { app: KIT, resumed: false, limits: { maxFileKB: 10, maxTotalKB: 100 }, remaining: 2 },
     });
     expect(ids(one.json)).toEqual(["sk-0003"]);
     const written = readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8");

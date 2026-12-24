@@ -24,7 +24,7 @@ export interface SummaryLimits {
   readonly maxTotalKB: number;
 }
 
-const DEFAULT_SUMMARY_LIMITS: SummaryLimits = { maxFileKB: 6, maxTotalKB: 40 };
+const DEFAULT_SUMMARY_LIMITS: SummaryLimits = { maxFileKB: 10, maxTotalKB: 100 };
 
 /** A configured app with its crews as stored crew keys. */
 export interface AppEntry extends AppCrews {

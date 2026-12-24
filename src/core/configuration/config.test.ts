@@ -37,7 +37,7 @@ describe("validateConfig", () => {
       path: "../dogs",
       crews: ["dogs/art", "dogs/gameplay", "dogs/tech"],
       short: "dg",
-      summaries: { maxFileKB: 6, maxTotalKB: 40 },
+      summaries: { maxFileKB: 10, maxTotalKB: 100 },
       workSync: false,
     });
     expect(config.apps["delivery-kit"]).toEqual({
@@ -46,7 +46,7 @@ describe("validateConfig", () => {
       path: "../delivery-kit",
       crews: ["delivery-kit"],
       short: "delivery",
-      summaries: { maxFileKB: 6, maxTotalKB: 40 },
+      summaries: { maxFileKB: 10, maxTotalKB: 100 },
       workSync: false,
     });
     expect(config).not.toHaveProperty("instructionsRoot");
@@ -72,8 +72,8 @@ describe("validateConfig", () => {
         ...GAMES,
         apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, summaries } },
       }).apps.dogs?.summaries;
-    expect(limits({ maxTotalKB: 120 })).toEqual({ maxFileKB: 6, maxTotalKB: 120 });
-    expect(() => limits({ maxTotalKB: 4 })).toThrow("maxFileKB 6 exceeds maxTotalKB 4");
+    expect(limits({ maxTotalKB: 120 })).toEqual({ maxFileKB: 10, maxTotalKB: 120 });
+    expect(() => limits({ maxTotalKB: 4 })).toThrow("maxFileKB 10 exceeds maxTotalKB 4");
     expect(() => limits({ maxFileKB: 0.5 })).toThrow("/apps/dogs/summaries/maxFileKB");
     const synced = { ...GAMES.apps.dogs, workSync: true };
     expect(
