@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { clockAt, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { listQuestions, openQuestion } from "../decisions/questions.ts";
 import { closeMessage, sendMessage } from "../messages/messages.ts";
@@ -100,6 +100,92 @@ describe("store prune", () => {
     reader.close();
     const again = await storePrune({ ...TEST_CONTEXT, layout });
     expect(again.events).toEqual({ after: kept.length, before: kept.length });
+  });
+
+  it("removes with a cutoff only the records that ended before it", async () => {
+    const { layout } = storeFixture();
+    const during = (day: string, body: (store: Store) => void) => {
+      const store = Store.forLayout(
+        { ...TEST_CONTEXT, clock: clockAt(`${day}T12:00:00.000Z`) },
+        layout,
+      );
+      body(store);
+      store.close();
+    };
+    const crew = TECH_ACTOR.crew;
+    const message = (store: Store, n: number) =>
+      sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: crew });
+    const wake = (store: Store, name: string) =>
+      store.append({
+        actor: TECH_ACTOR,
+        key: `wake.claimed:${name}`,
+        kind: "wake.claimed",
+        payload: {
+          conversation: TECH,
+          count: 1,
+          crew,
+          harness: "claude",
+          session: "archie-tech",
+          wake: name,
+        },
+      });
+    const started = (store: Store, key: string) =>
+      recordSession(store, TECH_ACTOR, {
+        harness: "claude",
+        key,
+        session: "archie-tech",
+        version: "21.0.0",
+      });
+    during("2026-11-01", (store) => {
+      for (const n of [1, 2]) {
+        message(store, n);
+      }
+      wake(store, "old");
+      takeAll(store, TECH_ACTOR, "archie-tech");
+      closeMessage(store, TECH_ACTOR, id(1));
+      for (const work of ["adw-0001", "adw-0002"]) {
+        takeAs(store, TECH_ACTOR, { owner: crew, parent: null, ref: ref(work) });
+      }
+      finishWork(store, TECH_ACTOR, { owner: crew, ref: ref("adw-0001") });
+      started(store, "first");
+    });
+    during("2026-11-10", (store) => {
+      // Both ended after the cutoff, so the events before it stay too.
+      closeMessage(store, TECH_ACTOR, id(2));
+      finishWork(store, TECH_ACTOR, { owner: crew, ref: ref("adw-0002") });
+      message(store, 3);
+      wake(store, "new");
+      takeAll(store, TECH_ACTOR, "archie-tech");
+      closeMessage(store, TECH_ACTOR, id(3));
+      // This read takes no message and only settles the wake.
+      wake(store, "newest");
+      takeAll(store, TECH_ACTOR, "archie-tech");
+      for (const key of ["second", "third"]) {
+        started(store, key);
+      }
+    });
+    await storePrune({ ...TEST_CONTEXT, layout }, "2026-11-05T00:00:00.000Z");
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    expect(store.index.rows("messages").map((row) => [row.id, row.state])).toEqual([
+      [id(2), "closed"],
+      [id(3), "closed"],
+    ]);
+    expect(store.index.rows("wakes").map((row) => row.id)).toEqual(["new", "newest"]);
+    // The inbox reads that settled the kept wakes stay with them.
+    expect(store.index.rows("wake_state")).toEqual([]);
+    const kinds = (work: string) =>
+      store
+        .events()
+        .filter(({ payload }) => payload.id === work)
+        .map(({ kind }) => kind);
+    expect(kinds("adw-0001")).toEqual(["work.finished"]);
+    expect(kinds("adw-0002")).toEqual(["work.started", "work.taken", "work.finished"]);
+    expect(store.events({ kinds: ["session.started"] })).toHaveLength(2);
+    store.close();
+    await storePrune({ ...TEST_CONTEXT, layout });
+    const all = Store.forLayout(TEST_CONTEXT, layout);
+    expect(all.index.rows("messages")).toEqual([]);
+    all.close();
   });
 
   // Prune renumbers the events it keeps, so nothing recorded may be named by a sequence number.

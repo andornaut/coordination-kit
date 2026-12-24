@@ -1,4 +1,5 @@
-// `store prune`: replace the journal with the events that still carry live state.
+// `store prune`: replace the journal with the events that still carry live state and, with a cutoff,
+// those of the records that ended at or after it.
 import { type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { payloadText } from "../eventCodec.ts";
@@ -14,33 +15,39 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
  * session and an open work item its records. A finished work item keeps only its finish, which
  * closes it whatever its work file says. Closed messages, settled wakes and earlier sessions go.
  * Every other kind stays: questions number their IDs from the records they keep.
+ *
+ * With `before`, a record goes only when it ended before it: a message by its close, a finished
+ * item by its finish, a wake by its attempt and an earlier session by its start. A later inbox read
+ * stays, since it settles the wakes before it.
  */
-function liveEvent(store: Store): (event: StoredEvent) => boolean {
+function liveEvent(store: Store, before: string | null): (event: StoredEvent) => boolean {
   const { index } = store;
-  const open = (id: unknown) =>
-    typeof id === "string" && isOpenMessageState(index.get("messages", [id])?.state);
+  const recent = (at: unknown) => before !== null && typeof at === "string" && at >= before;
+  const kept = (id: unknown) => {
+    const row = typeof id === "string" ? index.get("messages", [id]) : undefined;
+    return row !== undefined && (isOpenMessageState(row.state) || recent(row.closed_at));
+  };
   const outstanding = new Set(index.rows("wake_state").map((row) => row.outstanding));
   const sessions = new Set(index.rows("sessions").map((row) => row.seq));
   return ({ seq }) => {
-    const { kind, payload } = store.eventAt(seq)!;
-    if (kind === "msg.sent") {
-      return open(payload.id);
+    const { at, kind, payload } = store.eventAt(seq)!;
+    if (kind === "msg.sent" || kind === "msg.closed") {
+      return kept(payload.id);
     }
     if (kind === "msg.taken") {
-      return Array.isArray(payload.messages) && payload.messages.some(open);
-    }
-    if (kind === "msg.closed") {
-      return false;
+      return recent(at) || (Array.isArray(payload.messages) && payload.messages.some(kept));
     }
     if (kind.startsWith("wake.")) {
-      return outstanding.has(payloadText(payload, "wake"));
+      const wake = payloadText(payload, "wake");
+      return outstanding.has(wake) || recent(index.get("wakes", [wake])?.at);
     }
     if (kind === "session.started") {
-      return sessions.has(seq);
+      return sessions.has(seq) || recent(at);
     }
     if (WORK.has(kind)) {
       const key = [payloadText(payload, "repository"), payloadText(payload, "id")];
-      return kind === "work.finished" || index.get("work", key)?.state !== "finished";
+      const row = index.get("work", key);
+      return kind === "work.finished" || row?.state !== "finished" || recent(row.finished_at);
     }
     return true;
   };
@@ -53,14 +60,17 @@ interface PruneResult {
   readonly head: { readonly seq: number; readonly hash: string };
 }
 
-/** Prune the store under its writer lock. */
-export async function storePrune(context: StoreServiceContext): Promise<PruneResult> {
+/** Prune the store under its writer lock; with `before`, an instant, only what ended before it. */
+export async function storePrune(
+  context: StoreServiceContext,
+  before: string | null = null,
+): Promise<PruneResult> {
   return withStore(context, (store) => {
-    let before = 0;
-    const { events, head } = store.rewrite((recorded) => {
-      before = recorded.length;
-      return recorded.filter(liveEvent(store));
+    let recorded = 0;
+    const { events, head } = store.rewrite((all) => {
+      recorded = all.length;
+      return all.filter(liveEvent(store, before));
     });
-    return { events: { after: events, before }, head, schema: 1 };
+    return { events: { after: events, before: recorded }, head, schema: 1 };
   });
 }

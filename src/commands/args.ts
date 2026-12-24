@@ -414,13 +414,13 @@ export function fail(io: Io, error: unknown, command: string | null = null): num
 const SINCE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/u;
 
 /**
- * The one `--since` rule: an ISO 8601 date, read as midnight UTC, or a timestamp with a timezone,
- * normalized to the store's `toISOString` form for ordered comparison. A time without a timezone
- * is a usage error rather than local time.
+ * The one rule of `--since` and `--before`, which `option` names: an ISO 8601 date, read as
+ * midnight UTC, or a timestamp with a timezone, normalized to the store's `toISOString` form for
+ * ordered comparison. A time without a timezone is a usage error rather than local time.
  */
-export function isoInstant(value: string): string {
+export function isoInstant(value: string, option = "--since"): string {
   if (!SINCE.test(value) || !Number.isFinite(Date.parse(value))) {
-    throw new Usage("--since needs an ISO date or timestamp with a timezone");
+    throw new Usage(`${option} needs an ISO date or timestamp with a timezone`);
   }
   return new Date(value).toISOString();
 }

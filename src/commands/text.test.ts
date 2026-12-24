@@ -140,6 +140,12 @@ describe("text output", () => {
     expect(await operator("store", "verify")).toMatch(
       /^Verified \d+ events; the head is sequence \d+\n$/u,
     );
+    await expect(operator("store", "prune", "--before", "yesterday")).rejects.toThrow(
+      "--before needs an ISO date or timestamp with a timezone",
+    );
+    expect(await operator("store", "prune", "--before", "2026-01-01")).toMatch(
+      /^Pruned the journal from (\d+) to \1 events\n$/u,
+    );
     expect(await operator("store", "prune")).toMatch(
       /^Pruned the journal from \d+ to \d+ events\n$/u,
     );

@@ -1350,13 +1350,16 @@ JSON is `{schema, events, head, verified}`, where `head` is the last `{seq, hash
 ### store prune
 
 ```text
-coordination-kit store prune
+coordination-kit store prune [--before ISO_TIMESTAMP]
 ```
 
 The one command that shrinks the store. Under the writer lock it writes the events that still carry
 live state into a fresh journal, swaps it in with a rename and deletes the old one. See
 [prune the store](../guides/operations.md#prune-the-store) for what stays.
 
+- `--before` takes a date or a timestamp with a timezone, as [work list](#work-list) takes
+  `--since`. Only what ended before it goes: a message by its close, finished work by its finish, a
+  wake by its attempt and an earlier session by its start.
 - The JSON is `{schema: 1, events: {before, after}, head}`. `head` is the new journal's last
   `{seq, hash}`.
 

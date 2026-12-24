@@ -2,6 +2,7 @@
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
+import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import {
   INBOX_OPTIONS,
   MSG_CLOSE_OPTIONS,
@@ -28,6 +29,7 @@ const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
   app: "ID",
+  before: "ISO_TIMESTAMP",
   body: "TEXT",
   "body-file": "FILE",
   by: "user|CREW",
@@ -115,9 +117,11 @@ export const SPECS = {
     summary: "verify the event hash chain, writing nothing, and print the event count and head",
   },
   "store prune": {
-    forms: [[]],
-    options: {},
-    summary: "replace the journal with the events of open records",
+    forms: [["before?"]],
+    options: STORE_PRUNE_OPTIONS,
+    summary:
+      "replace the journal with the events of open records; --before also keeps the records that " +
+      "ended at or after a date or timestamp",
   },
   "question open": {
     forms: [
@@ -297,7 +301,7 @@ export const SPECS = {
     forms: [["WORK", "parent?", "session?", "reassign?"]],
     options: WORK_TAKE_OPTIONS,
     summary:
-      "assign open work to the calling session, or to --session from the root; the " +
+      "assign open work to the calling session, or to the one --session names; the " +
       "first take starts it and approves a proposed item",
     values: { parent: "[APP:]WORK_ID", session: "NAME" },
   },

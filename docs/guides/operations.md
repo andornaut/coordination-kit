@@ -124,7 +124,8 @@ project's own and stay.
 ## Prune the store
 
 [`store prune`](../reference/commands.md#store-prune) is the only command that shrinks the store.
-Setup and everyday coordination do not need it. `ck store prune` holds the writer lock while it
+Setup and everyday coordination do not need it. `ck store prune --before 2026-11-01` keeps
+everything that ended on or after that date, such as recent message history. `ck store prune` holds the writer lock while it
 writes a fresh journal of the events that still carry live state and swaps it in. Open messages,
 outstanding wakes, each crew's latest session, open work records and the finish of each finished
 item, and every question and rename stay. Closed messages, settled wakes,
