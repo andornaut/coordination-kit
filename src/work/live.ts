@@ -60,7 +60,13 @@ import {
   resolveItem,
   workFilePath,
 } from "./apps.ts";
-import { isOpen, mainSuccessors, type MainWorkFile, readMainWorkFile } from "./committed.ts";
+import {
+  committedCovers,
+  isOpen,
+  mainSuccessors,
+  type MainWorkFile,
+  readMainWorkFile,
+} from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
 
@@ -103,14 +109,18 @@ interface FencedItem {
 
 /**
  * `work-file-missing`: the item has no work file committed on the app's default branch. A file
- * that is only in a working tree or on another branch does not count.
+ * that is only in a working tree or on another branch does not count. The reason says when
+ * the summaries on that branch cover the item.
  */
-export function workFileMissing(app: App, id: string): ReasonedStoreError {
+export function workFileMissing(git: GitRunner, app: App, id: string): ReasonedStoreError {
   return new ReasonedStoreError(
     "work-file-missing",
     failureReason(
-      `${workFilePath(app, id)} is not committed on branch ${app.branch} of app ${app.id}; ` +
-        "a work file counts once it is committed there",
+      committedCovers(git, app)?.has(id)
+        ? `docs/summaries of app ${app.id} covers this work; ` +
+            `${workFilePath(app, id)} is in the Git history`
+        : `${workFilePath(app, id)} is not committed on branch ${app.branch} of app ${app.id}; ` +
+            "a work file counts once it is committed there",
     ),
   );
 }
@@ -121,7 +131,7 @@ function target(context: WorkContext, item: ItemRef): Target {
   const ref = checkRef({ id: item.id, repository: item.app.id });
   const file = readMainWorkFile(context.git, item.app, item.id);
   if (file === null) {
-    throw workFileMissing(item.app, item.id);
+    throw workFileMissing(context.git, item.app, item.id);
   }
   const owner = workOwner(item.app, file.fields);
   if (owner === null) {

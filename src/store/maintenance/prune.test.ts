@@ -17,7 +17,7 @@ import {
   readWorkRecords,
   unblockWork,
 } from "../work-records/work.ts";
-import { storePrune } from "./prune.ts";
+import { storeForget, storePrune } from "./prune.ts";
 
 const COORDINATOR = {
   conversation: "00000000-0000-4000-8000-0000000000c1",
@@ -55,6 +55,44 @@ function populate(store: Store): void {
     payload: { crew: TECH_ACTOR.crew, id: "h-1", reason: "Paused", scope: "crew" },
   });
 }
+
+describe("store forget", () => {
+  it("removes the given work and only the closed messages that name no other work", async () => {
+    const { layout } = storeFixture();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const [gone, kept] = [`${GAME}:adw-0001`, `${GAME}:adw-0002`];
+    const link = (work: string) => ({ kind: "work" as const, ref: work });
+    for (const work of ["adw-0001", "adw-0002"]) {
+      takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, parent: null, ref: ref(work) });
+      finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, ref: ref(work) });
+    }
+    const messages = [
+      { links: [link(gone)] },
+      { item: gone },
+      { links: [link(gone), link(kept)] },
+      { item: kept, links: [link(gone)] },
+      {},
+      // Open, unlike the others.
+      { links: [link(gone)] },
+    ];
+    for (const [n, about] of messages.entries()) {
+      sendMessage(store, COORDINATOR, { body: "x", id: id(n), to: TECH_ACTOR.crew, ...about });
+    }
+    takeAll(store, TECH_ACTOR);
+    for (const n of [0, 1, 2, 3, 4]) {
+      closeMessage(store, TECH_ACTOR, id(n));
+    }
+    const context = { ...TEST_CONTEXT, layout };
+    // The start, take and finish of the work, and the send and close of two messages.
+    const before = store.events().length;
+    expect(await storeForget(context, new Set([gone]))).toEqual({ after: before - 7, before });
+    store.refresh();
+    expect([...readWorkRecords(store).values()].map((record) => record.id)).toEqual(["adw-0002"]);
+    expect(store.index.rows("messages").map((row) => row.id)).toEqual([id(2), id(3), id(4), id(5)]);
+    store.close();
+    expect(await storeForget(context, new Set([gone]))).toBeNull();
+  });
+});
 
 describe("store prune", () => {
   it("keeps the events of open records and reloads a long-lived view", async () => {

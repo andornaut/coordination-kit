@@ -1,5 +1,7 @@
 // The `summary` verbs: the closed work files an agent consolidates next, and the deletion after it.
-import type { Problem } from "../core/cli/io.ts";
+import { hostname } from "node:os";
+import { join } from "node:path";
+
 import {
   counted,
   fileSubject,
@@ -10,6 +12,7 @@ import {
   textOf,
 } from "../core/cli/text.ts";
 import { closeSummary, planSummary, type SummarySelection } from "../work/summarize.ts";
+import { formatCovers, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
 import { selectApp } from "./workJournal.ts";
@@ -20,16 +23,14 @@ export const SUMMARY_START_OPTIONS = {
 } as const;
 
 type Plan = Awaited<ReturnType<typeof planSummary>>;
-/** One line per limit of the summaries that is close. */
+type Closed = Awaited<ReturnType<typeof closeSummary>>;
+
+/** One line per limit that is close or, in `summary start`, exceeded. */
 function warningLines(app: string, warnings: Plan["warnings"]): string[] {
   return warnings.map(({ code, message, path }) =>
     problemLine("warning", fileSubject(app, path), message, code),
   );
 }
-
-type Closed = Omit<Awaited<ReturnType<typeof closeSummary>>, "problems"> & {
-  readonly problems: readonly Problem[];
-};
 
 const LIMIT = /^([1-9][0-9]{0,5})(%?)$/u;
 
@@ -65,11 +66,16 @@ function startText(plan: Plan): string {
   } = plan;
   const held =
     waiting.length === 0 ? [] : [`Left out until work close records them: ${waiting.join(", ")}`];
+  const stay = `Closed work files that stay: ${remaining}`;
   if (instructions === null) {
-    return textOf([`No closed work docs of ${app} to summarize`, ...held]);
+    return textOf([
+      `No closed work files of ${app} to summarize`,
+      ...(remaining > 0 ? [stay] : []),
+      ...held,
+    ]);
   }
   return textOf([
-    `${counted(docs.length, "closed work doc")} of ${app} to summarize, ` +
+    `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
     ...docs.map(
       ({ closedAt, path, title }) =>
@@ -81,21 +87,21 @@ function startText(plan: Plan): string {
         ? "none"
         : `${(summaryBytes / 1024).toFixed(1)} of ${limits.maxTotalKB} KB: ${summaries.join(", ")}`
     }`,
-    `Closed work docs that stay: ${remaining}`,
+    stay,
     ...held,
     ...warningLines(app, warnings),
     "",
     ...instructions.trimEnd().split("\n"),
     "",
-    ...nextLine(`summary close ${app}, which checks the summaries and deletes these docs`),
+    ...nextLine(`summary close ${app}, which checks the summaries and deletes these work files`),
   ]);
 }
 
-function closeText({ app, deleted, events, problems, warnings }: Closed): string {
+function closeText({ app, deleted, directory, events, problems, warnings }: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
-        problemLine("error", fileSubject(app, path!, line), message, code),
+        problemLine("error", fileSubject(app, path, line), message, code),
       ),
       ...warningLines(app, warnings),
       problemCount(
@@ -108,15 +114,24 @@ function closeText({ app, deleted, events, problems, warnings }: Closed): string
   return textOf([
     ...(deleted.length === 0
       ? []
-      : [`Deleted ${counted(deleted.length, "work doc").toLowerCase()} of ${app}`]),
+      : [
+          `Deleted ${counted(deleted.length, "work file").toLowerCase()} of ${app}: ${formatCovers(deleted)}`,
+        ]),
     ...(events === null
       ? []
       : [
           `Removed ${counted(events.before - events.after, "store event").toLowerCase()} about summarized work`,
         ]),
-    ...(deleted.length === 0 && events === null ? [`Nothing to close for ${app}`] : []),
+    ...(deleted.length === 0 && events === null
+      ? [
+          `Nothing to close for ${app}: ${join(directory, SUMMARY_DIR, SUMMARY_INDEX)} ` +
+            "covers no work file that still exists",
+        ]
+      : []),
     ...warningLines(app, warnings),
-    ...(deleted.length === 0 ? [] : ["Commit the summaries and the deletions together"]),
+    ...(deleted.length === 0
+      ? []
+      : ["Once the user has read the summaries, commit them and the deletions together"]),
   ]);
 }
 
@@ -137,10 +152,12 @@ export const summaryClose = summary(
   "summary close",
   {},
   async (context, _values, [app]) => {
-    const result = await closeSummary(context, selectApp(context, app));
+    const result = await closeSummary(hostname(), context, selectApp(context, app));
+    const named = <P extends object>(problem: P) => ({ ...problem, subject: result.app });
     return {
       ...result,
-      problems: result.problems.map((problem): Problem => ({ ...problem, subject: result.app })),
+      problems: result.problems.map(named),
+      warnings: result.warnings.map(named),
     };
   },
   closeText,

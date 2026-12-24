@@ -276,12 +276,12 @@ no-op. See [standalone projects](../guides/standalone.md).
 coordination-kit check [APP...]
 ```
 
-Read-only validation of every configured app, or of the apps named. For each app it checks work-file front
-matter in the working tree. Run from a linked worktree of an app's checkout, it reads that
-worktree's work files for each app in the checkout; every other app, and every app from anywhere else, is read from its
-primary checkout. Configuration, crew instructions and remotes are always the root's and the
-primary checkout's. Prints
-one [problem line](#output-and-exit-status) per problem, then the count line. The JSON is
+Read-only validation of every configured app, or of the apps named. For each app it checks work-file
+front matter in the working tree. Run from a linked worktree of an app's checkout, it reads that
+worktree's work files for each app in the checkout; every other app, and every app from anywhere
+else, is read from its primary checkout. Configuration, crew instructions and remotes are always the
+root's and the primary checkout's. Prints one [line](#output-and-exit-status) per problem and
+warning, then the count line. The JSON is
 
 ```text
 {schema, ok,
@@ -294,19 +294,21 @@ and exits 1 when there is any problem, 2 on a usage error. `checkout` is the abs
 checkout the app's files were read from, null when the checkout cannot be read. Each problem's
 `subject` is its app ID and its `path` is relative to that app. The work-file rules and their
 codes are in [work files](work-files.md#check). An app checkout that cannot be read is
-`app-unavailable`. `warnings`
-names each [size limit of the summaries](work-files.md#summaries) that is close; it does not change `ok` or the exit status. An app other than the root
-that has its own `coordination-kit.json` is an `app-root-conflict` problem; see
-[one root per app](configuration.md#one-root-per-app). Each crew the app declares in `crews` needs
-its own [instructions](configuration.md#instructions): when its file or the root directory is
-missing, an `instructions-missing` problem; when its file is also an app's instructions, an
-`instructions-name-conflict` problem. Their `path` is the file, and each message names the crew.
-An app without declared crews needs no crew instructions, and app instructions are never a
-problem. An app checkout without a Git remote is a `remote-missing` problem, one with several is
-`remote-ambiguous`, naming the remotes but never their URLs, and one whose remote has no HEAD ref
-is `branch-unresolved`; see [remote and default branch](configuration.md#remote-and-default-branch).
-Each message says how to fix it. See
-[work files](work-files.md) and [project documentation](../guides/project-documentation.md).
+`app-unavailable`. `warnings` names each [size limit of the summaries](work-files.md#summaries) that
+is close; it does not change `ok` or the exit status.
+
+An app other than the root that has its own `coordination-kit.json` is an `app-root-conflict`
+problem; see [one root per app](configuration.md#one-root-per-app). Each crew the app declares in
+`crews` needs its own [instructions](configuration.md#instructions): when its file or the root
+directory is missing, an `instructions-missing` problem; when its file is also an app's
+instructions, an `instructions-name-conflict` problem. Their `path` is the file, and each message
+names the crew. An app without declared crews needs no crew instructions, and app instructions are
+never a problem. An app checkout without a Git remote is a `remote-missing` problem, one with
+several is `remote-ambiguous`, naming the remotes but never their URLs, and one whose remote has no
+HEAD ref is `branch-unresolved`; see
+[remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
+fix it. See [work files](work-files.md) and
+[project documentation](../guides/project-documentation.md).
 
 ## Status
 
@@ -970,7 +972,8 @@ and `session` as in [status](#status).
 
 A work item is described by its work file on the app's default branch (see
 [work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
-`work-file-missing`; one that is not a regular file, lacks valid front matter or names another ID,
+`work-file-missing`, whose `reason` says when the [summaries](#summaries) on that branch cover the
+item; one that is not a regular file, lacks valid front matter or names another ID,
 or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept a
 session of the item's owner crew or the operator (`owner-mismatch`). Each write names the
 item, what happened to it and the next command, and says when it changed nothing. Its JSON has
@@ -1115,7 +1118,9 @@ for its default crew; another value is `app-owner-unconfigured`. Without `--crew
 is the app's default crew: its configured `defaultCrew`, or the only crew of a single-crew app.
 `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
-or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
+or in the worktree is `work-file-exists`, and one the store records as work or the
+[summaries](#summaries) on the default branch cover is `work-exists`. An invalid index of those
+summaries is `summary-index-invalid`.
 The JSON is `{schema, app, id, path, status, next, sync}`, where `next` is `work take APP:WORK_ID`, to
 run once the file is committed.
 
@@ -1340,9 +1345,12 @@ and Git's first `fatal:` or `error:` line, without credentials in a URL. The
 
 ## Summaries
 
-A few [topic summaries](work-files.md#summaries), written by an agent, replace old closed work files.
-See [summarize old work](../guides/operations.md#summarize-old-work) for the steps. `APP` defaults to
-the app holding the working directory, else the only app (`work-app-required`).
+A few [topic summaries](work-files.md#summaries), written by an agent, replace old closed work
+files. See [summarize old work](../guides/operations.md#summarize-old-work) for the steps. `APP`
+defaults to the app holding the working directory, else the only app (`work-app-required`). Both
+commands read the summaries of the caller's Git worktree when it belongs to the app's checkout, else
+of the checkout, so run them in the same worktree; `directory` in the JSON is the app's directory
+there.
 
 ### summary start
 
@@ -1355,16 +1363,19 @@ Lists the closed work files of the default branch that closed first and tells th
 summarize them. It writes nothing. An item closed when the newest commit that set its present
 `status` was made.
 
-- `--limit` takes a count such as `50`, or a share of all closed work files such as `50%`, rounded up.
+- `--limit` takes a count such as `50`, or a share such as `50%`, rounded up, of the closed work
+  files that are not `waiting`.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
 - An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
-- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining, summaries, summaryBytes, waiting, warnings}`.
+- The JSON is `{schema, app, bytes, covers, directory, docs, instructions, limits, remaining,
+summaries, summaryBytes, waiting, warnings}`.
   `docs` lists `{id, path, title, closedAt}` in closing order, `covers` is the value for the index
   and `limits` the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is
   the size of the present summaries without the index, which counts towards `maxTotalKB`.
   `instructions` is null when nothing is selected. `warnings` names each limit that is
   [close](work-files.md#summaries) or exceeded.
-- `summaries-unfinished` refuses while a file that the index covers still exists.
+- `summaries-unfinished` refuses while a file that the index covers still exists, and
+  `summary-index-invalid` an index without a valid `covers`.
 
 ### summary close
 
@@ -1372,17 +1383,24 @@ summarize them. It writes nothing. An item closed when the newest commit that se
 coordination-kit summary close [APP]
 ```
 
-Checks the summaries of the worktree it runs in, then deletes each work file the index covers and what
-the store holds about the covered items: their work events and the closed messages that name no other
-work. Questions stay. It does not commit. Git can restore the files, but nothing restores the store
-records. Repeating it does what remains.
+Checks the summaries, then deletes each work file the index covers from the worktree, and what the
+store holds about the covered items: their work events and the closed messages that name no other
+work. Questions stay. It does not commit: commit the summaries and the deletions together. Git can
+restore the files, but not the store records.
 
-The JSON is `{schema, app, directory, deleted, events, problems, warnings}`, with `events` as
-`{before, after}`, or null when none were removed. With any problem it deletes nothing and exits 1.
-The problems are those [check](work-files.md#check) reports for summaries, and:
+Repeating it does what remains, such as removing the records from the store of another clone that
+pulled the deletions. With [`workSync`](configuration.md#apps-and-crews), a [work sync](#work-sync)
+imports the published records again while the clone's default branch still has the work files; run
+`summary close` again once it does not.
+
+The text names the deleted IDs. The JSON is `{schema, app, directory, deleted, events, problems,
+warnings}`, with the deleted IDs as `deleted`, and `events` as `{before, after}`, or null when none
+were removed. With any problem it deletes nothing and exits 1. The problems are those
+[check](work-files.md#check) reports for summaries, and:
 
 | Code                     | Problem                                                                              |
 | ------------------------ | ------------------------------------------------------------------------------------ |
+| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                            |
 | `summarized-linked`      | A Markdown file that stays links to a work file about to be deleted.                 |
 | `summarized-open`        | A covered item is not closed in its work file or in the store.                       |
 | `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. |
@@ -1404,8 +1422,8 @@ JSON is `{schema, events, head, verified}`, where `head` is the last `{seq, hash
 coordination-kit store prune [--before ISO_TIMESTAMP]
 ```
 
-The one command that shrinks the store. Under the writer lock it writes the events that still carry
-live state into a fresh journal, swaps it in with a rename and deletes the old one. See
+Removes the events that no longer carry live state. Under the writer lock it writes the others into
+a fresh journal, swaps it in with a rename and deletes the old one. See
 [prune the store](../guides/operations.md#prune-the-store) for what stays.
 
 - `--before` takes a date or a timestamp with a timezone, as [work list](#work-list) takes
@@ -1415,4 +1433,4 @@ live state into a fresh journal, swaps it in with a rename and deletes the old o
   `{seq, hash}`.
 
 A store open in another process reads the new journal on its next read. An interrupted prune leaves
-the old or the new journal whole, and the next command finishes or discards the swap.
+the old or the new journal whole, and the next write finishes or discards the swap.

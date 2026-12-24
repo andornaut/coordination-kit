@@ -63,14 +63,18 @@ function rangeIds(entry: string): string[] | null {
   });
 }
 
+/** The entries of the `covers` of the index text; none without a value. */
+function coverEntries(text: string): string[] {
+  const covers = parseFrontMatter(text)?.fields.covers;
+  return typeof covers !== "string" || covers === "" ? [] : covers.split(",");
+}
+
 /** The work IDs the index text covers; null when it has no valid `covers`. */
 export function parseCovers(text: string): Set<string> | null {
-  const covers = parseFrontMatter(text)?.fields.covers;
-  if (typeof covers !== "string" || covers === "") {
-    return null;
-  }
-  const ids = covers.split(",").map(rangeIds);
-  return ids.includes(null) ? null : new Set(ids.flatMap((entry) => entry ?? []));
+  const ids = coverEntries(text).map(rangeIds);
+  return ids.length === 0 || ids.includes(null)
+    ? null
+    : new Set(ids.flatMap((entry) => entry ?? []));
 }
 
 /** Work IDs as the value of `covers`: ascending, with consecutive numbers as `FIRST to LAST`. */
@@ -97,10 +101,10 @@ export function formatCovers(ids: Iterable<string>): string {
     .join(", ");
 }
 
-/** The work IDs covered by the summaries under `root`; empty without a valid index. */
-export function coveredIds(root: string): Set<string> {
+/** The work IDs covered by the summaries under `root`; empty without an index, null if it is invalid. */
+export function coveredIds(root: string): Set<string> | null {
   const index = join(root, SUMMARY_DIR, SUMMARY_INDEX);
-  return (existsSync(index) ? parseCovers(readFileSync(index, "utf8")) : null) ?? new Set();
+  return existsSync(index) ? parseCovers(readFileSync(index, "utf8")) : new Set();
 }
 
 /** The summary files under `root`, without the index, in name order. */
@@ -131,22 +135,47 @@ function fieldProblem(text: string): string | null {
   return DATE.test(front.fields.updated as string) ? null : "updated must be a date, YYYY-MM-DD";
 }
 
+/** What is wrong with the index, whose text is undefined when it does not exist; null if valid. */
+function indexProblem(index: string | undefined): string | null {
+  if (index === undefined) {
+    return "does not exist";
+  }
+  if (parseCovers(index) !== null) {
+    return null;
+  }
+  const invalid = coverEntries(index).find((entry) => rangeIds(entry) === null);
+  const rule = "covers must list work IDs and ranges, such as ck-0001 to ck-0040, ck-0042";
+  return invalid === undefined ? rule : `${JSON.stringify(invalid.trim())} is invalid: ${rule}`;
+}
+
+interface SummarySizes {
+  readonly files: readonly { readonly path: string; readonly size: number }[];
+  readonly total: number;
+}
+
+/** The size in bytes of each summary under `root` and of all of them, without the index. */
+export function summarySizes(root: string): SummarySizes {
+  const files = summaryFiles(root).map((name) => {
+    const path = join(SUMMARY_DIR, name);
+    return { path, size: statSync(join(root, path)).size };
+  });
+  return { files, total: files.reduce((sum, { size }) => sum + size, 0) };
+}
+
 const kilobytes = (bytes: number) => (bytes / 1024).toFixed(1);
 
 /** The share of a limit from which the summaries count as close to it. */
 const NEAR_LIMIT = 0.8;
 
-/** Each limit the summaries under `root` have nearly reached; one they exceed is a finding. */
-export function summaryWarnings(limits: SummaryLimits, root: string): SummaryWarning[] {
+/** Each limit the summaries have nearly reached; one they exceed is a finding. */
+export function summaryWarnings(
+  limits: SummaryLimits,
+  { files, total }: SummarySizes,
+): SummaryWarning[] {
   const near = (bytes: number, maxKB: number) =>
     bytes >= maxKB * 1024 * NEAR_LIMIT && bytes <= maxKB * 1024;
-  const sizes = summaryFiles(root).map((name) => {
-    const path = join(SUMMARY_DIR, name);
-    return { path, size: statSync(join(root, path)).size };
-  });
-  const total = sizes.reduce((sum, { size }) => sum + size, 0);
   return [
-    ...sizes
+    ...files
       .filter(({ size }) => near(size, limits.maxFileKB))
       .map(({ path, size }) => ({
         code: "summary-near-limit" as const,
@@ -169,6 +198,31 @@ export function summaryWarnings(limits: SummaryLimits, root: string): SummaryWar
   ];
 }
 
+/** Each limit the summaries exceed. */
+export function summarySizeFindings(
+  limits: SummaryLimits,
+  { files, total }: SummarySizes,
+): SummaryFinding[] {
+  return [
+    ...files
+      .filter(({ size }) => size > limits.maxFileKB * 1024)
+      .map(({ path, size }) => ({
+        code: "summary-too-large" as const,
+        message: `is ${kilobytes(size)} KB; maxFileKB is ${limits.maxFileKB}`,
+        path,
+      })),
+    ...(total > limits.maxTotalKB * 1024
+      ? [
+          {
+            code: "summaries-too-large" as const,
+            message: `the summaries are ${kilobytes(total)} KB; maxTotalKB is ${limits.maxTotalKB}`,
+            path: SUMMARY_DIR,
+          },
+        ]
+      : []),
+  ];
+}
+
 /** What is wrong with the summaries under `root`; nothing without a summaries directory. */
 export function summaryFindings(limits: SummaryLimits, root: string): SummaryFinding[] {
   if (!existsSync(join(root, SUMMARY_DIR))) {
@@ -178,41 +232,20 @@ export function summaryFindings(limits: SummaryLimits, root: string): SummaryFin
   const indexPath = join(SUMMARY_DIR, SUMMARY_INDEX);
   const index = existsSync(join(root, indexPath))
     ? readFileSync(join(root, indexPath), "utf8")
-    : "";
-  if (parseCovers(index) === null) {
-    findings.push({
-      code: "summary-index-invalid",
-      message: "covers must list work IDs and ranges, such as ck-0001 to ck-0040, ck-0042",
-      path: indexPath,
-    });
+    : undefined;
+  const invalid = indexProblem(index);
+  if (invalid !== null) {
+    findings.push({ code: "summary-index-invalid", message: invalid, path: indexPath });
   }
-  let total = 0;
   for (const name of summaryFiles(root)) {
     const path = join(SUMMARY_DIR, name);
-    const text = readFileSync(join(root, path), "utf8");
-    const size = Buffer.byteLength(text);
-    total += size;
-    const problem = fieldProblem(text);
+    const problem = fieldProblem(readFileSync(join(root, path), "utf8"));
     if (problem !== null) {
       findings.push({ code: "summary-invalid", message: problem, path });
     }
-    if (size > limits.maxFileKB * 1024) {
-      findings.push({
-        code: "summary-too-large",
-        message: `is ${kilobytes(size)} KB; maxFileKB is ${limits.maxFileKB}`,
-        path,
-      });
-    }
-    if (!index.includes(`](${name})`)) {
+    if (index?.includes(`](${name})`) !== true) {
       findings.push({ code: "summary-unlisted", message: `is not linked in ${indexPath}`, path });
     }
   }
-  if (total > limits.maxTotalKB * 1024) {
-    findings.push({
-      code: "summaries-too-large",
-      message: `the summaries are ${kilobytes(total)} KB; maxTotalKB is ${limits.maxTotalKB}`,
-      path: SUMMARY_DIR,
-    });
-  }
-  return findings;
+  return [...findings, ...summarySizeFindings(limits, summarySizes(root))];
 }

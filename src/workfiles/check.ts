@@ -1,4 +1,4 @@
-// `check` validates one app's docs/work front matter.
+// `check` validates one app's docs/work front matter and topic summaries.
 // Findings name the file, line and rule without echoing matched private text.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -261,7 +261,9 @@ export function checkSummaries(hostname: string, limits: SummaryLimits, root: st
  */
 export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
   const findings: Finding[] = [];
-  if (!existsSync(join(root, WORK_DIR))) {
+  const covered = coveredIds(root) ?? new Set();
+  // Git keeps no empty directory, so a clone lacks it once every work file is summarized.
+  if (covered.size === 0 && !existsSync(join(root, WORK_DIR))) {
     findings.push({ code: "work-files-missing", message: "does not exist", path: WORK_DIR });
   }
   const files = readWorkFiles(root);
@@ -273,7 +275,7 @@ export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkC
     const text = readFileSync(join(root, convention), "utf8");
     findings.push(...privacyFindings(hostname, convention, text));
   }
-  findings.push(...idFindings(files, coveredIds(root)));
+  findings.push(...idFindings(files, covered));
   findings.sort(order);
   return {
     findings,

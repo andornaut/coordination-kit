@@ -1,4 +1,7 @@
-// An app's work files as committed on its default branch, read without touching the working tree.
+// An app's work files and summaries as committed on its default branch, read without touching the
+// working tree.
+import { posix } from "node:path";
+
 import { blobAt, type GitRunner, refTip } from "../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import {
@@ -8,7 +11,15 @@ import {
   OPEN_STATUSES,
   parseFrontMatter,
 } from "../workfiles/files.ts";
-import { type App, appGitFailed, defaultBranchRef, workDirectory, workFilePath } from "./apps.ts";
+import { parseCovers, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
+import {
+  type App,
+  appCheckout,
+  appGitFailed,
+  defaultBranchRef,
+  workDirectory,
+  workFilePath,
+} from "./apps.ts";
 import { errorText, failureReason } from "./failure.ts";
 
 export interface MainWorkFile {
@@ -100,4 +111,25 @@ export function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
       return file !== null && fieldIds(file.fields.supersedes).includes(id);
     })
     .sort();
+}
+
+/** An index without a valid `covers` hides which work IDs are taken, so it never reads as empty. */
+export function indexInvalid(where: string): ReasonedStoreError {
+  return new ReasonedStoreError(
+    "summary-index-invalid",
+    `covers in docs/summaries/README.md ${where} is invalid: correct it or restore it from Git`,
+  );
+}
+
+/** The work IDs the summaries on the app's default branch cover; null if their index is invalid. */
+export function committedCovers(git: GitRunner, app: App): Set<string> | null {
+  const checkout = appCheckout(app);
+  const path = posix.join(app.within, SUMMARY_DIR, SUMMARY_INDEX);
+  try {
+    const tip = refTip(git, checkout, defaultBranchRef(app));
+    const text = tip === undefined ? undefined : blobAt(git, checkout, tip, path);
+    return text == null ? new Set() : parseCovers(text);
+  } catch (error) {
+    throw appGitFailed(error);
+  }
 }

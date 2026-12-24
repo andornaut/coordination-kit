@@ -124,7 +124,8 @@ is on the remote's default branch, and every CI run on it passed. Its owner clos
 
 `docs/summaries/` states what holds now of the work whose files were deleted. An agent that learns
 the project reads the summaries first, then the remaining work files, which are newer and win where
-they differ. [`summary start`](commands.md#summary-start) and [`summary close`](commands.md#summary-close) make them.
+they differ. An agent writes them as [`summary start`](commands.md#summary-start) tells it, and
+[`summary close`](commands.md#summary-close) deletes the work files they cover.
 
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
 with dashes. Its front matter has `title`, `read-when` (what a reader is about to change) and
@@ -132,14 +133,13 @@ with dashes. Its front matter has `title`, `read-when` (what a reader is about t
 decision names the work ID that made it.
 
 `docs/summaries/README.md` is the index. It links every summary, and its front matter has one field,
-`covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay taken:
-[`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may name them.
-The deleted files stay in the Git history.
+`covers`: the IDs of the summarized work, such as `ck-0001 to ck-0040, ck-0042`. These IDs stay
+taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and a `supersedes` may
+name them. The deleted files stay in the Git history.
 
-From 80% of a [size limit](configuration.md#apps-and-crews), [`summary start`](commands.md#summary-start),
-[`summary close`](commands.md#summary-close) and [`check`](commands.md#check) warn: `summary-near-limit`
-for one file and `summaries-near-limit` for all of them. Raise the limit before the agent has to drop
-rules that still hold.
+From 80% of a [size limit](configuration.md#apps-and-crews), `summary start`, `summary close` and
+[`check`](commands.md#check) warn: `summary-near-limit` for one file and `summaries-near-limit` for
+all of them. Raise the limit before the agent has to drop rules that still hold.
 
 ## check
 
@@ -166,7 +166,7 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
 | `summary-unlisted`                                | The index links every summary.                                                                                                                                                                                                          |
 | `summary-too-large`, `summaries-too-large`        | The summaries are within the app's [size limits](configuration.md#apps-and-crews).                                                                                                                                                      |
-| `work-files-missing`                              | `docs/work/` exists.                                                                                                                                                                                                                    |
+| `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                 |
 
 A problem never echoes the matched path or UUID.
 

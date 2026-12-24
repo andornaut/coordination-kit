@@ -8,9 +8,8 @@ import { withStore } from "../store/context.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
-import { readMainWorkFile } from "./committed.ts";
+import { committedCovers, indexInvalid, readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
-import { committedCovers } from "./summarize.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
 import { worktreeFor } from "./worktree.ts";
 
@@ -27,7 +26,7 @@ interface NewWork {
 /**
  * `work new`: write `docs/work/<id>.md` under the app's path without committing it. An ID with a
  * work file on the default branch or in the worktree is `work-file-exists`; one the store records
- * as work is `work-exists`.
+ * as work or the summaries on that branch cover is `work-exists`.
  */
 export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
   workText(input.title, "title-invalid");
@@ -41,7 +40,11 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
       "the item has a work file on the default branch",
     );
   }
-  if (committedCovers(context, item.app).has(item.id)) {
+  const covered = committedCovers(context.git, item.app);
+  if (covered === null) {
+    throw indexInvalid(`on ${item.app.branch}`);
+  }
+  if (covered.has(item.id)) {
     throw new ReasonedStoreError("work-exists", "docs/summaries covers work with this ID");
   }
   await withStore(

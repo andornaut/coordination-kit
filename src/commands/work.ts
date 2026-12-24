@@ -255,7 +255,7 @@ const filePath = verb(
   async (context, _values, item) => {
     const { workFile } = await showFile(context, item);
     if (workFile === null) {
-      throw workFileMissing(item.app, item.id);
+      throw workFileMissing(context.git, item.app, item.id);
     }
     return workFile.path;
   },

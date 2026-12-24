@@ -100,6 +100,22 @@ describe("journal reconcile", () => {
     expect(taken.merged.get("sk-0001")).toEqual(item("sk-0001", started, ready, blocked));
   });
 
+  it("keeps the published history of a finished item whose local records were pruned", () => {
+    const pruned = journal(item("sk-0001", finished));
+    const open = journal(item("sk-0001", started, ready));
+    const full = journal(item("sk-0001", started, ready, finished));
+    // The finish was published before the prune, or recorded offline and published after it.
+    for (const remote of [full, open]) {
+      const { diverged, incoming, merged } = reconcile(remote, pruned, remote);
+      expect(diverged).toEqual([]);
+      expect([...incoming]).toEqual([]);
+      expect(merged).toEqual(full);
+    }
+    // An entry this clone never saw still conflicts with an unpublished finish.
+    const unseen = journal(item("sk-0001", started));
+    expect(reconcile(unseen, pruned, open).diverged).toEqual(["sk-0001"]);
+  });
+
   it("applies a resolution only to a held item", () => {
     const local = journal(item("sk-0001", started));
     const remote = journal(item("sk-0001", started, ready));

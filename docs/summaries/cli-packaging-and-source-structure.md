@@ -48,10 +48,11 @@ services, `commands/` and the entry points.
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the
   build, test and package jobs (ck-0011).
-- Packaged docs link to `docs/work/` by repository URL, since those files are not in the package. A
-  relative link to an unpackaged file fails lint (ck-0012).
-- Only `README.md` sits directly under `docs/`. It maps guides, reference, design and work, and the
-  root README is a landing page (ck-0082). Each project names its own design topics (ck-0067).
+- Packaged docs link to `docs/work/` and `docs/summaries/` by repository URL, since those files are
+  not in the package. A relative link to an unpackaged file fails lint (ck-0012).
+- Only `README.md` sits directly under `docs/`. It maps guides, reference, design, summaries and
+  work, and the root README is a landing page (ck-0082). Each project names its own design topics
+  (ck-0067).
 - ESLint guards imports over `src/`, `scripts/` and `tests/`. `import-x/no-cycle` rejects runtime
   cycles, and one `no-restricted-imports` boundary per `src/` layer also rejects upward type-only
   imports and re-exports. Type-only cycles within a layer are allowed (ck-0048).

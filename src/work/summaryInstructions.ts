@@ -2,14 +2,14 @@
 import type { SummaryLimits } from "../core/configuration/config.ts";
 
 export function summaryInstructions(limits: SummaryLimits, covers: string): string {
-  return `Work docs record what was decided at one time. They pile up and contradict each other. A summary
-states what holds now for one topic, so a newcomer reads it instead of the docs.
+  return `Work files, "docs" below, record what was decided at one time. They pile up and contradict each
+other. A summary states what holds now for one topic, so a newcomer reads it instead of the docs.
 
 Authority, highest first: the code and the reference docs, a doc that closed later, a doc that closed
 earlier, an existing summary. A work ID says when a doc was created, not when it closed. An existing
 summary is a draft, never a source of truth.
 
-When a warning above says that a limit is close or exceeded, first ask the user whether to raise it,
+When summary start warns that a limit is close or exceeded, first ask the user whether to raise it,
 and suggest a value. Set the answer under summaries of the app in coordination-kit.json.
 
 1. Read every listed doc completely, in the listed order, then every existing summary.

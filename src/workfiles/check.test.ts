@@ -1,4 +1,12 @@
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { collectInventory } from "../status/inventory.ts";
 import { workTake } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
-import { checkWork, type FindingCode } from "./check.ts";
+import { checkSummaries, checkWork, type FindingCode } from "./check.ts";
 import { parseFrontMatter } from "./files.ts";
 
 /** delivery-kit 4.7.0's docs/work. */
@@ -321,10 +329,30 @@ describe("checkWork", () => {
     expect(checkWork(NO_HOST, root).findings.map(({ code }) => code)).not.toContain("host-name");
   });
 
-  it("reports a repository without docs/work", () => {
+  it("finds private text in the summaries and their index", () => {
+    const root = copy();
+    const path = ["", "home", "someone", "src"].join("/");
+    mkdirSync(join(root, "docs", "summaries"));
+    writeFileSync(join(root, "docs/summaries/README.md"), `See ${path}.\n`);
+    writeFileSync(join(root, "docs/summaries/rules.md"), "Ran on Build-Host-7.\n");
+    const findings = checkSummaries("build-host-7", { maxFileKB: 6, maxTotalKB: 40 }, root);
+    expect(
+      findings
+        .filter(({ code }) => ["home-path", "host-name"].includes(code))
+        .map(({ code, path: at }) => [at, code]),
+    ).toEqual([
+      ["docs/summaries/README.md", "home-path"],
+      ["docs/summaries/rules.md", "host-name"],
+    ]);
+  });
+
+  it("reports a repository without docs/work, unless summaries cover its work", () => {
     const root = copy();
     rmSync(join(root, "docs", "work"), { recursive: true });
     expect(codes(root)).toEqual(["work-files-missing"]);
+    mkdirSync(join(root, "docs", "summaries"));
+    writeFileSync(join(root, "docs/summaries/README.md"), "---\ncovers: dk-0001\n---\n");
+    expect(codes(root)).toEqual([]);
   });
 });
 

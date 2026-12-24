@@ -1,9 +1,9 @@
 // `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
-// work-file front matter in the working tree. From a linked worktree of an app's checkout, it
-// reads that worktree. An app other than the root with its own coordination-kit.json is a
-// finding: an app belongs to exactly one root. So is a crew the app declares in `crews` without
-// its instructions file, or whose file is also an app's instructions. So is a checkout without
-// exactly one Git remote, and one whose remote has no HEAD ref.
+// work-file front matter and the topic summaries in the working tree. From a linked worktree of an
+// app's checkout, it reads that worktree. An app other than the root with its own
+// coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
+// declares in `crews` without its instructions file, or whose file is also an app's instructions.
+// So is a checkout without exactly one Git remote, and one whose remote has no HEAD ref.
 // Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -21,7 +21,7 @@ import { type GitRunner, systemGit } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
-import { type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
+import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -214,7 +214,7 @@ function checkApp(
   return {
     findings: [...layoutFindings, ...work.findings, ...checkSummaries(hostname(), limits, path)],
     report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
-    warnings: summaryWarnings(limits, path),
+    warnings: summaryWarnings(limits, summarySizes(path)),
   };
 }
 

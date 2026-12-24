@@ -26,6 +26,8 @@ function keyed(item: Item): Map<string, Entry> {
   return new Map(item.entries.map((entry) => [entryKey(item, entry), entry]));
 }
 
+const isClosed = (item: Item) => item.entries.some(({ kind }) => kind === "work.finished");
+
 /** `remote` followed by the entries of `local` whose keys it lacks. */
 function union(remote: Item, local: Item): Item {
   const published = keyed(remote);
@@ -53,7 +55,8 @@ export function combine(base: Item | undefined, local: Item, remote: Item): Item
   for (const [key, entry] of published) {
     const own = mine.get(key);
     if (own === undefined) {
-      remoteAdded = true;
+      // `store prune` keeps only the close of a finished item: an entry seen before is not new.
+      remoteAdded ||= !(isClosed(local) && seen.has(key));
     } else if (!same(own, entry) && !(seen.has(key) && same(seen.get(key), entry))) {
       return undefined;
     }
@@ -104,7 +107,7 @@ export type Resolution = "local" | "published";
 
 /**
  * Three-way reconcile of an app's journal: the last tip this clone saw (`base`), the local items
- * and the remote tip. Returns the merged journal to publish, the entries each local item lacks
+ * and the remote tip. Returns the merged journal to publish, the entries each open local item lacks
  * (`incoming`), the `diverged` IDs, where both sides changed the item, and the `conflicts`: the
  * diverged items, items `admit` refuses and every item that depends on one. A conflicting item
  * keeps its remote form and imports nothing; the local form is never published or replaced.
@@ -165,7 +168,8 @@ export function reconcile(
     merged.set(id, next);
     const have = keyed(item);
     const lacking = next.entries.filter((entry) => !have.has(entryKey(item, entry)));
-    if (lacking.length > 0) {
+    // Nothing may follow a close, so a closed local item imports nothing.
+    if (lacking.length > 0 && !isClosed(item)) {
       incoming.set(id, lacking);
     }
   }

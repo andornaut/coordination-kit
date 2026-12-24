@@ -1,5 +1,6 @@
-// `store prune`: replace the journal with the events that still carry live state and, with a cutoff,
-// those of the records that ended at or after it.
+// `store prune`: replace the journal with the events that still carry live state and, with a
+// cutoff, those of the records that ended at or after it. `summary close` removes the events of the
+// work it deletes.
 import { type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { payloadText } from "../eventCodec.ts";
@@ -11,7 +12,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
 
 /**
  * Whether a recorded event still carries live state, judged by its view under current names. Open
- * messages keep their send and takes, an outstanding wake its events, a crew its latest
+ * messages keep their send and takes, an outstanding wake its events, a session its latest
  * session and an open work item its records. A finished work item keeps only its finish, which
  * closes it whatever its work file says. Closed messages, settled wakes and earlier sessions go.
  * Every other kind stays: questions number their IDs from the records they keep.
