@@ -44,7 +44,7 @@ It installs Coordination Kit and Workspace Kit, writes their configuration, chec
 | [Reference](docs/reference/README.md) | Command syntax and reports, and `workspace-kit.json` keys                                 |
 | [Design](docs/design/README.md)       | Ownership across the kits, sessions, startup instructions, wakes and the runner lifecycle |
 
-The [documentation map](docs/README.md) links every page.
+The [documentation map](docs/README.md) links every page. The [summaries](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/README.md) hold the decisions, their reasons and the known gaps by topic.
 
 ## Contribute
 

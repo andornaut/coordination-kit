@@ -170,7 +170,7 @@ downtime. Each release's notes list its required changes.
    `delivery-kit runner stop --root ROOT`.
 2. Install the exact package set at the workspace root, with the archive URL of
    each kit's release, and apply the configuration changes and migrations of the
-   release notes. `workspace-kit init` never changes the version of an installed kit.
+   release notes. `workspace-kit init` upgrades no kit: it keeps the versions that `package.json` names.
 
    ```sh
    npm install --save-dev --strict-peer-deps --ignore-scripts \

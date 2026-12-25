@@ -1,5 +1,8 @@
 # Commands
 
+[Setup, commands and docs](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/setup-commands-and-docs.md) has the reasons behind the setup, the options and
+the output.
+
 ## Usage
 
 ```text

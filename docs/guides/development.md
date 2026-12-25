@@ -13,6 +13,8 @@ scripts with ESLint. The `make` targets need only Docker.
 
 ## Conventions
 
+Read the [summaries](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/README.md) of the topic that you change, and update them with a rule that changes.
+
 Every Boolean that can be omitted defaults to false, so omitting it means
 false: configuration keys, CLI options, environment settings, and in code
 optional parameters, option-object keys and optional fields. Where true is
@@ -39,7 +41,8 @@ is below twice the CPU count.
 | `make pack COMMIT=SHA OUT=DIR` | Builds the [release archive](#release-archive) of a commit into the new directory DIR                   |
 
 The npm scripts name each step, and the targets run them. The docs check, `npm run lint:docs`, fails
-when a doc outside `docs/work/` is not in `files` of `package.json`, or when a packaged doc links by
+when a doc in `docs/`, `docs/guides/`, `docs/reference/` or `docs/design/` is not in `files` of
+`package.json`, or when a packaged doc links by
 relative path to a file that is not. Link to those with their GitHub URL.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
@@ -50,8 +53,9 @@ without the override.
 ### Package check
 
 The package ships `LICENSE`, `README.md`, `dist/cli.js`, the docs that
-`package.json` `files` lists and, in the [release archive](#release-archive),
-`SOURCE_COMMIT`, but not `docs/work/`. Add each new shipped doc to
+`package.json` `files` lists, the setup skill and, in the
+[release archive](#release-archive), `SOURCE_COMMIT`, but not `docs/work/` or
+`docs/summaries/`. Add each new shipped doc to
 `files`. `node scripts/package-check.ts [ARCHIVE]` inspects ARCHIVE, a release
 asset, or without it packs the build. It fails when:
 
@@ -64,7 +68,7 @@ asset, or without it packs the build. It fails when:
 - `dist/cli.js` is not executable, imports anything other than `node:`
   modules, or fails `--help` or `--version`;
 - the [README](../../README.md#get-started) or
-  [getting started](getting-started.md#install-and-register-the-workspace) does
+  [getting started](getting-started.md#examples) does
   not name the archive of `VERSION`, or names another version's.
 
 ## CI

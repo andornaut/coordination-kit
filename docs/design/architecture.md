@@ -541,8 +541,8 @@ The runner reports are described under [status](../reference/commands.md#status)
 Workspace Kit runs the workspace's installed Coordination Kit CLI with
 `--root` set to the workspace and without the caller's native session IDs, so
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
-imports no Coordination Kit modules and reads none of its files. It asks for JSON
-with `--format json` in each call to Coordination Kit and Delivery Kit.
+imports no Coordination Kit modules and reads none of its state files. It asks
+Coordination Kit and Delivery Kit for each report with `--format json`.
 
 | Command                                        | Workspace Kit uses                                                                                                                                                                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -594,5 +594,13 @@ package set before changing it; see
 
 ## Topics
 
+- The summaries hold the decisions, their reasons and the known gaps:
+  [sessions and crews](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/sessions-and-crews.md),
+  [start, stop and recovery](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/start-stop-and-recovery.md),
+  [session groups and checkouts](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/session-groups-and-checkouts.md),
+  [Codex, Vibe, Pi and Pi Roam](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/codex-vibe-pi-and-pi-roam.md),
+  [startup instructions](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/startup-instructions.md),
+  [kits and delivery runner](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/kits-and-delivery-runner.md) and
+  [setup, commands and docs](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/setup-commands-and-docs.md).
 - [Work tracking](work-tracking.md) records where the kit's approved work and
   its progress live.
