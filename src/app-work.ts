@@ -7,7 +7,7 @@ import type { AppDelivery } from "./delivery-runner.ts";
 import { type Problem, problem } from "./problems.ts";
 import { errorMessage } from "./values.ts";
 
-/** How an agent reports the work to the user. The facts above it do not cover what the agent knows itself. */
+/** How an agent reports the work to the user. The report does not cover what the agent knows itself. */
 export const WORK_INSTRUCTIONS = [
   "When the user asked for the status, answer with one table: Work, State, Next step.",
   "- States, in this order: waiting for you, live, ships next, in progress, planned.",

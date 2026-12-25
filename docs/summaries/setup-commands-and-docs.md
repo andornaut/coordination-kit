@@ -48,8 +48,11 @@ commands share one grammar, and those that report results one report form, which
   tmux hook runs it ([output](../reference/commands.md#output-and-exit-status)).
 - `status` ends with the next commands only when one applies, so that a user need not look them up
   ([status](../reference/commands.md#status)).
-- `status` also reports the work of each app and how an agent tells the user about it. It replaces a skill,
+- `status` also reports the work of each app, and `--instructions` how an agent tells the user about it. It replaces a skill,
   because no kit needs an installed skill (wk-0039)
+  ([instructions for agents](../design/architecture.md#instructions-for-agents)).
+- `--instructions` prints how an agent uses a result, and a command that people also run only names it, so
+  that they do not read text for agents (wk-0040)
   ([instructions for agents](../design/architecture.md#instructions-for-agents)).
 - `status` exits 1 only when it could not read a source. Problems that it lists do not count (wk-0030).
 

@@ -310,6 +310,8 @@ export interface Request {
   now: boolean;
   /** regroup: wait until each session is idle. */
   whenIdle: boolean;
+  /** Print only the instructions for agents. */
+  instructions: boolean;
   /** start: the directories that the user agrees to trust. */
   trust: string[];
   /** init: the checkouts to register. */

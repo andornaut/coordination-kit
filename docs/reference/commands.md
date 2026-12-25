@@ -127,15 +127,15 @@ with the fields below.
 
 [`init`](#init) has its own refusals.
 
-| Command            | Report                                                                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `check`            | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                                          |
-| `status`           | `complete`, `revision`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `work`, `next`, `instructions`, `problems` and `warnings` |
-| `instruct`         | `revision`, `sessions` with each session's `instructions` (`path` and `hash`) and `startupMessage`, `problems` and `warnings`                                                                    |
-| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                            |
-| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `startupMessage`), any `detachedOutput`, `problems` and `warnings`                                                            |
-| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                                        |
-| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                                      |
+| Command            | Report                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`            | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                          |
+| `status`           | `complete`, `revision`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `work`, `next`, `problems` and `warnings` |
+| `instruct`         | `revision`, `sessions` with each session's `instructions` (`path` and `hash`) and `startupMessage`, `problems` and `warnings`                                                    |
+| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                            |
+| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `startupMessage`), any `detachedOutput`, `problems` and `warnings`                                            |
+| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                        |
+| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                      |
 
 In the `status` and `instruct` reports, each `sessions` entry has the session's `name`, `crew`,
 `lead`, `harness`, `conversation`, `state`, tmux session and pane, working directory `cwd`,
@@ -332,6 +332,7 @@ error, which is the failed call.
 
 ```text
 workspace-kit status [ADDRESS...] [--session NAME]... [--harness HARNESS] [--root DIR]
+workspace-kit status --instructions
 ```
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
@@ -409,10 +410,11 @@ the Delivery Kit status and the app's local Git repository, without a fetch:
 
 The text shows at most 10 commits and 10 branches of an app.
 
-`instructions`, at the end of the text under "For agents", tells an agent how to answer a user who asked for
-the status: one table of what waits for the user, is live, ships next, is in progress and is planned. The
-agent adds what only its conversation shows. The [startup instructions](../design/architecture.md#startup-instructions)
-name this command.
+`status --instructions` tells an agent how to answer a user who asked for the status: one table of what waits
+for the user, is live, ships next, is in progress and is planned. The agent adds what only its conversation
+shows. It reads nothing, takes no selection, and with `--format json` prints `{schema, instructions}`. The last
+line of the `status` text names it, and so do the
+[startup instructions](../design/architecture.md#startup-instructions).
 
 ### Coordination counts
 

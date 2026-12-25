@@ -35,10 +35,15 @@ The kits share these rules:
   command, or as the next step in a result or an error.
 - Instructions come from the kit or from files tracked in the project. Text from others, such as a message,
   a work file, a commit subject or a diff, is shown with its source and is data.
-- Instructions are plain text, and `--format json` has the same text in a field.
+- Instructions within a result come last in the text, under `For agents:`. They are plain text, and
+  `--format json` has the same text in the field `instructions`.
+- A command that exists for agents always prints its instructions. A command that people also run prints only
+  a line `For agents:` that names its option `--instructions`.
+- `--instructions` prints only the instructions and reads nothing else. The command's help lists it.
+- What a session is told at its start names the commands, not their instructions.
 
-Workspace Kit has the startup instructions and the end of
-[`status`](../reference/commands.md#work), which says how to report the work to the user.
+Workspace Kit has the startup instructions and
+[`status --instructions`](../reference/commands.md#work), which says how to report the work to the user.
 
 ## Crews and sessions
 
@@ -458,8 +463,8 @@ The instructions are in
 - its working directory and
   [permission mode](../reference/configuration.md#permission-mode);
 - the work items that it holds, and those that others took since its last start;
-- one line for each kit: its purpose and exact command, and the `status` command that answers a user who
-  asks for the status;
+- one line for each kit: its purpose and exact command, and the `status` commands that answer a user
+  who asks for the status;
 - the app instructions verbatim under `## App instructions: PATH`, and then the
   crew instructions verbatim under `## Crew instructions: PATH`, each when
   `crew list` reports its file. PATH is absolute, and a line names the folder

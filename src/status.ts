@@ -26,8 +26,20 @@ import { errorMessage } from "./values.ts";
 
 /** Run a parsed `status`. It exits 1 when it could not read a source. */
 export async function runStatus(ports: Ports, request: Request): Promise<number> {
-  const report = await statusReport(requestContext(ports, request), request);
+  const { output = console.log } = ports;
+  const json = request.format === "json";
+  if (request.instructions) {
+    const instructions = WORK_INSTRUCTIONS.join("\n");
+    output(json ? JSON.stringify({ schema: 1, instructions }) : instructions);
+    return EXIT_OK;
+  }
+  const context = requestContext(ports, request);
+  const report = await statusReport(context, request);
   printReport(ports, request, "answer", report);
+  if (!json) {
+    const command = workspaceCommand(context.crewList.root, "status --instructions");
+    output(`For agents: to report this to the user, run ${command}`);
+  }
   return report.complete ? EXIT_OK : EXIT_PROBLEMS;
 }
 
@@ -187,7 +199,6 @@ async function statusReport(context: SessionContext, request: Request) {
     sessions: sessions.map((session) => reportedSession(session)),
     work,
     next: nextSteps(root, sessions, paused),
-    instructions: WORK_INSTRUCTIONS.join("\n"),
     problems,
     warnings,
   };

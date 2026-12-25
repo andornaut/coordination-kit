@@ -144,6 +144,10 @@ const options: Record<string, OptionSpec> = {
     description:
       "Select the session NAME, as workspace-kit status prints it. Can be given more than once.",
   },
+  instructions: {
+    type: "boolean",
+    description: "Print only how an agent reports the result to the user, and read nothing.",
+  },
   all: {
     type: "boolean",
     description: "Select every session.",
@@ -196,15 +200,15 @@ const commands: Record<string, CommandSpec> = {
   },
   status: {
     selects: "optional",
-    options: SELECTORS,
+    options: [...SELECTORS, "instructions"],
     title: "Report sessions, crews, wakes, the delivery runner and the work of each app.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane, conversation " +
       "and group, coordination-kit crew check, the workspace wake pause, each crew's " +
       "pending questions and unread messages, and delivery-kit status for " +
       "the runner. For each app of the selected crews, report what is live, which commits ship " +
-      "next, the open branches and the open work items, read without a fetch, and say how an " +
-      "agent reports them to the user. The problems that it lists do not change the exit code, and a source that " +
+      "next, the open branches and the open work items, read without a fetch. " +
+      "The problems that it lists do not change the exit code, and a source that " +
       "could not be read makes it 1. Without a selection, report every session. The text gives " +
       "each session's state, pane and whether it is the lead. Its conversation, group and " +
       "working directory, and each delivery app, need --format json.",
@@ -487,6 +491,7 @@ function parseRequest(command: string, args: string[]): Request {
     format: values.format === "json" ? "json" : "text",
     now: values.now === true,
     whenIdle: values["when-idle"] === true,
+    instructions: values.instructions === true,
     count: Number(count),
     trust: list(values.trust),
     apps: list(values.app),
@@ -516,6 +521,9 @@ function parseRequest(command: string, args: string[]): Request {
     throw usage("--harness creates sessions in a crew, so it cannot be combined with --session");
   }
   const selected = given.length > 0 || sessions.length > 0 || harness !== undefined;
+  if (selected && request.instructions) {
+    throw usage("--instructions cannot be combined with ADDRESS, --session or --harness");
+  }
   if (selected && all) {
     throw usage("--all cannot be combined with ADDRESS, --session or --harness");
   }

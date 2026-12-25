@@ -10,9 +10,10 @@ import { readWorkList, type WorkItem } from "./coordination-cli.ts";
 import type { AppDelivery } from "./delivery-runner.ts";
 import { printReport } from "./report.ts";
 import { runStatus } from "./status.ts";
-import { command } from "./testing/command.ts";
+import { command, parseCommand } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
 import { codes, emptyRoot, workspace } from "./testing/workspace.ts";
+import type { Ports } from "./types.ts";
 
 const item: WorkItem = {
   id: "ada-0002",
@@ -142,7 +143,6 @@ test("status reports the work of the selected crews' apps, and is incomplete wit
   const ada = await run(status, "ada");
   assert.deepEqual([ada.code, ada.report.complete, ada.report.problems], [0, true, []]);
   assert.deepEqual(ada.report.work[0].items, [item]);
-  assert.match(ada.report.instructions, /one table: Work, State, Next step/);
   const every = await run(status);
   assert.deepEqual([every.code, every.report.complete], [1, false]);
   assert.deepEqual(every.report.problems, [
@@ -167,7 +167,7 @@ test("a work list that Coordination Kit could not complete is read, and says tha
   assert.deepEqual([list("available"), list("unavailable")], [true, false]);
 });
 
-test("the text shows the work of each app, and the agent's instructions last", () => {
+test("the text shows the work of each app", () => {
   const live = { commit: "c".repeat(40), tag: "v1", at: "2026-12-25T10:00:00Z" };
   const branch = { branch: "ada-0002", worktree: null, at: "2026-12-25T11:00:00Z" };
   const none = { nextDelivery: null, branches: [], items: [], shipsNext: null };
@@ -189,7 +189,6 @@ test("the text shows the work of each app, and the agent's instructions last", (
       { ...none, app: "eve", live: null },
       { ...none, app: "zoe" },
     ],
-    instructions: "Answer with a table.",
     problems: [],
     warnings: [],
   });
@@ -206,7 +205,31 @@ test("the text shows the work of each app, and the agent's instructions last", (
     "  eve: nothing deployed or tagged",
     "  zoe: what is live is unknown",
     "No problems",
-    "For agents:",
-    "Answer with a table.",
   ]);
+});
+
+test("status --instructions reads nothing, and the text of status only names it", async (t) => {
+  const printed: string[] = [];
+  const text = (ports: Ports, ...args: string[]) =>
+    runStatus(
+      { ...ports, output: (line) => printed.push(line) },
+      parseCommand(["status", ...args]),
+    );
+  const nothing = { ck: () => assert.fail("it reads nothing") };
+  assert.equal(await text(nothing, "--instructions"), 0);
+  assert.equal(await text(nothing, "--instructions", "--format", "json"), 0);
+  assert.match(printed[0]!, /one table: Work, State, Next step/);
+  assert.deepEqual(JSON.parse(printed[1]!), { schema: 1, instructions: printed[0] });
+  assert.throws(
+    () => parseCommand(["status", "ada", "--instructions"]),
+    /--instructions cannot be combined with ADDRESS/,
+  );
+  const { ports, root, run } = workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })]);
+  await text(ports, "--root", root);
+  assert.equal(
+    printed.at(-1),
+    "For agents: to report this to the user, run " +
+      `npm --prefix '${root}' exec -- workspace-kit status --instructions --root '${root}'`,
+  );
+  assert.ok(!("instructions" in (await run(command(runStatus, "status"))).report));
 });

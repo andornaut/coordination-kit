@@ -90,7 +90,8 @@ export function startupInstructions(
     "",
     ...kitCommands(root, delivery),
     "When the user asks for the status, or what is live, in progress or next, run " +
-      `${workspaceCommand(root, `status ${crew.app}`)}.`,
+      `${workspaceCommand(root, `status ${crew.app}`)}, and for how to report it, ` +
+      `${workspaceCommand(root, "status --instructions")}.`,
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");

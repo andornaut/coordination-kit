@@ -242,9 +242,7 @@ export function printReport(
   const text = reportText(rest);
   const lines = problemLines(rest);
   if (problemsAre === "answer") {
-    const { instructions } = rest;
-    const agent = typeof instructions === "string" ? ["For agents:", instructions] : [];
-    output([text, ...lines, countLine(rest), ...agent].filter(Boolean).join("\n"));
+    output([text, ...lines, countLine(rest)].filter(Boolean).join("\n"));
     return;
   }
   if (text) {
