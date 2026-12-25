@@ -4,6 +4,7 @@
 import { join } from "node:path";
 
 import { writeDurable } from "../core/files/durable.ts";
+import { type PrivateText, privateText } from "../core/privateText.ts";
 import { withStore } from "../store/context.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
@@ -23,17 +24,43 @@ interface NewWork {
   readonly approved?: string;
 }
 
+const PRIVATE_TEXT: Readonly<Record<PrivateText, string>> = {
+  "home-path": "a home-directory path",
+  "host-name": "this machine's host name",
+  "session-uuid": "a UUID, such as a message or session ID",
+};
+
+/** Refuse text that `check` rejects in a work file, before it reaches the Git history. */
+function publicText(hostname: string, option: string, value: string): void {
+  const [kind] = privateText(hostname, value);
+  if (kind !== undefined) {
+    throw new ReasonedStoreError(
+      "text-not-public",
+      `${option} contains ${PRIVATE_TEXT[kind]}, and the work file is public; leave it out`,
+    );
+  }
+}
+
 /**
  * `work new`: write `docs/work/<id>.md` under the app's path without committing it. An ID with a
  * work file on the default branch or in the worktree is `work-file-exists`; one the store records
- * as work or the summaries on that branch cover is `work-exists`.
+ * as work or the summaries on that branch cover is `work-exists`. Text that `check` rejects, such as
+ * a UUID or `hostname`, is `text-not-public`.
  */
-export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
+export async function workNew(
+  hostname: string,
+  context: WorkContext,
+  item: ItemRef,
+  input: NewWork,
+) {
   workText(input.title, "title-invalid");
   workText(input.scope, "scope-invalid");
   if (input.approved !== undefined) {
     workText(input.approved, "approval-invalid");
+    publicText(hostname, "--approved", input.approved);
   }
+  publicText(hostname, "--title", input.title);
+  publicText(hostname, "--scope", input.scope);
   if (readMainWorkFile(context.git, item.app, item.id) !== null) {
     throw new ReasonedStoreError(
       "work-file-exists",

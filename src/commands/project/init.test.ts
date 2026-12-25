@@ -151,13 +151,6 @@ describe("standalone init", () => {
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
     const project = basename(root);
-    expect(await run(init, root)).toMatchObject({
-      code: EXIT_USAGE,
-      err:
-        "coordination-kit: --short SHORT: is required: app ID exceeds 8 characters; pass a short " +
-        `name of lowercase letters, digits, dashes and underscores for app "${project}"\n` +
-        "Hint: run coordination-kit init --help\n",
-    });
     expect(await run(init, root, "--short", "Sample")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
@@ -251,16 +244,27 @@ describe("standalone init", () => {
     });
   });
 
-  it("requires explicit short and display names for a long app ID and preserves them on retry", async () => {
+  it("sets up a long app ID without labels and repeats", async () => {
+    const root = fixture();
+    const id = "a".repeat(40);
+    for (let round = 0; round < 2; round++) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(init, root, "--app", id)).toMatchObject({
+        code: EXIT_OK,
+        json: { app: id },
+      });
+    }
+    expect(readJson(join(root, "coordination-kit.json"))).toEqual({
+      apps: { [id]: { path: "." } },
+      schema: 3,
+    });
+    expect(loadLayout(root).config.apps[id]).toMatchObject({ name: id, short: id });
+  });
+
+  it("limits explicit short and display names and preserves them on retry", async () => {
     const root = fixture();
     const id = "a".repeat(33);
     const name = "N".repeat(32);
-    expect(await run(init, root, "--app", id)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining(
-        `--name NAME: is required: app ID exceeds 32 characters; pass a display name for app "${id}"`,
-      ),
-    });
     expect(
       await run(init, root, "--app", id, "--short", "ninechars", "--name", name),
     ).toMatchObject({
@@ -641,7 +645,7 @@ describe("standalone crew join", () => {
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
       expect((await fromEnv(env, cwd, ...argv, "status")).err).toContain(
-        `${join(realpathSync(root), "below", "coordination-kit.json")} (config-missing)`,
+        `${join(realpathSync(root), "below", "coordination-kit.json")} does not exist; `,
       );
     }
     // init alone refuses a linked worktree, and a folder below the top of a checkout.

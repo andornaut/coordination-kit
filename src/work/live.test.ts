@@ -798,8 +798,13 @@ describe("work commands", () => {
       record: { id: "sk-0001", state: "started" },
       workFile: null,
     });
+    const { events } = await workHistoryOf(kit, itemOf(kit, KIT, "sk-0001"));
+    expect(events.map(({ kind }) => kind)).toContain("work.started");
     commit(fixture.kit, "Remove the proposed item", { "docs/work/sk-0002.md": null });
     expect(await refusal(() => workShow(kit, itemOf(kit, KIT, "sk-0002")))).toBe(
+      "work-file-missing",
+    );
+    expect(await refusal(() => workHistoryOf(kit, itemOf(kit, KIT, "sk-0002")))).toBe(
       "work-file-missing",
     );
   });

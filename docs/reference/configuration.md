@@ -68,11 +68,11 @@ Its key in `apps` is the app ID.
   such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
   [wake failure reports](#wake-failure-reports).
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
-  letter or digit. Defaults to the app ID if it fits; otherwise `name` is required. `crew list` reports it.
-- `short`: a short name other tools use in labels, such as window names. It is a slug of
-  at most eight characters. Defaults to the app ID if it fits; otherwise `short` is required. Two apps may not share one, and an app's `short` may not
-  be another app's ID (`config-invalid`). Coordination Kit only reports it, in
-  [crew list](commands.md#crew-list); it is not an address.
+  letter or digit. Defaults to the app ID, of any length. `crew list` reports it.
+- `short`: a short name for the app. It is a slug of
+  at most eight characters. Defaults to the app ID, of any length. Two apps may not share one, and an app's `short` may not
+  be another app's ID (`config-invalid`). It starts the
+  session names of an app with several crews, such as `dash-builder`; it is not an address.
 - `crews`: two or more crew names. Omit it for a single-crew app.
 - `defaultCrew`: one of `crews`, required with `crews`, so adding a crew means choosing one. It is
   the crew `msg send --to APP` and `crew join APP` use, and the crew
@@ -91,11 +91,11 @@ A single-crew app has one crew whose key is the app ID, such as `workspace`. An 
 one crew key per crew, `APP/CREW`, such as `dashboard/builder`. These keys are the keys of the
 [registry](registry.md); an [address](commands.md#addresses) `APP` targets every crew of the app.
 
-Adding `crews` to a single-crew app changes its crew key from `APP` to `APP/CREW`. Until the
-registry follows, every command that reads it refuses with `registry-crew-unconfigured`, its
-`reason` naming the stale key `APP`. With the app's sessions stopped, rename that
-key under `crews` in `.coordination-kit/registry.json` to the crew it now names, such as
-`dashboard/builder`, keeping its record. Removing `crews` needs the reverse rename.
+Add a crew with [crew add](commands.md#crew-add), which moves the app's sessions, history and work
+files to the new crew keys. No command turns an app with crews back into a single-crew app. After
+removing `crews` by hand, with the app's sessions stopped, change the `crew` of its sessions in
+`.coordination-kit/registry.json` from `APP/CREW` to `APP`. Until then every command that reads the
+registry refuses with `registry-crew-unconfigured`, its `reason` naming the stale key.
 
 App IDs and crew names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,

@@ -64,7 +64,7 @@ interface WorkCheck {
 const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
   "home-path": "contains a home-directory absolute path",
   "host-name": "contains this machine's host name",
-  "session-uuid": "contains a session UUID pattern",
+  "session-uuid": "contains a UUID, such as a message or session ID",
 };
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 

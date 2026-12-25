@@ -104,16 +104,12 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   if (!checkObject(issues, at, shape, value)) {
     return undefined;
   }
-  if (value.name === undefined && id.length > MAX_NAME_LENGTH) {
-    issues.add(`${at}/name`, `is required: app ID exceeds ${MAX_NAME_LENGTH} characters`);
-  } else if (typeof value.name === "string" && value.name.length > MAX_NAME_LENGTH) {
+  if (typeof value.name === "string" && value.name.length > MAX_NAME_LENGTH) {
     issues.add(`${at}/name`, `must be at most ${MAX_NAME_LENGTH} characters`);
   } else if (value.name !== undefined) {
     checkName(issues, `${at}/name`, NAME_PATTERN, value.name);
   }
-  if (value.short === undefined && id.length > MAX_SHORT_LENGTH) {
-    issues.add(`${at}/short`, `is required: app ID exceeds ${MAX_SHORT_LENGTH} characters`);
-  } else if (typeof value.short === "string" && value.short.length > MAX_SHORT_LENGTH) {
+  if (typeof value.short === "string" && value.short.length > MAX_SHORT_LENGTH) {
     issues.add(`${at}/short`, `must be at most ${MAX_SHORT_LENGTH} characters`);
   } else if (value.short !== undefined) {
     checkSlug(issues, `${at}/short`, "short name", value.short);

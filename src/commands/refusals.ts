@@ -42,7 +42,7 @@ export const REASONS: Readonly<Record<string, string>> = {
     "name the item in supersedes of its successor's work file on the default branch",
   "text-invalid": "the answer must be one line of at most 1000 characters",
   "text-not-public":
-    "the answer goes into a public work file; leave out home paths, UUIDs and host names",
+    "the text goes into a public work file; leave out home paths, UUIDs and host names",
   "text-secret": "the text has the shape of a secret; leave the value out",
   "title-invalid":
     "a question title is at most 4096 bytes of UTF-8 without carriage returns; " +

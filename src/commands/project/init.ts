@@ -141,9 +141,8 @@ function optionProblem(issue: string, app: string, values: Values): string {
 
 function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSettings) {
   const project = text(values, "app") ?? existing?.project.id ?? defaultApp;
-  const previous = existing?.apps[existing.project.id];
-  const name = text(values, "name") ?? previous?.name;
-  const short = text(values, "short") ?? previous?.short;
+  const name = text(values, "name");
+  const short = text(values, "short");
   try {
     // Several crews name the first as the default crew `msg send --to APP` and `crew join APP` use,
     // and keep their instructions in the default instructions root `docs/crews`.

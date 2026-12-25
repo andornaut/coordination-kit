@@ -1,6 +1,8 @@
 // The `work` family. An item is described by its work file on the app's default branch, which
 // `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
 // working directory (or the only app).
+import { hostname } from "node:os";
+
 import { parseAddress } from "../core/address.ts";
 import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
@@ -211,7 +213,7 @@ export const workNew = work(
         : (wellFormed("--ai-review", review, /^(required|off)$/, "required or off") as
             "required" | "off");
     const approved = text(values, "approved");
-    const created = await createWork(context, item, {
+    const created = await createWork(hostname(), context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
       owner: ownerOf(item.app, text(values, "crew")),

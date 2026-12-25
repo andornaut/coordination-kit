@@ -163,7 +163,7 @@ These codes are transient and exit 1 rather than 3:
 | `ai-review-provider-failure`                    | The reviewer could not be run.                                              |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
-`config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
+`config-missing` (the root has no `coordination-kit.json`; `reason` names its expected path),
 `config-invalid` (it does not parse or validate), `registry-invalid`, `registry-crew-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown` or `app-unknown`.
 `address-unknown`, `app-unknown`, `crew-unknown`, `recipient-unknown` and `owner-unknown` carry
@@ -233,8 +233,8 @@ coordination-kit init [--app ID] [--name NAME] [--short SHORT] [--crew CREW]...
 
 Sets up the primary checkout as a standalone root with one app: writes `coordination-kit.json` with one app at
 `.` (its ID from `--app`, else the checkout directory name; several crews from `--crew`, the
-first as `defaultCrew`, else a single-crew app). Supply `--short` for an ID over eight characters
-and `--name` for an ID over 32 characters; see [app name limits](configuration.md#apps-and-crews).
+first as `defaultCrew`, else a single-crew app). `--short` and `--name` set the
+app's optional [short and display names](configuration.md#apps-and-crews).
 It creates `docs/work/`, and prints one line per file, `Created`, `Updated` or `Kept`, then the
 `crew join` command for each crew and a `work list` command (`scaffold.next` in the JSON), spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
 it writes a managed `coordination-kit: standalone` section there and, when Git does not already
@@ -1076,7 +1076,8 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
 coordination-kit work history WORK
 ```
 
-Prints a work-file item's store events in order.
+Prints a work item's store events in order, also once its work file is deleted. An item with neither a
+work file nor a store record is `work-file-missing`.
 
 ### work new
 
@@ -1100,6 +1101,10 @@ or in the worktree is `work-file-exists`, and one the store records as work or t
 summaries is `summary-index-invalid`.
 The JSON is `{schema, app, id, path, status, next, sync}`, where `next` is `work take APP:WORK_ID`, to
 run once the file is committed.
+
+A title, scope or approval that holds a home-directory path, a UUID or this machine's host name is
+`text-not-public`, because [check](#check) rejects it in a work file. Name an approval by person and
+date, not by message ID.
 
 ### work take
 

@@ -68,6 +68,25 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       ...["take", "sample-0001", "--parent", ":x"],
     );
     const path = join(repo, "docs", "work", "sample-0001.md");
+    // Text that `check` rejects in a work file is refused before the file exists.
+    const id = "00000000-0000-4000-8000-000000000001";
+    const refusals = [
+      ["--title", `Handle ${id}`, "a UUID"],
+      ["--scope", "Read /home/someone/notes.", "a home-directory path"],
+      ["--approved", `message ${id}`, "a UUID"],
+    ] as const;
+    await Promise.all(
+      refusals.map(async ([option, value, kind]) => {
+        const given = { "--scope": "Check.", "--title": "Review", [option]: value };
+        const argv = Object.entries(given).flat();
+        const refused = await run(repo, "work", "new", "sample-0001", ...argv);
+        expect(refused, option).toMatchObject({ code: 3, json: null });
+        expect(refused.err, option).toContain(
+          `"text-not-public","reason":"${option} contains ${kind}`,
+        );
+      }),
+    );
+    expect(existsSync(path)).toBe(false);
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toEqual({
       code: 0,
       err: "",

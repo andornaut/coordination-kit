@@ -331,7 +331,10 @@ function domainRefusal(error: unknown): Refusal | undefined {
     return { code: "address-unknown", reason: reasonLine(error.address) };
   }
   if (error instanceof ConfigMissing) {
-    return { code: "config-missing", reason: reasonLine(error.path) };
+    return {
+      code: "config-missing",
+      reason: reasonLine(`${error.path} does not exist; run init, or name the root with --root`),
+    };
   }
   if (error instanceof ConfigInvalid) {
     return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };

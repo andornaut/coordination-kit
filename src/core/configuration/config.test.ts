@@ -108,12 +108,6 @@ describe("validateConfig", () => {
   });
 
   it.each([
-    ["ninechars", { path: "." }, "/apps/ninechars/short: is required: app ID exceeds 8 characters"],
-    [
-      "a".repeat(33),
-      { path: ".", short: "long" },
-      `/apps/${"a".repeat(33)}/name: is required: app ID exceeds 32 characters`,
-    ],
     ["a", { path: ".", short: "ninechars" }, "/apps/a/short: must be at most 8 characters"],
     ["a", { path: ".", name: "N".repeat(33) }, "/apps/a/name: must be at most 32 characters"],
   ])("refuses invalid effective labels on %s", (id, entry, message) => {

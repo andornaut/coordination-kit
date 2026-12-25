@@ -638,22 +638,28 @@ interface ShowOutput {
   readonly record: RecordView | null;
 }
 
+/** The item's target, or the `work-file-missing` refusal of an item without a work file. */
+function targetIfPresent(
+  context: WorkContext,
+  item: ItemRef,
+): { readonly at?: Target; readonly missing?: StoreError } {
+  try {
+    return { at: target(context, item) };
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "work-file-missing") {
+      return { missing: error };
+    }
+    throw error;
+  }
+}
+
 /**
  * `work show`: the item's work file and store record, its assignment, branch and worktree. An item
  * whose work file is missing shows its store record, as `work list` lists it; without one it is
  * `work-file-missing`.
  */
 export async function workShow(context: WorkContext, item: ItemRef) {
-  let at: Target | undefined;
-  let missing: StoreError | undefined;
-  try {
-    at = target(context, item);
-  } catch (error) {
-    if (!(error instanceof StoreError && error.code === "work-file-missing")) {
-      throw error;
-    }
-    missing = error;
-  }
+  const { at, missing } = targetIfPresent(context, item);
   const ref = at?.ref ?? checkRef({ id: item.id, repository: item.app.id });
   const { record, shown } = await withStore(
     context,
@@ -682,6 +688,7 @@ export async function workShow(context: WorkContext, item: ItemRef) {
   return { ...shown, ...(await placement(context, placed, record)) };
 }
 
+/** `work history`: the item's store events, also once its work file is deleted. */
 export async function workHistoryOf(
   context: WorkContext,
   item: ItemRef,
@@ -691,12 +698,15 @@ export async function workHistoryOf(
   readonly id: string;
   readonly events: readonly WorkHistoryEntry[];
 }> {
-  const at = target(context, item);
+  const { at, missing } = targetIfPresent(context, item);
+  const ref = at?.ref ?? checkRef({ id: item.id, repository: item.app.id });
   return withStore(
     context,
     (store) => {
-      const events = workHistory(store, at.ref);
-      return { app: at.app.id, events, id: at.ref.id, schema: 1 as const };
+      if (missing !== undefined && readWorkRecord(store, ref) === null) {
+        throw missing;
+      }
+      return { app: item.app.id, events: workHistory(store, ref), id: ref.id, schema: 1 as const };
     },
     { existingOnly: true },
   );

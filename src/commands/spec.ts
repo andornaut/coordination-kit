@@ -153,8 +153,8 @@ export const SPECS = {
     forms: [["[CREW...]"]],
     options: {},
     summary:
-      "check each session's conversation on its harness and whether it runs; exit 1 unless all " +
-      "pass",
+      "show whether each session's conversation exists on its harness and whether it runs; exit 1 " +
+      "only when the Codex control socket does not answer",
   },
   "crew add": {
     forms: [["APP/NEW"]],
@@ -267,7 +267,7 @@ export const SPECS = {
   "work history": {
     forms: [["WORK"]],
     options: {},
-    summary: "print a work-file item's store events in order",
+    summary: "print a work item's store events in order, also once its work file is deleted",
   },
   "work new": {
     forms: [["WORK", "title", "scope", "crew?", "ai-review?", "approved?"]],

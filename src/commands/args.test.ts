@@ -231,10 +231,12 @@ describe("the verb wrapper", () => {
 
   it("refuses a root without its configuration", async () => {
     const missing = join(makeFixture().base, "missing");
-    // The reason names the configuration file the root needs.
+    // The reason names the configuration file the root needs and what to do.
+    const path = join(missing, "coordination-kit.json");
+    const reason = `${path} does not exist; run init, or name the root with --root`;
     expect(await run({}, missing, "question", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: `${JSON.stringify({ error: "config-missing", reason: join(missing, "coordination-kit.json") })}\n`,
+      err: `${JSON.stringify({ error: "config-missing", reason })}\n`,
       out: "",
     });
   });

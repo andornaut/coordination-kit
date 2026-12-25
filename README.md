@@ -45,8 +45,7 @@ needs a Git remote whose HEAD ref names the default branch. A clone has one; aft
    ```
 
 2. Ignore the state, worktree and package folders, then set the project up. The app takes the checkout
-   directory's name as its ID. An ID over eight characters also needs `--short SHORT`, a name of at most eight
-   lowercase letters, digits, dashes and underscores.
+   directory's name as its ID.
 
    ```sh
    printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> .gitignore
