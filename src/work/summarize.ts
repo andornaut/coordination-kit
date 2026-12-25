@@ -138,6 +138,9 @@ function closingTimes(
   return times;
 }
 
+/** The date of today in the time zone of this machine, as the commit beside it shows it. */
+const today = () => new Date().toLocaleDateString("sv-SE");
+
 /** The app's store records by work ID. */
 function appRecords(context: WorkContext, app: App): Promise<Map<string, WorkRecord>> {
   return withStore(
@@ -336,7 +339,7 @@ export async function closeSummary(
   if (present.size > 0) {
     for (const [path, text] of summaryTexts(context, app, root, false)) {
       if (before.get(path) !== text || !/^updated:/mu.test(text)) {
-        writeFileSync(join(root, path), stampUpdated(new Date().toISOString().slice(0, 10), text));
+        writeFileSync(join(root, path), stampUpdated(today(), text));
       }
     }
     writeIndex(covered, root);

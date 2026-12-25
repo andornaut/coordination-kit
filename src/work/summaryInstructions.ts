@@ -18,8 +18,9 @@ nothing until the user has read the summaries.
 
 1. Read every listed doc completely, in the listed order, then every existing summary. "named later
    by" lists newer docs that may have changed what a doc decided: check them, also those that stay.
-   Not every change names the doc it changes. Cite the newer doc, not one "superseded by" it.
-   When a doc only shortens a fuller record, such as an older commit of itself, read that too.
+   Many changes do not name the doc they change, and some have no doc at all, only a commit. Cite
+   the newer doc, not one "superseded by" it. When a doc only shortens a fuller record, such as an
+   older commit of itself, read that too.
 2. Go through each line of the existing summaries and keep, change or remove it because of the docs,
    the code or a newer doc that stays.
    - Look for lines contradicted without being named: a component, command or rule that was replaced
@@ -61,8 +62,11 @@ nothing until the user has read the summaries.
    - One for about every five files to check treats every sentence as unproven and looks in the code,
      not in comments, for a case that breaks it, above all behind "never", "only", "always", "every",
      "such as" and any list. A cited doc must state the whole line; otherwise link the code or
-     reference doc that does. Docs that stay may be cited, and deleted ones are in Git. Correct or
-     remove what fails.
+     reference doc that does. Docs that stay may be cited, and deleted ones are in Git.
+   - Correct what fails by narrowing or removing the claim. An exception added to save a line is
+     often wrong itself: when you cannot verify it, remove the whole line. The wording a checker
+     proposes is unproven too. Have every corrected line checked again, also after the last check.
+   - The last check also looks for two lines that contradict or repeat each other across files.
    - One more compares the listed docs and the previous summaries, from Git, with the new files. It
      lists every rule, condition and reason that still holds and that neither the summaries nor any
      other doc states. Put each one back, or into the reference doc of its subject.
@@ -98,9 +102,11 @@ Every bullet cites a work ID or links its source; one that joins a decision with
 cites both. Leave out an empty section.
 
 summary close writes the index docs/summaries/README.md, the dates and the links to the deleted docs:
-do not edit them. The "related" and "supersedes" of docs that stay may keep naming deleted IDs. summary
-close names each doc that no summary cites. Confirm with --uncited those that the comparison of step
-6 accounted for, and read the others again.
+do not edit them. It keeps the text of a replaced link: when that text promises what only the deleted
+doc held, such as evidence, reword it. The "related" and "supersedes" of docs that stay may keep
+naming deleted IDs. summary close names each doc that no summary cites, so expect it to refuse once
+per run. Confirm with --uncited those that the comparison of step 6 accounted for, and read the
+others again.
 
 Never invent a reason: without one in the docs, state the rule only. Leave out test counts, hashes,
 rollout steps, release chores, host names, session IDs and home paths. Tell the user which lines

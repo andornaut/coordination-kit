@@ -155,7 +155,8 @@ function closeText({
     ...(relinked.length === 0
       ? []
       : [
-          `Replaced the links to them in ${relinked.join(", ")}: read the changed lines with git diff`,
+          `Replaced the links to them in ${relinked.join(", ")}: read the changed lines with git diff ` +
+            "and reword each link text that promises more than the summary holds",
         ]),
     ...(events === null
       ? []
@@ -172,8 +173,8 @@ function closeText({
     ...(deleted.length === 0
       ? []
       : [
-          "Run the project's formatter and docs checks. Once the user has read the summaries, " +
-            "commit them and the deletions together",
+          "Run the formatter and docs checks that the project documents. Once the user has read the " +
+            "summaries, commit them and the deletions together",
         ]),
   ]);
 }

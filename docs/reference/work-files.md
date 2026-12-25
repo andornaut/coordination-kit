@@ -129,7 +129,7 @@ they differ. An agent writes them as [`summary start`](commands.md#summary-start
 
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
 with dashes. Its front matter has `title`, `read-when` (what a reader is about to change) and
-`updated` (a date). Its sections are Current state, Decisions and Limits, without empty ones. A
+`updated` (a local date). Its sections are Current state, Decisions and Limits, without empty ones. A
 decision or limit names the work ID that made it, or links its source.
 
 `docs/summaries/README.md` is the index, which the two commands write. It links every summary, and its

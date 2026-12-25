@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
@@ -32,6 +32,10 @@ import {
 } from "./testLive.ts";
 
 type Fixture = ReturnType<typeof liveFixture>;
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const DOC = (id: string) => `docs/work/${id}.md`;
 
@@ -362,6 +366,10 @@ describe("summary start and close", () => {
   });
 
   it("dates changed summaries, writes the index and replaces the links to deleted files", async () => {
+    // A zone where the date differs from the one in UTC now.
+    const ahead = new Date().getUTCHours() < 12 ? -12 : 14;
+    vi.stubEnv("TZ", ahead < 0 ? "Etc/GMT+12" : "Etc/GMT-14");
+    const local = new Date(Date.now() + ahead * 3_600_000).toISOString().slice(0, 10);
     const web = "https://example.invalid/x/blob/main/docs";
     const fixture = closedFixture({
       "docs/guide.md":
@@ -392,7 +400,7 @@ describe("summary start and close", () => {
         "[ref]: summaries/rules.md\n",
     );
     const written = readFileSync(file, "utf8");
-    expect(written).toMatch(/^updated: 20\d\d-\d\d-\d\d$/mu);
+    expect(written).toContain(`\nupdated: ${local}\n`);
     expect(written).toContain("- A rule (sk-0003).\n");
     expect(readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8")).toContain(
       "\n- [Rules](rules.md): You change a rule\n",
