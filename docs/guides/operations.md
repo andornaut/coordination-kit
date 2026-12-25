@@ -97,7 +97,8 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
 2. Run `ck store verify` to verify the journal under the new version.
 3. Run `ck crew join` in each session: it refreshes the managed `AGENTS.md` section. A running
    wake server [replaces itself](../reference/messages.md#replacement-after-an-install).
-4. Restart each running Pi session, and run `pi-roam restart` for Pi Roam: they keep the extension
+4. Restart each running Pi session and Pi Roam, with `pi-roam restart` or, where Pi Roam runs as a
+   systemd user unit, `systemctl --user restart pi-roam.service`: they keep the extension
    code they loaded, and its relay ends when the new version no longer knows its command. Messages
    wait in the inbox, and the new relay announces them.
 
