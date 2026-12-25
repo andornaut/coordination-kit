@@ -14,7 +14,10 @@ and suggest a value. Set the answer under summaries of the app in coordination-k
 that docs/README.md does not link the index, add the link in the style of that page.
 
 Write in the directory named above, also when the project makes other changes in a worktree. Commit
-nothing until the user has read the summaries.
+nothing until the user has read the summaries. Run summary close before that: it completes the index
+and the links the user reads, and Git restores the deleted docs when the user refuses. Only the store
+records of the finished work do not come back. Until then, check reports an index without links and
+summaries without a date: that is expected, so tell the checking agents.
 
 1. Read every listed doc completely, in the listed order, then every existing summary. "named later
    by" lists newer docs that may have changed what a doc decided: check them, also those that stay.
@@ -29,7 +32,8 @@ nothing until the user has read the summaries.
      same feature: later work often lifts a limit without naming it.
 3. Add what the docs decided and still holds, each with its reason, which often stands in the evidence
    or risks of a doc. Where a later change reversed a decision, state the rule that holds now. Leave
-   out criteria that ended with their change, such as conditions for one migration. When the code
+   out criteria that ended with their change, such as conditions for one migration, and rules about
+   the inside of another project's product, which belong in that project's docs. When the code
    contradicts a decision that nothing reversed, ask the user which holds, and until then record both
    under Limits.
 4. Keep a line, old or new, only when a reader would change the project differently because of it: a
@@ -102,11 +106,12 @@ Every bullet cites a work ID or links its source; one that joins a decision with
 cites both. Leave out an empty section.
 
 summary close writes the index docs/summaries/README.md, the dates and the links to the deleted docs:
-do not edit them. It keeps the text of a replaced link: when that text promises what only the deleted
-doc held, such as evidence, reword it. The "related" and "supersedes" of docs that stay may keep
-naming deleted IDs. summary close names each doc that no summary cites, so expect it to refuse once
-per run. Confirm with --uncited those that the comparison of step 6 accounted for, and read the
-others again.
+do not edit them. It keeps the text of a replaced link: when that text promises what only the
+deleted doc held, such as evidence, reword it. The "related" and "supersedes" of docs that stay may
+keep naming deleted IDs. It changes this repository only: when you know of another one that links to
+the deleted docs, tell its crew to link a commit that has them. summary close names each doc that no
+summary cites, so expect it to refuse once per run. Confirm with --uncited those that the comparison
+of step 6 accounted for, and read the others again.
 
 Never invent a reason: without one in the docs, state the rule only. Leave out test counts, hashes,
 rollout steps, release chores, host names, session IDs and home paths. Tell the user which lines

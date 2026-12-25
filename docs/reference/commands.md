@@ -1401,8 +1401,8 @@ from the titles and `read-when` lines. It then checks the summaries and, without
 - deletes what the store holds about the covered items: their work events and the closed messages that
   name no other work. Questions stay.
 
-It does not commit: commit the summaries and the deletions together. Git can restore the files, but
-not the store records.
+It does not commit: the user reads the summaries after it, then commit them and the deletions
+together. Git can restore the files, but not the store records. Links from other repositories stay.
 
 Each covered ID, and each ID that the summaries on the default branch cite, must be cited in a
 summary. `--uncited` confirms the others, as IDs and ranges such as `"ck-0001 to ck-0004, ck-0009"`:
