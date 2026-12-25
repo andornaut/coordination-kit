@@ -72,7 +72,7 @@ covers steps 4 and 5, but not folder trust or a remote repository.
 
    ```sh
    npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v12.0.0/workspace-kit-12.0.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v12.1.0/workspace-kit-12.1.0.tgz \
      init --app ../ada --app ../archie
    ```
 
@@ -152,7 +152,7 @@ For newer kits in an existing workspace:
    ```sh
    npx --no-install workspace-kit stop --all --root .
    npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v12.0.0/workspace-kit-12.0.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v12.1.0/workspace-kit-12.1.0.tgz \
      init --root .
    npx --no-install workspace-kit start --root .
    ```

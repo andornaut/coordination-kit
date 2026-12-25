@@ -28,7 +28,7 @@ To do it yourself, run this in the Git repository that is to be the workspace ro
 
 ```sh
 npx --yes --legacy-peer-deps \
-  https://github.com/andornaut/workspace-kit/releases/download/v12.0.0/workspace-kit-12.0.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v12.1.0/workspace-kit-12.1.0.tgz \
   init --app PATH
 ```
 
