@@ -45,7 +45,7 @@ In the project's checkout:
 
 ```sh
 npx --yes --legacy-peer-deps \
-  https://github.com/andornaut/workspace-kit/releases/download/v10.4.0/workspace-kit-10.4.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v11.0.0/workspace-kit-11.0.0.tgz \
   init --app .
 npx --no-install workspace-kit start --harness claude
 ```
@@ -59,7 +59,7 @@ Give the workspace a repository of its own beside them:
 ```sh
 git init games-workspace && cd games-workspace
 npx --yes --legacy-peer-deps \
-  https://github.com/andornaut/workspace-kit/releases/download/v10.4.0/workspace-kit-10.4.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v11.0.0/workspace-kit-11.0.0.tgz \
   init --app ../ada --app ../archie
 npx --no-install workspace-kit start --harness claude
 ```

@@ -71,7 +71,7 @@ repositories, and that you commit the files that the setup writes. Wait for the 
 
    ```sh
    npx --yes --legacy-peer-deps \
-     https://github.com/andornaut/workspace-kit/releases/download/v10.4.0/workspace-kit-10.4.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v11.0.0/workspace-kit-11.0.0.tgz \
      init --app ../ada --app ../archie
    ```
 
