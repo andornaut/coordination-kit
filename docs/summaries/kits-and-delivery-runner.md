@@ -1,7 +1,7 @@
 ---
 title: Kits and delivery runner
 read-when: You change the calls to the other kits, their supported versions, wake pauses or the delivery runner
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -33,8 +33,8 @@ See [ownership](../design/architecture.md#ownership) and
 - With configured delivery and no Delivery Kit, `check` reports `kit-missing` with the files that
   configure it, and a managed runner is reported as blocked (wk-0032).
 - `status` leaves out the identity of the running runner. A `start` that launches the runner verifies it
-  by the startup receipt and both of its locks (wk-0003). A stop counts only with a receipt that says
-  that the locks are free, else the runner is `blocked` (`stopManagedRunner` in
+  by the startup receipt and its lock (wk-0003). A stop counts only with a receipt that says
+  that the runner stopped, else the runner is `blocked` (`stopManagedRunner` in
   [`src/delivery-runner.ts`](../../src/delivery-runner.ts)).
 - Only a `start` without ADDRESS or `--session`, `stop --all` and `restart --all` start or stop a managed
   runner ([runner lifecycle](../design/architecture.md#runner-lifecycle)).
@@ -51,6 +51,6 @@ See [ownership](../design/architecture.md#ownership) and
 
 ## Limits
 
-- `check` reports an unsupported Delivery Kit version, also without configured delivery (wk-0032), and
-  `init` refuses it, but calls to the runner do not enforce the range (`deliveryCli` in
+- `check` reports an unsupported Delivery Kit version, also without configured delivery (wk-0032), but
+  calls to the runner do not enforce the range (`deliveryCli` in
   [`src/installed-kits.ts`](../../src/installed-kits.ts)).

@@ -33,18 +33,18 @@ const world = (t: TestContext, settings = {}) =>
 const actions = (report: any) => report.sessions.map(({ action, name }: any) => [name, action]);
 
 test("start without a harness resumes every session on its own harness and creates none", async (t) => {
-  const { clients, run, state } = world(t);
+  const { frontends, run, state } = world(t);
   const { code, report } = await run(start);
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
-    report.sessions.map(({ created, harness, state: shown }: any) => [harness, shown, created]),
+    report.sessions.map(({ action, harness, state: shown }: any) => [harness, shown, action]),
     [
-      ["claude", "live", false],
-      ["codex", "live", false],
-      ["pi", "live", false],
+      ["claude", "live", "started"],
+      ["codex", "live", "started"],
+      ["pi", "live", "started"],
     ],
   );
-  assert.deepEqual([clients.length, state.crews[1]!.sessions.length], [3, 0]);
+  assert.deepEqual([frontends.length, state.crews[1]!.sessions.length], [3, 0]);
   await assert.rejects(run(start, "ops"), /no session\. .*--harness HARNESS$/);
 });
 
@@ -64,7 +64,7 @@ test("a server that does not start blocks only the sessions of its harness", asy
 });
 
 test("restart ends the selected sessions and resumes the same ones", async (t) => {
-  const { clients, run, state } = world(t);
+  const { frontends, run, state } = world(t);
   await run(start);
   const before = structuredClone(state.crews[0]!.sessions.map(({ conversation }) => conversation));
   const { code, report } = await run(restart, "--session", "ada", "--session", "ada-3");
@@ -82,7 +82,7 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
     ],
   );
   assert.deepEqual(
-    clients
+    frontends
       .filter(({ running }) => running)
       .map(({ pane }) => pane.window)
       .sort(),
@@ -95,14 +95,14 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
 });
 
 test("restart --all pauses wakes and resumes them, and one that includes its caller is detached", async (t) => {
-  const { client, ports, root, run, tmuxCalls } = world(t);
+  const { frontend, ports, root, run, tmuxCalls } = world(t);
   installKit(root, "workspace-kit");
   await run(start);
   const all = await run(restart, "--all");
   assert.equal(all.code, 0, JSON.stringify(all.report.problems));
   assert.equal(all.report.sessions.length, 3);
   assert.deepEqual(all.report.wakes, { paused: false, resumed: true });
-  ports.pid = client("ada").process.pid!;
+  ports.pid = frontend("ada").process.pid!;
   tmuxCalls.length = 0;
   const own = await run(restart, "--session", "ada");
   assert.deepEqual(actions(own.report), [["ada", undefined]]);
@@ -114,7 +114,7 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
     scheduled![2]!.endsWith(`'restart' '--session' 'ada' >'${output}' 2>&1`),
     scheduled![2],
   );
-  assert.ok(client("ada").running);
+  assert.ok(frontend("ada").running);
 });
 
 test("restart with a selection that matches no session starts and stops nothing", async (t) => {
@@ -135,28 +135,30 @@ test("restart with a selection that matches no session starts and stops nothing"
 });
 
 test("restart stops nothing when its start would refuse a notify address", async (t) => {
-  const { client, root, run } = world(t);
+  const { frontend, root, run } = world(t);
   await run(start);
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } }),
   );
   await assert.rejects(run(restart, "--session", "ada"), /no crew or app nobody/);
-  assert.ok(client("ada").running);
+  assert.ok(frontend("ada").running);
 });
 
 test("a restart whose start fails says that the sessions are stopped", async (t) => {
-  const { ck, client, ports, run } = world(t);
+  const { ck, frontend, ports, root, run } = world(t);
   await run(start);
   ports.ck = (root, args, env) =>
     args.join(" ").startsWith("crew check")
       ? { status: 2, stdout: "", stderr: "store locked" }
       : ck(root, args, env);
-  await assert.rejects(
-    run(restart, "--session", "ada"),
-    /^Error: The sessions were stopped, but the start failed: .*store locked\. Run workspace-kit start --session ada$/,
+  const failure = await run(restart, "--session", "ada").catch(String);
+  assert.match(
+    String(failure),
+    /^Error: The sessions were stopped, but the start failed: .*store locked\. Run workspace-kit start --session ada /,
   );
-  assert.equal(client("ada").running, false);
+  assert.ok(String(failure).endsWith(` --root '${root}'`));
+  assert.equal(frontend("ada").running, false);
 });
 
 test("restart takes the lock once, so no other command runs between its stop and its start", async (t) => {
@@ -179,9 +181,9 @@ test("restart takes the lock once, so no other command runs between its stop and
 });
 
 test("a session that does not stop is reported as blocked, although it still runs", async (t) => {
-  const { client, ports, run } = world(t);
+  const { frontend, ports, run } = world(t);
   await run(start);
-  const found = client("ada");
+  const found = frontend("ada");
   ports.signal = () => {
     throw new Error("not permitted");
   };
@@ -191,13 +193,17 @@ test("a session that does not stop is reported as blocked, although it still run
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /not permitted/);
   assert.ok(found.running);
+  // The start blocks it too, for a reason that the stop explains.
+  found.process.mode = "bypass";
+  const both = await run(restart, "--session", "ada");
+  assert.deepEqual(both.report.problems, report.problems);
 });
 
 test("start deletes the private files of conversations that no session has", async (t) => {
   const { root, run, state } = world(t);
   state.crews[0]!.sessions[0]!.clearedFrom = [id(8)];
   const frontends = join(root, ".workspace-kit", "session-frontends");
-  const instructions = join(root, ".workspace-kit", "session-instructions");
+  const instructions = join(root, ".workspace-kit", "startup-instructions");
   for (const directory of [frontends, instructions]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
   }

@@ -59,7 +59,7 @@ test.each(["idle", "systemError"])(
   },
 );
 
-test("defers Codex conversations in other states and refuses an unrelated checkout", async () => {
+test("defers Codex conversations in other states and refuses an unrelated working directory", async () => {
   const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
   for (const [cwd, status] of [
     [target.cwd, { type: "active" }],
@@ -114,7 +114,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "codex-root-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const [nativeCwd, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
-  // The thread began in the root when its app had one crew, and now belongs in its checkout.
+  // The thread began in the root when its app had one crew, and now belongs in its working directory.
   const root = join(dir, "root");
   mkdirSync(nativeCwd);
   mkdirSync(root);

@@ -1,13 +1,21 @@
 // Claude's start: answer the dialogs of the launched sessions, verify each one's group, move it to its
-// checkout and send it its startup instructions.
+// working directory and send it its startup instructions.
 import { arriveIn, establishClaude, moveSession, openPane } from "./claude-grouping.ts";
 import { FrontendExited, type PanePorts, StepFailed } from "./claude-pane.ts";
 import { sessionEntry } from "./coordination-cli.ts";
 import { owedInstructions } from "./owed-instructions.ts";
-import { classifyPane, PROMPT_REASONS, showsDialog, trustSelection } from "./pane-prompt.ts";
-import { type ProblemCode, problemCodeOf } from "./problems.ts";
+import {
+  classifyPane,
+  joinReasons,
+  promptReason,
+  showsDialog,
+  trustSelection,
+  unfinishedReason,
+} from "./pane-prompt.ts";
+import { type ProblemCode, problemCodeOf, startCommand } from "./problems.ts";
 import type { SessionContext } from "./session-context.ts";
 import { instructMoved } from "./session-launch.ts";
+import { isStopped } from "./session-plan.ts";
 import type { Trust } from "./trust.ts";
 import type { Harness, Regrouped, StartResult, Work } from "./types.ts";
 import { errorMessage } from "./values.ts";
@@ -50,7 +58,9 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
       return { ...item, done: true, blocked: errorMessage(error), problemCode };
     }
   }
-  return kind === "none" ? item : { ...item, done: true, blocked: PROMPT_REASONS[kind] };
+  return kind === "none"
+    ? item
+    : { ...item, done: true, blocked: promptReason(kind, item.name, true) };
 }
 
 export async function confirmChannelPrompts(
@@ -95,8 +105,8 @@ export async function confirmChannelPrompts(
 
 /**
  * The running Claude session NAME that an earlier start did not finish: it waits at the channels or a
- * trust dialog, is not in its checkout, or did not get its instructions. It goes on from there like a
- * launched one.
+ * trust dialog, is not in its working directory, or did not get its instructions. It goes on from
+ * there like a launched one.
  */
 export function unfinishedClaude(
   { crewList, observe, ports, stateDir }: SessionContext,
@@ -150,12 +160,12 @@ function mergePrompts(results: StartResult[], prompts: PromptItem[]): StartResul
 const READY_TIMEOUT_MS = 30000;
 
 /**
- * Verify the group of a launched session, move it to its checkout, and then send it its startup
+ * Verify the group of a launched session, move it to its working directory, and then send it its startup
  * instructions. The group is the repository of the directory in which the session registers, so it
  * comes before the move. A session that does not arrive is blocked and preserved. One whose group is
  * not verified still moves.
  */
-async function reachCheckout(
+async function reachWorkingDirectory(
   context: SessionContext,
   result: StartResult,
   trust: Trust,
@@ -187,19 +197,14 @@ async function reachCheckout(
       state: "blocked",
       problemCode:
         exited && launchCwd
-          ? "checkout-not-reached"
+          ? "working-directory-not-reached"
           : (ownCode ?? pane.session?.problemCode ?? "session-blocked"),
-      reason: [
-        exited
-          ? `Frontend exited before it ${launchCwd ? "reached its checkout" : "was ready"}. ` +
-            `Run workspace-kit start ${result.crew} --harness claude`
-          : ownCode
-            ? ""
-            : pane.session?.reason,
-        exited ? "" : errorMessage(error),
-      ]
-        .filter(Boolean)
-        .join(". "),
+      reason: exited
+        ? `The session ended before it ${launchCwd ? "reached its working directory" : "was ready"}. ` +
+          `Run ${startCommand(name)}`
+        : ownCode
+          ? errorMessage(error)
+          : joinReasons(name, pane.session?.reason, unfinishedReason(errorMessage(error), name)),
     };
   }
   const moved = { ...result };
@@ -218,7 +223,7 @@ async function reachCheckout(
   };
 }
 
-/** Answer the dialogs of the launched Claude sessions, and move each to its checkout. */
+/** Answer the dialogs of the launched Claude sessions, and move each to its working directory. */
 export async function settleClaude(
   context: SessionContext,
   launched: StartResult[],
@@ -228,9 +233,14 @@ export async function settleClaude(
   const prompts = await confirmChannelPrompts(
     context.ports,
     60000,
-    launched.flatMap(({ action, harness, launchCwd, name, pane, prompt }) => {
-      const launching = action === "started" || action === "continued";
+    launched.flatMap(({ action, harness, launchCwd, name, pane, prompt, state }) => {
+      const launching = ["continued", "created", "started"].includes(String(action));
       if (!launching || prompt !== undefined || harness !== "claude" || !pane) {
+        return [];
+      }
+      const now = state === "blocked" ? context.observe(name) : undefined;
+      if (now && isStopped(now) && !now.shell) {
+        // It ended right after its launch, so it shows no prompt.
         return [];
       }
       const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
@@ -243,7 +253,7 @@ export async function settleClaude(
     mergePrompts(launched, prompts).map((result) =>
       result.prompt !== undefined &&
       (result.launchCwd || settings.claude.remoteControl || result.action === "continued")
-        ? reachCheckout(context, result, trusts.get(result.harness)!)
+        ? reachWorkingDirectory(context, result, trusts.get(result.harness)!)
         : result,
     ),
   );

@@ -747,7 +747,7 @@ export function staleServerProblems(
       problem(
         "wake-server-stale",
         "the wake server runs a Coordination Kit that is no longer installed; " +
-          `reconnect /mcp in the session, or ${restartCommand(sessionEntry(crewList, name).name)}`,
+          `reconnect /mcp in the session, or run ${restartCommand(sessionEntry(crewList, name).name)}`,
         name,
       ),
     );

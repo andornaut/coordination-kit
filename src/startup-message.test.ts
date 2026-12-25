@@ -131,25 +131,18 @@ test("after a restart the message names the restart and the changed mode", async
     body,
     /\n\nNow:\n- Permission mode: bypass\.\n\nBefore:\n- Permission mode: auto\.\n\nEnd of/,
   );
-  assert.equal(args.includes("--fyi"), false);
 });
 
-test("a message that changes only kit versions wakes nobody", async (t) => {
-  const { root, run, sent, state } = workspace(t, (dir) => [
+test("another kit version sends a running session nothing new", async (t) => {
+  const { root, run, sent } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
-  const send = async () => {
-    await run(instruct, "--session", "ada");
-    return sent.at(-1)!.includes("--fyi");
-  };
   installKit(root, "workspace-kit", "98.0.0");
   await run(start);
-  assert.equal(sent.at(-1)!.includes("--fyi"), false);
   installKit(root, "workspace-kit", "99.0.0");
-  assert.equal(await send(), true);
-  installKit(root, "workspace-kit", "99.0.1");
-  state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
-  assert.equal(await send(), false);
+  await run(instruct, "--session", "ada");
+  // The same key and text, which Coordination Kit stores once.
+  assert.deepEqual(sent.at(-1), sent.at(-2));
 });
 
 test("start tells a running session that its crew has another one, once", async (t) => {

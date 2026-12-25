@@ -19,6 +19,15 @@ const KITS: Record<string, string> = {
 
 const words = (...parts: unknown[]) => parts.filter((part) => part && part !== true).join(", ");
 
+const count = (number: number, word: string): string =>
+  number ? `${number} ${word}${number === 1 ? "" : "s"}` : "";
+
+/** Why an ACTION of a regroup left nothing to do. The reason of any other one is a problem. */
+const outcomeReason = (action: unknown, reason: unknown): string =>
+  typeof reason === "string" && ["regrouped", "scheduled", "unchanged"].includes(String(action))
+    ? reason.replace(/^Th(?=e |is )/, "th")
+    : "";
+
 /** SESSION as one line. CROWDED, when the report has others of its crew, makes it name the crew. */
 function sessionLine(session: Row, items: unknown, crowded: boolean): string {
   const { action, busy, crew, draftLost, endedBy, harness, instructions, interrupted, name } =
@@ -29,6 +38,7 @@ function sessionLine(session: Row, items: unknown, crowded: boolean): string {
   const facts = words(
     session.state,
     action,
+    outcomeReason(action, session.reason),
     session.waitsForAnswer ? "waits for the user's answer" : "",
     busy ? "busy" : "",
     endedBy ? `ended by ${String(endedBy)}` : "",
@@ -50,24 +60,25 @@ function sessionLine(session: Row, items: unknown, crowded: boolean): string {
 
 function crewLines(crews: unknown): string[] {
   return Object.entries(isRow(crews) ? crews : {}).flatMap(([crew, counts]) => {
-    const { pendingQuestions, unread } = counts as Record<string, number>;
+    const { pendingQuestions = 0, unread = 0 } = counts as Record<string, number>;
     const open = words(
-      pendingQuestions && `pending questions ${pendingQuestions}`,
-      unread && `unread messages ${unread}`,
+      count(pendingQuestions, "pending question"),
+      count(unread, "unread message"),
     );
     return open ? [`  ${crew}: ${open}`] : [];
   });
 }
+
+/** How to open the tmux session NAME, from a plain terminal and from inside tmux. */
+export const attachLine = (name: string): string =>
+  `tmux attach -t ${name} (inside tmux: tmux switch-client -t ${name})`;
 
 /** How to open the live SESSIONS of a start or restart. No other report has live entries with an action. */
 function openLines(sessions: Row[]): string[] {
   const live = sessions.filter(({ action, state }) => action && state === "live");
   const tmuxSessions = [...new Set(live.flatMap(({ tmuxSession }) => tmuxSession ?? []))];
   return [
-    ...tmuxSessions.map(
-      (name) =>
-        `tmux attach -t ${String(name)} (inside tmux: tmux switch-client -t ${String(name)})`,
-    ),
+    ...tmuxSessions.map((name) => attachLine(String(name))),
     ...(live.some(({ harness }) => harness === "pi-roam")
       ? ["The Pi Roam sessions are on the page of their server"]
       : []),
@@ -105,12 +116,8 @@ const problemLines = (report: Row): string[] => [
 
 /** `2 problems, 1 warning`, or `No problems`. */
 function countLine(report: Row): string {
-  const count = (list: unknown, word: string) => {
-    const { length } = problems(list);
-    return length ? `${length} ${word}${length === 1 ? "" : "s"}` : "";
-  };
-  const found = count(report.problems, "problem") || "No problems";
-  return [found, count(report.warnings, "warning")].filter(Boolean).join(", ");
+  const found = count(problems(report.problems).length, "problem") || "No problems";
+  return words(found, count(problems(report.warnings).length, "warning"));
 }
 
 /** The text of REPORT without its problems. Its sections depend on which fields the command reports. */
@@ -133,6 +140,12 @@ function reportText(report: Row): string {
           ([kit, version]) =>
             `  ${KITS[kit]} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
         ),
+    ),
+    ...section(
+      "Upgraded:",
+      rows(report.upgraded).map(
+        ({ from, kit, to }) => `  ${String(kit)}: ${String(from)} to ${String(to)}`,
+      ),
     ),
     ...section(
       "Apps:",

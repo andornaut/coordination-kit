@@ -3,8 +3,8 @@
 ## Prerequisites
 
 - Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses that you use.
-- A Git repository for the workspace root and a primary Git checkout of each app. Each app needs at least one
-  commit and one Git remote, or `check` reports a problem.
+- A Git repository for the workspace root and a primary Git checkout of each app. Sessions start without a
+  Git remote, but `check` then warns with `remote-missing`.
 - For Vibe, its
   [identity hooks](operations.md#configure-vibes-identity-hooks), and for Pi Roam a server with
   [Coordination Kit's plugin](operations.md#set-up-pi-roam).
@@ -17,9 +17,9 @@ The easiest way is to tell an agent, such as Claude Code, Codex, Vibe or Pi:
 Read https://raw.githubusercontent.com/andornaut/workspace-kit/main/skills/workspace-kit-setup/SKILL.md and set up a workspace for me.
 ```
 
-It finds your projects and tools, asks which projects, roles, harness and mode you want, shows a summary, and
-then runs the commands on this page. It asks you before it trusts a folder or creates a remote repository.
-Tell it the same later to add a project, a role or a harness.
+It finds your projects and tools, asks which projects, roles, harness and permission mode you want, shows a
+summary, and then runs the commands on this page. It asks you before it trusts a folder or creates a remote
+repository. Tell it the same later to add a project, a role or a harness.
 
 To keep it as the skill `workspace-kit-setup`, save the file as
 `~/.agents/skills/workspace-kit-setup/SKILL.md`, and for Claude Code link that folder from
@@ -69,14 +69,18 @@ of its own, such as `codex-games-workspace`. Its agents can send each other mess
 
 ### A project with several roles
 
-Each role is a crew with its own session, messages and work items. In the root:
+Each role is a crew with its own session, messages and work items. In a root that is set up, for a project
+that is not registered yet:
 
 ```sh
 npx --no-install workspace-kit init --app ../ada --crew build --crew review
 ```
 
+In a new root, use the `npx` command with the URL from the examples above. An app that is already registered
+keeps its first crew under the name `main`.
+
 Then describe each role in `docs/crews/build.md` and `docs/crews/review.md` of the project, and run `start`
-with `--harness`. An app that has one crew keeps it under the name `main` when you add another.
+with `--harness`.
 
 ### Add a project or a harness later
 
@@ -86,11 +90,12 @@ npx --no-install workspace-kit start --harness claude
 npx --no-install workspace-kit start ada --harness codex
 ```
 
-The first `start` creates a session only where one is missing. The second gives `ada` a Codex session next to
-its Claude session, and tells the Claude session about it.
+The first `start` creates a session only for a crew that has none of that harness. The second gives `ada` a
+Codex session next to its Claude session, and tells the Claude session about it.
 
 [Coordination Kit's configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md)
-and [`workspace-kit.json`](../reference/configuration.md) list every setting, such as names and launch modes.
+and [`workspace-kit.json`](../reference/configuration.md) list every setting, such as names and the
+[permission mode](../reference/configuration.md#permission-mode).
 
 ## Check, start and stop
 
@@ -108,10 +113,33 @@ Start a session of the harness in each crew. Each session runs in its app's
 npx --no-install workspace-kit start --harness claude --root .
 ```
 
-`npx --no-install workspace-kit status --root .` then reports the sessions, their crews and the wake pause.
+`npx --no-install workspace-kit status --root .` then reports the sessions, their crews and the wake pause. When
+a session is stopped, waits for your answer or is blocked in a pane, or the wakes are paused, it ends with the
+commands to run next.
 `npx --no-install workspace-kit stop --all --root .` pauses wakes and stops the workspace, and the next
 verified `start` resumes both. See [Operations](operations.md) for daily use, and
 [Commands](../reference/commands.md) for every command and report.
+
+## Upgrade
+
+Read the notes of the new release first: they list the changes that your configuration needs. Then stop the
+workspace and run the `init` of the new release in its root. Make those changes after `init`, because the
+installed release has to read the configuration until then, and start again:
+
+```sh
+npx --no-install workspace-kit stop --all --root .
+npx --yes --legacy-peer-deps \
+  https://github.com/andornaut/workspace-kit/releases/download/v11.0.0/workspace-kit-11.0.0.tgz \
+  init --root .
+npx --no-install workspace-kit start --root .
+```
+
+The [README](https://github.com/andornaut/workspace-kit#get-started) has the URL of the latest release. `init`
+installs the versions of Coordination Kit and Workspace Kit that belong to that release, never an older one,
+and refuses while a session or the delivery runner runs. It changes no settings. It also leaves Delivery Kit alone,
+and fails when the new release needs a newer one: then
+[change the package set](operations.md#change-the-package-set). Commit the files that the report lists
+under "Changed files".
 
 ## Add delivery
 

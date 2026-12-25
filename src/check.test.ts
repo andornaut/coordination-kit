@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
 import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
@@ -59,17 +60,18 @@ function workspace(t: TestContext) {
 
 test("a passing check reports the revision, the kits and the check of each kit", (t) => {
   const { dkCalls, root, run } = workspace(t);
-  installKit(root, "delivery-kit", "30.0.0");
+  installKit(root, "delivery-kit");
   const { code, report } = run({ delivery: { managed: true } });
   assert.equal(code, 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
   assert.deepEqual(report.kits.installed, {
-    coordinationKit: "32.0.0",
-    deliveryKit: "30.0.0",
+    coordinationKit: "32.2.0",
+    deliveryKit: "31.0.0",
     workspaceKit: "0.5.1",
   });
+  assert.equal(report.kits.running, workspacePackage.version);
   assert.deepEqual(report, {
-    schema: 3,
+    schema: 4,
     ok: true,
     revision: 1,
     kits: report.kits,
@@ -124,7 +126,7 @@ test("Delivery Kit is needed and called only when the settings or an app configu
   assert.deepEqual(dkCalls, []);
 
   rmSync(appConfig);
-  installKit(root, "delivery-kit", "30.0.0");
+  installKit(root, "delivery-kit");
   const installed = run();
   assert.equal(installed.code, 0);
   assert.deepEqual(installed.report.delivery, unconfigured);
@@ -133,12 +135,12 @@ test("Delivery Kit is needed and called only when the settings or an app configu
 
 test("a Delivery Kit outside the peer range is a problem, also without delivery", (t) => {
   const { root, run } = workspace(t);
-  for (const version of ["29.0.0", "31.0.0"]) {
+  for (const version of ["30.2.0", "32.0.0"]) {
     installKit(root, "delivery-kit", version);
     assert.deepEqual(run().report.problems, [
       {
         code: "kit-unsupported",
-        message: `version ${version} is outside the peer range >=30.0.0 <31.0.0`,
+        message: `version ${version} is outside the peer range >=31.0.0 <32.0.0`,
         subject: "delivery-kit",
       },
     ]);
@@ -147,7 +149,7 @@ test("a Delivery Kit outside the peer range is a problem, also without delivery"
 
 test("a notify address that is no crew or app is a problem", (t) => {
   const { root, run } = workspace(t);
-  installKit(root, "delivery-kit", "30.0.0");
+  installKit(root, "delivery-kit");
   const { code, report } = run({ delivery: { notify: ["example", "example/ops", "nobody"] } });
   assert.equal(code, 1);
   assert.deepEqual(report.problems, [
@@ -186,7 +188,7 @@ test("invalid settings are a problem, and the rest of the check still runs", (t)
 
 test("the problems and warnings of the other kits keep their code, path and line", (t) => {
   const { delivery, root, run, state } = workspace(t);
-  installKit(root, "delivery-kit", "30.0.0");
+  installKit(root, "delivery-kit");
   const missing = {
     code: "work-files-missing",
     message: "does not exist",
@@ -215,7 +217,7 @@ test("the problems and warnings of the other kits keep their code, path and line
 
 test("a call of another kit that fails is a problem and does not end the check", (t) => {
   const { ck, ports, root, run } = workspace(t);
-  installKit(root, "delivery-kit", "30.0.0");
+  installKit(root, "delivery-kit");
   const failure = { status: 2, stdout: "", stderr: "store locked" };
   const { dk } = ports;
   for (const [failing, code, subject] of [

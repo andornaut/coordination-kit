@@ -82,17 +82,21 @@ type SelectionMode = "none" | "optional" | "required" | "apps" | "pane";
 interface CommandSpec {
   selects: SelectionMode;
   options: string[];
+  /** The help of an option that means something else here. */
+  descriptions?: Record<string, string>;
   title: string;
   description: string;
   /** Kit code runs it, so the list of commands leaves it out. */
   internal?: true;
 }
 
+const SELECT_HARNESS = "Select the sessions of one harness: claude, codex, vibe, pi or pi-roam.";
+
 const options: Record<string, OptionSpec> = {
   pane: {
     type: "string",
     value: "%ID",
-    description: "Exact tmux pane ID of the managed Codex frontend.",
+    description: "The exact tmux pane ID of the Codex session.",
   },
   "when-idle": {
     type: "boolean",
@@ -131,16 +135,14 @@ const options: Record<string, OptionSpec> = {
   harness: {
     type: "string",
     value: "HARNESS",
-    description:
-      "Select the sessions of one harness: claude, codex, vibe, pi or pi-roam. In start, " +
-      "also create its missing sessions.",
+    description: SELECT_HARNESS,
   },
   session: {
     type: "string",
     value: "NAME",
     multiple: true,
     description:
-      "Select the session NAME, as coordination-kit crew list prints it. Can be given more than once.",
+      "Select the session NAME, as workspace-kit status prints it. Can be given more than once.",
   },
   all: {
     type: "boolean",
@@ -171,14 +173,16 @@ const commands: Record<string, CommandSpec> = {
   init: {
     selects: "apps",
     options: ["app", "crew"],
-    title: "Set up a workspace root, or add an app to it.",
+    descriptions: { root: "The root; else the working directory." },
+    title: "Set up or upgrade a workspace root, or add an app to it.",
     description:
-      "Install the kits that are missing at the root, a primary Git checkout, at the versions " +
-      "of this release. Create coordination-kit.json and workspace-kit.json where they do not " +
-      "exist, register each app, with the crews of --crew, and run check. Print one report with the changed files " +
-      "and the command that starts the sessions. Repeating it changes nothing, and an existing " +
-      "setting is kept. It commits nothing and starts no session. The root is --root or the " +
-      "working directory: COORDINATION_KIT_ROOT is not read, and a linked worktree is refused.",
+      "Install Coordination Kit and Workspace Kit at the versions of this release when the root, a " +
+      "primary Git checkout (a linked worktree is refused), has none or older ones. An upgrade " +
+      "needs the sessions and the root runner stopped, and installs no older version. Create " +
+      "coordination-kit.json and workspace-kit.json where they do not exist, register each app, " +
+      "with the crews of --crew, and run check. Print one report with the changed files and the " +
+      "command that starts the sessions. Repeating it changes nothing, and an existing setting " +
+      "is kept. It commits nothing and starts no session.",
   },
   check: {
     selects: "none",
@@ -215,6 +219,7 @@ const commands: Record<string, CommandSpec> = {
   start: {
     selects: "optional",
     options: [...SELECTORS, "count", "trust"],
+    descriptions: { harness: `${SELECT_HARNESS} Also create its missing sessions.` },
     title: "Start the sessions of each crew.",
     description:
       "In each selected crew, by default every crew, launch the sessions that do not run and resume " +
@@ -223,8 +228,8 @@ const commands: Record<string, CommandSpec> = {
       "sessions are left alone, so repeating it changes nothing. It is also the recovery " +
       "after a crash. Each launched session gets its startup instructions. A directory that " +
       "a harness does not trust yet needs the user's agreement: --trust, or their answer at " +
-      "a terminal. Wakes resume once every selected session is live. Without a selection, also " +
-      "start the workspace's Delivery Kit runner if this workspace manages it.",
+      "a terminal. Wakes resume once every selected session is live. Without ADDRESS or " +
+      "--session, also start the workspace's Delivery Kit runner if this workspace manages it.",
   },
   restart: {
     selects: "required",
@@ -243,7 +248,7 @@ const commands: Record<string, CommandSpec> = {
     title: "End sessions within a bounded time.",
     description:
       "Wait for a running turn to end, for at most stopTimeoutSeconds of workspace-kit.json, " +
-      "then interrupt it and exit the client, and end a client that does not exit with " +
+      "then interrupt it and exit the session, and end one that does not exit with " +
       "SIGTERM and then SIGKILL. Drafts, open dialogs and pending questions do not delay it. " +
       "The sessions stay in their crews, and the next start resumes their conversations. " +
       "--all also pauses workspace wakes and stops the workspace's Delivery Kit runner if " +
@@ -252,7 +257,7 @@ const commands: Record<string, CommandSpec> = {
   regroup: {
     selects: "required",
     options: [...SELECTORS, "all", "when-idle"],
-    title: "Put live sessions under their group in the native app.",
+    title: "Put live sessions under their group in the Claude or Codex app.",
     description:
       "Correct the group of each selected live Claude or Codex session without a launch, stop " +
       "or restart, and print one report. A session whose group is verified is left alone. " +
@@ -296,7 +301,7 @@ function synopsis(command: string): string {
   const selection = {
     none: "",
     pane: "--pane %ID",
-    apps: "--app PATH [--app PATH]... [--crew CREW]...",
+    apps: "[--app PATH]... [--crew CREW]...",
     optional: sessions,
     required: `${sessions}|--all`,
   }[spec(command).selects];
@@ -322,10 +327,10 @@ function flagLine(label: string, description: string): string {
   return wrap(description, 28, `  ${label.padEnd(25)}`);
 }
 
-function optionLine(name: string): string {
+function optionLine(name: string, description = options[name]!.description): string {
   const option = options[name] as OptionSpec;
   const flag = option.short ? `-${option.short}, --${name}` : `--${name}`;
-  return flagLine(option.value ? `${flag} ${option.value}` : flag, option.description);
+  return flagLine(option.value ? `${flag} ${option.value}` : flag, description);
 }
 
 const commandLine = (name: string) => `  ${name.padEnd(23)} ${spec(name).title}`;
@@ -345,7 +350,7 @@ export function helpText(command?: string): string {
       `  ${"help".padEnd(23)} ${HELP_TITLE}`,
       "",
       "Options, accepted before or after COMMAND:",
-      ...GLOBAL_OPTIONS.map(optionLine),
+      ...GLOBAL_OPTIONS.map((name) => optionLine(name)),
       flagLine("--version", "The version; with --format json, {schema, version, distSha256}."),
       "",
       "Run workspace-kit help COMMAND or workspace-kit COMMAND --help for its options.",
@@ -358,10 +363,10 @@ export function helpText(command?: string): string {
       wrap("Show the help of COMMAND, as COMMAND --help does, or the top-level help.", 0),
       "",
       "Options:",
-      ...GLOBAL_OPTIONS.map(optionLine),
+      ...GLOBAL_OPTIONS.map((name) => optionLine(name)),
     ].join("\n");
   }
-  const { description, options: names, selects } = spec(command);
+  const { description, descriptions = {}, options: names, selects } = spec(command);
   return [
     `usage: workspace-kit ${synopsis(command)} [options]`,
     "",
@@ -371,7 +376,7 @@ export function helpText(command?: string): string {
       ? ["Arguments:", wrap(ADDRESS, 13, "  ADDRESS   "), ""]
       : []),
     "Options:",
-    ...[...names, ...GLOBAL_OPTIONS].map(optionLine),
+    ...[...names, ...GLOBAL_OPTIONS].map((name) => optionLine(name, descriptions[name])),
   ].join("\n");
 }
 
@@ -490,14 +495,11 @@ function parseRequest(command: string, args: string[]): Request {
   if (request.help) {
     return request;
   }
-  if (selects === "none" && given.length) {
+  if ((selects === "none" || selects === "apps") && given.length) {
     throw usage(`${command} takes no argument`);
   }
   if (selects === "pane" && (!/^%\d+$/.test(pane ?? "") || given.length)) {
     throw usage("--pane %ID is required, without another argument");
-  }
-  if (selects === "apps" && (!request.apps.length || given.length)) {
-    throw usage("--app PATH is required, without another argument");
   }
   if (request.crews.length && request.apps.length !== 1) {
     throw usage("--crew needs exactly one --app");

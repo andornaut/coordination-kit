@@ -2,6 +2,7 @@
 import { assertNotifyAddresses } from "./delivery-runner.ts";
 import { type LifecycleReport, printLifecycle } from "./lifecycle-report.ts";
 import { requestContext } from "./session-context.ts";
+import { quote } from "./shell-quote.ts";
 import { startSessions } from "./start.ts";
 import { runOrSchedule, stopSessions } from "./stop.ts";
 import type { Ports, Request, WorkspaceSettings } from "./types.ts";
@@ -37,16 +38,23 @@ async function restartSessions(
     ports,
     root,
     settings,
-    { addresses: [], count: 1, names, root: request.root, trust: [] },
+    { addresses: [], count: 1, names, trust: [] },
     "restart",
   );
   const started = await starting.catch((error: unknown) => {
-    const command = ["workspace-kit start", ...names.map((name) => `--session ${name}`)].join(" ");
+    const command = [
+      "workspace-kit start",
+      ...names.map((name) => `--session ${name}`),
+      ...(request.root === undefined ? [] : [`--root ${quote(request.root)}`]),
+    ].join(" ");
     throw new Error(
       `The sessions were stopped, but the start failed: ${errorMessage(error)}. Run ${command}`,
       { cause: error },
     );
   });
+  const running = new Set(
+    sessions.filter(({ state }) => state === "blocked").map(({ name }) => name),
+  );
   return {
     ...started,
     // A session that did not stop keeps the state and reason of the stop.
@@ -62,6 +70,11 @@ async function restartSessions(
             ...(draftLost ? { draftLost } : {}),
           };
     }),
-    problems: [...stopped.problems, ...started.problems],
+    problems: [
+      ...stopped.problems,
+      ...started.problems.filter(
+        ({ code, subject }) => code !== "session-blocked" || !running.has(String(subject)),
+      ),
+    ],
   };
 }

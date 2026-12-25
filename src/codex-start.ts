@@ -7,7 +7,7 @@ import type { Trust } from "./trust.ts";
 import type { CrewList, Ports, Session, StartResult } from "./types.ts";
 import { errorMessage } from "./values.ts";
 
-/** The directories of CREW that Codex must trust: that of its conversations' group, and the checkout. */
+/** The directories of CREW that Codex must trust: that of its conversations' group, and where they work. */
 export const codexDirectories = (crewList: CrewList, crew: string): string[] => {
   const { codexNativeCwd, cwd } = crewEntry(crewList, crew);
   return [...new Set([codexNativeCwd, cwd])];
@@ -29,7 +29,7 @@ export async function untrustedByCodex(
 }
 
 /**
- * Make sure that Codex trusts the directories of CREW, or throw. Without the trust its client asks at the
+ * Make sure that Codex trusts the directories of CREW, or throw. Without the trust its frontend asks at the
  * launch, and `thread/start` trusts without asking.
  */
 export async function trustCodex(

@@ -13,7 +13,7 @@ import { codes, id, workspace } from "./testing/workspace.ts";
 const instruct = command(runInstruct, "instruct");
 const start = command(runStart, "start");
 
-/** The crew ada/tech with a Codex and a Claude session in one checkout, and ops without any. */
+/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
   crew(
     "ada/tech",
@@ -26,21 +26,31 @@ const crews = (root: string) => [
 const CODEX = ["--harness", "codex"];
 
 test("instruct --session reaches only a session that is live as its settings say", async (t) => {
-  const { client, ports, run, sent, state, tmuxCalls } = workspace(t, crews);
+  const { frontend, ports, run, sent, state, tmuxCalls } = workspace(t, crews);
   const send = () => run(instruct, "--session", "ada-tech");
   const missing = await send();
   assert.equal(missing.code, 1);
   assert.equal(missing.report.sessions[0].startupMessage.state, "not-sent");
-  assert.deepEqual(codes(missing.report), ["instructions-not-sent"]);
-  assert.match(missing.report.sessions[0].startupMessage.reason, /not live/);
+  assert.equal(missing.report.schema, 6);
+  assert.deepEqual(missing.report.problems, [
+    {
+      code: "instructions-not-sent",
+      message:
+        "startup instructions not sent: the session does not run. " +
+        "Run workspace-kit start --session ada-tech, which sends them",
+      subject: "ada-tech",
+    },
+  ]);
+  assert.equal(missing.report.sessions[0].startupMessage.reason, "The session does not run");
   await run(start, ...CODEX);
   sent.length = 0;
   tmuxCalls.length = 0;
-  const { process } = client("ada-tech");
+  const { process } = frontend("ada-tech");
   process.remoteRequested = false;
   const local = await send();
   assert.equal(local.code, 1);
-  assert.deepEqual(codes(local.report), ["remote-configuration-mismatch", "instructions-not-sent"]);
+  // The one command that solves the problem also sends the instructions.
+  assert.deepEqual(codes(local.report), ["settings-not-applied"]);
   process.remoteRequested = true;
   process.conversation = id(9);
   assert.equal((await send()).report.sessions[0].startupMessage.state, "not-sent");
@@ -57,7 +67,11 @@ test("instruct --session reaches only a session that is live as its settings say
     args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(dir, args, env);
   const failed = await send();
   assert.equal(failed.code, 1);
-  assert.equal(failed.report.sessions[0].startupMessage.state, "unavailable");
+  assert.equal(failed.report.sessions[0].startupMessage.state, "unverified");
+  assert.match(
+    failed.report.problems[0].message,
+    /: It is unknown whether the message was stored: .*store locked\. Run workspace-kit instruct --session ada-tech$/,
+  );
   // The session's record changes after the command has read it.
   ports.ck = (dir, args, env) => {
     const reply = ck!(dir, args, env);

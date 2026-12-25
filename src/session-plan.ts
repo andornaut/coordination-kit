@@ -4,11 +4,12 @@ import { resolve } from "node:path";
 import { codexTitleMatches } from "./codex-title.ts";
 import { CONVERSATION_ID, sessionEntry } from "./coordination-cli.ts";
 import { CHANNEL_SERVER } from "./pane-prompt.ts";
+import { restartCommand, startCommand } from "./problems.ts";
 import type {
   CrewList,
   Harness,
-  LaunchMode,
   Pane,
+  PermissionMode,
   ProcessInfo,
   Session,
   SessionEntry,
@@ -59,10 +60,10 @@ export const groupDirectory = (launchCwd: string): string =>
   resolve(launchCwd, ".workspace-kit/group");
 
 /**
- * Why `/cd CWD` cannot name a checkout, or null. Claude documents no quoting for `/cd`, so only
+ * Why `/cd CWD` cannot name a working directory, or null. Claude documents no quoting for `/cd`, so only
  * characters that no parser treats specially are accepted.
  */
-export function checkoutPathReason(cwd: string): string | null {
+export function movePathReason(cwd: string): string | null {
   return cwd.length <= 200 && /^(?:\/[A-Za-z0-9._+-]+)+$/.test(cwd)
     ? null
     : `Claude cannot be moved to ${JSON.stringify(cwd)}: its path must have at most ` +
@@ -72,8 +73,8 @@ export function checkoutPathReason(cwd: string): string | null {
 type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
   Partial<Session>;
 
-/** The command-line option that requests each launch mode, per harness that has them. */
-const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<LaunchMode, string[]>> = {
+/** The command-line option that requests each permission mode, per harness that has them. */
+const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<PermissionMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
   vibe: {
@@ -127,7 +128,7 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
     throw new Error("Invalid harness");
   }
 
-  const reason = session.launchCwd === undefined ? null : checkoutPathReason(session.cwd);
+  const reason = session.launchCwd === undefined ? null : movePathReason(session.cwd);
   if (reason) {
     throw new Error(`${session.name}: ${reason}`);
   }
@@ -157,61 +158,78 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
 }
 
 /**
- * Whether a live frontend has the remote configuration its launch would give it: a Codex frontend
- * on the control socket, and a Claude frontend with Remote Control when
- * `harnesses.claude.remoteControl` is true.
+ * The permission mode of HARNESS. Pi and Pi Roam have no permission prompts, so they always bypass them.
  */
-export function remoteMatches(
-  settings: SessionSettings,
-  session: Pick<Session, "harness" | "remoteRequested">,
-): boolean {
-  return (
-    session.harness === "vibe" ||
-    session.harness === "pi" ||
-    session.harness === "pi-roam" ||
-    session.remoteRequested === true ||
-    (session.harness === "claude" && !settings.claude.remoteControl)
-  );
-}
-
-/** The launch mode of HARNESS. Pi and Pi Roam have no permission prompts, so they always bypass them. */
 export const harnessMode = (
   { mode }: Pick<SessionSettings, "mode">,
   harness: Harness,
-): LaunchMode => (harness === "pi" || harness === "pi-roam" ? "bypass" : mode);
+): PermissionMode => (harness === "pi" || harness === "pi-roam" ? "bypass" : mode);
 
-/** Whether a live frontend runs in the launch mode of its harness. */
-export function modeMatches(
+/**
+ * The setting that the live SESSION runs without, with the command that applies it, or null. Its command
+ * line shows the permission mode, Claude's Remote Control and Codex's control socket.
+ */
+export function unappliedSetting(
   settings: SessionSettings,
-  session: Pick<Session, "harness" | "requestedMode">,
-): boolean {
-  return session.requestedMode === harnessMode(settings, session.harness);
+  {
+    harness,
+    name,
+    remoteRequested,
+    requestedMode,
+  }: Pick<Session, "harness" | "name" | "remoteRequested" | "requestedMode">,
+): string | null {
+  const restart = `run ${restartCommand(name)}`;
+  if (harness === "claude" && settings.claude.remoteControl && !remoteRequested) {
+    return `runs without Remote Control, which workspace-kit.json turns on. To apply it, ${restart}`;
+  }
+  if (harness === "codex" && !remoteRequested) {
+    return `is not connected to the Codex control socket. To connect it, ${restart}`;
+  }
+  const mode = harnessMode(settings, harness);
+  return requestedMode === mode
+    ? null
+    : `does not run in the configured ${mode} mode. To apply it, ${restart}`;
 }
+
+/** Whether SESSION does not run. A dead pane can be left of it, which the next launch uses again. */
+export const isStopped = ({ state }: Pick<Session, "state">): boolean =>
+  state === "dead" || state === "missing";
 
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
 const INTERNAL_FIELDS = new Set([
+  "created",
   "busy",
   "frontendCwd",
   "frontendPid",
   "frontendStartTime",
+  "marker",
   "missingMarkers",
   "owner",
   "problemCode",
+  "prompt",
   "remoteRequested",
   "requestedMode",
+  "shell",
   "threadTitleConfigured",
   "work",
 ]);
 
-/** A session as reports show it: without the internal fields. */
-export const reportedSession = <S extends object>(session: S): S =>
-  Object.fromEntries(Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key))) as S;
+/**
+ * A session as reports show it: without the internal fields, and `stopped` when it does not run. Its
+ * `pane` shows whether one is left.
+ */
+export const reportedSession = <S extends { state?: string }>(session: S): S => ({
+  ...(Object.fromEntries(
+    Object.entries(session).filter(([key]) => !INTERNAL_FIELDS.has(key)),
+  ) as S),
+  ...(isStopped(session as Pick<Session, "state">) ? { state: "stopped" } : {}),
+});
 
 interface FrontendIdentity {
   harness: Harness;
   conversation: string | undefined;
   remoteRequested: boolean;
-  mode: LaunchMode | null;
+  mode: PermissionMode | null;
   threadTitleConfigured?: true;
 }
 
@@ -223,8 +241,8 @@ function optionValue(argv: string[], option: string): string | undefined {
     : argv.find((value) => value.startsWith(`${option}=`))?.slice(option.length + 1);
 }
 
-/** The launch mode that the bypass and auto options request: null for neither or both. */
-function requestedMode(bypass: boolean, auto: boolean): LaunchMode | null {
+/** The permission mode that the bypass and auto options request: null for neither or both. */
+function requestedMode(bypass: boolean, auto: boolean): PermissionMode | null {
   if (bypass === auto) {
     return null;
   }
@@ -399,7 +417,7 @@ function verifiedIn(
 interface Outcome {
   state: SessionState;
   reason?: string;
-  problemCode?: "checkout-not-reached";
+  problemCode?: "working-directory-not-reached";
 }
 
 /** The state of the session ENTRY by its CANDIDATES, the panes that can be its own, and its OWNERS. */
@@ -411,7 +429,7 @@ function sessionOutcome(
   owners: ProcessInfo[],
   unreadable: ProcessInfo | undefined,
 ): Outcome {
-  const { crew, cwd, harness, name } = entry;
+  const { cwd, harness, name } = entry;
   const { inWindow, own } = matcher;
   const blocked = (reason: string) => ({ state: "blocked" as const, reason });
   // The frontend of this pane has exited, so the pane can launch the session again.
@@ -424,7 +442,7 @@ function sessionOutcome(
     return blocked(`Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`);
   }
   if (candidates.length > 1 || owners.length > 1) {
-    return blocked("Multiple candidate panes or frontend processes");
+    return blocked("Several panes or processes can be the session. Inspect them");
   }
   const [pane] = candidates;
   if (pane && !pane.dead) {
@@ -440,10 +458,10 @@ function sessionOutcome(
     if (stranded !== undefined) {
       return {
         ...blocked(
-          `Frontend is in ${stranded}, not its checkout ${cwd}. ` +
-            `Run workspace-kit start ${crew} --harness ${harness}`,
+          `The session runs in ${stranded}, not in its working directory ${cwd}. ` +
+            `Run ${startCommand(name)}`,
         ),
-        problemCode: "checkout-not-reached",
+        problemCode: "working-directory-not-reached",
       };
     }
     return blocked(
@@ -456,7 +474,7 @@ function sessionOutcome(
     );
   }
   if (owners.length) {
-    return blocked("Frontend exists outside a verified live pane");
+    return blocked("The session runs outside a verified live pane");
   }
   if (!pane) {
     return { state: "missing" };
@@ -488,7 +506,7 @@ function sessionOwner(
   if (named.length !== 1 || owner?.pid === undefined || !owner.startTime) {
     return undefined;
   }
-  // Keys reach the one frontend of a pane, never a client that another one runs as a child.
+  // Keys reach the one frontend of a pane, never one that another runs as a child.
   const pane = panes.find(
     ({ frontends }) => frontends.length === 1 && frontends[0]?.pid === owner.pid,
   );

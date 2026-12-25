@@ -23,7 +23,7 @@ const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
 const stop = command(runStop, "stop");
 const work = (report: any) =>
-  report.sessions.map(({ action, created, name, state }: any) => [name, state, action, created]);
+  report.sessions.map(({ action, name, state }: any) => [name, state, action]);
 const CLAUDE = ["--harness", "claude"];
 const CODEX = ["--harness", "codex"];
 
@@ -34,7 +34,7 @@ test("start creates the first session of each crew, and repeating it changes not
     ["vibe", "--session-id"],
     ["pi", "--session-id"],
   ]) {
-    const { ck, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
+    const { ck, frontends, launches, root, run, sent, state } = workspace(t, (dir) => [
       crew("ada/tech", { cwd: join(dir, "ada") }),
       crew("ops", { cwd: dir }),
     ]);
@@ -42,19 +42,19 @@ test("start creates the first session of each crew, and repeating it changes not
     const first = await run(start, "--harness", harness!);
     assert.equal(first.code, 0, JSON.stringify(first.report.problems));
     assert.deepEqual(work(first.report), [
-      ["ada-tech", "live", "started", harness !== "codex"],
-      ["ops", "live", "started", harness !== "codex"],
+      ["ada-tech", "live", harness === "codex" ? "started" : "created"],
+      ["ops", "live", harness === "codex" ? "started" : "created"],
     ]);
     assert.deepEqual(
       first.report.sessions.map(({ tmuxSession }: any) => tmuxSession),
       [`${harness}-fixture`, `${harness}-fixture`],
     );
-    const launched = clients.map(({ pane, process }) => [pane.window, process.cwd]);
+    const launched = frontends.map(({ pane, process }) => [pane.window, process.cwd]);
     assert.deepEqual(launched, [
       ["ada-tech", join(root, "ada")],
       ["ops", root],
     ]);
-    for (const [index, { process }] of clients.entries()) {
+    for (const [index, { process }] of frontends.entries()) {
       const [member] = state.crews[index]!.sessions;
       if (harness !== "pi") {
         assert.equal(member!.conversation, process.conversation);
@@ -68,8 +68,8 @@ test("start creates the first session of each crew, and repeating it changes not
     const again = await run(start, "--harness", harness!);
     assert.equal(again.code, 0);
     assert.deepEqual(work(again.report), [
-      ["ada-tech", "live", "kept", false],
-      ["ops", "live", "kept", false],
+      ["ada-tech", "live", "kept"],
+      ["ops", "live", "kept"],
     ]);
     assert.deepEqual([launches().length, sent.length], [2, 2]);
     assert.equal(callsOf(ck, "crew join").length, joins, "a running session does not start again");
@@ -77,7 +77,7 @@ test("start creates the first session of each crew, and repeating it changes not
 });
 
 test("start resumes the harness's sessions, adds up to --count and leaves other harnesses alone", async (t) => {
-  const { client, clients, launches, run, state } = workspace(t, (dir) => [
+  const { frontend, frontends, launches, run, state } = workspace(t, (dir) => [
     crew(
       "ada/tech",
       { cwd: join(dir, "ada") },
@@ -89,9 +89,9 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
   const { code, report } = await run(start, "ada/tech", ...CLAUDE, "--count", "3");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(work(report), [
-    ["ada-tech", "live", "started", false],
-    ["ada-tech-3", "live", "started", true],
-    ["ada-tech-4", "live", "started", true],
+    ["ada-tech", "live", "started"],
+    ["ada-tech-3", "live", "created"],
+    ["ada-tech-4", "live", "created"],
   ]);
   assert.ok(
     launches()[0]!
@@ -99,14 +99,14 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
       .includes(`'--resume' '${id(1)}'`),
   );
   assert.deepEqual(state.crews[1]!.sessions, []);
-  // A second harness joins the same crew in the same checkout, beside the running sessions.
+  // A second harness joins the same crew in the same working directory, beside the running sessions.
   const codex = await run(start, "ada/tech", ...CODEX);
   assert.equal(codex.code, 0, JSON.stringify(codex.report.problems));
-  assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "started", false]]);
-  assert.equal(clients.length, 4);
-  assert.equal(new Set(clients.map(({ process }) => process.cwd)).size, 1);
+  assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "started"]]);
+  assert.equal(frontends.length, 4);
+  assert.equal(new Set(frontends.map(({ process }) => process.cwd)).size, 1);
   // Only the session that ended starts again.
-  client("ada-tech-3").exit();
+  frontend("ada-tech-3").exit();
   const again = await run(start, "ada/tech", ...CLAUDE);
   assert.deepEqual(
     again.report.sessions.map(({ action }: any) => action),
@@ -115,7 +115,7 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
 });
 
 test("a session that cannot be created is a problem of its crew only", async (t) => {
-  const { clients, ports, run, state } = workspace(t, (dir) => [
+  const { frontends, ports, run, state } = workspace(t, (dir) => [
     crew("ada/art", { cwd: join(dir, "ada") }),
     crew("ada/tech", { cwd: join(dir, "ada") }),
   ]);
@@ -138,7 +138,7 @@ test("a session that cannot be created is a problem of its crew only", async (t)
   ]);
   assert.deepEqual(state.crews[0]!.sessions, []);
   assert.deepEqual(
-    clients.map(({ process }) => process.conversation),
+    frontends.map(({ process }) => process.conversation),
     [id(7)],
   );
   state.codexControlSocket = null;
@@ -147,7 +147,7 @@ test("a session that cannot be created is a problem of its crew only", async (t)
 });
 
 test("a session that Coordination Kit cannot vouch for is blocked, and the others start", async (t) => {
-  const { ck, clients, run, state } = workspace(t, (dir) => [
+  const { ck, frontends, run, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
   state.failures = { ada: "conversation-missing" };
@@ -162,7 +162,7 @@ test("a session that Coordination Kit cannot vouch for is blocked, and the other
   );
   assert.deepEqual(codes(report), ["session-blocked"]);
   assert.match(report.problems[0].message, /Run coordination-kit crew leave ada, then start/);
-  assert.equal(clients.length, 1);
+  assert.equal(frontends.length, 1);
   assert.equal(callsOf(ck, "crew check").length, 1, "one crew check for all");
 });
 
@@ -209,7 +209,7 @@ test("a launch joins the crew first, and tells the session its place, items and 
     sent.map((args) => args[args.indexOf("--session") + 1]),
     ["ada", "ada-2"],
   );
-  assert.match(lead!, /\nSession ada of crew ada, on claude\.\nYou lead the crew: /);
+  assert.match(lead!, /\nSession ada of crew ada, on claude\. .*\nYou lead the crew: /);
   assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
   assert.match(second!, /\nada leads the crew, /);
   assert.match(
@@ -255,22 +255,82 @@ test("only a start of the whole workspace manages the runner, and each one resum
 });
 
 test("wakes stay paused when a session is blocked or ends during start", async (t) => {
-  const { client, ports, run, state } = workspace(
+  const { frontend, ports, run, state } = workspace(
     t,
     (dir) => [crew("ada", { cwd: dir }, { conversation: id(1) })],
     { delivery: { managed: true } },
   );
   state.paused = true;
   ports.dk = () => {
-    client("ada").exit();
+    frontend("ada").exit();
     return { status: 0, stdout: JSON.stringify(RUNNING) };
   };
   const { code, report } = await run(start, ...CODEX);
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["wakes-not-resumed"]);
+  assert.match(report.problems[0].message, /\. Run workspace-kit start again$/);
   assert.equal(state.paused, true);
   state.failures = { ada: "codex-socket-unavailable" };
   assert.deepEqual((await run(start, ...CODEX)).report.wakes, { paused: true, resumed: false });
+});
+
+for (const harness of ["codex", "vibe", "pi"]) {
+  test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
+    for (const paneLeft of [true, false]) {
+      const { clock, frontends, onLaunch, run, state } = workspace(t, (dir) => [
+        crew("ada", { cwd: dir }, { harness, conversation: id(1) }),
+      ]);
+      state.paused = true;
+      onLaunch((launched) => {
+        if (paneLeft) {
+          launched.exit();
+          return;
+        }
+        launched.pane.frontends = [];
+        clock.at(clock.now() + 500, () => {
+          launched.exit();
+          frontends.pop();
+        });
+      });
+      // eslint-disable-next-line no-await-in-loop
+      const { code, report } = await run(start);
+      assert.equal(code, 1);
+      const [session] = report.sessions;
+      assert.deepEqual([session.state, session.pane], ["blocked", paneLeft ? "%1" : undefined]);
+      assert.deepEqual(report.problems, [
+        {
+          code: "session-blocked",
+          message:
+            `The session ended right after its launch. ${paneLeft ? "Read its pane, then run" : "Run"} ` +
+            "workspace-kit start --session ada",
+          subject: "ada",
+        },
+        {
+          code: "wakes-not-resumed",
+          message:
+            "still paused, so messages wake no session. Fix the other problems, then run " +
+            "workspace-kit start again",
+          subject: "wakes",
+        },
+      ]);
+      assert.deepEqual([report.wakes.paused, state.paused], [true, true]);
+    }
+  });
+}
+
+test("a Claude session that ends right after its launch is blocked without a wait for its prompt", async (t) => {
+  const { clock, onLaunch, run } = workspace(t, (dir) => [
+    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  onLaunch((launched) => {
+    launched.dialog = null;
+    launched.exit();
+  });
+  const began = clock.now();
+  const { code, report } = await run(start);
+  assert.equal(code, 1);
+  assert.match(report.problems[0].message, /^The session ended right after its launch\. Read its/);
+  assert.ok(clock.now() - began < 10000);
 });
 
 test("start refuses a managed runner without Delivery Kit and keeps the wakes paused", async (t) => {
@@ -288,7 +348,7 @@ test("start refuses a managed runner without Delivery Kit and keeps the wakes pa
   assert.equal(report.sessions[0].state, "live");
   assert.equal(report.runner.action, "blocked");
   assert.match(report.runner.reason, /Workspace Delivery Kit CLI missing/);
-  assert.deepEqual(codes(report), ["runner-blocked"]);
+  assert.deepEqual(codes(report), ["runner-blocked", "wakes-not-resumed"]);
   assert.equal(state.paused, true);
 });
 
@@ -335,7 +395,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
 });
 
 test("an occupied title hook reports a problem and keeps the live frontend", async (t) => {
-  const { client, ports, run } = workspace(t, (dir) => [
+  const { frontend, ports, run } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
   const { tmux } = ports;
@@ -349,7 +409,7 @@ test("an occupied title hook reports a problem and keeps the live frontend", asy
     report.problems.map(({ code: found, subject }: any) => [found, subject]),
     [["codex-pane-hook-failed", "ada"]],
   );
-  assert.ok(client("ada").running && client("ada-2").running);
+  assert.ok(frontend("ada").running && frontend("ada-2").running);
 });
 
 test("a launch that is refused or cannot be verified is blocked and not instructed", async (t) => {
@@ -396,7 +456,7 @@ const piQuestion = (directory: string): string =>
   ].join("\n");
 
 test("Pi's trust question is answered only when the user agrees, and holds back its identity", async (t) => {
-  const { client, launches, onLaunch, ports, root, run, sent, state } = workspace(t, (dir) => [
+  const { frontend, launches, onLaunch, ports, root, run, sent, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }),
   ]);
   // Pi loads the extension, which proves the session, only after the answer.
@@ -418,23 +478,23 @@ test("Pi's trust question is answered only when the user agrees, and holds back 
   const refused = await run(start, ...PI);
   assert.deepEqual(codes(refused.report), ["directory-not-trusted"]);
   assert.match(refused.report.problems[0].message, /Ask the user whether to trust .* --trust /);
-  assert.deepEqual([client("ada").received, sent.length], [[], 0]);
+  assert.deepEqual([frontend("ada").received, sent.length], [[], 0]);
 
   // The next start goes on at the question that the first one left.
   const agreed = await run(start, ...PI, "--trust", root);
   assert.equal(agreed.code, 0, JSON.stringify(agreed.report.problems));
-  assert.deepEqual(client("ada").received, ["Enter"]);
+  assert.deepEqual(frontend("ada").received, ["Enter"]);
   assert.deepEqual([launches().length, sent.length], [1, 1]);
 
   // A question about another directory is the user's.
-  client("ada").exit();
+  frontend("ada").exit();
   asked = join(root, "elsewhere");
   const other = await run(start, ...PI, "--trust", root);
   assert.match(other.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
-  assert.deepEqual(client("ada").received, []);
+  assert.deepEqual(frontend("ada").received, []);
 
   // The answer at the terminal starts the session at once.
-  client("ada").exit();
+  frontend("ada").exit();
   asked = root;
   ports.ask = async () => "y";
   assert.equal((await run(start, ...PI)).code, 0);
@@ -444,9 +504,9 @@ test("a frontend that shows only after a moment is still verified and instructed
   const { clock, onLaunch, run, sent } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }),
   ]);
-  onLaunch((client) => {
-    client.pane.frontends = [];
-    clock.at(clock.now() + 1000, () => (client.pane.frontends = [client.process]));
+  onLaunch((frontend) => {
+    frontend.pane.frontends = [];
+    clock.at(clock.now() + 1000, () => (frontend.pane.frontends = [frontend.process]));
   });
   const { code, report } = await run(start, ...CODEX);
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -454,7 +514,7 @@ test("a frontend that shows only after a moment is still verified and instructed
 });
 
 test("a start that is cut off leaves nothing that blocks the next one", async (t) => {
-  const { client, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
+  const { frontend, frontends, launches, root, run, sent, state } = workspace(t, (dir) => [
     crew(
       "ada",
       { cwd: dir },
@@ -466,13 +526,13 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.equal((await run(start, ...CLAUDE)).code, 0);
   const files = join(root, ".workspace-kit/session-frontends");
   // The computer stopped: every process is gone, and a pane had no markers yet.
-  clients.forEach((found) => found.exit());
-  Object.assign(client("ada").pane, { name: "", harness: "", conversation: "", marker: "" });
-  clients.splice(clients.indexOf(client("ada-3")), 1);
+  frontends.forEach((found) => found.exit());
+  Object.assign(frontend("ada").pane, { name: "", harness: "", conversation: "", marker: "" });
+  frontends.splice(frontends.indexOf(frontend("ada-3")), 1);
   // Files that a command was writing, among them those of a process with this PID.
   writeFileSync(join(files, `${id(1)}.mcp.json.${process.pid}.tmp`), "{");
   writeFileSync(join(files, `${id(1)}.mcp.json`), "{");
-  const instructions = join(root, ".workspace-kit/session-instructions");
+  const instructions = join(root, ".workspace-kit/startup-instructions");
   for (const name of readdirSync(instructions)) {
     writeFileSync(join(instructions, name), "Sess");
   }
@@ -502,7 +562,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   const bodies = sent.map((args) => readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8"));
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
-  assert.match(bodies[2]!, /\n- Kit versions: [^]*\nEnd of the startup instructions\.\n$/);
+  assert.match(bodies[2]!, /\nNow:[^]*\nEnd of the startup instructions\.\n$/);
   const status = (await run(readStatus, "--session", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });
@@ -540,11 +600,11 @@ test("a live session that is owed its instructions gets them from the next start
 });
 
 test("a live Claude session that waits at an unknown dialog blocks start and status", async (t) => {
-  const { client, run } = workspace(t, (dir) => [
+  const { frontend, run } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
-  client("ada").dialog =
+  frontend("ada").dialog =
     "Trust this folder?\n/w\nThis folder configures hooks\n❯ No, exit\n  Yes, I trust this folder";
   const again = await run(start, ...CLAUDE);
   assert.equal(again.code, 1);
@@ -556,7 +616,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
 });
 
 test("a Claude session that asks the user a question is live and no problem", async (t) => {
-  const { client, run } = workspace(t, (dir) => [
+  const { frontend, run } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
@@ -564,7 +624,7 @@ test("a Claude session that asks the user a question is live and no problem", as
     .replace("1. Red", "1. Submit answers")
     .replace("navigate ·", "navigate · ←/→ to switch ·");
   for (const dialog of [QUESTION_DIALOG, review]) {
-    client("ada").dialog = dialog;
+    frontend("ada").dialog = dialog;
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(readStatus, "--session", "ada");
     assert.ok(!codes(report).includes("session-blocked"));
@@ -573,7 +633,7 @@ test("a Claude session that asks the user a question is live and no problem", as
     assert.equal((await run(start, ...CLAUDE)).code, 0);
   }
   // A question that the conversation quotes does not hide another dialog below it.
-  client("ada").dialog =
+  frontend("ada").dialog =
     `${QUESTION_DIALOG}\n  Allow this command?\n  ❯ 1. Yes\n    2. No\n  Esc to cancel`;
   const { report } = await run(readStatus, "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
@@ -620,7 +680,7 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
 });
 
 test("Codex launches only where it trusts both directories or the user agrees", async (t) => {
-  const { clients, ports, root, run, state } = workspace(t, (dir) => [
+  const { frontends, ports, root, run, state } = workspace(t, (dir) => [
     // One crew needs a new conversation, and the other resumes one.
     crew("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
     crew("eve", { cwd: join(dir, "eve"), codexNativeCwd: dir }, { conversation: id(1) }),
@@ -644,8 +704,9 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   };
   ports.ask = undefined;
   const command = [
-    `run workspace-kit start --harness codex --root '${root}'`,
+    `run npm --prefix '${root}' exec -- workspace-kit start --harness codex`,
     ...[root, ada, eve].map((path) => `--trust '${path}'`),
+    `--root '${root}'`,
   ].join(" ");
   const first = await run(start, ...CODEX);
   assert.deepEqual(codes(first.report), ["directory-not-trusted", "directory-not-trusted"]);
@@ -654,15 +715,15 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   }
   assert.deepEqual([created, granted], [[ops], []]);
   assert.deepEqual(
-    clients.map(({ process }) => process.cwd),
+    frontends.map(({ process }) => process.cwd),
     [ops],
     "only the trusted crew starts",
   );
-  // The checkout needs its own agreement, and nothing is recorded without all of them.
+  // The working directory needs its own agreement, and nothing is recorded without all of them.
   const partial = await run(start, "ada", ...CODEX, "--trust", root);
   assert.deepEqual(codes(partial.report), ["directory-not-trusted"]);
   assert.ok(partial.report.problems[0].message.includes(`does not trust ${ada}. Ask the user`));
-  assert.deepEqual([created, granted, clients.length], [[ops], [], 1]);
+  assert.deepEqual([created, granted, frontends.length], [[ops], [], 1]);
   await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses/);
   const questions: string[] = [];
   ports.ask = async (question) => {
@@ -676,28 +737,28 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   ]);
   assert.deepEqual(granted, [root, ada, eve]);
   assert.deepEqual(created, [ops, root]);
-  assert.equal(clients.length, 3);
+  assert.equal(frontends.length, 3);
   // A running session needs no trust, and a grant that Codex does not keep starts nothing.
   ports.codexTrust = async () => false;
   assert.equal((await run(start, "eve", ...CODEX)).code, 0);
-  clients.find(({ pane }) => pane.window === "eve")!.exit();
+  frontends.find(({ pane }) => pane.window === "eve")!.exit();
   const lost = await run(start, "eve", ...CODEX);
   assert.match(lost.report.problems[0].message, /did not record that it trusts/);
   ports.codexTrust = async () => {
     throw new Error("no answer");
   };
   assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /no answer/);
-  assert.equal(clients.filter(({ running: runs }) => runs).length, 2);
+  assert.equal(frontends.filter(({ running: runs }) => runs).length, 2);
   assert.equal(state.crews[0]!.sessions.length, 1);
 });
 
 test("a Codex start needs the app server first, and one that does not start creates nothing", async (t) => {
-  const { clients, ports, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { frontends, ports, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
   ports.codexServerStart = () => {
     throw new Error("The Codex app server did not start: no binary");
   };
   await assert.rejects(run(start, "ada", ...CODEX), /app server did not start: no binary$/);
-  assert.deepEqual([clients.length, state.crews[0]!.sessions.length], [0, 0]);
+  assert.deepEqual([frontends.length, state.crews[0]!.sessions.length], [0, 0]);
   let started = false;
   ports.codexServerStart = () => {
     started = true;
@@ -707,11 +768,11 @@ test("a Codex start needs the app server first, and one that does not start crea
     return true;
   };
   assert.equal((await run(start, "ada", ...CODEX)).code, 0);
-  assert.equal(clients.length, 1);
+  assert.equal(frontends.length, 1);
 });
 
 test("sessions renamed while they were stopped start in their panes, under their new names", async (t) => {
-  const { client, clients, launches, ports, run, state } = workspace(t, (dir) => [
+  const { frontend, frontends, launches, ports, run, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { conversation: id(1) }),
     crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
   ]);
@@ -727,8 +788,8 @@ test("sessions renamed while they were stopped start in their panes, under their
     // eslint-disable-next-line no-await-in-loop
     await run(start, ...args);
   }
-  const panes = clients.map(({ pane }) => pane.pane);
-  clients.forEach((found) => found.exit());
+  const panes = frontends.map(({ pane }) => pane.pane);
+  frontends.forEach((found) => found.exit());
   const { cwd } = state.crews[0]!;
   state.crews = [
     crew("eve", { cwd }, { conversation: id(1) }),
@@ -747,7 +808,7 @@ test("sessions renamed while they were stopped start in their panes, under their
     assert.equal(code, 0, JSON.stringify(report.problems));
   }
   assert.deepEqual(
-    clients.map(({ pane }) => [pane.pane, pane.window, pane.name]),
+    frontends.map(({ pane }) => [pane.pane, pane.window, pane.name]),
     [
       [panes[0], "eve", "eve"],
       [panes[1], "eve-ops", "eve-ops"],
@@ -761,8 +822,8 @@ test("sessions renamed while they were stopped start in their panes, under their
   );
   assert.ok(relaunched[1]!.at(-1)!.includes("'--name' 'eve-ops'"));
   // The dead pane of another conversation stays.
-  client("eve").exit();
-  Object.assign(client("eve").pane, { window: "other", conversation: id(9) });
+  frontend("eve").exit();
+  Object.assign(frontend("eve").pane, { window: "other", conversation: id(9) });
   assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /does not belong/);
 });
 

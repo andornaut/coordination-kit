@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { runInstruct } from "./instruct.ts";
-import { operatorMessageId, queueStartupMessage } from "./session-instructions.ts";
+import { operatorMessageId, queueStartupMessage } from "./startup-instructions.ts";
 import { command } from "./testing/command.ts";
 import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import { id, workspace } from "./testing/workspace.ts";
@@ -28,7 +28,7 @@ const session = (): Session => ({
   marker: "fixture-marker",
 });
 
-/** The crew ada/tech with a Codex and a Claude session in one checkout, and ops without any. */
+/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
   crew(
     "ada/tech",
@@ -103,8 +103,8 @@ test("the startup message of a Vibe session reports manual collection after an e
   assert.match(sent.nextAction ?? "", /tell the session to run coordination-kit msg inbox/);
   assert.equal(result(receipt, "accepted").nextAction, undefined);
   assert.equal(result({ ...receipt, state: "closed" }).nextAction, undefined);
-  const unavailable = result({ ...receipt, id: "other" });
-  assert.deepEqual([unavailable.state, unavailable.nextAction], ["unavailable", undefined]);
+  const unverified = result({ ...receipt, id: "other" });
+  assert.deepEqual([unverified.state, unverified.nextAction], ["unverified", undefined]);
 });
 
 test("a send that reports no stored message is not taken for sent", () => {
@@ -116,7 +116,7 @@ test("a send that reports no stored message is not taken for sent", () => {
         { name: "kit", harness, conversation: ID },
         { path: "/workspace/brief", hash: "fixture" },
       );
-      assert.equal(state, "unavailable");
+      assert.equal(state, "unverified");
       assert.match(reason ?? "", /did not report a stored message/);
     }
   }
@@ -143,8 +143,9 @@ test("the startup message reuses its key and reports an ambiguous send with its 
   const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
   assert.deepEqual(queueStartupMessage(failing, root, session(), instructions), {
     id: first.id,
-    state: "unavailable",
-    reason: "The store send outcome is unverified: coordination-kit msg send failed: store locked",
+    state: "unverified",
+    reason:
+      "It is unknown whether the message was stored: coordination-kit msg send failed: store locked",
   });
 });
 
@@ -162,7 +163,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   const { code, report } = await run(instruct, "ada/tech");
   // It writes the instructions also of a session that is not live, and sends them only to a live one.
   assert.equal(code, 1);
-  assert.equal(report.schema, 5);
+  assert.equal(report.schema, 6);
   assert.deepEqual([launches(), sent], [[], []]);
   const [codex, claude] = report.sessions.map(({ instructions }: Session) =>
     readFileSync(instructions!.path, "utf8"),
@@ -171,9 +172,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   const shared = [
     "Your work items: none.",
     "",
-    "Kit versions: Coordination Kit 32.0.0.",
     `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
-    "Each command prints the next one.",
     "",
     `## App instructions: ${join(documents, "ada.md")}`,
     "",
@@ -189,19 +188,19 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   assert.equal(
     codex,
     [
-      `Session ada-tech of crew ada/tech, on codex.`,
+      "Session ada-tech of crew ada/tech, on codex. It has joined the crew: do not run crew join.",
       "You lead the crew: its messages come to you, unless they name another session or its item.",
       "Other sessions of the crew: ada-tech-2 (claude).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
-      `The conversation's own directory is ${root}, which only groups it.`,
+      `The Codex app lists this conversation under ${root}. Work only in the working directory.`,
       ...shared,
     ].join("\n"),
   );
   assert.equal(
     claude,
     [
-      `Session ada-tech-2 of crew ada/tech, on claude.`,
+      "Session ada-tech-2 of crew ada/tech, on claude. It has joined the crew: do not run crew join.",
       "ada-tech leads the crew, and the crew's messages go there.",
       "Other sessions of the crew: ada-tech (codex, lead).",
       `Working directory: ${root}/ada`,

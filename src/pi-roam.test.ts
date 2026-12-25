@@ -22,11 +22,11 @@ const world = (t: TestContext, settings = {}) =>
   workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })], settings);
 
 test("start creates a Pi Roam session without tmux, and keeps it", async (t) => {
-  const { clients, roam, root, run, sent, state } = world(t);
+  const { frontends, roam, root, run, sent, state } = world(t);
   const first = await run(start, ...ROAM);
   assert.equal(first.code, 0, JSON.stringify(first.report.problems));
-  const [{ action, created, name, state: shown }] = first.report.sessions;
-  assert.deepEqual([name, shown, action, created], ["ada", "live", "started", true]);
+  const [{ action, name, state: shown }] = first.report.sessions;
+  assert.deepEqual([name, shown, action], ["ada", "live", "created"]);
   const [[conversation, session]] = [...roam.sessions] as [[string, object]];
   assert.deepEqual(session, { name: "ada", folder: join(root, "ada"), state: "idle" });
   assert.equal(state.crews[0]!.sessions[0]!.conversation, conversation);
@@ -39,7 +39,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   });
   const again = await run(start, ...ROAM);
   assert.deepEqual([again.code, again.report.sessions[0].action], [0, "kept"]);
-  assert.deepEqual([clients.length, sent.length, roam.sessions.size], [0, 1, 1]);
+  assert.deepEqual([frontends.length, sent.length, roam.sessions.size], [0, 1, 1]);
   // A second session gets its own name once it has joined.
   await run(start, "ada", ...ROAM, "--count", "2");
   assert.deepEqual(
@@ -100,10 +100,7 @@ test("stop waits for the turn, archives the session, and start restores it", asy
 
   session!.name = "renamed by the user";
   const restored = await run(start, ...ROAM);
-  assert.deepEqual(
-    [restored.code, restored.report.sessions[0].action, restored.report.sessions[0].created],
-    [0, "started", false],
-  );
+  assert.deepEqual([restored.code, restored.report.sessions[0].action], [0, "started"]);
   assert.deepEqual([session!.state, session!.name, roam.sessions.size], ["idle", "ada", 1]);
   assert.ok(sent.length >= 1);
 

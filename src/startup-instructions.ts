@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 
 import { ckJson, crewEntry, sessionEntry, workspaceLayout } from "./coordination-cli.ts";
 import { deliverySources } from "./delivery-runner.ts";
-import { kitCommands, kitVersionLine } from "./installed-kits.ts";
+import { kitCommands } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import { harnessMode } from "./session-plan.ts";
@@ -69,7 +69,7 @@ export function startupInstructions(
   const others = crewLine(crewList, name);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
-    `Session ${name} of crew ${crew.address}, on ${harness}.`,
+    `Session ${name} of crew ${crew.address}, on ${harness}. It has joined the crew: do not run crew join.`,
     lead
       ? "You lead the crew: its messages come to you, unless they name another session or its item."
       : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
@@ -77,16 +77,17 @@ export function startupInstructions(
     `Working directory: ${cwd}`,
     `Permission mode: ${harnessMode(settings, harness)}.`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd
-      ? [`The conversation's own directory is ${crew.codexNativeCwd}, which only groups it.`]
+      ? [
+          `The Codex app lists this conversation under ${crew.codexNativeCwd}. ` +
+            "Work only in the working directory.",
+        ]
       : []),
     `Your work items: ${items.join(", ") || "none"}.`,
     ...(taken.length
       ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
       : []),
     "",
-    `Kit versions: ${kitVersionLine(root, delivery)}.`,
     ...kitCommands(root, delivery),
-    "Each command prints the next one.",
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");
@@ -95,7 +96,7 @@ export function startupInstructions(
     instructionsSection("App", crewList.apps[crew.app]?.instructions ?? null) +
     instructionsSection("Crew", crew.instructions);
   const hash = createHash("sha256").update(text).digest("hex");
-  const instructionsDir = resolve(stateDir, "session-instructions");
+  const instructionsDir = resolve(stateDir, "startup-instructions");
   // A stable name, because the /clear hook of a running session reads it; see writeLaunchSettings.
   const path = resolve(instructionsDir, `${conversation}.md`);
   mkdirSync(instructionsDir, { recursive: true, mode: 0o700 });
@@ -114,7 +115,7 @@ function startupMessageKey(
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
-        "session-instructions",
+        "startup-instructions",
         session.name,
         session.harness,
         session.conversation,
@@ -150,16 +151,12 @@ function startupMessageId(
   return operatorMessageId(startupMessageKey(session, instructions));
 }
 
-/**
- * Send a session its startup message as the operator, through the Coordination Kit port. With FYI it
- * wakes nobody, and the session reads it at its next inbox check.
- */
+/** Send a session its startup message as the operator, through the Coordination Kit port. */
 export function queueStartupMessage(
   ports: Ports,
   root: string,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
-  fyi = false,
 ): StartupMessage {
   const id = startupMessageId(session, instructions);
   try {
@@ -173,7 +170,6 @@ export function queueStartupMessage(
       startupMessageKey(session, instructions),
       "--body-file",
       instructions.path,
-      ...(fyi ? ["--fyi"] : []),
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
@@ -191,16 +187,16 @@ export function queueStartupMessage(
       id: typeof message.id === "string" ? message.id : id,
       state,
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
-      wake: (wake.status as string | undefined) ?? (fyi ? "none" : "unknown"),
-      ...(session.harness === "vibe" && !fyi && state !== "closed" && wake.status !== "accepted"
+      wake: (wake.status as string | undefined) ?? "unknown",
+      ...(session.harness === "vibe" && state !== "closed" && wake.status !== "accepted"
         ? { nextAction: "Vibe gets no wakes: tell the session to run coordination-kit msg inbox" }
         : {}),
     };
   } catch (error) {
     return {
       id,
-      state: "unavailable",
-      reason: `The store send outcome is unverified: ${errorMessage(error)}`,
+      state: "unverified",
+      reason: `It is unknown whether the message was stored: ${errorMessage(error)}`,
     };
   }
 }

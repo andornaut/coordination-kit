@@ -11,14 +11,12 @@ export const STOPPED = {
   runner: {
     status: "not running",
     runnerLockHeld: false,
-    loopLockHeld: false,
     identity: null,
   },
 };
 export const RUNNER = {
   status: "running",
   runnerLockHeld: true,
-  loopLockHeld: true,
   identity: { pid: 5151 },
   identityStatus: "current",
 };

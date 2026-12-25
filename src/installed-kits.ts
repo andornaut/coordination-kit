@@ -69,7 +69,7 @@ function readInstalledPackage(root: string, name: string): InstalledRead {
 type KitKey = "coordinationKit" | "deliveryKit" | "workspaceKit";
 
 interface KitVersions {
-  launcherVersion: string;
+  running: string;
   /** Each kit's installed version, `null` when it is missing or unreadable. */
   installed: Record<KitKey, string | null>;
   /** The interface number of the installed Coordination Kit, `null` when it states none. */
@@ -104,7 +104,7 @@ export function kitVersions(root: string): KitVersions {
     }
   }
   return {
-    launcherVersion: workspacePackage.version,
+    running: workspacePackage.version,
     installed,
     coordinationInterface,
     unreadable,
@@ -126,6 +126,13 @@ function compareVersions(left: number[], right: number[]): number {
     }
   }
   return 0;
+}
+
+/** Whether VERSION is an older release than OTHER. A version that is no release is not. */
+export function olderVersion(version: string, other: string): boolean {
+  const numbers = (value: string) => stable.exec(value)?.slice(1).map(Number);
+  const [left, right] = [numbers(version), numbers(other)];
+  return left !== undefined && right !== undefined && compareVersions(left, right) < 0;
 }
 
 /** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` peer range. */
@@ -185,7 +192,7 @@ export function kitProblems(kits: KitVersions, delivery: string[]): Problem[] {
         problem(
           "kit-unsupported",
           `version ${version} has interface ${kits.coordinationInterface ?? "unknown"}, and ` +
-            `Workspace Kit ${kits.launcherVersion} needs ${COORDINATION_INTERFACE}. Install versions that match`,
+            `Workspace Kit ${kits.running} needs ${COORDINATION_INTERFACE}. Install versions that match`,
           label,
         ),
       );
@@ -270,7 +277,7 @@ export function installedMessaging(root: string): InstalledCli {
   return installedCli(root, coordinationCli);
 }
 
-const workspaceCli: KitCli = {
+export const workspaceCli: KitCli = {
   name: workspacePackage.name,
   bin: "workspace-kit",
   label: "Workspace Kit",
@@ -289,7 +296,7 @@ export function kitCommands(root: string, delivery: boolean): string[] {
     [
       [coordinationCli, "messages, questions and work items"],
       [workspaceCli, "start, stop, status and grouping of sessions"],
-      ...(delivery ? ([[deliveryCli, "shipping"]] as const) : []),
+      ...(delivery ? ([[deliveryCli, "for delivery"]] as const) : []),
     ] as const
   ).flatMap(([kit, purpose]) => {
     const found = installedCli(root, kit);
@@ -297,16 +304,4 @@ export function kitCommands(root: string, delivery: boolean): string[] {
       ? [`${kit.label}, ${purpose}: node ${quote(found.cli)} --root ${quote(root)} help`]
       : [];
   });
-}
-
-/** The versions of the kits installed at ROOT, in one line. Delivery Kit's needs DELIVERY. */
-export function kitVersionLine(root: string, delivery: boolean): string {
-  const { coordinationKit, deliveryKit, workspaceKit } = kitVersions(root).installed;
-  return [
-    ["Coordination Kit", coordinationKit],
-    ["Delivery Kit", delivery ? deliveryKit : null],
-    ["Workspace Kit", workspaceKit],
-  ]
-    .flatMap(([label, version]) => (version ? [`${label} ${version}`] : []))
-    .join(", ");
 }

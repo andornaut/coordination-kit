@@ -1,7 +1,7 @@
-// `init --app PATH...`: set up a workspace root. It installs the missing kits, writes the
-// configuration files that do not exist, registers each app and runs `check`. Every refusal comes
-// before the first write, and a repeat changes only what is still missing.
-import { execFileSync, spawnSync } from "node:child_process";
+// `init [--app PATH]...`: set up or upgrade a workspace root. It installs the kits that are missing or
+// older than this release, writes the configuration files that do not exist, registers each app and runs
+// `check`. Every refusal comes before the first write, and a repeat changes only what is still missing.
+import { execFileSync } from "node:child_process";
 import {
   accessSync,
   appendFileSync,
@@ -15,14 +15,15 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 
-import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
+import { UsageError } from "./command-line.ts";
 import { ckJson, HARNESSES } from "./coordination-cli.ts";
-import { kitProblems, kitVersions } from "./installed-kits.ts";
+import { kitVersions } from "./installed-kits.ts";
+import { applyKits, planKits } from "./kit-upgrade.ts";
 import type { Problem } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import { printReport } from "./report.ts";
-import { quote } from "./shell-quote.ts";
+import { workspaceCommand } from "./shell-quote.ts";
 import type { Env, Json, Ports, Request } from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
 import { SETTINGS_SCHEMA } from "./workspace-settings.ts";
@@ -31,14 +32,6 @@ const COORDINATION_SCHEMA = 3;
 /** Coordination Kit's longest app ID, display name and short name. */
 const MAX = { id: 64, name: 32, short: 8 };
 const IGNORED = ["/node_modules/", "/.*-kit/"];
-
-/** The release archive of each kit that a workspace needs, as this release was built and tested with. */
-const ARCHIVES = {
-  coordinationKit: workspacePackage.devDependencies["@andornaut/coordination-kit"],
-  workspaceKit:
-    "https://github.com/andornaut/workspace-kit/releases/download/" +
-    `v${workspacePackage.version}/workspace-kit-${workspacePackage.version}.tgz`,
-};
 
 /** The resolved directory when it is the top of a primary Git checkout, else a refusal. */
 function primaryCheckout(path: string): string {
@@ -229,25 +222,6 @@ function crewInstructions(root: string, config: Json, id: string): string[] {
 const crewTemplate = (crew: string): string =>
   `# ${crew}\n\nState this crew's responsibilities, its boundaries and how it works with the other crews.\n`;
 
-/** Install the kits ARCHIVES names, and what package.json already names, at ROOT. */
-export function installKits(root: string, archives: string[], env: Env): void {
-  // npx passes its own options to its children this way.
-  const rest = { ...env };
-  delete rest.npm_config_legacy_peer_deps;
-  const { error, status } = spawnSync(
-    "npm",
-    [
-      ...["install", "--prefix", root, "--save-dev", "--strict-peer-deps", "--ignore-scripts"],
-      ...["--no-audit", "--no-fund", ...archives],
-    ],
-    // Standard output holds only the report.
-    { cwd: root, env: rest as NodeJS.ProcessEnv, stdio: ["ignore", 2, 2] },
-  );
-  if (error || status !== 0) {
-    throw new Error(`npm install failed: ${error?.message ?? `exit ${status}`}`);
-  }
-}
-
 function onPath(name: string, env: Env): boolean {
   return (env.PATH ?? "").split(delimiter).some((directory) => {
     try {
@@ -259,47 +233,31 @@ function onPath(name: string, env: Env): boolean {
   });
 }
 
-/** Install the kits MISSING at ROOT, and return the files that this changes. */
-function installMissing(
-  ports: Ports,
-  root: string,
-  packageJson: Json | null,
-  missing: (keyof typeof ARCHIVES)[],
-  env: Env,
-): string[] {
-  const packageFile = join(root, "package.json");
-  if (packageJson === null) {
-    writeFileSync(packageFile, `${JSON.stringify({ private: true }, null, 2)}\n`);
-  }
-  const named: Json = {
-    ...(packageJson?.dependencies as Json | undefined),
-    ...(packageJson?.devDependencies as Json | undefined),
-  };
-  // A kit that package.json names keeps its version.
-  const archives = missing.filter(
-    (kit) => named[`@andornaut/${kit.replace("Kit", "-kit")}`] === undefined,
-  );
-  (ports.installKits ?? installKits)(
-    root,
-    archives.map((kit) => ARCHIVES[kit]),
-    env,
-  );
-  return archives.length ? [packageFile, join(root, "package-lock.json")] : [];
-}
+/** The problems that keep no session from its start: those of an app's Git branch and remote. */
+const HARMLESS = new Set(["branch-unresolved", "remote-ambiguous"]);
 
-/** The commands to run after an init of ROOT whose check found PROBLEMS. */
-function nextCommands(root: string, problems: Problem[], env: Env): string[] {
-  const at = `--root ${quote(root)}`;
-  const kit = `npm --prefix ${quote(root)} exec -- workspace-kit`;
-  // Sessions start without a Git remote. Any other problem comes first.
-  if (problems.some(({ code }) => code !== "remote-missing")) {
-    return [`${kit} check ${at}`];
+/**
+ * The commands to run after an init of ROOT whose check found PROBLEMS. RESUME is whether it upgraded a
+ * kit, whose sessions are stopped, and CREATE whether an app can need its first sessions.
+ */
+function nextCommands(
+  root: string,
+  problems: Problem[],
+  env: Env,
+  { create, resume }: { create: boolean; resume: boolean },
+): string[] {
+  // Any other problem comes first.
+  if (problems.some(({ code }) => !HARMLESS.has(code))) {
+    return [workspaceCommand(root, "check")];
   }
   // Each harness has the name of its program.
   const harnesses = HARNESSES.filter((name) => onPath(name, env));
-  return (harnesses.length ? harnesses : ["HARNESS"]).map(
-    (name) => `${kit} start --harness ${name} ${at}`,
-  );
+  return [
+    ...(resume ? [workspaceCommand(root, "start")] : []),
+    ...(create ? (harnesses.length ? harnesses : ["HARNESS"]) : []).map((name) =>
+      workspaceCommand(root, `start --harness ${name}`),
+    ),
+  ];
 }
 
 /** Run a parsed `init`: print its report and return the exit code of its `check`. */
@@ -317,18 +275,14 @@ export function runInit(ports: Ports, request: Request): number {
   const config = readObject(appsFile);
   const packageJson = readObject(file("package.json"));
   readObject(settingsFile);
-  const { add, apps, report } = addApps(root, appsFile, config, directories, request.crews);
-  const kits = kitVersions(root);
-  const missing = (Object.keys(ARCHIVES) as (keyof typeof ARCHIVES)[]).filter(
-    (kit) => kits.installed[kit] === null,
-  );
-  const wrong = kitProblems(kits, []).filter(({ code }) => code !== "kit-missing");
-  if (wrong.length) {
-    const reason = wrong.map(({ message, subject }) => `${subject}: ${message}`).join("; ");
-    throw new Refusal("kit-unsupported", reason);
+  if (config === null && !directories.length) {
+    throw new UsageError("--app PATH is required in a root without coordination-kit.json", "init");
   }
+  const { add, apps, report } = addApps(root, appsFile, config, directories, request.crews);
+  const plan = planKits(root, packageJson);
 
-  const changed: string[] = [];
+  // First, so that a failed install changes nothing.
+  const changed = applyKits(ports, root, plan);
   const write = (path: string, text: string) => {
     writeFileSync(path, text);
     changed.push(path);
@@ -341,9 +295,6 @@ export function runInit(ports: Ports, request: Request): number {
     const separator = ignored && !ignored.endsWith("\n") ? "\n" : "";
     appendFileSync(ignoreFile, `${separator}${lines.join("\n")}\n`);
     changed.push(ignoreFile);
-  }
-  if (missing.length) {
-    changed.push(...installMissing(ports, root, packageJson, missing, env));
   }
   if (report.some(({ action }) => action !== "unchanged")) {
     writeJson(appsFile, { ...(config ?? { schema: COORDINATION_SCHEMA }), apps });
@@ -379,15 +330,20 @@ export function runInit(ports: Ports, request: Request): number {
     { ...request, root, format: "json" },
   );
   const problems = check.problems as Problem[];
+  const resume = plan.upgraded.length > 0;
   printReport(ports, request, "cause", {
-    schema: 2,
+    schema: 3,
     root,
     apps: report,
     kits: kitVersions(root),
+    upgraded: plan.upgraded,
     changed,
     problems,
     warnings: check.warnings as Problem[],
-    next: nextCommands(root, problems, env),
+    next: nextCommands(root, problems, env, {
+      create: !resume || report.some(({ action }) => action !== "unchanged"),
+      resume,
+    }),
   });
   return code;
 }

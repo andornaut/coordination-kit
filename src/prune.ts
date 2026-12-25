@@ -14,7 +14,7 @@ const ID_LENGTH = 36;
 export function pruneConversations(crewList: CrewList): void {
   const { stateDir } = workspaceLayout(crewList);
   const kept = new Set(Object.values(crewList.sessions).flatMap((s) => [...conversationsOf(s)]));
-  for (const directory of ["session-frontends", "session-instructions"]) {
+  for (const directory of ["session-frontends", "startup-instructions"]) {
     const path = resolve(stateDir, directory);
     let names: string[];
     try {

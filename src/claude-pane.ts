@@ -1,6 +1,13 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
-import { classifyPane, PROMPT, PROMPT_REASONS, trustSelection } from "./pane-prompt.ts";
+import {
+  classifyPane,
+  PROMPT,
+  PROMPT_REASONS,
+  promptReason,
+  trustSelection,
+} from "./pane-prompt.ts";
+import { isStopped } from "./session-plan.ts";
 import { sendKeys } from "./tmux.ts";
 import type { Trust } from "./trust.ts";
 import type { Session, Sleep, Tmux } from "./types.ts";
@@ -147,6 +154,7 @@ const TRUST_KEY_TIMEOUT_MS = 10000;
 /** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
   readonly #ports: PanePorts;
+  readonly #name: string;
   readonly #pane: string;
   readonly #observe: () => Session | undefined;
   #pid: number | undefined;
@@ -155,22 +163,23 @@ export class ClaudePane {
   /** The last observation, for reports. */
   session: Session | undefined;
 
-  constructor(ports: PanePorts, pane: string, observe: () => Session | undefined) {
+  constructor(ports: PanePorts, name: string, pane: string, observe: () => Session | undefined) {
     this.#ports = ports;
+    this.#name = name;
     this.#pane = pane;
     this.#observe = observe;
   }
 
   /**
-   * The directory of the verified session: its checkout, its launch directory or the group
+   * The directory of the verified session: its working directory, its launch directory or the group
    * directory. Null when the identity is not verified. Throws when the frontend ended or another
    * process replaced it.
    */
   directory(): string | null {
     this.session = this.#observe();
     const { session } = this;
-    if (session?.state === "dead" || session?.state === "missing") {
-      throw new FrontendExited("Frontend exited");
+    if (session && isStopped(session)) {
+      throw new FrontendExited("The session ended");
     }
     const directory = session?.frontendCwd;
     if (directory === undefined || session?.pane !== this.#pane) {
@@ -178,7 +187,7 @@ export class ClaudePane {
     }
     this.#pid ??= session.frontendPid;
     if (session.frontendPid !== this.#pid) {
-      throw new StepFailed("Another process replaced the frontend");
+      throw new StepFailed("Another process replaced the session's own");
     }
     return directory;
   }
@@ -273,7 +282,7 @@ export class ClaudePane {
    */
   async answerTrust(trust: Trust, directory: string): Promise<void> {
     if (this.trustSelection(directory) === null) {
-      throw new StepFailed(PROMPT_REASONS.trust);
+      throw new StepFailed(promptReason("trust", this.#name, true));
     }
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);

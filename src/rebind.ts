@@ -5,10 +5,11 @@ import { codexTitleMatches, unnamedCodexTitle } from "./codex-title.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
 import { ckJson, crewCheck, readCrewList, workspaceLayout } from "./coordination-cli.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
-import { startupInstructions } from "./session-instructions.ts";
+import { codexGroup } from "./session-grouping.ts";
 import { markPane } from "./session-launch.ts";
 import { inspectPanes, readProcesses } from "./session-observation.ts";
 import { conversationsOf, managedPane, marker } from "./session-plan.ts";
+import { startupInstructions } from "./startup-instructions.ts";
 import { sendStartupMessage } from "./startup-message.ts";
 import { runTmux } from "./tmux.ts";
 import type {
@@ -234,21 +235,22 @@ async function groupThread(
       throw new Error("Exact live Codex binding changed during grouping");
     }
   };
-  let groupingStatus;
+  let group;
   let startupMessage;
   try {
-    groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
+    const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
       verified.crewList.codexControlSocket!,
       { threadId: id, cwd: verified.entry.cwd, nativeCwd, root },
       verifyBinding,
     );
+    group = codexGroup(status, nativeCwd);
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {
       startupMessage = sendInstructions(ports, root, settings, verified);
     }
   }
-  return { groupingStatus, startupMessage };
+  return { group, startupMessage };
 }
 
 /** Reconcile the one pane of the request, which Workspace Kit launched, after its title changed. */
@@ -268,7 +270,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     }
   };
   const finish = (state: string, code: number, details = {}) => {
-    output(JSON.stringify({ schema: 3, pane: paneId, state, ...details }));
+    output(JSON.stringify({ schema: 4, pane: paneId, state, ...details }));
     return code;
   };
   const unverified = () => {
@@ -323,7 +325,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           return unverified();
         }
         setCodexThreadShort(tmux, paneId, id);
-        const { groupingStatus, startupMessage } = await groupThread(
+        const { group, startupMessage } = await groupThread(
           ports,
           root,
           selectedSettings,
@@ -337,7 +339,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           session: name,
           crew,
           conversation: id,
-          groupingStatus,
+          group,
           ...(startupMessage ? { startupMessage } : {}),
         });
       },

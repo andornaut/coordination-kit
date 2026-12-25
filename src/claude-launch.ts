@@ -1,5 +1,5 @@
-// What a Claude session launched outside its checkout needs: the settings that `/cd` does not load,
-// and the checks of the checkout and the workspace root before the launch.
+// What a Claude session launched outside its working directory needs: the settings that `/cd` does
+// not load, and the checks of that directory and the workspace root before the launch.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -7,13 +7,13 @@ import { dirname, resolve } from "node:path";
 
 import { frontendFile, writePrivate } from "./private-file.ts";
 import { type Problem, problem } from "./problems.ts";
-import { checkoutPathReason } from "./session-plan.ts";
+import { movePathReason } from "./session-plan.ts";
 import { quote } from "./shell-quote.ts";
 import type { Env, Layout, Session, SessionEntry, SessionSettings } from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
 
 /** The settings Workspace Kit reads from one file. Its other content never leaves the reader. */
-interface CheckoutSettings {
+interface SettingsFile {
   file: string;
   autoMemoryDirectory: unknown;
   disableAllHooks: boolean | undefined;
@@ -21,7 +21,7 @@ interface CheckoutSettings {
 }
 
 /** Errors name the file and the fault only: JSON.parse messages quote the content. */
-function readSettings(file: string): CheckoutSettings {
+function readSettings(file: string): SettingsFile {
   const absent = {
     file,
     autoMemoryDirectory: undefined,
@@ -60,7 +60,7 @@ function readSettings(file: string): CheckoutSettings {
   };
 }
 
-/** The start sources before `/cd`. Claude runs the checkout's own hooks for the later ones. */
+/** The start sources before `/cd`. Claude runs the working directory's own hooks for the later ones. */
 const LAUNCH_SOURCES = ["startup", "resume"];
 
 /** The launch sources that a SessionStart matcher selects, by Claude's matcher rules. */
@@ -77,10 +77,10 @@ function launchSources(matcher: string): string[] {
 }
 
 /** A command hook that runs in CWD, with CWD as its project directory. */
-function hookInCheckout(cwd: string, hook: Record<string, unknown>): Record<string, unknown> {
+function hookIn(cwd: string, hook: Record<string, unknown>): Record<string, unknown> {
   // Claude replaces this placeholder with the launch directory.
   // eslint-disable-next-line no-template-curly-in-string
-  const inCheckout = (text: string) => text.replaceAll("${CLAUDE_PROJECT_DIR}", () => cwd);
+  const withDirectory = (text: string) => text.replaceAll("${CLAUDE_PROJECT_DIR}", () => cwd);
   const { args, command, shell } = hook;
   if (typeof command !== "string") {
     throw new Error("command");
@@ -92,7 +92,7 @@ function hookInCheckout(cwd: string, hook: Record<string, unknown>): Record<stri
     return {
       ...hook,
       command: "env",
-      args: ["-C", cwd, `CLAUDE_PROJECT_DIR=${cwd}`, ...[command, ...args].map(inCheckout)],
+      args: ["-C", cwd, `CLAUDE_PROJECT_DIR=${cwd}`, ...[command, ...args].map(withDirectory)],
     };
   }
   if (shell !== undefined && shell !== "bash") {
@@ -102,7 +102,7 @@ function hookInCheckout(cwd: string, hook: Record<string, unknown>): Record<stri
     ...hook,
     command:
       `cd ${quote(cwd)} || exit 1\n` +
-      `export CLAUDE_PROJECT_DIR=${quote(cwd)}\n${inCheckout(command)}`,
+      `export CLAUDE_PROJECT_DIR=${quote(cwd)}\n${withDirectory(command)}`,
   };
 }
 
@@ -110,7 +110,7 @@ function hookInCheckout(cwd: string, hook: Record<string, unknown>): Record<stri
  * The SessionStart groups of one settings file for the launch sources. Claude skips every hook type
  * but `command` at launch, so only those are passed.
  */
-function launchHooks(cwd: string, { file, sessionStart }: CheckoutSettings): unknown[] {
+function launchHooks(cwd: string, { file, sessionStart }: SettingsFile): unknown[] {
   if (sessionStart === undefined) {
     return [];
   }
@@ -130,7 +130,7 @@ function launchHooks(cwd: string, { file, sessionStart }: CheckoutSettings): unk
       const sources = launchSources(group.matcher ?? "");
       const hooks = (group.hooks as Record<string, unknown>[])
         .filter((hook) => hook.type === "command")
-        .map((hook) => hookInCheckout(cwd, hook));
+        .map((hook) => hookIn(cwd, hook));
       return sources.length && hooks.length ? [{ matcher: sources.join("|"), hooks }] : [];
     });
   } catch {
@@ -151,7 +151,7 @@ function repositoryRoot(directory: string): string {
 }
 
 /** The auto memory directory that one settings file chooses, by Claude's rule for the value. */
-function chosenMemory({ autoMemoryDirectory, file }: CheckoutSettings): string {
+function chosenMemory({ autoMemoryDirectory, file }: SettingsFile): string {
   if (typeof autoMemoryDirectory !== "string" || !/^(?:~\/|\/)/.test(autoMemoryDirectory)) {
     throw new Error(`${file}: autoMemoryDirectory must be absolute or start with ~/`);
   }
@@ -172,16 +172,13 @@ interface LaunchSettings extends Record<string, unknown> {
 }
 
 /**
- * The settings that `/cd CWD` does not load: the checkout's auto memory directory and its
- * SessionStart hooks for the launch. The directory is the one the checkout's settings choose, else
+ * The settings that `/cd CWD` does not load: the working directory's auto memory directory and its
+ * SessionStart hooks for the launch. The directory is the one its settings choose, else
  * the repository's default. It is omitted when every launch directory has the same one.
  */
-export function checkoutSettings(cwd: string, env: Env): LaunchSettings {
+export function launchSettings(cwd: string, env: Env): LaunchSettings {
   const user = readSettings(userSettings(env));
-  const [local, project] = projectSettings(cwd).map(readSettings) as [
-    CheckoutSettings,
-    CheckoutSettings,
-  ];
+  const [local, project] = projectSettings(cwd).map(readSettings) as [SettingsFile, SettingsFile];
   const memorySource = [local, project].find((file) => file.autoMemoryDirectory !== undefined);
   // The user's choice and a named project directory apply to every launch directory.
   const sharedMemory =
@@ -209,23 +206,23 @@ export function checkoutSettings(cwd: string, env: Env): LaunchSettings {
 }
 
 /** Why a Claude session cannot launch outside CWD and move there, or null. */
-export function checkoutProblem(subject: string, cwd: string, env: Env): Problem | null {
-  const reason = checkoutPathReason(cwd);
+export function moveProblem(subject: string, cwd: string, env: Env): Problem | null {
+  const reason = movePathReason(cwd);
   if (reason) {
-    return problem("checkout-path-unsupported", reason, subject);
+    return problem("working-directory-unsupported", reason, subject);
   }
   try {
-    checkoutSettings(cwd, env);
+    launchSettings(cwd, env);
     return null;
   } catch (error) {
-    return problem("checkout-settings-invalid", errorMessage(error), subject);
+    return problem("claude-settings-invalid", errorMessage(error), subject);
   }
 }
 
 /**
- * Write the settings file of a Claude session: what a launch outside its checkout needs, and a hook that
- * shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook commands are the
- * user's. Each launch replaces it.
+ * Write the settings file of a Claude session: what a launch outside its working directory needs, and
+ * a hook that shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook commands
+ * are the user's. Each launch replaces it.
  */
 export function writeLaunchSettings<
   S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd">,
@@ -239,7 +236,7 @@ export function writeLaunchSettings<
     return session;
   }
   const path = frontendFile(stateDir, session.conversation, "settings.json");
-  const settings = session.launchCwd ? checkoutSettings(session.cwd, env) : {};
+  const settings = session.launchCwd ? launchSettings(session.cwd, env) : {};
   const show = {
     matcher: "clear",
     hooks: [{ type: "command", command: `cat ${quote(instructions)}` }],
@@ -298,10 +295,10 @@ export function claudeLaunchProblems(
   const claude = entries.filter((entry) => entry.harness === "claude");
   return [
     ...claude
-      // The sessions of a crew share its checkout.
+      // The sessions of a crew share its working directory.
       .filter((entry, index) => claude.findIndex(({ crew }) => crew === entry.crew) === index)
       .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
-      .map((entry) => checkoutProblem(entry.crew, entry.cwd, env))
+      .map((entry) => moveProblem(entry.crew, entry.cwd, env))
       .filter((found) => found !== null),
     ...remoteOriginProblems(
       settings,

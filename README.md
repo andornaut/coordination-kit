@@ -32,7 +32,7 @@ npx --yes --legacy-peer-deps \
   init --app PATH
 ```
 
-It installs Coordination Kit and Workspace Kit, writes their configuration, checks it and prints one command that starts the sessions for each harness on `PATH`. `--app` can be given more than once, and running it again adds a project. For a workspace of one project, run it there with `--app .`.
+It installs Coordination Kit and Workspace Kit, writes their configuration, checks it and prints one command that starts the sessions for each harness on `PATH`. `--app` can be given more than once, and running it again adds a project. The command of a newer release also [upgrades the kits](docs/guides/getting-started.md#upgrade). For a workspace of one project, run it there with `--app .`.
 
 [Getting started](docs/guides/getting-started.md) has the prerequisites, [examples](docs/guides/getting-started.md#examples) and how to [add delivery](docs/guides/getting-started.md#add-delivery). [Commands](docs/reference/commands.md) lists every command.
 

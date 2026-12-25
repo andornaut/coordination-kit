@@ -9,7 +9,7 @@ updated: 2026-12-25
 Each harness is started, verified, instructed, named, grouped, woken and stopped as far as it allows.
 Codex, Vibe and Pi run in tmux. Pi Roam runs its sessions in a background server, without tmux. Pi and Pi Roam are two harnesses, because they share no process or
 plugin API (wk-0022). Session groups are in
-[session groups and checkouts](session-groups-and-checkouts.md).
+[session groups and working directories](session-groups-and-working-directories.md).
 
 ## Decisions
 
@@ -18,7 +18,7 @@ plugin API (wk-0022). Session groups are in
 - A `/clear` or `/new` in Codex is recognised by the pane title, which shows the full new ID and its
   matching prefix. Coordination Kit then verifies and records the change (wk-0011). A hook on the title
   runs [`rebind`](../reference/commands.md#rebind) for it.
-- `@codex_thread_short` holds the last 12 characters of the verified ID for a tmux status line. It is
+- `@codex-thread-short` holds the last 12 characters of the verified ID for a tmux status line. It is
   cleared when the conversation is unknown (wk-0011). A process that dies without a last title leaves the
   old value, so a tmux format should also hide it for a dead pane
   ([rebind](../reference/commands.md#rebind)).
@@ -65,4 +65,4 @@ plugin API (wk-0022). Session groups are in
 - After `/fork` or `/clone`, a Pi pane runs a conversation that belongs to no crew and is blocked. `stop`
   and `start` return to the session's own ([Pi sessions](../design/architecture.md#pi-sessions)).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`
-  ([launch modes](../reference/configuration.md#launch-modes)).
+  ([permission mode](../reference/configuration.md#permission-mode)).

@@ -109,7 +109,7 @@ function codexPane(t: TestContext) {
     title: title(oldId, "kit"),
     frontends: [frontend],
   };
-  const fail = { check: false, receipt: false, marker: false, grouping: false };
+  const fail = { check: false, receipt: false, marker: false, grouping: false, busy: false };
   const seen = { short: "", writes: 0, hook: "", transitions: 0 };
   const grouped: string[] = [];
   const events: string[] = [];
@@ -159,7 +159,7 @@ function codexPane(t: TestContext) {
     panes: () => [pane],
     tmux: (args) => {
       if (args[0] === "show-options") {
-        if (args.at(-1) === "@codex_thread_short") {
+        if (args.at(-1) === "@codex-thread-short") {
           return seen.short;
         }
         if (args.at(-1) === "pane-title-changed[1000]") {
@@ -172,7 +172,7 @@ function codexPane(t: TestContext) {
       assert.equal(args[3], "%7");
       const key = args[4];
       const value = args[5]!;
-      if (key === "@codex_thread_short") {
+      if (key === "@codex-thread-short") {
         seen.short = value;
       }
       if (key === "@session-conversation") {
@@ -209,7 +209,7 @@ function codexPane(t: TestContext) {
       if (fail.grouping) {
         throw new Error("grouping failed");
       }
-      return "set";
+      return fail.busy ? "deferred" : "set";
     },
     output: (value) => output.push(value),
   };
@@ -231,8 +231,18 @@ function codexPane(t: TestContext) {
 }
 
 test("a verified pane shows its thread ID, and a repeat writes nothing", async (t) => {
-  const { rebind, seen } = codexPane(t);
+  const { fail, output, rebind, root, seen } = codexPane(t);
+  fail.busy = true;
   assert.equal(await rebind(), 0);
+  const { group: busy, ...report } = JSON.parse(output.at(-1)!);
+  assert.deepEqual(report, {
+    ...{ schema: 4, pane: "%7", state: "verified" },
+    ...{ session: "kit", crew: "kit", conversation: oldId },
+  });
+  assert.deepEqual([busy.state, busy.directory], ["unverified", null]);
+  fail.busy = false;
+  assert.equal(await rebind(), 0);
+  assert.deepEqual(JSON.parse(output.at(-1)!).group, { state: "verified", directory: root });
   assert.equal(seen.short, oldId.slice(-12));
   const { writes } = seen;
   assert.equal(await rebind(), 0);

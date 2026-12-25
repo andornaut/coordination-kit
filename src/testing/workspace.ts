@@ -1,4 +1,4 @@
-// A workspace whose tmux server, process table and harness clients are simulated, so that the commands run
+// A workspace whose tmux server, process table and harness frontends are simulated, so that the commands run
 // for real against them.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,8 +7,8 @@ import { join } from "node:path";
 import type { TestContext } from "vitest";
 
 import { MissingPiRoam } from "../pi-roam.ts";
-import { operatorMessageId } from "../session-instructions.ts";
 import { identity } from "../session-plan.ts";
+import { operatorMessageId } from "../startup-instructions.ts";
 import type { Pane, Ports, ProcessInfo, RoamRequest } from "../types.ts";
 import { virtualClock } from "./clock.ts";
 import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordination-kit.ts";
@@ -27,8 +27,8 @@ const MARKERS: Record<string, string> = {
   "@session-marker": "marker",
 };
 
-/** A client in a pane, and how it answers keys and signals. */
-export class Client {
+/** A frontend in a pane, and how it answers keys and signals. */
+export class Frontend {
   readonly pane: Pane;
   readonly process: ProcessInfo;
   running = true;
@@ -49,7 +49,7 @@ export class Client {
     this.process = process;
   }
 
-  /** The client ends, and its pane stays. */
+  /** The frontend ends, and its pane stays. */
   exit(): void {
     this.running = false;
     this.pane.dead = true;
@@ -129,10 +129,10 @@ export function workspace(
   }
   const ck = coordinationKit(state);
   const clock = virtualClock();
-  const clients: Client[] = [];
+  const frontends: Frontend[] = [];
   const tmuxCalls: string[][] = [];
   const signals: [number, string][] = [];
-  const hooks: { launch?: (client: Client) => void } = {};
+  const hooks: { launch?: (frontend: Frontend) => void } = {};
   let created = 0;
   let pids = 100;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,13 +150,13 @@ export function workspace(
     };
     Object.assign(pane, { dead: false, shell: false, frontends: [process] });
     pane.title = `host | ${String(found.conversation).slice(0, 29)}...`;
-    const client = new Client(pane, process);
-    client.dialog = found.harness === "claude" ? CHANNELS_DIALOG : null;
-    const at = clients.findIndex((other) => other.pane === pane);
+    const frontend = new Frontend(pane, process);
+    frontend.dialog = found.harness === "claude" ? CHANNELS_DIALOG : null;
+    const at = frontends.findIndex((other) => other.pane === pane);
     if (at < 0) {
-      clients.push(client);
+      frontends.push(frontend);
     } else {
-      clients[at] = client;
+      frontends[at] = frontend;
     }
     if (found.harness === "vibe" || found.harness === "pi") {
       // The Vibe hook or the Pi extension records the session.
@@ -167,51 +167,60 @@ export function workspace(
       const { cwd, pid, startTime } = process;
       member.frontend = { conversation, cwd, pid, startTime };
     }
-    hooks.launch?.(client);
+    hooks.launch?.(frontend);
     return pane.pane;
   };
-  const clientOf = (paneId: string | undefined): Client | undefined =>
-    clients.find(({ pane }) => pane.pane === paneId);
+  const frontendOf = (paneId: string | undefined): Frontend | undefined =>
+    frontends.find(({ pane }) => pane.pane === paneId);
 
   const tmux = (args: string[]): string => {
     tmuxCalls.push(args);
     const target = args[args.indexOf("-t") + 1];
     switch (args[0]) {
       case "list-sessions":
-        return [...new Set(clients.map(({ pane }) => pane.tmuxSession))].join("\n");
+        return [...new Set(frontends.map(({ pane }) => pane.tmuxSession))].join("\n");
       case "list-windows":
-        return clients
+        return frontends
           .filter(({ pane }) => pane.tmuxSession === target)
-          .map(({ pane }) => `@${pane.pane.slice(1)}\t${pane.window}`)
+          .map(({ pane }) =>
+            args[args.indexOf("-F") + 1]!.replace("#{window_id}", `@${pane.pane.slice(1)}`)
+              .replace("#{window_name}", pane.window)
+              // As tmux prints a tab without a UTF-8 locale.
+              .replaceAll("\t", "_"),
+          )
           .join("\n");
       case "new-session":
       case "new-window": {
         const window = args[args.indexOf("-n") + 1]!;
         const tmuxSession = `${identity(SOCKET, frontendArgs(args.at(-1)!))!.harness}-fixture`;
-        const pane = { pane: `%${clients.length + 1}`, tmuxSession, window, frontends: [] };
+        const windows = frontends.map(({ pane }) => `@${pane.pane.slice(1)}`);
+        if (args.includes("-t") && ![...windows, `${tmuxSession}:`].includes(target!)) {
+          throw new Error(`can't find window: ${target}`);
+        }
+        const pane = { pane: `%${frontends.length + 1}`, tmuxSession, window, frontends: [] };
         return launch(args, pane);
       }
       case "respawn-pane":
-        return launch(args, clientOf(target)!.pane);
+        return launch(args, frontendOf(target)!.pane);
       case "set-option": {
         const key = MARKERS[args[4]!];
         if (key) {
-          Object.assign(clientOf(target)!.pane, { [key]: args[5] });
+          Object.assign(frontendOf(target)!.pane, { [key]: args[5] });
         }
         return "";
       }
       case "rename-window":
-        clientOf(target)!.pane.window = args.at(-1)!;
+        frontendOf(target)!.pane.window = args.at(-1)!;
         return "";
       case "capture-pane":
-        return clientOf(target)!.screen();
+        return frontendOf(target)!.screen();
       case "display-message":
-        return `0\n${clientOf(target)!.screen()}`;
+        return `0\n${frontendOf(target)!.screen()}`;
       case "send-keys":
-        clientOf(target)!.receive(args.at(-1)!);
+        frontendOf(target)!.receive(args.at(-1)!);
         return "";
       case "if-shell":
-        clientOf(target)!.receive(/ (\S+) ;/.exec(args.at(-1)!)![1]!);
+        frontendOf(target)!.receive(/ (\S+) ;/.exec(args.at(-1)!)![1]!);
         return "sent";
       default:
         return "";
@@ -259,11 +268,13 @@ export function workspace(
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     ...clock,
     tmux,
-    processes: () => clients.filter(({ running }) => running).map(({ process }) => process),
-    panes: () => clients.map(({ pane }) => pane),
+    processes: () => frontends.filter(({ running }) => running).map(({ process }) => process),
+    panes: () => frontends.map(({ pane }) => pane),
     signal: (pid, signal) => {
       signals.push([pid, signal]);
-      clients.find((client) => client.running && client.process.pid === pid)!.receive(signal);
+      frontends
+        .find((frontend) => frontend.running && frontend.process.pid === pid)!
+        .receive(signal);
     },
     harnessExtension: (_root, harness) => `/kit/${harness}`,
     piRoam,
@@ -279,14 +290,14 @@ export function workspace(
   };
   return {
     ck,
-    /** The client of the session NAME. */
-    client: (name: string) => clients.findLast(({ pane }) => pane.window === name)!,
-    clients,
+    /** The frontend of the session NAME. */
+    frontend: (name: string) => frontends.findLast(({ pane }) => pane.window === name)!,
+    frontends,
     clock,
     launches: () =>
       tmuxCalls.filter(([name]) => ["new-session", "new-window", "respawn-pane"].includes(name!)),
-    /** Change each client as it launches. */
-    onLaunch: (change: (client: Client) => void) => (hooks.launch = change),
+    /** Change each frontend as it launches. */
+    onLaunch: (change: (frontend: Frontend) => void) => (hooks.launch = change),
     ports,
     roam,
     root,

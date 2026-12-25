@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 
+import { startCommand } from "./problems.ts";
 import type { Session, Tmux } from "./types.ts";
 
 /** The MCP server name of the wake server in each Claude frontend. */
@@ -44,6 +45,37 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
   trust: "Directory-trust prompt is waiting for the user",
   "other-prompt": "An unrecognized prompt is waiting for the user",
 };
+
+/**
+ * Why the session NAME waits at the prompt KIND, with the command that goes on. `start` answers the trust
+ * and channels prompts itself, unless it is STARTING, the command that could not.
+ */
+export function promptReason(
+  kind: Exclude<PaneKind, "none">,
+  name: string,
+  starting = false,
+): string {
+  if (kind === "question") {
+    return PROMPT_REASONS.question;
+  }
+  const answers = !starting && (kind === "trust" || kind === "channels");
+  const next = answers ? "Run" : "Answer it in the pane, then run";
+  return `${PROMPT_REASONS[kind]}. ${next} ${startCommand(name)}`;
+}
+
+/** FIRST, if any, and LAST, which names the command that starts the session NAME, for both. */
+export const joinReasons = (name: string, first: string | undefined, last: string): string =>
+  first ? `${first.replace(`. Run ${startCommand(name)}`, "")}. ${last}` : last;
+
+/** REASON, which kept a start from finishing the session NAME, with the command that goes on. */
+export function unfinishedReason(reason: string, name: string): string {
+  const command = startCommand(name);
+  if (reason.endsWith(command)) {
+    return reason;
+  }
+  const waits = Object.values(PROMPT_REASONS).includes(reason);
+  return `${reason}. ${waits ? "Answer it in the pane, then run" : "Run"} ${command}`;
+}
 
 const RULE = /^─{8,}/;
 
@@ -139,10 +171,11 @@ export const showsDialog = (text: string): boolean =>
 /**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live Claude
  * session that waits at a dialog is blocked by it, except at a question, which only the user can answer.
+ * See promptReason for STARTING.
  */
 export function namePrompt<
-  S extends Pick<Session, "harness" | "pane" | "reason" | "state" | "waitsForAnswer">,
->(tmux: Tmux, session: S): S {
+  S extends Pick<Session, "harness" | "name" | "pane" | "reason" | "state" | "waitsForAnswer">,
+>(tmux: Tmux, session: S, starting = false): S {
   const live = session.state === "live" && session.harness === "claude";
   if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
@@ -157,11 +190,13 @@ export function namePrompt<
   if (live && kind === "question") {
     return { ...session, waitsForAnswer: true };
   }
-  return kind === "none"
-    ? session
-    : {
-        ...session,
-        state: "blocked",
-        reason: [session.reason, PROMPT_REASONS[kind]].filter(Boolean).join(". "),
-      };
+  if (kind === "none") {
+    return session;
+  }
+  const reason = promptReason(kind, session.name, starting);
+  return {
+    ...session,
+    state: "blocked",
+    reason: joinReasons(session.name, session.reason, reason),
+  };
 }

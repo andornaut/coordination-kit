@@ -1,4 +1,4 @@
-// The group of a session in its native app, behind one interface per harness.
+// The group of a session in the Claude or Codex app, behind one interface per harness.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -26,8 +26,8 @@ import type {
 import { errorMessage, isObject } from "./values.ts";
 
 /**
- * What each harness implements. SESSION is verified in its checkout, or stranded on its way there;
- * see isStranded.
+ * What each harness implements. SESSION is verified in its working directory, or stranded on its
+ * way there; see isStranded.
  */
 interface HarnessGrouping {
   /** The session's group, without a change. */
@@ -35,8 +35,8 @@ interface HarnessGrouping {
   /** Why the session cannot be regrouped now, or null. */
   obstacle: (context: SessionContext, session: Session) => Promise<string | null>;
   /**
-   * Put the session under its group and in its checkout. It never launches, stops or restarts a
-   * session.
+   * Put the session under its group and in its working directory. It never launches, stops or
+   * restarts a session.
    */
   apply: (context: SessionContext, session: Session) => Promise<Regrouped>;
 }
@@ -65,6 +65,15 @@ const CODEX_NONE: Group = {
 export const CODEX_NOT_IDLE =
   "Codex does not report the conversation as idle: it runs a turn or is not loaded";
 
+/** The group of a Codex thread that NATIVE-CWD groups, after codexThreadGrouping returned STATUS. */
+export const codexGroup = (
+  status: Awaited<ReturnType<typeof codexThreadGrouping>>,
+  nativeCwd: string,
+): Group =>
+  status === "deferred"
+    ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
+    : { state: "verified", directory: nativeCwd };
+
 async function applyCodex(context: SessionContext, session: Session): Promise<Regrouped> {
   const found = codexTarget(context, session);
   if (!found) {
@@ -83,22 +92,18 @@ async function applyCodex(context: SessionContext, session: Session): Promise<Re
       throw new Error("Exact live Codex binding changed during grouping");
     }
   };
-  const failure = (action: "skipped" | "failed", reason: string): Regrouped => ({
-    action,
-    reason,
-    group: { state: "unverified", directory: null, reason },
-  });
   try {
     const group = context.ports.codexThreadGrouping ?? codexThreadGrouping;
     const status = await group(socket, target, verifyBinding);
-    return status === "deferred"
-      ? failure("skipped", CODEX_NOT_IDLE)
-      : {
-          action: status === "set" ? "regrouped" : "unchanged",
-          group: { state: "verified", directory: target.nativeCwd },
-        };
+    return {
+      ...(status === "deferred"
+        ? { action: "skipped", reason: CODEX_NOT_IDLE }
+        : { action: status === "set" ? "regrouped" : "unchanged" }),
+      group: codexGroup(status, target.nativeCwd),
+    };
   } catch (error) {
-    return failure("failed", errorMessage(error));
+    const reason = errorMessage(error);
+    return { action: "failed", reason, group: { state: "unverified", directory: null, reason } };
   }
 }
 
@@ -275,9 +280,9 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): string {
 export const scheduleRegroup = (tmux: Tmux, root: string, name: string): string =>
   runDetached(tmux, root, ["regroup", "--when-idle", "--session", name]);
 
-/** Whether SESSION is verified outside its checkout, where an interrupted command left it. */
+/** Whether SESSION is verified outside its working directory, where an interrupted command left it. */
 export const isStranded = (session: Session): boolean =>
-  session.state === "blocked" && session.problemCode === "checkout-not-reached";
+  session.state === "blocked" && session.problemCode === "working-directory-not-reached";
 
 export function readLastRegroup(stateDir: string, id: string): LastRegroup | null {
   const found = readPrivateJson(frontendFile(stateDir, id, "regroup.json"));

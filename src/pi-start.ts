@@ -2,6 +2,7 @@
 // shows which session a pane runs, and that extension loads after Pi's question whether to trust the
 // project.
 import { observeCurrent, type SessionContext } from "./session-context.ts";
+import { isStopped } from "./session-plan.ts";
 import { sendKeys } from "./tmux.ts";
 import type { Trust } from "./trust.ts";
 import type { Session } from "./types.ts";
@@ -51,7 +52,7 @@ export async function settlePi(
   for (;;) {
     // The proof arrives in the crew list.
     const session = observeCurrent(context, name);
-    const gone = !session?.pane || (session.state === "dead" && !session.shell);
+    const gone = !session?.pane || (isStopped(session) && !session.shell);
     if (gone || session.state === "live") {
       return session;
     }

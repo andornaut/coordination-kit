@@ -99,8 +99,8 @@ workflow checks every push and pull request with
 | `init.ts`, `check.ts`, `status.ts`, `instruct.ts`, `start.ts`, `stop.ts`, `restart.ts`, `regroup.ts`, `rebind.ts` | One command each                                                                    |
 | `report.ts`, `lifecycle-report.ts`, `problems.ts`, `refusal.ts`                                                   | What the commands print                                                             |
 | `coordination-cli.ts`, `delivery-runner.ts`                                                                       | The only code that knows the commands and output of the other kits, one module each |
-| `installed-kits.ts`, `kit-process.ts`                                                                             | Finding the installed kits and running their CLIs                                   |
-| `session-*.ts`, `startup-message.ts`, `owed-instructions.ts`                                                      | Planning, launching, observing, grouping and instructing a session                  |
+| `installed-kits.ts`, `kit-process.ts`, `kit-upgrade.ts`                                                           | Finding, installing and upgrading the kits, and running their CLIs                  |
+| `session-*.ts`, `startup-*.ts`, `owed-instructions.ts`                                                            | Planning, launching, observing, grouping and instructing a session                  |
 | `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `trust.ts`                                              | What one harness needs. `*-start.ts` has what its start needs beyond the launch     |
 | `workspace-settings.ts`, `workspace-lifecycle.ts`, `private-file.ts`, `prune.ts`                                  | Settings, the lifecycle lock and private state                                      |
 | `tmux.ts`, `shell-quote.ts`, `values.ts`, `types.ts`                                                              | Helpers and shared types                                                            |

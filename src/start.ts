@@ -45,14 +45,13 @@ import {
 } from "./session-grouping.ts";
 import { launchPlanned, sendInstructions, unsentProblems } from "./session-launch.ts";
 import { observeSessions } from "./session-observation.ts";
-import { modeMatches, remoteMatches } from "./session-plan.ts";
+import { isStopped, unappliedSetting } from "./session-plan.ts";
 import { crewChanged, type MessageReason } from "./startup-message.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import type {
   CrewCheckReport,
   CrewList,
   Env,
-  Group,
   Harness,
   Json,
   LastRegroup,
@@ -99,7 +98,8 @@ async function startSession(
     if (found) {
       return { ...label, created: create, state: "live", ...found };
     }
-    if (harness === "codex" && ["dead", "missing"].includes(context.observe(name)?.state ?? "")) {
+    const observed = harness === "codex" ? context.observe(name) : undefined;
+    if (observed && isStopped(observed)) {
       await trustCodex(context.ports, context.crewList, crew, trust);
     }
     if (harness === "pi") {
@@ -119,14 +119,14 @@ async function startSession(
       ...(problemCode ? { problemCode } : {}),
     };
   }
-  const { action, groupingReason, groupingStatus, hookReason, launchCwd, startupMessage, work } =
-    session;
-  const state = session.observedState ?? "unverified";
+  const { action, busy, group, hookReason, launchCwd, startupMessage, work } = session;
+  const state = String(session.state);
+  const created = create && action === "started";
   return {
     ...label,
-    created: create && action === "started",
+    created,
     state,
-    ...(action ? { action } : {}),
+    ...(action ? { action: created ? "created" : action } : {}),
     ...(session.pane ? { pane: session.pane } : {}),
     ...(session.tmuxSession ? { tmuxSession: session.tmuxSession } : {}),
     ...(state !== "live" && session.reason ? { reason: session.reason } : {}),
@@ -134,8 +134,8 @@ async function startSession(
     ...(startupMessage ? { startupMessage } : {}),
     ...(work ? { work } : {}),
     ...(hookReason ? { hookReason } : {}),
-    ...(groupingStatus ? { groupingStatus } : {}),
-    ...(groupingReason ? { groupingReason } : {}),
+    ...(group ? { group } : {}),
+    ...(busy ? { busy } : {}),
     ...(await nameCodexSession(context, session)),
   };
 }
@@ -236,23 +236,19 @@ const notices = (
     return found === undefined ? [] : [problem(code, `${text}: ${found}`, result.name)];
   });
 
-/** Whether a Codex conversation kept its earlier directory because it was not idle at its launch. */
-const deferred = ({ action, groupingStatus }: StartResult): boolean =>
-  action === "started" && groupingStatus === "deferred";
-
 /** Schedule the regroup of a session that a turn kept from it. A failure is reported as its regroup. */
 function scheduleBusy(
   { crewList, ports, stateDir }: SessionContext,
   result: StartResult,
 ): StartResult {
-  if (!result.busy && !deferred(result)) {
+  if (!result.busy) {
     return result;
   }
   const at = new Date(ports.now()).toISOString();
   const regroup: LastRegroup = {
     at,
     action: "scheduled",
-    reason: result.busy ? "The session was busy during start" : CODEX_NOT_IDLE,
+    reason: result.harness === "codex" ? CODEX_NOT_IDLE : "The session was busy during start",
   };
   try {
     scheduleRegroup(ports.tmux, crewList.root, result.name);
@@ -312,7 +308,7 @@ async function serveHarnesses(
   const trusts = new Map<Harness, Trust>();
   const unserved = new Map<Harness, string>();
   for (const harness of harnesses) {
-    const trust = new Trust(ask, request, harness, directoriesOf(harness));
+    const trust = new Trust(ask, before.root, request, harness, directoriesOf(harness));
     trusts.set(harness, trust);
     try {
       startServer(ports, settings, harness, env);
@@ -349,26 +345,14 @@ function startProblems(
       .filter(({ regroup }) => regroup?.action === "failed")
       .map(({ name, regroup }) => problem("regroup-failed", String(regroup?.reason), name)),
     ...unverifiedGroupProblems(
-      // A Codex conversation that is not idle at its launch keeps its earlier directory.
-      report.map((result) => {
-        const { name, regroup } = result;
-        const group: Group | undefined = deferred(result)
-          ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
-          : result.group;
-        return { name, ...(group ? { group } : {}), ...(regroup ? { regroup } : {}) };
-      }),
+      // A Codex session that ran before, and whose turn keeps it from its group, is not this start's.
+      report.filter(({ action, group }) => action !== "kept" || group?.reason !== CODEX_NOT_IDLE),
     ),
     ...notices(
       report,
       "codex-thread-name-failed",
       "Codex thread name not set",
       ({ nameReason }) => nameReason,
-    ),
-    ...notices(
-      report,
-      "codex-thread-grouping-failed",
-      "Codex conversation not grouped",
-      ({ groupingReason }) => groupingReason,
     ),
     ...notices(
       report,
@@ -413,9 +397,7 @@ async function resumeWakes(
 ): Promise<{ wakes: Json; problems: Problem[] }> {
   try {
     const ready = (session: Session) =>
-      session.state === "live" &&
-      remoteMatches(settings, session) &&
-      modeMatches(settings, session);
+      session.state === "live" && unappliedSetting(settings, session) === null;
     if (!observeSessions(readCrewList(ports, root), settings, ports, names).every(ready)) {
       throw new Error("Could not verify that every started session is live");
     }
@@ -429,7 +411,11 @@ async function resumeWakes(
     return {
       wakes: { paused: true, resumed: false, reason },
       problems: [
-        problem("wakes-not-resumed", `not resumed: ${reason}. Run the start again`, "wakes"),
+        problem(
+          "wakes-not-resumed",
+          `not resumed: ${reason}. Run workspace-kit start again`,
+          "wakes",
+        ),
       ],
     };
   }
@@ -522,6 +508,10 @@ export async function startSessions(
     const resumed = await resumeWakes(ports, root, settings, names, runner, runnerPorts, wake);
     wakes = resumed.wakes;
     problems.push(...resumed.problems);
+  } else if (wakesWerePaused) {
+    const message =
+      "still paused, so messages wake no session. Fix the other problems, then run workspace-kit start again";
+    problems.push(problem("wakes-not-resumed", message, "wakes"));
   }
   const scheduled = report.some(({ regroup }) => regroup?.action === "scheduled");
   return {

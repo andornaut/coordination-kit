@@ -1,4 +1,4 @@
-// `workspace-kit regroup`: put live sessions under their group in the native app, without a restart.
+// `workspace-kit regroup`: put live sessions under their group in the Claude or Codex app, without a restart.
 import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
 import {
   crewCheck,
@@ -20,7 +20,8 @@ import {
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { instructMoved, unsentProblems } from "./session-launch.ts";
+import { instructMoved, NOT_RUNNING, unsentProblems } from "./session-launch.ts";
+import { isStopped } from "./session-plan.ts";
 import type {
   Group,
   Harness,
@@ -42,7 +43,7 @@ const CONCURRENCY = 4;
 const LOCK_WAIT_SECONDS = 60;
 
 interface Outcome extends Regrouped {
-  /** The startup instructions of a session that was outside its checkout. */
+  /** The startup instructions of a session that was outside its working directory. */
   startupMessage?: StartupMessage;
 }
 
@@ -98,8 +99,8 @@ class Regroup {
 
   async #regroup(name: string, schedule: boolean): Promise<Outcome> {
     const session = this.#context.observe(name);
-    if (!session || ["dead", "missing"].includes(session.state ?? "")) {
-      const reason = "The session is not running";
+    if (!session || isStopped(session)) {
+      const reason = NOT_RUNNING;
       return { action: "unchanged", reason, group: { state: "none", directory: null, reason } };
     }
     const skipped = (reason: string, group: Group): Regrouped => ({
@@ -137,7 +138,7 @@ class Regroup {
     const { crewList, ports } = this.#context;
     const check = crewCheck(ports, crewList.root, [session.crew]);
     return {
-      reason: "The session was outside its checkout and moved there",
+      reason: "The session was outside its working directory and moved there",
       ...applied,
       startupMessage: await instructMoved(this.#context, name, workOf(check, name), "move"),
     };
@@ -217,7 +218,7 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
   printReport(ports, request, "cause", {
-    schema: 4,
+    schema: 5,
     sessions: results,
     ...(scheduled ? { detachedOutput: detachedOutput(context.crewList.root) } : {}),
     problems,

@@ -7,7 +7,7 @@ import { reportedSession } from "./session-plan.ts";
 import type { Json, Ports, Request } from "./types.ts";
 
 /** What start, stop and restart did. */
-export interface LifecycleReport<S extends object = object> {
+export interface LifecycleReport<S extends { state?: string } = { state?: string }> {
   sessions: S[];
   runner: RunnerResult | null;
   wakes: Json | null;
@@ -26,7 +26,7 @@ export function printLifecycle(
   { detachedOutput, problems, runner, sessions, wakes }: LifecycleReport,
 ): number {
   printReport(ports, request, "cause", {
-    schema: 4,
+    schema: 5,
     sessions: sessions.map((session) => reportedSession(session)),
     runner,
     wakes,

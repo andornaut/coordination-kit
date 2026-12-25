@@ -6,14 +6,14 @@ import { basename, resolve } from "node:path";
 
 import { workspaceLayout } from "./coordination-cli.ts";
 import { writePrivate } from "./private-file.ts";
-import { CREW_LINE, crewLine, queueStartupMessage } from "./session-instructions.ts";
+import { CREW_LINE, crewLine, queueStartupMessage } from "./startup-instructions.ts";
 import type { CrewList, Ports, Session, StartupInstructions, StartupMessage } from "./types.ts";
 
 const REASONS = {
   start: "Workspace Kit started or resumed this session.",
   restart: "Workspace Kit restarted this session with workspace-kit restart.",
   crew: "The sessions of your crew changed.",
-  move: "Workspace Kit moved this session to its checkout.",
+  move: "Workspace Kit moved this session to its working directory.",
   clear: "This conversation replaced the session's earlier one.",
   request: "Sent on request to a running session. It was not restarted.",
 };
@@ -51,7 +51,7 @@ function changes(before: string, now: string): string {
 }
 
 const sentCopy = (stateDir: string, conversation: string) =>
-  resolve(stateDir, "session-instructions", `${conversation}-sent.md`);
+  resolve(stateDir, "startup-instructions", `${conversation}-sent.md`);
 
 /** Whether the crew of a session has other sessions now than the last message of its conversation named. */
 export function crewChanged(
@@ -68,12 +68,6 @@ export function crewChanged(
   return (known ?? null) !== crewLine(crewList, name);
 }
 
-/** Whether only the kit versions differ between two texts, which no session has to act on. */
-function sameButVersions(before: string, now: string): boolean {
-  const rest = (text: string) => text.replace(/^Kit versions: .*$/m, "");
-  return before !== now && rest(before) === rest(now);
-}
-
 /** Send SESSION its startup instructions, or the message that already carried this text. */
 export function sendStartupMessage(
   ports: Ports,
@@ -83,7 +77,7 @@ export function sendStartupMessage(
   reason: MessageReason,
 ): StartupMessage {
   const { root, stateDir } = workspaceLayout(crewList);
-  const directory = resolve(stateDir, "session-instructions");
+  const directory = resolve(stateDir, "startup-instructions");
   const { conversation } = session;
   const sent = sentCopy(stateDir, conversation);
   const path = resolve(directory, `${conversation}-${instructions.hash}.message.md`);
@@ -117,15 +111,9 @@ export function sendStartupMessage(
     }
   }
   const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
-  const startupMessage = queueStartupMessage(
-    ports,
-    root,
-    session,
-    { path, hash },
-    sameButVersions(known, text),
-  );
+  const startupMessage = queueStartupMessage(ports, root, session, { path, hash });
   if (
-    startupMessage.state !== "unavailable" &&
+    startupMessage.state !== "unverified" &&
     (!existsSync(sent) || readFileSync(sent, "utf8") !== text)
   ) {
     writePrivate(sent, text);

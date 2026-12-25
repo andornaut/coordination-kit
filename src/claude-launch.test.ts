@@ -16,9 +16,9 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import {
-  checkoutProblem,
-  checkoutSettings,
   hasGitSegment,
+  launchSettings,
+  moveProblem,
   writeLaunchSettings,
 } from "./claude-launch.ts";
 
@@ -50,32 +50,32 @@ const passed = (settings: Record<string, unknown>) =>
   (settings.hooks as { SessionStart: { matcher: string; hooks: any[] }[] } | undefined)
     ?.SessionStart ?? [];
 
-test("auto memory is the checkout's choice, else the user's, else the repository's own", (t) => {
+test("auto memory is the working directory's choice, else the user's, else the repository's own", (t) => {
   const { cwd, dir, env, local, memory, project, user } = checkout(t);
-  assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: memory });
+  assert.deepEqual(launchSettings(cwd, env), { autoMemoryDirectory: memory });
   const configured = { ...env, CLAUDE_CONFIG_DIR: join(dir, "config") };
   assert.equal(
-    checkoutSettings(cwd, configured).autoMemoryDirectory,
+    launchSettings(cwd, configured).autoMemoryDirectory,
     memory.replace(join(dir, "home/.claude"), join(dir, "config")),
   );
   // A named project directory is the same for every launch directory.
   const named = { ...configured, CLAUDE_CODE_PROJECT_DIR_NAME: "x" };
-  assert.deepEqual(checkoutSettings(cwd, named), {});
-  // Claude applies the user's choice in every launch directory, but /cd skips the checkout's.
+  assert.deepEqual(launchSettings(cwd, named), {});
+  // Claude applies the user's choice in every launch directory, but /cd skips the working directory's.
   user({ autoMemoryDirectory: "/user" });
-  assert.deepEqual(checkoutSettings(cwd, env), {});
+  assert.deepEqual(launchSettings(cwd, env), {});
   project({ autoMemoryDirectory: "~/project" });
-  assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: "~/project" });
+  assert.deepEqual(launchSettings(cwd, env), { autoMemoryDirectory: "~/project" });
   local({ autoMemoryDirectory: "/local" });
-  assert.deepEqual(checkoutSettings(cwd, env), { autoMemoryDirectory: "/local" });
-  assert.deepEqual(checkoutSettings(cwd, named), { autoMemoryDirectory: "/local" });
+  assert.deepEqual(launchSettings(cwd, env), { autoMemoryDirectory: "/local" });
+  assert.deepEqual(launchSettings(cwd, named), { autoMemoryDirectory: "/local" });
 });
 
 test("SessionStart hooks pass only for the launch sources that their matcher selects", (t) => {
   const { cwd, env, local, project } = checkout(t);
   const matched = (matcher?: string) => {
     project(sessionStart({ ...(matcher === undefined ? {} : { matcher }), hooks: [command("x")] }));
-    return passed(checkoutSettings(cwd, env)).map((group) => group.matcher);
+    return passed(launchSettings(cwd, env)).map((group) => group.matcher);
   };
   for (const [matcher, expected] of [
     [undefined, ["startup|resume"]],
@@ -90,18 +90,18 @@ test("SessionStart hooks pass only for the launch sources that their matcher sel
   ] as [string | undefined, string[]][]) {
     assert.deepEqual(matched(matcher), expected, String(matcher));
   }
-  // Both checkout files contribute, and types that Claude skips at launch are left out.
+  // Both files of the working directory contribute, and types that Claude skips at launch are left out.
   project(sessionStart({ hooks: [command("a"), { type: "mcp_tool", server: "s", tool: "t" }] }));
   local(sessionStart({ hooks: [command("b")] }));
   assert.deepEqual(
-    passed(checkoutSettings(cwd, env)).map(({ hooks }) => hooks.length),
+    passed(launchSettings(cwd, env)).map(({ hooks }) => hooks.length),
     [1, 1],
   );
   local({ disableAllHooks: true });
-  assert.deepEqual(passed(checkoutSettings(cwd, env)), []);
+  assert.deepEqual(passed(launchSettings(cwd, env)), []);
 });
 
-test("a passed hook runs in the checkout with the checkout as its project directory", (t) => {
+test("a passed hook runs in the working directory with it as its project directory", (t) => {
   const { cwd, dir, env, project } = checkout(t);
   const script = `printf '%s\\n' "$PWD" "$CLAUDE_PROJECT_DIR" "\${CLAUDE_PROJECT_DIR}" # end`;
   project(
@@ -112,7 +112,7 @@ test("a passed hook runs in the checkout with the checkout as its project direct
       ],
     }),
   );
-  const [group] = passed(checkoutSettings(cwd, env));
+  const [group] = passed(launchSettings(cwd, env));
   const [shell, exec] = group!.hooks;
   assert.equal(shell.timeout, 5);
   const options = {
@@ -125,13 +125,13 @@ test("a passed hook runs in the checkout with the checkout as its project direct
   assert.equal(execFileSync(exec.command, exec.args, options), expected);
 });
 
-test("invalid checkout settings are reported by file without their contents", (t) => {
+test("invalid Claude settings are reported by file without their contents", (t) => {
   const { cwd, env, local, project, user } = checkout(t);
   const secret = "SECRET";
   for (const write of [user, project, local]) {
     write(`{"${secret}": ${secret}`);
-    const found = checkoutProblem("app", cwd, env);
-    assert.equal(found?.code, "checkout-settings-invalid");
+    const found = moveProblem("app", cwd, env);
+    assert.equal(found?.code, "claude-settings-invalid");
     assert.match(found.message, /^\/.*settings(?:\.local)?\.json: /);
     assert.doesNotMatch(found.message, /SECRET/);
     write({});
@@ -148,18 +148,18 @@ test("invalid checkout settings are reported by file without their contents", (t
     sessionStart({ hooks: [{ type: "command", [secret]: secret }] }),
   ]) {
     project(value);
-    const found = checkoutProblem("app", cwd, env);
-    assert.equal(found?.code, "checkout-settings-invalid", JSON.stringify(value));
+    const found = moveProblem("app", cwd, env);
+    assert.equal(found?.code, "claude-settings-invalid", JSON.stringify(value));
     assert.doesNotMatch(found.message, /SECRET/);
   }
   project({});
-  assert.equal(checkoutProblem("app", cwd, env), null);
+  assert.equal(moveProblem("app", cwd, env), null);
   rmSync(join(cwd, ".claude/settings.json"));
   mkdirSync(join(cwd, ".claude/settings.json"));
-  assert.match(String(checkoutProblem("app", cwd, env)?.message), /unreadable.*EISDIR/);
+  assert.match(String(moveProblem("app", cwd, env)?.message), /unreadable.*EISDIR/);
 });
 
-test("a checkout path that /cd could misread is refused", (t) => {
+test("a working directory that /cd could misread is refused", (t) => {
   const { env } = checkout(t);
   for (const path of [
     "/a b",
@@ -173,9 +173,9 @@ test("a checkout path that /cd could misread is refused", (t) => {
     "/é",
     "a",
   ]) {
-    assert.equal(checkoutProblem("app", path, env)?.code, "checkout-path-unsupported", path);
+    assert.equal(moveProblem("app", path, env)?.code, "working-directory-unsupported", path);
   }
-  assert.equal(checkoutProblem("app", "/srv/my_app-2.x+y", env), null);
+  assert.equal(moveProblem("app", "/srv/my_app-2.x+y", env), null);
 });
 
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {

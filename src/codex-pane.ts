@@ -3,7 +3,7 @@ import { workspaceCliPath } from "./installed-kits.ts";
 import { quote } from "./shell-quote.ts";
 import type { Tmux } from "./types.ts";
 
-const SHORT = "@codex_thread_short";
+const SHORT = "@codex-thread-short";
 const HOOK = "pane-title-changed[1000]";
 
 export function setCodexThreadShort(tmux: Tmux, pane: string, id: string | null): void {

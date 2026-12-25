@@ -1,4 +1,4 @@
-// `workspace-kit stop`: end sessions within a bounded time, by the client's own exit, then SIGTERM, then
+// `workspace-kit stop`: end sessions within a bounded time, by the frontend's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
 import { viewPane } from "./claude-pane.ts";
 import { interruptCodexTurn } from "./codex-thread.ts";
@@ -12,12 +12,13 @@ import { problem } from "./problems.ts";
 import { requestContext, type SessionContext, sessionContext } from "./session-context.ts";
 import { DETACHED, ownsCaller, runDetached } from "./session-grouping.ts";
 import { observeSessions, readProcesses } from "./session-observation.ts";
+import { isStopped } from "./session-plan.ts";
 import { sendKeys } from "./tmux.ts";
 import type { Ports, ProcessInfo, Request, Session, WorkspaceSettings } from "./types.ts";
 import { errorMessage } from "./values.ts";
 import { LONG_WAIT_SECONDS, withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 
-/** How long the client's exit may take, and then SIGTERM. */
+/** How long the frontend's exit may take, and then SIGTERM. */
 const STEP_MS = 10000;
 /** How long the system may take to end a killed process. */
 const KILL_MS = 5000;
@@ -126,7 +127,7 @@ class Stopper {
     return true;
   }
 
-  /** Press the client's exit keys until the frontend ends. CLEAN is an idle, empty prompt. */
+  /** Press the exit keys until the frontend ends. CLEAN is an idle, empty prompt. */
   #exit(session: Session, clean: boolean): Promise<boolean> {
     const { now } = this.#context.ports;
     let next = now();
@@ -177,7 +178,7 @@ class Stopper {
   async #stop(planned: Session, label: Pick<Session, "crew" | "harness" | "name">) {
     const session = target(planned);
     const blocked = (reason: string): StopResult => ({ ...label, state: "blocked", reason });
-    if (session.state === "missing" || session.state === "dead") {
+    if (isStopped(session)) {
       const stopped: StopResult = { ...label, state: "stopped", action: "already-stopped" };
       // A frontend that crashed, or an earlier stop, can leave its turn running.
       return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
@@ -189,7 +190,7 @@ class Stopper {
     if (!frontend) {
       const { problemCode, reason } = namePrompt(this.#context.ports.tmux, session);
       return {
-        ...blocked(reason ?? "The frontend changed before the stop"),
+        ...blocked(reason ?? "The session changed before the stop"),
         ...(problemCode ? { problemCode } : {}),
       };
     }

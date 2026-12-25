@@ -27,7 +27,7 @@ function emptyWorkspace(test: TestContext) {
   return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
 }
 
-/** The crew ada/tech with a Codex and a Claude session in one checkout, and ops without any. */
+/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
   crew(
     "ada/tech",
@@ -148,10 +148,10 @@ test("a new window takes its alphabetical place and existing windows stay put", 
     return created.slice(created.indexOf("-F") + 2, created.indexOf("-n"));
   };
   // Before the first window, in index order, whose name sorts after it.
-  assert.deepEqual(launchInto("@1\tarchie\n@4\tscratch\n@2\tbravo\n"), ["-b", "-t", "@4"]);
-  assert.deepEqual(launchInto("@1\tdelta\n@2\tzulu"), ["-b", "-t", "@1"]);
+  assert.deepEqual(launchInto("@1 archie\n@4 my window\n@2 bravo\n"), ["-b", "-t", "@4"]);
+  assert.deepEqual(launchInto("@1 delta\n@2 zulu"), ["-b", "-t", "@1"]);
   // After the last window when every name sorts before it.
-  assert.deepEqual(launchInto("@1\talpha\n@3\tbravo"), ["-a", "-t", "@3"]);
+  assert.deepEqual(launchInto("@1 coordinator\n@3 a window"), ["-a", "-t", "@3"]);
   assert.deepEqual(launchInto(""), ["-t", "codex-fixture:"]);
 });
 

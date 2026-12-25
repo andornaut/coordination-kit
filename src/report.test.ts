@@ -72,7 +72,7 @@ const TEXT = [
   "  ada-tech (pi, ada/tech): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Open in the crews:",
-  "  ada: pending questions 1, unread messages 2",
+  "  ada: 1 pending question, 2 unread messages",
   "Wakes: running",
   "Delivery runner: running",
 ];
@@ -113,6 +113,28 @@ test("a start names each tmux session that has a live session, and the page of P
   assert.equal(next([session("codex", "blocked", "codex-w")]), undefined);
   // The sessions of status have no action.
   assert.equal(next([{ ...claude, action: undefined }]), undefined);
+});
+
+test("a regroup says why nothing is left to do", () => {
+  const line = (action: string, reason?: string) =>
+    printed("text", {
+      sessions: [{ name: "ada", harness: "claude", action, ...(reason ? { reason } : {}) }],
+      problems: [],
+      warnings: [],
+    }).stdout.split("\n")[1];
+  assert.equal(
+    line("unchanged", "The session does not run"),
+    "  ada (claude): unchanged, the session does not run",
+  );
+  assert.equal(
+    line("unchanged", "Remote Control is off"),
+    "  ada (claude): unchanged, Remote Control is off",
+  );
+  assert.match(line("scheduled", "This session runs the command")!, /: scheduled, this session/);
+  assert.match(line("regrouped", "The session was moved")!, /: regrouped, the session was moved$/);
+  assert.equal(line("regrouped"), "  ada (claude): regrouped");
+  // A reason that is also a problem is on stderr only.
+  assert.equal(line("skipped", "The session is busy"), "  ada (claude): skipped");
 });
 
 test("the text of a report counts its problems, and names the next commands", () => {

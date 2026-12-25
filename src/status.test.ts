@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test } from "vitest";
@@ -7,13 +8,14 @@ import { runStart } from "./start.ts";
 import { runStatus } from "./status.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
+import { CHANNELS_DIALOG } from "./testing/fake-claude.ts";
 import { codes, id, workspace } from "./testing/workspace.ts";
 import type { CkPort, Ports, ProcessInfo } from "./types.ts";
 
 const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
 
-/** The crew ada/tech with a Codex and a Claude session in one checkout, and ops without any. */
+/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
   crew(
     "ada/tech",
@@ -24,7 +26,7 @@ const crews = (root: string) => [
   crew("ops", { cwd: root }),
 ];
 const CODEX = ["--harness", "codex"];
-const RUNNER = { status: "not running", runnerLockHeld: false, loopLockHeld: false };
+const RUNNER = { status: "not running", runnerLockHeld: false };
 const dk = () => ({
   status: 0,
   stdout: JSON.stringify({ schema: 1, runner: RUNNER, apps: [] }),
@@ -37,7 +39,7 @@ test("status reports the sessions with the crew check, wakes and counts of their
   ck.calls.length = 0;
   const { code, report } = await run(readStatus, "--session", "ada-tech");
   assert.equal(code, 0);
-  assert.equal(report.schema, 4);
+  assert.equal(report.schema, 5);
   assert.equal(report.complete, true);
   assert.deepEqual([report.problems, report.warnings], [[], []]);
   assert.deepEqual(report.wakes, { paused: false });
@@ -58,9 +60,10 @@ test("status reports the sessions with the crew check, wakes and counts of their
     [found.name, found.crew, found.lead, found.state, found.group.state],
     ["ada-tech", "ada/tech", true, "live", "verified"],
   );
-  for (const field of ["missingMarkers", "remoteRequested", "requestedMode", "frontendPid"]) {
-    assert.equal(field in found, false, field);
-  }
+  assert.deepEqual(Object.keys(found).toSorted(), [
+    ...["conversation", "crew", "cwd", "group", "harness", "lead", "mode", "name", "pane"],
+    ...["state", "tmuxSession"],
+  ]);
   // Without a selection it reports every session, and also the crews without one.
   state.failures = { "ada-tech": "conversation-missing" };
   const every = (await run(readStatus)).report;
@@ -68,7 +71,7 @@ test("status reports the sessions with the crew check, wakes and counts of their
     every.sessions.map(({ name, state: at }: any) => [name, at]),
     [
       ["ada-tech", "live"],
-      ["ada-tech-2", "missing"],
+      ["ada-tech-2", "stopped"],
     ],
   );
   assert.deepEqual(Object.keys(every.coordination.crews), ["ada/tech", "ops"]);
@@ -135,23 +138,117 @@ test("status is complete only when it read every source", async (t) => {
   });
 });
 
-test("status reports a frontend outside the configured mode or remote configuration", async (t) => {
-  const { client, ports, run, tmuxCalls } = workspace(t, crews);
+test("status names each setting that a live session does not have, with the restart", async (t) => {
+  const { frontend, ports, run, tmuxCalls } = workspace(t, crews);
   ports.dk = dk;
   await run(start, ...CODEX);
   tmuxCalls.length = 0;
-  const { process } = client("ada-tech");
+  const { process } = frontend("ada-tech");
   const problems = async (change: Partial<ProcessInfo>) => {
     Object.assign(process, { mode: "auto", remoteRequested: true }, change);
     const { report } = await run(readStatus, "--session", "ada-tech");
     assert.equal(report.sessions[0].state, "live");
-    return codes(report);
+    return report.problems.map(({ code, message }: any) => [code, message]);
   };
+  const restart = "run workspace-kit restart --session ada-tech";
+  const mode = [
+    "settings-not-applied",
+    `does not run in the configured auto mode. To apply it, ${restart}`,
+  ];
   assert.deepEqual(await problems({}), []);
-  assert.deepEqual(await problems({ mode: "bypass" }), ["mode-mismatch"]);
-  assert.deepEqual(await problems({ mode: null }), ["mode-mismatch"]);
-  assert.deepEqual(await problems({ remoteRequested: false }), ["remote-configuration-mismatch"]);
+  assert.deepEqual(await problems({ mode: "bypass" }), [mode]);
+  assert.deepEqual(await problems({ mode: null }), [mode]);
+  assert.deepEqual(await problems({ remoteRequested: false }), [
+    [
+      "settings-not-applied",
+      `is not connected to the Codex control socket. To connect it, ${restart}`,
+    ],
+  ]);
   assert.deepEqual(tmuxCalls, [], "status leaves tmux alone");
+});
+
+test("status names a Claude session without Remote Control, which a restart applies", async (t) => {
+  const { root, run } = workspace(t, crews);
+  await run(start, "--harness", "claude");
+  const harnesses = { claude: { remoteControl: true } };
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", harnesses }),
+  );
+  const { report } = await run(readStatus, "--session", "ada-tech-2");
+  assert.deepEqual(report.problems, [
+    {
+      code: "settings-not-applied",
+      message:
+        "runs without Remote Control, which workspace-kit.json turns on. To apply it, " +
+        "run workspace-kit restart --session ada-tech-2",
+      subject: "ada-tech-2",
+    },
+  ]);
+});
+
+test("a session whose pane is dead or an idle shell is stopped, and its pane is reported", async (t) => {
+  const { frontend, run } = workspace(t, crews);
+  await run(start, ...CODEX);
+  frontend("ada-tech").exit();
+  for (const pane of [{ dead: true }, { dead: false, shell: true }]) {
+    Object.assign(frontend("ada-tech").pane, pane);
+    // eslint-disable-next-line no-await-in-loop
+    const [found] = (await run(readStatus, "--session", "ada-tech")).report.sessions;
+    assert.deepEqual([found.state, found.pane], ["stopped", "%1"]);
+    assert.ok(!("shell" in found));
+  }
+});
+
+test("status names the start of what is stopped, and how to open what waits for the user", async (t) => {
+  const { frontend, root, run, state } = workspace(t, crews);
+  const command = `npm --prefix '${root}' exec -- workspace-kit start --root '${root}'`;
+  const next = async (...args: string[]) => (await run(readStatus, ...args)).report.next;
+  await run(start);
+  assert.deepEqual(await next(), []);
+  state.paused = true;
+  assert.deepEqual(await next(), [command]);
+  state.paused = false;
+  frontend("ada-tech-2").dialog = "Do you trust the files in this folder?";
+  const attach =
+    "tmux attach -t claude-fixture (inside tmux: tmux switch-client -t claude-fixture)";
+  assert.deepEqual(await next(), [attach]);
+  frontend("ada-tech").exit();
+  assert.deepEqual(await next(), [command, attach]);
+  assert.deepEqual(await next("--session", "ada-tech-2"), [attach]);
+});
+
+test("status names the command that goes on at each prompt", async (t) => {
+  const { frontend, run } = workspace(t, crews);
+  await run(start, "--harness", "claude");
+  const command = "workspace-kit start --session ada-tech-2";
+  for (const [dialog, reason] of [
+    [
+      "Do you trust the files in this folder?",
+      `Directory-trust prompt is waiting for the user. Run ${command}`,
+    ],
+    [CHANNELS_DIALOG, `The development-channels prompt is waiting for the user. Run ${command}`],
+    [
+      "❯ 1. Yes\n  2. No",
+      `An unrecognized prompt is waiting for the user. Answer it in the pane, then run ${command}`,
+    ],
+    [
+      "This conversation is archived",
+      "The conversation is archived, and Codex asks the user whether to unarchive it. " +
+        `Answer it in the pane, then run ${command}`,
+    ],
+  ]) {
+    frontend("ada-tech-2").dialog = dialog!;
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await run(readStatus, "--session", "ada-tech-2");
+    assert.equal(report.problems[0].message, reason);
+  }
+  // What start cannot answer itself needs the user first.
+  frontend("ada-tech-2").dialog = "Do you trust the files in this folder?";
+  assert.equal(
+    (await run(start)).report.problems[0].message,
+    `Directory-trust prompt is waiting for the user. Answer it in the pane, then run ${command}`,
+  );
 });
 
 test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {

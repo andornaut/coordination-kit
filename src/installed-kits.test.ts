@@ -12,7 +12,6 @@ import {
   installedMessaging,
   kitCommands,
   kitProblems,
-  kitVersionLine,
   kitVersions,
 } from "./installed-kits.ts";
 import { installKit } from "./testing/installed-kit.ts";
@@ -22,17 +21,17 @@ const codeOf = (found: InstalledCli) => ("code" in found ? found.code : null);
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const root = emptyRoot(t);
-  for (const version of ["32.0.0", "32.7.2", "34.0.0"]) {
+  for (const version of ["32.2.0", "32.7.2", "34.0.0"]) {
     const cli = installKit(root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(root), { cli });
   }
-  for (const version of ["31.0.1", "32.0.0-rc.1", "032.0.0", "32"]) {
+  for (const version of ["32.1.9", "32.2.0-rc.1", "032.2.0", "32"]) {
     installKit(root, "coordination-kit", version);
     assert.deepEqual(installedMessaging(root), {
       code: "kit-unsupported",
       reason:
         "Workspace Coordination Kit CLI missing or incompatible " +
-        "(stable peer range >=32.0.0, interface 4)",
+        "(stable peer range >=32.2.0, interface 4)",
     });
   }
   installKit(root, "coordination-kit", "33.0.0", 5);
@@ -106,13 +105,11 @@ test("an install whose package.json exists but cannot be read is unreadable, not
 test("the installed kits give one line each with their exact command", (t) => {
   const root = emptyRoot(t);
   const cli = installKit(root);
-  const shipping = installKit(root, "delivery-kit");
+  const delivery = installKit(root, "delivery-kit");
   const coordination = `Coordination Kit, messages, questions and work items: node '${cli}' --root '${root}' help`;
   assert.deepEqual(kitCommands(root, false), [coordination]);
-  assert.equal(kitVersionLine(root, false), "Coordination Kit 32.0.0");
   assert.deepEqual(kitCommands(root, true), [
     coordination,
-    `Delivery Kit, shipping: node '${shipping}' --root '${root}' help`,
+    `Delivery Kit, for delivery: node '${delivery}' --root '${root}' help`,
   ]);
-  assert.equal(kitVersionLine(root, true), "Coordination Kit 32.0.0, Delivery Kit 30.0.0");
 });

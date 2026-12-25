@@ -6,9 +6,10 @@ updated: 2026-12-25
 
 ## Current state
 
-`start` resumes the selected sessions that do not run, and with `--harness` creates missing ones. `stop`
-ends sessions within a bounded time and keeps their conversations. `restart` does both for the same
-sessions. One lock keeps `start`, `stop`, `restart`, `regroup` and `rebind` from acting at the same time.
+`start` resumes the selected sessions that do not run, and with `--harness` creates one in each crew that
+has none of that harness. `stop` ends sessions within a bounded time and keeps their conversations.
+`restart` does both for the same sessions. One lock keeps `start`, `stop`, `restart`, `regroup` and
+`rebind` from acting at the same time.
 See [start](../reference/commands.md#start), [stop](../reference/commands.md#stop) and
 [restart](../reference/commands.md#restart).
 
@@ -19,9 +20,11 @@ See [start](../reference/commands.md#start), [stop](../reference/commands.md#sto
 - `start` is the only recovery step after a reboot, a crash or a power loss, so it relies on nothing that
   an earlier process had to finish (wk-0020). See [recovery](../design/architecture.md#recovery).
 - Repeating `start` does not restart running sessions (wk-0020). A session that an interrupted `start`
-  left outside its checkout goes on from there
+  left outside its working directory goes on from there
   ([Claude launch directory](../design/architecture.md#claude-launch-directory)), and one without its
   instructions gets them ([recovery](../design/architecture.md#recovery)).
+- After a launch, a session that is not `live` is `blocked`, also one that ended right after it, so `start`
+  exits 1 and keeps a wake pause ([session identity](../design/architecture.md#session-identity)).
 - Without `--harness`, `start` creates no session (wk-0025), and fails when the selected crews have none
   ([start](../reference/commands.md#start)).
 - When the server of one harness does not start, a `start` without `--harness` blocks that harness's
@@ -39,21 +42,22 @@ See [start](../reference/commands.md#start), [stop](../reference/commands.md#sto
 
 ### Stop
 
-- `stop` ends a session in bounded steps: it waits for the turn, interrupts it and exits the client, and
-  sends SIGTERM and then SIGKILL to a client that still runs. It needs no model turn, so it works without
+- `stop` ends a session in bounded steps: it waits for the turn, interrupts it and exits the frontend, and
+  sends SIGTERM and then SIGKILL to one that still runs. It needs no model turn, so it works without
   quota (wk-0020). Pi gets SIGTERM without the exit keys
   ([Pi sessions](../design/architecture.md#pi-sessions)), and a Pi Roam session is archived
   ([Pi Roam sessions](../design/architecture.md#pi-roam-sessions)).
+- The user decided to keep the setting `stopTimeoutSeconds` (wk-0038).
 - Before each signal the process is read again and must still have the same PID and start time
   ([stopping a session](../design/architecture.md#stopping-a-session)).
-- Codex runs its turns in the app server, where they outlive the client, so `stop` also interrupts the
+- Codex runs its turns in the app server, where they outlive the frontend, so `stop` also interrupts the
   turn there ([stopping a session](../design/architecture.md#stopping-a-session)).
 
 ### Restart
 
 - `restart` applies a new kit version or changed settings (wk-0025). `start` never restarts a live
-  session whose settings differ, and reports it
-  ([remote configuration](../reference/configuration.md#remote-configuration)).
+  session whose settings differ, and reports it as `settings-not-applied`
+  ([settings of a live session](../reference/configuration.md#settings-of-a-live-session)).
 - `restart` checks the settings and the notify addresses before it stops anything, and holds one lock
   over its stop and its start, because its sessions must come back
   ([restarting a session](../design/architecture.md#restarting-a-session)).

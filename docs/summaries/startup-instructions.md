@@ -9,8 +9,8 @@ updated: 2026-12-25
 Each session gets its startup instructions as a Coordination Kit message: its facts, the kits' commands, and
 the app and crew instructions verbatim. The first message of a conversation has the whole text, and later
 ones only the changes. `start` and `restart` send it, and so do `regroup` for a session that it brings to
-its checkout and `rebind` after a Codex reset. `instruct` sends it on request, and `/clear` in Claude shows
-the text again. See [startup instructions](../design/architecture.md#startup-instructions).
+its working directory and `rebind` after a Codex reset. `instruct` sends it on request, and `/clear` in
+Claude shows the text again. See [startup instructions](../design/architecture.md#startup-instructions).
 
 ## Decisions
 
@@ -21,7 +21,8 @@ the text again. See [startup instructions](../design/architecture.md#startup-ins
   ([startup instructions](../design/architecture.md#startup-instructions)).
 - After `restart`, a new message says that Workspace Kit restarted the session. The text names the
   permission mode, so that a changed one shows (wk-0034).
-- A message that changes only kit versions is sent for information and wakes nobody (wk-0034).
+- The text does not name the kit versions, because no session has to act on them. `check` shows them
+  (wk-0038).
 - The text lists the crew's other sessions with their harness and the lead. `start` tells the running
   sessions of the selected crews when that list changed since their last message (wk-0035).
 - Paths of instructions files are absolute (wk-0028).
@@ -30,8 +31,8 @@ the text again. See [startup instructions](../design/architecture.md#startup-ins
   ([cleared sessions](../design/architecture.md#cleared-and-reset-sessions)).
 - Each message has a key, so that a repeated send does not arrive twice
   ([Coordination Kit interface](../design/architecture.md#coordination-kit-interface)).
-- The instructions go only to a live, verified session that matches its launch mode and remote
-  configuration ([instruct](../reference/commands.md#instruct)).
+- The instructions go only to a live, verified session that runs with the configured settings
+  ([instruct](../reference/commands.md#instruct)).
 
 ## Limits
 

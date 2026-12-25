@@ -90,7 +90,7 @@ export function runCheck(ports: Ports, request: Request): number {
     warnings.push(...delivery.warnings);
   }
   printReport(ports, request, "answer", {
-    schema: 3,
+    schema: 4,
     revision: crewList?.revision ?? null,
     kits,
     coordination: { check: coordination },

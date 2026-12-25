@@ -9,7 +9,7 @@ import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./claude-p
 import { sessionEntry } from "./coordination-cli.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
 import type { SessionContext } from "./session-context.ts";
-import { checkoutPathReason, groupDirectory } from "./session-plan.ts";
+import { groupDirectory, movePathReason } from "./session-plan.ts";
 import type { Trust } from "./trust.ts";
 import type { Group, Regrouped, Session } from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
@@ -119,7 +119,7 @@ export function openPane(
   { observe, ports }: SessionContext,
   { name, pane }: Pick<Session, "name" | "pane">,
 ): ClaudePane {
-  return new ClaudePane(ports, String(pane), () => observe(name));
+  return new ClaudePane(ports, name, String(pane), () => observe(name));
 }
 
 export function inspectClaude(context: SessionContext, session: Session): Group {
@@ -274,7 +274,7 @@ function repository(directory: string): string | null {
 /**
  * Prepare the group directory of LAUNCH-CWD. Its settings exclude the instruction files of LAUNCH-CWD,
  * which Claude otherwise loads from the parents of a `/cd` target. LAUNCH-CWD is the resolved root, and
- * the caller has checked the path with checkoutPathReason, so it holds no glob characters. Returns
+ * the caller has checked the path with movePathReason, so it holds no glob characters. Returns
  * why the directory cannot serve, or null.
  */
 function groupDirectoryReason(launchCwd: string): string | null {
@@ -381,8 +381,8 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     const unsupported =
       from === cwd && !moves
         ? null
-        : (checkoutPathReason(cwd) ??
-          (moves ? (checkoutPathReason(via) ?? groupDirectoryReason(directory)) : null));
+        : (movePathReason(cwd) ??
+          (moves ? (movePathReason(via) ?? groupDirectoryReason(directory)) : null));
     if (unsupported) {
       return skipped(unsupported);
     }
@@ -392,14 +392,14 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     }
     returning = true;
     const readyMs = pane.touched ? IDLE_TIMEOUT_MS : 0;
-    await step("Move to the checkout", () => moveSession(pane, cwd, readyMs, true));
+    await step("Move to the working directory", () => moveSession(pane, cwd, readyMs, true));
     return { action: "regrouped", group };
   } catch (error) {
     if (!pane.touched && error instanceof StepFailed) {
       return skipped(error.message);
     }
     if (error instanceof FrontendExited) {
-      const reason = "The frontend exited";
+      const reason = "The session ended";
       return { action: "failed", reason, group: none(reason) };
     }
     let at: string | null = null;

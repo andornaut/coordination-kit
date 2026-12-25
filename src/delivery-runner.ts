@@ -179,7 +179,6 @@ interface RunnerStatus {
   /** Derived from the root runner's `status`, "running" or "not running". */
   running: boolean;
   runnerLockHeld: boolean;
-  loopLockHeld: boolean;
   identityStatus?: unknown;
   identity?: { pid?: unknown } | null;
   idle?: unknown;
@@ -193,8 +192,7 @@ function rootRunner(status: unknown): RunnerStatus {
   if (
     !isObject(runner) ||
     (runner.status !== "running" && runner.status !== "not running") ||
-    typeof runner.runnerLockHeld !== "boolean" ||
-    typeof runner.loopLockHeld !== "boolean"
+    typeof runner.runnerLockHeld !== "boolean"
   ) {
     throw new Error("Delivery Kit status did not describe the runner");
   }
@@ -212,7 +210,7 @@ function startReceiptPid(receipt: unknown): number | null {
 }
 
 // Delivery Kit's refusal exit. `runner start` refuses with runner-active when a root runner
-// holds the root's locks.
+// holds the root's lock.
 const startRefused = 3;
 
 /**
@@ -227,7 +225,7 @@ function startRunner(ports: { dk: DkPort }, root: string, notify: string[], env:
     const detail = refused?.reason ?? processFailure(result);
     throw new Error(
       refused?.error === "runner-active"
-        ? `Delivery Kit refused to start: a root runner holds the root's locks (${detail})`
+        ? `Delivery Kit refused to start: a root runner holds the root's lock (${detail})`
         : `Delivery Kit refused to start: ${processFailure(result)}`,
     );
   }
@@ -245,12 +243,7 @@ export interface RunnerResult {
 }
 
 function stopReceiptResult(receipt: unknown): RunnerResult | null {
-  if (
-    !isObject(receipt) ||
-    receipt.schema !== 1 ||
-    receipt.stopped !== true ||
-    receipt.locksFree !== true
-  ) {
+  if (!isObject(receipt) || receipt.schema !== 1 || receipt.stopped !== true) {
     return null;
   }
   if (receipt.method === "none" && receipt.pid === null) {
@@ -264,10 +257,7 @@ function stopReceiptResult(receipt: unknown): RunnerResult | null {
 
 function currentRunnerPid(status: RunnerStatus): number | null {
   const pid = status.identity?.pid;
-  return status.identityStatus === "current" &&
-    status.runnerLockHeld &&
-    status.loopLockHeld &&
-    isRunnerPid(pid)
+  return status.identityStatus === "current" && status.runnerLockHeld && isRunnerPid(pid)
     ? pid
     : null;
 }
@@ -307,10 +297,6 @@ export interface RunnerPorts {
   env: Env;
 }
 
-function runnerRunning(status: RunnerStatus): boolean {
-  return status.runnerLockHeld || status.loopLockHeld;
-}
-
 function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
   const problems = [];
   if (!status.running) {
@@ -318,9 +304,6 @@ function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): s
   }
   if (!status.runnerLockHeld) {
     problems.push("runner lock is not held");
-  }
-  if (!status.loopLockHeld) {
-    problems.push("loop lock is not held");
   }
   if (status.identityStatus !== "current") {
     problems.push("runner identity is not current");
@@ -340,7 +323,7 @@ export function startManagedRunner(
   const env = runnerEnv(ports.env);
   try {
     const status = runnerStatus(ports, root, env);
-    if (runnerRunning(status)) {
+    if (status.runnerLockHeld) {
       const pid = currentRunnerPid(status);
       if (pid === null) {
         throw new Error("Delivery Kit reports an incomplete runner identity or lock state");
@@ -348,7 +331,7 @@ export function startManagedRunner(
       return { pid, action: "kept" };
     }
     if (status.running !== false) {
-      throw new Error("Delivery Kit status does not confirm both runner locks are free");
+      throw new Error("Delivery Kit status does not confirm that the runner lock is free");
     }
 
     const pid = startRunner(ports, root, notify, env);
@@ -363,13 +346,13 @@ export function startManagedRunner(
   }
 }
 
-/** Whether the root runner runs as the process PID and holds both locks. */
+/** Whether the root runner runs as the process PID and holds its lock. */
 export function runnerVerified(ports: RunnerPorts, root: string, pid: number | undefined): boolean {
   return !verifyStarted(runnerStatus(ports, root, runnerEnv(ports.env)), pid).length;
 }
 
 // `runner stop` waits its default 15 minutes for every app to be idle and 150 seconds more for
-// the locks to clear.
+// the lock to clear.
 export const stopCommandTimeout = 1_080_000;
 
 /**
@@ -396,7 +379,7 @@ function stopProblems(result: ProcessResult): string | null {
 export function stopManagedRunner(ports: RunnerPorts, root: string): RunnerResult {
   const env = runnerEnv(ports.env);
   const args = dkCommand.stop(root);
-  let cause = "it returned no stop receipt with the locks free";
+  let cause = "it returned no receipt of a stopped runner";
   try {
     const run = ports.dk(args, env);
     const problems = stopProblems(run);
@@ -467,14 +450,12 @@ function observeRunner(runner: RunnerStatus) {
   const attested =
     runner.running &&
     runner.runnerLockHeld &&
-    runner.loopLockHeld &&
     runner.identityStatus === "current" &&
     runner.provenance?.residentStatus === "attested";
-  const residentVersion = runner.provenance?.resident?.version;
+  const runnerVersion = runner.provenance?.resident?.version;
   return {
     status: runner.running ? "running" : "not running",
     runnerLockHeld: runner.runnerLockHeld,
-    loopLockHeld: runner.loopLockHeld,
     idle: typeof runner.idle === "boolean" ? runner.idle : null,
     notify:
       Array.isArray(runner.notify) && runner.notify.every((address) => typeof address === "string")
@@ -483,7 +464,7 @@ function observeRunner(runner: RunnerStatus) {
     identityStatus: identityStatuses.includes(runner.identityStatus)
       ? runner.identityStatus
       : "unknown",
-    deliveryKitVersion: attested && typeof residentVersion === "string" ? residentVersion : null,
+    deliveryKitVersion: attested && typeof runnerVersion === "string" ? runnerVersion : null,
   };
 }
 

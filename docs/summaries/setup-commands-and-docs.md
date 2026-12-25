@@ -23,8 +23,11 @@ commands share one grammar, and those that report results one report form, which
 - `init` with `--crew` registers a new app with its crews (wk-0036), at least two, and gives an existing
   app those that it lacks ([init](../reference/commands.md#init)).
 - `init` installs Coordination Kit and Workspace Kit, and leaves Delivery Kit to the user (wk-0032).
-- `init` prints the `start` command also when a missing Git remote is the only problem. Apps with a
-  common prefix get distinct, readable short names (wk-0022).
+- `init` of a newer release upgrades both kits, so that an upgrade is the same command as the setup. It never
+  downgrades, and refuses while sessions run ([upgrades](../design/architecture.md#upgrades)).
+- `init` prints the `start` command also when the only problems are `remote-ambiguous` or
+  `branch-unresolved`, because sessions start with them. Apps with a common prefix get distinct, readable
+  short names (wk-0022).
 - `init` refuses a linked worktree as the root. Other commands take it as its primary checkout (wk-0030).
 
 ### Commands
@@ -38,11 +41,13 @@ commands share one grammar, and those that report results one report form, which
   inside tmux. It names no address of a Pi Roam page, because `pi-roam start` prints a sign-in link
   ([start](../reference/commands.md#start)).
 - One `mode` holds for Claude, Codex and Vibe, so that a workspace has one permission setting
-  ([launch modes](../reference/configuration.md#launch-modes)).
+  ([permission mode](../reference/configuration.md#permission-mode)).
 - The three kits share the rules for refusals, problem lines, usage errors, exit codes, the help and
   `--version --format json` (wk-0030).
 - Reports are text by default, and JSON with `--format json` (wk-0028). `rebind` prints JSON, because a
   tmux hook runs it ([output](../reference/commands.md#output-and-exit-status)).
+- `status` ends with the next commands only when one applies, so that a user need not look them up
+  ([status](../reference/commands.md#status)).
 - `status` exits 1 only when it could not read a source. Problems that it lists do not count (wk-0030).
 
 ### Docs and tests
@@ -53,8 +58,3 @@ commands share one grammar, and those that report results one report form, which
   here link to them (wk-0002).
 - The docs describe the setup with two kits first, and Delivery Kit as an addition (wk-0032).
 - No live test uses the user's running Pi Roam server (wk-0022).
-
-## Limits
-
-- `init` upgrades no kit: it keeps the versions that `package.json` names. An upgrade is an `npm install`
-  in the root ([change the package set](../guides/operations.md#change-the-package-set)).

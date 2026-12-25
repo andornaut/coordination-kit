@@ -5,7 +5,7 @@ import { join } from "node:path";
 export function installKit(
   root: string,
   name = "coordination-kit",
-  version = name === "delivery-kit" ? "30.0.0" : "32.0.0",
+  version = name === "delivery-kit" ? "31.0.0" : "32.2.0",
   contract = 4,
 ): string {
   const directory = join(root, "node_modules/@andornaut", name);

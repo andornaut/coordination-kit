@@ -182,6 +182,14 @@ test("help comes from the command table without inspecting the workspace", async
   assert.match(await help("start", "--help"), /usage: .* start \[ADDRESS\.\.\.\]/);
   assert.match(output, /--count N/);
   assert.doesNotMatch(output, /--all/);
+  const words = (value: string) => value.replaceAll(/\s+/g, " ");
+  assert.match(words(output), /pi or pi-roam\. Also create its missing sessions\./);
+  assert.match(words(output), /Without ADDRESS or --session, also start the workspace's/);
+  assert.match(words(await help("stop", "-h")), /pi or pi-roam\. --all/);
+  assert.match(words(output), /Select the session NAME, as workspace-kit status prints it\./);
+  const init = words(await help("init", "-h"));
+  assert.match(init, /--root DIR The root; else the working directory\. --format/);
+  assert.doesNotMatch(init, /COORDINATION_KIT_ROOT/);
 });
 
 test("the CLI takes --root anywhere, then COORDINATION_KIT_ROOT, and exits 3 without workspace-kit.json", async (t) => {

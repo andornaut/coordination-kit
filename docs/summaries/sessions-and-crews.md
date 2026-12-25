@@ -1,7 +1,7 @@
 ---
 title: Sessions and crews
 read-when: You change how sessions are selected, named, identified, verified or shown as blocked
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -9,7 +9,7 @@ updated: 2026-12-24
 A crew is one role in an app, and its sessions are conversations of one harness each. Coordination Kit
 keeps the crews, sessions, names and conversations, and Workspace Kit reads them with `crew list`.
 Workspace Kit finds each session's process and tmux pane, or asks the Pi Roam server, and reports the
-session as `live`, `missing`, `dead` or `blocked`. See
+session as `live`, `stopped` or `blocked`. See
 [crews and sessions](../design/architecture.md#crews-and-sessions).
 
 ## Decisions
@@ -36,7 +36,8 @@ session as `live`, `missing`, `dead` or `blocked`. See
 - Coordination Kit owns the names and their limits (wk-0009). A session keeps its name through a restart
   (wk-0028).
 - The suffix of the tmux sessions is `tmuxSessionSuffix` (wk-0010), else it is derived from the root's
-  directory name ([tmuxSessionSuffix](../reference/configuration.md#tmuxsessionsuffix)).
+  directory name ([tmuxSessionSuffix](../reference/configuration.md#tmuxsessionsuffix)). The user decided
+  to keep this default (wk-0038).
 
 ### Identity
 

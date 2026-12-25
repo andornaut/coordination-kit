@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 
 import { Refusal } from "./refusal.ts";
 import { TMUX_NAME, TMUX_NAME_RULE } from "./session-plan.ts";
-import type { LaunchMode, WorkspaceSettings } from "./types.ts";
+import type { PermissionMode, WorkspaceSettings } from "./types.ts";
 import { isObject } from "./values.ts";
 
 /** The schema of workspace-kit.json that this version reads and `init` writes. */
@@ -54,7 +54,7 @@ function unknownKeys(value: Record<string, unknown>, known: string[]): string[] 
   return Object.keys(value).filter((key) => !known.includes(key));
 }
 
-const isLaunchMode = (value: unknown): value is LaunchMode =>
+const isPermissionMode = (value: unknown): value is PermissionMode =>
   value === "bypass" || value === "auto";
 
 function parseSettings(root: string, file: string, metadata: unknown): WorkspaceSettings {
@@ -80,7 +80,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     throw new ConfigInvalid(file, `unknown settings ${extra.join(", ")}`);
   }
   const { delivery = {}, harnesses = {}, mode = "auto" } = metadata;
-  if (!isLaunchMode(mode)) {
+  if (!isPermissionMode(mode)) {
     throw new ConfigInvalid(file, `mode must be bypass or auto`);
   }
   if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify"]).length) {

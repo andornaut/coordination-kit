@@ -10,13 +10,13 @@ import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordination-kit.ts";
 import { installKit } from "./testing/installed-kit.ts";
-import { type Client, codes, id, SOCKET, workspace } from "./testing/workspace.ts";
+import { codes, type Frontend, id, SOCKET, workspace } from "./testing/workspace.ts";
 import type { ProcessInfo } from "./types.ts";
 
 const start = command(runStart, "start");
 const stop = command(runStop, "stop");
 
-/** Two Claude sessions and one Codex session that run in one checkout. */
+/** Two Claude sessions and one Codex session that run in one working directory. */
 async function running(t: TestContext, settings: Record<string, unknown> = {}) {
   const world = workspace(
     t,
@@ -35,18 +35,18 @@ async function running(t: TestContext, settings: Record<string, unknown> = {}) {
     // eslint-disable-next-line no-await-in-loop
     assert.equal((await world.run(start, "ada", "--harness", harness)).code, 0);
   }
-  world.clients.forEach(({ received }) => received.splice(0));
+  world.frontends.forEach(({ received }) => received.splice(0));
   world.tmuxCalls.length = 0;
   return { ...world, began: world.clock.now() };
 }
 
-test("stop exits only the selected session of a shared checkout, and start resumes it", async (t) => {
-  const { client, clients, launches, run, signals, state } = await running(t);
+test("stop exits only the selected session of a shared working directory, and start resumes it", async (t) => {
+  const { frontend, frontends, launches, run, signals, state } = await running(t);
   const members = structuredClone(state.crews[0]!.sessions);
   const { code, report } = await run(stop, "--session", "ada-2");
   assert.equal(code, 0);
   assert.deepEqual(report, {
-    schema: 4,
+    schema: 5,
     ok: true,
     sessions: [
       { name: "ada-2", crew: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
@@ -56,12 +56,12 @@ test("stop exits only the selected session of a shared checkout, and start resum
     problems: [],
     warnings: [],
   });
-  assert.deepEqual(client("ada-2").received, ["C-d", "C-d"]);
+  assert.deepEqual(frontend("ada-2").received, ["C-d", "C-d"]);
   assert.deepEqual(
-    clients.map((found) => found.running),
+    frontends.map((found) => found.running),
     [true, false, true],
   );
-  assert.deepEqual([client("ada").received, client("ada-3").received, signals], [[], [], []]);
+  assert.deepEqual([frontend("ada").received, frontend("ada-3").received, signals], [[], [], []]);
   assert.deepEqual(state.crews[0]!.sessions, members, "the membership stays");
   assert.equal(
     (await run(stop, "--session", "ada-2")).report.sessions[0].action,
@@ -80,8 +80,8 @@ test("stop waits for a running turn to end, and interrupts one that takes too lo
     [{}, ["--now"], null, 0, true],
   ] as [Record<string, unknown>, string[], number | null, number, true | undefined][]) {
     // eslint-disable-next-line no-await-in-loop
-    const { began, client, clock, run } = await running(t, settings);
-    const busy = client("ada");
+    const { began, clock, frontend, run } = await running(t, settings);
+    const busy = frontend("ada");
     busy.busy = true;
     if (endsAfter !== null) {
       clock.at(began + endsAfter, () => (busy.busy = false));
@@ -98,9 +98,9 @@ test("stop waits for a running turn to end, and interrupts one that takes too lo
 });
 
 test("drafts, dialogs and pending questions do not delay a stop, and a lost draft is not quoted", async (t) => {
-  const { began, client, clock, run, state } = await running(t);
-  client("ada").draft = "SECRET";
-  client("ada-2").dialog = "❯ 1. Yes\n  2. No";
+  const { began, clock, frontend, run, state } = await running(t);
+  frontend("ada").draft = "SECRET";
+  frontend("ada-2").dialog = "❯ 1. Yes\n  2. No";
   state.questions = [{ id: "q-1", crew: "ada", session: "ada", state: "pending" }];
   const { code, report } = await run(stop, "--harness", "claude");
   assert.equal(code, 0);
@@ -115,18 +115,18 @@ test("drafts, dialogs and pending questions do not delay a stop, and a lost draf
   assert.ok(clock.now() - began < 3000);
 });
 
-test("a client that does not exit gets SIGTERM and then SIGKILL, for all sessions at once", async (t) => {
-  const { began, client, clock, run, signals } = await running(t);
+test("a frontend that does not exit gets SIGTERM and then SIGKILL, for all sessions at once", async (t) => {
+  const { began, clock, frontend, run, signals } = await running(t);
   const keys = ["C-c", "C-d"];
-  const ignore = (found: Client, ...inputs: string[]) =>
+  const ignore = (found: Frontend, ...inputs: string[]) =>
     inputs.forEach((input) => found.ignored.add(input));
-  ignore(client("ada"), ...keys);
-  ignore(client("ada-2"), ...keys, "SIGTERM");
-  ignore(client("ada-3"), ...keys, "SIGTERM", "SIGKILL");
+  ignore(frontend("ada"), ...keys);
+  ignore(frontend("ada-2"), ...keys, "SIGTERM");
+  ignore(frontend("ada-3"), ...keys, "SIGTERM", "SIGKILL");
   for (const name of ["ada", "ada-2", "ada-3"]) {
-    client(name).busy = true;
+    frontend(name).busy = true;
   }
-  const pids = ["ada", "ada-2", "ada-3"].map((name) => client(name).process.pid);
+  const pids = ["ada", "ada-2", "ada-3"].map((name) => frontend(name).process.pid);
   const { code, report } = await run(stop, "ada");
   assert.equal(code, 1);
   assert.deepEqual(
@@ -146,9 +146,9 @@ test("a client that does not exit gets SIGTERM and then SIGKILL, for all session
 });
 
 test("a signal goes only to the process that was verified", async (t) => {
-  const { client, clock, run, signals } = await running(t);
-  // Another process has the PID when the client is gone.
-  const [reused, changed] = [client("ada"), client("ada-2")];
+  const { clock, frontend, run, signals } = await running(t);
+  // Another process has the PID when the frontend is gone.
+  const [reused, changed] = [frontend("ada"), frontend("ada-2")];
   [reused, changed].forEach(({ ignored }) => ["C-c", "C-d"].forEach((key) => ignored.add(key)));
   clock.at(clock.now() + 5000, () => {
     reused.process.startTime = "9999";
@@ -191,9 +191,9 @@ test("stopping a Codex session interrupts the turn that its app server still run
 });
 
 test("the process alone identifies a session to stop, whatever its pane shows", async (t) => {
-  const { client, run, signals, tmuxCalls } = await running(t);
-  const [first, second, codex] = [client("ada"), client("ada-2"), client("ada-3")];
-  // The client asks a question before it opens the conversation.
+  const { frontend, run, signals, tmuxCalls } = await running(t);
+  const [first, second, codex] = [frontend("ada"), frontend("ada-2"), frontend("ada-3")];
+  // The frontend asks a question before it opens the conversation.
   codex.process.threadTitleConfigured = true;
   codex.pane.title = "codex";
   codex.dialog = "Folder access\nTrust this folder?\n› 1. Trust and continue";
@@ -226,30 +226,30 @@ test("a session with several or unreadable processes gets no key or signal", asy
     },
   ]) {
     // eslint-disable-next-line no-await-in-loop
-    const { client, ports, run, signals } = await running(t);
+    const { frontend, ports, run, signals } = await running(t);
     const { processes } = ports;
     const extra: ProcessInfo[] = [];
-    change(client("ada").process, extra);
+    change(frontend("ada").process, extra);
     ports.processes = () => [...processes!(), ...extra];
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(stop, "--session", "ada");
     assert.equal(code, 1);
     assert.deepEqual(codes(report), ["session-blocked"]);
-    assert.deepEqual([client("ada").received, signals], [[], []]);
+    assert.deepEqual([frontend("ada").received, signals], [[], []]);
   }
 });
 
-test("a session that never reached its checkout stops too", async (t) => {
-  const { client, root, run, state } = await running(t);
+test("a session that never reached its working directory stops too", async (t) => {
+  const { frontend, root, run, state } = await running(t);
   state.crews[0]!.claudeLaunchCwd = root;
-  client("ada").process.cwd = root;
+  frontend("ada").process.cwd = root;
   const { code, report } = await run(stop, "--session", "ada");
   assert.equal(code, 0);
   assert.equal(report.sessions[0].endedBy, "exit");
 });
 
 test("stop finds a Vibe session by the evidence of its hook, after a reset too", async (t) => {
-  const { client, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { frontend, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
   assert.equal((await run(start, "--harness", "vibe")).code, 0);
   const [member] = state.crews[0]!.sessions;
   member!.conversation = id(5);
@@ -261,32 +261,31 @@ test("stop finds a Vibe session by the evidence of its hook, after a reset too",
   member!.frontend = { ...(member!.frontend as object), conversation: id(5) };
   const { code, report } = await run(stop, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.equal(client("ada").running, false);
+  assert.equal(frontend("ada").running, false);
 });
 
 test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async (t) => {
-  const { client, clock, run, signals } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { clock, frontend, run, signals } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
   assert.equal((await run(start, "--harness", "pi")).code, 0);
-  client("ada").dialog = "── ⠸ Working ─────";
+  frontend("ada").dialog = "── ⠸ Working ─────";
   const began = clock.now();
-  clock.at(began + 5000, () => (client("ada").dialog = null));
+  clock.at(began + 5000, () => (frontend("ada").dialog = null));
   const { code, report } = await run(stop, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.ok(clock.now() - began >= 5000);
   assert.equal(report.sessions[0].endedBy, "sigterm");
-  assert.deepEqual([client("ada").received, signals.length], [["SIGTERM"], 1]);
+  assert.deepEqual([frontend("ada").received, signals.length], [["SIGTERM"], 1]);
 });
 
 test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {
-  const { clients, ports, root, run, state } = await running(t, { delivery: { managed: true } });
+  const { frontends, ports, root, run, state } = await running(t, { delivery: { managed: true } });
   const receipt = { method: "none", pid: null, problems: [], stopped: true, warnings: [] };
-  let locksFree = true;
   const calls: string[][] = [];
   ports.dk = (args, env = {}) => {
     calls.push(args);
-    assert.ok(clients.every((found) => !found.running));
+    assert.ok(frontends.every((found) => !found.running));
     assert.equal(env.CODEX_THREAD_ID, undefined);
-    return { status: 0, stdout: JSON.stringify({ schema: 1, locksFree, ...receipt }) };
+    return { status: 0, stdout: JSON.stringify({ schema: 1, ...receipt }) };
   };
   ports.env = { ...ports.env, CODEX_THREAD_ID: id(9) };
   const { code, report } = await run(stop, "--all");
@@ -295,20 +294,20 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
   assert.deepEqual(report.wakes, { paused: true });
   assert.deepEqual(report.runner, { action: "already-stopped" });
   assert.deepEqual(calls, [["runner", "stop", "--root", root]]);
-  locksFree = false;
+  receipt.stopped = false;
   const unverified = await run(stop, "--all");
   assert.equal(unverified.code, 1);
   assert.deepEqual(codes(unverified.report), ["runner-blocked"]);
-  assert.match(unverified.report.runner.reason, /no stop receipt with the locks free/);
+  assert.match(unverified.report.runner.reason, /no receipt of a stopped runner/);
 });
 
 test("stop changes nothing when the wake pause fails", async (t) => {
-  const { clients, ports, run } = await running(t);
+  const { frontends, ports, run } = await running(t);
   const { ck } = ports;
   ports.ck = (dir, args, env) =>
     args[0] === "wake" ? { status: 1, stderr: "wake lock busy" } : ck!(dir, args, env);
   await assert.rejects(run(stop, "--all"), /wake lock busy/);
-  assert.ok(clients.every((found) => found.running));
+  assert.ok(frontends.every((found) => found.running));
 });
 
 test("a stop that includes the caller's own session runs detached from its turn", async (t) => {
@@ -317,10 +316,10 @@ test("a stop that includes the caller's own session runs detached from its turn"
     ["codex", ["--harness", "codex"], "'stop' '--session' 'ada-3'"],
   ] as [string, string[], string][]) {
     // eslint-disable-next-line no-await-in-loop
-    const { client, clients, ports, root, run, tmuxCalls } = await running(t);
+    const { frontend, frontends, ports, root, run, tmuxCalls } = await running(t);
     const output = join(root, ".workspace-kit/detached-output.log");
     if (harness === "claude") {
-      ports.pid = client("ada").process.pid!;
+      ports.pid = frontend("ada").process.pid!;
     } else {
       ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
     }
@@ -335,7 +334,7 @@ test("a stop that includes the caller's own session runs detached from its turn"
     assert.ok(report.sessions.every(({ state }: any) => state === "scheduled"));
     assert.equal(report.detachedOutput, output);
     assert.equal(statSync(output).mode & 0o777, 0o600);
-    assert.ok(clients.every((found) => found.running && !found.received.length));
+    assert.ok(frontends.every((found) => found.running && !found.received.length));
     const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
     assert.match(scheduled![2]!, /^'env' .*'-u' 'CODEX_THREAD_ID' .*'WORKSPACE_KIT_DETACHED=1' /);
     assert.ok(scheduled![2]!.endsWith(`${detached} >'${output}' 2>&1`), scheduled![2]);
@@ -343,19 +342,19 @@ test("a stop that includes the caller's own session runs detached from its turn"
 });
 
 test("a blocked session that stops itself is still recognised", async (t) => {
-  const { client, clients, ports, root, run } = await running(t);
-  const { process } = client("ada");
+  const { frontend, frontends, ports, root, run } = await running(t);
+  const { process } = frontend("ada");
   process.cwd = "/elsewhere";
   ports.pid = process.pid!;
   installKit(root, "workspace-kit");
   const { report } = await run(stop, "--session", "ada");
   assert.equal(report.sessions[0].state, "scheduled");
-  assert.ok(clients.every(({ received }) => !received.length));
+  assert.ok(frontends.every(({ received }) => !received.length));
 });
 
 test("a stopped Codex session is asked for its turn again, unless no app server runs", async (t) => {
-  const { client, ports, run } = await running(t);
-  client("ada-3").exit();
+  const { frontend, ports, run } = await running(t);
+  frontend("ada-3").exit();
   const already = { name: "ada-3", crew: "ada", harness: "codex", state: "stopped" };
   const outcome = async (interrupt: () => Promise<boolean>) => {
     ports.codexInterrupt = interrupt;
@@ -376,7 +375,7 @@ test("a stopped Codex session is asked for its turn again, unless no app server 
 });
 
 test("stop reads the sessions again under the lock", async (t) => {
-  const { client, ports, run, state } = await running(t);
+  const { frontend, ports, run, state } = await running(t);
   const { ck } = ports;
   let reads = 0;
   ports.ck = (root, args, env) => {
@@ -385,7 +384,7 @@ test("stop reads the sessions again under the lock", async (t) => {
       const member = state.crews[0]!.sessions[2]!;
       member.codexResetFrom.push(member.conversation);
       member.conversation = id(33);
-      client("ada-3").pane.title = `host | ${id(33).slice(0, 29)}...`;
+      frontend("ada-3").pane.title = `host | ${id(33).slice(0, 29)}...`;
     }
     return ck!(root, args, env);
   };
@@ -400,8 +399,8 @@ test("stop reads the sessions again under the lock", async (t) => {
 });
 
 test("exit keys never reach a session that runs another one as its child", async (t) => {
-  const { client, run, signals } = await running(t);
-  const [host, child] = [client("ada"), client("ada-2")];
+  const { frontend, run, signals } = await running(t);
+  const [host, child] = [frontend("ada"), frontend("ada-2")];
   child.pane.dead = true;
   child.pane.frontends = [];
   host.pane.frontends.push(child.process);

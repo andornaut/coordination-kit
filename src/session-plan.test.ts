@@ -9,8 +9,8 @@ import {
   identity,
   launchArgs,
   marker,
-  modeMatches,
   plan,
+  unappliedSetting,
 } from "./session-plan.ts";
 import { coordinationKit, crew, type FixtureCrew } from "./testing/coordination-kit.ts";
 import { id } from "./testing/workspace.ts";
@@ -35,7 +35,7 @@ const read = (...crews: FixtureCrew[]) =>
         .stdout!,
     ),
   );
-/** Two Claude sessions and one Codex session of the crew ada/tech, which share one checkout. */
+/** Two Claude sessions and one Codex session of the crew ada/tech, which share one working directory. */
 const shared = () =>
   crew(
     "ada/tech",
@@ -92,7 +92,7 @@ const observe = (
   );
 const states = (sessions: Session[]) => sessions.map(({ pane, state }) => [state, pane]);
 
-test("two Claude sessions and a Codex session of one checkout are each their own session", () => {
+test("two Claude sessions and a Codex session of one working directory are each their own session", () => {
   const first = run("ada-tech", "claude", id(1), 1);
   const second = run("ada-tech-2", "claude", id(2), 2);
   const codex = run("ada-tech-3", "codex", id(3), 3);
@@ -116,7 +116,7 @@ test("two Claude sessions and a Codex session of one checkout are each their own
     ["live", "%2"],
     ["live", "%3"],
   ]);
-  // A frontend that the user started in the checkout for another conversation is no session.
+  // A frontend that the user started in the working directory for another conversation is no session.
   const other = run("notes", "claude", id(9), 9);
   assert.deepEqual(states(observe([first, other])).slice(0, 2), [
     ["live", "%1"],
@@ -203,7 +203,7 @@ test("a session's pane needs its exact conversation, not only its name or window
     { pane, process },
     { pane: { ...pane, pane: "%2" }, process: { ...process } },
   ]);
-  assert.match(String(twice[0]!.reason), /Multiple candidate panes or frontend processes/);
+  assert.match(String(twice[0]!.reason), /Several panes or processes can be the session/);
 });
 
 test("a Claude session on a cleared conversation is still the session", () => {
@@ -309,7 +309,7 @@ test("launches each harness in its mode, with explicit Claude features", () => {
   );
 });
 
-test("identity reads the launch mode from the frontend command line", () => {
+test("identity reads the permission mode from the frontend command line", () => {
   const id = "20000000-0000-4000-8000-000000000001";
   const mode = (argv: string[]) => identity(socket, argv)?.mode;
   const claude = ["claude", "--resume", id];
@@ -351,7 +351,12 @@ test("identity reads the launch mode from the frontend command line", () => {
   ] as const) {
     for (const requestedMode of ["auto", "bypass", null] as const) {
       assert.equal(
-        modeMatches(workspaceDefaults, { harness, requestedMode }),
+        unappliedSetting(workspaceDefaults, {
+          harness,
+          name: "ada",
+          remoteRequested: true,
+          requestedMode,
+        }) === null,
         requestedMode === matching,
         `${harness} in ${requestedMode}`,
       );

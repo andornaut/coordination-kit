@@ -12,12 +12,13 @@ import {
 import { deliveryDiagnostics, deliverySources } from "./delivery-runner.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem } from "./problems.ts";
-import { printReport } from "./report.ts";
+import { attachLine, printReport } from "./report.ts";
 import { requestContext, type SessionContext } from "./session-context.ts";
 import { inspectGroup, readLastRegroup, unverifiedGroupProblems } from "./session-grouping.ts";
 import { sessionProblems } from "./session-launch.ts";
 import { inspectPanes, observeSessions } from "./session-observation.ts";
-import { reportedSession } from "./session-plan.ts";
+import { isStopped, reportedSession } from "./session-plan.ts";
+import { workspaceCommand } from "./shell-quote.ts";
 import type { CrewCheckReport, Pane, Ports, ProcessInfo, Request, Session } from "./types.ts";
 import { errorMessage } from "./values.ts";
 
@@ -62,6 +63,18 @@ async function inspectSessions(
     }),
   );
   return { sessions, failure };
+}
+
+/** What is left to do for SESSIONS: start those that do not run, and open those that need the user. */
+function nextSteps(root: string, sessions: Session[], paused: boolean | null): string[] {
+  const waiting = sessions.filter(
+    ({ pane, state, waitsForAnswer }) => pane && (waitsForAnswer || state === "blocked"),
+  );
+  const tmuxSessions = [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))];
+  return [
+    ...(paused || sessions.some(isStopped) ? [workspaceCommand(root, "start")] : []),
+    ...tmuxSessions.map(attachLine),
+  ];
 }
 
 /**
@@ -145,7 +158,7 @@ async function statusReport(context: SessionContext, request: Request) {
   }
   problems.push(...staleServerProblems(crewList, store, names));
   return {
-    schema: 4,
+    schema: 5,
     complete,
     revision: crewList.revision,
     crewCheck: check,
@@ -153,6 +166,7 @@ async function statusReport(context: SessionContext, request: Request) {
     coordination,
     delivery: { managed: settings.deliveryManaged, configuredBy, ...delivery },
     sessions: sessions.map((session) => reportedSession(session)),
+    next: nextSteps(root, sessions, paused),
     problems,
     warnings,
   };

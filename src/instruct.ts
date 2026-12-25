@@ -5,10 +5,10 @@ import { owedInstructions } from "./owed-instructions.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { printReport } from "./report.ts";
 import { requestContext, type SessionContext } from "./session-context.ts";
-import { startupInstructions } from "./session-instructions.ts";
 import { isUnsent, sendInstructions, sessionProblems, unsentProblems } from "./session-launch.ts";
 import { observeSessions } from "./session-observation.ts";
 import { reportedSession } from "./session-plan.ts";
+import { startupInstructions } from "./startup-instructions.ts";
 import type {
   CrewCheckReport,
   Ports,
@@ -62,9 +62,13 @@ function instructReport(context: SessionContext, request: Request) {
       startupMessage: sendInstructions(context, session.name, work, "request"),
     };
   });
-  // After the send, so that an exit status of 1 comes with its problem.
+  // After the send, so that an exit status of 1 comes with its problem. One that a session has already is
+  // the reason, and names the command that solves it.
+  const known = new Set(problems.map(({ subject }) => subject));
   problems.push(
-    ...sessions.flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
+    ...sessions
+      .filter(({ name }) => !known.has(name))
+      .flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
   );
-  return { schema: 5, revision: crewList.revision, sessions, problems, warnings: [] };
+  return { schema: 6, revision: crewList.revision, sessions, problems, warnings: [] };
 }

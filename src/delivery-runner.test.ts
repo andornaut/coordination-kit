@@ -15,7 +15,7 @@ import {
 import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "./testing/delivery-kit.ts";
 import type { DkPort } from "./types.ts";
 
-// Real Delivery Kit 30.0.0 output, with Coordination Kit 30.0.0, for one throwaway root at
+// Real Delivery Kit 31.0.0 output, with Coordination Kit 32.2.0, for one throwaway root at
 // /workspace whose app qual at /workspace/app delivers. dk-check-problem and
 // dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
 // and dk-check-kit-missing at a root without Coordination Kit.
@@ -82,16 +82,15 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
   }
 });
 
-test("status reads the runner with idle, notify and its resident version", () => {
+test("status reads the runner with idle, notify and the version it runs", () => {
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-running"), env }, root), {
     runner: {
       status: "running",
       runnerLockHeld: true,
-      loopLockHeld: true,
       idle: true,
       notify: ["ws"],
       identityStatus: "current",
-      deliveryKitVersion: "30.0.0",
+      deliveryKitVersion: "31.0.0",
     },
     apps: [
       { app: "qual", deliveryMode: "scheduled", initialEnabled: true, desiredState: "enabled" },
@@ -100,13 +99,12 @@ test("status reads the runner with idle, notify and its resident version", () =>
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-stopped"), env }, root).runner, {
     status: "not running",
     runnerLockHeld: false,
-    loopLockHeld: false,
     idle: true,
     notify: null,
     identityStatus: "absent",
     deliveryKitVersion: null,
   });
-  // The resident version counts only for the runner whose identity is current.
+  // The version counts only for the root runner whose identity is current.
   const stale = JSON.parse(captured["dk-status-running"]!.stdout);
   stale.runner.identityStatus = "stale";
   const result = { status: 0, stdout: JSON.stringify(stale), stderr: "" };
@@ -215,7 +213,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
     {
       action: "blocked",
       reason:
-        "Delivery Kit refused to start: a root runner holds the root's locks " +
+        "Delivery Kit refused to start: a root runner holds the root's lock " +
         "(the root runner is already running; nothing started)",
     },
   );
@@ -255,7 +253,6 @@ test("stop accepts the signal and none receipts and reports its problems", () =>
   });
   const receipt = {
     schema: 1,
-    locksFree: true,
     method: "none",
     pid: null,
     problems: [
@@ -283,8 +280,7 @@ test("startup refuses ambiguous lock state before spawning", () => {
     { ...RUNNER, identity: null },
     { ...RUNNER, identityStatus: "unattested" },
     { ...RUNNER, identityStatus: "stale", runnerLockHeld: false },
-    { ...RUNNER, loopLockHeld: false },
-    { ...STOPPED.runner, loopLockHeld: undefined },
+    { ...STOPPED.runner, runnerLockHeld: undefined },
     { ...STOPPED.runner, status: "running" },
     // Delivery Kit reports status and no running boolean.
     { ...STOPPED.runner, status: undefined, running: false },
@@ -295,13 +291,13 @@ test("startup refuses ambiguous lock state before spawning", () => {
   }
 });
 
-test("startup requires an exact receipt and the same running PID with both locks", () => {
+test("startup requires an exact receipt and the same running PID with its lock", () => {
   const scenarios: [unknown, unknown, RegExp][] = [
     [{ ...START_RECEIPT, started: false }, RUNNING, /exact startup receipt/],
     [{ ...START_RECEIPT, method: "other" }, RUNNING, /exact startup receipt/],
     [START_RECEIPT, { apps: [] }, /did not describe the runner/],
     [START_RECEIPT, { runner: { ...RUNNER, identity: { pid: 5152 } } }, /PID differs/],
-    [START_RECEIPT, { runner: { ...RUNNER, loopLockHeld: false } }, /loop lock/],
+    [START_RECEIPT, { runner: { ...RUNNER, runnerLockHeld: false } }, /runner lock/],
     [
       START_RECEIPT,
       { runner: { ...RUNNER, identityStatus: "unattested" } },

@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 
 import { UsageError } from "./command-line.ts";
 import { ProblemError } from "./problems.ts";
-import { quote } from "./shell-quote.ts";
+import { quote, workspaceCommand } from "./shell-quote.ts";
 import type { Harness, Ports, StartRequest } from "./types.ts";
 
 /** Ask at the terminal, or undefined unless both STDIN and STDERR are one. */
@@ -31,6 +31,7 @@ export function terminalQuestion(
 /** The user's agreement that HARNESS trusts directories. */
 export class Trust {
   readonly #ask: Ports["ask"];
+  readonly #root: string;
   readonly #request: StartRequest;
   readonly #harness: Harness;
   #needed: string[];
@@ -38,8 +39,15 @@ export class Trust {
   #answer: Promise<boolean> | undefined;
 
   /** DIRECTORIES are those that HARNESS can ask about for the selected sessions. */
-  constructor(ask: Ports["ask"], request: StartRequest, harness: Harness, directories: string[]) {
+  constructor(
+    ask: Ports["ask"],
+    root: string,
+    request: StartRequest,
+    harness: Harness,
+    directories: string[],
+  ) {
     this.#ask = ask;
+    this.#root = root;
     this.#request = request;
     this.#harness = harness;
     this.#needed = [...new Set(directories.map(realPath))];
@@ -79,16 +87,16 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, count, harness, names, root } = this.#request;
-    const command = [
-      "workspace-kit start",
+    const { addresses, count, harness, names } = this.#request;
+    const args = [
+      "start",
       ...addresses,
       ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
       ...(count === 1 ? [] : [`--count ${count}`]),
-      ...(root === undefined ? [] : [`--root ${quote(root)}`]),
       ...this.#needed.map((path) => `--trust ${quote(path)}`),
     ].join(" ");
+    const command = workspaceCommand(this.#root, args);
     return new ProblemError(
       `${this.#harness} does not trust ${directory}. Ask the user whether to trust ` +
         `${this.#needed.join(", ")}, with any skills and plugins in there. Only if they agree, run ${command}`,

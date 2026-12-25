@@ -3,23 +3,24 @@
 Run these commands from the workspace root, where `workspace-kit` stands for
 `npx --no-install workspace-kit`; see [Usage](../reference/commands.md#usage).
 [Commands](../reference/commands.md) defines each command's options, report and
-exit status. A report that leaves
-something to do names the next command in its `problems`.
+exit status. `workspace-kit status` ends with the next command when sessions are stopped, wakes are
+paused or a session waits for you in a pane.
 
-| To                                                             | Run                                              |
-| -------------------------------------------------------------- | ------------------------------------------------ |
-| Check the configuration and kit installs                       | `workspace-kit check`                            |
-| See the sessions, crews, wakes and runner                      | `workspace-kit status`                           |
-| Resume every session, such as after a reboot or a power loss   | `workspace-kit start`                            |
-| Create a session of a harness in each crew without one         | `workspace-kit start --harness H`                |
-| Resume the sessions of one crew                                | `workspace-kit start CREW`                       |
-| Run at least two sessions of a harness in a crew               | `workspace-kit start CREW --harness H --count 2` |
-| Stop one harness, such as one whose quota runs out             | `workspace-kit stop --harness H`                 |
-| Stop everything before a reboot                                | `workspace-kit stop --all`                       |
-| Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup --session NAME`           |
-| Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW`                       |
-| Send a session the changes of its startup instructions         | `workspace-kit instruct --session NAME`          |
-| Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart --session NAME`           |
+| To                                                                     | Run                                                                |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Check the configuration and kit installs                               | `workspace-kit check`                                              |
+| See the sessions, crews, wakes and runner                              | `workspace-kit status`                                             |
+| Resume every session, such as after a reboot or a power loss           | `workspace-kit start`                                              |
+| Create a session of a harness in each crew without one                 | `workspace-kit start --harness H`                                  |
+| Resume the sessions of one crew                                        | `workspace-kit start CREW`                                         |
+| Run at least two sessions of a harness in a crew                       | `workspace-kit start CREW --harness H --count 2`                   |
+| Stop one harness, such as one whose quota runs out                     | `workspace-kit stop --harness H`                                   |
+| Stop the sessions of one crew                                          | `workspace-kit stop CREW`                                          |
+| Stop everything before a reboot                                        | `workspace-kit stop --all`                                         |
+| Put a session under its group in the Claude or Codex app               | `workspace-kit regroup --session NAME`                             |
+| Finish the start of a session that did not reach its working directory | `workspace-kit start --session NAME`                               |
+| Send a session the changes of its startup instructions                 | `workspace-kit instruct --session NAME`                            |
+| Apply a new kit version, permission mode or Remote Control setting     | `workspace-kit restart --all`, or `--session NAME` for one session |
 
 Remove a session from its crew for good with Coordination Kit's
 `crew leave NAME` after `stop --session NAME`.
@@ -27,7 +28,7 @@ Remove a session from its crew for good with Coordination Kit's
 ## Steps that need you
 
 Workspace Kit does not answer these, because each is a decision or happens in a
-client that has no interface for it:
+program that has no interface for it:
 
 - **Directory trust.** At a terminal, `start` asks you once for the directories
   of the harness. To an agent it reports `directory-not-trusted` with the command
@@ -52,8 +53,8 @@ client that has no interface for it:
 ## Codex conversations
 
 The Codex app groups a conversation by its saved directory: the workspace root
-for an app with one crew, and the checkout for an app with several. The frontend
-always runs in the checkout.
+for an app with one crew, and the working directory for an app with several. The session
+always works in the working directory.
 
 Codex resumes an archived conversation only after the user unarchives it in the
 session's window. `start` names that prompt and leaves it alone.
@@ -106,7 +107,7 @@ fi
 The start hook proves the native session, its process and its directory, and the
 end hook ends that proof. After Vibe's `/clear` they record the new conversation.
 A resumed Vibe conversation can keep its earlier saved directory. Vibe's `/cd`
-within the checkout is supported.
+within the working directory is supported.
 
 ## Set up Pi Roam
 
@@ -171,19 +172,58 @@ downtime. Each release's notes list its required changes.
 1. Run `workspace-kit stop --all`. It pauses wakes, ends the sessions and stops a
    runner that the workspace manages. Stop an external runner with
    `delivery-kit runner stop --root ROOT`.
-2. Install the exact package set at the workspace root, with the archive URL of
-   each kit's release, and apply the configuration changes and migrations of the
-   release notes. `workspace-kit init` upgrades no kit: it keeps the versions that `package.json` names.
+2. Without Delivery Kit, or with one that the new Workspace Kit
+   [accepts](../design/architecture.md#compatibility), run the new release's `init` in the root. It
+   installs Coordination Kit and Workspace Kit; see [Upgrade](../reference/commands.md#upgrade).
+
+   ```sh
+   npx --yes --legacy-peer-deps WORKSPACE_KIT_URL init --root ROOT
+   ```
+
+   Otherwise `init` fails, because it does not change Delivery Kit. Install the three kits together, each
+   with the archive URL of its release:
 
    ```sh
    npm install --save-dev --strict-peer-deps --ignore-scripts \
-     COORDINATION_KIT_URL WORKSPACE_KIT_URL
+     COORDINATION_KIT_URL WORKSPACE_KIT_URL DELIVERY_KIT_URL
    ```
 
-   Add the URL of Delivery Kit when the workspace has it.
+   Then apply the configuration changes and migrations of the release notes, not before: the installed
+   release has to read the configuration until it is replaced.
 
 3. Run `workspace-kit check`.
 4. Run `workspace-kit start`, and start an external runner with its supervisor.
 
 When the release notes ask only for a restart, install the packages while the
 sessions run, and then run `workspace-kit check` and `workspace-kit restart --all`.
+
+## Remove an app or the workspace
+
+Conversations stay in their harnesses, and an app's work files and instructions stay in its checkout.
+
+To remove an app:
+
+1. Run `workspace-kit stop APP`.
+2. When Delivery Kit delivers the app, follow its
+   [Remove an app](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-an-app).
+3. From a plain shell, run `npx --no-install coordination-kit app retire APP`. It refuses with
+   `retire-blocked` while the app has started work, and says how to clear each item. Settle the open
+   questions and messages that it lists. The app at the root cannot be retired.
+4. Remove the app's addresses from `delivery.notify` in `workspace-kit.json`, and commit both
+   configuration files.
+5. Run `workspace-kit check`. The next `start` deletes the private files of the app's sessions.
+
+To remove the workspace:
+
+1. Run `workspace-kit stop --all`.
+2. When the workspace has Delivery Kit, follow its
+   [Remove Delivery Kit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-delivery-kit).
+3. In the root, run
+   `npm uninstall @andornaut/workspace-kit @andornaut/coordination-kit`.
+4. Delete `workspace-kit.json`, `coordination-kit.json`, `.workspace-kit/` and `.coordination-kit/` from
+   the root. The last one holds every message, question and work record of the workspace, and Git has no
+   copy of it.
+5. Remove the section that Coordination Kit manages from each app's `AGENTS.md`, and commit the
+   configuration changes.
+6. When no other workspace uses them, remove [Vibe's hooks](#configure-vibes-identity-hooks) and Coordination
+   Kit's plugin from the [Pi Roam server](#set-up-pi-roam).

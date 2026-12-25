@@ -14,7 +14,7 @@ test("the lifecycle lock excludes other commands until its operation ends", asyn
     await Promise.resolve();
     await assert.rejects(
       withWorkspaceLifecycle({ stateDir }, () => assert.fail("duplicate lock"), 0.1),
-      /Resume lock unavailable: another Workspace Kit command holds/,
+      /^Error: Another workspace-kit command is changing sessions\. Run this again when it ends \(lock: /,
     );
   });
   assert.equal(await withWorkspaceLifecycle({ stateDir }, async () => "released"), "released");
@@ -23,13 +23,13 @@ test("the lifecycle lock excludes other commands until its operation ends", asyn
 test("a lock failure tells contention from a missing or failing flock", () => {
   const failure = (fields: object) =>
     lockFailure("/state/lock", Object.assign(new Error("Command failed: flock"), fields)).message;
-  assert.match(failure({ status: 1 }), /^Resume lock unavailable: another Workspace Kit command/);
   assert.equal(
-    failure({ code: "ENOENT" }),
-    "Resume lock failed: flock is not installed or not on PATH",
+    failure({ status: 1 }),
+    "Another workspace-kit command is changing sessions. Run this again when it ends (lock: /state/lock)",
   );
+  assert.equal(failure({ code: "ENOENT" }), "flock is not installed or not on PATH");
   assert.equal(
     failure({ status: 64, stderr: Buffer.from("flock: bad descriptor\n") }),
-    "Resume lock failed: flock could not lock /state/lock: flock: bad descriptor",
+    "Cannot lock the workspace: flock: bad descriptor",
   );
 });

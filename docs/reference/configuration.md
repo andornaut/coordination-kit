@@ -34,16 +34,16 @@ and stop the workspace's Delivery Kit runner.
 `schema` must be 7. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in any harness or in `delivery` is refused.
 
-| Key                              | Default                   | Meaning                                                                           |
-| -------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
-| `schema`                         | None, required            | `7`.                                                                              |
-| `mode`                           | `auto`                    | The [launch mode](#launch-modes) of Claude, Codex and Vibe: `bypass` or `auto`.   |
-| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`. |
-| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                  |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.   |
-| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](#pi-roam-server) that runs the sessions.                     |
-| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.   |
-| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.     |
+| Key                              | Default                   | Meaning                                                                                |
+| -------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
+| `schema`                         | None, required            | `7`.                                                                                   |
+| `mode`                           | `auto`                    | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `bypass` or `auto`. |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
+| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                       |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.        |
+| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](#pi-roam-server) that runs the sessions.                          |
+| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.        |
+| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.          |
 
 ### tmuxSessionSuffix
 
@@ -65,8 +65,9 @@ running turn to end before it interrupts the turn. The steps after it take up to
 
 `harnesses` holds one object for each harness that has settings of its own, `claude` and `pi-roam`.
 `harnesses.claude.remoteControl: true` adds `--remote-control NAME` to each Claude launch, with the
-name described under [Session names](../design/architecture.md#session-names). A live Claude
-frontend must match it; see [Remote configuration](#remote-configuration). When a session's
+name described under [Session names](../design/architecture.md#session-names). A live
+session keeps the setting of its launch; see
+[Settings of a live session](#settings-of-a-live-session). When a session's
 [launch directory](../design/architecture.md#claude-launch-directory) is the workspace root, the
 root's `origin` URL must not have a path segment named `.git`.
 
@@ -84,7 +85,7 @@ because Coordination Kit's plugin in it belongs to one root. Give each further
 workspace its own server. Each server has its own data, plugins, sign-ins and
 page. See [Set up Pi Roam](../guides/operations.md#set-up-pi-roam).
 
-### Launch modes
+### Permission mode
 
 `mode` sets the option that each launch adds. Any other value is a settings error. Pi and Pi Roam
 have no permission prompts, so their sessions always run in the mode `bypass`, whatever `mode` says.
@@ -98,8 +99,8 @@ have no permission prompts, so their sessions always run in the mode `bypass`, w
 sandbox, so the session runs every command without confirmation. `auto`
 routes permission requests through the harness's automatic review, and Codex
 keeps its workspace-write sandbox. Vibe uses its native approval policy;
-Workspace Kit never adds `--trust`. A live frontend must match its mode; see
-[Launch mode match](#launch-mode-match).
+Workspace Kit never adds `--trust`. A live session keeps the mode of its launch;
+see [Settings of a live session](#settings-of-a-live-session).
 
 ### delivery
 
@@ -115,41 +116,29 @@ stops, or leave it `false` for a runner managed elsewhere or no runner; see
 `delivery.notify` entry must be an app or crew address in `crew list`, and
 `check` reports any other.
 
-## Remote configuration
+## Settings of a live session
 
-A live frontend matches its remote configuration when its command line has the
-remote option its launch would give it:
+`mode` and `harnesses.claude.remoteControl` apply when a session launches. Workspace Kit reads what a
+live session runs with from its command line:
 
-| Harness     | Matches when                                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Claude      | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
-| Codex       | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
-| Pi, Pi Roam | Always. Wakes arrive through Coordination Kit's extension or plugin.                                                   |
-| Vibe        | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
+| Harness     | `bypass`                                                                  | `auto`                            | Remote option                                                                                         |
+| ----------- | ------------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Claude      | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          | `--remote-control`, which only `remoteControl: true` needs                                            |
+| Codex       | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                | `--remote unix://SOCKET`, always, where `SOCKET` is the Codex control socket that `crew list` reports |
+| Pi, Pi Roam | Always                                                                    | Not available                     | None. Wakes arrive through Coordination Kit's extension or plugin                                     |
+| Vibe        | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` | None. Remote Control and automatic wakes are unavailable                                              |
 
-Workspace Kit keeps a live frontend that does not match and never restarts it:
+A session with options for neither mode, or for both, has no known mode, and so does not run in the
+configured one.
 
-- `status` and `instruct` add the problem `remote-configuration-mismatch`,
-  whose message names the command that applies the setting, `workspace-kit restart --session NAME`.
+Workspace Kit keeps a live session that runs without one of its settings and never restarts it by
+itself:
+
+- `status` and `instruct` add the problem `settings-not-applied`, whose message names the setting and
+  the command that applies it, `workspace-kit restart --session NAME`.
 - `start` reports the session as blocked with that reason and keeps the wake pause.
 - `instruct` reports the `startupMessage` as `not-sent`.
 
-The match covers the command line only; the Remote Control connection itself needs the caller's own
+Only the command line is read; the Remote Control connection itself needs the caller's own
 verification. A Claude session launched while `harnesses.claude.remoteControl` is `false` or omitted
 receives its startup instructions without Remote Control.
-
-## Launch mode match
-
-Workspace Kit reads a live frontend's mode from its command line:
-
-| Harness     | `bypass`                                                                  | `auto`                            |
-| ----------- | ------------------------------------------------------------------------- | --------------------------------- |
-| Claude      | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
-| Codex       | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
-| Pi, Pi Roam | Always                                                                    | Not available                     |
-| Vibe        | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
-
-A frontend matches when it runs in the configured `mode`, and one of Pi or Pi Roam always does. One
-with options for neither mode, or for both, has no known mode and matches
-neither. Workspace Kit handles a live frontend that does not match as under
-[Remote configuration](#remote-configuration), with the problem `mode-mismatch`.

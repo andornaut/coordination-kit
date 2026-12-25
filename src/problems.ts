@@ -13,11 +13,10 @@ export type ProblemCode =
   | "coordination-check-failed"
   | "delivery-check-failed"
   | "working-directory-missing"
-  | "checkout-path-unsupported"
-  | "checkout-settings-invalid"
+  | "working-directory-unsupported"
+  | "claude-settings-invalid"
   | "remote-control-origin-rejected"
-  | "remote-configuration-mismatch"
-  | "mode-mismatch"
+  | "settings-not-applied"
   | "wake-server-invalid"
   | "tmux-unavailable"
   | "pi-roam-unavailable"
@@ -27,7 +26,7 @@ export type ProblemCode =
   | "delivery-unavailable"
   | "wake-server-stale"
   | "session-blocked"
-  | "checkout-not-reached"
+  | "working-directory-not-reached"
   | "group-unverified"
   | "regroup-skipped"
   | "regroup-failed"
@@ -37,7 +36,6 @@ export type ProblemCode =
   | "directory-not-trusted"
   | "instructions-not-sent"
   | "codex-thread-name-failed"
-  | "codex-thread-grouping-failed"
   | "codex-pane-hook-failed"
   | "wakes-not-resumed";
 
@@ -80,8 +78,10 @@ export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
   error instanceof ProblemError ? error.problemCode : undefined;
 
 /** The command that applies the settings and installed kits to the session NAME. */
-export const restartCommand = (name: string): string =>
-  `run workspace-kit restart --session ${name}`;
+export const restartCommand = (name: string): string => `workspace-kit restart --session ${name}`;
+
+/** The command that starts the session NAME, or goes on with its start. */
+export const startCommand = (name: string): string => `workspace-kit start --session ${name}`;
 
 /**
  * Normalise a kit's `problems` or `warnings`: a list of `{code, message, subject?, path?, line?}`.

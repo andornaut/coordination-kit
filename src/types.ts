@@ -42,7 +42,7 @@ interface Directories {
   claudeLaunchCwd: string;
 }
 
-/** A Codex conversation, its checkout, the directory that groups it and the workspace root. */
+/** A Codex conversation, its working directory, the directory that groups it and the workspace root. */
 export interface CodexTarget {
   threadId: string;
   cwd: string;
@@ -101,14 +101,14 @@ export interface Layout {
  * How a harness launches: `bypass` skips its permission prompts (and the Codex sandbox), `auto`
  * routes them through the harness's automatic review.
  */
-export type LaunchMode = "bypass" | "auto";
+export type PermissionMode = "bypass" | "auto";
 
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
   /** The suffix of the workspace's harness tmux sessions. */
   tmuxSessionSuffix: string;
-  /** The launch mode of every harness that has permission prompts; see harnessMode. */
-  mode: LaunchMode;
+  /** The permission mode of every harness that has permission prompts; see harnessMode. */
+  mode: PermissionMode;
   claude: { remoteControl: boolean };
   /** SERVER is the name of the server that runs the Pi Roam sessions. */
   "pi-roam": { server: string };
@@ -132,8 +132,8 @@ export interface ProcessInfo {
   harness?: string;
   conversation?: string | null | undefined;
   remoteRequested?: boolean;
-  /** The launch mode the command line requests, null when it requests no known mode. */
-  mode?: LaunchMode | null;
+  /** The permission mode the command line requests, null when it requests no known mode. */
+  mode?: PermissionMode | null;
   threadTitleConfigured?: true;
   unreadable?: string;
   cwd?: string;
@@ -154,6 +154,7 @@ export interface Pane {
   frontends: ProcessInfo[];
 }
 
+/** Reports show `dead`, which left a pane, and `missing` as `stopped`; see reportedSession. */
 export type SessionState = "live" | "dead" | "missing" | "blocked";
 
 /** A session's startup instructions file and the SHA-256 of its text. */
@@ -187,8 +188,8 @@ export interface Session {
   tmuxSession?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
-  /** The launch mode that the settings give the session's harness. */
-  mode: LaunchMode;
+  /** The permission mode that the settings give the session's harness. */
+  mode: PermissionMode;
   state?: SessionState;
   reason?: string;
   /** Whether a live Claude session shows a question to the user. */
@@ -196,18 +197,16 @@ export interface Session {
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
   remoteRequested?: boolean;
-  /** Live only: the launch mode the frontend's command line requests, null for none known. */
-  requestedMode?: LaunchMode | null;
+  /** Live only: the permission mode the frontend's command line requests, null for none known. */
+  requestedMode?: PermissionMode | null;
   threadTitleConfigured?: true;
   hookReason?: string;
-  groupingStatus?: "unchanged" | "set" | "deferred" | "failed";
-  groupingReason?: string;
   group?: Group;
   /** The last regroup of the conversation. */
   regroup?: LastRegroup;
   missingMarkers?: boolean;
   pane?: string;
-  /** The process of a session verified in its checkout or on its way there. */
+  /** The process of a session verified in its working directory or on its way there. */
   frontendPid?: number;
   /** Its start time, which tells it from a later process with its PID. */
   frontendStartTime?: string | undefined;
@@ -224,7 +223,7 @@ export interface Session {
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
-  /** Whether a turn runs in a Pi Roam session. */
+  /** Whether a turn runs in a Pi Roam session, or kept a launched Codex session from its group. */
   busy?: boolean;
   /** Claude only: the `--settings` file of the launch. */
   settingsFile?: string;
@@ -233,11 +232,10 @@ export interface Session {
   action?: string;
   instructions?: StartupInstructions | null;
   startupMessage?: StartupMessage;
-  observedState?: string;
 }
 
 /**
- * The group of a session in its native app. `none` is a session without a group: not live, or not
+ * The group of a session in the Claude or Codex app. `none` is a session without a group: not live, or not
  * configured for one.
  */
 export interface Group {
@@ -268,8 +266,6 @@ export interface StartResult extends Pick<
   | "action"
   | "crew"
   | "group"
-  | "groupingReason"
-  | "groupingStatus"
   | "harness"
   | "hookReason"
   | "launchCwd"
@@ -283,7 +279,7 @@ export interface StartResult extends Pick<
   | "work"
 > {
   state: string;
-  /** Whether start created the conversation. */
+  /** Whether start created the conversation, also when an earlier start left it unfinished. */
   created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
@@ -324,10 +320,7 @@ export interface Request {
 }
 
 /** What `start` reads of its request, and `restart` gives it. */
-export type StartRequest = Pick<
-  Request,
-  "addresses" | "count" | "harness" | "names" | "root" | "trust"
->;
+export type StartRequest = Pick<Request, "addresses" | "count" | "harness" | "names" | "trust">;
 
 export interface Work {
   /** The work items the session has, as `APP:WORK_ID`. */
@@ -420,7 +413,7 @@ export interface Ports {
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
   /** Install kit archives at the root; see installKits. */
-  installKits?: (root: string, archives: string[], env: Env) => void;
+  installKits?: (root: string, env: Env) => void;
   /** The path of Coordination Kit's extension for a harness; see harnessExtension. */
   harnessExtension?: (root: string, harness: "pi" | "pi-roam") => string;
   /** Ask a Pi Roam server; see askPiRoam. */
