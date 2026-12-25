@@ -129,6 +129,9 @@ within the checkout is supported.
 After an update of Coordination Kit, run `pi-roam restart --pi SERVER`. `pi-roam apply`
 keeps the old plugin code.
 
+When a systemd user unit runs the server, use `systemctl --user restart UNIT` instead of
+`pi-roam restart`. The second starts a server outside the unit, and the unit then fails in a loop.
+
 Each tool controls its own layer, and a refusal comes from the one that you ran:
 
 | To                                                   | Use                                                |
