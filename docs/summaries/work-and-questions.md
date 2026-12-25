@@ -19,8 +19,7 @@ at `.`.
 - Work records are keyed by app ID and work ID. Only a session of the owner crew or the operator may
   write. The owner is the front-matter `crew`, else the default crew (ck-0251).
 - `work take` reads the work file from the local default branch (ck-0199). It starts a `proposed` or
-  `approved` item and approves a proposed one (ck-0251). It refuses an item that a pending question
-  names in `--depends-on`.
+  `approved` item and approves a proposed one (ck-0251).
 - An item belongs to a session only while that session runs. After that another session of the crew
   may take it (ck-0251).
 - `work close` accepts a work file on the default branch that is `done`, `superseded` or `cancelled`
@@ -28,10 +27,13 @@ at `.`.
   refused as `successor-missing` (ck-0046).
 - A `done` item closes once it is released: the commit that set `done` is on the remote's default
   branch and every CI run on it passed. The close records that commit (ck-0224). When the commit has
-  no runs, the first later commit with runs decides (ck-0261).
+  no runs (ck-0261), or a run was cancelled and none failed, the first later commit with a complete
+  result decides. Without one, a commit with a cancelled run stays open (ck-0278 D4).
 - Questions belong to the asking crew on every harness. Any of its sessions or the operator can
   answer or cancel them, without native evidence (ck-0044). Another crew is refused as
   `owner-mismatch` (ck-0184).
+- A pending question holds back no work item. An item that must wait for the answer is blocked with
+  `work block --reason` and cleared with `work unblock`.
 - Question IDs default to `q-<crew>-<n>`, one above the highest in the store. A retry that must not
   open a second question passes the ID (ck-0018).
 - `question answer` stores the exact answer, closes the question and prints the decision line for

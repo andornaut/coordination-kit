@@ -9,8 +9,9 @@ backups and pruning.
 
 The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
 its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
-checkout untouched. The first write creates the journal and refuses with `state-not-ignored`
-unless Git ignores `.coordination-kit/coordination/`. Wake files and wake server files are in the
+checkout untouched. The first write creates the journal and refuses with `state-not-ignored` unless
+Git ignores `.coordination-kit/coordination/`; a first [crew join](commands.md#crew-join) checks this
+before it registers the session. Wake files and wake server files are in the
 [state directory](configuration.md#state). Projections are rebuilt
 in memory from committed events whenever the store opens. Events keep the names they recorded.
 Projections and event reads map former app IDs, crew keys and session names through each later
@@ -97,19 +98,20 @@ Coordination Kit writes these kinds:
 
 A kind without a projection is still stored and chained. A journal may also hold `hold.set`,
 `hold.released` and `app.retired`, which project nothing, `msg.closed` events with a `transfer`,
-which the projection ignores, and `question.answer-work`, `question.answered` and `question.projection`, from which the
+`work`, `supersededBy` or `evidence` and `question.opened` events with `dependsOn` or `message`,
+which the projections ignore, and `question.answer-work`, `question.answered` and `question.projection`, from which the
 `questions` projection reads the answers they record.
 
 Projections, rebuilt from the events:
 
 - `messages`: one row per message: sender, crew, the session or item it was sent to, whether it is for information only (`fyi`), body and
   `body_sha256`, links, state (`sent`, `taken` or `closed`), the
-  session that took it, take and close times, work ID, successor and evidence.
+  session that took it, take and close times.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
   read since; per crew, the refused and failed wakes since the last inbox read, with the key of
   that read; the wake log; the
   wake evidence of each message.
-- `questions`, with the Codex question records.
+- `questions`: one row per question, with its options, its answer and the thread of a Codex session's.
 - `work`: [work records](#work-records).
 - `sessions`: the latest session start per session.
 
@@ -139,8 +141,8 @@ is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
 
 `msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
-[key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Repeating
-an identical close is a no-op; any other change to a closed message is `message-closed`. A close
+[key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Closing
+a closed message is a no-op. A close
 whose key is already used leaves the message open and is `message-close-conflict`.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
@@ -275,11 +277,11 @@ pause stays in the native queue.
 - `question open --title TEXT` records a pending question owned by the calling session's crew,
   with its harness and conversation. Without an ID it gets the next `q-<crew>-<n>`, with `/` and
   `_` in the crew key written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
-  owner, title, work, message and options is a no-op (`duplicate: true`); any other reuse is
+  owner, title, work and options is a no-op (`duplicate: true`); any other reuse is
   `id-conflict`.
-- `question answer Q [--work W] --text T [--by user|CREW]` records the exact answer in
+- `question answer Q [--work W] --text T` records the user's exact answer in
   `question.answer-recorded` and closes the question. The question's work ID is the default; a
-  different one is `work-mismatch`. `--by` defaults to `user`. Repeating the recorded answer is a
+  different one is `work-mismatch`. Repeating the recorded answer is a
   no-op (`duplicate: true`).
 - The command prints the [decision line](work-files.md#decision-lines) for the answer's work file
   and leaves the file as it is: the agent adds the line. It reads `<app path>/docs/work/<W>.md` in
@@ -288,16 +290,14 @@ pause stays in the native queue.
   has no work item, the file cannot be read or several of its lines answer the question.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `question-closed`.
-- `--depends-on [APP:]WORK_ID` on `question open` fences that work item at take, ready and close
-  (`work-question-pending`) until the question closes. `question.opened` records them as
-  `dependsOn`.
+- A pending question holds back no work item. Block an item that must wait for the answer with
+  `work block --reason`, and clear it with `work unblock`.
 
 The owning crew, from any of its sessions, or the operator answers or cancels a
 question (`owner-mismatch` otherwise).
 
 A question title keeps its line breaks, up to 4096 UTF-8 bytes (`title-invalid`). Up to 8 options
-take a one-line label of at most 200 characters and an optional one-line description of at most
-1000 (`options-invalid`). Cancellation reasons are one line of at most 1000 characters
+take a one-line label of at most 200 characters each (`options-invalid`). Cancellation reasons are one line of at most 1000 characters
 (`reason-invalid`). None may match a secret shape (`body-secret`). Decision text goes into a
 public work file, so it is one line of at most 1000 characters (`text-invalid`) with no secret
 shape and no home-directory path, UUID or this machine's host name as a whole word
@@ -306,8 +306,7 @@ shape and no home-directory path, UUID or this machine's host name as a whole wo
 ### Native prompt presentation and recovery
 
 Before presenting a Codex or Claude form, record it with `question open`: its exact wording,
-ordered options (`--option LABEL`, or `--option-json` objects with a `label` and optional
-`description`), `--work` for the decision target and every `--depends-on`. Keep the returned ID
+ordered options (`--option LABEL`), and `--work` for the decision target. Keep the returned ID
 with the form.
 
 - Record only an explicit user answer, with `question answer ID --text TEXT`. An accepted request,
@@ -362,17 +361,17 @@ chain records the old ID alongside the conversation update, under the same regis
 check. The exact source thread supplies its native project membership. The target must have the
 same membership or be ungrouped, and both roots must match the crew's checkout. An exact retry can
 complete a missing event after an interrupted journal commit. If pruning removed the receipt, it
-reuses the latest start of the session. Questions keep their message native prompt thread.
+reuses the latest start of the session. Questions keep their original native prompt thread.
 
-### Mistral harness
+### Vibe harness
 
-Mistral sessions use the same registry, work and inbox records. The native startup hook records one
-marker per live Vibe TUI PID in `.coordination-kit/mistral-sessions/<pid>.json` with schema 1,
+Mistral Vibe sessions use the same registry, work and inbox records. The native startup hook records one
+marker per live Vibe TUI PID in `.coordination-kit/vibe-sessions/<pid>.json` with schema 1,
 `pid`, `startTime` (decimal string), `conversation`, `cwd`, `crew` (the crew) and `active` (Boolean).
 Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
 join; inactive markers retain successful predecessors but convey no authority. A conversation must
 identify exactly one live active marker throughout caller verification. A wake whose target is a
-Mistral session records `wake.refused` with `manual-inbox-required`. This expected guard does not
+Vibe session records `wake.refused` with `manual-inbox-required`. This expected guard does not
 count toward the wake failure streak. There is no native delivery attempt.
 
 ### Pi and Pi Roam harnesses

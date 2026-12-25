@@ -2,13 +2,13 @@
 // `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
 // working directory (or the only app).
 import { parseAddress } from "../core/address.ts";
-import type { Handler, Io, Rendered } from "../core/cli/io.ts";
+import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { findNamedWork } from "../core/discovery.ts";
 import { localGit } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
+import { findNamedWork } from "../status/discovery.ts";
 import {
   CLOSED,
   collectInventory,
@@ -29,7 +29,6 @@ import {
   workBlock as blockFile,
   workClose as closeFile,
   workDrop as dropFile,
-  workFileMissing,
   workHistoryOf,
   workReady as readyFile,
   workReviewSettings,
@@ -91,7 +90,6 @@ export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
   all: { type: "boolean" },
-  audit: { type: "boolean" },
   since: { type: "string" },
   state: { type: "string" },
 } as const;
@@ -249,23 +247,6 @@ export const workDrop = transition(
   dropText,
 );
 
-const filePath = verb(
-  "work file",
-  {},
-  async (context, _values, item) => {
-    const { workFile } = await showFile(context, item);
-    if (workFile === null) {
-      throw workFileMissing(context.git, item.app, item.id);
-    }
-    return workFile.path;
-  },
-  (path) => `${path}\n`,
-);
-
-/** `work file` prints the path alone in every format. */
-export const workFile: Handler = (io, root, args) =>
-  filePath({ ...io, format: "text" }, root, args);
-
 export const workBlock = transition(
   "work block",
   WORK_BLOCK_OPTIONS,
@@ -391,10 +372,7 @@ function listed(
     complete: !incomplete(inventory) && failure === undefined,
     failure,
     inventory,
-    items: all.items
-      .filter(of)
-      .map((item) => ({ ...item, closed: CLOSED.has(item.milestone) }))
-      .sort((a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1)),
+    items: all.items.filter(of).map((item) => ({ ...item, closed: CLOSED.has(item.milestone) })),
   };
 }
 
@@ -402,16 +380,11 @@ function listed(
  * The `--state closed` selection: the closed items, newest first. With `since`, only those whose
  * recorded close is at or after it.
  */
-function closedSince(items: readonly Listed[], since: string | null, audit: boolean): Listed[] {
+function closedSince(items: readonly Listed[], since: string | null): Listed[] {
   const from = since === null ? null : Date.parse(since);
   const time = (at: string | null) => (at === null ? Number.NEGATIVE_INFINITY : Date.parse(at));
   return items
-    .filter(
-      (item) =>
-        item.closed &&
-        (from === null || time(item.closedAt) >= from) &&
-        (!audit || item.userOriginated),
-    )
+    .filter((item) => item.closed && (from === null || time(item.closedAt) >= from))
     .sort((left, right) => time(right.closedAt) - time(left.closedAt));
 }
 
@@ -424,10 +397,7 @@ function assigneesRunning(
   return namedStates(context, readRegistry(context.layout), names);
 }
 
-/**
- * The listed fields of an item, with whether its assignee runs: `closed` and `userOriginated`
- * serve the selection only.
- */
+/** The listed fields of an item, with whether its assignee runs: `closed` serves the selection only. */
 function shown(running: (name: string) => RunState) {
   return (item: Listed) => {
     const { app, assignee, blocked, closedAt, commit, id, milestone, owner, started, title } = item;
@@ -450,8 +420,7 @@ function shown(running: (name: string) => RunState) {
 /**
  * `work list [--state open]`: the open items, or with TEXT every item whose ID or title matches
  * it, with its milestone.
- * `work list --state closed [--since T] [--audit]`: the items closed at or after T, or ever,
- * newest first; `--audit` keeps the user-originated ones.
+ * `work list --state closed [--since T]`: the items closed at or after T, or ever, newest first.
  * Each lists the app that holds the working directory, or every app with `--all` or outside one.
  */
 export const workList = work(
@@ -460,14 +429,13 @@ export const workList = work(
   async (context, values, positionals) => {
     const query = positionals[0] ?? null;
     const since = text(values, "since");
-    const audit = values.audit === true;
     const state = text(values, "state");
     if (state !== undefined && state !== "open" && state !== "closed") {
       throw new Usage("--state must be open or closed");
     }
     const closed = state === "closed";
-    if (closed ? query !== null : since !== undefined || audit) {
-      throw new Usage("--state closed takes no TEXT; --since and --audit need --state closed");
+    if (closed ? query !== null : since !== undefined) {
+      throw new Usage("--state closed takes no TEXT, and --since needs --state closed");
     }
     if (state === "open" && query !== null) {
       throw new Usage("TEXT matches items in every state: omit --state");
@@ -484,36 +452,18 @@ export const workList = work(
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };
     const selected = closed
-      ? closedSince(items, from, audit)
+      ? closedSince(items, from)
       : query === null
         ? items.filter((item) => !item.closed)
         : null;
     const found = selected === null ? findNamedWork(query!, items, complete) : null;
-    const show = shown(await assigneesRunning(context, selected ?? found!.matches));
-    if (closed) {
-      return {
-        ...common,
-        audit,
-        items: selected!.map(show),
-        since: from,
-        status: complete ? "listed" : "unavailable",
-      };
-    }
-    if (found === null) {
-      return {
-        ...common,
-        items: selected!.map(show),
-        match: null,
-        query,
-        status: complete ? "listed" : "unavailable",
-      };
-    }
+    const listing = selected ?? found!.matches;
+    const show = shown(await assigneesRunning(context, listing));
     return {
       ...common,
-      items: found.matches.map(show),
-      match: found.match,
-      query,
-      status: found.status,
+      items: listing.map(show),
+      ...(closed ? { since: from } : { match: found?.match ?? null, query }),
+      status: found?.status ?? (complete ? "listed" : "unavailable"),
     };
   },
   listText,

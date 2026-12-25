@@ -3,12 +3,7 @@
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
-import {
-  INBOX_OPTIONS,
-  MSG_CLOSE_OPTIONS,
-  MSG_HISTORY_OPTIONS,
-  MSG_SEND_OPTIONS,
-} from "./store/messages.ts";
+import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
 import {
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
@@ -33,9 +28,7 @@ const VALUES: Readonly<Record<string, string>> = {
   before: "DATE",
   body: "TEXT",
   "body-file": "FILE",
-  by: "user|CREW",
   crew: "CREW",
-  "depends-on": "[APP:]WORK_ID",
   evidence: "REF",
   from: "ADDRESS",
   id: "ID",
@@ -43,11 +36,9 @@ const VALUES: Readonly<Record<string, string>> = {
   limit: "N",
   link: "KIND:ID",
   option: "LABEL",
-  "option-json": "JSON",
   owner: "ADDRESS",
   reason: "TEXT",
   since: "DATE",
-  "superseded-by": "ID",
   text: "TEXT",
   title: "TEXT",
   to: "ADDRESS",
@@ -76,14 +67,8 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "from?", "key?", "body-file", "link?", "fyi?"],
-      ["to", "from?", "key?", "body", "link?", "fyi?"],
-      ["session", "from?", "key?", "body-file", "link?", "fyi?"],
-      ["session", "from?", "key?", "body", "link?", "fyi?"],
-      ["workspace", "to=ADDRESS?", "key?", "body-file", "link?", "fyi?"],
-      ["workspace", "to=ADDRESS?", "key?", "body", "link?", "fyi?"],
-      ["workspace", "session", "key?", "body-file", "link?", "fyi?"],
-      ["workspace", "session", "key?", "body", "link?", "fyi?"],
+      ["to|session", "from?", "key?", "body|body-file", "link?", "fyi?"],
+      ["workspace", "to=ADDRESS|session?", "key?", "body|body-file", "link?", "fyi?"],
     ],
     options: MSG_SEND_OPTIONS,
     summary:
@@ -100,12 +85,9 @@ export const SPECS = {
     summary: "read one message with its body and wake diagnostics, without recording anything",
   },
   "msg close": {
-    forms: [["ID...", "work?", "superseded-by?", "question?", "evidence?"]],
-    options: MSG_CLOSE_OPTIONS,
-    summary:
-      "close messages as handled or superseded, all or none, optionally citing the linked user answer as question:ID " +
-      "evidence and recording the work item it continues in; REF is one word, such as commit:SHA",
-    values: { question: "ID" },
+    forms: [["ID..."]],
+    options: {},
+    summary: "close messages as handled, all or none",
   },
   "msg history": {
     forms: [["[ADDRESS...]", "since?", "limit?"]],
@@ -125,21 +107,15 @@ export const SPECS = {
       "ended at or after a date or timestamp",
   },
   "question open": {
-    forms: [
-      ["id?", "title", "work?", "option?", "message?", "depends-on?"],
-      ["id?", "title", "work?", "option-json", "message?", "depends-on?"],
-    ],
+    forms: [["id?", "title", "work?", "option?"]],
     options: QUESTION_OPEN_OPTIONS,
-    summary:
-      "record your session crew's prompt and choices, optionally linking a taken message " +
-      "for msg close --question",
-    values: { message: "UUID" },
+    summary: "record your session crew's prompt and choices",
   },
   "question answer": {
-    forms: [["id", "work?", "text", "by?"]],
+    forms: [["id", "work?", "text"]],
     options: QUESTION_ANSWER_OPTIONS,
     summary:
-      "record the answer and close the question, and print the decision line for the answer's " +
+      "record the user's exact answer and close the question, and print the decision line for the answer's " +
       "work file",
   },
   "question cancel": {
@@ -156,12 +132,12 @@ export const SPECS = {
     values: { state: "pending|answered|cancelled" },
   },
   "crew join": {
-    forms: [["[CREW]"], ["CREW", "mistral-hook"], ["CREW", "harness", "conversation"]],
+    forms: [["[CREW]"], ["CREW", "vibe-hook"], ["CREW", "harness", "conversation"]],
     options: JOIN_OPTIONS,
     summary:
       "join this session to a crew or resume its membership, refresh the managed AGENTS.md " +
       "sections and record its start; with --harness and --conversation, join another session",
-    values: { conversation: "ID", harness: "claude|codex|mistral|pi|pi-roam" },
+    values: { conversation: "ID", harness: "claude|codex|pi|pi-roam|vibe" },
   },
   "crew leave": {
     forms: [["[SESSION]"]],
@@ -271,7 +247,7 @@ export const SPECS = {
     forms: [
       ["[TEXT]", "all?"],
       ["state?", "all?"],
-      ["state=closed", "since?", "audit?", "all?"],
+      ["state=closed", "since?", "all?"],
     ],
     options: WORK_LIST_OPTIONS,
     summary:
@@ -283,7 +259,8 @@ export const SPECS = {
   "work show": {
     forms: [["WORK"]],
     options: {},
-    summary: "print a work item: its owner, state, store record, assignee, branch and worktree",
+    summary:
+      "print a work item: its work file, owner, state, store record, assignee, branch and worktree",
   },
   "work history": {
     forms: [["WORK"]],
@@ -310,11 +287,6 @@ export const SPECS = {
     forms: [["WORK"]],
     options: {},
     summary: "give up a work item the calling session has",
-  },
-  "work file": {
-    forms: [["WORK"]],
-    options: {},
-    summary: "print the work file's path",
   },
   "work block": {
     forms: [["WORK", "reason", "owner?"]],
@@ -357,10 +329,7 @@ export const SPECS = {
     values: { resolve: "ID=local|published" },
   },
   "summary start": {
-    forms: [
-      ["[APP]", "before"],
-      ["[APP]", "limit"],
-    ],
+    forms: [["[APP]", "before|limit"]],
     options: SUMMARY_START_OPTIONS,
     summary:
       "list the closed work files that closed before a date, or the first N to close, with " +

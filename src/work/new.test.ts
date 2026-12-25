@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { main } from "../cli.ts";
+import { refusalLine } from "../testCli.ts";
 import { checkWork } from "../workfiles/check.ts";
 
 it("writes a new item's work file for its owner and lists it from a linked worktree", async () => {
@@ -45,7 +46,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     // The owner is an address of the item's app, never a bare crew name.
     expect(
       await run(repo, "work", "new", "sample-0001", "--crew", "reviewer", ...scope),
-    ).toMatchObject({ code: 3, err: '{"error":"app-owner-unconfigured"}\n' });
+    ).toMatchObject({ code: 3, err: refusalLine("app-owner-unconfigured") });
     expect(
       await run(repo, "work", "new", "sample-0001", "--crew", "sample/Reviewer", ...scope),
     ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });

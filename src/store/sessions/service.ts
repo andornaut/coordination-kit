@@ -4,12 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 
-import {
-  MistralHookError,
-  mistralSessionEnd,
-  withMistralStart,
-} from "../../adapters/mistral/session.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
+import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import {
@@ -23,9 +19,9 @@ import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts"
 import { updateRegistry } from "../../registry/store.ts";
 import { registeredRecipient } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import type { Store } from "../db.ts";
+import { requireIgnoredState, type Store } from "../db.ts";
 import { type CrewState, crewState, takeInbox } from "../messages/messages.ts";
-import { wakeContext, wakeRecipient } from "../messages/wake.ts";
+import { wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
@@ -59,7 +55,7 @@ export interface JoinOutput {
   /** The items another session took from this one since its last start and still has. */
   readonly lost: readonly { readonly item: string; readonly session: string }[];
   readonly counts: { readonly inbox: number; readonly questions: number };
-  /** Present when this join moved a Claude or Mistral session to its cleared conversation. */
+  /** Present when this join moved a Claude or Vibe session to its cleared conversation. */
   readonly cleared?: { readonly from: string };
   /** The next command: read the inbox, else answer the questions, else show the first item. */
   readonly next: string | null;
@@ -112,7 +108,8 @@ function refuseOtherCrew(existing: SessionRecord | undefined, crew: string | nul
 
 /**
  * Append a new session of `crew` for `harness` and `conversation`. Other sessions may have joined
- * since the registry was read, so only one with the same conversation is `registry-conflict`.
+ * since the registry was read, so only one with the same conversation is `registry-conflict`. The
+ * registry is the first state a root gets, so state Git does not ignore is refused before it.
  */
 function addSession(
   context: StoreServiceContext,
@@ -120,6 +117,7 @@ function addSession(
   harness: Harness,
   conversation: string,
 ): { readonly next: Registry; readonly name: string } {
+  requireIgnoredState(context, context.layout);
   let name = "";
   const next = updateRegistry(context.clock, context.layout, null, (draft) => {
     if (sessionWithConversation(draft as Registry, harness, conversation) !== undefined) {
@@ -141,7 +139,7 @@ function addSession(
  * Resolve a hook's configured crew, `APP` alone being the app's default crew, and ensure marker
  * state stays in ignored storage.
  */
-function mistralHookCrew(context: StoreServiceContext, address: string): string {
+function vibeHookCrew(context: StoreServiceContext, address: string): string {
   if (context.env.VIBE_SESSION === "1") {
     throw new StoreError("caller-unbound");
   }
@@ -153,23 +151,23 @@ function mistralHookCrew(context: StoreServiceContext, address: string): string 
 }
 
 /**
- * `crew join CREW --mistral-hook`: join from the Mistral start hook. A `clear` start moves the
+ * `crew join CREW --vibe-hook`: join from the Vibe start hook. A `clear` start moves the
  * session whose conversation the previous marker names; any other unregistered clear is
  * `caller-unbound`.
  */
-export async function storeMistralJoin(
+export async function storeVibeJoin(
   context: StoreServiceContext,
   request: Parameters<typeof storeJoin>[1] & { readonly address: string },
   raw: unknown,
 ): Promise<JoinOutput> {
-  const crew = mistralHookCrew(context, request.address);
+  const crew = vibeHookCrew(context, request.address);
   try {
-    return await withMistralStart(context.layout, crew, raw, async (marker, previous, source) => {
+    return await withVibeStart(context.layout, crew, raw, async (marker, previous, source) => {
       const crews = registry(context);
-      const current = sessionWithConversation(crews, "mistral", marker.conversation);
+      const current = sessionWithConversation(crews, "vibe", marker.conversation);
       const prior =
         source === "clear" && previous !== null && previous.conversation !== marker.conversation
-          ? sessionWithConversation(crews, "mistral", previous.conversation)
+          ? sessionWithConversation(crews, "vibe", previous.conversation)
           : undefined;
       if (source === "clear" && current === undefined && prior?.crew !== crew) {
         throw new StoreError("caller-unbound");
@@ -178,8 +176,8 @@ export async function storeMistralJoin(
         context,
         {
           ...request,
-          mistralHook: true,
-          ...(prior === undefined ? {} : { mistralPrevious: prior.name }),
+          vibeHook: true,
+          ...(prior === undefined ? {} : { vibePrevious: prior.name }),
         },
         sessionOf(context.env, context.layout, marker),
       );
@@ -189,15 +187,15 @@ export async function storeMistralJoin(
   }
 }
 
-/** A Mistral hook's error as the refusal of its code; any other error as it is. */
+/** A Vibe hook's error as the refusal of its code; any other error as it is. */
 function hookRefusal(error: unknown): unknown {
-  return error instanceof MistralHookError ? new StoreError(error.code) : error;
+  return error instanceof VibeHookError ? new StoreError(error.code) : error;
 }
 
-/** `session end CREW`: the Mistral end hook. */
-export function storeMistralEnd(context: StoreServiceContext, address: string, raw: unknown) {
+/** `session end CREW`: the Vibe end hook. */
+export function storeVibeEnd(context: StoreServiceContext, address: string, raw: unknown) {
   try {
-    return mistralSessionEnd(context.layout, mistralHookCrew(context, address), raw);
+    return vibeSessionEnd(context.layout, vibeHookCrew(context, address), raw);
   } catch (error) {
     throw hookRefusal(error);
   }
@@ -210,7 +208,7 @@ export function storeMistralEnd(context: StoreServiceContext, address: string, r
  * - A registered session resumes (`joined` false). An address of another crew is `session-in-crew`.
  *   A Claude session cleared from a session's conversation is that session from its first command
  *   (see `registry`); when that command is this join, the output has `cleared`.
- * - A Mistral clear start moves the session the previous marker names, with `cleared`.
+ * - A Vibe clear start moves the session the previous marker names, with `cleared`.
  * - Otherwise the session joins the addressed crew under the next free name, or without an
  *   address is `caller-unbound`.
  */
@@ -218,10 +216,10 @@ export async function storeJoin(
   context: StoreServiceContext,
   request: {
     readonly address?: string;
-    /** The session a Mistral clear moves. */
-    readonly mistralPrevious?: string;
-    /** The join comes from the Mistral start hook. */
-    readonly mistralHook?: boolean;
+    /** The session a Vibe clear moves. */
+    readonly vibePrevious?: string;
+    /** The join comes from the Vibe start hook. */
+    readonly vibeHook?: boolean;
     readonly version: string;
     /** Runs with the crew once it is known and before the join writes anything; a throw refuses it. */
     readonly prepare?: (crew: string) => void;
@@ -252,9 +250,7 @@ export async function storeJoin(
     });
   }
   const moved =
-    request.mistralPrevious === undefined
-      ? undefined
-      : sessionNamed(crews, request.mistralPrevious);
+    request.vibePrevious === undefined ? undefined : sessionNamed(crews, request.vibePrevious);
   if (moved !== undefined) {
     refuseOtherCrew(moved, target);
     request.prepare?.(moved.crew);
@@ -307,12 +303,12 @@ async function startSession(
   context: StoreServiceContext,
   current: Registry,
   name: string,
-  request: { readonly version: string; readonly mistralHook?: boolean },
+  request: { readonly version: string; readonly vibeHook?: boolean },
   change: { readonly joined: boolean; readonly cleared?: { readonly from: string } },
 ): Promise<JoinOutput> {
-  // The first start hook of a Mistral session shows that its conversation exists.
+  // The first start hook of a Vibe session shows that its conversation exists.
   const crews =
-    request.mistralHook === true && sessionNamed(current, name)!.hookedAt === undefined
+    request.vibeHook === true && sessionNamed(current, name)!.hookedAt === undefined
       ? writeRegistry(context, current, (draft) => {
           draft.sessions.find((session) => session.name === name)!.hookedAt = context
             .clock()
@@ -396,7 +392,10 @@ export async function storeLeave(
   let name = request.name;
   if (name === undefined) {
     if (isOperator(actor)) {
-      throw new StoreError("session-required");
+      throw new ReasonedStoreError(
+        "session-required",
+        "name the session, as crew list prints it: crew leave SESSION",
+      );
     }
     name = (actor as SessionActor).session;
   }
@@ -431,7 +430,7 @@ export async function storeLeave(
       );
     });
     removeWakeFiles(context, name);
-    await wakeRecipient(wakeContext(context, store), record.crew);
+    await wakeRecipient({ ...context, store }, record.crew);
   });
   return { crew: record.crew, lead, schema: 1, session: name };
 }

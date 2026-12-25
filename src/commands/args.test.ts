@@ -7,6 +7,7 @@ import { makeFixture } from "../core/testFixtures.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { classify, incompleteFailure, isoInstant, Usage, verbFamily } from "./args.ts";
+import { REASONS } from "./refusals.ts";
 
 async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   const { code, err, out } = await cliAt(root, "/nonexistent", env)(...argv);
@@ -101,7 +102,7 @@ describe("the verb wrapper", () => {
 
   it.each([
     [["work", "show"], "WORK"],
-    [["msg", "close", "--evidence", "commit:abc"], "ID"],
+    [["msg", "close"], "ID"],
     [["crew", "rename", "archies-dog-walks/tech"], "APP/NEW"],
     [["harness", "extension"], "HARNESS"],
   ] as const)("names the missing positional argument of %j", async (argv, name) => {
@@ -152,7 +153,7 @@ describe("the verb wrapper", () => {
       code: EXIT_USAGE,
       err:
         'coordination-kit: unknown command "lst"; work takes list, show, history, new, take, drop, ' +
-        "file, block, unblock, review, ready, close, sync\nHint: run coordination-kit work --help\n",
+        "block, unblock, review, ready, close, sync\nHint: run coordination-kit work --help\n",
       out: "",
     });
     expect(await run({}, root, "bogus")).toEqual({
@@ -187,9 +188,19 @@ describe("the verb wrapper", () => {
       );
     const cases = [
       [new Error("unexpected"), EXIT_INVALID, "coordination-kit: unexpected\n"],
-      [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],
-      // A refusal is `REASON (CODE)`, or the code alone, in text.
-      [new StoreError("owner-mismatch"), EXIT_REFUSED, "coordination-kit: owner-mismatch\n"],
+      [
+        new StoreError("journal-busy"),
+        EXIT_INVALID,
+        `coordination-kit: journal-busy: ${REASONS["journal-busy"]}\n`,
+      ],
+      // A refusal is `REASON (CODE)` in text, with the reason of its code when it has none of its
+      // own, or the code alone.
+      [
+        new StoreError("owner-mismatch"),
+        EXIT_REFUSED,
+        `coordination-kit: ${REASONS["owner-mismatch"]} (owner-mismatch)\n`,
+      ],
+      [new StoreError("chain-broken"), EXIT_REFUSED, "coordination-kit: chain-broken\n"],
       [
         new ReasonedStoreError("session-unknown", "nobody"),
         EXIT_REFUSED,

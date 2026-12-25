@@ -15,7 +15,6 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     body_sha256: text(p, "bodySha256"),
     closed_at: null,
     created_at: text(p, "createdAt"),
-    evidence: "[]",
     from_crew: text(p, "from"),
     // A session of another workspace: its crew, name and root, beside the reserved sender.
     from_root: text(p, "fromRoot"),
@@ -28,12 +27,10 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     sent_seq: event.seq,
     session: text(p, "session"),
     state: "sent",
-    superseded_by: null,
     taken_at: null,
     taken_by: null,
     taken_seq: null,
     to_crew: to,
-    work: null,
   });
 }
 
@@ -131,18 +128,9 @@ function wakeFailed(
 }
 
 function closed(index: ProjectionIndex, event: StoredEvent): void {
-  const p = event.payload;
-  const id = text(p, "id")!;
-  const row = index.get("messages", [id]);
-  if (row === undefined) {
-    return;
-  }
-  updateRow(index, "messages", [id], {
+  updateRow(index, "messages", [text(event.payload, "id")!], {
     closed_at: event.at,
-    evidence: json(p, "evidence"),
     state: "closed",
-    superseded_by: text(p, "supersededBy"),
-    work: text(p, "work"),
   });
 }
 
@@ -177,14 +165,11 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "wake")!;
   const row = index.get("wakes", [id]);
-  if (row !== undefined) {
-    index.put("wakes", [id], {
-      ...row,
-      completed_at: event.at,
-      detail: text(p, "detail"),
-      outcome: text(p, "outcome"),
-    });
-  }
+  updateRow(index, "wakes", [id], {
+    completed_at: event.at,
+    detail: text(p, "detail"),
+    outcome: text(p, "outcome"),
+  });
   // A refused or failed wake leaves nothing outstanding, so the next stored message retries
   // one wake. Accepted and ambiguous wakes coalesce later sends until the session reads.
   if (p.outcome === "refused" || p.outcome === "failed") {

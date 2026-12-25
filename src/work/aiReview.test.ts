@@ -79,15 +79,15 @@ afterEach(() => {
 });
 
 describe("AI work review", () => {
-  it("refuses Mistral AI review before invoking any provider", () => {
+  it("refuses Vibe AI review before invoking any provider", () => {
     const { input } = setup();
     const provider = vi.fn(() => ({ findings: [] }));
     expect(() => runAiReview({ ...input, env: { VIBE_SESSION: "1" } }, provider)).toThrow(
       "caller-unbound",
     );
-    expect(() =>
-      runAiReview({ ...input, env: {}, leadHarness: () => "mistral" }, provider),
-    ).toThrow("ai-review-harness-unsupported");
+    expect(() => runAiReview({ ...input, env: {}, leadHarness: () => "vibe" }, provider)).toThrow(
+      "ai-review-harness-unsupported",
+    );
     expect(provider).not.toHaveBeenCalled();
   });
 
@@ -399,14 +399,6 @@ describe("review policy and scope", () => {
         `ai-review-policy-invalid: coordination-kit.json on refs/heads/main: /review/0/reviewers/0/skill: ${problem}`,
       );
     }
-  });
-
-  it("refuses a reviewer's string model", () => {
-    const { input } = setup(undefined, ["first"], undefined, "gpt-6.3-astra");
-    expect(() => runAiReview(input)).toThrow(
-      "ai-review-policy-invalid: coordination-kit.json on refs/heads/main: " +
-        "/review/0/reviewers/0/model: must be an object",
-    );
   });
 
   it("reports a failed reviewer's stderr without URL credentials", () => {

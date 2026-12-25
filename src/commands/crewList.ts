@@ -2,10 +2,10 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Frontend } from "../adapters/shared/process.ts";
 import { liveFrontend } from "../adapters/shared/wakeServer.ts";
+import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
@@ -35,14 +35,14 @@ interface CrewListSession {
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The running frontend process of a Mistral or Pi session; null for other harnesses. */
+  /** The running frontend process of a Vibe or Pi session; null for other harnesses. */
   readonly frontend: Frontend | null;
 }
 
 function frontendOf(layout: Layout, crew: string, session: SessionRecord): Frontend | null {
   switch (session.harness) {
-    case "mistral":
-      return mistralSessionView(layout, crew, session.conversation);
+    case "vibe":
+      return vibeSessionView(layout, crew, session.conversation);
     case "pi":
       return liveFrontend(layout, session.name, session.conversation);
     default:
@@ -107,7 +107,7 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
 }
 
 /** Every configured crew with its launch facts and its sessions. */
-export function crewList(layout: Layout, registry: Registry, env: NodeJS.ProcessEnv): CrewList {
+function crewList(layout: Layout, registry: Registry, env: NodeJS.ProcessEnv): CrewList {
   const root = realpathSync(layout.root);
   const { apps } = layout.config;
   const git = systemGit(env);

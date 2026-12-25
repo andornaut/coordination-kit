@@ -17,9 +17,10 @@ import {
   declaredCrew,
 } from "../core/configuration/instructions.ts";
 import { CONFIG_FILE_NAME, type Layout } from "../core/configuration/layout.ts";
-import { type GitRunner, systemGit } from "../core/git.ts";
+import { systemGit, type Worktree } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
+import { callerWorktree, worktreeFor } from "../work/worktree.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
 import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
 import { storeVerb } from "./store/context.ts";
@@ -142,48 +143,10 @@ function remoteFindings(app: App): Finding[] {
   ];
 }
 
-/** The Git worktree holding `cwd`: its top directory and common Git directory, or null. */
-function callerWorktree(git: GitRunner, cwd: string): { top: string; common: string } | null {
-  try {
-    const [top, common] = git(cwd, [
-      "rev-parse",
-      "--path-format=absolute",
-      "--show-toplevel",
-      "--git-common-dir",
-    ])
-      .trimEnd()
-      .split("\n");
-    return top && common ? { common: realpathSync(common), top: realpathSync(top) } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The checkout `check` reads for `app`: the caller's linked worktree when it is one of the app's
- * checkout, else the app's primary checkout.
- */
-function readCheckout(
-  git: GitRunner,
-  caller: { top: string; common: string } | null,
-  checkout: string,
-): string {
-  if (caller === null || caller.top === realpathSync(checkout)) {
-    return checkout;
-  }
-  try {
-    const common = git(checkout, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    return realpathSync(common.trimEnd()) === caller.common ? caller.top : checkout;
-  } catch {
-    return checkout;
-  }
-}
-
 function checkApp(
-  git: GitRunner,
   layout: Layout,
   app: App,
-  caller: { top: string; common: string } | null,
+  caller: Worktree | null,
 ): {
   readonly report: AppCheck;
   readonly findings: readonly Finding[];
@@ -207,7 +170,7 @@ function checkApp(
   }
   // From a linked worktree of the app's checkout, its work files are the worktree's; the
   // configuration, crews and remote stay the primary checkout's.
-  const checkout = readCheckout(git, caller, app.checkout);
+  const checkout = worktreeFor(caller, app.checkout);
   const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
   const work = checkWork(hostname(), path, app);
   const limits = layout.config.apps[app.id]!.summaries;
@@ -254,8 +217,8 @@ export const check: Handler = storeVerb(
     const git = systemGit(env);
     const all = listApps(git, layout, journalRenames(layout));
     const apps = names.length === 0 ? all : [...new Set(names)].map((name) => appNamed(all, name));
-    const caller = callerWorktree(git, cwd);
-    const checked = apps.map((app) => ({ app: app.id, ...checkApp(git, layout, app, caller) }));
+    const caller = callerWorktree({ cwd, git });
+    const checked = apps.map((app) => ({ app: app.id, ...checkApp(layout, app, caller) }));
     // Each problem names its app as `subject`, with `path` relative to the app's directory.
     const problems: Problem[] = checked.flatMap(({ app, findings }) =>
       findings.map(({ code, line, message, path }) => ({

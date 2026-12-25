@@ -1,6 +1,5 @@
 interface NamedWork {
   readonly id: string;
-  readonly repository?: string;
   readonly title: string | null;
 }
 
@@ -53,12 +52,7 @@ export function findNamedWork<T extends NamedWork>(
   }
   const match = (["id", "title", "tokens"] as const).find((name) => tiers[name].length > 0) ?? null;
   const matches =
-    match === null
-      ? []
-      : tiers[match].sort(
-          (left, right) =>
-            order(left.repository ?? "", right.repository ?? "") || order(left.id, right.id),
-        );
+    match === null ? [] : tiers[match].sort((left, right) => order(left.id, right.id));
   const status = !complete
     ? "unavailable"
     : matches.length === 0

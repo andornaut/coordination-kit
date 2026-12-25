@@ -49,7 +49,7 @@ function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   };
 }
 
-/** Read projections without creating or migrating state. A selected snapshot is caller-owned. */
+/** Read projections without creating or migrating state. */
 export function readStoreWork(layout: Layout): StoreWorkSnapshot {
   let store: Store | null = null;
   try {

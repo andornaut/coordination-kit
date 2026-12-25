@@ -1,7 +1,7 @@
 // Command lines for the built CLI: `node dist/cli.js ...` with game-coordinator as the working
 // directory. The CLI resolves coordination-kit.json and .coordination-kit/ itself. Test hooks are
-// environment overrides, never configuration: CODEX_CONTROL_SOCKET and CLAUDE_AGENTS_COMMAND
-// replace the adapters, and PATH supplies a fake claude.
+// environment overrides, never configuration: CODEX_CONTROL_SOCKET
+// replaces the Codex adapter's socket, and PATH supplies fake tools.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,9 @@ export const CLI = join(KIT_ROOT, "dist", "cli.js");
 if (!existsSync(CLI)) {
   throw new Error("dist/cli.js is not built: run npm run build first");
 }
+
+/** NODE_OPTIONS for a process that polls for wakes: its polls are 50 ms apart. */
+export const FAST_POLLS = `--no-experimental-sqlite --import ${new URL("fast-polls.mjs", import.meta.url).href}`;
 
 /** The least real time any condition wait allows; virtual-time conditions usually end sooner. */
 const WAIT_CEILING_MS = 120_000;
@@ -36,10 +39,8 @@ export function bare(ws: Workspace, words: string[]): Command {
 
 /** A noun group and its verb with the game's configuration and state context. */
 export function appCommand(ws: Workspace, words: string[]): Command {
-  const rest = words.slice(2);
-  const target = rest.includes("--app") ? [] : ["--app", ws.game];
   return {
-    argv: [process.execPath, CLI, ...words.slice(0, 2), ...target, ...rest],
+    argv: [process.execPath, CLI, ...words.slice(0, 2), "--app", ws.game, ...words.slice(2)],
     cwd: ws.coordinator,
     env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
   };
@@ -59,6 +60,7 @@ export function channel(
       ...ws.baseEnv(),
       CLAUDE_CODE_SESSION_ID: conversation,
       COORDINATION_KIT_ROOT: ws.coordinator,
+      NODE_OPTIONS: FAST_POLLS,
     },
   };
 }

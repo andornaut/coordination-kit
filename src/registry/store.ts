@@ -77,12 +77,13 @@ const EMPTY_REGISTRY: Registry = {
  */
 function validateConfigured(layout: Layout, value: unknown): Registry {
   try {
+    const registry = validateRegistry(undefined, value);
     const keys = new Set(crewKeys(layout.config));
-    const stale = validateRegistry(undefined, value).sessions.find(({ crew }) => !keys.has(crew));
+    const stale = registry.sessions.find(({ crew }) => !keys.has(crew));
     if (stale !== undefined) {
       throw new RegistryCrewUnconfigured(layout.registryFile, stale.crew);
     }
-    return validateRegistry(layout.config, value);
+    return registry;
   } catch (error) {
     throw error instanceof ValidationError
       ? new RegistryInvalid(layout.registryFile, error.issues)

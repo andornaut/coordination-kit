@@ -11,7 +11,7 @@ import { appCheckout, type ItemRef } from "./apps.ts";
 import { committedCovers, indexInvalid, readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
-import { worktreeFor } from "./worktree.ts";
+import { callerWorktree, worktreeFor } from "./worktree.ts";
 
 interface NewWork {
   readonly title: string;
@@ -56,16 +56,9 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     },
     { existingOnly: true },
   );
-  const content = workFile(item.app, {
-    ...(input.aiReview === undefined ? {} : { aiReview: input.aiReview }),
-    ...(input.approved === undefined ? {} : { approved: input.approved }),
-    id: item.id,
-    owner: input.owner,
-    scope: input.scope,
-    status: input.approved === undefined ? "proposed" : "approved",
-    title: input.title,
-  });
-  const appDir = join(worktreeFor(context, appCheckout(item.app)), item.app.within);
+  const status = input.approved === undefined ? "proposed" : "approved";
+  const content = workFile(item.app, { ...input, id: item.id, status });
+  const appDir = join(worktreeFor(callerWorktree(context), appCheckout(item.app)), item.app.within);
   let directory = appDir;
   for (const part of ["docs", "work"]) {
     directory = join(directory, part);
@@ -87,6 +80,6 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
     next: `work take ${item.app.id}:${item.id}`,
     path,
     schema: 1,
-    status: input.approved === undefined ? "proposed" : "approved",
+    status,
   };
 }

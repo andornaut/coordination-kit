@@ -31,7 +31,7 @@ the work. A taken proposed item's `supersedes` counts as an approved one's does.
 ## Work references
 
 A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
-item: `work` verbs, `--depends-on`, `--parent` and `--work`. Every one of them also accepts a bare
+item: `work` verbs, `--parent` and `--work`. Every one of them also accepts a bare
 ID, which resolves to the app whose directory holds the working directory, else to the only
 configured app. A bare ID outside every app, with several apps, is
 `work-app-required`. A reference to an unconfigured app is `app-unknown`.
@@ -73,7 +73,7 @@ changed links or validating the affected command example can be enough.
 
 Record what actually passed on the exact revision and identify any failed, skipped or pending
 checks in Outcome. Link to the relevant check and delivery records. Existing finished items keep
-their message record.
+their original record.
 
 For example, a work item that validates input might record the following.
 
@@ -116,9 +116,10 @@ separate journals. The remote is the checkout's only Git remote; see
 
 ## Close on release
 
-An item is done once it is released: its work file says `done` on the default branch, that commit
-is on the remote's default branch, and every CI run on it passed. Its owner closes it, and a
-`superseded` or `cancelled` item, with [work close](commands.md#work-close).
+An item is done once it is released: its work file says `done` on the default branch, that commit is
+on the remote's default branch, and every CI run on it passed; when it has no runs or cancelled
+ones, the first later commit with a complete result decides. Its owner closes it, and a `superseded`
+or `cancelled` item, with [work close](commands.md#work-close).
 
 ## Summaries
 

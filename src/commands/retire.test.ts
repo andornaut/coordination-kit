@@ -15,7 +15,7 @@ import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
-import { cliAt } from "../testCli.ts";
+import { cliAt, refusalLine } from "../testCli.ts";
 import { CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { retireApp } from "./retire.ts";
 
@@ -221,7 +221,7 @@ describe("app retire", () => {
     const operator = cli(root);
     expect(await operator("app", "retire", "game-coordinator")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"root-app-protected"}\n',
+      err: refusalLine("root-app-protected"),
     });
     expect(await operator("app", "retire", "nope")).toMatchObject({
       code: EXIT_REFUSED,

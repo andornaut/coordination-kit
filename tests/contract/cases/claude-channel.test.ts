@@ -1,7 +1,7 @@
 // The stdio MCP wake server, driven as a Claude Code client drives it: it answers the
 // initialize handshake and emits a wake notification only after initialization.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -83,9 +83,12 @@ describe("wake serve server", () => {
     expect(status()).toMatchObject({ distSha256: first, pid, replaces: true });
 
     // An install that does not run leaves the server serving.
-    install("throw new Error('broken');\n");
-    // Two polls, five seconds apart, see the install before the server tries it.
-    await channel.collect(11_000);
+    const tried = join(ws.coordinator, "tried");
+    install(
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(tried)}, "");\n` +
+        "throw new Error('broken');\n",
+    );
+    await channel.waitFor(() => existsSync(tried));
     wake(ws, 2, 1);
     await channel.waitFor(() => channel.channel().length === 2);
     expect(status()).toMatchObject({ distSha256: first });

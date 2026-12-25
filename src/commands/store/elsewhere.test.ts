@@ -230,7 +230,7 @@ describe("msg send --workspace", () => {
     });
   });
 
-  it("takes the folder itself as the root when Git fails there", async () => {
+  it("takes a folder with state as its own root when Git fails there", async () => {
     const there = storeFixture();
     const operator = (...argv: string[]) =>
       runCli(there.base, { HOME: "/home/fixture" }, ["--format=json", ...argv]);

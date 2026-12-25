@@ -227,8 +227,8 @@ describe("crew check", () => {
 
   it("reports a Vibe conversation as missing until its start hook ran, else unknown without a marker", async () => {
     const input = registry([
-      { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "mistral" },
-      { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "mistral" },
+      { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "vibe" },
+      { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "vibe" },
     ]);
     const hooked: Registry = {
       ...input,

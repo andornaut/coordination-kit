@@ -6,11 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
+import { listQuestions } from "./decisions/questions.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
-import { closeMessage, sendMessage } from "./messages/messages.ts";
+import { closeMessage, messageStatus, sendMessage } from "./messages/messages.ts";
 import { takeAll } from "./messages/testInbox.ts";
-import { storeFixture } from "./testStore.ts";
-import { GENESIS } from "./types.ts";
+import { replayed, storeFixture } from "./testStore.ts";
+import { GENESIS, type JsonObject } from "./types.ts";
 
 const SENDER = { conversation: "00000000-0000-4000-8000-00000000000a", crew: "game-coordinator" };
 const RECIPIENT = {
@@ -35,8 +36,8 @@ function populate(store: Store): void {
     });
   }
   takeAll(store, RECIPIENT);
-  closeMessage(store, RECIPIENT, uuid(1), { evidence: ["commit:abc123"], work: "ck-0017" });
-  closeMessage(store, RECIPIENT, uuid(2), { supersededBy: uuid(1) });
+  closeMessage(store, RECIPIENT, uuid(1));
+  closeMessage(store, RECIPIENT, uuid(2));
 }
 
 describe("canonicalJson", () => {
@@ -49,6 +50,32 @@ describe("canonicalJson", () => {
 });
 
 describe("Store", () => {
+  it("replays events that carry fields nothing reads any more", () => {
+    const store = Store.open(TEST_CLOCK, ":memory:");
+    sendMessage(store, SENDER, { body: "Old.", id: uuid(1), to: RECIPIENT.crew });
+    const append = (kind: string, id: string, payload: JsonObject) =>
+      store.append({ actor: RECIPIENT, key: `${kind}:${id}`, kind, payload: { id, ...payload } });
+    append("question.opened", "q-old", {
+      crew: RECIPIENT.crew,
+      dependsOn: [{ id: "ck-0017", repository: "coordination-kit" }],
+      message: { bodySha256: "0", id: uuid(1) },
+      options: null,
+      title: "Old?",
+      work: null,
+    });
+    append("msg.closed", uuid(1), {
+      evidence: ["question:q-old"],
+      supersededBy: uuid(2),
+      work: "coordination-kit:ck-0017",
+    });
+    const replay = replayed(store);
+    const [question] = listQuestions(replay);
+    expect(question).toMatchObject({ id: "q-old", state: "pending" });
+    expect(Object.keys(question!)).not.toContain("dependsOn");
+    expect(messageStatus(replay, uuid(1)).state).toBe("closed");
+    store.close();
+  });
+
   it("times each appended event with the store's clock and refuses one through a read-only store", () => {
     const { layout } = storeFixture();
     const writer = Store.forLayout(

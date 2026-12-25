@@ -84,6 +84,46 @@ describe("waiting for CI", () => {
     expect(empty.mock.calls).toEqual([[sha], ["b"]]);
   });
 
+  it("moves past commits whose runs were cancelled to the first with a complete result", async () => {
+    const states: Record<string, ForgeCi["state"]> = {};
+    const read = vi.fn((commit: string): ForgeCi => {
+      const state = states[commit];
+      return state === undefined
+        ? { runs: [], sha: commit, state: "passed" }
+        : { ...reading(state), sha: commit };
+    });
+    const decided = () => {
+      const { sha: commit, state } = ciReader(read, sha, ["a", "b", "c"])();
+      return [commit, state];
+    };
+    Object.assign(states, { [sha]: "cancelled", b: "cancelled", c: "passed" });
+    expect(decided()).toEqual(["c", "passed"]);
+    states.b = "failed";
+    expect(decided()).toEqual(["b", "failed"]);
+    // A failed commit decides for itself.
+    states[sha] = "failed";
+    expect(decided()).toEqual([sha, "failed"]);
+    // Without a complete result the first cancelled commit is the reading.
+    Object.assign(states, { [sha]: "cancelled", b: "cancelled", c: "cancelled" });
+    expect(decided()).toEqual([sha, "cancelled"]);
+    delete states[sha];
+    expect(decided()).toEqual(["b", "cancelled"]);
+    // Runs cancelled while they are waited for give way to a later commit.
+    states.b = "pending";
+    states.c = "passed";
+    const waiting = ciReader(read, sha, ["a", "b", "c"]);
+    expect(waiting()).toMatchObject({ sha: "b", state: "pending" });
+    states.b = "cancelled";
+    expect(waiting()).toMatchObject({ sha: "c", state: "passed" });
+    // The wait ends at once when only cancelled runs are left.
+    const clock = fakeClock();
+    expect(await waitForCi(clock, 600, ciReader(read, sha, ["b"]))).toMatchObject({
+      sha: "b",
+      state: "cancelled",
+    });
+    expect(clock.slept).toEqual([]);
+  });
+
   it("reads again while a run is pending and returns once every run has finished", async () => {
     const clock = fakeClock();
     const read = vi

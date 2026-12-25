@@ -3,10 +3,9 @@ import { existsSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
-import { TEST_CONTEXT, TEST_HOST } from "../../core/testFixtures.ts";
+import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
-import { openQuestion, recordQuestionAnswer } from "../../store/decisions/questions.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
@@ -18,14 +17,14 @@ const CREW = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
 const ACTOR = { crew: CREW, conversation: VIBE };
 
-/** The tech crew's only session is on Mistral. */
+/** The tech crew's only session is on Vibe. */
 function setup() {
   const fixture = storeFixture((sessions) => {
     const others = sessions.filter(({ crew }) => crew !== CREW);
     sessions.splice(0, sessions.length, ...others, {
       conversation: VIBE,
       crew: CREW,
-      harness: "mistral",
+      harness: "vibe",
     });
   });
   const run = (args: string[], env: NodeJS.ProcessEnv = {}) =>
@@ -36,17 +35,17 @@ function setup() {
   return { ...fixture, read, run };
 }
 
-describe("Mistral harness core", () => {
-  it("lists a registered Mistral ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
+describe("Vibe harness core", () => {
+  it("lists a registered Vibe ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
     const { layout, read, run } = setup();
     const before = readRegistry(layout);
     const { crews } = (await run(["crew", "list"])).json as { crews: CrewListEntry[] };
     expect(crews.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
-      sessions: [{ conversation: VIBE, harness: "mistral", frontend: null }],
+      sessions: [{ conversation: VIBE, harness: "vibe", frontend: null }],
     });
     expect((await run(["crew", "check", CREW])).json).toMatchObject({
       // No start hook has run for it yet.
-      sessions: [{ conversation: VIBE, exists: false, harness: "mistral", running: false }],
+      sessions: [{ conversation: VIBE, exists: false, harness: "vibe", running: false }],
     });
     expect((await run(["crew", "join", CREW], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
@@ -86,19 +85,5 @@ describe("Mistral harness core", () => {
     } finally {
       store.close();
     }
-  });
-
-  it("retains the user-answer fence for a Mistral question", () => {
-    const { read } = setup();
-    read((store) => {
-      openQuestion(store, ACTOR, { id: "q-mistral", title: "Proceed?", harness: "mistral" });
-      expect(() =>
-        recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: CREW, text: "Yes" }),
-      ).toThrow("by-invalid");
-      expect(
-        recordQuestionAnswer(TEST_HOST, store, ACTOR, "q-mistral", { by: "user", text: "Yes" })
-          .question,
-      ).toMatchObject({ crew: CREW, state: "answered" });
-    });
   });
 });

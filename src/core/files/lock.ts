@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
 interface LockOptions {
-  /** Shared generation leases coexist; exclusive state transitions retain the default. */
+  /** Take a shared lock, which coexists with other shared ones; exclusive by default. */
   readonly shared?: boolean;
   /** Fail with LockBusy instead of waiting when another holder has the lock. */
   readonly nonBlocking?: boolean;
@@ -109,7 +109,7 @@ function settle(path: string, fd: number, status: number | null, detail: string)
   throw new LockError(path, `flock failed (${detail || `status ${String(status)}`})`);
 }
 
-/** Acquire an exclusive lock, blocking the event loop while waiting. */
+/** Acquire the lock, blocking the event loop while waiting. */
 export function holdLock(path: string, options: LockOptions = {}): LockHandle {
   const fd = openLockFile(path, options);
   const result = spawnSync("flock", flockArgs(options), {
@@ -119,7 +119,7 @@ export function holdLock(path: string, options: LockOptions = {}): LockHandle {
   return settle(path, fd, result.error === undefined ? result.status : null, detail);
 }
 
-/** Acquire an exclusive lock without blocking the event loop while waiting. */
+/** Acquire the lock without blocking the event loop while waiting. */
 export function holdLockAsync(path: string, options: LockOptions = {}): Promise<LockHandle> {
   const fd = openLockFile(path, options);
   return new Promise((resolve, reject) => {

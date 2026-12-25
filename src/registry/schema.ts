@@ -13,7 +13,7 @@ import {
   Issues,
 } from "../core/validate.ts";
 
-export const HARNESSES = ["claude", "codex", "mistral", "pi", "pi-roam"] as const;
+export const HARNESSES = ["claude", "codex", "pi", "pi-roam", "vibe"] as const;
 export type Harness = (typeof HARNESSES)[number];
 
 /**
@@ -43,13 +43,13 @@ export interface SessionRecord {
   readonly conversation: string;
   readonly joinedAt: string;
   /**
-   * The conversations a session was cleared from by proven rebinds (Claude /clear, Mistral clear,
+   * The conversations a session was cleared from by proven rebinds (Claude /clear, Vibe clear,
    * Pi /new), oldest first, at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];
   /** Proven Codex reset predecessors, oldest first, at most LINEAGE_DEPTH. */
   readonly codexResetFrom?: readonly string[];
-  /** When the Mistral start hook first ran for this session. Absent until then. */
+  /** When the Vibe start hook first ran for this session. Absent until then. */
   readonly hookedAt?: string;
 }
 
@@ -92,8 +92,8 @@ function checkSession(issues: Issues, at: string, value: unknown): value is Sess
   checkTimestamp(issues, `${at}/joinedAt`, value.joinedAt);
   if (value.hookedAt !== undefined) {
     checkTimestamp(issues, `${at}/hookedAt`, value.hookedAt);
-    if (value.harness !== "mistral") {
-      issues.add(`${at}/hookedAt`, "is only for a Mistral session");
+    if (value.harness !== "vibe") {
+      issues.add(`${at}/hookedAt`, "is only for a Vibe session");
     }
   }
   for (const field of ["clearedFrom", "codexResetFrom"] as const) {

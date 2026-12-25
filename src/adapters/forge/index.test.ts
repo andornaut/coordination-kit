@@ -54,8 +54,29 @@ describe("exact-commit CI runs", () => {
     );
   });
 
-  it("fails on any GitHub conclusion other than success or skipped", () => {
-    for (const conclusion of ["neutral", "cancelled", "timed_out", "action_required"]) {
+  it("reads a cancelled run as cancelled unless another run failed or still runs", () => {
+    const check = (name: string, conclusion: string | null) => ({
+      conclusion,
+      head_sha: mergeSha,
+      id: 1,
+      name,
+      status: conclusion === null ? "in_progress" : "completed",
+    });
+    const state = (...conclusions: (string | null)[]) => {
+      const check_runs = conclusions.map((each, index) => check(`run-${index}`, each));
+      const runner = vi
+        .fn<ForgeRunner>()
+        .mockReturnValueOnce(JSON.stringify({ check_runs }))
+        .mockReturnValueOnce(JSON.stringify({ sha: mergeSha, statuses: [] }));
+      return createForge(target, runner).readCi(mergeSha).state;
+    };
+    expect(state("success", "cancelled")).toBe("cancelled");
+    expect(state("cancelled", null)).toBe("pending");
+    expect(state("cancelled", null, "failure")).toBe("failed");
+  });
+
+  it("fails on any other GitHub conclusion than success or skipped", () => {
+    for (const conclusion of ["neutral", "timed_out", "action_required"]) {
       const runner = vi
         .fn<ForgeRunner>()
         .mockReturnValueOnce(

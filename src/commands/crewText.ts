@@ -9,7 +9,7 @@ import {
   withCauses,
 } from "../core/cli/text.ts";
 import type { storeSessionRebind } from "../store/sessions/rebind.ts";
-import type { JoinOutput, LeaveOutput, storeMistralEnd } from "../store/sessions/service.ts";
+import type { JoinOutput, LeaveOutput, storeVibeEnd } from "../store/sessions/service.ts";
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
@@ -77,7 +77,7 @@ export function rebindText({
   return `${session} ${duplicate ? "already has" : "moved to"} the conversation of the reset\n`;
 }
 
-export function endText({ crew, retired }: ReturnType<typeof storeMistralEnd>): string {
+export function endText({ crew, retired }: ReturnType<typeof storeVibeEnd>): string {
   return retired
     ? `Ended the Vibe session of ${crew}\n`
     : `Nothing to end: the conversation is not the active Vibe session of ${crew}\n`;

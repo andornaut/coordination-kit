@@ -11,14 +11,9 @@ interface DecisionLine {
   readonly id: string;
   /** 1-based line number in the file. */
   readonly line: number;
-  /** Who decided: `user` or a registry crew name. */
-  readonly by: string;
-  /** YYYY-MM-DD. */
-  readonly at: string;
   readonly answers: string | null;
   /** `D<n>` within the item or `<work-id>/D<n>`. */
   readonly supersedes: string | null;
-  readonly text: string;
 }
 
 interface DecisionProblem {
@@ -33,11 +28,11 @@ interface Decisions {
 
 const DECISION = new RegExp(
   "^- (D[1-9][0-9]*) \\(" +
-    `(user|${CREW_KEY}), ` +
+    `(?:user|${CREW_KEY}), ` +
     "(\\d{4}-\\d{2}-\\d{2})" +
     "(?:; answers ([a-z0-9][a-z0-9/-]*))?" +
     `(?:; supersedes ((?:${WORK_ID_SOURCE}/)?D[1-9][0-9]*))?` +
-    "\\): (\\S.*)$",
+    "\\): \\S.*$",
 );
 /** A bullet that starts like a decision: `- D` and a digit. */
 const DECISION_SHAPED = /^- D\d/;
@@ -70,19 +65,16 @@ export function parseDecisions(text: string): Decisions {
       });
       return;
     }
-    const [, id = "", by = "", at = "", answers, supersedes, body = ""] = match;
+    const [, id = "", at = "", answers, supersedes] = match;
     if (!validDate(at)) {
       problems.push({ line: index + 1, reason: `${at} is not a calendar date` });
       return;
     }
     decisions.push({
       answers: answers ?? null,
-      at,
-      by,
       id,
       line: index + 1,
       supersedes: supersedes ?? null,
-      text: body.trim(),
     });
   });
   const seen = new Set<string>();

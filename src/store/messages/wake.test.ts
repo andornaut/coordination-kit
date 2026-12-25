@@ -659,34 +659,6 @@ describe("Codex wakes", () => {
     expect(await send(ART_CREW)).toMatchObject({ status: "coalesced" });
   });
 
-  it("logs a native refusal as failed and leaves nothing outstanding for the next send", async () => {
-    const codex = fakeCodex(ART, () => {
-      throw new RpcError({ code: -32600, message: "refused" });
-    });
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    const classified = await send(ART_CREW);
-    expect(classified).toMatchObject({ reason: "rpc-refusal", status: "failed" });
-    expect(
-      outstandingWake(store, ART_CREW, { conversation: ART, session: ART_SESSION }),
-    ).toBeNull();
-    expect(await send(ART_CREW)).toMatchObject({ status: "failed" });
-    expect(codex.adds()).toHaveLength(2);
-  });
-
-  it("records a queue add without an answer as ambiguous, never as accepted", async () => {
-    const codex = fakeCodex(ART, () => {
-      throw new NativeTimeout("unknown outcome");
-    });
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    const { status, wake } = await send(ART_CREW);
-    expect(status).toBe("ambiguous");
-    expect(store.event(`wake.completed:${wake}`)?.payload).toMatchObject({
-      detail: "transport-unavailable",
-      outcome: "ambiguous",
-    });
-    expect(codex.adds()).toHaveLength(1);
-  });
-
   it("logs an error raised before the queue request as failed with its cause, and retries", async () => {
     const codex = fakeCodex(ART);
     const { send, store, wakes } = await setup({ connect: () => Promise.resolve(codex.client) });
@@ -714,18 +686,6 @@ describe("Codex wakes", () => {
       { detail: "journal-busy", outcome: "failed" },
       { detail: null, outcome: "accepted" },
     ]);
-  });
-
-  it("guards a wake to the session with a pending store question", async () => {
-    const codex = fakeCodex(ART);
-    const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    const asker = { conversation: ART, crew: ART_CREW, session: ART_SESSION };
-    openQuestion(store, asker, { id: "q-art-1", title: "Proceed?" });
-    expect(await send(ART_CREW)).toMatchObject({
-      reason: "recipient-question-pending",
-      status: "refused",
-    });
-    expect(codex.adds()).toEqual([]);
   });
 
   it("rechecks a question opened while a Codex wake is connecting", async () => {
@@ -818,17 +778,21 @@ describe("abandoned claims", () => {
 });
 
 describe("keyed send retries", () => {
-  it("wakes on a retry when the first send stored the message but its wake threw", async () => {
+  it("wakes on a retry when the first send stored the message but its wake failed", async () => {
     const { layout } = storeFixture();
     await runningServer(layout, TECH_SESSION);
-    // The first send's wake throws in its store guard, after the message is stored.
+    // The first send's wake meets a busy journal after the message is stored.
     const guard = vi.spyOn(questions, "questionGuard").mockImplementationOnce(() => {
-      throw new Error("guard unavailable");
+      throw new StoreError("journal-busy");
     });
     const sender = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: COORDINATOR }, layout };
     const request = { body: "Retry me.", key: "retry", to: TECH_CREW };
     const id = keyedMessageId("game-coordinator", "retry");
-    await expect(storeSend(sender, request)).rejects.toThrow("guard unavailable");
+    expect(await storeSend(sender, request)).toMatchObject({
+      duplicate: false,
+      message: { id, state: "sent" },
+      wake: { evidence: { outcome: "unknown" }, status: "failed" },
+    });
     expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(false);
     guard.mockRestore();
     expect(await storeSend(sender, request)).toMatchObject({

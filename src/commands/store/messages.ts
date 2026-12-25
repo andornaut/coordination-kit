@@ -22,7 +22,6 @@ import { RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.
 import { historyCrews, rootRecipient } from "../../store/addresses.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { RECORD_ID } from "../../store/decisions/questions.ts";
-import { REF, REF_FORM } from "../../store/eventCodec.ts";
 import type { Origin } from "../../store/messages/messages.ts";
 import {
   type Addressee,
@@ -68,13 +67,6 @@ export const MSG_SEND_OPTIONS = {
   workspace: { type: "string" },
 } as const;
 
-export const MSG_CLOSE_OPTIONS = {
-  evidence: { multiple: true, type: "string" },
-  question: { type: "string" },
-  "superseded-by": { type: "string" },
-  work: { type: "string" },
-} as const;
-
 export const MSG_HISTORY_OPTIONS = {
   limit: { type: "string" },
   since: { type: "string" },
@@ -89,7 +81,7 @@ export function wellFormedAddress(value: string): string {
 }
 
 /** A message ID given as `what`: a lowercase UUID. */
-export function messageId(what: string, value: string): string {
+function messageId(what: string, value: string): string {
   return wellFormed(what, value, isCanonicalUuid, "a message ID, a lowercase UUID");
 }
 
@@ -362,23 +354,12 @@ export const msgSend: Handler = async (io, root, args) => {
 
 export const msgClose: Handler = storeVerb(
   "msg close",
-  MSG_CLOSE_OPTIONS,
-  (context, values, ids) => {
-    const work = text(values, "work");
-    const supersededBy = text(values, "superseded-by");
-    const question = text(values, "question");
-    ids.forEach((id) => messageId("ID", id));
-    return storeClose(context, ids, {
-      evidence: ((values.evidence as string[] | undefined) ?? []).map((ref) =>
-        wellFormed("--evidence", ref, REF, REF_FORM),
-      ),
-      ...(question === undefined ? {} : { question: questionId("--question", question) }),
-      ...(supersededBy === undefined
-        ? {}
-        : { supersededBy: messageId("--superseded-by", supersededBy) }),
-      ...(work === undefined ? {} : { work: workReference(context, "--work", work) }),
-    });
-  },
+  {},
+  (context, _values, ids) =>
+    storeClose(
+      context,
+      ids.map((id) => messageId("ID", id)),
+    ),
   closeText,
   ["ID..."],
 );

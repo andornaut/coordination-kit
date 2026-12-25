@@ -74,10 +74,9 @@ function buildFixture(): string {
     store,
     { conversation: CODEX_TECH, crew: TECH_CREW },
     {
-      codex: { thread: CODEX_TECH },
-      dependsOn: [{ id: "sg-0001", repository: GAME }],
+      harness: "codex",
       id: "exact-question",
-      options: [{ label: "First", description: "First candidate." }, { label: "Second" }],
+      options: ["First", "Second"],
       title: "Choose a revision",
       work: "sg-0001",
     },
@@ -228,9 +227,8 @@ describe("status", () => {
         "^Status of every app\\n" +
           "1 pending question\\n" +
           `- exact-question of ${TECH_CREW}, pending, for sg-0001: Choose a revision\\n` +
-          "    Option 1: First \\(First candidate\\.\\)\\n" +
+          "    Option 1: First\\n" +
           "    Option 2: Second\\n" +
-          `    Holds back: ${GAME}:sg-0001\\n` +
           "1 unread message\\n" +
           `- ${UNREAD} from \\S+ to ${TECH_CREW}\\n$`,
       ),

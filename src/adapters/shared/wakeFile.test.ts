@@ -17,8 +17,27 @@ import {
 const WAKE = { count: 2, session: "game-coordinator" };
 const SESSION = WAKE.session;
 
+/** A watcher for whose session messages always wait. */
+const watch = (locate: () => string) =>
+  new WakeWatcher(locate, undefined, () => Promise.resolve(["a"]));
+
+/** What the watcher announces over enough polls to finish its checks, or undefined. */
+async function announced(watcher: WakeWatcher) {
+  for (let polls = 0; polls < 4; polls++) {
+    const wake = watcher.poll();
+    if (wake !== undefined) {
+      return wake;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  return undefined;
+}
+
 describe("wake files", () => {
-  it("is keyed by session under .coordination-kit/wake/ and advances seq", () => {
+  it("is keyed by session under .coordination-kit/wake/ and advances seq", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
     expect(path).toBe(join(layout.varDir, "wake", "game-coordinator.json"));
@@ -28,7 +47,7 @@ describe("wake files", () => {
     expect(existsSync(path)).toBe(false);
     expect(writeWakeFile(layout, WAKE)).toBe(1);
     expect(writeWakeFile(layout, { ...WAKE, count: 3 })).toBe(2);
-    expect(new WakeWatcher(() => path).poll()).toEqual({
+    expect(await announced(watch(() => path))).toEqual({
       count: 3,
       session: "game-coordinator",
       seq: 2,
@@ -60,7 +79,7 @@ describe("wake files", () => {
     expect(isWakeText(named.replace("2 messages", "Messages"))).toBe(false);
   });
 
-  it("refuses an invalid wake and a torn file whose seq is unknown", () => {
+  it("refuses an invalid wake and a torn file whose seq is unknown", async () => {
     const { layout } = claudeFixture();
     expect(() => writeWakeFile(layout, { count: 0, session: "game-coordinator" })).toThrow();
     expect(() => writeWakeFile(layout, { count: 1, session: "../x" })).toThrow();
@@ -68,7 +87,7 @@ describe("wake files", () => {
     const path = wakeFilePath(layout, SESSION);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, '{"schema":2,"seq":');
-    expect(new WakeWatcher(() => path).poll()).toBeUndefined();
+    expect(await announced(watch(() => path))).toBeUndefined();
     expect(() => writeWakeFile(layout, WAKE)).toThrow(/unreadable/);
     for (const value of [
       { count: 1, schema: 2, seq: 0, session: "game-coordinator" },
@@ -77,26 +96,33 @@ describe("wake files", () => {
       { count: 1.5, schema: 2, seq: 1, session: "game-coordinator" },
     ]) {
       writeFileSync(path, JSON.stringify(value));
-      expect(new WakeWatcher(() => path).poll(), JSON.stringify(value)).toBeUndefined();
+      // eslint-disable-next-line no-await-in-loop
+      expect(await announced(watch(() => path)), JSON.stringify(value)).toBeUndefined();
       expect(() => writeWakeFile(layout, WAKE), JSON.stringify(value)).toThrow(/unreadable/);
     }
   });
 });
 
 describe("WakeWatcher", () => {
-  it("announces each seq increase once, coalescing increases between polls", () => {
+  it("announces each seq increase once, coalescing increases between polls", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
-    const watcher = new WakeWatcher(() => path);
+    let senders: string[] = [];
+    const watcher = new WakeWatcher(
+      () => path,
+      undefined,
+      () => Promise.resolve(senders),
+    );
     expect(existsSync(path)).toBe(false);
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
+    senders = ["a"];
     writeWakeFile(layout, WAKE);
-    expect(watcher.poll()).toEqual({ ...WAKE, seq: 1 });
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toEqual({ ...WAKE, seq: 1 });
+    expect(await announced(watcher)).toBeUndefined();
     writeWakeFile(layout, WAKE);
     writeWakeFile(layout, { ...WAKE, count: 5 });
-    expect(watcher.poll()).toEqual({ count: 5, session: "game-coordinator", seq: 3 });
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toEqual({ count: 5, session: "game-coordinator", seq: 3 });
+    expect(await announced(watcher)).toBeUndefined();
   });
 
   it("asks at each start whether messages wait, also without a file, and announces once", async () => {
@@ -129,9 +155,9 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
     answer(["a", "b"]);
     await vi.waitFor(() => expect(watcher.seen).toBe(0));
-    const announced = vi.fn(() => true);
-    expect(watcher.poll(announced)).toMatchObject({ seq: 1 });
-    expect(announced).toHaveBeenCalledWith(expect.anything(), ["a", "b"]);
+    const announce = vi.fn(() => true);
+    expect(watcher.poll(announce)).toMatchObject({ seq: 1 });
+    expect(announce).toHaveBeenCalledWith(expect.anything(), ["a", "b"]);
     expect(watcher.poll()).toBeUndefined();
     // The answer of an earlier start sets nothing, and no message waiting announces nothing.
     watcher.restart();
@@ -145,50 +171,50 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
   });
 
-  it("announces no old wake again when its file was absent for a moment", () => {
+  it("announces no old wake again when its file was absent for a moment", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
-    const watcher = new WakeWatcher(() => path);
+    const watcher = watch(() => path);
     writeWakeFile(layout, WAKE);
     writeWakeFile(layout, WAKE);
-    expect(watcher.poll()).toMatchObject({ seq: 2 });
+    expect(await announced(watcher)).toMatchObject({ seq: 2 });
     const contents = readFileSync(path, "utf8");
     rmSync(path);
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(path, contents);
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeWakeFile(layout, WAKE);
-    expect(watcher.poll()).toMatchObject({ seq: 3 });
+    expect(await announced(watcher)).toMatchObject({ seq: 3 });
     // A new session's file, after a leave and a join, starts again at seq 1.
     rmSync(path);
     watcher.restart();
     writeWakeFile(layout, WAKE);
-    expect(watcher.poll()).toMatchObject({ seq: 1 });
+    expect(await announced(watcher)).toMatchObject({ seq: 1 });
   });
 
-  it("announces a wake present at startup once and never announces a lower seq", () => {
+  it("announces a wake present at startup once and never announces a lower seq", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
     writeWakeFile(layout, WAKE);
     writeWakeFile(layout, WAKE);
-    const watcher = new WakeWatcher(() => path);
-    expect(watcher.poll()).toEqual({ ...WAKE, seq: 2 });
-    expect(watcher.poll()).toBeUndefined();
+    const watcher = watch(() => path);
+    expect(await announced(watcher)).toEqual({ ...WAKE, seq: 2 });
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(
       path,
       JSON.stringify({ count: 1, schema: 2, seq: 1, session: "game-coordinator" }),
     );
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(
       path,
       JSON.stringify({ count: 1, schema: 2, seq: 2, session: "game-coordinator" }),
     );
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(
       path,
       JSON.stringify({ count: 1, schema: 2, seq: 3, session: "game-coordinator" }),
     );
-    expect(watcher.poll()).toMatchObject({ seq: 3 });
+    expect(await announced(watcher)).toMatchObject({ seq: 3 });
   });
 
   it("announces a wake present at startup only while messages wait", async () => {
@@ -252,33 +278,33 @@ describe("WakeWatcher", () => {
     expect(watcher.poll()).toBeUndefined();
   });
 
-  it("survives a missing, torn or unlocatable file", () => {
+  it("survives a missing, torn or unlocatable file", async () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
     let locatable = false;
-    const watcher = new WakeWatcher(() => {
+    const watcher = watch(() => {
       if (!locatable) {
         throw new Error("protocol selection unavailable");
       }
       return path;
     });
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     locatable = true;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{");
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(
       path,
       JSON.stringify({ count: 1, schema: 2, seq: 4, session: "game-coordinator" }),
     );
     // The first readable wake is announced.
-    expect(watcher.poll()).toMatchObject({ seq: 4 });
+    expect(await announced(watcher)).toMatchObject({ seq: 4 });
     writeFileSync(path, '{"count":1,"session":"game-');
-    expect(watcher.poll()).toBeUndefined();
+    expect(await announced(watcher)).toBeUndefined();
     writeFileSync(
       path,
       JSON.stringify({ count: 1, schema: 2, seq: 5, session: "game-coordinator" }),
     );
-    expect(watcher.poll()).toMatchObject({ seq: 5 });
+    expect(await announced(watcher)).toMatchObject({ seq: 5 });
   });
 });

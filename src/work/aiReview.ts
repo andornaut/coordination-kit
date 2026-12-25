@@ -289,10 +289,6 @@ function reviewOf(key: Pick<Result, "base" | "policyDigest" | "scopeDigest" | "s
     entry.policyDigest === key.policyDigest;
 }
 
-function accepted(status: Status): boolean {
-  return status === "passed" || status === "advisory";
-}
-
 export function requireAiReview(raw: ReviewInput): void {
   const input = exactInput(raw);
   const settings = policy(input, true);
@@ -307,7 +303,16 @@ export function requireAiReview(raw: ReviewInput): void {
     throw new ReasonedStoreError("ai-review-required", `run ${input.reviewCommand}`);
   }
   ensure(result !== undefined, "ai-review-required");
-  ensure(accepted(result.status), `ai-review-${result.status}`);
+  ensure(aiReviewSucceeded(result), `ai-review-${result.status}`);
+}
+
+/** Whether `work ready` needs an AI review first. A policy that cannot be read counts as yes. */
+export function needsAiReview(raw: ReviewInput): boolean {
+  try {
+    return policy(exactInput(raw), true) !== null;
+  } catch {
+    return true;
+  }
 }
 
 type ReviewProvider = (model: string, prompt: string, env?: NodeJS.ProcessEnv) => unknown;

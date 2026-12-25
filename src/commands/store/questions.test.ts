@@ -10,10 +10,10 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
-import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
-import { cliAt } from "../../testCli.ts";
+import { cliAt, refusalLine } from "../../testCli.ts";
 import { git } from "../../work/testLive.ts";
+import { REASONS } from "../refusals.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
@@ -63,7 +63,7 @@ function pendingHint(id: string, crew = TECH_CREW): string {
 
 /** A refusal line of `question answer` on a question that stays pending. */
 function pendingRefusal(error: string, id: string, crew = TECH_CREW): string {
-  return `${JSON.stringify({ error, pending: { question: id, wakeGuard: crew } })}\n`;
+  return `${JSON.stringify({ error, reason: REASONS[error], pending: { question: id, wakeGuard: crew } })}\n`;
 }
 
 const TECH_SESSION = "archie-tech";
@@ -96,12 +96,10 @@ describe("question commands", () => {
       "Proceed",
       "--option",
       "Pause",
-      "--depends-on",
-      `${GAME}:ag-0001`,
     ];
     expect(await reader(...open)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"session-required"}\n',
+      err: refusalLine("session-required"),
     });
     expect((await reader(...open, "--crew", ART_CREW)).code).toBe(EXIT_USAGE);
     const opened = await art(...open);
@@ -110,17 +108,9 @@ describe("question commands", () => {
       question: {
         codex: { thread: ART },
         crew: ART_CREW,
-        dependsOn: [{ id: "ag-0001", repository: GAME }],
         state: "pending",
       },
     });
-    expect(opened.json).not.toHaveProperty("question.codex.dependsOn");
-    const pending = Store.readLayout(layout)!;
-    try {
-      expect(dependentQuestions(pending, { id: "ag-0001", repository: GAME })).toEqual([id]);
-    } finally {
-      pending.close();
-    }
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
       question: { crew: ART_CREW, state: "answered" },
     });
@@ -172,7 +162,7 @@ describe("question commands", () => {
     expect(refusals.map(({ code }) => code)).toEqual([EXIT_REFUSED, EXIT_REFUSED]);
     expect(refusals.map(({ err }) => err)).toEqual([
       pendingRefusal("owner-mismatch", id),
-      '{"error":"owner-mismatch"}\n',
+      refusalLine("owner-mismatch"),
     ]);
     const listed = await reader("question", "list", "--state", "pending");
     expect(listed.json).toMatchObject({ questions: [{ id, state: "pending" }] });
@@ -184,54 +174,24 @@ describe("question commands", () => {
     expect((await reader("question", "list", "--state", "bogus")).code).toBe(2);
   });
 
-  it("takes options as repeated --option labels, not an input file", async () => {
-    const { tech } = setup();
-    const opened = await tech(
-      "question",
-      "open",
-      "--title",
-      "Ship?",
-      "--option",
-      "Ship",
-      "--option",
-      "Wait",
-    );
-    expect(opened.json).toMatchObject({
-      question: { options: [{ label: "Ship" }, { label: "Wait" }] },
-    });
-    expect((await tech("question", "open", "--title", "x", "--options-file", "o.json")).code).toBe(
-      2,
-    );
-  });
-
   it("persists a Codex prompt before presentation and shows it on resume", async () => {
     const { art, coordinator, reader } = setup();
     const title = "Choose the palette.\nWhich option should ship?";
-    const opts = [
-      '{ "label": "Warm", "description": "High saturation" }',
-      '{ "label": "Cool", "description": "Low saturation" }',
-    ];
     const opened = await art(
       "question",
       "open",
       "q-codex",
       "--title",
       title,
-      "--option-json",
-      opts[0]!,
-      "--option-json",
-      opts[1]!,
-      "--depends-on",
-      `${GAME}:ag-0001`,
+      "--option",
+      "Warm",
+      "--option",
+      "Cool",
     );
     expect(opened.json).toMatchObject({
       question: {
         codex: { thread: ART },
-        dependsOn: [{ id: "ag-0001", repository: GAME }],
-        options: [
-          { description: "High saturation", label: "Warm" },
-          { description: "Low saturation", label: "Cool" },
-        ],
+        options: [{ label: "Warm" }, { label: "Cool" }],
         title,
       },
     });
@@ -245,46 +205,9 @@ describe("question commands", () => {
     });
   });
 
-  it("keeps a Claude question pending until its owner records an explicit user answer", async () => {
-    const { reader, tech } = setup();
-    const id = "q-claude";
-    const title = "Choose the palette.\nWhich option should ship?";
-    const question = {
-      crew: TECH_CREW,
-      id,
-      options: [{ label: "Warm" }, { label: "Cool" }],
-      session: "archie-tech",
-      state: "pending",
-      title,
-    };
-    const opened = await tech(
-      "question",
-      "open",
-      id,
-      "--title",
-      title,
-      "--option",
-      "Warm",
-      "--option",
-      "Cool",
-    );
-    expect(opened.code, opened.err).toBe(EXIT_OK);
-    expect(opened.json).toMatchObject({ question });
-    const answer = ["question", "answer", id, "--text", "Warm"];
-    const refused = await tech(...answer, "--by", TECH_CREW);
-    expect(refused.err).toBe(pendingRefusal("by-invalid", id));
-    expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
-      questions: [question],
-    });
-    expect((await tech(...answer)).json).toMatchObject({
-      question: { ...question, answer: { by: "user", text: "Warm" }, state: "answered" },
-    });
-  });
-
   it("lets another session of the crew answer or cancel its Codex questions", async () => {
     const { art, base, coordinator, layout, root } = setup();
-    const open = (id: string) =>
-      art("question", "open", id, "--title", `${id}?`, "--depends-on", `${GAME}:ag-0001`);
+    const open = (id: string) => art("question", "open", id, "--title", `${id}?`);
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
     registerSessions(layout, [{ conversation: ROTATED, crew: ART_CREW }]);
@@ -296,7 +219,7 @@ describe("question commands", () => {
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
       pendingRefusal("owner-mismatch", "q-answer", ART_CREW),
-      '{"error":"owner-mismatch"}\n',
+      refusalLine("owner-mismatch"),
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
     expect(results.map(({ code, err }) => [code, err])).toEqual(verbs.map(() => [EXIT_OK, ""]));
@@ -306,7 +229,7 @@ describe("question commands", () => {
     ]);
     expect((await moved("question", ...verbs[1]!)).json).toMatchObject({ duplicate: true });
     const changed = await moved("question", "cancel", "q-cancel", "--reason", "Other.");
-    expect(changed.err).toBe('{"error":"question-closed"}\n');
+    expect(changed.err).toBe(refusalLine("question-closed"));
   });
 
   it("prints the decision line with the next free number and leaves the work file as is", async () => {
@@ -399,7 +322,7 @@ describe("question commands", () => {
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"question-closed"}\n',
+      err: refusalLine("question-closed"),
     });
   });
 });

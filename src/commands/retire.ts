@@ -177,7 +177,6 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
   };
 }
 
-/** `app retire APP`. */
 export const appRetire: Handler = storeVerb(
   "app retire",
   {},

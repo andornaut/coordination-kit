@@ -36,12 +36,8 @@ function ciOf(sha: string, observations: readonly CheckObservation[]): ForgeCi {
       left.name < right.name ? -1 : left.name > right.name ? 1 : left.id - right.id,
     )
     .map(({ name, state }) => ({ name, state }));
-  const states: readonly ForgeCiState[] = runs.map(({ state }) => state);
-  const state = states.includes("failed")
-    ? "failed"
-    : states.includes("pending")
-      ? "pending"
-      : "passed";
+  const order: readonly ForgeCiState[] = ["failed", "pending", "cancelled"];
+  const state = order.find((each) => runs.some((run) => run.state === each)) ?? "passed";
   return { runs, sha, state };
 }
 

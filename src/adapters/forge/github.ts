@@ -1,10 +1,13 @@
 import { type Api, number, object, pages, text } from "./api.ts";
 import { type CheckObservation, type ForgeCiState, ForgeError } from "./types.ts";
 
-/** A check run passes only with `success` or `skipped`. */
+/** A check run passes only with `success` or `skipped`; a cancelled one has no result. */
 function runState(status: unknown, conclusion: unknown): ForgeCiState {
   if (status !== "completed") {
     return "pending";
+  }
+  if (conclusion === "cancelled") {
+    return "cancelled";
   }
   return conclusion === "success" || conclusion === "skipped" ? "passed" : "failed";
 }

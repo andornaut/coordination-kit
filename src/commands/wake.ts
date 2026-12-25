@@ -9,7 +9,7 @@ import {
 } from "../core/configuration/workspaceWake.ts";
 import { withStore } from "../store/context.ts";
 import { Store } from "../store/db.ts";
-import { wakeOwner } from "../store/decisions/questionService.ts";
+import { wakeOwner } from "../store/messages/service.ts";
 import { storeVerb } from "./store/context.ts";
 
 function pauseText({ paused }: { readonly paused: boolean }): string {

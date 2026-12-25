@@ -1,4 +1,3 @@
-// RFC 4122 version 5 UUIDs in the URL namespace: the same name always gives the same ID.
 import { createHash } from "node:crypto";
 
 export const NAMESPACE_URL = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
@@ -14,6 +13,7 @@ export const WORK_ID_SOURCE = "[a-z][a-z0-9]*-[0-9]{4,}";
 /** A work item ID, such as `ck-0001`. */
 export const WORK_ID = new RegExp(`^${WORK_ID_SOURCE}$`);
 
+/** An RFC 4122 version 5 UUID: the same namespace and name always give the same ID. */
 export function uuid5(namespace: string, name: string): string {
   const hash = createHash("sha1")
     .update(Buffer.from(namespace.replaceAll("-", ""), "hex"))

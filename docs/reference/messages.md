@@ -9,7 +9,7 @@ that reads a message with `msg inbox` takes it, and any session of the crew clos
 coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
 coordination-kit msg inbox --peek
 coordination-kit msg inbox
-coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard:dash-0017
+coordination-kit msg close 00000000-0000-4000-8000-000000000001
 ```
 
 ## Send a message
@@ -49,9 +49,8 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 `msg send --workspace PATH` stores the message in the store of the root at PATH, the folder with
 its `coordination-kit.json`, absolute or relative to the working directory, on the same machine. It
 attempts the wake there under that root's registry and [wake pause](commands.md#wake-pause). No
-list or configuration names the workspaces, and nothing checks the sender. A root that is a linked
-worktree, the target's or the caller's own, stands for its main checkout when that has a
-`coordination-kit.json`, so no second store appears in a worktree.
+list or configuration names the workspaces, and nothing checks the sender. A PATH in a linked
+worktree means the same folder of the primary checkout, as for any [root](commands.md#root).
 
 - It takes `--session NAME`, a session there, or an optional `--to ADDRESS`, where `APP` means the
   app's default crew. Without either, the message goes to the default crew, or only crew, of the app
@@ -73,7 +72,6 @@ worktree, the target's or the caller's own, stands for its main checkout when th
   are usage errors.
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
   or the operator; an unknown session sends there as to another workspace.
-- Where Git is missing or fails, a folder whose `.git` is a file is its own root.
 - A configuration, registry or journal this version cannot read is `workspace-unreadable`, naming
   the path and the problem; nothing is stored.
 
@@ -100,7 +98,7 @@ resolved root, and `[null,"coordination-kit/operator"]` for the operator. So:
   exit 0 without storing it again. The first write wins: a different body, links or `--fyi` on a
   retry are ignored. While the message is untaken and no recorded wake attempt of it still stands, by the
   same rule as an [outstanding wake](store.md#wakes) (refused before it had a target, or to the
-  conversation its session has now), such as after a send that exited 1 before recording its wake,
+  conversation its session has now), such as after a send whose wake failed before it was recorded,
   the retry
   attempts the wake under the same guards as a first send; otherwise it attempts none;
 - the same sender and key for a different addressee is `id-conflict`;
@@ -114,8 +112,9 @@ Without `--key` each send stores a new message with a random ID.
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
 or key, not exactly one of `--to` and `--session` without `--workspace` and an unreadable
 `--body-file`; 3 for a refusal;
-and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
-clear.
+and 1 for a transient failure before the message is stored, such as `journal-busy` or
+`registry-unavailable`, which a retry may clear. A wake that fails after that does not change the
+exit status: `wake.status` is `failed`.
 
 The refusal codes for exit 3 are:
 
@@ -162,41 +161,27 @@ Message reads have no access control: any caller that can run the CLI against th
 every message. Restrict filesystem access to the store instead.
 
 A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
-open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close), with
-`--work` when it continues in a work item; an untaken message may be closed too. A taken message
-stays with its session while that session runs; track a wait in the work item or question it
+open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close); an
+untaken message may be closed too. A taken message stays with its session while that session runs; track a wait in the work item or question it
 depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
 session alone and returns the ones it had taken to `sent`, waking a running session of the crew.
 
-`msg close` takes several IDs and records the same options on each in one transaction, or nothing if
-any of them cannot be closed. For example, to supersede several messages with one successor:
-
-```sh
-coordination-kit msg close "$first" "$second" "$third" \
-  --superseded-by "$successor" --evidence "$decision"
-```
-
-For `--evidence`, cite a durable artifact, commit or receipt as one token of at most 512
-characters from letters, digits and `._:/#@+-`, starting with a letter or digit, such as
-`artifact:OWNER/ITEM/receipt.json` for a file under `artifacts/` in the
-[state directory](configuration.md#state).
+`msg close` takes several IDs and closes them all, or none if any of them cannot be closed.
 
 ## Record a user decision
 
 When a message asks for an action that needs the user's decision, take it with `msg inbox`,
-record the prompt and choices in a question linked to that message, then record the user's exact
+record the prompt and choices in a question, then record the user's exact
 answer. Close the message after acting within that answer, or after recording the decline.
 
 ```sh
-coordination-kit question open "$question_id" --message "$message_id" \
-  --title "$displayed_prompt" --option "$first_choice" --option "$second_choice"
-coordination-kit question answer "$question_id" --by user --text "$user_reply"
-coordination-kit msg close "$message_id" --question "$question_id"
+coordination-kit question open "$question_id" --title "$displayed_prompt" \
+  --option "$first_choice" --option "$second_choice"
+coordination-kit question answer "$question_id" --text "$user_reply"
+coordination-kit msg close "$message_id"
 ```
 
-The question records the message ID and body digest. `msg close --question` checks that the
-recipient owns the answered question and that it links to the same message, and records it as
-evidence. An answer wakes each session of the crew that has messages offered to it.
+An answer wakes each session of the crew that has messages offered to it.
 
 ## Wake notices
 

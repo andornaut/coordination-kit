@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { Layout } from "../core/configuration/layout.ts";
-import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
+import { type GitRunner, outsideRepository, type Worktree, worktreeAt } from "../core/git.ts";
 import type { Renames } from "../store/renames.ts";
 import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
@@ -200,8 +200,7 @@ export function listApps(
         reason = "app-path-missing";
       } else {
         try {
-          checkout = real(repositoryRoot(git, path));
-          top = real(git(path, ["rev-parse", "--show-toplevel"]).trim());
+          ({ checkout, top } = worktreeAt(git, path));
         } catch (error) {
           reason = errorText(error);
           gitFailed = !outsideRepository(error);
@@ -257,22 +256,41 @@ export function appAt(git: GitRunner, apps: readonly App[], cwd: string): App | 
   if (here === null) {
     return undefined;
   }
-  let checkout: string | null = null;
-  let top: string | null = null;
+  let worktree: Worktree | null = null;
   try {
-    checkout = real(repositoryRoot(git, here));
-    top = real(git(here, ["rev-parse", "--show-toplevel"]).trim());
+    worktree = worktreeAt(git, here);
   } catch {
     // Outside Git: only plain directory containment applies.
   }
-  const inside = top === null ? null : within(top, here);
+  const inside = worktree === null ? null : within(worktree.top, here);
   const matches = apps.filter((app) => {
-    if (checkout !== null && inside !== null && app.checkout === checkout) {
+    if (worktree !== null && inside !== null && app.checkout === worktree.checkout) {
       return app.within === "" || inside === app.within || inside.startsWith(`${app.within}/`);
     }
     return within(app.path, here) !== null;
   });
   return matches.sort((left, right) => right.within.length - left.within.length)[0];
+}
+
+/**
+ * The app `name` gives, else the one holding the working directory, else the only configured app.
+ * Without a name outside every app, with several apps, it is `work-app-required`; an unknown name is
+ * `app-unknown`.
+ */
+export function selectApp(
+  git: GitRunner,
+  apps: readonly App[],
+  cwd: string,
+  name: string | undefined,
+): App {
+  if (name !== undefined) {
+    return appNamed(apps, name);
+  }
+  const app = appAt(git, apps, cwd) ?? (apps.length === 1 ? apps[0] : undefined);
+  if (app === undefined) {
+    throw new StoreError("work-app-required");
+  }
+  return app;
 }
 
 /** Whether `value` has the form of a work reference: `ID` or `APP:ID`. */
@@ -287,10 +305,8 @@ export interface ItemRef {
 }
 
 /**
- * The one work reference: `APP:WORK_ID`, or a bare ID in the app holding the working directory,
- * else in the only configured app. A bare ID outside every app, with several apps, is
- * `work-app-required`; an unknown app is `app-unknown`. `value` is well formed: the commands refuse
- * a malformed one as a usage error.
+ * The one work reference: `APP:WORK_ID`, or a bare ID in the app `selectApp` gives without a name.
+ * `value` is well formed: the commands refuse a malformed one as a usage error.
  */
 export function resolveItem(
   git: GitRunner,
@@ -300,12 +316,5 @@ export function resolveItem(
 ): ItemRef {
   const at = value.indexOf(":");
   const id = at < 0 ? value : value.slice(at + 1);
-  if (at > 0) {
-    return { app: appNamed(apps, value.slice(0, at)), id };
-  }
-  const app = appAt(git, apps, cwd) ?? (apps.length === 1 ? apps[0] : undefined);
-  if (app === undefined) {
-    throw new StoreError("work-app-required");
-  }
-  return { app, id };
+  return { app: selectApp(git, apps, cwd, at > 0 ? value.slice(0, at) : undefined), id };
 }

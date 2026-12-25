@@ -362,7 +362,7 @@ describe("rename sequences and races", () => {
     try {
       expect(await operator(...rename("art-kit", "paint-kit"))).toMatchObject({
         code: EXIT_INVALID,
-        err: "coordination-kit: config-conflict\n",
+        err: expect.stringContaining("coordination-kit: config-conflict: "),
       });
     } finally {
       spy.mockRestore();

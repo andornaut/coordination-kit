@@ -5,12 +5,12 @@ Run these from the primary checkout with the [CLI helper](getting-started.md#def
 
 ## Check what needs attention
 
-| Question                                   | Command           | Reports                                                                     |
-| ------------------------------------------ | ----------------- | --------------------------------------------------------------------------- |
-| What is waiting on a person or a crew?     | `ck status`       | Pending questions, unread messages with their wake evidence, stale channels |
-| Which work items are open?                 | `ck work list`    | The app's open items with their milestones; `--all` for every app           |
-| What is the state of one item?             | `ck work show ID` | Owner, state, store record, assignee, branch and worktree                   |
-| What happened to one message and its wake? | `ck msg show ID`  | The message, who has it, and the outcome and reason of its latest wake      |
+| Question                                   | Command           | Reports                                                                         |
+| ------------------------------------------ | ----------------- | ------------------------------------------------------------------------------- |
+| What is waiting on a person or a crew?     | `ck status`       | Pending questions, unread messages with their wake evidence, stale wake servers |
+| Which work items are open?                 | `ck work list`    | The app's open items with their milestones; `--all` for every app               |
+| What is the state of one item?             | `ck work show ID` | Owner, state, store record, assignee, branch and worktree                       |
+| What happened to one message and its wake? | `ck msg show ID`  | The message, who has it, and the outcome and reason of its latest wake          |
 
 A crew takes its own messages with `ck msg inbox` and closes each one once handled; see [read and close messages](../reference/messages.md#read-and-close-messages).
 

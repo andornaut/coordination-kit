@@ -34,7 +34,9 @@ Every command reads one root: the directory holding `coordination-kit.json`. It 
 a nonempty `COORDINATION_KIT_ROOT`, else the working directory. Whichever results, a folder in a
 linked worktree means the same folder of that repository's primary checkout, so a command run in an
 item's worktree reads the primary checkout's configuration and store. [init](#init) alone refuses
-there, with `checkout-not-primary`. App files come from each app's configured
+there, with `checkout-not-primary`. Where Git fails in a linked worktree, for example after the
+primary checkout moved, the folder is its own root when it holds `.coordination-kit/`; otherwise the
+command exits 1 with Git's error. App files come from each app's configured
 [path](configuration.md#apps-and-crews) under the root.
 
 ### Identity
@@ -60,10 +62,10 @@ identity `coordination-kit/operator`. No command takes an identity flag.
 Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
 command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 
-Vibe's `VIBE_SESSION=1` identifies the Mistral harness only. A Vibe caller needs an active
+`VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, crew and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
-target is a Mistral session, or a Claude session without a wake server, is `refused` with
+target is a Vibe session, or a Claude session without a wake server, is `refused` with
 `manual-inbox-required` when the other guards clear. Pending messages
 remain in the inbox. AI review runs only from Claude and Codex: another harness is refused with
 `ai-review-harness-unsupported`.
@@ -86,7 +88,7 @@ and `msg history`, which take the address of an app the configuration does not d
 declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
-only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`
+only app. Every work reference takes this form: the item of a `work` verb, `--work`
 and `--parent`. A work file's `crew` and `work new --crew` are
 addresses of the item's app.
 
@@ -103,8 +105,8 @@ indented block for a body, with control characters escaped. The wording may chan
 
 With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
-ignore `--format`: [wake serve](#wake-serve), [harness wakes](#harness-wakes),
-[harness extension](#harness-extension) and [work file](#work-file).
+ignore `--format`: [wake serve](#wake-serve), [harness wakes](#harness-wakes) and
+[harness extension](#harness-extension).
 
 Validation results, from [check](#check) and [crew check](#crew-check), report
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
@@ -129,7 +131,8 @@ prints on both. Every command follows one exit status rule:
 
 With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on stderr; it adds
 `reason`, the text's message, when there is one, as in
-`{"error":"session-unknown","reason":"nobody"}`. `question answer` also adds `pending`, `app retire`
+`{"error":"session-unknown","reason":"nobody"}`. The reason names what was refused or says what the
+caller can do. `question answer` also adds `pending`, `app retire`
 adds `app` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
 Usage errors and exit 1 failures are text in both formats. A usage error names the option or
 argument, never a value: `unknown option --x`, `WORK is required`.
@@ -181,7 +184,7 @@ source.
 
 `interface` of `--version --format json`, the same number as `coordinationKitInterface` of the package's
 `package.json`, counts the incompatible changes to the interface below. A caller accepts a Coordination Kit by it,
-not by its version. It is `3` and covers the following, where a
+not by its version. It is `4` and covers the following, where a
 command without another note exits 0 and prints JSON, with its `schema`, for `--format json`:
 
 - The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
@@ -365,7 +368,7 @@ start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
-(Mistral). A Claude session without a wake server
+(Vibe). A Claude session without a wake server
 file, as in a standalone project without one, is assumed to run while its conversation exists or
 its transcripts cannot be read: it
 keeps its items and taken messages, but messages are offered to, and wakes go to, a session known to
@@ -379,8 +382,8 @@ that show it.
 
 ```text
 coordination-kit crew join [CREW]
-coordination-kit crew join CREW --harness claude|codex|mistral|pi|pi-roam --conversation ID
-coordination-kit crew join CREW --mistral-hook
+coordination-kit crew join CREW --harness claude|codex|pi|pi-roam|vibe --conversation ID
+coordination-kit crew join CREW --vibe-hook
 ```
 
 Adds the calling session to the crew, or resumes its membership without an address, then records
@@ -423,7 +426,7 @@ updated a managed `AGENTS.md` section, what waits for the session and the next c
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
-Vibe's main `session_start` hook runs `crew join CREW --mistral-hook` with its JSON on stdin; `APP`
+Vibe's main `session_start` hook runs `crew join CREW --vibe-hook` with its JSON on stdin; `APP`
 as `CREW` is the app's default crew. The
 hook must identify a root session, the exact configured checkout and a live `vibe-rs` ancestor.
 A verified `/clear` from the same process moves the session to the new conversation, with
@@ -516,9 +519,9 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
   `stateDir` is reported before the state folder exists, and a root without a registry reads as
   revision 0 with no sessions.
-- `clearedFrom` lists the conversations a Claude, Mistral or Pi session was cleared from and
+- `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
-  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Mistral session
+  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Vibe session
   exactly one live active marker matching it, for a Pi session the Pi process its live wake relay
   recorded for its current conversation; else null. A launcher uses it to find a session's terminal. An app's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
@@ -530,7 +533,7 @@ coordination-kit crew check [CREW...]
 ```
 
 Checks each session of every crew, or of the addressed crews: does its harness have its
-conversation (a Claude transcript, a Codex thread read through the control socket, or a Mistral
+conversation (a Claude transcript, a Codex thread read through the control socket, or a Vibe
 live marker), does it run, and does the Codex control socket answer. Sends nothing and needs no
 session. The JSON is
 
@@ -542,7 +545,7 @@ session. The JSON is
 
 - `kind` is `crew`, `session` or `socket`; `subject` is the crew, the session name or the socket
   path.
-- `exists` and `running` are true, false or null when unknown. A Mistral session's `exists` is
+- `exists` and `running` are true, false or null when unknown. A Vibe session's `exists` is
   false until its start hook first ran, then true while a live marker names it, else null. A Pi or
   Pi Roam session's `exists` is null: the kit does not read their session stores.
   `socket` is whether the Codex control socket answered, null for other harnesses. `items` are the
@@ -555,9 +558,6 @@ session. The JSON is
 - Claude sessions are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
   `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
   checked session is on Codex. Exits 0 when there is no problem, else 1 after the report.
-
-Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`. It
-starts no process and manages no terminal pane.
 
 #### Codex control socket
 
@@ -782,14 +782,8 @@ installs as a plugin (`pi-roam`), inside the installed package. A package withou
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
-coordination-kit msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
-coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
-coordination-kit msg send --session NAME [--from ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS] [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body-file FILE [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH --session NAME [--key KEY] --body TEXT [--link KIND:ID]... [--fyi]
+coordination-kit msg send (--to ADDRESS|APP:WORK_ID | --session NAME) [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS | --session NAME] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its wake.
@@ -881,17 +875,13 @@ first wake, blocker and next action are in the JSON.
 ### msg close
 
 ```text
-coordination-kit msg close ID... [--work [APP:]WORK_ID] [--superseded-by ID] [--question ID] [--evidence REF]...
+coordination-kit msg close ID...
 ```
 
 Closes messages, taken or not, in one transaction that writes nothing if any of them fails; the
 refusal of several messages names the one that failed as `id`, except an unknown message, whose
-`reason` is its ID. An ID given twice counts once. The
-options apply to every message. Records `--superseded-by` and `--work` as `APP:WORK_ID`, the
-item the messages continue in, which need not exist or be open. Any
-session of the message's crew, or the operator, closes it (`recipient-mismatch`). `--question` cites the
-crew's answered question linked to the message as `question:ID` evidence; a question links one
-message, so it closes one. Repeating the same close is a no-op.
+`reason` is its ID. An ID given twice counts once. Any session of the message's crew, or the
+operator, closes it (`recipient-mismatch`). Closing a closed message is a no-op.
 
 Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format json` prints
 `{schema, message, duplicate}` for one message and `{schema, results}`, in input order, for several.
@@ -916,27 +906,25 @@ the limit left out; the text's first line names that count.
 ### question open
 
 ```text
-coordination-kit question open [ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL]... [--message UUID] [--depends-on [APP:]WORK_ID]...
-coordination-kit question open [ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON [--option-json JSON]... [--message UUID] [--depends-on [APP:]WORK_ID]...
+coordination-kit question open [ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL]...
 ```
 
 Records the session crew's prompt before the prompt is shown. Choices are optional; when given
-there are 1 to 8 (`options-invalid` otherwise), and `--option` and `--option-json` do not combine.
-Each `--option-json` is one choice, a label or `{"label": TEXT, "description": TEXT}` with an
-optional description.
-`--message` links a message the crew has taken for a later `msg close --question`. The question
-records the asking session. `--depends-on` fences
-those work items until the question closes and is recorded as the question's `dependsOn`, from
-each supported harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line belongs to, which
-must belong to the session crew's app (`work-app-mismatch`). Needs a session.
+there are 1 to 8, each one line of at most 200 characters (`options-invalid` otherwise).
+The question records the asking session; a Codex session's question also has `codex` with its
+thread. `--work` names the item the answer's decision line belongs to, which must belong to the
+session crew's app (`work-app-mismatch`). Needs a session.
+
+A pending question holds back no work item. When an item must wait for the answer, block it with
+`work block WORK --reason TEXT` and clear it with `work unblock WORK` once the answer is recorded.
 
 ### question answer
 
 ```text
-coordination-kit question answer ID [--work [APP:]WORK_ID] --text TEXT [--by user|CREW]
+coordination-kit question answer ID [--work [APP:]WORK_ID] --text TEXT
 ```
 
-Records the answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
+Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
 belong to the question crew's app (`work-app-mismatch`). On success it attempts one wake of the
 question's crew, aimed at the session that asked, else the lead. When an answer fails and the
 question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
@@ -991,34 +979,19 @@ creates, resets or deletes an item's branch or worktree.
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
 its change, and `sync` reports the result. A failed sync never undoes the recorded change.
 
-| `sync.status` | Meaning                                                                                       | Exit              |
-| ------------- | --------------------------------------------------------------------------------------------- | ----------------- |
-| `synced`      | The sync's `conflicts`, `invalid`, `resolved`, `items`, `newJournal`, `repository` and `tip`. | The command's own |
-| `problems`    | The same fields, with conflicting or invalid items.                                           | 1                 |
-| `pending`     | `{code, reason}`: a transient failure. The next transition or `work sync` retries.            | The command's own |
-| `refused`     | `{code, reason}`: any other failure, which a retry repeats.                                   | 1                 |
-
-Transient failures are those a retry clears:
-
-- `work-remote-unreachable`: a fetch or push that could not reach the remote, such as an
-  unresolvable host, a refused, reset, closed or timed-out connection, an unreachable network, an
-  HTTP 5xx response or a transfer cut short.
-- `work-push-unconfirmed`: a push the remote rejected because its branch kept moving after the sync
-  fetched and reconciled again.
-- `work-sync-busy` and `journal-busy`: another process holds the app's sync lock or the store.
-- `work-local-changed`: another command recorded work while the sync ran.
-
-Every other failure needs handling, including `work-remote-denied` (refused credentials or
-access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`,
-`work-journal-tree-invalid`, `work-journal-item-invalid`, `work-journal-tip-invalid`,
-`work-journal-invalid` and `work-cursor-invalid`.
+| `sync.status` | Meaning                                                                                              | Exit              |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ----------------- |
+| `synced`      | The fields of the [work sync](#work-sync) JSON without `schema`.                                     | The command's own |
+| `problems`    | The same fields, with conflicting or invalid items.                                                  | 1                 |
+| `pending`     | `{code, reason}`: a [transient failure](#sync-failures). The next transition or `work sync` retries. | The command's own |
+| `refused`     | `{code, reason}`: any other failure, which a retry repeats.                                          | 1                 |
 
 ### work list
 
 ```text
 coordination-kit work list [TEXT] [--all]
 coordination-kit work list [--state open|closed] [--all]
-coordination-kit work list --state closed [--since DATE] [--audit] [--all]
+coordination-kit work list --state closed [--since DATE] [--all]
 ```
 
 Lists the open work of the app holding the working directory, or of every configured app with `--all`
@@ -1041,10 +1014,9 @@ store, complete}`, where `status` is `listed`, `match`, `ambiguous`, `no-match` 
 the close; an item closed only in its work file has none and lists last. With `--since`, only
 items the store closed at or after that time list. `--since` takes a date, read as midnight UTC,
 or a timestamp with a timezone, such as `2026-12-17` or `2026-12-17T09:00-05:00`; a time without a
-timezone is a usage error. `--audit` keeps user-originated work-file items (an `approved`
-reference that starts with `user`). The JSON is `{schema, status, since, audit, items, apps, store,
+timezone is a usage error. The JSON is `{schema, status, since, items, apps, store,
 complete}`, with `since` normalized to UTC (null without `--since`). `--state` is `open` (the
-default) or `closed`; `TEXT` takes no `--state`, and `--since` and `--audit` need
+default) or `closed`; `TEXT` takes no `--state`, and `--since` needs
 `--state closed`.
 
 The text is a count, then one line per item with its app,
@@ -1133,8 +1105,7 @@ coordination-kit work take WORK [--parent [APP:]WORK_ID] [--session NAME] [--rea
 
 Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the
 calling session. The first take starts the item and approves a proposed one. Taking an item the
-session already has writes nothing. A pending question that names it in `--depends-on` refuses it
-(`work-question-pending`). `--parent` links
+session already has writes nothing. `--parent` links
 the parent, an item of a configured app whose work file is on its default branch
 (`parent-missing`); the item itself or a malformed reference is `parent-invalid`, and another parent
 is `parent-conflict`.
@@ -1154,7 +1125,8 @@ session of another crew is `owner-mismatch`. The operator without `--session` is
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the app's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
-`work review APP:WORK_ID`.
+the next step of the change, `work review APP:WORK_ID` when [work ready](#work-ready) needs an AI
+review and `work ready APP:WORK_ID --summary TEXT --evidence REF` when not.
 
 ### work drop
 
@@ -1165,15 +1137,6 @@ coordination-kit work drop WORK
 Gives up the item: it keeps its history and state and has no session. Only the session that has it,
 or the operator, may (`work-taken` otherwise). An item that no session has writes nothing. `next` is
 null.
-
-### work file
-
-```text
-coordination-kit work file WORK
-```
-
-Prints the path of the item's work file on the default branch, relative to the app's checkout
-root, such as `docs/work/ck-0001.md`.
 
 ### work block
 
@@ -1191,7 +1154,8 @@ Records the item blocked with a reason and, optionally, the address of the crew 
 coordination-kit work unblock WORK
 ```
 
-Clears the item's open block. `next` is `work review APP:WORK_ID`.
+Clears the item's open block. `next` is `work take APP:WORK_ID` for an item that no session ever
+took, else the next step of the change, as for [work take](#work-take).
 
 ### work review
 
@@ -1245,29 +1209,46 @@ coordination-kit work close WORK [--ci-timeout DURATION]
 ```
 
 Closes an item as its work file on the app's
-[default branch](configuration.md#remote-and-default-branch) says: `done`, `superseded` or
-`cancelled` (`work-not-done` otherwise). A `done` item is released: its released commit, the newest commit on
-the default branch that set the work file to `done` (`work-merge-unobserved` without one), is on
-the remote's default branch (`work-not-pushed` otherwise; a checkout without a remote skips this)
-and every
-[CI](configuration.md#ci) run on that commit passed. The close records the released commit, which
-[work list](#work-list) and [work show](#work-show) report as `commit`. It waits while a run is still
-running, reading the forge every 30 seconds for up to `--ci-timeout`, a
-[duration](#durations): `30m` by default, at most `24h`, and `0` reads once. GitHub's check runs
-and commit statuses count; the latest run of each name decides. A check run passes with `success`
-or `skipped`, and a status with `success`. When a push of several commits ran CI only on its last one,
-the released commit has no runs: then the first of the next 20 commits on the remote's default branch
-that has runs decides, and `ci` names it; a Git failure listing those commits is the transient
-`app-git-failed`. Without one, a commit without runs stays pending until 120 seconds
-of the wait have passed, so the forge can register its runs, and then passes; with
-`--ci-timeout 0` it passes at once, and with a timeout under `2m` it stays pending. A remote that
-names no forge has nothing to wait for. Three failed forge reads in a row end the wait with the
-transient `forge-request-failed`, whose `reason` says to check that `gh` is logged in and can read
-the repository. While a
-run has failed or still runs at the end of the wait, the item stays open: the JSON's `commit` is the
-released commit and `ci` gives the commit whose runs decided, its `state` (`failed` or `pending`) and each run's `name` and `state`, `next` repeats
-the command, and the command exits 1. A `superseded` item needs a successor on that branch that
-names it (`successor-missing`). A `cancelled` item closes at once.
+[default branch](configuration.md#remote-and-default-branch) says; any other status is
+`work-not-done`:
+
+- `done`: once the item is released, as below. The close records the released commit, which
+  [work list](#work-list) and [work show](#work-show) report as `commit`.
+- `superseded`: when a successor on that branch names it (`successor-missing` otherwise).
+- `cancelled`: at once.
+
+An item is released when all of these hold:
+
+1. A commit on the default branch set the work file to `done` (`work-merge-unobserved` otherwise).
+   The newest one is the released commit.
+2. The remote's default branch has that commit (`work-not-pushed` otherwise). A checkout without a
+   remote skips this.
+3. Every [CI](configuration.md#ci) run on that commit passed. GitHub's check runs and commit statuses
+   count, and the latest run of each name decides. A check run passes with `success` or `skipped`,
+   and a status with `success`. A remote that names no forge has nothing to wait for.
+
+While a run is still running, the command reads the forge every 30 seconds for up to `--ci-timeout`,
+a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.
+
+- A commit has a complete result when it has runs and none was cancelled, or when one failed. A
+  commit with a run in progress is waited for, also when another run was cancelled.
+- When the released commit has no complete result, as when a push of several commits ran CI only on its
+  last one or a newer push cancelled its runs, the first of the next 20 commits on the remote's
+  default branch that has one or still runs decides. A Git failure listing those commits is the
+  transient `app-git-failed`.
+- When runs were cancelled and no later commit decides, the item stays open until the runs are rerun
+  or a later commit passes.
+- When none of them has runs, the item stays pending until 120 seconds of the wait have passed, so
+  the forge can register its runs, and then passes. With `--ci-timeout 0` it passes at once, and with
+  a timeout under `2m` it stays pending.
+- Three failed forge reads in a row, or a failed one at the end of the wait, are the transient
+  `forge-request-failed`, whose `reason` says to check that `gh` is logged in and can read the
+  repository.
+
+When a run failed, was cancelled without a deciding later commit, or still runs at the end of the
+wait, the item stays open and the command exits 1. In the JSON, `commit` is then the released
+commit, `ci` is `{sha, state, runs}` with the commit whose runs decided, `failed`, `cancelled` or
+`pending`, and each run's `name` and `state`, and `next` repeats the command.
 
 ### work sync
 
@@ -1276,22 +1257,18 @@ coordination-kit work sync [APP] [--resolve ID=local|published]...
 ```
 
 Exchanges an app's work journal through its checkout's only
-[remote](configuration.md#remote-and-default-branch) on the journal branch:
-`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`.
-`APP` defaults to the app holding the working directory, else the only app
-(`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-crews) to `true`;
-otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app and the option,
-before any Git work. The JSON is `{schema, repository, items, tip, newJournal, conflicts, invalid,
-resolved}`:
+[remote](configuration.md#remote-and-default-branch) on its
+[journal branch](work-files.md#journal-branch). `APP` defaults to the app holding the working
+directory, else the only app (`work-app-required`). The app must set
+[`workSync`](configuration.md#apps-and-crews) to `true`; otherwise sync refuses with
+`work-sync-disabled`, whose `reason` names the app and the option, before any Git work. See
+[share work through Git](../guides/standalone.md#share-work-through-git).
 
-- `newJournal` is `{previousTip}` when the cursor records a tip and the branch was deleted or
-  renamed after this clone last saw it, and when another clone restarted it from the tip this
-  clone last saw. The sync starts a fresh branch from the local items, or follows the restarted
-  one and publishes the local items on it. Otherwise it is null, as on a first sync, which has no
-  cursor tip.
-- `conflicts` lists the items that both this clone and the published journal changed since this
-  clone last synced. A conflicting item keeps its local form, which is not published, and imports
-  nothing. Every item in `conflicts` is one `--resolve` settles.
+The JSON is `{schema, repository, items, tip, newJournal, conflicts, invalid, resolved}`:
+
+- `newJournal` is `{previousTip}` when the sync started or followed a [fresh branch](#fresh-journal-branch),
+  else null, as on a first sync.
+- `conflicts` lists the items in [conflict](#sync-conflicts), each of which `--resolve` settles.
 - `resolved` lists the items `--resolve` settled.
 - `invalid` lists `{id, code, message}` for each other item left unsynced, which `--resolve` does
   not settle: a work file that breaks `check`'s field rules (the rule's code, such as
@@ -1306,14 +1283,19 @@ A work item exists only while its work file is on the default branch: sync neith
 imports an item without one, and does not report it. A published item stays published, and a
 clone imports it once its default branch has the file. A published item that breaks the current
 journal rules, such as one whose ID is not a work ID, stays published as it is and takes no part
-in the sync. A cursor tip this clone no longer holds, even after the fetch, counts as no tip: the
-sync runs as a first sync.
+in the sync.
 
-Entries match by store key: an item has one start and one close and shares only its first `ready`, and its other entries match by
-content. Both sides changed an item when each added entries the other lacks, when they hold a
-different start or close and this clone has not yet synced the published one, or when the
-published item dropped an entry this clone saw published. Such an item stays in `conflicts` on
-every sync until `--resolve ID=local|published`, repeatable, settles it:
+#### Sync conflicts
+
+Entries match by store key: an item has one start and one close and shares only its first `ready`,
+and its other entries match by content. An item is in conflict when:
+
+- each side added entries the other lacks since this clone last synced;
+- the sides hold a different start or close, and this clone has not yet synced the published one; or
+- the published item dropped an entry this clone saw published.
+
+A conflicting item keeps its local form, which is not published, and imports nothing. It stays in
+`conflicts` on every sync until `--resolve ID=local|published`, repeatable, settles it:
 
 - `local` publishes the local form in place of the published one. Another clone that saw the
   published form then reports the item as a conflict.
@@ -1325,24 +1307,46 @@ every sync until `--resolve ID=local|published`, repeatable, settles it:
 `work-resolve-unneeded`, whose `reason` names it, before any Git work. A resolved item stays held
 until the sync that applies it publishes: a sync that fails after applying it reports the item as
 a conflict again, and the next `--resolve` applies it again. A resolution whose item's work file on
-main does not match is not applied.
+the default branch does not match is not applied.
+
+#### Fresh journal branch
 
 The clone's cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and, as
-`conflicts`, the items that stay conflicts until resolved.
+`conflicts`, the items that stay conflicts until resolved. A tip this clone no longer holds, even
+after the fetch, counts as no tip: the sync runs as a first sync.
 
-A fresh branch's root commit records the previous tip in a `Coordination-Kit-Previous-Tip: <sha>`
-trailer. After a restart the old journal still says which published entries this clone saw. A
-branch that no longer contains the cursor's tip refuses with `work-journal-diverged` unless its
-root commit records that tip, or a later tip that contains it, and a local item that breaks the
-journal's rules refuses with `work-journal-invalid`, whose `reason` names where it was read (the
-local store or the merged journal), the item and the rule.
-Git failures are `work-remote-unreachable` (transient, exit 1) when a fetch or push could not reach
-the remote, `work-remote-denied` when the remote refused the credentials or access,
-`work-push-unconfirmed` (transient, exit 1) when the branch kept moving through three attempts to
-fetch, reconcile and push, and `work-git-failed` otherwise. Their `reason` names the Git command
-and Git's first `fatal:` or `error:` line, without credentials in a URL. The
-[transitions](#sync-after-a-transition) classify the same failures. See
-[share work through Git](../guides/standalone.md#share-work-through-git).
+When the cursor records a tip and the branch was deleted or renamed since, the sync starts a fresh
+branch from the local items. Its root commit records the previous tip in a
+`Coordination-Kit-Previous-Tip: <sha>` trailer. Another clone whose cursor has that tip, or an
+earlier one that it contains, follows the fresh branch and publishes its local items on it. The old
+journal still says which published entries that clone saw.
+
+#### Sync failures
+
+A retry clears these transient failures, which exit 1:
+
+- `work-remote-unreachable`: a fetch or push could not reach the remote, such as an unresolvable
+  host, a refused, reset, closed or timed-out connection, an unreachable network, an HTTP 5xx
+  response or a transfer cut short.
+- `work-push-unconfirmed`: the branch kept moving through three attempts to fetch, reconcile and push.
+- `work-sync-busy` and `journal-busy`: another process holds the app's sync lock or the store.
+- `work-local-changed`: another command recorded work while the sync ran.
+
+These need handling and exit 3:
+
+- `work-remote-denied`: the remote refused the credentials or access.
+- `work-git-failed`: any other Git failure.
+- `work-journal-diverged`: the branch no longer contains the cursor's tip and is no
+  [fresh branch](#fresh-journal-branch) that follows it.
+- `work-journal-history-lost`: the published journal dropped an item this clone saw published.
+- `work-journal-tree-invalid`, `work-journal-item-invalid` and `work-journal-tip-invalid`: the
+  published journal holds a file that is no journal item, or its tip is no commit ID.
+- `work-journal-invalid`: an item breaks the journal's rules. The `reason` names where it was read
+  (the local store or the merged journal), the item and the rule.
+- `work-cursor-invalid`: the cursor file is not one of this app.
+
+The `reason` of a Git failure names the Git command and Git's first `fatal:` or `error:` line,
+without credentials in a URL.
 
 ## Summaries
 
@@ -1356,8 +1360,7 @@ there.
 ### summary start
 
 ```text
-coordination-kit summary start [APP] --before DATE
-coordination-kit summary start [APP] --limit N
+coordination-kit summary start [APP] (--before DATE | --limit N)
 ```
 
 Lists the closed work files of the default branch that closed first, tells the agent how to

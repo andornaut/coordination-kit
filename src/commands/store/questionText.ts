@@ -44,18 +44,12 @@ export function cancelText(result: Closed): string {
   ]);
 }
 
-/** One listed question: its line, then its options, dependencies, answer and reason. */
+/** One listed question: its line, then its options, answer and reason. */
 export function questionLines(question: QuestionView): string[] {
-  const { answer, crew, dependsOn = [], id, options, reason, state, title, work } = question;
+  const { answer, crew, id, options, reason, state, title, work } = question;
   return [
     `- ${id} of ${crew}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(title)}`,
-    ...(options ?? []).map(
-      ({ description, label }, index) =>
-        `    Option ${index + 1}: ${oneLine(label)}${description === undefined ? "" : ` (${oneLine(description)})`}`,
-    ),
-    ...(dependsOn.length === 0
-      ? []
-      : [`    Holds back: ${dependsOn.map((ref) => `${ref.repository}:${ref.id}`).join(", ")}`]),
+    ...(options ?? []).map(({ label }, index) => `    Option ${index + 1}: ${oneLine(label)}`),
     ...(answer === undefined ? [] : [`    Answer by ${answer.by}: ${oneLine(answer.text)}`]),
     ...(reason === null ? [] : [`    Reason: ${oneLine(reason)}`]),
   ];

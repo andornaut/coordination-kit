@@ -17,7 +17,7 @@ commands; this page states the rules they follow.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [APP...]`. `APP`
    alone means the app's default crew where one crew is needed and all its crews elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.
-5. **Refusals.** Text is `KIT: REASON (CODE)`, or `KIT: CODE` when the code says it all. With
+5. **Refusals.** Text is `KIT: REASON (CODE)`, or `KIT: CODE` for a code without a reason. With
    `--format json` it is one JSON line `{"error": CODE, "reason"?, ...}`, the last on stderr, where
    `reason` is the text's message. Usage errors and exit 1 failures are text in both formats.
 6. **Codes** are `noun-problem` and the same for the same condition in every kit: `app-unknown`,
@@ -53,24 +53,24 @@ No kit has a `migrate` command. A migration is a one-off script run in a planned
 
 ## Vocabulary
 
-| Concept                                         | Term               |
-| ----------------------------------------------- | ------------------ |
-| Directory holding `coordination-kit.json`       | root               |
-| Registered unit of code and crews               | app                |
-| `APP` or `APP/CREW`                             | address            |
-| A position agents fill within an app            | crew               |
-| One harness conversation                        | conversation       |
-| A named member of a crew                        | session            |
-| A stored message                                | message            |
-| Recording a message's delivery                  | take (`taken`)     |
-| A wake a guard withholds                        | refused            |
-| The MCP server that announces Claude wakes      | wake server        |
-| `claude`, `codex`, `mistral`, `pi` or `pi-roam` | harness            |
-| The root's delivery process                     | runner             |
-| One authorized delivery                         | delivery (`--key`) |
-| Tracked unit of work                            | work item          |
-| What replaces old closed work files, by topic   | summary            |
-| Failing validation result                       | problems           |
-| Non-failing note                                | warnings           |
-| Evidence pointer                                | `--evidence REF`   |
-| Record reference                                | `KIND:ID`          |
+| Concept                                       | Term               |
+| --------------------------------------------- | ------------------ |
+| Directory holding `coordination-kit.json`     | root               |
+| Registered unit of code and crews             | app                |
+| `APP` or `APP/CREW`                           | address            |
+| A position agents fill within an app          | crew               |
+| One harness conversation                      | conversation       |
+| A named member of a crew                      | session            |
+| A stored message                              | message            |
+| Recording a message's delivery                | take (`taken`)     |
+| A wake a guard withholds                      | refused            |
+| The MCP server that announces Claude wakes    | wake server        |
+| `claude`, `codex`, `pi`, `pi-roam` or `vibe`  | harness            |
+| The root's delivery process                   | runner             |
+| One authorized delivery                       | delivery (`--key`) |
+| Tracked unit of work                          | work item          |
+| What replaces old closed work files, by topic | summary            |
+| Failing validation result                     | problems           |
+| Non-failing note                              | warnings           |
+| Evidence pointer                              | `--evidence REF`   |
+| Record reference                              | `KIND:ID`          |

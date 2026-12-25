@@ -12,9 +12,9 @@ import {
   type JoinOutput,
   storeJoin,
   storeLeave,
-  storeMistralEnd,
-  storeMistralJoin,
   storeRecordJoin,
+  storeVibeEnd,
+  storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, required, text, Usage, verbFamily, wellFormed } from "../args.ts";
 import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
@@ -24,7 +24,7 @@ import { storeContext, storeVerb } from "./context.ts";
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
   harness: { type: "string" },
-  "mistral-hook": { type: "boolean" },
+  "vibe-hook": { type: "boolean" },
 } as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
@@ -46,14 +46,14 @@ export const crewJoin: Handler = joinVerb(
     values,
     [address],
   ): Promise<JoinOutput & { instructions?: InstructionsRefresh[] }> => {
-    const mistralHook = values["mistral-hook"] === true;
+    const vibeHook = values["vibe-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
     if ((harness === undefined) !== (conversation === undefined)) {
       throw new Usage("--harness and --conversation go together");
     }
-    if (mistralHook && (address === undefined || harness !== undefined)) {
-      throw new Usage("--mistral-hook needs CREW without other options");
+    if (vibeHook && (address === undefined || harness !== undefined)) {
+      throw new Usage("--vibe-hook needs CREW without other options");
     }
     if (harness !== undefined) {
       if (address === undefined) {
@@ -85,8 +85,8 @@ export const crewJoin: Handler = joinVerb(
       version: VERSION,
       ...(address === undefined ? {} : { address }),
     };
-    const joined = mistralHook
-      ? await storeMistralJoin(context, { ...request, address: address! }, hookInput())
+    const joined = vibeHook
+      ? await storeVibeJoin(context, { ...request, address: address! }, hookInput())
       : await storeJoin(context, request);
     return refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
   },
@@ -112,11 +112,11 @@ function hookInput(): unknown {
   }
 }
 
-/** `session end CREW`: the Mistral end hook. */
+/** `session end CREW`: the Vibe end hook. */
 export const sessionEnd: Handler = storeVerb(
   "session end",
   {},
-  (context, _values, [address]) => storeMistralEnd(context, address!, hookInput()),
+  (context, _values, [address]) => storeVibeEnd(context, address!, hookInput()),
   endText,
   ["CREW"],
 );

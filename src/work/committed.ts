@@ -138,6 +138,41 @@ export function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
     .sort();
 }
 
+/**
+ * The released commit of a done item: the newest commit on the default branch that set the status of
+ * its work file at `path` to `done`. With a remote, the remote-tracking branch must contain it.
+ */
+export function releasedCommit(git: GitRunner, app: App, path: string): string {
+  const checkout = app.checkout!;
+  const branch = defaultBranchRef(app);
+  let sha: string;
+  try {
+    sha = git(checkout, ["log", "-1", "--format=%H", "-G", "^status: *done", branch, "--", path]);
+  } catch (error) {
+    throw appGitFailed(error);
+  }
+  sha = sha.trim();
+  if (sha === "") {
+    throw new ReasonedStoreError(
+      "work-merge-unobserved",
+      "commit status: done in the work file on the default branch",
+    );
+  }
+  if (app.remote !== null) {
+    try {
+      git(checkout, [
+        "merge-base",
+        "--is-ancestor",
+        sha,
+        `refs/remotes/${app.remote}/${app.branch}`,
+      ]);
+    } catch {
+      throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
+    }
+  }
+  return sha;
+}
+
 /** An index without a valid `covers` hides which work IDs are taken, so it never reads as empty. */
 export function indexInvalid(where: string): ReasonedStoreError {
   return new ReasonedStoreError(

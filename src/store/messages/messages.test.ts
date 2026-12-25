@@ -47,19 +47,6 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   });
 }
 
-it("allows routine closure while a linked question remains pending", () => {
-  const store = open();
-  try {
-    send(store);
-    takeAll(store, TECH);
-    openQuestion(store, TECH, { id: "q-pending", message: ID, title: "Which follow-up?" });
-    expect(closeMessage(store, TECH, ID).message.state).toBe("closed");
-    expect(store.index.get("questions", ["q-pending"])?.state).toBe("pending");
-  } finally {
-    store.close();
-  }
-});
-
 describe("sendMessage", () => {
   it("commits the message with its body hash and links, sent", () => {
     const store = open();
@@ -316,20 +303,13 @@ describe("message lifecycle", () => {
     expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("recipient-mismatch");
     expect(() => closeMessage(store, ART, ID)).toThrow("recipient-mismatch");
     expect(() => closeMessage(store, TECH, OTHER)).toThrow(`message-unknown: ${OTHER}`);
-    const closed = closeMessage(store, TECH, ID, {
-      evidence: ["commit:abc123", "commit:abc123"],
-      work: "ck-0017",
-    });
-    expect(closed).toMatchObject({
+    expect(closeMessage(store, TECH, ID)).toMatchObject({
       duplicate: false,
-      message: { evidence: ["commit:abc123"], state: "closed", takenAt: null, work: "ck-0017" },
+      message: { state: "closed", takenAt: null },
     });
     const head = store.head();
-    expect(
-      closeMessage(store, TECH, ID, { evidence: ["commit:abc123"], work: "ck-0017" }).duplicate,
-    ).toBe(true);
+    expect(closeMessage(store, TECH, ID).duplicate).toBe(true);
     expect(store.head()).toEqual(head);
-    expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("message-closed");
   });
 
   it("refuses a close whose key is already used", () => {
@@ -338,22 +318,6 @@ describe("message lifecycle", () => {
     store.append({ actor: TECH, key: `msg.closed:${ID}`, kind: "test.other", payload: {} });
     expect(() => closeMessage(store, TECH, ID)).toThrow("message-close-conflict");
     expect(messageStatus(store, ID).state).toBe("sent");
-  });
-
-  it("supersedes only with an existing other message", () => {
-    const store = open();
-    send(store);
-    expect(() => closeMessage(store, TECH, ID, { supersededBy: ID })).toThrow(
-      "superseded-by-invalid",
-    );
-    expect(() => closeMessage(store, TECH, ID, { supersededBy: OTHER })).toThrow(
-      "superseded-by-invalid",
-    );
-    send(store, OTHER, "Newer.\n");
-    expect(closeMessage(store, TECH, ID, { supersededBy: OTHER }).message).toMatchObject({
-      state: "closed",
-      supersededBy: OTHER,
-    });
   });
 
   it("keeps the newest events of a history within the limit, in order", () => {

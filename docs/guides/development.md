@@ -50,7 +50,8 @@ are listed once, in `package.json`:
 | `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.          |
 
 The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
-`dist/cli.js`; it refuses to start without one.
+`dist/cli.js`; it refuses to start without one. A case that waits for a wake poll starts the CLI with
+`tests/contract/lib/fast-polls.mjs`, which caps its poll intervals at 50 ms.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed

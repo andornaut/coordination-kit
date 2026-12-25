@@ -93,7 +93,6 @@ describe("session rebind", () => {
       openQuestion(store, actor, {
         id: "q-reset",
         title: "Continue?",
-        codex: { thread: ART },
         harness: "codex",
       });
       takeAs(store, actor, { ref: REF, owner: CREW, parent: null });

@@ -16,7 +16,7 @@ import { DetailedStoreError, ReasonedStoreError, StoreError } from "./types.ts";
  * Refuse an unknown app or crew with `code` and the address as its reason; rethrow a malformed
  * address as a usage error.
  */
-export function refusing<T>(code: string, resolve: () => T): T {
+function refusing<T>(code: string, resolve: () => T): T {
   try {
     return resolve();
   } catch (error) {

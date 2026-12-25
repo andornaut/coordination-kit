@@ -17,15 +17,19 @@ export interface StoreServiceContext extends StoreContext {
   readonly ports?: WakePorts;
 }
 
+/** The root's store. With `existingOnly`, a root without one gives an empty, read-only store. */
+export function openStore(context: StoreServiceContext, existingOnly = false): Store {
+  return existingOnly
+    ? (Store.readLayout(context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
+    : Store.forLayout(context, context.layout);
+}
+
 export async function withStore<T>(
   context: StoreServiceContext,
   body: (store: Store) => T | Promise<T>,
   options: { readonly existingOnly?: boolean } = {},
 ): Promise<T> {
-  const store =
-    options.existingOnly === true
-      ? (Store.readLayout(context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
-      : Store.forLayout(context, context.layout);
+  const store = openStore(context, options.existingOnly);
   try {
     return await body(store);
   } finally {

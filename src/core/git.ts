@@ -1,7 +1,7 @@
 // Read-only Git access: repository resolution and the files under a directory on a ref. Every call
 // reads local refs and objects only; nothing fetches, checks out or writes.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Runs one read-only git command in `cwd` and returns stdout; throws on a nonzero exit. */
@@ -87,9 +87,14 @@ export function localGit(env: NodeJS.ProcessEnv): GitRunner {
   return systemGit(env, { localOnly: true });
 }
 
-/** The main checkout of the repository a worktree belongs to: the parent of its common Git dir. */
-export function repositoryRoot(git: GitRunner, worktree: string): string {
-  const [, common = ""] = git(worktree, [
+/** A Git worktree: its top directory and the main checkout of its repository. */
+export interface Worktree {
+  readonly checkout: string;
+  readonly top: string;
+}
+
+function worktreePaths(git: GitRunner, worktree: string): Worktree {
+  const [top = "", common = ""] = git(worktree, [
     "rev-parse",
     "--path-format=absolute",
     "--show-toplevel",
@@ -100,7 +105,18 @@ export function repositoryRoot(git: GitRunner, worktree: string): string {
   if (common === "") {
     throw new GitError("git-common-dir-unavailable");
   }
-  return common.endsWith("/.git") ? dirname(common) : common;
+  return { checkout: common.endsWith("/.git") ? dirname(common) : common, top };
+}
+
+/** The main checkout of the repository a worktree belongs to: the parent of its common Git dir. */
+export function repositoryRoot(git: GitRunner, worktree: string): string {
+  return worktreePaths(git, worktree).checkout;
+}
+
+/** The worktree that holds the directory `path`, as real paths. Outside one it throws. */
+export function worktreeAt(git: GitRunner, path: string): Worktree {
+  const { checkout, top } = worktreePaths(git, path);
+  return { checkout: realpathSync(checkout), top: realpathSync(top) };
 }
 
 /** The commit the full ref name `ref` points to in `checkout`; undefined for an absent or unborn ref. */

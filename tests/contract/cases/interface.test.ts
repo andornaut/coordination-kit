@@ -1,4 +1,4 @@
-// The output fields that interface 3 covers, as docs/reference/commands.md lists them, on the built
+// The output fields that interface 4 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
 // names the tests of the covered fields this case leaves out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function missing(value: unknown, fields: readonly string[]): string[] {
   return fields.filter((field) => !has(value, field.split(".")));
 }
 
-it("prints every field that interface 3 covers", async () => {
+it("prints every field that interface 4 covers", async () => {
   const ws = workspace();
   const [tech, art] = [`${ws.game}/tech`, `${ws.game}/art`];
   ws.writeSessions([
@@ -70,7 +70,7 @@ it("prints every field that interface 3 covers", async () => {
     expect(await covers(["--version"], ["version"])).toMatchObject({
       interface: manifest.coordinationKitInterface,
     });
-    expect(manifest.coordinationKitInterface).toBe(3);
+    expect(manifest.coordinationKitInterface).toBe(4);
 
     expect(await covers(["status"], [])).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];

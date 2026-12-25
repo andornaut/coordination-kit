@@ -1,6 +1,5 @@
 // Canonical JSON, chained event hashes and normalized link sets.
-import { createHash } from "node:crypto";
-
+import { sha256Hex } from "../core/ids.ts";
 import {
   type JsonObject,
   type MessageLink,
@@ -11,7 +10,7 @@ import {
 } from "./types.ts";
 
 /** A link or record reference: one token of at most 512 characters. */
-export const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
+const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
 /** What `REF` accepts, as refusals say it. */
 export const REF_FORM =
   "one word without spaces or commas, such as commit:SHA, work:APP:ID or a path";
@@ -53,11 +52,6 @@ export function freezeJson(value: unknown): void {
   }
 }
 
-/** Lower-case hex sha256 of `value`; a string is hashed as UTF-8. */
-export function sha256(value: string | Uint8Array): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
 /** A payload member when it is a string, else null. */
 export function payloadText(payload: JsonObject, key: string): string | null {
   const value = payload[key];
@@ -88,7 +82,7 @@ export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
 
 /** sha256 over the previous hash and the canonical event, so any edit breaks every later link. */
 export function eventHash(event: Omit<StoredEvent, "hash">): string {
-  return sha256(
+  return sha256Hex(
     `${event.prevHash}\n${canonicalJson({
       actor: {
         conversation: event.actor.conversation,

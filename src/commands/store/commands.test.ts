@@ -7,9 +7,9 @@ import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
+import { sha256Hex } from "../../core/ids.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
-import { sha256 } from "../../store/eventCodec.ts";
 import { keyedMessageId, storeWaiting } from "../../store/messages/service.ts";
 import {
   ART,
@@ -20,7 +20,7 @@ import {
   TECH,
   withStore,
 } from "../../store/testStore.ts";
-import { CALLER_UNBOUND, cliAt, textAt } from "../../testCli.ts";
+import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
 
 const TECH_CREW = "archies-dog-walks/tech";
 const ART_CREW = "archies-dog-walks/art";
@@ -50,7 +50,7 @@ describe("msg send", () => {
     // The first write wins: a retry with another body returns the stored message.
     expect(await shell(...send, "--body-file", "changed.txt")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: true, message: { bodySha256: sha256("Run complete.\n"), id } },
+      json: { duplicate: true, message: { bodySha256: sha256Hex("Run complete.\n"), id } },
     });
     const elsewhere = ["msg", "send", "--from", "delivery-kit", "--key", "run-1", "--to", ART_CREW];
     expect(await shell(...elsewhere, "--body", "x")).toEqual({
@@ -141,7 +141,7 @@ describe("msg send", () => {
     const shell = cli(root, base, {});
     const refused = (code: string) => ({
       code: EXIT_REFUSED,
-      err: `{"error":"${code}"}\n`,
+      err: refusalLine(code),
       out: "",
     });
     writeFileSync(join(base, "key.txt"), ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" "));
@@ -210,29 +210,6 @@ describe("msg send", () => {
 });
 
 describe("store message commands", () => {
-  it("records the work item a close names without checking that it exists", async () => {
-    const { base, root } = storeFixture();
-    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const sent = await coordinator(
-      "msg",
-      "send",
-      "--key",
-      "review",
-      "--to",
-      TECH_CREW,
-      "--body",
-      "Go.",
-    );
-    expect(sent.code, sent.err).toBe(EXIT_OK);
-    const close = ["msg", "close", ID, "--work", `${GAME}:adw-9999`];
-    expect(await tech(...close)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { state: "closed", work: `${GAME}:adw-9999` } },
-    });
-    expect((await tech(...close)).json).toMatchObject({ duplicate: true });
-  });
-
   it("keeps an unwoken message unread with its wake diagnostics in msg show", async () => {
     const { base, root } = storeFixture();
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
@@ -357,30 +334,10 @@ describe("store message commands", () => {
     });
     expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
 
-    expect((await tech("msg", "close", ID, "--evidence", "free text")).err).toContain(
-      "--evidence must be one word without spaces or commas, such as commit:SHA",
-    );
-    const closed = await tech(
-      "msg",
-      "close",
-
-      ID,
-      "--work",
-      "archies-dog-walks:ck-0017",
-      "--evidence",
-      "commit:abc",
-      "--evidence",
-      "commit:def",
-    );
+    expect((await tech("msg", "close", ID, "--work", `${GAME}:ck-0017`)).code).toBe(EXIT_USAGE);
+    const closed = await tech("msg", "close", ID);
     expect(closed.code, closed.err).toBe(EXIT_OK);
-    expect(closed.json).toMatchObject({
-      duplicate: false,
-      message: {
-        evidence: ["commit:abc", "commit:def"],
-        state: "closed",
-        work: "archies-dog-walks:ck-0017",
-      },
-    });
+    expect(closed.json).toMatchObject({ duplicate: false, message: { state: "closed" } });
 
     expect((await coordinator("msg", "show", ID)).json).toMatchObject({
       message: { body: "Exact body.\n\n", id: ID, state: "closed" },
@@ -546,32 +503,18 @@ describe("store message commands", () => {
     });
   });
 
-  it("atomically supersedes exact messages with shared evidence and supports safe retries", async () => {
+  it("closes several messages or none, and supports safe retries", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
     const operator = cli(root, base, {});
-    const keys = ["first", "other", "successor"];
-    const [first, other, successor] = keys.map((key) => keyedMessageId(OPERATOR, key)) as [
-      string,
-      string,
-      string,
-    ];
+    const keys = ["first", "other"];
+    const [first, other] = keys.map((key) => keyedMessageId(OPERATOR, key)) as [string, string];
     for (const key of keys) {
       // eslint-disable-next-line no-await-in-loop
       const sent = await operator("msg", "send", "--key", key, "--to", TECH_CREW, "--body", key);
       expect(sent.code, sent.err).toBe(EXIT_OK);
     }
-    const close = [
-      "msg",
-      "close",
-
-      "--superseded-by",
-      successor,
-      "--evidence",
-      "decision:batch-approval",
-      first,
-      other,
-    ];
+    const close = ["msg", "close", first, other];
     const missing = "00000000-0000-4000-8000-0000000000f3";
     const unknown = await operator(...close, missing);
     expect([unknown.code, unknown.err]).toEqual([
@@ -589,112 +532,12 @@ describe("store message commands", () => {
       schema: 1,
       results: [first, other].map((id) => ({
         duplicate: false,
-        message: {
-          id,
-          state: "closed",
-          supersededBy: successor,
-          evidence: ["decision:batch-approval"],
-        },
+        message: { id, state: "closed" },
       })),
     });
     expect((await operator(...close)).json).toMatchObject({
       results: [{ duplicate: true }, { duplicate: true }],
     });
-  });
-
-  it("links one taken message to its recipient's exact question and user answer across reopens", async () => {
-    const { base, layout, root } = storeFixture();
-    Store.forLayout(TEST_CONTEXT, layout).close();
-    const recipientCrew = "archies-dog-walks/gameplay";
-    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const recipient = cli(root, base, { CLAUDE_CODE_SESSION_ID: GAMEPLAY });
-    const art = cli(root, base, { CODEX_THREAD_ID: ART });
-    const args = ["msg", "send", "--key", "review", "--to", recipientCrew, "--body", "Hello."];
-    expect(await coordinator(...args)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, wake: { status: "refused" } },
-    });
-    const options = [
-      { label: "Inspect", description: "Read logs only. Do not edit files." },
-      { label: "Decline", description: "Leave logs untouched." },
-    ];
-    const prompt = [
-      "question",
-      "open",
-      "q-review",
-      "--title",
-      "Inspect logs?",
-      ...options.flatMap((option) => ["--option-json", JSON.stringify(option)]),
-      "--message",
-      ID,
-    ];
-    expect(await recipient(...prompt)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("message-not-taken"),
-    });
-    expect(await art(...prompt)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("recipient-mismatch"),
-    });
-    expect(await recipient("msg", "inbox")).toMatchObject({
-      code: EXIT_OK,
-      json: { messages: [{ body: "Hello.", from: "game-coordinator", state: "taken" }] },
-    });
-    const message = { id: ID, bodySha256: sha256("Hello.") };
-    expect(await recipient(...prompt)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, question: { message, title: "Inspect logs?" } },
-    });
-    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    const close = ["msg", "close", ID, "--question", "q-review"];
-    expect(await recipient(...close)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("message-question-user-answer-required"),
-    });
-    const other = keyedMessageId("game-coordinator", "other");
-    const followUp = ["msg", "send", "--key", "other", "--to", recipientCrew, "--body", "x"];
-    expect((await coordinator(...followUp)).code).toBe(EXIT_OK);
-    expect((await recipient("msg", "inbox")).code).toBe(EXIT_OK);
-    expect(await recipient(...prompt.slice(0, -1), other)).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("id-conflict"),
-    });
-    const answer = ["question", "answer", "q-review", "--text", "Inspect logs only."];
-    expect(await recipient(...answer)).toMatchObject({
-      code: EXIT_OK,
-      json: { question: { message, answer: { by: "user", text: "Inspect logs only." } } },
-    });
-    expect(await recipient(...answer)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await recipient("msg", "close", other, "--question", "q-review")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringContaining("message-question-mismatch"),
-    });
-    withStore(layout, (replay) => {
-      expect(replay.event("question.opened:q-review")?.payload.message).toEqual(message);
-    });
-    expect((await recipient("question", "list", "--state", "answered")).json).toMatchObject({
-      questions: [
-        {
-          id: "q-review",
-          message,
-          title: "Inspect logs?",
-          options,
-          answer: { by: "user", text: "Inspect logs only." },
-        },
-      ],
-    });
-    expect(await recipient(...close)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { state: "closed", evidence: ["question:q-review"] } },
-    });
-    expect(await recipient(...close)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await recipient("msg", "inbox")).toMatchObject({
-      json: { messages: [{ id: other, body: "x", state: "taken" }] },
-    });
-    const peek = await cli(root, base, {})("msg", "show", ID);
-    expect(peek.json).toMatchObject({ message: { body: "Hello." } });
-    expect(peek.out).not.toContain("Inspect logs");
   });
 
   it("reads and takes only for a session, and lets the operator close", async () => {
@@ -707,14 +550,14 @@ describe("store message commands", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await shell("msg", ...verb)).toEqual({
         code: EXIT_REFUSED,
-        err: '{"error":"session-required"}\n',
+        err: refusalLine("session-required"),
         json: null,
         out: "",
       });
       // eslint-disable-next-line no-await-in-loop
       expect(await mixed("msg", ...verb)).toMatchObject({
         code: EXIT_REFUSED,
-        err: '{"error":"caller-ambiguous"}\n',
+        err: refusalLine("caller-ambiguous"),
       });
     }
     // A session with --from sends as that crew, declared.
@@ -726,7 +569,7 @@ describe("store message commands", () => {
     const id = keyedMessageId(ART_CREW, "a");
     expect(await coordinator("msg", "close", id)).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"recipient-mismatch"}\n',
+      err: refusalLine("recipient-mismatch"),
     });
     expect((await tech("msg", "inbox")).json).toMatchObject({
       crew: TECH_CREW,

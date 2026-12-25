@@ -157,7 +157,7 @@ assignment message, then make the change in a worker worktree
 ```sh
 ck msg inbox
 ck work take dashboard:dash-0001
-ck msg close "${assignment_id:?}" --work dashboard:dash-0001
+ck msg close "${assignment_id:?}"
 cd "$app"
 git worktree add -b dash-0001 .worktrees/dash-0001
 cd .worktrees/dash-0001
@@ -189,7 +189,7 @@ cd "$app"
 git diff main..."$candidate" -- README.md
 git merge --ff-only "$candidate"
 git push origin main
-ck msg close "${review_id:?}" --work dashboard:dash-0001
+ck msg close "${review_id:?}"
 ```
 
 ### Builder: verify the published revision and close the item

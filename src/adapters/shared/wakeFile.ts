@@ -169,14 +169,13 @@ export function isWakeText(text: unknown): boolean {
  * for their senders, and a later poll announces it if there are any; a failed check announces. Each
  * start of a watch, the first poll that finds the session or a `restart`, asks too, since messages
  * may have come while no channel was watching, and announces the file's current seq, or seq 0 when
- * there is no file yet. The seq is read before the check, so a later wake is checked again. Without
- * `waiting` every increase and a present wake are announced and an absent file counts as seq 0. Several increases
- * between polls coalesce into one; a torn, malformed or unlocatable file is skipped until a later
- * poll; a lower seq is never announced, and an absent file leaves the last seq seen.
+ * there is no file yet. The seq is read before the check, so a later wake is checked again. Several
+ * increases between polls coalesce into one; a torn, malformed or unlocatable file is skipped until
+ * a later poll; a lower seq is never announced, and an absent file leaves the last seq seen.
  */
 export class WakeWatcher {
   readonly #locate: () => string;
-  readonly #waiting: (() => Promise<readonly string[]>) | undefined;
+  readonly #waiting: () => Promise<readonly string[]>;
   #seen: number | undefined;
   /** The start the watch is in; a check of an earlier start sets nothing. */
   #start = 0;
@@ -189,16 +188,18 @@ export class WakeWatcher {
   #pending: { readonly senders: readonly string[]; readonly seq: number } | undefined;
 
   /**
-   * `seen` is the last seq a replaced server announced for the same session record. With
-   * `waiting`, the file is read at once, so a wake written after the start is announced.
+   * `seen` is the last seq a replaced server announced for the same session record. The file is read
+   * at once, so a wake written after the start is announced.
    */
-  constructor(locate: () => string, seen?: number, waiting?: () => Promise<readonly string[]>) {
+  constructor(
+    locate: () => string,
+    seen: number | undefined,
+    waiting: () => Promise<readonly string[]>,
+  ) {
     this.#locate = locate;
     this.#seen = seen;
     this.#waiting = waiting;
-    if (waiting !== undefined) {
-      this.poll(() => false);
-    }
+    this.poll(() => false);
   }
 
   get seen(): number | undefined {
@@ -209,7 +210,7 @@ export class WakeWatcher {
   restart(): void {
     this.#start += 1;
     this.#pending = undefined;
-    this.#seen = this.#waiting === undefined ? 0 : undefined;
+    this.#seen = undefined;
   }
 
   /** `announce` gets the wake and the sender of each waiting message. */
@@ -228,19 +229,14 @@ export class WakeWatcher {
       return undefined;
     }
     const wake = file === "absent" ? { count: 0, seq: 0, session: basename(path, ".json") } : file;
-    if (this.#seen === undefined) {
-      if (this.#waiting === undefined && file === "absent") {
-        this.#seen = 0;
-        return undefined;
-      }
-    } else if (wake.seq <= this.#seen) {
+    if (this.#seen !== undefined && wake.seq <= this.#seen) {
       return undefined;
     }
-    if (this.#waiting !== undefined && this.#pending?.seq !== wake.seq) {
-      this.#check(this.#waiting, wake.seq);
+    if (this.#pending?.seq !== wake.seq) {
+      this.#check(wake.seq);
       return undefined;
     }
-    if (!announce(wake, this.#pending?.senders ?? [])) {
+    if (!announce(wake, this.#pending.senders)) {
       return undefined;
     }
     this.#pending = undefined;
@@ -248,13 +244,13 @@ export class WakeWatcher {
     return wake;
   }
 
-  #check(waiting: () => Promise<readonly string[]>, seq: number): void {
+  #check(seq: number): void {
     if (this.#checking === this.#start) {
       return;
     }
     const start = this.#start;
     this.#checking = start;
-    void waiting()
+    void this.#waiting()
       .then(
         (senders) => (senders.length === 0 ? undefined : senders),
         () => [],

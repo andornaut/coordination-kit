@@ -5,13 +5,12 @@
 import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE } from "../../core/address.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { crewSessions } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { crewNames } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
-import { requireMessageAnswer } from "../decisions/questions.ts";
-import { canonicalJson, normalizeLinks, sha256 } from "../eventCodec.ts";
+import { normalizeLinks } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor, systemSender } from "../sessions/identity.ts";
@@ -88,7 +87,6 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     bodySha256: row.body_sha256 as string,
     closedAt: nullable("closed_at"),
     createdAt: row.created_at as string,
-    evidence: parse<string[]>(row.evidence ?? "[]"),
     ...senderOf(row),
     fromConversation: conversation,
     fromSession: nullable("from_session"),
@@ -99,11 +97,9 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     senderVerification: verified ? "verified" : "declared",
     session: nullable("session"),
     state: row.state as MessageState,
-    supersededBy: nullable("superseded_by"),
     takenAt: nullable("taken_at"),
     takenBy: nullable("taken_by"),
     to: row.to_crew as string,
-    work: nullable("work"),
     ...(includeBody ? { body: row.body as string } : {}),
   };
 }
@@ -222,7 +218,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
       kind: "msg.sent",
       payload: {
         body: input.body,
-        bodySha256: sha256(input.body),
+        bodySha256: sha256Hex(input.body),
         createdAt: at,
         from: actor.crew,
         // Flat fields: a rename here maps `from`, `to`, `crew` and `bySession`, never the crew or
@@ -373,8 +369,7 @@ export function takeInbox(
       });
     }
     for (const row of peek ? [] : mine.filter(({ fyi }) => fyi === 1)) {
-      const id = row.id as string;
-      appendClose(store, actor, row, { evidence: [], id, supersededBy: null, work: null });
+      appendClose(store, actor, row);
     }
     const ids = new Set(mine.map((row) => row.id));
     const current = (row: Row) => (peek ? row : messageRow(store, row.id as string)!);
@@ -407,24 +402,17 @@ function recipientRow(store: Store, actor: Actor, id: string): Row {
  * Close the open message `row`. A key already used leaves the message open:
  * `message-close-conflict`, not success.
  */
-function appendClose(store: Store, actor: Actor, row: Row, payload: JsonObject): WriteResult {
+function appendClose(store: Store, actor: Actor, row: Row): WriteResult {
   const id = row.id as string;
   store.append({
     actor,
     key: `msg.closed:${id}`,
     kind: "msg.closed",
-    payload: { ...payload, ...bySession(actor) },
+    payload: { id, ...bySession(actor) },
   });
   const closed = messageRow(store, id)!;
   ensure(closed.state === "closed", "message-close-conflict");
   return { duplicate: false, message: rowView(store, closed, false) };
-}
-
-export interface CloseInput {
-  readonly question?: string;
-  readonly work?: string;
-  readonly supersededBy?: string;
-  readonly evidence?: readonly string[];
 }
 
 export interface WriteResult {
@@ -432,52 +420,13 @@ export interface WriteResult {
   readonly duplicate: boolean;
 }
 
-/**
- * Close a message, taken or not. Repeating the same close is a no-op; any other change to a closed
- * message is `message-closed`.
- */
-export function closeMessage(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: CloseInput = {},
-): WriteResult {
-  const evidence = [
-    ...new Set([
-      ...(input.evidence ?? []),
-      ...(input.question === undefined ? [] : [`question:${input.question}`]),
-    ]),
-  ].sort();
+/** Close a message, taken or not. Closing a closed message is a no-op. */
+export function closeMessage(store: Store, actor: Actor, id: string): WriteResult {
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
-    if (input.question !== undefined) {
-      requireMessageAnswer(store, row.to_crew as string, input.question, {
-        bodySha256: row.body_sha256 as string,
-        id,
-      });
-    }
-    const payload: JsonObject = {
-      evidence,
-      id,
-      supersededBy: input.supersededBy ?? null,
-      work: input.work ?? null,
-    };
-    if (row.state === "closed") {
-      ensure(
-        ((row.work as string | null) ?? null) === payload.work &&
-          ((row.superseded_by as string | null) ?? null) === payload.supersededBy &&
-          canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
-        "message-closed",
-      );
-      return { duplicate: true, message: rowView(store, row, false) };
-    }
-    if (input.supersededBy !== undefined) {
-      ensure(
-        input.supersededBy !== id && messageRow(store, input.supersededBy) !== undefined,
-        "superseded-by-invalid",
-      );
-    }
-    return appendClose(store, actor, row, payload);
+    return row.state === "closed"
+      ? { duplicate: true, message: rowView(store, row, false) }
+      : appendClose(store, actor, row);
   });
 }
 

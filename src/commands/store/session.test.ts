@@ -13,8 +13,7 @@ import { describe, expect, it } from "vitest";
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
-import { makeFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
+import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
@@ -30,7 +29,7 @@ import {
   withStore,
 } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
-import { CALLER_UNBOUND, cliAt } from "../../testCli.ts";
+import { CALLER_UNBOUND, cliAt, refusalLine } from "../../testCli.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -80,6 +79,17 @@ function setup() {
 }
 
 describe("crew join", () => {
+  it("registers no session while Git does not ignore the state", async () => {
+    const { layout, root, stranger } = setup();
+    writeFileSync(join(root, ".gitignore"), "");
+    const before = readRegistry(layout);
+    expect(await stranger("crew", "join", KIT)).toMatchObject({
+      code: EXIT_REFUSED,
+      err: refusalLine("state-not-ignored"),
+    });
+    expect(readRegistry(layout)).toEqual(before);
+  });
+
   it("resumes a member, records its start and prints counts, items and the next command", async () => {
     const { coordinator, kit, read, root } = setup();
     await kit("question", "open", "--title", "Ship it?");
@@ -220,17 +230,6 @@ describe("crew join", () => {
     ]);
   });
 
-  it("writes the first registry when a workspace has none", async () => {
-    const { root } = makeFixture();
-    const env = { CODEX_THREAD_ID: FRESH_CODEX, PATH: process.env.PATH };
-    const joined = await cliAt(root, root, env)("crew", "join", "game-coordinator");
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(readRegistry(loadLayout(root))).toMatchObject({
-      revision: 1,
-      sessions: [{ conversation: FRESH_CODEX, crew: "game-coordinator", harness: "codex" }],
-    });
-  });
-
   it("names the unconfigured crew after a single-crew app gains crews", async () => {
     const { kit, layout, operator, root } = setup();
     const configPath = join(root, "coordination-kit.json");
@@ -264,7 +263,7 @@ describe("crew join", () => {
   it("refuses a plain shell, an unknown caller and a wrong target", async () => {
     const { base, kit, layout, operator, root, stranger } = setup();
     const before = readRegistry(layout);
-    expect((await operator("crew", "join", KIT)).err).toBe('{"error":"session-required"}\n');
+    expect((await operator("crew", "join", KIT)).err).toBe(refusalLine("session-required"));
     expect((await stranger("crew", "join")).err).toBe(CALLER_UNBOUND);
     expect((await stranger("crew", "join", "unknown-app")).err).toBe(
       '{"error":"crew-unknown","reason":"unknown-app"}\n',
@@ -277,13 +276,13 @@ describe("crew join", () => {
     );
     expect((await stranger("crew", "join", "Bad App")).code).toBe(EXIT_USAGE);
     expect((await stranger("crew", "join", KIT, TECH_CREW)).code).toBe(EXIT_USAGE);
-    const hooked = ["crew", "join", KIT, "--mistral-hook", "--harness", "codex"];
+    const hooked = ["crew", "join", KIT, "--vibe-hook", "--harness", "codex"];
     expect((await stranger(...hooked, "--conversation", TECH_CODEX)).code).toBe(EXIT_USAGE);
     const both = cliAt(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
     });
-    expect((await both("crew", "join")).err).toBe('{"error":"caller-ambiguous"}\n');
+    expect((await both("crew", "join")).err).toBe(refusalLine("caller-ambiguous"));
     expect(readRegistry(layout)).toEqual(before);
   });
 });
@@ -335,7 +334,7 @@ describe("crew join for another session", () => {
     expect(await operator(...bad)).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
-        "coordination-kit: --harness must be claude, codex, mistral, pi, pi-roam\n",
+        "coordination-kit: --harness must be claude, codex, pi, pi-roam, vibe\n",
       ),
     });
     expect(
@@ -447,7 +446,9 @@ describe("crew leave", () => {
 
   it("lets the operator or the root app remove another session", async () => {
     const { coordinator, layout, operator, tech } = setup();
-    expect((await operator("crew", "leave")).err).toBe('{"error":"session-required"}\n');
+    expect((await operator("crew", "leave")).err).toMatch(
+      /"session-required","reason":"name the session.*crew leave SESSION"/u,
+    );
     expect((await tech("crew", "leave", KIT)).err).toBe(
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
@@ -580,23 +581,6 @@ describe("the first command after /clear", () => {
     expect((await claudeAt(CLEARED_AGAIN)("msg", "inbox")).code).toBe(EXIT_OK);
     expect(await listed()).toEqual([KIT_CLAUDE, CLEARED]);
     expect(sessionNamed(readRegistry(layout), KIT)?.conversation).toBe(CLEARED_AGAIN);
-  });
-
-  it("keeps the newest 16 predecessors", async () => {
-    const { cleared, layout, transcript } = clearSetup();
-    const older = Array.from(
-      { length: 16 },
-      (_, n) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`,
-    );
-    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.sessions.find(({ name }) => name === KIT)!.clearedFrom = older;
-    });
-    transcript(KIT_CLAUDE);
-    expect((await cleared("crew", "join")).code).toBe(EXIT_OK);
-    expect(sessionNamed(readRegistry(layout), KIT)?.clearedFrom).toEqual([
-      ...older.slice(1),
-      KIT_CLAUDE,
-    ]);
   });
 });
 

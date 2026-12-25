@@ -1,8 +1,6 @@
 // `work sync [APP]`: the app's work journal, shared on its journal branch of the app's checkout.
 // APP defaults to the app holding the working directory, else the only app.
-import { StoreError } from "../store/types.ts";
-import { type App, appAt, appNamed, ITEM_ID } from "../work/apps.ts";
-import type { WorkContext } from "../work/context.ts";
+import { ITEM_ID, selectApp } from "../work/apps.ts";
 import { syncApp, syncProblems } from "../work/journalSync.ts";
 import type { Resolution } from "../work/sync.ts";
 import { Usage, type Values, verbFamily } from "./args.ts";
@@ -10,18 +8,6 @@ import { WORK_SYNC_OPTIONS, workContext } from "./work.ts";
 import { syncText } from "./workText.ts";
 
 const journal = verbFamily(workContext);
-
-export function selectApp(context: WorkContext, name: string | undefined): App {
-  const app =
-    name === undefined
-      ? (appAt(context.git, context.apps, context.cwd) ??
-        (context.apps.length === 1 ? context.apps[0] : undefined))
-      : appNamed(context.apps, name);
-  if (app === undefined) {
-    throw new StoreError("work-app-required");
-  }
-  return app;
-}
 
 /** `--resolve ID=local|published`, repeatable: how to settle each conflicting item. */
 function resolutions(values: Values): Map<string, Resolution> {
@@ -42,7 +28,8 @@ function resolutions(values: Values): Map<string, Resolution> {
 export const workSync = journal(
   "work sync",
   WORK_SYNC_OPTIONS,
-  (context, values, [name]) => syncApp(context, selectApp(context, name), resolutions(values)),
+  (context, values, [name]) =>
+    syncApp(context, selectApp(context.git, context.apps, context.cwd, name), resolutions(values)),
   syncText,
   ["[APP]"],
   (result) => (syncProblems(result) ? "problems" : undefined),

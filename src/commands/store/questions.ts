@@ -11,12 +11,7 @@ import { parseArgs } from "node:util";
 import { splitCrewKey } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
-import {
-  normalizeOptions,
-  QUESTION_STATES,
-  type QuestionState,
-  RECORD_ID,
-} from "../../store/decisions/questions.ts";
+import { QUESTION_STATES, type QuestionState, RECORD_ID } from "../../store/decisions/questions.ts";
 import {
   type AnswerContext,
   storePendingQuestionOwner,
@@ -29,21 +24,17 @@ import { appCheckout, appNamed, listApps, workFilePath } from "../../work/apps.t
 import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
-import { messageId, questionId, wellFormedAddress } from "./messages.ts";
+import { questionId, wellFormedAddress } from "./messages.ts";
 import { answerText, cancelText, listText, openText } from "./questionText.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
-  "depends-on": { multiple: true, type: "string" },
   id: { type: "string" },
-  message: { type: "string" },
   option: { multiple: true, type: "string" },
-  "option-json": { multiple: true, type: "string" },
   title: { type: "string" },
   work: { type: "string" },
 } as const;
 
 export const QUESTION_ANSWER_OPTIONS = {
-  by: { type: "string" },
   id: { type: "string" },
   text: { type: "string" },
   work: { type: "string" },
@@ -65,10 +56,6 @@ function state<T extends string>(values: Values, states: readonly T[]): T[] | un
     throw new Usage(`--state must be one of ${states.join(", ")}`);
   }
   return [value as T];
-}
-
-function optional<K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> {
-  return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
 }
 
 /**
@@ -99,43 +86,16 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
 
 /**
  * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
- * optionally linking a taken message with `--message UUID`, then `question answer ID --text
- * TEXT` for the exact user reply and permitted scope.
- * Only after handling within that scope, reconcile the message with `msg close UUID --question
- * ID`.
+ * then `question answer ID --text TEXT` for the exact user reply and permitted scope.
  */
 export const questionOpen: Handler = storeVerb(
   "question open",
   QUESTION_OPEN_OPTIONS,
   (context, values) => {
-    const labels = values.option;
-    const descriptions = values["option-json"];
-    const dependencies = values["depends-on"];
-    if (labels !== undefined && descriptions !== undefined) {
-      throw new Usage("give --option or --option-json, not both");
-    }
-    let entries: unknown = labels;
-    if (Array.isArray(descriptions)) {
-      try {
-        entries = descriptions.map((entry) => JSON.parse(entry) as unknown);
-      } catch {
-        throw new Usage("--option-json takes a JSON value");
-      }
-    }
-    const options = entries === undefined ? undefined : normalizeOptions(entries);
+    const options = values.option as string[] | undefined;
     const work = text(values, "work");
-    const message = text(values, "message");
     const id = text(values, "id");
     return storeQuestionOpen(context, {
-      ...(Array.isArray(dependencies)
-        ? {
-            dependsOn: dependencies.map((value) => {
-              const { app, id } = workItem(context, "--depends-on", value);
-              return { id, repository: app };
-            }),
-          }
-        : {}),
-      ...(message === undefined ? {} : { message: messageId("--message", message) }),
       title: required(values, "title"),
       ...(id === undefined ? {} : { id: questionId("ID", id) }),
       ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
@@ -200,7 +160,6 @@ export const questionAnswer: Handler = pendingQuestionHint(
       const work = text(values, "work");
       return storeQuestionAnswer(answerContext(context), questionId("ID", required(values, "id")), {
         text: required(values, "text"),
-        ...optional("by", text(values, "by")),
         ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
       });
     },

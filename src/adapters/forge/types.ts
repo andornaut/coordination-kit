@@ -5,8 +5,8 @@ export interface ForgeTarget {
 
 export type ForgeRunner = (command: "gh", args: readonly string[]) => string;
 
-/** A CI run's state: `pending` until it finishes, then `passed` or `failed`. */
-export type ForgeCiState = "passed" | "pending" | "failed";
+/** A CI run's state: `pending` until it finishes, then `passed`, `failed` or `cancelled`. */
+export type ForgeCiState = "passed" | "pending" | "failed" | "cancelled";
 
 /** One CI run on a commit: a GitHub check run or commit status. */
 export interface ForgeRun {
@@ -16,7 +16,8 @@ export interface ForgeRun {
 
 /**
  * Every CI run the forge reports on a commit and their combined state: `failed` when any run
- * failed, else `pending` while any runs, else `passed`, also when there are none.
+ * failed, else `pending` while any runs, else `cancelled` when any was, else `passed`, also when
+ * there are none.
  */
 export interface ForgeCi {
   readonly sha: string;

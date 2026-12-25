@@ -128,25 +128,6 @@ describe("checkWork", () => {
     expect(codes(root)).toEqual(["front-matter-invalid"]);
   });
 
-  it("reports the retired shipment and design fields as unknown", () => {
-    const root = copy();
-    edit(root, "docs/work/dk-0001.md", (text) =>
-      text.replace(/^---\n/, "---\nshipment: source\ndesign: review\n"),
-    );
-    expect(checkWork(NO_HOST, root).findings).toEqual([
-      {
-        code: "field-unknown",
-        message: "design is not a work-file field",
-        path: "docs/work/dk-0001.md",
-      },
-      {
-        code: "field-unknown",
-        message: "shipment is not a work-file field",
-        path: "docs/work/dk-0001.md",
-      },
-    ]);
-  });
-
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>

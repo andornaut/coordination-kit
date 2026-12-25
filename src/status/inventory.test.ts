@@ -132,7 +132,6 @@ describe("work inventory", () => {
       owner: KIT,
       started: false,
       title: "Released",
-      userOriginated: true,
     });
     // A file-only close has no recorded time; a record without its work file keeps its state.
     expect(items["sk-0006"]).toMatchObject({ closedAt: null, commit: null });
@@ -142,7 +141,6 @@ describe("work inventory", () => {
       started: true,
       title: null,
     });
-    expect(items["sk-0002"]!.userOriginated).toBe(false);
     expect(inventory(fixture.root).apps.find(({ app }) => app === GAME)).toMatchObject({
       path: fixture.game,
       status: "available",

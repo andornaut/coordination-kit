@@ -3,8 +3,8 @@
 // subagent shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import { mistralAncestor, mistralSession } from "../../adapters/mistral/session.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
+import { vibeAncestor, vibeSession } from "../../adapters/vibe/session.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
 import { type Layout, rootApp } from "../../core/configuration/layout.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
@@ -73,7 +73,7 @@ export function sessionOf(
   verifiedHook?: Frontend & { readonly crew: string },
 ): { readonly harness: Harness; readonly conversation: string; readonly crew?: string } | null {
   const entries = sessionIds(env);
-  const ancestor = mistralAncestor();
+  const ancestor = vibeAncestor();
   if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
     if (entries.length !== 0) {
       throw new StoreError("caller-ambiguous");
@@ -83,11 +83,11 @@ export function sessionOf(
         ? null
         : verifiedHook?.pid === ancestor.pid && verifiedHook.startTime === ancestor.startTime
           ? verifiedHook
-          : mistralSession(layout, ancestor);
+          : vibeSession(layout, ancestor);
     if (marker === null) {
       throw new StoreError("caller-unbound");
     }
-    return { conversation: marker.conversation, crew: marker.crew, harness: "mistral" };
+    return { conversation: marker.conversation, crew: marker.crew, harness: "vibe" };
   }
   if (entries.length === 0) {
     return null;

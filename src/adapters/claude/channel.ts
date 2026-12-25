@@ -39,11 +39,11 @@ interface ServeOptions {
   readonly inbox: string;
   readonly pollMs: number;
   /** Polled after every message and every poll; each seq increase emits one notification. */
-  readonly wake?: WakeWatcher;
-  /** Run a pending notification under the workspace wake lease when one is configured. */
-  readonly publishWake?: (publish: () => void) => boolean;
+  readonly wake: WakeWatcher;
+  /** Run a pending notification under the workspace wake lease; false when it did not run. */
+  readonly publishWake: (publish: () => void) => boolean;
   /** Whether the client completed the handshake with the server this one replaced. */
-  readonly initialized?: boolean;
+  readonly initialized: boolean;
   /** Called on every timed poll that holds no partial input; may replace the process. */
   readonly replace?: (initialized: boolean) => void;
 }
@@ -58,7 +58,7 @@ export function serve(
   write: LineWriter,
 ): Promise<number> {
   return new Promise((resolve) => {
-    let initialized = options.initialized ?? false;
+    let { initialized } = options;
     let buffer = "";
     let running = false;
     let finished = false;
@@ -82,17 +82,13 @@ export function serve(
         if (!initialized) {
           return;
         }
-        options.wake?.poll((wake, senders) => {
-          const publish = () =>
+        options.wake.poll((wake, senders) =>
+          options.publishWake(() =>
             write(
               `${JSON.stringify(wakeNotification(wakeText(options.inbox, senders), wake.seq))}\n`,
-            );
-          if (options.publishWake !== undefined) {
-            return options.publishWake(publish);
-          }
-          publish();
-          return true;
-        });
+            ),
+          ),
+        );
       } catch {
         finish(1);
       } finally {

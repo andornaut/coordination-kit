@@ -1,7 +1,8 @@
 // The CI wait of `work close`: read every CI run the forge reports on a commit until none is
 // still running or the wait ends. A commit without runs passes once the forge has had time to
-// register them. A push of several commits runs CI on the last one only, so a commit without runs
-// takes the reading of the first later commit that has some. An app whose remote names no GitHub
+// register them. A push of several commits runs CI on the last one only, and a newer push may cancel
+// the runs of an earlier one, so a commit without a complete result takes the reading of the first
+// later commit that has one. An app whose remote names no GitHub
 // repository has no CI to wait for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -21,7 +22,7 @@ export const CI_NO_RUNS_SETTLE_SECONDS = 120;
 /** How many failed forge requests in a row end a wait. */
 const CI_FAILED_READS = 3;
 
-/** How many later commits a commit without CI runs looks for a reading in. */
+/** How many later commits a commit without a complete CI result looks for one in. */
 const CI_LATER_COMMITS = 20;
 
 /** The clock a CI wait reads and sleeps on; tests replace it. */
@@ -77,7 +78,7 @@ export async function waitForCi(
         throw error;
       }
     }
-    if (reading?.state === "passed" || reading?.state === "failed") {
+    if (reading !== undefined && reading.state !== "pending") {
       return reading;
     }
     if (clock.now() + CI_POLL_SECONDS * 1000 > deadline) {
@@ -92,9 +93,14 @@ export async function waitForCi(
   }
 }
 
+/** Whether the commit's runs decide: it has some, and none that counts was cancelled. */
+const decides = ({ runs, state }: ForgeCi) => runs.length > 0 && state !== "cancelled";
+
 /**
- * Reads the CI runs on `sha`, or without any those on the first of `later` that has some. A repeat
- * reads that commit alone, or the newest one while none has runs, as only its push may be recent.
+ * Reads the CI runs on `sha`, or when they do not decide those on the first of `later` that do. When
+ * none does, the first cancelled reading is the result. A repeat starts at the commit that decided,
+ * whose runs may be cancelled meanwhile, or at the newest one while none has runs, as only its push
+ * may be recent.
  */
 export function ciReader(
   read: (sha: string) => ForgeCi,
@@ -104,15 +110,22 @@ export function ciReader(
   let commits = later;
   return () => {
     const own = read(sha);
-    if (own.runs.length > 0) {
+    if (decides(own)) {
       return own;
     }
-    for (const commit of commits) {
+    let cancelled = own.state === "cancelled" ? own : undefined;
+    for (const [index, commit] of commits.entries()) {
       const reading = read(commit);
-      if (reading.runs.length > 0) {
-        commits = [commit];
+      if (decides(reading)) {
+        commits = commits.slice(index);
         return reading;
       }
+      if (reading.state === "cancelled") {
+        cancelled ??= reading;
+      }
+    }
+    if (cancelled !== undefined) {
+      return cancelled;
     }
     commits = commits.slice(-1);
     return own;
@@ -140,8 +153,8 @@ function laterCommits(context: WorkContext, app: App, sha: string): string[] {
 }
 
 /**
- * Every CI run on `sha`, or on the first later commit with runs when it has none, once none is still
- * running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its remote names no
+ * Every CI run on `sha`, or on the first later commit with a complete result when it has none, once
+ * none is still running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its remote names no
  * GitHub repository: then there is no CI to wait for.
  * A forge failure is refused with its code.
  */

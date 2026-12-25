@@ -11,19 +11,15 @@ import { classify } from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
-import { TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
-import {} from "../registry/testRegistry.ts";
+import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
-import {
-  cancelQuestion,
-  openQuestion,
-  recordQuestionAnswer,
-} from "../store/decisions/questions.ts";
+import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testInbox.ts";
 import { isCurrentWorkAction } from "../store/messages/workActions.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex, withStore } from "../store/testStore.ts";
 import { ReasonedStoreError } from "../store/types.ts";
+import { refusalLine } from "../testCli.ts";
 import { listApps } from "./apps.ts";
 import {
   workBlock,
@@ -259,7 +255,7 @@ describe("work verbs on work-file items", () => {
     git(fixture.kit, "worktree", "add", "-q", "-b", "sk-0001", path);
     expect(await workTake(kit, sk, { reassign: true })).toMatchObject({
       branch: "sk-0001",
-      next: `work review ${KIT}:sk-0001`,
+      next: `work ready ${KIT}:sk-0001 --summary TEXT --evidence REF`,
       worktree: { dirty: false, path },
     });
     writeFileSync(join(path, "change.txt"), "uncommitted\n");
@@ -279,7 +275,7 @@ describe("work verbs on work-file items", () => {
     });
     execFileSync("sh", ["-c", retaken.next!], { stdio: "ignore" });
     expect(await workTake(kit, sk, { reassign: true })).toMatchObject({
-      next: `work review ${KIT}:sk-0001`,
+      next: `work ready ${KIT}:sk-0001 --summary TEXT --evidence REF`,
       worktree: { dirty: false, path: join(checkout, ".worktrees/sk-0001") },
     });
   });
@@ -346,30 +342,6 @@ describe("work verbs on work-file items", () => {
     expect((await workTake(kit, sk("sk-0002"))).record.state).toBe("started");
   });
 
-  it("fences only exact Codex question dependencies and releases them on the explicit answer", async () => {
-    const fixture = kitFixture();
-    const tech = live(fixture, IDS.tech);
-    const art = live(fixture, IDS.art);
-    const host = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    const actor = { conversation: IDS.art, crew: CREWS.art };
-    const blocked = itemOf(tech, GAME, "sg-0001");
-    openQuestion(host, actor, {
-      codex: { thread: IDS.art },
-      dependsOn: [{ id: blocked.id, repository: GAME }],
-      id: "q-required",
-      title: "Which technical option?",
-    });
-    expect((await workShow(tech, blocked)).pendingQuestions).toEqual(["q-required"]);
-    expect(await refusal(() => workTake(tech, blocked))).toBe("work-question-pending");
-    expect((await workTake(art, itemOf(art, GAME, "sg-0002"))).record.state).toBe("started");
-    recordQuestionAnswer(TEST_HOST, host, actor, "q-required", {
-      text: "Use the first option.",
-      work: "sg-0002",
-    });
-    expect((await workTake(tech, blocked)).record.state).toBe("started");
-    host.close();
-  });
-
   it("blocks, unblocks and readies", async () => {
     const fixture = kitFixture();
     const kit = live(fixture, undefined, fixture.kit);
@@ -405,14 +377,14 @@ describe("work verbs on work-file items", () => {
     });
     expect((await workReady(kit, item, again)).duplicate).toBe(true);
     expect(
-      workHistoryOf(kit, item).events.flatMap(({ kind, payload }) =>
+      (await workHistoryOf(kit, item)).events.flatMap(({ kind, payload }) =>
         kind === "work.ready" ? [payload] : [],
       ),
     ).toMatchObject([input, again]);
     expect(await refusal(() => workBlock(live(fixture, IDS.tech), item, { reason: "x" }))).toBe(
       "owner-mismatch",
     );
-    expect(workHistoryOf(kit, item).events.map((event) => event.kind)).toEqual([
+    expect((await workHistoryOf(kit, item)).events.map((event) => event.kind)).toEqual([
       "work.started",
       "work.taken",
       "work.blocked",
@@ -451,7 +423,7 @@ describe("work verbs on work-file items", () => {
       schema: 1,
       workFile: { path: expect.stringContaining("sk-0001.md"), status: "done" },
     });
-    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual([
+    expect((await workHistoryOf(kit, item)).events.map(({ kind }) => kind)).toEqual([
       "work.started",
       "work.taken",
     ]);
@@ -603,7 +575,7 @@ describe("work verbs on work-file items", () => {
       expect(closed.workFile.status).toBe(status);
       expect(closed.record).toMatchObject({ state: "finished", ...expected });
       expect((await close()).duplicate).toBe(true);
-      const event = workHistoryOf(kit, item).events.at(-1)!;
+      const event = (await workHistoryOf(kit, item)).events.at(-1)!;
       expect(event.kind).toBe("work.finished");
       // A done close records no status, only its released commit.
       expect(event.payload).toEqual({ id: "sk-0011", owner: KIT, repository: KIT, ...payload });
@@ -706,7 +678,7 @@ describe("work commands", () => {
     });
     const ready = ["--summary", "Validated", "--evidence", "ci:run-1", "--evidence", "ci:run-2"];
     const refused = await run(IDS.tech, "work", "ready", "sk-0001", ...ready);
-    expect(refused).toMatchObject({ err: '{"error":"owner-mismatch"}\n', exit: EXIT_REFUSED });
+    expect(refused).toMatchObject({ err: refusalLine("owner-mismatch"), exit: EXIT_REFUSED });
     for (const argv of [
       ["work", "ready", "sk-0001", "--summary", "Validated"],
       ["work", "take"],
@@ -714,7 +686,6 @@ describe("work commands", () => {
       ["work", "graph"],
       ["work", "list", "--state", "done"],
       ["work", "list", "--since", "2026-11-01"],
-      ["work", "list", "--state", "open", "--audit"],
       ["work", "list", "Done item", "--state", "closed"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
@@ -768,11 +739,10 @@ describe("work commands", () => {
     expect(verified.exit, verified.err).toBe(EXIT_OK);
     expect(ids((await list("--state", "closed")).items)).toEqual(["sk-0004", "sk-0003"]);
     const since = await list("--state", "closed", "--since", "2026-11-01");
-    expect(since).toMatchObject({ audit: false, since: "2026-11-01T00:00:00.000Z" });
+    expect(since).toMatchObject({ since: "2026-11-01T00:00:00.000Z" });
     expect(since.items).toMatchObject([
       { closedAt: expect.any(String), id: "sk-0004", milestone: "done" },
     ]);
-    expect(ids((await list("--state", "closed", "--audit")).items)).toEqual(["sk-0003"]);
     expect((await list("--state", "closed", "--since", "2100-01-01")).items).toEqual([]);
 
     // A bare ID names the app at the working directory; outside every app, none.
@@ -784,7 +754,7 @@ describe("work commands", () => {
     );
     const outside = liveIo(fixture, fixture.base);
     expect(await main(outside, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
-    expect(outside.output().err).toBe('{"error":"work-app-required"}\n');
+    expect(outside.output().err).toBe(refusalLine("work-app-required"));
 
     // A Git failure inside the app's repository is transient.
     const context = live(fixture);

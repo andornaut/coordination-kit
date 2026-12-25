@@ -17,7 +17,6 @@ const sessionStarted = (index: ProjectionIndex, event: StoredEvent): void => {
   });
 };
 
-/** The latest start of each session. */
 export const SESSIONS_PROJECTION: Projection = {
   apply: { "session.started": sessionStarted },
 };

@@ -1,15 +1,7 @@
 // Scratch workspace for every contract case: a game-coordinator root, one or more game
-// checkouts, scratch HOME and XDG state, and fake external tools on PATH.
+// checkouts, scratch HOME and fake external tools on PATH.
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +10,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
 const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 
-export type Harness = "claude" | "codex" | "mistral";
+export type Harness = "claude" | "codex" | "vibe";
 
 /** A session a case registers; its name defaults to the crew's base name. */
 export interface SessionInput {
@@ -44,38 +36,27 @@ export interface Registry {
   sessions: SessionRecord[];
 }
 
-export interface GameOptions {
-  /** Key in game-coordinator `coordination-kit.json`; the checkout is created beside game-coordinator. */
-  game?: string;
-}
-
 export class Workspace {
   readonly root: string;
   readonly home: string;
-  readonly xdgState: string;
   readonly coordinator: string;
   readonly fakeBin: string;
-  readonly game: string;
+  /** Key in game-coordinator `coordination-kit.json`; the checkout is created beside game-coordinator. */
+  readonly game = "fixture-game";
   readonly repo: string;
-  readonly state: string;
   /** Extra environment for every CLI invocation (adapter overrides such as CODEX_CONTROL_SOCKET). */
   env: Record<string, string> = {};
 
-  constructor(options: GameOptions = {}) {
+  constructor() {
     // Short paths keep Unix socket names under the 108-byte limit.
     this.root = mkdtempSync(join(tmpdir(), "dk-"));
     this.home = join(this.root, "home");
-    this.xdgState = join(this.home, ".local", "state");
     this.coordinator = join(this.root, "game-coordinator");
     this.fakeBin = join(this.root, "fakes", "bin");
-    this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
-    this.state = join(this.coordinator, ".delivery-kit", "apps", this.game, "bus");
-    for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
-      mkdirSync(path, { recursive: true });
+    for (const path of [this.home, this.fakeBin, this.repo]) mkdirSync(path, { recursive: true });
     this.installFakes();
     this.writeCoordinator();
-    this.writeDeliveryControl();
   }
 
   private installFakes(): void {
@@ -155,55 +136,15 @@ export class Workspace {
     );
   }
 
-  /** delivery-kit's control record, which coordination commands must leave unchanged. */
-  private writeDeliveryControl(): void {
-    const updatedAt = "2026-11-09T20:00:00.000Z";
-    this.write(
-      "delivery-control.json",
-      JSON.stringify({
-        schema: 1,
-        revision: 1,
-        desired: {
-          state: "enabled",
-          reason: "fixture adoption",
-          requester: "game-coordinator",
-          updatedAt,
-          revision: 1,
-        },
-        observed: null,
-        activities: {},
-      }),
-    );
-  }
-
-  /** Base environment: scratch HOME and XDG state, fakes first on PATH. */
+  /** Base environment: scratch HOME, fakes first on PATH. */
   baseEnv(): Record<string, string> {
     const env: Record<string, string> = {
       PATH: `${this.fakeBin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
       HOME: this.home,
-      XDG_STATE_HOME: this.xdgState,
       LANG: "C.UTF-8",
       NODE_OPTIONS: "--no-experimental-sqlite",
     };
     return { ...env, ...this.env };
-  }
-
-  // State helpers. Paths are relative to the game's bus state directory.
-  path(...parts: string[]): string {
-    return join(this.state, ...parts);
-  }
-
-  read(...parts: string[]): string {
-    return readFileSync(this.path(...parts), "utf8");
-  }
-
-  exists(...parts: string[]): boolean {
-    return existsSync(this.path(...parts));
-  }
-
-  write(name: string, content: string): void {
-    mkdirSync(dirname(this.path(name)), { recursive: true });
-    writeFileSync(this.path(name), content);
   }
 
   cleanup(): void {

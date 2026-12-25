@@ -48,23 +48,23 @@ describe("questions", () => {
     );
   });
 
-  it("refuses an unknown question, and an unknown message to cite, with its ID", () => {
+  it("refuses an unknown question with its ID", () => {
     const store = memory();
     expect(() => cancelQuestion(store, TECH_ACTOR, "q-none", "No.")).toThrow(
       "question-unknown: q-none",
-    );
-    expect(() => openQuestion(store, TECH_ACTOR, { message: TECH, title: "Cite?" })).toThrow(
-      `message-unknown: ${TECH}`,
     );
   });
 
   it("treats a repeated open as a no-op and any other reuse as a conflict", () => {
     const store = memory();
-    const options = [{ description: "Recommended", label: "Yes" }, { label: "No" }];
+    const options = ["Yes", "No"];
     openQuestion(store, TECH_ACTOR, { id: "q-a", options, title: "Ship it?" });
     expect(
       openQuestion(store, TECH_ACTOR, { id: "q-a", options, title: "Ship it?" }),
-    ).toMatchObject({ duplicate: true, question: { options } });
+    ).toMatchObject({
+      duplicate: true,
+      question: { options: [{ label: "Yes" }, { label: "No" }] },
+    });
     expect(codeOf(() => openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Other" }))).toBe(
       "id-conflict",
     );

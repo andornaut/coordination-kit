@@ -139,9 +139,6 @@ export interface MessageView {
    */
   readonly senderVerification: "verified" | "declared";
   readonly links: readonly MessageLink[];
-  readonly work: string | null;
-  readonly supersededBy: string | null;
-  readonly evidence: readonly string[];
   readonly body?: string;
 }
 
@@ -158,7 +155,7 @@ export interface WorkItem {
   readonly id: string;
 }
 
-/** The Codex thread of a Codex session's question. Its work dependencies are the question's own. */
+/** The Codex thread of a Codex session's question. */
 export interface CodexQuestionInput {
   readonly thread: string;
 }

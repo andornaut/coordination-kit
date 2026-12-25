@@ -1,17 +1,16 @@
 // Whether a session runs: its wake server's process lives (Claude, Pi and Pi Roam), the Codex
-// control socket lists its thread as loaded (Codex), or its live marker exists (Mistral). A Claude
+// control socket lists its thread as loaded (Codex), or its live marker exists (Vibe). A Claude
 // session that never started a wake server runs while its conversation exists.
-// Checked only when a wake target is chosen, by `crew check` and by `app retire`.
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
-import { mistralSessionView } from "../../adapters/mistral/session.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { wakeServerPath } from "../../adapters/shared/wakeFile.ts";
 import { wakeServerLive } from "../../adapters/shared/wakeServer.ts";
+import { vibeSessionView } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 
@@ -155,10 +154,10 @@ export async function sessionStates(
         case "pi":
         case "pi-roam":
           return [session.name, wakeServerLive(layout, session.name)];
-        case "mistral":
+        case "vibe":
           return [
             session.name,
-            mistralSessionView(layout, session.crew, session.conversation) !== null,
+            vibeSessionView(layout, session.crew, session.conversation) !== null,
           ];
         default:
           return [session.name, threads === null ? null : threads.has(session.conversation)];

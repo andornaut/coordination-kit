@@ -6,8 +6,8 @@ import { crewLead } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
-import { messageRow, waitingRows } from "./messages.ts";
-import { derivedId, storeNotice } from "./notices.ts";
+import { messageRow, sendMessage, waitingRows } from "./messages.ts";
+import { derivedId } from "./notices.ts";
 
 /** Counted failed or refused wakes since the crew's last inbox read that trigger one report. */
 const WAKE_FAILURE_THRESHOLD = 3;
@@ -61,18 +61,15 @@ export function reportWakeFailures(store: Store, layout: Layout, crew: string): 
   }
   const wakes = JSON.parse(row.wakes as string) as string[];
   const unread = waitingRows(store, crew, ["sent"]).map((message) => message.id as string);
-  const header =
-    `Wakes for ${crew} keep failing: ${Number(row.count)} refused or failed wakes since its ` +
-    "last inbox read.";
   const body = [
-    header,
+    `Wakes for ${crew} keep failing: ${Number(row.count)} refused or failed wakes since its ` +
+      "last inbox read.",
     `Wakes: ${listed(wakes)}.`,
     `Unread messages: ${unread.length === 0 ? "none" : listed(unread)}.`,
     "Check the crew's sessions, then have it read its inbox.",
   ].join("\n");
-  const notice = {
+  sendMessage(store, WATCHDOG_ACTOR, {
     body,
-    fallback: header,
     id,
     links: [
       { kind: "event-kind", ref: WAKE_FAILURE_REPORT },
@@ -81,7 +78,6 @@ export function reportWakeFailures(store: Store, layout: Layout, crew: string): 
       ...unread.slice(0, LISTED).map((ref) => ({ kind: "message", ref })),
     ],
     to: coordinator,
-  };
-  const stored = storeNotice(store, WATCHDOG_ACTOR, notice);
-  return stored ? coordinator : null;
+  });
+  return coordinator;
 }

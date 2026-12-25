@@ -140,7 +140,7 @@ const CREW_FIELDS = new Set(["blockOwner", "by", "owner", "crew"]);
 const APP_FIELDS = new Set(["app", "repository"]);
 
 /** Fields whose string value is a work reference, `APP:WORK_ID`. */
-const WORK_FIELDS = new Set(["dependsOn", "item", "parent", "work"]);
+const WORK_FIELDS = new Set(["item", "parent", "work"]);
 
 /** Fields whose string value is a session name. */
 const SESSION_FIELDS = new Set(["bySession", "lead", "session"]);

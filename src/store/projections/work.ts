@@ -146,7 +146,6 @@ const left = (index: ProjectionIndex, event: StoredEvent): void => {
   }
 };
 
-/** Work records. */
 export const WORK_PROJECTION: Projection = {
   apply: {
     "session.left": left,

@@ -110,42 +110,6 @@ describe("dispatcher", () => {
     },
   );
 
-  it("shows --since and --audit only with --state closed and --resolve for work sync", async () => {
-    const help = async (...words: string[]) => (await dispatch("help", ...words)).out;
-    expect(await help("work", "list")).toContain(
-      "work list --state closed [--since DATE] [--audit]",
-    );
-    expect(await help("work", "sync")).toContain(
-      "work sync [APP] [--resolve ID=local|published]...",
-    );
-  });
-
-  it("shows positional IDs in exact help and topics", async () => {
-    const topic = await dispatch("help", "question");
-    expect(topic.out).toContain("question open [ID] --title TEXT");
-    const exact = await dispatch("question", "open", "--help");
-    expect(exact.out).toContain(
-      "question open [ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL]...",
-    );
-    expect((await dispatch("msg", "close", "--help")).out).toContain(
-      "msg close ID... [--work [APP:]WORK_ID]",
-    );
-    expect((await dispatch("help", "crew")).out).toContain("crew check [CREW...]");
-    // `--crew` of `work new` is an address of the item's app; of `init`, a crew name.
-    expect((await dispatch("work", "new", "--help")).out).toContain("[--crew ADDRESS]");
-    const init = (await dispatch("init", "--help")).out;
-    expect(init).toContain("[--crew CREW]...");
-    expect(init).toContain("give --app when that is not lowercase letters, digits, '-' and '_'");
-    expect(init).toContain("--short, the same form in at most eight characters");
-    expect((await dispatch("help", "work")).out).toContain("work close WORK [--ci-timeout ");
-    const msg = (await dispatch("help", "msg")).out;
-    expect(msg).toContain("msg history [ADDRESS...]");
-    expect(msg).toContain(
-      "msg send --to ADDRESS|APP:WORK_ID [--from ADDRESS] [--key KEY] " +
-        "--body-file FILE [--link KIND:ID]... [--fyi]",
-    );
-  });
-
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
     expect(commands).toHaveLength(3);

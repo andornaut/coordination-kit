@@ -290,7 +290,7 @@ describe("summary start and close", () => {
       expect(await main(io, args)).toBe(EXIT_REFUSED);
       return io.output().err;
     };
-    expect(await refused("work", "file", "sk-0003")).toMatch(
+    expect(await refused("work", "take", "sk-0003")).toMatch(
       /docs\/summaries .* covers this work.*work-file-missing/u,
     );
     // The next run keeps what is covered, and no new item reuses a covered ID.

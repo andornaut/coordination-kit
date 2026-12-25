@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { GIT_OBJECT_ID } from "../core/ids.ts";
-import { canonicalJson, sha256 } from "../store/eventCodec.ts";
+import { GIT_OBJECT_ID, sha256Hex } from "../core/ids.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { ITEM_ID } from "./apps.ts";
 import { type Entry, entryKey, type Item, type Journal } from "./journal.ts";
@@ -488,5 +488,5 @@ export function transport(
 }
 
 export function cursorPath(directory: string, app: string) {
-  return join(directory, `work-sync-${sha256(app)}.json`);
+  return join(directory, `work-sync-${sha256Hex(app)}.json`);
 }

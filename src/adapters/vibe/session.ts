@@ -22,7 +22,7 @@ import { isRecord } from "../../core/validate.ts";
 import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
 import { type Frontend, type ProcessIdentity, processIdentity } from "../shared/process.ts";
 
-export class MistralHookError extends Error {
+export class VibeHookError extends Error {
   readonly code: "caller-bound" | "caller-unbound";
 
   constructor(code: "caller-bound" | "caller-unbound") {
@@ -32,7 +32,7 @@ export class MistralHookError extends Error {
 }
 
 /** The nearest live Vibe TUI ancestor of this CLI invocation. */
-export function mistralAncestor(): ProcessIdentity | null {
+export function vibeAncestor(): ProcessIdentity | null {
   let pid = process.ppid;
   const seen = new Set<number>();
   while (pid > 0 && !seen.has(pid)) {
@@ -49,14 +49,14 @@ export function mistralAncestor(): ProcessIdentity | null {
   return null;
 }
 
-interface MistralMarker extends Frontend {
+interface VibeMarker extends Frontend {
   readonly schema: 1;
   readonly crew: string;
   readonly active: boolean;
 }
 
 function markerDirectory(layout: Layout): string {
-  return join(layout.varDir, "mistral-sessions");
+  return join(layout.varDir, "vibe-sessions");
 }
 
 function checkout(layout: Layout, crew: string): string | null {
@@ -107,7 +107,7 @@ function markerJson(layout: Layout, name: string): unknown {
 }
 
 /** Read the marker for this process generation, including an inactive predecessor. */
-function readMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+function readMarker(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
   try {
     if (!markerDirectoryExists(layout)) {
       return null;
@@ -141,14 +141,14 @@ function readMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | 
   }
 }
 
-function liveMarker(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+function liveMarker(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
   const marker = readMarker(layout, identity);
   const cwd = liveCwd(identity);
   return marker?.active === true && cwd !== null && inside(marker.cwd, cwd) ? marker : null;
 }
 
 /** Later shell calls must run in the registered checkout, including its subdirectories. */
-export function mistralSession(layout: Layout, identity: ProcessIdentity): MistralMarker | null {
+export function vibeSession(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
   const marker = liveMarker(layout, identity);
   try {
     return marker !== null &&
@@ -162,12 +162,12 @@ export function mistralSession(layout: Layout, identity: ProcessIdentity): Mistr
 }
 
 /** All live active markers for a native UUID, or null if the inventory cannot be read. */
-function liveMarkers(layout: Layout, conversation: string): MistralMarker[] | null {
+function liveMarkers(layout: Layout, conversation: string): VibeMarker[] | null {
   try {
     if (!markerDirectoryExists(layout)) {
       return null;
     }
-    const matches: MistralMarker[] = [];
+    const matches: VibeMarker[] = [];
     for (const name of readdirSync(markerDirectory(layout))) {
       const match = /^([1-9]\d*)\.json$/u.exec(name);
       if (match === null) {
@@ -188,8 +188,8 @@ function liveMarkers(layout: Layout, conversation: string): MistralMarker[] | nu
   }
 }
 
-/** Exactly one live active marker for the crew's registered conversation (including a target). */
-export function mistralSessionView(
+/** Exactly one live active marker for the crew's registered conversation. */
+export function vibeSessionView(
   layout: Layout,
   crew: string,
   conversation: string,
@@ -202,23 +202,23 @@ export function mistralSessionView(
 }
 
 /** Match the same process generation through the shared uniqueness check. */
-function uniqueLiveMarker(layout: Layout, marker: MistralMarker): boolean {
-  const view = mistralSessionView(layout, marker.crew, marker.conversation);
+function uniqueLiveMarker(layout: Layout, marker: VibeMarker): boolean {
+  const view = vibeSessionView(layout, marker.crew, marker.conversation);
   return view?.pid === marker.pid && view.startTime === marker.startTime;
 }
 
-function writeMarker(layout: Layout, marker: MistralMarker): void {
+function writeMarker(layout: Layout, marker: VibeMarker): void {
   writeJsonDurable(join(markerDirectory(layout), `${marker.pid}.json`), marker);
 }
 
-const MARKER_LOCK = "mistral-sessions.lock";
+const MARKER_LOCK = "vibe-sessions.lock";
 
 /**
  * Run `body` under the lock of the hooks, with a function that gives each marker of the crew
  * `from` the crew `to`, each file replaced whole. Without a marker directory there is nothing to
  * lock or to rename.
  */
-export function withMistralMarkers<T>(
+export function withVibeMarkers<T>(
   layout: Layout,
   body: (rename: (from: string, to: string) => void) => T,
 ): T {
@@ -247,40 +247,40 @@ export function withMistralMarkers<T>(
 
 /** Serialize asynchronous start/end hooks so a stale end cannot overwrite a newer start. */
 function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
-  const identity = mistralAncestor();
+  const identity = vibeAncestor();
   if (identity === null) {
-    throw new MistralHookError("caller-unbound");
+    throw new VibeHookError("caller-unbound");
   }
   if (lstatSync(layout.varDir, { throwIfNoEntry: false }) === undefined) {
     mkdirSync(layout.varDir, { mode: 0o700, recursive: true });
   }
   if (!lstatSync(layout.varDir).isDirectory()) {
-    throw new MistralHookError("caller-unbound");
+    throw new VibeHookError("caller-unbound");
   }
   if (lstatSync(markerDirectory(layout), { throwIfNoEntry: false }) === undefined) {
     mkdirSync(markerDirectory(layout), { mode: 0o700, recursive: true });
   }
   if (!markerDirectoryExists(layout)) {
-    throw new MistralHookError("caller-unbound");
+    throw new VibeHookError("caller-unbound");
   }
   return withLock(join(layout.varDir, MARKER_LOCK), () => run(identity));
 }
 
 /** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */
-export function withMistralStart<T>(
+export function withVibeStart<T>(
   layout: Layout,
   crew: string,
   raw: unknown,
-  joinCrew: (marker: MistralMarker, previous: MistralMarker | null, source: string) => Promise<T>,
+  joinCrew: (marker: VibeMarker, previous: VibeMarker | null, source: string) => Promise<T>,
 ): Promise<T> {
   return withHook(layout, async (identity) => {
     // Child session hooks carry a parent ID and cannot retire the main session marker.
     if (isRecord(raw) && raw.parent_session_id != null) {
-      throw new MistralHookError("caller-unbound");
+      throw new VibeHookError("caller-unbound");
     }
     const previous = readMarker(layout, identity);
     if (previous !== null && previous.crew !== crew) {
-      throw new MistralHookError("caller-bound");
+      throw new VibeHookError("caller-bound");
     }
     if (previous !== null) {
       writeMarker(layout, { ...previous, active: false });
@@ -297,9 +297,9 @@ export function withMistralStart<T>(
       liveCwd(identity) !== cwd ||
       !inside(cwd, realpathSync(process.cwd()))
     ) {
-      throw new MistralHookError("caller-unbound");
+      throw new VibeHookError("caller-unbound");
     }
-    const marker: MistralMarker = {
+    const marker: VibeMarker = {
       active: true,
       conversation: raw.session_id,
       crew,
@@ -309,7 +309,7 @@ export function withMistralStart<T>(
       startTime: identity.startTime,
     };
     if (liveMarkers(layout, marker.conversation)?.length !== 0) {
-      throw new MistralHookError("caller-unbound");
+      throw new VibeHookError("caller-unbound");
     }
     const predecessor =
       previous !== null && liveMarkers(layout, previous.conversation)?.length === 0
@@ -323,7 +323,7 @@ export function withMistralStart<T>(
 }
 
 /** A delayed end hook only retires the matching conversation in this process generation. */
-export function mistralSessionEnd(layout: Layout, crew: string, raw: unknown) {
+export function vibeSessionEnd(layout: Layout, crew: string, raw: unknown) {
   return withHook(layout, (identity) => {
     if (
       !isRecord(raw) ||
@@ -331,11 +331,11 @@ export function mistralSessionEnd(layout: Layout, crew: string, raw: unknown) {
       raw.parent_session_id !== null ||
       !isCanonicalUuid(raw.session_id)
     ) {
-      throw new MistralHookError("caller-unbound");
+      throw new VibeHookError("caller-unbound");
     }
     const marker = readMarker(layout, identity);
     if (marker !== null && marker.crew !== crew) {
-      throw new MistralHookError("caller-bound");
+      throw new VibeHookError("caller-bound");
     }
     const retired = marker?.active === true && marker.conversation === raw.session_id;
     if (retired) {

@@ -5,16 +5,13 @@ import { splitCrewKey } from "../../core/address.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { addressedCrews } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import type { Store } from "../db.ts";
-import { waitingRows } from "../messages/messages.ts";
-import { wakeContext, wakeRecipient, type WakeStatus } from "../messages/wake.ts";
+import { type OwnerWake, wakeOwner } from "../messages/service.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
-import { ensure, type WorkItem, type WorkRef } from "../types.ts";
+import { ensure, type WorkItem } from "../types.ts";
 import {
   cancelQuestion,
   listQuestions,
   openQuestion,
-  type QuestionOption,
   questionOwner,
   type QuestionState,
   type QuestionView,
@@ -43,12 +40,6 @@ export interface QuestionOutput {
   readonly duplicate: boolean;
 }
 
-interface OwnerWake {
-  readonly status: WakeStatus;
-  /** When a direct wake could not surface the messages, the caller can pull them when safe. */
-  readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
-}
-
 export interface AnswerOutput extends QuestionOutput {
   /**
    * The work file's line that answers the question, else the line to add, numbered one above the
@@ -56,21 +47,6 @@ export interface AnswerOutput extends QuestionOutput {
    */
   readonly decisionLine: string;
   readonly wake: OwnerWake;
-}
-
-/** Wake each session of `crew` that has messages offered to it, as `wakeRecipient` does. */
-export async function wakeOwner(
-  context: StoreServiceContext,
-  store: Store,
-  crew: string,
-): Promise<OwnerWake> {
-  const wake = await wakeRecipient(wakeContext(context, store), crew);
-  const deferred = wake.status !== "accepted" && wake.status !== "none";
-  const count = deferred ? waitingRows(store, crew, ["sent"]).length : 0;
-  return {
-    ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
-    status: wake.status,
-  };
 }
 
 /**
@@ -88,23 +64,19 @@ export async function storeQuestionOpen(
   context: StoreServiceContext & { readonly reservedQuestionId?: string },
   request: {
     readonly id?: string;
-    readonly message?: string;
     readonly title: string;
     readonly work?: WorkItem;
-    readonly options?: readonly QuestionOption[];
-    readonly dependsOn?: readonly WorkRef[];
+    readonly options?: readonly string[];
   },
 ): Promise<QuestionOutput> {
   const crews = registry(context);
   const actor = identifySession(crews, context.env, context.layout);
   const harness = sessionNamed(crews, actor.session)!.harness;
-  const { dependsOn, work, ...question } = request;
+  const { work, ...question } = request;
   const input = {
     ...question,
     ...(work === undefined ? {} : { work: ownedWork(actor.crew, work) }),
     harness,
-    ...(dependsOn === undefined ? {} : { dependsOn }),
-    ...(harness === "codex" ? { codex: { thread: actor.conversation } } : {}),
   };
   return withStore(context, (store) => ({
     ...openQuestion(store, actor, input, context.reservedQuestionId),
@@ -119,7 +91,7 @@ export async function storeQuestionOpen(
 export function storeQuestionAnswer(
   context: AnswerContext,
   id: string,
-  request: { readonly text: string; readonly by?: string; readonly work?: WorkItem },
+  request: { readonly text: string; readonly work?: WorkItem },
 ): Promise<AnswerOutput> {
   const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, async (store) => {

@@ -173,9 +173,8 @@ describe("journal validation", () => {
     expect(check(started, entry("work.evidence", { sha: "a".repeat(40), stage: "merged" }))).toBe(
       "work-journal-invalid: the journal: sk-0001: work.evidence: not a shared kind",
     );
-    expect(check({ ...started, crew: "other-crew" })).toBe(
-      "work-journal-invalid: the journal: sk-0001: work.started: not by its owner",
-    );
+    // The app at `.` may start another crew's item.
+    expect(check({ ...started, crew: "other-crew" })).toBeNull();
   });
 
   it("names an item whose ID is not a work ID, and keeps only the valid items", () => {

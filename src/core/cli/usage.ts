@@ -10,21 +10,30 @@ export interface CommandSpec {
   readonly options: Options;
   /**
    * The accepted forms. Each lists the options it takes in help order; a trailing `?` marks one
-   * as optional, `NAME=VALUE` takes one fixed value, and an upper-case token such as `ID`,
-   * `ADDRESS...`, `[ID]` or `[ADDRESS...]` is a positional argument. Every option appears in at
-   * least one form.
+   * as optional, `A|B` takes one of the two, `NAME=VALUE` takes one fixed value, and an upper-case
+   * token such as `ID`, `ADDRESS...`, `[ID]` or `[ADDRESS...]` is a positional argument. Every
+   * option appears in at least one form.
    */
   readonly forms: readonly (readonly string[])[];
 }
 
-function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec, token: string) {
+function flag(
+  placeholders: Readonly<Record<string, string>>,
+  spec: CommandSpec,
+  token: string,
+): string {
   // An upper-case token such as `ID`, `APP/OLD`, `ADDRESS...` or `[ADDRESS...]` names a positional
   // argument and prints as written.
   if (/^(?:[A-Z][A-Z_/]*(?:\.\.\.)?|\[[A-Z][A-Z_/]*(?:\.\.\.)?\])$/.test(token)) {
     return token;
   }
   const optional = token.endsWith("?");
-  const [name = "", fixed] = (optional ? token.slice(0, -1) : token).split("=");
+  const names = optional ? token.slice(0, -1) : token;
+  if (names.includes("|")) {
+    const choices = names.split("|").map((name) => flag(placeholders, spec, name));
+    return optional ? `[${choices.join(" | ")}]` : `(${choices.join(" | ")})`;
+  }
+  const [name = "", fixed] = names.split("=");
   const option = spec.options[name];
   if (option === undefined) {
     throw new Error(`help names an unknown option --${name}`);

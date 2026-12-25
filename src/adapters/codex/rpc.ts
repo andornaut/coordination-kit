@@ -250,7 +250,7 @@ export async function connectControl(deadline: number, socketPath: string): Prom
     ]).finally(() => clearTimeout(timer));
     await connection.call("initialize", {
       capabilities: { experimentalApi: true },
-      clientInfo: { name: "hourly-unblock", version: "1" },
+      clientInfo: { name: "coordination-kit", version: "1" },
     });
     connection.send({ method: "initialized" });
   } catch (error) {

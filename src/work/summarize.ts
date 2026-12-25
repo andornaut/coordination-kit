@@ -35,7 +35,7 @@ import { committedCovers, committedWorkFiles, indexInvalid, isClosed } from "./c
 import type { WorkContext } from "./context.ts";
 import { relink, withoutLinks } from "./relink.ts";
 import { summaryInstructions } from "./summaryInstructions.ts";
-import { worktreeFor } from "./worktree.ts";
+import { callerWorktree, worktreeFor } from "./worktree.ts";
 
 /** Which closed work files to summarize: those closed before an instant, or the first `count`. */
 export type SummarySelection = { readonly before: string } | { readonly count: number };
@@ -141,7 +141,7 @@ const unfinished = (record: WorkRecord | undefined) =>
   record !== undefined && record.finishedAt === null;
 
 const appRoot = (context: WorkContext, app: App) =>
-  join(worktreeFor(context, appCheckout(app)), app.within);
+  join(worktreeFor(callerWorktree(context), appCheckout(app)), app.within);
 
 const summaryLimits = (context: WorkContext, app: App): SummaryLimits =>
   context.layout.config.apps[app.id]!.summaries;
@@ -354,7 +354,7 @@ export async function closeSummary(
   if (problems.length > 0) {
     return { ...base, deleted: [], problems, relinked: [] };
   }
-  const top = worktreeFor(context, appCheckout(app));
+  const top = worktreeFor(callerWorktree(context), appCheckout(app));
   const deleting = new Map(present.map((id) => [workFilePath(app, id), id]));
   const index = posix.join(app.within, SUMMARY_DIR, SUMMARY_INDEX);
   const relinked =

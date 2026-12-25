@@ -11,11 +11,12 @@ import {
   problemLine,
   textOf,
 } from "../core/cli/text.ts";
+import { selectApp } from "../work/apps.ts";
+import type { WorkContext } from "../work/context.ts";
 import { closeSummary, startSummary, type SummarySelection } from "../work/summarize.ts";
 import { formatCovers, parseIds, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
-import { selectApp } from "./workJournal.ts";
 
 export const SUMMARY_START_OPTIONS = {
   before: { type: "string" },
@@ -172,12 +173,15 @@ function closeText({ app, deleted, directory, problems, relinked, warnings }: Cl
 
 const summary = verbFamily(workContext);
 
+const appOf = ({ apps, cwd, git }: WorkContext, name: string | undefined) =>
+  selectApp(git, apps, cwd, name);
+
 export const summaryStart = summary(
   "summary start",
   SUMMARY_START_OPTIONS,
   (context, values, [app]) => {
     const selected = selection(values);
-    return startSummary(context, selectApp(context, app), selected);
+    return startSummary(context, appOf(context, app), selected);
   },
   startText,
   ["[APP]"],
@@ -192,7 +196,7 @@ export const summaryClose = summary(
     if (uncited === null) {
       throw new Usage("--uncited takes work IDs and ranges, such as ck-0001 to ck-0004, ck-0009");
     }
-    const result = await closeSummary(hostname(), context, selectApp(context, app), uncited);
+    const result = await closeSummary(hostname(), context, appOf(context, app), uncited);
     const named = <P extends object>(problem: P) => ({ ...problem, subject: result.app });
     return {
       ...result,

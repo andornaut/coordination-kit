@@ -35,7 +35,7 @@ import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { renameText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
-export interface Plan extends RenameStep {
+interface Plan extends RenameStep {
   /** The app the rename changes: FROM's app, which TO keeps for a crew. */
   readonly app: string;
   /** Each configured crew key and its new key. */
@@ -47,7 +47,7 @@ export interface Plan extends RenameStep {
 }
 
 /** One change of names, as `renameNames` applies it. */
-export interface NameChange {
+interface NameChange {
   /** Check the names against the store and work out what changes. */
   readonly plan: (store: Store) => Plan;
   /** The raw configuration that names the result. */

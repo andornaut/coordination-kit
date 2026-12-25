@@ -225,7 +225,7 @@ describe("text output", () => {
         `State: blocked\nBlocked: Waits\nFor ${parent} to clear\nParent: sample-game:sg-0001\n` +
         `Session: ${KIT}, which is stopped\n`,
     );
-    const review = `Next: work review ${item}\n`;
+    const review = `Next: work ready ${item} --summary TEXT --evidence REF\n`;
     expect(await work("unblock", "sk-0001")).toBe(`Unblocked ${item}\n${review}`);
     expect(await work("unblock", "sk-0001")).toBe(`${item} is not blocked\n${review}`);
     expect(await work("review", "sk-0001")).toMatch(
@@ -236,7 +236,9 @@ describe("text output", () => {
     const recorded = `${item} is ready, with this summary and evidence\n`;
     expect(await ready("First")).toContain(recorded);
     expect(await ready("First")).toBe(
-      `${item} is already ready, with the same summary and evidence\nNext: work close ${item}\n`,
+      `${item} is already ready, with the same summary and evidence\n` +
+        "Next: push status: done in docs/work/sk-0001.md on the default branch, " +
+        `then work close ${item}\n`,
     );
     expect(await ready("Second")).toContain(recorded);
     const history = await work("history", "sk-0001");
@@ -244,7 +246,6 @@ describe("text output", () => {
     expect(history).toContain(` ready by ${KIT}: Second; ci:1\n`);
     expect(await work("drop", "sk-0001")).toBe(`Dropped ${item}\n`);
     expect(await work("drop", "sk-0001")).toBe(`No session has ${item}\n`);
-    expect(await work("file", "sk-0001", "--format", "json")).toBe("docs/work/sk-0001.md\n");
     expect(
       await work("new", "sk-0002", "--title", "New", "--scope", "Do it.", "--ai-review", "off"),
     ).toBe(
@@ -264,7 +265,7 @@ describe("text output", () => {
     ["a".repeat(40), `its released commit ${"a".repeat(12)}`],
     [
       "b".repeat(40),
-      `the later commit ${"b".repeat(12)}, as its released commit ${"a".repeat(12)} has no runs,`,
+      `the later commit ${"b".repeat(12)}, as its released commit ${"a".repeat(12)} has no complete CI result,`,
     ],
   ])("names the commit whose CI keeps an item open: %s", (sha, where) => {
     const result = {
@@ -304,6 +305,12 @@ describe("text output", () => {
       out:
         "Recorded here; the next work command shares it (work-remote-unreachable)\n" +
         "Next: work close sample:s-0001, once CI passes\n",
+    });
+    const ci = { runs: [{ name: "build", state: "cancelled" as const }], sha };
+    expect(closeText({ ...result, ci: { ...ci, state: "cancelled" } })).toMatchObject({
+      err:
+        `error: sample:s-0001: stays open: CI on ${where} was cancelled\n` +
+        "error: sample:s-0001: CI run build: cancelled\n",
     });
   });
 });

@@ -104,13 +104,3 @@ describe("identifyCaller for a Codex child thread", () => {
     ).toThrow("caller-unbound");
   });
 });
-
-describe("sessionOf", () => {
-  it("names the one set harness variable, or none", () => {
-    expect(sessionOf({})).toBeNull();
-    expect(sessionOf({ CODEX_THREAD_ID: ART })).toEqual({ harness: "codex", conversation: ART });
-    expect(() => sessionOf({ CLAUDE_CODE_SESSION_ID: TECH, CODEX_THREAD_ID: ART })).toThrow(
-      "caller-ambiguous",
-    );
-  });
-});

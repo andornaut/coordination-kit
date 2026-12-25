@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { withMistralMarkers } from "../adapters/mistral/session.ts";
+import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
@@ -65,10 +65,7 @@ function unnamedOwners(root: string, from: string, to: string) {
 }
 
 /** Apply `crew add APP/NEW`. */
-export async function addCrew(
-  context: StoreServiceContext,
-  address: string,
-): Promise<CrewAddOutput> {
+async function addCrew(context: StoreServiceContext, address: string): Promise<CrewAddOutput> {
   const { layout } = context;
   const { app, crew } = parseAddress(address);
   if (crew === null) {
@@ -122,7 +119,7 @@ export async function addCrew(
   }
   const step = { from: app, kind: "crew" as const, to: main };
   // The marker lock comes first, as in the hooks, which join under it.
-  const output = await withMistralMarkers(layout, (renameMarkers) =>
+  const output = await withVibeMarkers(layout, (renameMarkers) =>
     renameNames(context, {
       applied: () => renameMarkers(app, main),
       command: "crew add",
@@ -162,7 +159,6 @@ export async function addCrew(
   };
 }
 
-/** `crew add APP/NEW`. */
 export const crewAdd: Handler = storeVerb(
   "crew add",
   {},

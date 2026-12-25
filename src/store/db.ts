@@ -65,6 +65,16 @@ function layoutJournal(layout: Layout): { readonly path: string; readonly exists
   return { exists: existsSync(join(path, "writer.lock")), path };
 }
 
+/** Refuse state that Git does not ignore in a root without a store; a store proves the check. */
+export function requireIgnoredState(context: StoreContext, layout: Layout): void {
+  if (
+    !layoutJournal(layout).exists &&
+    !isIgnored(systemGit(context.env), layout.root, `${STATE_DIR_NAME}/coordination/`)
+  ) {
+    throw new StoreError("state-not-ignored");
+  }
+}
+
 /** One view of a file journal, or a disposable replay used to inspect a detached snapshot. */
 export class Store {
   readonly path: string;
@@ -109,14 +119,8 @@ export class Store {
 
   /** Open the layout's store for writing. Creating it requires Git to ignore the journal. */
   static forLayout(context: StoreContext, layout: Layout): Store {
-    const { exists, path } = layoutJournal(layout);
-    if (
-      !exists &&
-      !isIgnored(systemGit(context.env), layout.root, `${STATE_DIR_NAME}/coordination/`)
-    ) {
-      throw new StoreError("state-not-ignored");
-    }
-    return Store.open(context.clock, path);
+    requireIgnoredState(context, layout);
+    return Store.open(context.clock, storePath(layout));
   }
 
   /** Open the layout's store read-only, or null when it has none. */

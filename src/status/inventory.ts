@@ -53,17 +53,14 @@ export interface InventoryItem {
   readonly closedAt: string | null;
   /** The released commit `work close` recorded; null otherwise. */
   readonly commit: string | null;
-  /** Whether the work file's `approved` names the user. */
-  readonly userOriginated: boolean;
   /** The session the item is assigned to, or null. */
   readonly assignee: string | null;
   /** Whether a session ever took the item. */
   readonly started: boolean;
 }
 
-/** Every configured app's items, open and closed. */
+/** Every configured app's items, open and closed, by app and ID. */
 export interface WorkInventory {
-  readonly root: string;
   readonly store: StoreWorkSnapshot["state"];
   readonly apps: readonly AppStatus[];
   readonly items: readonly InventoryItem[];
@@ -110,7 +107,6 @@ function inventoryItem(
     title: string | null;
     owner: string | null;
     status: string | null;
-    approved: string | null;
     superseded: boolean;
   },
 ): InventoryItem {
@@ -127,7 +123,6 @@ function inventoryItem(
     owner: work.owner ?? record?.owner ?? null,
     started: record?.startedAt != null,
     title: work.title,
-    userOriginated: /^user\b/i.test(work.approved ?? ""),
   };
 }
 
@@ -156,7 +151,6 @@ function appItems(
   }
   return works.map(({ fields, id }) =>
     inventoryItem(app.id, id, storeWork.records.get(`${app.id}\n${id}`) ?? null, {
-      approved: text(fields.approved),
       owner: workOwner(app, fields),
       status: text(fields.status),
       superseded: supersededBy.has(id),
@@ -227,7 +221,6 @@ export function collectInventory(git: GitRunner, root: string): WorkInventory {
       ? []
       : [
           inventoryItem(app, record.id, record, {
-            approved: null,
             owner: null,
             status: null,
             superseded: false,
@@ -235,17 +228,14 @@ export function collectInventory(git: GitRunner, root: string): WorkInventory {
           }),
         ];
   });
-  const order = new Map(apps.map((app, index) => [app.id, index]));
   const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(
     (left, right) =>
-      (order.get(left.app) ?? apps.length) - (order.get(right.app) ?? apps.length) ||
-      left.app.localeCompare(right.app) ||
+      (left.app < right.app ? -1 : left.app > right.app ? 1 : 0) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
   return {
     apps: reports.map(({ status }) => status),
     items,
-    root: layout.root,
     store: storeWork.state,
     ...(storeWork.failure === undefined ? {} : { [inventoryStoreFailure]: storeWork.failure }),
   };

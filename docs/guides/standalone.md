@@ -86,8 +86,8 @@ ck work ready ops-0001 \
 ck work show ops-0001
 ```
 
-`work ready` records the summary and evidence references on the item. Use `work close ID` once
-the work file on the default branch says `cancelled`. To make an item wait for another, block it
+`work ready` records the summary and evidence references on the item. To cancel an item, set
+`status: cancelled` in its work file on the default branch and run `work close ID`. To make an item wait for another, block it
 with `ck work block ID --reason TEXT`.
 
 ## Review and merge
@@ -160,12 +160,12 @@ ck msg send --to ops/implementation \
   --body "Please include the valid-name fixture result in the check report."
 ```
 
-Implementation pulls its inbox, acts on the request and records handling with the exact message
-ID the inbox returned.
+Implementation pulls its inbox, acts on the request and closes the message by the exact ID
+the inbox returned.
 
 ```sh
 ck msg inbox
-ck msg close "${message_id:?}" --evidence "${updated_check_report:?}"
+ck msg close "${message_id:?}"
 ```
 
 Anyone can read the message, its state and its wake diagnostics with `ck msg show "$message_id"`.

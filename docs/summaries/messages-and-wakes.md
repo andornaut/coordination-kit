@@ -8,7 +8,7 @@ read-when: You change sending, the inbox, closing or how unread messages wake a 
 `msg send`, `msg inbox`, `msg show`, `msg close` and `msg history` form the one message path. A send
 stores the message first, then attempts a guarded wake. Recipients pull their messages. Each harness
 has one wake adapter: a wake file for Claude, Pi and Pi Roam, which `wake serve` or `harness wakes`
-announces, and the control socket for Codex. A Mistral session reads its inbox by hand.
+announces, and the control socket for Codex. A Vibe session reads its inbox by hand.
 
 ## Decisions
 
@@ -19,9 +19,8 @@ announces, and the control socket for Codex. A Mistral session reads its inbox b
 - A plain shell sends as the operator, and `--from` names a declared sender without a session. Each
   message reports its sender as `verified` or `declared`. A session that no crew has is refused as
   `caller-unbound` (ck-0184).
-- A request that needs a user decision is recorded with `question open --message`, which stores the
-  message ID and body digest. `msg close --question` accepts only the user's recorded answer to that
-  question (ck-0162).
+- `msg close` takes only message IDs. A close records no work item, successor, question or evidence,
+  and a question names no message.
 - `msg send` returns the same JSON on every harness: a wake status with reason codes and safe
   references, never native payloads (ck-0017). Repeating a send with the same `--key` and addressee
   returns the stored message (ck-0184). It attempts a wake only while the message is untaken and no
@@ -51,8 +50,6 @@ announces, and the control socket for Codex. A Mistral session reads its inbox b
 - A queued Codex notice is reported separately from an unreadable queue:
   `native-notice-already-queued` and `native-notice-queue-*` (ck-0062).
 - `msg show` gives the first and the latest wake of a message and the next safe action (ck-0062).
-- `msg close --work` records the item a message continues in, without checking that the item exists
-  or is open (ck-0254).
 - A wake notice gives the number of waiting messages, up to three senders and the exact inbox
   command, never message text (ck-0261).
 

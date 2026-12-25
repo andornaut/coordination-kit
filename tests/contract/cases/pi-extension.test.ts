@@ -7,7 +7,7 @@ import { realpathSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import coordinationKit from "../../../extensions/pi.ts";
-import { CLI } from "../lib/adapter.ts";
+import { CLI, FAST_POLLS } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
@@ -79,6 +79,7 @@ describe("Pi extension", () => {
   it("relays wakes and follows /new but not a fork", async () => {
     const ws = workspace();
     vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
+    vi.stubEnv("NODE_OPTIONS", FAST_POLLS);
     const crew = `${ws.game}/tech`;
     cli(ws, ["crew", "join", crew, "--harness", "pi", "--conversation", FIRST]);
     const first = new Pi(ws, FIRST);

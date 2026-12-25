@@ -29,9 +29,8 @@ its inbox rather than receiving a payload.
 - **Safe retries.** A send key derives the message ID, so an unattended sender can retry without
   duplicating a message. A refusal exits 3 and a transient failure 1, so a runner knows when a
   retry can help.
-- **Explicit disposition.** A message stays open until its recipient closes it as handled or
-  superseded, optionally naming the work item it continues in. One sent for information only needs
-  no wake and no reply, so the read that shows it closes it. There is no
+- **Explicit disposition.** A message stays open until its recipient closes it. One sent for
+  information only needs no wake and no reply, so the read that shows it closes it. There is no
   deferral state: a wait belongs to the work item or question it depends on. An inbox read
   prints every open message, so its output depends only on the open set. It prints text, with
   each body indented so that a body cannot imitate another message, and names the next command.

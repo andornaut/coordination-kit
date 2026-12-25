@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -27,7 +28,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { CALLER_UNBOUND } from "../../testCli.ts";
+import { CALLER_UNBOUND, refusalLine } from "../../testCli.ts";
 import { init } from "./init.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
@@ -388,7 +389,7 @@ describe("standalone init", () => {
 
     expect(await run(init, root, "--app", "sample")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"init-options-unsupported"}\n',
+      err: refusalLine("init-options-unsupported"),
       json: null,
     });
     expect(Object.keys(loadLayout(root).config.apps)).toEqual(["example", "workspace"]);
@@ -485,21 +486,6 @@ describe("standalone init", () => {
     expect(existsSync(join(bare, ".gitignore"))).toBe(false);
   });
 
-  it("writes no forge integration and leaves an ignored config to the user", async () => {
-    const root = fixture();
-    writeFileSync(join(root, ".gitignore"), `${IGNORE}*.json\n`);
-    expect(await run(init, root, "--app", "sample")).toMatchObject({
-      code: EXIT_OK,
-      json: { crews: ["sample"] },
-    });
-    expect(readJson(join(root, "coordination-kit.json"))).toEqual({
-      apps: { sample: { path: "." } },
-      schema: 3,
-    });
-    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(`${IGNORE}*.json\n`);
-    expect(git(root, ["status", "--porcelain"])).not.toContain("coordination-kit");
-  });
-
   it("rejects invalid input and existing managed or symlinked state before overwriting", async () => {
     const root = fixture();
     for (const args of [
@@ -545,7 +531,7 @@ describe("standalone init", () => {
     git(tracked, ["add", "--", ".coordination-kit/fixture"]);
     expect(await run(init, tracked, "--app", "sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"state-dir-tracked"}\n',
+      err: refusalLine("state-dir-tracked"),
     });
   });
 });
@@ -577,11 +563,11 @@ describe("standalone crew join", () => {
     const both = { CLAUDE_CODE_SESSION_ID: REVIEWER, CODEX_THREAD_ID: MAINTAINER };
     expect(await joiner(root, {})("sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"session-required"}\n',
+      err: refusalLine("session-required"),
     });
     expect(await joiner(root, both)("sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"caller-ambiguous"}\n',
+      err: refusalLine("caller-ambiguous"),
     });
     expect(await joiner(root, { CODEX_THREAD_ID: "malformed" })("sample")).toMatchObject({
       code: EXIT_REFUSED,
@@ -673,6 +659,27 @@ describe("standalone crew join", () => {
       );
     }
   });
+});
+
+it("refuses a linked worktree whose primary checkout moved, instead of reading it as a root", async () => {
+  const root = fixture();
+  const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
+  expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_OK });
+  git(root, ["add", "-A"]);
+  git(root, [...identity, "commit", "-qm", "Initial"]);
+  const linked = `${root}-linked`;
+  git(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+  renameSync(root, `${root}-moved`);
+  const env = { CODEX_THREAD_ID: MAINTAINER };
+  for (const argv of [["status"], ["crew", "join", "sample"]]) {
+    // eslint-disable-next-line no-await-in-loop
+    expect(await run((io) => main({ ...io, cwd: linked, env }, argv), linked)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringMatching(/^coordination-kit: git-failed: fatal: not a git repository/u),
+      json: null,
+    });
+  }
+  expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
 });
 
 describe("crew join refreshes the managed instructions", () => {
@@ -889,7 +896,7 @@ describe("workspace init", () => {
     // The options of a new standalone root do not apply.
     expect(await initAt("--app", "games")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"init-options-unsupported"}\n',
+      err: refusalLine("init-options-unsupported"),
     });
   });
 

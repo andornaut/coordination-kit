@@ -68,11 +68,6 @@ interface WakeContext {
   readonly ports?: WakePorts;
 }
 
-/** The wake context of a store service context and its open store. */
-export function wakeContext(context: Omit<WakeContext, "store">, store: Store): WakeContext {
-  return { ...context, store };
-}
-
 export type WakeStatus = WakeOutcome | "coalesced" | "none";
 
 interface WakeResult {
@@ -237,7 +232,7 @@ function checkStoreGuard(context: WakeContext, crew: string, target: Target): Wa
   }
   context.store.refresh();
   const guard = questionGuard(context.store, crew, target.session);
-  return guard.status === "clear" && (target.harness === "mistral" || target.manual === true)
+  return guard.status === "clear" && (target.harness === "vibe" || target.manual === true)
     ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
     : guard;
 }
@@ -390,8 +385,8 @@ const codexWake: WakeAdapter = async (context, crew, target, wake, attempt) => {
   }
 };
 
-/** The wake of each harness but Mistral, whose sessions `checkStoreGuard` refuses. */
-const ADAPTERS: Readonly<Record<Exclude<Harness, "mistral">, WakeAdapter>> = {
+/** The wake of each harness but Vibe, whose sessions `checkStoreGuard` refuses. */
+const ADAPTERS: Readonly<Record<Exclude<Harness, "vibe">, WakeAdapter>> = {
   claude: fileWake,
   codex: codexWake,
   pi: fileWake,
@@ -401,7 +396,7 @@ const ADAPTERS: Readonly<Record<Exclude<Harness, "mistral">, WakeAdapter>> = {
 /**
  * Whether a repeated send of the stored message `id` should attempt a wake: the message is still
  * unread and no wake of it, outstanding or completed, still stands for its session. A first
- * attempt that threw before recording anything leaves the retry to wake under the same guards as
+ * attempt that failed before recording anything leaves the retry to wake under the same guards as
  * a first send.
  */
 export function retryWakeNeeded(context: WakeContext, crew: string, id: string): boolean {
@@ -427,12 +422,26 @@ export function retryWakeNeeded(context: WakeContext, crew: string, id: string):
  * Wake `crew` after a write that may give it messages: `session` alone, else each session of the
  * crew that has messages offered to it, once each. A session gets no wake when nothing is offered
  * to it or when an outstanding wake to it covers every sender of the later messages; a guard may
- * refuse it. The result is the first accepted wake, else the last one attempted, else `none`.
+ * refuse it. The result is the first accepted wake, else the last one attempted, else `none`. An
+ * error is a `failed` wake: the write the wake follows is committed, and a command that failed here
+ * would be run again.
  */
 export async function wakeRecipient(
   context: WakeContext,
   crew: string,
   session?: string,
+): Promise<WakeResult> {
+  try {
+    return await wakeSessions(context, crew, session);
+  } catch (error) {
+    return { reason: wakeErrorReason(error), status: "failed" };
+  }
+}
+
+async function wakeSessions(
+  context: WakeContext,
+  crew: string,
+  session: string | undefined,
 ): Promise<WakeResult> {
   const { store } = context;
   store.refresh();
@@ -693,7 +702,7 @@ function abandonedClaim(store: Store, id: string): boolean {
   );
 }
 
-/** The stored cause of an adapter error: its refusal code, else its system error code. */
+/** The cause of a failed wake's error: its refusal code, else its system error code. */
 function wakeErrorReason(error: unknown): string {
   if (error instanceof StoreError) {
     return safeWakeReason(error.code, "wake-error");

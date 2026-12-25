@@ -125,7 +125,7 @@ with the workspace or project root.
 
 ```sh
 ck work review dashboard:dash-0001
-ck work ready dashboard:dash-0001
+ck work ready dashboard:dash-0001 --summary "Documents the Dashboard URL." --evidence ci:run-42
 ```
 
 When `work ready` refuses with `ai-review-required`, it names the review command

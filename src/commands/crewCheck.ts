@@ -2,8 +2,8 @@
 // session and sends nothing: whether each session's harness has its conversation, whether the
 // session runs and which items it has. A session that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
-import { mistralSessionView } from "../adapters/mistral/session.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { parseAddress, resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, print } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
@@ -82,7 +82,7 @@ async function conversationExists(
   if (harness === "codex") {
     return client === null ? null : codexExists(client, conversation);
   }
-  if (harness !== "mistral") {
+  if (harness !== "vibe") {
     // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
     return null;
   }
@@ -90,7 +90,7 @@ async function conversationExists(
     // A Vibe conversation exists once its start hook has run.
     return false;
   }
-  return mistralSessionView(layout, session.crew, conversation) === null ? null : true;
+  return vibeSessionView(layout, session.crew, conversation) === null ? null : true;
 }
 
 /** The Codex control socket's path, or a description of the setting when it is invalid. */

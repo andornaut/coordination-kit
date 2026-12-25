@@ -1,26 +1,11 @@
-import {} from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {} from "../adapters/claude/testFixture.ts";
-import {} from "../adapters/shared/wakeFile.ts";
 import { main } from "../cli.ts";
-import {} from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK } from "../core/cli/io.ts";
-import {} from "../core/configuration/layout.ts";
-import type {} from "../core/git.ts";
-import {} from "../core/testFixtures.ts";
-import {} from "../registry/testRegistry.ts";
-import {} from "../store/db.ts";
-import {} from "../store/decisions/questions.ts";
-import {} from "../store/messages/testInbox.ts";
-import {} from "../store/sessions/identity.ts";
-import {} from "../store/testStore.ts";
-import {} from "../store/types.ts";
-import {} from "./apps.ts";
-import { workReady, workTake } from "./live.ts";
+import { workBlock, workReady, workTake, workUnblock } from "./live.ts";
 import {
   candidateWorktree,
   codexKit,
@@ -94,7 +79,12 @@ describe("work review and the AI review gate of work ready", () => {
       { mode: 0o700 },
     );
     const kit = live(fixture, undefined, candidate);
-    await workTake(kit, itemOf(kit, KIT, "sk-0001"), { session: KIT });
+    const item = itemOf(kit, KIT, "sk-0001");
+    await workBlock(kit, item, { reason: "Waits" });
+    expect(workUnblock(kit, item).next).toBe(`work take ${KIT}:sk-0001`);
+    await workTake(kit, item, { session: KIT });
+    // The next command names the review only where one is due.
+    expect(workUnblock(kit, item).next).toBe(`work review ${KIT}:sk-0001`);
     const io = liveIo(fixture, candidate);
     const withProvider = {
       ...io,

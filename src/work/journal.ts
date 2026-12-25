@@ -1,8 +1,8 @@
 // Portable item history. Only these fields cross the repository boundary. Local events keep
 // their message identity, private references, ordering, and links to operational records.
-import { OPERATOR } from "../core/address.ts";
+import { sha256Hex } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
-import { canonicalJson, sha256 } from "../store/eventCodec.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
 import { CREW, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
@@ -46,7 +46,7 @@ function check(condition: unknown, id: string, rule: string): asserts condition 
   }
 }
 
-const digest = (value: unknown) => sha256(canonicalJson(value));
+const digest = (value: unknown) => sha256Hex(canonicalJson(value));
 
 function pick(input: JsonObject, names: string[]): JsonObject {
   return Object.fromEntries(
@@ -102,9 +102,8 @@ function isRef(ref: { id: string; repository: string }): boolean {
 }
 
 /**
- * Validate an app's journal: an entry is by the item's owner or the operator. An invalid item is
- * `work-journal-invalid` with `ID: RULE` as its reason, after `source:`, which names where the
- * journal came from.
+ * Validate an app's journal. An invalid item is `work-journal-invalid` with `ID: RULE` as its
+ * reason, after `source:`, which names where the journal came from.
  */
 export function validate(items: Journal, repository: string, source: string) {
   try {
@@ -162,7 +161,6 @@ function validateItems(items: Journal, repository: string) {
       );
       switch (kind) {
         case "work.started": {
-          check(p.owner === crew || crew === OPERATOR, id, rule("not by its owner"));
           if (p.parent != null) {
             const parent = p.parent as unknown as { id: string; repository: string };
             check(isRef(parent), id, rule("parent is not a work reference"));
@@ -191,7 +189,6 @@ function validateItems(items: Journal, repository: string) {
           ready = true;
           break;
         case "work.finished":
-          check(p.owner === crew || crew === OPERATOR, id, rule("not by its owner"));
           check(
             p.status === undefined || FINISH_STATUSES.includes(p.status as never),
             id,

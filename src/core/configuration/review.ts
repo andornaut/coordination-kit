@@ -8,7 +8,7 @@ import {
   type Issues,
 } from "../validate.ts";
 
-interface AiReviewStage {
+export interface ReviewStage {
   readonly type: "ai";
   /** Review every item unless it opts out; false reviews only items that opt in. Default false. */
   readonly runByDefault: boolean;
@@ -23,8 +23,6 @@ interface AiReviewStage {
     readonly skill: string;
   }[];
 }
-
-export type ReviewStage = AiReviewStage;
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 /** A global skill's name: a slug, without `/` or `.`. */

@@ -160,13 +160,25 @@ export function unblockText(result: Written): Rendered {
 
 export function readyText(result: Written): Rendered {
   const item = name(result);
+  const { next, workFile } = result;
   return changed(
-    result,
+    {
+      ...result,
+      next: `push status: done in ${workFile.path} on the default branch, then ${next}`,
+    },
     result.duplicate
       ? `${item} is already ready, with the same summary and evidence`
       : `${item} is ready, with this summary and evidence`,
   );
 }
+
+/** What the CI runs of an item that stays open did. */
+const CI_OUTCOMES = {
+  cancelled: "was cancelled",
+  failed: "failed",
+  passed: "passed",
+  pending: "has not finished",
+} as const;
 
 export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced): Rendered {
   const item = name(result);
@@ -182,16 +194,12 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
   const where =
     ci.sha === commit
       ? `its released commit ${released}`
-      : `the later commit ${short(ci.sha)}, as its released commit ${released} has no runs,`;
+      : `the later commit ${short(ci.sha)}, as its released commit ${released} has no complete CI result,`;
   // Nothing was closed: the runs that did not pass are the causes.
   return withCauses(
     [...syncLines(sync), ...nextLine(`${next}, once CI passes`)],
     [
-      problemLine(
-        "error",
-        item,
-        `stays open: CI on ${where} ${ci.state === "failed" ? "failed" : "has not finished"}`,
-      ),
+      problemLine("error", item, `stays open: CI on ${where} ${CI_OUTCOMES[ci.state]}`),
       ...ci.runs
         .filter(({ state }) => state !== "passed")
         .map((run) => problemLine("error", item, `CI run ${run.name}: ${run.state}`)),
@@ -247,7 +255,7 @@ export function reviewText(result: Review & { readonly next: string | null }): s
 }
 
 export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
-  const { assignee, owner, pendingQuestions = [], record, workFile } = result;
+  const { assignee, owner, record, workFile } = result;
   const title = workFile?.title ?? null;
   const running = { false: ", which is stopped", null: ", which may be running", true: "" };
   return textOf([
@@ -272,16 +280,13 @@ export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
     ...(record?.parent == null ? [] : [`Parent: ${record.parent.repository}:${record.parent.id}`]),
     ...(assignee === null ? [] : [`Session: ${assignee.session}${running[`${assignee.running}`]}`]),
     ...worktreeLines(result),
-    ...(pendingQuestions.length === 0
-      ? []
-      : [`Waits for the answer to: ${pendingQuestions.join(", ")}`]),
   ]);
 }
 
 /** The payload fields of the work events that say more than the event's kind, in this order. */
 const EVENT_FIELDS = ["session", "status", "successors", "reason", "summary", "evidence"];
 
-export function historyText(result: ReturnType<typeof workHistoryOf>): string {
+export function historyText(result: Awaited<ReturnType<typeof workHistoryOf>>): string {
   return textOf([
     `${counted(result.events.length, "event")} of ${name(result)}`,
     ...result.events.map(({ actor, at, kind, payload }) => {

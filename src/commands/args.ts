@@ -23,6 +23,7 @@ import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 import { SYNC_TRANSIENT_CODES } from "../work/journalSync.ts";
+import { REASONS } from "./refusals.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -305,21 +306,20 @@ const TRANSIENT_CODES: ReadonlySet<string> = new Set([
 /** How the one exit-code rule reports an error. */
 type Failure =
   | { readonly exit: typeof EXIT_USAGE }
-  | {
-      readonly exit: typeof EXIT_REFUSED;
-      readonly code: string;
-      readonly reason?: string;
-      readonly details?: JsonObject;
-    }
+  | ({ readonly exit: typeof EXIT_REFUSED } & Refusal)
   | { readonly exit: typeof EXIT_INVALID; readonly message: string };
 
 /** A refusal's short reason: one line of printable ASCII. */
 const REASON = /^[\x20-\x7e]{1,260}$/u;
 
-/** The refusal code and short reason of a domain error, or undefined for anything else. */
-function refusalOf(
-  error: unknown,
-): { readonly code: string; readonly reason?: string; readonly details?: JsonObject } | undefined {
+interface Refusal {
+  readonly code: string;
+  readonly reason?: string;
+  readonly details?: JsonObject;
+}
+
+/** The refusal code and own short reason of a domain error, or undefined for anything else. */
+function domainRefusal(error: unknown): Refusal | undefined {
   if (error instanceof StoreError) {
     const reason = "reason" in error && typeof error.reason === "string" ? error.reason : "";
     const details = error instanceof DetailedStoreError ? { details: error.details } : {};
@@ -351,6 +351,13 @@ function refusalOf(
     return { code: error.code };
   }
   return undefined;
+}
+
+/** A domain error's refusal, with the reason of its code when the error has none of its own. */
+function refusalOf(error: unknown): Refusal | undefined {
+  const refusal = domainRefusal(error);
+  const reason = refusal?.reason ?? REASONS[refusal?.code ?? ""];
+  return refusal === undefined || reason === undefined ? refusal : { ...refusal, reason };
 }
 
 /**

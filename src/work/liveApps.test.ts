@@ -1,25 +1,13 @@
-import {} from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {} from "../adapters/claude/testFixture.ts";
-import {} from "../adapters/shared/wakeFile.ts";
 import { main } from "../cli.ts";
-import {} from "../commands/args.ts";
 import { EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import type {} from "../core/git.ts";
-import {} from "../core/testFixtures.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
-import {} from "../store/db.ts";
-import {} from "../store/decisions/questions.ts";
-import {} from "../store/messages/testInbox.ts";
-import {} from "../store/sessions/identity.ts";
-import {} from "../store/testStore.ts";
-import {} from "../store/types.ts";
-import {} from "./apps.ts";
+import { refusalLine } from "../testCli.ts";
 import { workClose, workReady, workTake } from "./live.ts";
 import {
   candidateWorktree,
@@ -192,7 +180,7 @@ describe("apps sharing one checkout", () => {
         "--work",
         "beta:be-0001",
       ),
-    ).toMatchObject({ err: '{"error":"work-app-mismatch"}\n', exit: EXIT_REFUSED });
+    ).toMatchObject({ err: refusalLine("work-app-mismatch"), exit: EXIT_REFUSED });
     // A bare ID outside every app, with several apps, names no item.
     expect(
       await run(
@@ -205,7 +193,7 @@ describe("apps sharing one checkout", () => {
         "--work",
         "al-0001",
       ),
-    ).toMatchObject({ err: '{"error":"work-app-required"}\n', exit: EXIT_REFUSED });
+    ).toMatchObject({ err: refusalLine("work-app-required"), exit: EXIT_REFUSED });
     const answered = await run(fixture.root, "question", "answer", "q-alpha", "--text", "Yes.");
     expect(answered.exit, answered.err).toBe(EXIT_OK);
     // The root has no docs/work/al-0001.md, so a number shows that the app's file was read.

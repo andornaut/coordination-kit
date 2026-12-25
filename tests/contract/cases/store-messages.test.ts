@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +8,6 @@ import { bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import { Channel } from "../lib/claude-fixture.ts";
 import { CodexSocket } from "../lib/codex-socket.ts";
-import { NativeWorld } from "../lib/unblock-native.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 const COORDINATOR = "00000000-0000-4000-8000-0000000000a1";
@@ -63,8 +61,7 @@ async function lifecycle(
   const sent = await run(ws, sender, send);
   await woken();
   const { id } = sent.message as { id: string };
-  const work = `${ws.game}:ck-0017`;
-  const close = ["msg", "close", id, "--work", work, "--evidence", "commit:abc123"];
+  const close = ["msg", "close", id];
   const outputs = [
     sent,
     await run(ws, sender, send),
@@ -94,13 +91,21 @@ describe("store messages", () => {
   it("the same lifecycle and output on the Claude and Codex adapters", async () => {
     const ws = workspace();
     configure(ws);
-    const world = new NativeWorld();
-    const thread = world.thread(ART);
-    thread.status = { type: "idle" };
-    thread.turn = { id: "turn-one", status: "completed" };
-    thread.read = { id: ART, parentThreadId: null, source: "cli" };
     const socket = await new CodexSocket(ws).listen();
-    world.install(socket);
+    socket.on("thread/read", {
+      thread: {
+        canAcceptDirectInput: true,
+        id: ART,
+        parentThreadId: null,
+        source: "cli",
+        status: { type: "idle" },
+      },
+    });
+    socket.on("thread/turns/list", { data: [{ id: "turn-one", status: "completed" }] });
+    // Two pages, so the wake has to follow the cursor.
+    socket.on("thread/queue/list", ({ cursor }: Record<string, unknown>) =>
+      cursor === "next" ? { data: [] } : { data: [], nextCursor: "next" },
+    );
     socket.on("thread/queue/add", (params: Record<string, unknown>) => ({
       queuedSubmission: {
         clientUserMessageId: params.clientUserMessageId,
@@ -111,11 +116,7 @@ describe("store messages", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     const server = await Channel.serve(ws, TECH, "fixture-tech");
     try {
-      // The wake server polls after each message it receives: a ping stands for its timed poll.
-      const announced = async () => {
-        server.send({ id: 2, jsonrpc: "2.0", method: "ping" });
-        await server.waitFor(() => server.channel().length === 1);
-      };
+      const announced = () => server.waitFor(() => server.channel().length === 1);
       const claude = await lifecycle(
         ws,
         `${ws.game}/tech`,
@@ -136,7 +137,7 @@ describe("store messages", () => {
         { message: { body: BODY, id: "ID", state: "taken" }, wake: { outcome: "accepted" } },
         {
           duplicate: false,
-          message: { evidence: ["commit:abc123"], state: "closed", work: `${ws.game}:ck-0017` },
+          message: { state: "closed" },
         },
         { duplicate: true },
         { message: { state: "closed" } },
@@ -168,52 +169,6 @@ describe("store messages", () => {
       await server.close();
       await socket.close();
     }
-  });
-
-  it("stores a declared sender's message in a single-app root after init", async () => {
-    const ws = workspace();
-    execFileSync("git", ["init", "--quiet", ws.repo], {
-      env: { HOME: ws.home, PATH: process.env.PATH },
-    });
-    writeFileSync(join(ws.repo, "report.md"), BODY);
-    const inRepo = async (env: Record<string, string>, words: string[]) => {
-      const command = bare(ws, ["--root", ws.repo, ...words]);
-      return execute({ ...command, cwd: ws.repo, env: { ...command.env, ...env } });
-    };
-    const ok = async (env: Record<string, string>, words: string[]) => {
-      const result = await inRepo(env, ["--format=json", ...words]);
-      expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
-      return JSON.parse(result.stdout) as Record<string, unknown>;
-    };
-    writeFileSync(join(ws.repo, ".gitignore"), "/.*-kit/\n.worktrees/\n");
-    expect((await inRepo({}, ["init", "--short", "fixture"])).code).toBe(0);
-    const session = { CLAUDE_CODE_SESSION_ID: TECH };
-    await ok(session, ["crew", "join", ws.game]);
-    // delivery-kit is neither configured nor registered here: a declared sender label.
-    const send = [
-      "msg",
-      "send",
-      "--from",
-      "delivery-kit",
-      "--to",
-      ws.game,
-      "--key",
-      "run-1",
-      "--body-file",
-      "report.md",
-    ];
-    const first = await ok({}, send);
-    expect(first).toMatchObject({
-      duplicate: false,
-      message: { from: "delivery-kit", senderVerification: "declared", to: ws.game },
-    });
-    const { id } = first.message as { id: string };
-    expect(await ok(session, ["msg", "inbox", "--peek"])).toMatchObject({
-      count: 1,
-      crew: ws.game,
-      messages: [{ body: BODY, from: "delivery-kit", id }],
-    });
-    expect(await ok({}, send)).toMatchObject({ duplicate: true, message: { id } });
   });
 
   it("reads the body from stdin for --body-file -", async () => {

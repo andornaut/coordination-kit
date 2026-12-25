@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { findNamedWork } from "./discovery.ts";
 
 const records = [
-  { id: "ck-001", repository: "z", title: "Build Mode" },
-  { id: "ck-004", repository: "a", title: "Build mode on Linux" },
-  { id: "ck-002", repository: "a", title: "ck-001" },
+  { id: "ck-001", title: "Build Mode" },
+  { id: "ck-004", title: "Build mode on Linux" },
+  { id: "ck-002", title: "ck-001" },
 ];
 
 describe("named work lookup", () => {
@@ -25,10 +25,10 @@ describe("named work lookup", () => {
     });
   });
 
-  it("reports competing token matches in a stable, canonical order", () => {
-    expect(findNamedWork("mode build", records, true)).toEqual({
+  it("reports competing token matches in ID order", () => {
+    expect(findNamedWork("mode build", [...records].reverse(), true)).toEqual({
       match: "tokens",
-      matches: [records[1], records[0]],
+      matches: [records[0], records[1]],
       status: "ambiguous",
     });
   });

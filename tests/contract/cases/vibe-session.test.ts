@@ -18,21 +18,21 @@ const fs = require("node:fs");
 const path = require("node:path");
 const [cli, root, cwd, crew, first, second, third, childScript] = process.argv.slice(1);
 process.title = "vibe-rs";
-const markerPath = path.join(root, ".coordination-kit", "mistral-sessions", process.pid + ".json");
+const markerPath = path.join(root, ".coordination-kit", "vibe-sessions", process.pid + ".json");
 const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
 const run = (args, input, shell = false, where = cwd) => {
   const env = { HOME: process.env.HOME, PATH: process.env.PATH, ...(shell ? { VIBE_SESSION: "1" } : {}) };
   const result = spawnSync(process.execPath, [cli, "--root", root, "--format=json", ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
-const start = (id, source, nativeCwd = cwd) => run(["crew", "join", crew, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
+const start = (id, source, nativeCwd = cwd) => run(["crew", "join", crew, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
 const end = id => run(["session", "end", crew], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
 const inbox = where => run(["msg", "inbox"], undefined, true, where);
 const report = {};
 report.before = inbox();
 report.start = start(first, "startup");
 report.marker = marker();
-report.child = run(["crew", "join", crew, "--mistral-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
+report.child = run(["crew", "join", crew, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
 report.list = run(["crew", "list"]);
 report.check = run(["crew", "check", crew]);
@@ -141,7 +141,7 @@ function runFixture(ws: Workspace, script: string, ...extra: string[]) {
   return JSON.parse(result.stdout);
 }
 
-/** The Mistral live session of the crew's first session in a `crew list` result. */
+/** The Vibe live session of the crew's first session in a `crew list` result. */
 function frontend(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
   const found = list.json.crews.find(({ address }) => address === crew) as {
     sessions: { frontend: Record<string, unknown> | null }[];
@@ -149,7 +149,7 @@ function frontend(list: { json: { crews: Record<string, unknown>[] } }, crew: st
   return found.sessions[0]!.frontend;
 }
 
-describe("Mistral native hook wire", () => {
+describe("Vibe native hook wire", () => {
   const workspace = workspaces();
   it("joins on startup, fences inactive and stale evidence, and moves on an exact same-process clear", () => {
     const ws = workspace();
@@ -161,7 +161,7 @@ describe("Mistral native hook wire", () => {
       json: {
         crew: crew,
         joined: true,
-        session: { conversation: FIRST, harness: "mistral", name: "fixture-tech" },
+        session: { conversation: FIRST, harness: "vibe", name: "fixture-tech" },
       },
     });
     expect(report.marker).toMatchObject({

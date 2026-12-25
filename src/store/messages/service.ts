@@ -9,6 +9,7 @@ import { sessionNamed } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, OPERATOR_ACTOR } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -21,7 +22,6 @@ import {
   StoreError,
 } from "../types.ts";
 import {
-  type CloseInput,
   closeMessage,
   crewState,
   type HistoryEntry,
@@ -33,9 +33,10 @@ import {
   sendersOf,
   sendMessage,
   takeInbox,
+  waitingRows,
   type WriteResult,
 } from "./messages.ts";
-import { retryWakeNeeded, wakeContext, wakeRecipient, type WakeStatus } from "./wake.ts";
+import { retryWakeNeeded, wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -43,9 +44,6 @@ export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
 
 /** The message ID a sender's key derives. */
 export function keyedMessageId(sender: string, key: string): string {
-  if (!MESSAGE_KEY.test(key)) {
-    throw new StoreError("key-invalid");
-  }
   return uuid5(NAMESPACE_URL, `coordination-kit:msg:${sender}:${key}`);
 }
 
@@ -156,7 +154,7 @@ export async function storeSend(
       ...target,
       ...(origin === undefined ? {} : { origin }),
     });
-    const ports = wakeContext(context, store);
+    const ports = { ...context, store };
     const attempt =
       !sent.message.fyi && (!sent.duplicate || retryWakeNeeded(ports, target.to, id))
         ? (await wakeRecipient(ports, target.to, target.session)).status
@@ -178,6 +176,27 @@ export async function storeSend(
       wake: { evidence, status: attempt ?? previous },
     };
   });
+}
+
+export interface OwnerWake {
+  readonly status: WakeStatus;
+  /** When a direct wake could not surface the messages, the caller can pull them when safe. */
+  readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
+}
+
+/** Wake each session of `crew` that has messages offered to it, as `wakeRecipient` does. */
+export async function wakeOwner(
+  context: StoreServiceContext,
+  store: Store,
+  crew: string,
+): Promise<OwnerWake> {
+  const wake = await wakeRecipient({ ...context, store }, crew);
+  const deferred = wake.status !== "accepted" && wake.status !== "none";
+  const count = deferred ? waitingRows(store, crew, ["sent"]).length : 0;
+  return {
+    ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
+    status: wake.status,
+  };
 }
 
 export interface InboxOutput {
@@ -265,13 +284,12 @@ export type CloseOutput = { readonly schema: 1 } & (
 );
 
 /**
- * Close every message with the same input in one transaction: all close or none does. An ID given
+ * Close every message in one transaction: all close or none does. An ID given
  * twice counts once. A refusal of several names the message that failed as `id`.
  */
 export async function storeClose(
   context: StoreServiceContext,
   ids: readonly string[],
-  input: CloseInput,
 ): Promise<CloseOutput> {
   const actor = identifyCaller(registry(context), context.env, context.layout);
   return withStore(context, (store) =>
@@ -279,7 +297,7 @@ export async function storeClose(
       const unique = [...new Set(ids)];
       const results = unique.map((id) => {
         try {
-          return closeMessage(store, actor, id, input);
+          return closeMessage(store, actor, id);
         } catch (error) {
           const reason = error instanceof ReasonedStoreError ? error.reason : "";
           // A reason that is the ID already names the message.

@@ -1,5 +1,6 @@
 // The in-process CLI runner of the command tests.
 import { main } from "./cli.ts";
+import { REASONS } from "./commands/refusals.ts";
 
 /** One run's exit code and output. */
 export interface CliRun {
@@ -58,3 +59,8 @@ export function textAt(
 /** The refusal of a session that joined no crew. */
 export const CALLER_UNBOUND =
   '{"error":"caller-unbound","reason":"join a crew first: crew join CREW, a name that crew list prints"}\n';
+
+/** The JSON refusal line of a code whose reason is the one `REASONS` gives. */
+export function refusalLine(code: string): string {
+  return `${JSON.stringify({ error: code, reason: REASONS[code] })}\n`;
+}

@@ -3,10 +3,8 @@
 // session first, and these functions refuse any other owner's record unless the caller is the
 // operator.
 import { privateText } from "../../core/privateText.ts";
-import { type Harness, HARNESSES } from "../../registry/schema.ts";
+import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
-import { sha256 } from "../eventCodec.ts";
-import { isOpenMessageState } from "../messages/states.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor } from "../sessions/identity.ts";
@@ -18,14 +16,7 @@ import {
   type Json,
   ReasonedStoreError,
   type WakeGuard,
-  type WorkRef,
 } from "../types.ts";
-import {
-  normalizeCodexQuestion,
-  normalizeQuestionDependencies,
-  readCodexQuestion,
-  readQuestionDependencies,
-} from "./codexQuestions.ts";
 
 /**
  * Question IDs: crew-scoped `q-<crew>-<n>` when generated, else lower-case letters, digits
@@ -39,11 +30,9 @@ export const QUESTION_STATES: readonly QuestionState[] = ["pending", "answered",
 
 export interface QuestionOption {
   readonly label: string;
-  readonly description?: string;
 }
 
 export interface QuestionView {
-  readonly message?: { readonly id: string; readonly bodySha256: string };
   readonly id: string;
   readonly crew: string;
   /** The session that asked, or the lead it passed to when that session left; else null. */
@@ -58,7 +47,6 @@ export interface QuestionView {
   readonly reason: string | null;
   readonly answer?: RecordedAnswer;
   readonly codex?: CodexQuestionInput;
-  readonly dependsOn?: readonly WorkRef[];
 }
 
 interface RecordedAnswer {
@@ -95,7 +83,7 @@ function nextQuestionId(store: Reader, crew: string, reservedId?: string): strin
   return id === reservedId ? `${prefix}${max + 2}` : id;
 }
 
-/** One line of private store text: a title, reason or option. */
+/** One line of private store text: a reason or option. */
 function storeText(value: string, max: number, code: string): string {
   ensure(
     typeof value === "string" &&
@@ -139,60 +127,14 @@ function parseOptions(value: Cell | undefined): QuestionOption[] | null {
   return value == null ? null : (JSON.parse(value as string) as QuestionOption[]);
 }
 
-function messageLink(row: Row): QuestionView["message"] {
-  return typeof row.message === "string"
-    ? (JSON.parse(row.message) as QuestionView["message"])
-    : undefined;
-}
-
-/**
- * A citation proves the recipient's question recorded the user's reply, answered by the
- * recipient or the operator. Its text determines permitted scope.
- */
-export function requireMessageAnswer(
-  store: Store,
-  recipient: string,
-  questionId: string,
-  message: NonNullable<QuestionView["message"]>,
-): void {
-  const question = questionRow(store, questionId);
-  const link = question && messageLink(question);
-  ensure(
-    question?.crew === recipient &&
-      link?.id === message.id &&
-      link.bodySha256 === message.bodySha256,
-    "message-question-mismatch",
-  );
-  const opening = store.event(`question.opened:${questionId}`);
-  const answer = store.event(`question.answer-recorded:${questionId}`);
-  ensure(
-    question.state === "answered" &&
-      opening?.kind === "question.opened" &&
-      opening.actor.crew === recipient &&
-      opening.seq === question.opened_seq &&
-      answer?.kind === "question.answer-recorded" &&
-      answer.seq > opening.seq &&
-      (answer.actor.crew === recipient || isOperator(answer.actor)) &&
-      answer.payload.id === questionId &&
-      answer.payload.by === "user" &&
-      typeof answer.payload.text === "string" &&
-      answer.payload.text.trim() !== "",
-    "message-question-user-answer-required",
-  );
-}
-
-function questionView(store: Reader, row: Row): QuestionView {
+function questionView(row: Row): QuestionView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
-  const message = messageLink(row);
   const answer = recordedAnswer(row);
-  const codex = readCodexQuestion(store, row.id as string);
-  const dependencies = readQuestionDependencies(store, row.id as string);
+  const thread = nullable("codex_thread");
   return {
-    ...(message === undefined ? {} : { message }),
-    ...(dependencies === undefined ? {} : { dependsOn: dependencies }),
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
-    ...(codex === undefined ? {} : { codex }),
+    ...(thread === null ? {} : { codex: { thread } }),
     crew: row.crew as string,
     id: row.id as string,
     openedAt: row.opened_at as string,
@@ -205,43 +147,24 @@ function questionView(store: Reader, row: Row): QuestionView {
   };
 }
 
-/** Options as a structured prompt shows them: 1 to 8, each a label and an optional description. */
-export function normalizeOptions(raw: unknown): QuestionOption[] {
-  ensure(Array.isArray(raw) && raw.length >= 1 && raw.length <= MAX_OPTIONS, "options-invalid");
-  return raw.map((item: unknown) => {
-    if (typeof item === "string") {
-      return { label: storeText(item, 200, "options-invalid") };
-    }
-    ensure(typeof item === "object" && item !== null && !Array.isArray(item), "options-invalid");
-    const { description, label, ...rest } = item as Record<string, unknown>;
-    ensure(Object.keys(rest).length === 0 && typeof label === "string", "options-invalid");
-    ensure(description === undefined || typeof description === "string", "options-invalid");
-    return {
-      label: storeText(label, 200, "options-invalid"),
-      ...(description === undefined
-        ? {}
-        : { description: storeText(description, 1000, "options-invalid") }),
-    };
-  });
+/** Options as a prompt shows them: 1 to 8 labels. */
+function questionOptions(labels: readonly string[]): QuestionOption[] {
+  ensure(labels.length >= 1 && labels.length <= MAX_OPTIONS, "options-invalid");
+  return labels.map((label) => ({ label: storeText(label, 200, "options-invalid") }));
 }
 
-/** A comparable form of an option list; the stored copy has its keys sorted. */
+/** A comparable form of an option list. */
 function optionsKey(options: readonly QuestionOption[] | null): string {
-  return JSON.stringify(
-    options?.map((option) => [option.label, option.description ?? null]) ?? null,
-  );
+  return JSON.stringify(options?.map(({ label }) => label) ?? null);
 }
 
 interface OpenInput {
-  readonly message?: string;
-  readonly codex?: CodexQuestionInput;
-  readonly dependsOn?: readonly WorkRef[];
-  /** The opener's harness, recorded on the event. */
+  /** The opener's harness, recorded on the event; a Codex one also records its thread. */
   readonly harness?: Harness;
   readonly id?: string;
   readonly title: string;
   readonly work?: string;
-  readonly options?: readonly QuestionOption[];
+  readonly options?: readonly string[];
 }
 
 interface QuestionResult {
@@ -252,7 +175,7 @@ interface QuestionResult {
 
 /**
  * Record a pending prompt owned by the caller's crew. Without `id` it gets the next crew-scoped
- * ID. Reopening an ID with identical owner, message, title, work and options is a no-op; any other reuse is
+ * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
 export function openQuestion(
@@ -263,48 +186,35 @@ export function openQuestion(
 ): QuestionResult {
   const crew = ownerOf(actor);
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
-  const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
-  const dependsOn =
-    input.dependsOn === undefined ? undefined : normalizeQuestionDependencies(input.dependsOn);
-  const nativePrompt = input.harness !== undefined || codex !== undefined;
-  const title = nativePrompt ? input.title : storeText(input.title, 500, "title-invalid");
-  if (nativePrompt) {
-    ensure(
-      title.trim() !== "" &&
-        title.isWellFormed() &&
-        Buffer.byteLength(title, "utf8") <= 4096 &&
-        !/[\r\0]/.test(title),
-      "title-invalid",
-    );
-    ensure(secretShape(title) === null, "body-secret");
-  }
-  const options = input.options === undefined ? null : normalizeOptions(input.options);
+  const { title } = input;
+  ensure(
+    title.trim() !== "" &&
+      title.isWellFormed() &&
+      Buffer.byteLength(title, "utf8") <= 4096 &&
+      !/[\r\0]/.test(title),
+    "title-invalid",
+  );
+  ensure(secretShape(title) === null, "body-secret");
+  const options = input.options === undefined ? null : questionOptions(input.options);
   return store.transaction(() => {
     const id = input.id ?? nextQuestionId(store, crew, reservedId);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
-      const prior = readQuestionDependencies(store, id);
       ensure(
         existing.crew === crew &&
-          messageLink(existing)?.id === input.message &&
-          JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? []) &&
           existing.title === title &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
           optionsKey(parseOptions(existing.options)) === optionsKey(options),
         "id-conflict",
       );
-      return { duplicate: true, question: questionView(store, existing) };
+      return { duplicate: true, question: questionView(existing) };
     }
     store.append({
       actor,
       key: `question.opened:${id}`,
       kind: "question.opened",
       payload: {
-        ...(codex === undefined ? {} : { codex: codex as unknown as Json }),
-        ...(dependsOn === undefined ? {} : { dependsOn: dependsOn.map((ref) => ({ ...ref })) }),
-        ...(input.message === undefined
-          ? {}
-          : { message: takenMessage(store, crew, input.message) }),
+        ...(input.harness === "codex" ? { codex: { thread: actor.conversation } } : {}),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
         crew,
         id,
@@ -314,24 +224,8 @@ export function openQuestion(
         work: input.work ?? null,
       },
     });
-    return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
+    return { duplicate: false, question: questionView(questionRow(store, id)!) };
   });
-}
-
-/** The ID and body digest of an open message the crew has taken, for a question that cites it. */
-function takenMessage(store: Store, crew: string, id: string) {
-  const row = store.index.get("messages", [id]);
-  if (row === undefined) {
-    throw new ReasonedStoreError("message-unknown", id);
-  }
-  ensure(row.to_crew === crew, "recipient-mismatch");
-  ensure(isOpenMessageState(row.state), "message-closed");
-  ensure(row.taken_seq != null, "message-not-taken");
-  ensure(
-    typeof row.body === "string" && row.body_sha256 === sha256(row.body),
-    "message-body-mismatch",
-  );
-  return { bodySha256: row.body_sha256, id };
 }
 
 /** The crew that owns a question, or null when there is none. */
@@ -355,26 +249,10 @@ function ownQuestion(store: Store, actor: Actor, id: string): Row {
 interface AnswerRequest {
   readonly work?: string;
   readonly text: string;
-  /** `user` unless another decider is named. */
-  readonly by?: string;
-}
-
-/** Explicit answers to native prompts come from the user; other questions accept any `by`. */
-function validatePromptRespondent(store: Store, row: Row, by: string): void {
-  if (row.state !== "pending" || by === "user") {
-    return;
-  }
-  const opening = store.eventAt(Number(row.opened_seq));
-  const harness = opening?.payload.harness;
-  ensure(
-    !(HARNESSES as readonly unknown[]).includes(harness) &&
-      readCodexQuestion(store, row.id as string) === undefined,
-    "by-invalid",
-  );
 }
 
 /**
- * Record the exact answer, which closes the question. The owning crew answers from any of its
+ * Record the user's exact answer, which closes the question. The owning crew answers from any of its
  * sessions; native evidence never gates it. Repeating the recorded answer is a no-op
  * (`duplicate: true`); any other answer to a closed question is `question-closed`.
  */
@@ -386,8 +264,6 @@ export function recordQuestionAnswer(
   input: AnswerRequest,
 ): QuestionResult {
   const text = publicText(hostname, input.text);
-  const by = input.by ?? "user";
-  ensure(CREW.test(by), "by-invalid");
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
     const work = input.work ?? (row.work as string | null) ?? null;
@@ -395,21 +271,18 @@ export function recordQuestionAnswer(
     if (row.state !== "pending") {
       const recorded = recordedAnswer(row);
       ensure(
-        recorded?.text === text &&
-          recorded.by === by &&
-          (input.work === undefined || recorded.work === work),
+        recorded?.text === text && (input.work === undefined || recorded.work === work),
         "question-closed",
       );
-      return { duplicate: true, question: questionView(store, row) };
+      return { duplicate: true, question: questionView(row) };
     }
-    validatePromptRespondent(store, row, by);
     store.append({
       actor,
       key: `question.answer-recorded:${id}`,
       kind: "question.answer-recorded",
-      payload: { by, id, text, work },
+      payload: { by: "user", id, text, work },
     });
-    return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
+    return { duplicate: false, question: questionView(questionRow(store, id)!) };
   });
 }
 
@@ -428,7 +301,7 @@ export function cancelQuestion(
     const row = ownQuestion(store, actor, id);
     if (row.state !== "pending") {
       ensure(row.state === "cancelled" && row.reason === why, "question-closed");
-      return { duplicate: true, question: questionView(store, row) };
+      return { duplicate: true, question: questionView(row) };
     }
     store.append({
       actor,
@@ -436,7 +309,7 @@ export function cancelQuestion(
       kind: "question.cancelled",
       payload: { id, reason: why },
     });
-    return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
+    return { duplicate: false, question: questionView(questionRow(store, id)!) };
   });
 }
 
@@ -458,22 +331,14 @@ export function listQuestions(
         states.includes(row.state as QuestionState),
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
-    .map((row) => questionView(store, row));
+    .map((row) => questionView(row));
 }
-
-type GuardResult = WakeGuard & {
-  readonly blocker?: {
-    readonly kind: "question";
-    readonly id: string;
-    readonly owner: string | null;
-  };
-};
 
 /**
  * The store wake guard for send-time wakes: a pending question withholds the wakes to the session
  * that asked it. A wake never answers or clears it.
  */
-export function questionGuard(store: Store, crew: string, session: string | null): GuardResult {
+export function questionGuard(store: Store, crew: string, session: string | null): WakeGuard {
   const pending = store.index
     .rows("questions")
     .filter((row) => row.crew === crew && row.session === session && row.state === "pending")

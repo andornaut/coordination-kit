@@ -1,15 +1,15 @@
 // A fresh workspace per case, removed afterwards.
 import { afterEach } from "vitest";
 
-import { type GameOptions, Workspace } from "./workspace.ts";
+import { Workspace } from "./workspace.ts";
 
-export function workspaces(): (options?: GameOptions) => Workspace {
+export function workspaces(): () => Workspace {
   const created: Workspace[] = [];
   afterEach(() => {
     for (const ws of created.splice(0)) ws.cleanup();
   });
-  return (options) => {
-    const ws = new Workspace(options);
+  return () => {
+    const ws = new Workspace();
     created.push(ws);
     return ws;
   };

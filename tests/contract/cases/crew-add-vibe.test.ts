@@ -18,7 +18,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const [cli, root, crew, conversation] = process.argv.slice(1);
 process.title = "vibe-rs";
-const markerPath = path.join(root, ".coordination-kit", "mistral-sessions", process.pid + ".json");
+const markerPath = path.join(root, ".coordination-kit", "vibe-sessions", process.pid + ".json");
 const marker = () => JSON.parse(fs.readFileSync(markerPath, "utf8"));
 const run = (args, input, shell = false) => {
   const env = { HOME: process.env.HOME, PATH: process.env.PATH, ...(shell ? { VIBE_SESSION: "1" } : {}) };
@@ -26,7 +26,7 @@ const run = (args, input, shell = false) => {
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
 const hook = (name, extra) => ({ hook_event_name: name, parent_session_id: null, session_id: conversation, cwd: root, ...extra });
-const start = source => run(["crew", "join", crew, "--mistral-hook"], hook("session_start", { source }));
+const start = source => run(["crew", "join", crew, "--vibe-hook"], hook("session_start", { source }));
 const report = {};
 report.start = start("startup");
 report.added = run(["crew", "add", crew + "/review"], undefined, true);

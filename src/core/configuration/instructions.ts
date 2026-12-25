@@ -20,7 +20,7 @@ const DEFAULT_INSTRUCTIONS_ROOT = "docs/crews";
  * The absolute instructions root of an app: its own `instructionsRoot`, else the top-level one,
  * else `docs/crews`.
  */
-export function instructionsRoot(root: string, config: InstructionsConfig, app: string): string {
+function instructionsRoot(root: string, config: InstructionsConfig, app: string): string {
   const own = Object.hasOwn(config.apps, app) ? config.apps[app]!.instructionsRoot : undefined;
   return resolve(root, own ?? config.instructionsRoot ?? DEFAULT_INSTRUCTIONS_ROOT);
 }
