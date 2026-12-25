@@ -107,6 +107,9 @@ function assertStateIgnored(git: GitRunner, root: string): void {
   }
 }
 
+/** The folder of an app checkout's worker worktrees, one per work item. */
+const WORKTREES = ".worktrees/";
+
 const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
 
 /**
@@ -241,8 +244,8 @@ function crewInstructionsPlan(repo: string, config: ProjectSettings) {
 
 /**
  * The managed section of the AGENTS.md in `folder`: unless Git tracks the file, its section is
- * created or updated, and `localExclude` names the repository's exclude file when Git does not yet
- * ignore it.
+ * created or updated. `excluded` are the lines for the repository's exclude file `localExclude`:
+ * that file and the folder of the worker worktrees, unless Git already ignores them.
  */
 function instructionsPlan(
   git: GitRunner,
@@ -255,8 +258,12 @@ function instructionsPlan(
   const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
   const content = managedSection(entry, scope, newlineOf(existing));
   const updated = withSection(existing, content);
+  const excluded = [
+    ...(tracked || isIgnored(git, folder, INSTRUCTIONS) ? [] : [`/${INSTRUCTIONS}`]),
+    ...(isIgnored(git, folder, WORKTREES) ? [] : [`/${WORKTREES}`]),
+  ];
   const localExclude =
-    tracked || isIgnored(git, folder, INSTRUCTIONS)
+    excluded.length === 0
       ? null
       : git(folder, [
           "rev-parse",
@@ -265,6 +272,7 @@ function instructionsPlan(
           "info/exclude",
         ]).trimEnd();
   return {
+    excluded,
     existing,
     folder,
     instructions: {
@@ -330,16 +338,17 @@ function applyScaffold(
 
 /** Write what `instructionsPlan` planned, refusing a file Git still does not ignore. */
 function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsPlan>): void {
-  const { existing, folder, localExclude, tracked, updated } = plan;
-  if (tracked) {
-    return;
-  }
+  const { excluded, existing, folder, localExclude, tracked, updated } = plan;
   if (localExclude !== null) {
     ensureDirectory(dirname(localExclude));
     const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
     const line = previous.includes("\r\n") ? "\r\n" : "\n";
     const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
-    appendFileSync(localExclude, `${prefix}/${INSTRUCTIONS}${line}`, { mode: 0o644 });
+    const lines = excluded.map((pattern) => `${pattern}${line}`).join("");
+    appendFileSync(localExclude, `${prefix}${lines}`, { mode: 0o644 });
+  }
+  if (tracked) {
+    return;
   }
   if (!isIgnored(git, folder, INSTRUCTIONS)) {
     throw new StoreError("instructions-not-ignored");

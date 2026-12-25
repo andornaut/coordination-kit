@@ -161,7 +161,7 @@ it("reports a remote without a HEAD ref until set-head names the default branch"
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
 
-it("reports a checkout without a remote, or with several named without their URLs", async () => {
+it("reports a checkout with several remotes without their URLs, and warns of one without any", async () => {
   const root = fixture();
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   git("remote", "add", "upstream", "https://example.test/secret-path.git");
@@ -178,13 +178,21 @@ it("reports a checkout without a remote, or with several named without their URL
   git("remote", "remove", "origin");
   git("remote", "remove", "upstream");
   const none = await check(root, "alpha");
-  expect(byApp(none.json)[0]).toEqual([
-    {
-      code: "remote-missing",
-      message: expect.stringContaining("no Git remote") as string,
-      path: ".",
+  expect(none).toMatchObject({
+    code: EXIT_OK,
+    json: {
+      ok: true,
+      problems: [],
+      warnings: [
+        {
+          code: "remote-missing",
+          message: expect.stringContaining("no Git remote") as string,
+          path: ".",
+          subject: "alpha",
+        },
+      ],
     },
-  ]);
+  });
 });
 
 it("reports each declared crew without its instructions file in its instructions root", async () => {

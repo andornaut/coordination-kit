@@ -3,7 +3,8 @@
 // app's checkout, it reads that worktree. An app other than the root with its own
 // coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
 // declares in `crews` without its instructions file, or whose file is also an app's instructions.
-// So is a checkout without exactly one Git remote, and one whose remote has no HEAD ref.
+// So is a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout
+// without a remote is a warning.
 // Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -100,23 +101,27 @@ function instructionsFindings(layout: Layout, app: App): Finding[] {
   });
 }
 
+/** A checkout without a Git remote, as a project that is published nowhere has. */
+function localOnlyWarnings(app: App): Finding[] {
+  return app.checkout === null || app.remotes.length > 0
+    ? []
+    : [
+        {
+          code: "remote-missing",
+          message:
+            "the checkout has no Git remote: add one to publish the default branch, or leave it local",
+          path: ".",
+        },
+      ];
+}
+
 /**
- * A checkout without exactly one Git remote, named without its URL, and a default branch that the
+ * A checkout with several Git remotes, named without their URLs, and a default branch that the
  * remote's HEAD ref does not give.
  */
 function remoteFindings(app: App): Finding[] {
-  if (app.checkout === null) {
+  if (app.checkout === null || app.remotes.length === 0) {
     return [];
-  }
-  if (app.remotes.length === 0) {
-    return [
-      {
-        code: "remote-missing",
-        message:
-          "the checkout has no Git remote: add the one remote that publishes the default branch",
-        path: ".",
-      },
-    ];
   }
   if (app.remote === null) {
     return [
@@ -150,7 +155,7 @@ function checkApp(
 ): {
   readonly report: AppCheck;
   readonly findings: readonly Finding[];
-  readonly warnings: readonly SummaryWarning[];
+  readonly warnings: readonly (Finding | SummaryWarning)[];
 } {
   const layoutFindings = [
     ...rootConflicts(layout, app),
@@ -165,7 +170,7 @@ function checkApp(
     return {
       findings,
       report: { app: app.id, checkout: null, path: app.path, workItems: 0 },
-      warnings: [],
+      warnings: localOnlyWarnings(app),
     };
   }
   // From a linked worktree of the app's checkout, its work files are the worktree's; the
@@ -177,7 +182,7 @@ function checkApp(
   return {
     findings: [...layoutFindings, ...work.findings, ...checkSummaries(hostname(), limits, path)],
     report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
-    warnings: summaryWarnings(limits, summarySizes(path)),
+    warnings: [...localOnlyWarnings(app), ...summaryWarnings(limits, summarySizes(path))],
   };
 }
 
@@ -189,19 +194,17 @@ function checkText(result: {
 }): string {
   const { apps, problems, warnings } = result;
   const items = apps.reduce((sum, { workItems }) => sum + workItems, 0);
+  // A problem of the app's directory itself names the app alone.
+  const lineOf = (severity: "error" | "warning", { code, line, message, path, subject }: Problem) =>
+    problemLine(
+      severity,
+      path === "." ? subject! : fileSubject(subject!, path!, line),
+      message,
+      code,
+    );
   return textOf([
-    ...problems.map(({ code, line, message, path, subject }) =>
-      // A problem of the app's directory itself names the app alone.
-      problemLine(
-        "error",
-        path === "." ? subject! : fileSubject(subject!, path!, line),
-        message,
-        code,
-      ),
-    ),
-    ...warnings.map(({ code, message, path, subject }) =>
-      problemLine("warning", fileSubject(subject!, path!), message, code),
-    ),
+    ...problems.map((problem) => lineOf("error", problem)),
+    ...warnings.map((warning) => lineOf("warning", warning)),
     problemCount(
       problems.length,
       warnings.length,

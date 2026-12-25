@@ -39,7 +39,7 @@ its JSON pointer.
 
 ### Remote and default branch
 
-Each app's checkout has exactly one Git remote. It publishes the default branch, names the
+Each app's checkout has one Git remote, or none for a project that stays local. The remote publishes the default branch, names the
 [forge](#ci) project and carries the [work journal](work-files.md#journal-branch).
 The default branch, the branch work items land on, is the one `refs/remotes/<remote>/HEAD` names.
 
@@ -47,7 +47,7 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 | ----------------------------- | -------------- | -------------------------------------------------------------- |
 | One remote with a HEAD ref    | Its target     | None                                                           |
 | One remote without a HEAD ref | `main`         | `branch-unresolved`: run `git remote set-head <remote> --auto` |
-| No remote                     | `main`         | `remote-missing`                                               |
+| No remote                     | `main`         | `remote-missing`, a warning                                    |
 | Several remotes               | `main`         | `remote-ambiguous`, naming the remotes without their URLs      |
 
 A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a checkout whose
@@ -241,8 +241,8 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
   the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
   in `.gitignore` ignores every kit's folder. No kit writes `.gitignore`; add the pattern yourself.
-- `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. A `.worktrees/`
-  pattern in `.gitignore` ignores them.
+- `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. [init](commands.md#init)
+  adds `/.worktrees/` to the `.git/info/exclude` of each checkout.
 
 | Location                                                     | Git     | Content                                                                        |
 | ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------ |

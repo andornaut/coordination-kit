@@ -569,7 +569,7 @@ describe("summary start and close", () => {
     const io = liveIo(fixture, fixture.kit);
     await main(io, ["--format=json", "check", KIT]);
     const checked = JSON.parse(io.output().out) as Record<string, unknown>;
-    expect(codes(checked)).toEqual(near);
+    expect(codes(checked)).toEqual(["remote-missing", ...near]);
     expect(checked.problems).not.toContainEqual(
       expect.objectContaining({ path: "docs/summaries" }),
     );
@@ -593,7 +593,7 @@ describe("summary start and close", () => {
       const io = liveIo(fixture, fixture.kit);
       await main(io, ["--format=json", "check", KIT]);
       const { problems } = JSON.parse(io.output().out) as { problems: { code: string }[] };
-      return problems.map(({ code }) => code).filter((code) => code !== "remote-missing");
+      return problems.map(({ code }) => code);
     };
     rmSync(join(fixture.kit, DOC("sk-0003")));
     expect(await codes()).toEqual(["supersedes-missing"]);

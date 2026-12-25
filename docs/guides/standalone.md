@@ -20,7 +20,7 @@ declared crew without them. A single-crew project needs none. The landing exampl
 checkout's one Git remote, whose HEAD ref names the default branch, normally `origin/main`. A
 checkout whose remote was added after `git init` needs `git remote set-head origin --auto`
 ([remote and default branch](../reference/configuration.md#remote-and-default-branch)). Without a
-remote, `check` reports `remote-missing` and `work close` skips the push check.
+remote, `check` warns with `remote-missing` and `work close` skips the push check.
 
 Every crew's session runs in the primary checkout on the default branch
 ([crew directories](../reference/configuration.md#crew-directories)). Changes without a work item

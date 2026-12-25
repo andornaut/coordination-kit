@@ -21,7 +21,7 @@ function fileLine({ action, path }: File): string {
     : `${ACTIONS[action]} ${path}`;
 }
 
-/** A managed AGENTS.md section, and the exclude file that makes Git ignore it. */
+/** A managed AGENTS.md section, and the exclude file of what Git should ignore. */
 function instructionsLines(file: File, localExclude: string | null): string[] {
   return [
     fileLine(file),

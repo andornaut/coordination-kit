@@ -167,7 +167,9 @@ describe("text output", () => {
     expect(checked.out).toMatch(
       /(?:^|\n)error: sample-kit:docs\/work\/sk-0001\.md: status must be .* \(status-invalid\)\n/u,
     );
-    expect(checked.out).toMatch(/\n\d+ problems in 1 work file of sample-kit\n$/u);
+    expect(checked.out).toMatch(
+      /\nwarning: sample-kit: the checkout has no Git remote.*\n1 problem, 1 warning in 1 work file of sample-kit\n$/u,
+    );
   });
 
   it("names each app and the store an incomplete work list could not read", () => {

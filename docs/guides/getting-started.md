@@ -44,7 +44,8 @@ working directory, and a folder in a linked worktree means the same folder of th
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
-`state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`.
+`state-not-ignored` otherwise. `init` ignores the worker worktrees in this clone; `.worktrees/` in
+`.gitignore` also covers other clones and the tools that read that file.
 Then run [`init`](../reference/commands.md#init) with the helper.
 
 ```sh

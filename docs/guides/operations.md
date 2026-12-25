@@ -122,7 +122,7 @@ project's own and stay.
 | `coordination-kit.json`                             | `git rm`, then commit                                        |
 | The state directory `.coordination-kit/`            | Delete it                                                    |
 | The managed section of the untracked `AGENTS.md`    | Delete the lines from its `BEGIN` marker to its `END` marker |
-| The `/AGENTS.md` line `init` added                  | Delete it from `.git/info/exclude`                           |
+| The `/AGENTS.md` and `/.worktrees/` lines of `init` | Delete them from `.git/info/exclude`                         |
 | The wake server entry of a Claude MCP configuration | Delete the `coordination-kit` entry                          |
 
 ## Prune the store

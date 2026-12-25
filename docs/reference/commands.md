@@ -237,8 +237,9 @@ first as `defaultCrew`, else a single-crew app). `--short` and `--name` set the
 app's optional [short and display names](configuration.md#apps-and-crews).
 It creates `docs/work/`, and prints one line per file, `Created`, `Updated` or `Kept`, then the
 `crew join` command for each crew and a `work list` command (`scaffold.next` in the JSON), spelled with the running CLI entry and the absolute root. Unless the root `AGENTS.md` is tracked,
-it writes a managed `coordination-kit: standalone` section there and, when Git does not already
-ignore the file, appends `/AGENTS.md` to `.git/info/exclude`. `scaffold.instructions` reports
+it writes a managed `coordination-kit: standalone` section there. It appends `/AGENTS.md`, unless Git
+tracks the file, and `/.worktrees/`, the folder of the worker worktrees that [work take](#work-take)
+suggests, to `.git/info/exclude` when Git does not already ignore them. `scaffold.instructions` reports
 `{action, content, path}`, where `action` is `create`, `update`, `preserve` or
 `preserve-tracked`, and `scaffold.localExclude` is the exclude file it appended to, or `null`.
 With several crews it also writes placeholder [crew instructions](configuration.md#instructions)
@@ -269,8 +270,7 @@ Run `init` at the top of the primary checkout: in a linked worktree or a subdire
 with `checkout-not-primary`. `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
 otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
-ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps the worker
-worktrees that [work take](#work-take) suggests untracked. Rerunning `init` with the same settings is a
+ignores every kit's state folder at the root. Rerunning `init` with the same settings is a
 no-op. See [standalone projects](../guides/standalone.md).
 
 ### check
@@ -298,7 +298,8 @@ checkout the app's files were read from, null when the checkout cannot be read. 
 `subject` is its app ID and its `path` is relative to that app. The work-file rules and their
 codes are in [work files](work-files.md#check). An app checkout that cannot be read is
 `app-unavailable`. `warnings` names each [size limit of the summaries](work-files.md#summaries) that
-is close; it does not change `ok` or the exit status.
+is close, and each checkout without a Git remote as `remote-missing`; a warning does not change `ok`
+or the exit status.
 
 An app other than the root that has its own `coordination-kit.json` is an `app-root-conflict`
 problem; see [one root per app](configuration.md#one-root-per-app). Each crew the app declares in
@@ -306,8 +307,7 @@ problem; see [one root per app](configuration.md#one-root-per-app). Each crew th
 directory is missing, an `instructions-missing` problem; when its file is also an app's
 instructions, an `instructions-name-conflict` problem. Their `path` is the file, and each message
 names the crew. An app without declared crews needs no crew instructions, and app instructions are
-never a problem. An app checkout without a Git remote is a `remote-missing` problem, one with
-several is `remote-ambiguous`, naming the remotes but never their URLs, and one whose remote has no
+never a problem. An app checkout with several Git remotes is a `remote-ambiguous` problem, naming the remotes but never their URLs, and one whose remote has no
 HEAD ref is `branch-unresolved`; see
 [remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
 fix it. See [work files](work-files.md) and

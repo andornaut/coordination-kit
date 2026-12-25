@@ -823,7 +823,6 @@ describe("workspace init", () => {
     const { base, config, initAt, modules, root } = workspace();
     const ck = `node ${join(modules, "coordination-kit", "dist/cli.js")}`;
     const exclude = (path: string) => join(path, ".git", "info", "exclude");
-    const archieExclude = read(exclude(join(base, "archie")));
     const first = await initAt();
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
@@ -845,7 +844,7 @@ describe("workspace init", () => {
         {
           action: "preserve-tracked",
           apps: ["archie"],
-          localExclude: null,
+          localExclude: exclude(join(base, "archie")),
           path: join(base, "archie", "AGENTS.md"),
         },
       ],
@@ -879,7 +878,13 @@ describe("workspace init", () => {
     expect(rules(games)).toBe(rules(ada));
     expect(rules(ada)).toContain("- Message another workspace on this machine");
     expect(read(join(base, "archie", "AGENTS.md"))).toBe("# Archie\n");
-    expect(read(exclude(join(base, "archie")))).toBe(archieExclude);
+    // A tracked AGENTS.md stays out of the exclude file; the worker worktrees never show.
+    expect(read(exclude(join(base, "archie")))).not.toContain("AGENTS.md");
+    for (const path of [root, join(base, "ada"), join(base, "archie")]) {
+      mkdirSync(join(path, ".worktrees"));
+      writeFileSync(join(path, ".worktrees", "file"), "");
+      expect(git(path, ["status", "--porcelain"])).not.toContain(".worktrees");
+    }
     for (const path of [root, join(base, "ada")]) {
       expect(git(path, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
     }
@@ -890,7 +895,7 @@ describe("workspace init", () => {
       instructions: [
         { action: "preserve", localExclude: null },
         { action: "preserve", localExclude: null },
-        { action: "preserve-tracked" },
+        { action: "preserve-tracked", localExclude: null },
       ],
     });
     expect(read(join(root, "AGENTS.md"))).toBe(games);
