@@ -105,6 +105,8 @@ describe("wake serve server", () => {
     expect(status()).toMatchObject({ pid });
     channel.send({ id: 2, jsonrpc: "2.0", method: "ping" });
     await channel.waitFor(() => channel.messages.some((message) => message.id === 2));
+    // Two wakes between polls are announced as one, so the third must be out before the fourth.
+    await channel.waitFor(() => channel.channel().length === 3);
     wake(ws, 4, 1);
     await channel.waitFor(() => channel.channel().at(-1)!.params.meta.seq === "4");
     // No second handshake was needed and no wake was repeated.
