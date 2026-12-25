@@ -39,13 +39,16 @@ summaries without a date: that is expected, so tell the checking agents.
 4. Keep a line, old or new, only when a reader would change the project differently because of it: a
    reason, a constraint that spans parts of the project, or a known gap.
    - Current state says how the topic works from start to finish, also when a reference doc does. A
-     reader of the summary alone must know the normal path.
+     reader of the summary alone must know the normal path. Describe what this repository does, not
+     what one installation of it runs, and leave out values that only private configuration holds.
    - When a reference doc states the details, keep the rule and its reason and link the details.
    - State each rule once, in the topic whose reader would change it; other files link there.
    - Verify each line in the code as you write it, not from notes: later commits without a doc
      change rules too, and a reference doc often leaves out the exception. For "never", "only",
      "always" or "every", look for the exception and name it, or drop the word: most wrong lines are
-     such claims. Take a reason from its source, not from memory.
+     such claims. Search the draft for these words before the check. Take a reason from its source,
+     not from memory.
+   - State a setting of an outside service, such as required checks, only when you can read it there.
    - State only what holds now. Do not tell what was tried, replaced or removed, and do not name what
      no longer exists. When a rule exists because an alternative failed, say so in its reason, in one
      clause.
@@ -63,10 +66,12 @@ summaries without a date: that is expected, so tell the checking agents.
 6. Have the result checked by other agents when you can, else check it yourself. While docs are left
    for the next run, the first check covers only the lines this run added or changed; the last run
    covers every line, old ones too. git show REVISION:PATH prints a deleted doc.
+   - Tell each checking agent to judge the summaries as if the listed docs were already deleted.
    - One for about every five files to check treats every sentence as unproven and looks in the code,
      not in comments, for a case that breaks it, above all behind "never", "only", "always", "every",
-     "such as" and any list. A cited doc must state the whole line; otherwise link the code or
-     reference doc that does. Docs that stay may be cited, and deleted ones are in Git.
+     "such as" and any list. A comment proves a reason, but not what the code does. The sources of a
+     line must together state all of it, the reason too: add the code or reference doc that is
+     missing. Docs that stay may be cited, and deleted ones are in Git.
    - Correct what fails by narrowing or removing the claim. An exception added to save a line is
      often wrong itself: when you cannot verify it, remove the whole line. The wording a checker
      proposes is unproven too. Have every corrected line checked again, also after the last check.
@@ -76,11 +81,14 @@ summaries without a date: that is expected, so tell the checking agents.
      other doc states. Put each one back, or into the reference doc of its subject.
    - Tell the crew that owns a reference doc what is wrong or missing in it, when that is not you. A
      summary belongs to no crew: whoever changes a rule updates it.
-7. List what the docs leave open, and record what is still open under Limits.
+7. List what the docs leave open, and record what is still open under Limits. A result that a doc says
+   is recorded elsewhere, such as a rollout, is not open for that alone.
 8. Compare each file with its title and read-when, and fix the one that is wrong.
 9. Link the index from the project's readme and docs/work/README.md, which says to read the summaries
-   first and that a remaining doc wins over them. Link a summary from each design, reference or guide
-   page whose reader needs its decisions or reasons.
+   first, that a doc closed later wins over them, and that one not closed is planned work. Link a
+   summary from each design, reference or guide page whose reader needs its decisions or reasons, by
+   repository URL from a page that is published without the summaries. Correct sentences that the
+   deletion makes false, such as "each finished item has a file here".
 
 One file per topic in docs/summaries/, named after its title in lowercase with dashes:
 
@@ -97,13 +105,14 @@ docs.
 ## Decisions
 
 - One rule that holds, its reason, and the work ID that decided it last (ck-0017).
+- One rule whose detail stands in the code (ck-0021, [limits](../../src/limits.ts)).
 
 ## Limits
 
 - One known gap or accepted rough edge that still exists (ck-0043).
 
 Every bullet cites a work ID or links its source; one that joins a decision with a fact from the code
-cites both. Leave out an empty section.
+or a reference doc cites both. Leave out an empty section.
 
 summary close writes the index docs/summaries/README.md, the dates and the links to the deleted docs:
 do not edit them. It keeps the text of a replaced link: when that text promises what only the

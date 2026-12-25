@@ -4,7 +4,7 @@ This directory records requests, approved scope, decisions and outcomes. Each re
 file, `<id>.md`; `ck work list` lists the open ones. Live progress (start, blocks, ready and
 finish) is recorded in the coordination store with the `work` verbs.
 The [summaries](../summaries/README.md) replace the oldest closed items and keep their IDs taken. Read them
-first; a work file here wins where the two differ.
+first; a work file here that closed later wins where the two differ, and one not closed is planned work.
 See the [documentation index](../README.md) for the operating guides.
 
 Use the [work-file format](../reference/work-files.md#work-item-structure) for front matter and sections,

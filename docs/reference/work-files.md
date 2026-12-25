@@ -123,8 +123,8 @@ is on the remote's default branch, and every CI run on it passed. Its owner clos
 ## Summaries
 
 `docs/summaries/` states what holds now of the work whose files were deleted. An agent that learns
-the project reads the summaries first, then the remaining work files, which are newer and win where
-they differ. An agent writes them as [`summary start`](commands.md#summary-start) tells it, and
+the project reads the summaries first, then the remaining work files. One that closed later wins where
+they differ, and one that is not closed is planned work. An agent writes them as [`summary start`](commands.md#summary-start) tells it, and
 [`summary close`](commands.md#summary-close) deletes the work files they cover.
 
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
