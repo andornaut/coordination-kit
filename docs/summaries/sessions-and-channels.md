@@ -40,9 +40,9 @@ session, and `crew check` diagnoses sessions. A session's wake file is
   running server replaces itself in place and keeps its process ID and connection, so no `/mcp`
   reconnect is needed (ck-0250).
 - A wake server reads the store in a child process, because reading a long journal takes memory
-  that a process keeps.
+  that a process keeps (ck-0278 D11).
 - `wake serve --hold-in DIR` holds wakes while the Claude process works in DIR, for sessions that
-  start outside their project folder.
+  start outside their project folder (ck-0278 D12).
 - One wake server serves a session. Another one for the same session waits while the first lives
   (ck-0251).
 - `crew check` reports whether each session's conversation exists, whether it runs and whether the

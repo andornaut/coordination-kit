@@ -20,7 +20,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
   message reports its sender as `verified` or `declared`. A session that no crew has is refused as
   `caller-unbound` (ck-0184).
 - `msg close` takes only message IDs. A close records no work item, successor, question or evidence,
-  and a question names no message.
+  and a question names no message (ck-0278 D1).
 - `msg send` returns the same JSON on every harness: a wake status with reason codes and safe
   references, never native payloads (ck-0017). Repeating a send with the same `--key` and addressee
   returns the stored message (ck-0184). It attempts a wake only while the message is untaken and no

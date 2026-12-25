@@ -1,10 +1,14 @@
 // The packaged docs against package.json `files`: every listed doc exists, every topic doc and
 // design summary is listed or excluded with a `!` entry, and no packaged doc links by relative
-// path to a file the package leaves out. Runs in lint, so docs-only changes are covered.
+// path to a file the package leaves out. The work files and summaries pass the kit's own check.
+// Runs in lint, so docs-only changes are covered.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DEFAULT_SUMMARY_LIMITS } from "../src/core/configuration/config.ts";
+import { checkSummaries, checkWork } from "../src/workfiles/check.ts";
 import { isMain } from "./run.ts";
 
 /** The directories whose Markdown files must each be packaged or deliberately excluded. */
@@ -121,7 +125,12 @@ export function docsFindings(root: string): DocsFinding[] {
 
 if (isMain(import.meta.url)) {
   try {
-    const findings = docsFindings(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+    const findings = [
+      ...docsFindings(root),
+      ...checkWork(hostname(), root).findings,
+      ...checkSummaries(hostname(), DEFAULT_SUMMARY_LIMITS, root),
+    ];
     for (const { line, message, path } of findings)
       console.error(`docs-check: ${path}${line === undefined ? "" : `:${line}`}: ${message}`);
     if (findings.length > 0) process.exitCode = 1;
