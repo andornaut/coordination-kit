@@ -101,7 +101,7 @@ function showsTurn(lines: string[]): boolean {
 
 const DRAFT = "The prompt holds a draft, which Workspace Kit does not clear";
 
-/** Why an idle session with an empty prompt is not what VIEW shows, or null. */
+/** Why VIEW does not show an idle session with an empty prompt, or null when it does. */
 export const idleObstacle = (view: PaneView): string | null =>
   view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
 
@@ -306,13 +306,13 @@ export class ClaudePane {
   /**
    * Submit COMMAND at an empty prompt, waiting up to READY-MS for one. It is typed once, and Enter
    * is sent once, only when the prompt holds exactly COMMAND. With IDLE, a session that is busy is
-   * not ready. Returns false without typing when the session is in the directory UNLESS-IN.
+   * not ready. Nothing is typed when the session is in the directory UNLESS-IN.
    */
   async submit(
     command: string,
     readyMs: number,
     { idle, unlessIn }: { idle: boolean; unlessIn?: string },
-  ): Promise<boolean> {
+  ): Promise<void> {
     // tmux parses the text between double quotes.
     if (!/^[A-Za-z0-9 ./_+-]+$/.test(command)) {
       throw new StepFailed("The command has characters that Workspace Kit does not type");
@@ -355,7 +355,7 @@ export class ClaudePane {
       return this.#send(`-l "${command}"`) ? "typed" : null;
     });
     if (typed === "needless") {
-      return false;
+      return;
     }
     if (!typed) {
       throw new StepFailed(obstacle);
@@ -373,6 +373,5 @@ export class ClaudePane {
     if (!submitted) {
       throw new StepFailed(obstacle);
     }
-    return true;
   }
 }

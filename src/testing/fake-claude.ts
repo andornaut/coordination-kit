@@ -18,6 +18,20 @@ export const QUESTION_DIALOG = [
   "────────────────────────────────── ada ─",
 ].join("\n");
 
+/** Claude as it asks whether to load the development channels. */
+export const CHANNELS_DIALOG = [
+  " WARNING: Loading development channels",
+  "",
+  " --dangerously-load-development-channels is for local channel development only.",
+  "",
+  " Channels: server:coordination-kit",
+  "",
+  " ❯ 1. I am using this for local development",
+  "   2. Exit",
+  "",
+  " Enter to confirm · Esc to cancel",
+].join("\n");
+
 let registrations = 0;
 
 export class FakeClaude {

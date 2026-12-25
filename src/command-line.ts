@@ -2,11 +2,11 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { isHarness } from "./coordination-cli.ts";
+import { isHarness, isSlug } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 import { errorMessage } from "./values.ts";
 
-// One table defines every command, its options and its help text.
+// The tables `options` and `commands` define every command, its options and its help text.
 
 /**
  * A command line Workspace Kit cannot accept. The CLI exits 2 and points to the help of
@@ -32,7 +32,8 @@ function primaryDirectory(directory: string): string {
   for (let path = directory; ; path = dirname(path)) {
     const git = resolve(path, ".git");
     if (existsSync(git)) {
-      // Git writes the file `gitdir: COMMON/worktrees/NAME` in a linked worktree. A submodule has no commondir.
+      // In a linked worktree, .git is a file with `gitdir: COMMON/worktrees/NAME`. A submodule's has no
+      // commondir.
       const gitDir = statSync(git).isFile()
         ? /^gitdir: (.+)$/mu.exec(readFileSync(git, "utf8"))?.[1]
         : undefined;
@@ -73,10 +74,10 @@ interface OptionSpec {
 }
 
 /**
- * What a command acts on: sessions, by default every one (`optional`) or only as selected
- * (`required`), `apps`, or the session in a `pane`.
+ * What a command acts on: the whole workspace (`none`), sessions, by default every one (`optional`) or
+ * only as selected (`required`), `apps`, or the session in a `pane`.
  */
-type SelectionMode = "optional" | "required" | "apps" | "pane";
+type SelectionMode = "none" | "optional" | "required" | "apps" | "pane";
 
 interface CommandSpec {
   selects: SelectionMode;
@@ -180,15 +181,14 @@ const commands: Record<string, CommandSpec> = {
       "working directory: COORDINATION_KIT_ROOT is not read, and a linked worktree is refused.",
   },
   check: {
-    selects: "optional",
-    options: SELECTORS,
+    selects: "none",
+    options: [],
     title: "Check the workspace configuration and kit installs.",
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
       "the workspace root and their peer ranges, the crews' working directories and the " +
       "notify addresses, and run coordination-kit check and delivery-kit check. Read no " +
-      "runtime state. Print the problems and exit 1 if there are any. A selection " +
-      "limits the working directory checks to the crews of those sessions.",
+      "runtime state. Print the problems and exit 1 if there are any.",
   },
   status: {
     selects: "optional",
@@ -203,31 +203,14 @@ const commands: Record<string, CommandSpec> = {
       "each session's state, pane and whether it is the lead. Its conversation, group and " +
       "working directory, and each delivery app, need --format json.",
   },
-  pick: {
-    selects: "optional",
-    options: SELECTORS,
-    title: "Switch to an existing workspace session in tmux.",
-    description:
-      "From an attached tmux terminal, choose a verified live session. The crew of a " +
-      "single-crew app appears under the workspace and the others under their app. Without " +
-      "a selection, show every session, including those with no selectable pane. Press " +
-      "Enter without a number to cancel. The picker does not start or change any session.",
-  },
-  "instructions write": {
-    selects: "optional",
-    options: SELECTORS,
-    title: "Write the startup instructions of each session.",
-    description:
-      "Write each selected session's startup instructions, by default every one's, under the " +
-      "state directory. The text gives each file's path. Its hash needs --format json.",
-  },
-  "instructions send": {
+  instruct: {
     selects: "required",
     options: [...SELECTORS, "all"],
-    title: "Write the startup instructions and send them.",
+    title: "Send sessions their startup instructions.",
     description:
-      "Write the startup instructions as instructions write does, and send them to each " +
-      "selected live session. Exits 1 when a session did not get them.",
+      "Write the startup instructions of each selected session under the state directory, and send " +
+      "them, or what changed since the last copy, to each that is live. The text gives each " +
+      "file's path. Exits 1 when a session did not get them.",
   },
   start: {
     selects: "optional",
@@ -311,12 +294,13 @@ function synopsis(command: string): string {
   }
   const sessions = "[ADDRESS...] [--session NAME]... [--harness HARNESS]";
   const selection = {
+    none: "",
     pane: "--pane %ID",
     apps: "--app PATH [--app PATH]... [--crew CREW]...",
     optional: sessions,
     required: `${sessions}|--all`,
   }[spec(command).selects];
-  return `${command} ${selection}`;
+  return selection ? `${command} ${selection}` : command;
 }
 
 // Wrap text to 80 columns, indenting continuation lines.
@@ -343,12 +327,6 @@ function optionLine(name: string): string {
   const flag = option.short ? `-${option.short}, --${name}` : `--${name}`;
   return flagLine(option.value ? `${flag} ${option.value}` : flag, option.description);
 }
-
-/** The command words that take a verb, each with its commands. */
-const nouns = Map.groupBy(
-  Object.keys(commands).filter((name) => name.includes(" ")),
-  (name) => name.split(" ")[0] as string,
-);
 
 const commandLine = (name: string) => `  ${name.padEnd(23)} ${spec(name).title}`;
 
@@ -383,17 +361,6 @@ export function helpText(command?: string): string {
       ...GLOBAL_OPTIONS.map(optionLine),
     ].join("\n");
   }
-  const verbs = nouns.get(command);
-  if (verbs) {
-    return [
-      `usage: workspace-kit ${command} VERB [options]`,
-      "",
-      "Commands:",
-      ...verbs.map(commandLine),
-      "",
-      `Run workspace-kit help ${command} VERB for its options.`,
-    ].join("\n");
-  }
   const { description, options: names, selects } = spec(command);
   return [
     `usage: workspace-kit ${synopsis(command)} [options]`,
@@ -409,11 +376,11 @@ export function helpText(command?: string): string {
 }
 
 /**
- * Find the words and `--version` before `--`, skipping the value of each option that takes one. `words`
- * has their indexes.
+ * Find the indexes of the first word and of `--version` before `--`, skipping the value of each option
+ * that takes one, and -1 for one that is missing.
  */
-function scan(argv: string[]): { words: number[]; version: number } {
-  const words: number[] = [];
+function scan(argv: string[]): { word: number; version: number } {
+  let word = -1;
   let version = -1;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] as string;
@@ -427,10 +394,10 @@ function scan(argv: string[]): { words: number[]; version: number } {
         index++;
       }
     } else if (!arg.startsWith("-")) {
-      words.push(index);
+      word = word === -1 ? index : word;
     }
   }
-  return { words, version };
+  return { word, version };
 }
 
 type ParsedValues = Record<string, string | boolean | (string | boolean)[] | undefined>;
@@ -516,12 +483,15 @@ function parseRequest(command: string, args: string[]): Request {
     count: Number(count),
     trust: list(values.trust),
     apps: list(values.app),
-    crews: [...new Set(list(values.crew))],
+    crews: list(values.crew),
     ...(harness === undefined ? {} : { harness }),
     ...(pane === undefined ? {} : { pane }),
   };
   if (request.help) {
     return request;
+  }
+  if (selects === "none" && given.length) {
+    throw usage(`${command} takes no argument`);
   }
   if (selects === "pane" && (!/^%\d+$/.test(pane ?? "") || given.length)) {
     throw usage("--pane %ID is required, without another argument");
@@ -532,9 +502,8 @@ function parseRequest(command: string, args: string[]): Request {
   if (request.crews.length && request.apps.length !== 1) {
     throw usage("--crew needs exactly one --app");
   }
-  const crew = request.crews.find((name) => !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name));
-  if (crew !== undefined) {
-    throw usage(`--crew ${crew}: a name has lowercase letters, digits, "-" and "_", at most 64`);
+  if (!request.crews.every(isSlug)) {
+    throw usage('--crew: a name has lowercase letters, digits, "-" and "_", at most 64');
   }
   if (values.count !== undefined && harness === undefined) {
     throw usage("--count needs --harness");
@@ -555,13 +524,13 @@ function parseRequest(command: string, args: string[]): Request {
 /**
  * Parse a whole command line: `[options] COMMAND [ADDRESS...] [options]`, `help [COMMAND]`,
  * `--version` or `--help`. The options --root, --format and --help may come before or after
- * COMMAND, which is one word, or a noun and its verb. No arguments ask for the top-level help.
+ * COMMAND. No arguments ask for the top-level help.
  */
 export function parseCommandLine(argv: string[]): Invocation {
   if (!argv.length) {
     return { kind: "help", command: undefined };
   }
-  const { version, words } = scan(argv);
+  const { version, word } = scan(argv);
   if (version !== -1) {
     const { positionals, values } = parseOptions(
       undefined,
@@ -573,20 +542,8 @@ export function parseCommandLine(argv: string[]): Invocation {
     }
     return { kind: "version", json: values.format === "json" };
   }
-  const [at = -1, verbAt = -1] = words;
-  let command = at === -1 ? undefined : (argv[at] as string);
-  let args = at === -1 ? argv : argv.toSpliced(at, 1);
-  if (command !== undefined && nouns.has(command)) {
-    const noun = command;
-    if (verbAt === -1) {
-      if (parseOptions(noun, GLOBAL_OPTIONS, args).values.help === true) {
-        return { kind: "help", command: noun };
-      }
-      throw new UsageError("VERB is required", noun);
-    }
-    command = `${noun} ${argv[verbAt]}`;
-    args = argv.toSpliced(verbAt, 1).toSpliced(at, 1);
-  }
+  const command = word === -1 ? undefined : (argv[word] as string);
+  const args = word === -1 ? argv : argv.toSpliced(word, 1);
   if (command === undefined || command === "help") {
     const { positionals, values } = parseOptions(command, GLOBAL_OPTIONS, args);
     if (command === undefined) {
@@ -600,7 +557,7 @@ export function parseCommandLine(argv: string[]): Invocation {
       return { kind: "help", command: "help" };
     }
     const topic = positionals.length ? positionals.join(" ") : undefined;
-    if (topic !== undefined && topic !== "help" && !nouns.has(topic)) {
+    if (topic !== undefined && topic !== "help") {
       spec(topic);
     }
     return { kind: "help", command: topic };

@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { test } from "vitest";
 
-import { deliveryCheck, deliveryDiagnostics, stopManagedRunner } from "./delivery-runner.ts";
-import { reconcileRunner } from "./start.ts";
+import {
+  deliveryCheck,
+  deliveryDiagnostics,
+  startManagedRunner,
+  stopManagedRunner,
+  workspaceDk,
+} from "./delivery-runner.ts";
+import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "./testing/delivery-kit.ts";
 import type { DkPort } from "./types.ts";
 
 // Real Delivery Kit 30.0.0 output, with Coordination Kit 30.0.0, for one throwaway root at
@@ -104,6 +112,12 @@ test("status reads the runner with idle, notify and its resident version", () =>
   const result = { status: 0, stdout: JSON.stringify(stale), stderr: "" };
   const { runner } = deliveryDiagnostics({ dk: () => result, env }, root);
   assert.deepEqual([runner.identityStatus, runner.deliveryKitVersion], ["stale", null]);
+  // A malformed notify is not passed on.
+  for (const notify of ["ws", [1]]) {
+    stale.runner.notify = notify;
+    const malformed = { status: 0, stdout: JSON.stringify(stale) };
+    assert.equal(deliveryDiagnostics({ dk: () => malformed, env }, root).runner.notify, null);
+  }
 });
 
 test("status reports the last push's CI and deployment, and only known states", () => {
@@ -177,19 +191,27 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
     ...replay("dk-status-stopped", "dk-runner-start", "dk-status-running"),
     env,
   };
-  assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 220, action: "started" });
+  assert.deepEqual(startManagedRunner(ports, root, ["ws"]), { pid: 220, action: "started" });
   assert.deepEqual(ports.calls, [
     ["status", "--root", root],
     ["runner", "start", "--root", root, "--notify", "ws"],
     ["status", "--root", root],
   ]);
-  assert.deepEqual(reconcileRunner({ ...replay("dk-status-running"), env }, root, ["ws"]), {
-    pid: 220,
-    action: "kept",
-  });
+  // A runner is kept also while it delivers.
+  const busy = JSON.parse(captured["dk-status-running"]!.stdout);
+  busy.runner.idle = false;
+  for (const running of [captured["dk-status-running"]!, { stdout: JSON.stringify(busy) }]) {
+    const dk: DkPort = (args) => {
+      assert.equal(args[0], "status");
+      return { status: 0, stdout: running.stdout };
+    };
+    assert.deepEqual(startManagedRunner({ dk, env }, root, ["ws"]), { pid: 220, action: "kept" });
+  }
   // A runner that starts between status and runner start makes Delivery Kit refuse.
   assert.deepEqual(
-    reconcileRunner({ ...replay("dk-status-stopped", "dk-runner-start-again"), env }, root, ["ws"]),
+    startManagedRunner({ ...replay("dk-status-stopped", "dk-runner-start-again"), env }, root, [
+      "ws",
+    ]),
     {
       action: "blocked",
       reason:
@@ -200,7 +222,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
   // Another refusal, such as Coordination Kit's, names its code.
   const refused = { status: 3, stdout: "", stderr: '{"error":"config-missing"}\n' };
   assert.deepEqual(
-    reconcileRunner(
+    startManagedRunner(
       { dk: (args) => (args[0] === "runner" ? refused : captured["dk-status-stopped"]!), env },
       root,
       ["ws"],
@@ -212,7 +234,7 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
   );
   // Delivery Kit exits 1 and starts nothing while its root check reports a problem.
   assert.deepEqual(
-    reconcileRunner(
+    startManagedRunner(
       { ...replay("dk-status-stopped", "dk-runner-start-check-problem"), env },
       root,
       ["ws"],
@@ -254,4 +276,68 @@ test("stop accepts the signal and none receipts and reports its problems", () =>
       "Delivery Kit did not verify an idle stop (qual: deploy/prepared.json is invalid). " +
       "Check delivery-kit status before retrying",
   });
+});
+
+test("startup refuses ambiguous lock state before spawning", () => {
+  for (const status of [
+    { ...RUNNER, identity: null },
+    { ...RUNNER, identityStatus: "unattested" },
+    { ...RUNNER, identityStatus: "stale", runnerLockHeld: false },
+    { ...RUNNER, loopLockHeld: false },
+    { ...STOPPED.runner, loopLockHeld: undefined },
+    { ...STOPPED.runner, status: "running" },
+    // Delivery Kit reports status and no running boolean.
+    { ...STOPPED.runner, status: undefined, running: false },
+  ]) {
+    const ports = runnerPorts([{ runner: status }]);
+    assert.equal(startManagedRunner(ports, root, ["ws"]).action, "blocked");
+    assert.equal(ports.calls.length, 1);
+  }
+});
+
+test("startup requires an exact receipt and the same running PID with both locks", () => {
+  const scenarios: [unknown, unknown, RegExp][] = [
+    [{ ...START_RECEIPT, started: false }, RUNNING, /exact startup receipt/],
+    [{ ...START_RECEIPT, method: "other" }, RUNNING, /exact startup receipt/],
+    [START_RECEIPT, { apps: [] }, /did not describe the runner/],
+    [START_RECEIPT, { runner: { ...RUNNER, identity: { pid: 5152 } } }, /PID differs/],
+    [START_RECEIPT, { runner: { ...RUNNER, loopLockHeld: false } }, /loop lock/],
+    [
+      START_RECEIPT,
+      { runner: { ...RUNNER, identityStatus: "unattested" } },
+      /identity is not current/,
+    ],
+  ];
+  for (const [startReceipt, status, reason] of scenarios) {
+    const ports = runnerPorts([STOPPED, startReceipt, status]);
+    const result = startManagedRunner(ports, root, ["ws"]);
+    assert.equal(result.action, "blocked");
+    assert.match(String(result.reason), reason);
+    assert.ok(ports.calls.length <= 3, "startup must never retry on ambiguity");
+  }
+});
+
+test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  const dk = workspaceDk(dir, 30000);
+  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
+  const kit = join(dir, "node_modules/@andornaut/delivery-kit");
+  mkdirSync(join(kit, "dist"), { recursive: true });
+  writeFileSync(join(kit, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
+  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
+  writeFileSync(
+    join(kit, "package.json"),
+    JSON.stringify({
+      name: "@andornaut/delivery-kit",
+      version: "15.0.0",
+      bin: { "delivery-kit": "dist/cli.js" },
+    }),
+  );
+  const result = dk(["status", "--root", dir], {});
+  assert.deepEqual(JSON.parse(String(result.stdout)), [
+    "--format",
+    "json",
+    ...["status", "--root", dir],
+  ]);
 });

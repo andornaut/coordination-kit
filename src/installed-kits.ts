@@ -194,18 +194,9 @@ export function kitProblems(kits: KitVersions, delivery: string[]): Problem[] {
   return problems;
 }
 
-/**
- * A kit CLI found at the workspace root, or why none was: `missing` for an absent, incompatible or
- * invalid install, `unreadable` when its package.json exists but cannot be read.
- */
-export interface InstalledCli {
-  status: "available" | "missing" | "unreadable";
-  cli?: string;
-  version?: string;
-  reason?: string;
-  /** The refusal code of a command that needs the kit. */
-  code?: "kit-missing" | "kit-unreadable" | "kit-unsupported";
-}
+/** The path of a kit's CLI at the workspace root, or why there is none, with the code of a refusal. */
+export type InstalledCli =
+  { cli: string } | { code: "kit-missing" | "kit-unreadable" | "kit-unsupported"; reason: string };
 
 /** A kit package and the `bin` entry Workspace Kit runs. */
 interface KitCli {
@@ -239,7 +230,6 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
   const read = readInstalledPackage(root, kit.name);
   if (read.status === "unreadable") {
     return {
-      status: "unreadable",
       code: "kit-unreadable",
       reason: `Workspace ${kit.label} install unreadable: ${read.reason}`,
     };
@@ -263,10 +253,9 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
     if (!cli.startsWith(`${directory}${sep}`) || !statSync(cli).isFile()) {
       throw new Error("Invalid installed CLI path");
     }
-    return { status: "available", cli, version: pkg.version };
+    return { cli };
   } catch {
     return {
-      status: "missing",
       code: read.status === "missing" ? "kit-missing" : "kit-unsupported",
       reason:
         kit.range === undefined
@@ -303,14 +292,14 @@ export function kitCommands(root: string, delivery: boolean): string[] {
       ...(delivery ? ([[deliveryCli, "shipping"]] as const) : []),
     ] as const
   ).flatMap(([kit, purpose]) => {
-    const { cli } = installedCli(root, kit);
-    return cli === undefined
-      ? []
-      : [`${kit.label}, ${purpose}: node ${quote(cli)} --root ${quote(root)} help`];
+    const found = installedCli(root, kit);
+    return "cli" in found
+      ? [`${kit.label}, ${purpose}: node ${quote(found.cli)} --root ${quote(root)} help`]
+      : [];
   });
 }
 
-/** The versions of the kits installed at ROOT, in one line, with Delivery Kit's when DELIVERY is configured. */
+/** The versions of the kits installed at ROOT, in one line. Delivery Kit's needs DELIVERY. */
 export function kitVersionLine(root: string, delivery: boolean): string {
   const { coordinationKit, deliveryKit, workspaceKit } = kitVersions(root).installed;
   return [

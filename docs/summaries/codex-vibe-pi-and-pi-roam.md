@@ -1,7 +1,7 @@
 ---
 title: Codex, Vibe, Pi and Pi Roam
 read-when: You change what is specific to a harness other than Claude, or add a harness
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -66,4 +66,4 @@ plugin API (wk-0022). Session groups are in
 - After `/fork` or `/clone`, a Pi pane runs a conversation that belongs to no crew and is blocked. `stop`
   and `start` return to the session's own ([Pi sessions](../design/architecture.md#pi-sessions)).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`
-  ([harnesses](../reference/configuration.md#harnesses)).
+  ([launch modes](../reference/configuration.md#launch-modes)).

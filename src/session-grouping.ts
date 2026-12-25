@@ -5,9 +5,11 @@ import { resolve } from "node:path";
 
 import { applyClaude, inspectClaude, obstacleClaude } from "./claude-grouping.ts";
 import { codexThreadGroup, codexThreadGrouping } from "./codex-grouping.ts";
-import { IDENTITY_VARIABLES, workspaceLayout } from "./coordination-cli.ts";
+import { workspaceLayout } from "./coordination-cli.ts";
 import { workspaceCliPath } from "./installed-kits.ts";
+import { IDENTITY_VARIABLES } from "./kit-process.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./private-file.ts";
+import { type Problem, problem } from "./problems.ts";
 import type { SessionContext } from "./session-context.ts";
 import { readProcesses } from "./session-observation.ts";
 import { quote } from "./shell-quote.ts";
@@ -166,6 +168,25 @@ export async function inspectGroup(context: SessionContext, session: Session): P
     : { state: "none", directory: null, reason: "The session is not live" };
 }
 
+/** A problem for each of SESSIONS whose group is not verified. */
+export function unverifiedGroupProblems(
+  sessions: Pick<Session, "group" | "name" | "regroup">[],
+): Problem[] {
+  return sessions
+    .filter(({ group }) => group?.state === "unverified")
+    .map(({ group, name, regroup }) =>
+      problem(
+        "group-unverified",
+        `the session's group in its app is not verified: ${String(group?.reason)}. ${
+          regroup?.action === "scheduled"
+            ? "A regroup is scheduled for when the session is idle"
+            : `Run workspace-kit regroup --session ${name}`
+        }`,
+        name,
+      ),
+    );
+}
+
 /** Record the last regroup of conversation ID for status. */
 export function recordRegroup(stateDir: string, id: string, last: LastRegroup): void {
   writePrivate(frontendFile(stateDir, id, "regroup.json"), `${JSON.stringify(last, null, 2)}\n`);
@@ -212,8 +233,8 @@ export const detachedOutput = (root: string): string =>
 
 /**
  * Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn, and
- * return the file that gets its output. A workspace whose sessions are all in Pi Roam can have no tmux
- * server. Throws when the installed CLI, which the command runs, is missing.
+ * return the file that gets its output. Without a tmux server, as when every session is in Pi Roam, a
+ * detached shell runs it. Throws when the installed CLI, which the command runs, is missing.
  */
 export function runDetached(tmux: Tmux, root: string, args: string[]): string {
   const cli = workspaceCliPath(root);

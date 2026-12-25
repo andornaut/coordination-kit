@@ -1,16 +1,16 @@
 // `workspace-kit regroup`: put live sessions under their group in the native app, without a restart.
-import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
 import {
   crewCheck,
   pendingQuestionSessions,
-  readCrewList,
   selectedSessions,
   sessionEntry,
+  workOf,
 } from "./coordination-cli.ts";
 import { namePrompt } from "./pane-prompt.ts";
 import { type Problem, problem } from "./problems.ts";
 import { printReport } from "./report.ts";
-import { type SessionContext, sessionContext } from "./session-context.ts";
+import { requestContext, type SessionContext } from "./session-context.ts";
 import {
   detachedOutput,
   groupingFor,
@@ -20,12 +20,18 @@ import {
   recordRegroup,
   scheduleRegroup,
 } from "./session-grouping.ts";
-import { instructMoved } from "./session-launch.ts";
-import { isUnsent, unsentProblem, workOf } from "./sessions.ts";
-import type { Group, Harness, Orientation, Ports, Regrouped, Request, Session } from "./types.ts";
+import { instructMoved, unsentProblems } from "./session-launch.ts";
+import type {
+  Group,
+  Harness,
+  Ports,
+  Regrouped,
+  Request,
+  Session,
+  StartupMessage,
+} from "./types.ts";
 import { errorMessage } from "./values.ts";
 import { withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
-import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** How long a scheduled regroup waits for its session to be idle. */
 const IDLE_WAIT_MS = 600000;
@@ -37,7 +43,7 @@ const LOCK_WAIT_SECONDS = 60;
 
 interface Outcome extends Regrouped {
   /** The startup instructions of a session that was outside its checkout. */
-  orientation?: Orientation;
+  startupMessage?: StartupMessage;
 }
 
 interface Result extends Outcome {
@@ -68,16 +74,9 @@ const failure = (reason: string): Regrouped => ({
 
 class Regroup {
   readonly #context: SessionContext;
-  readonly names: string[];
-  readonly root: string;
 
-  constructor(ports: Ports, request: Request) {
-    const root = workspaceRoot(ports.env ?? process.env, request);
-    this.root = root;
-    const settings = readWorkspaceSettings(root, ports.readFile);
-    const crewList = readCrewList(ports, root);
-    this.names = selectedSessions(crewList, request);
-    this.#context = sessionContext(ports, settings, crewList);
+  constructor(context: SessionContext) {
+    this.#context = context;
   }
 
   /** Hold the lock that start and stop hold, so that no two commands type in one pane. */
@@ -92,8 +91,9 @@ class Regroup {
       return obstacle;
     }
     const { crewList, ports } = this.#context;
-    const pending = (ports.pendingSessions ?? pendingQuestionSessions)(ports, crewList.root);
-    return pending.has(session.name) ? "The session has a pending question" : null;
+    return pendingQuestionSessions(ports, crewList.root).has(session.name)
+      ? "The session has a pending question"
+      : null;
   }
 
   async #regroup(name: string, schedule: boolean): Promise<Outcome> {
@@ -139,11 +139,11 @@ class Regroup {
     return {
       reason: "The session was outside its checkout and moved there",
       ...applied,
-      orientation: await instructMoved(this.#context, name, workOf(check, name), "move"),
+      startupMessage: await instructMoved(this.#context, name, workOf(check, name), "move"),
     };
   }
 
-  /** Regroup the session NAME. SCHEDULE is whether the caller's own session is handed to a detached process. */
+  /** Regroup the session NAME. With SCHEDULE, a detached process regroups the caller's own session. */
   async run(name: string, schedule: boolean): Promise<Result> {
     try {
       return this.#finish(name, await this.#regroup(name, schedule));
@@ -194,30 +194,32 @@ class Regroup {
 }
 
 function regroupProblems(results: Result[]): Problem[] {
-  return results.flatMap(({ action, name, orientation, reason }) => [
+  return results.flatMap(({ action, name, reason, startupMessage }) => [
     ...(action === "skipped" || action === "failed"
       ? [problem(`regroup-${action}`, String(reason), name)]
       : []),
-    ...(isUnsent(orientation) ? [unsentProblem(name, orientation)] : []),
+    ...unsentProblems(name, startupMessage),
   ]);
 }
 
 /** Run a parsed `regroup` and return its exit code. */
 export async function runRegroup(ports: Ports, request: Request): Promise<number> {
-  const regroup = new Regroup(ports, request);
+  const context = requestContext(ports, request);
+  const names = selectedSessions(context.crewList, request);
+  const regroup = new Regroup(context);
   const results = request.whenIdle
     ? await Promise.all(
-        regroup.names.map((name) =>
+        names.map((name) =>
           regroup.runWhenIdle(name).catch((error: unknown) => regroup.fail(name, error)),
         ),
       )
-    : await regroup.locked(() => pooled(regroup.names, (name) => regroup.run(name, true)));
+    : await regroup.locked(() => pooled(names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
   printReport(ports, request, "cause", {
-    schema: 3,
+    schema: 4,
     sessions: results,
-    ...(scheduled ? { detachedOutput: detachedOutput(regroup.root) } : {}),
+    ...(scheduled ? { detachedOutput: detachedOutput(context.crewList.root) } : {}),
     problems,
     warnings: [],
   });

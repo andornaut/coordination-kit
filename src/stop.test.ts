@@ -40,15 +40,13 @@ async function running(t: TestContext, settings: Record<string, unknown> = {}) {
   return { ...world, began: world.clock.now() };
 }
 
-const ITEMS_FREE = "Within 90 seconds, when the Codex app server has unloaded the conversation";
-
 test("stop exits only the selected session of a shared checkout, and start resumes it", async (t) => {
   const { client, clients, launches, run, signals, state } = await running(t);
   const members = structuredClone(state.crews[0]!.sessions);
   const { code, report } = await run(stop, "--session", "ada-2");
   assert.equal(code, 0);
   assert.deepEqual(report, {
-    schema: 3,
+    schema: 4,
     ok: true,
     sessions: [
       { name: "ada-2", crew: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
@@ -181,7 +179,6 @@ test("stopping a Codex session interrupts the turn that its app server still run
     state: "stopped",
     endedBy: "exit",
     interrupted: true,
-    itemsFree: ITEMS_FREE,
   });
   assert.equal((await run(start, "--harness", "codex")).code, 0);
   ports.codexInterrupt = async () => {
@@ -307,9 +304,9 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
 
 test("stop changes nothing when the wake pause fails", async (t) => {
   const { clients, ports, run } = await running(t);
-  ports.setWakePaused = async () => {
-    throw new Error("wake lock busy");
-  };
+  const { ck } = ports;
+  ports.ck = (dir, args, env) =>
+    args[0] === "wake" ? { status: 1, stderr: "wake lock busy" } : ck!(dir, args, env);
   await assert.rejects(run(stop, "--all"), /wake lock busy/);
   assert.ok(clients.every((found) => found.running));
 });
@@ -366,10 +363,7 @@ test("a stopped Codex session is asked for its turn again, unless no app server 
     return [report.sessions[0], codes(report)];
   };
   const kept = { ...already, action: "already-stopped" };
-  assert.deepEqual(await outcome(async () => true), [
-    { ...kept, interrupted: true, itemsFree: ITEMS_FREE },
-    [],
-  ]);
+  assert.deepEqual(await outcome(async () => true), [{ ...kept, interrupted: true }, []]);
   assert.deepEqual(await outcome(async () => false), [kept, []]);
   const unreachable = async () => {
     throw new CodexUnreachable("proxy exited");

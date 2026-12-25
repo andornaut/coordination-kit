@@ -1,8 +1,8 @@
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./coordination-cli.ts";
 import { deliveryCli, installedCli } from "./installed-kits.ts";
+import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./kit-process.ts";
 import { normaliseProblems, type Problem, problem } from "./problems.ts";
 import type {
   CrewList,
@@ -18,7 +18,7 @@ import { errorMessage, isObject } from "./values.ts";
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
 // no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
 // configuration.
-export function runnerEnv(base: Env): Env {
+function runnerEnv(base: Env): Env {
   const env = operatorEnv(base);
   delete env.DELIVERY_KIT_ROOT;
   delete env.COORDINATION_KIT_ROOT;
@@ -39,7 +39,8 @@ function present(path: string): boolean {
 /**
  * What configures delivery at the workspace ROOT: the delivery settings of workspace-kit.json when they
  * differ from the defaults, and the delivery-kit.json of each app. Delivery Kit is an add-on: without an
- * entry here, no command calls or names it. Unreadable settings or crews, null here, have their own problem.
+ * entry here, no command calls or names it. Unreadable settings or crews, null here, have their own
+ * problem.
  */
 export function deliverySources(
   root: string,
@@ -79,13 +80,11 @@ export function assertNotifyAddresses(crewList: CrewList, notify: string[]): voi
   }
 }
 
-// Delivery Kit takes the workspace root the same way Coordination Kit does.
 const rootFlag = "--root";
 
 /**
- * Delivery Kit command lines for the workspace's one runner. Every Delivery
- * Kit call takes its arguments from here. `runner start` passes the complete
- * notify set; without addresses the runner has no other recipients.
+ * The arguments of every Delivery Kit call. `runner start` passes the complete notify set: without
+ * addresses the runner has no other recipients.
  */
 const dkCommand = {
   check: (root: string) => ["check", rootFlag, root],
@@ -176,7 +175,7 @@ function isRunnerPid(pid: unknown): pid is number {
 }
 
 /** The root runner fields Workspace Kit reads from Delivery Kit status. */
-export interface RunnerStatus {
+interface RunnerStatus {
   /** Derived from the root runner's `status`, "running" or "not running". */
   running: boolean;
   runnerLockHeld: boolean;
@@ -188,11 +187,7 @@ export interface RunnerStatus {
   provenance?: { residentStatus?: unknown; resident?: { version?: unknown } } | null;
 }
 
-/**
- * The root runner from Delivery Kit `status --root`: its `status`
- * ("running" or "not running"), `runnerLockHeld`, `loopLockHeld`,
- * `identityStatus`, `identity.pid`, `idle`, `notify` and `provenance`.
- */
+/** The root runner of the STATUS that `delivery-kit status` reports. */
 function rootRunner(status: unknown): RunnerStatus {
   const runner = isObject(status) ? status.runner : undefined;
   if (
@@ -221,16 +216,10 @@ function startReceiptPid(receipt: unknown): number | null {
 const startRefused = 3;
 
 /**
- * Run `delivery-kit runner start` and return the PID of its exact startup receipt.
- * Throws when Delivery Kit refuses (a runner holds the locks), fails or prints
- * no receipt.
+ * Run `delivery-kit runner start` and return the PID of its exact startup receipt. Throws when Delivery
+ * Kit refuses, fails or prints no receipt.
  */
-export function startRunner(
-  ports: { dk: DkPort },
-  root: string,
-  notify: string[],
-  env: Env,
-): number {
+function startRunner(ports: { dk: DkPort }, root: string, notify: string[], env: Env): number {
   const args = dkCommand.start(root, notify);
   const result = ports.dk(args, env);
   if (!result.error && result.status === startRefused) {
@@ -273,7 +262,7 @@ function stopReceiptResult(receipt: unknown): RunnerResult | null {
   return null;
 }
 
-export function currentRunnerPid(status: RunnerStatus): number | null {
+function currentRunnerPid(status: RunnerStatus): number | null {
   const pid = status.identity?.pid;
   return status.identityStatus === "current" &&
     status.runnerLockHeld &&
@@ -283,10 +272,7 @@ export function currentRunnerPid(status: RunnerStatus): number | null {
     : null;
 }
 
-/**
- * Run the Delivery Kit installed at the workspace root. A missing install fails
- * each call.
- */
+/** Run the Delivery Kit installed at the workspace root. A missing install fails each call. */
 export function workspaceDk(root: string, timeout = 300000): DkPort {
   return (args, env) => runKit(installedCli(root, deliveryCli), jsonArgs(args), env, timeout);
 }
@@ -312,9 +298,74 @@ function dkStatus(ports: { dk: DkPort }, root: string, env: Env): unknown {
   );
 }
 
-/** The root runner's status fields. */
-export function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
+function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
   return rootRunner(dkStatus(ports, root, env));
+}
+
+export interface RunnerPorts {
+  dk: DkPort;
+  env: Env;
+}
+
+function runnerRunning(status: RunnerStatus): boolean {
+  return status.runnerLockHeld || status.loopLockHeld;
+}
+
+function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
+  const problems = [];
+  if (!status.running) {
+    problems.push("runner is not running");
+  }
+  if (!status.runnerLockHeld) {
+    problems.push("runner lock is not held");
+  }
+  if (!status.loopLockHeld) {
+    problems.push("loop lock is not held");
+  }
+  if (status.identityStatus !== "current") {
+    problems.push("runner identity is not current");
+  }
+  if (status.identity?.pid !== expectedPid) {
+    problems.push("runner PID differs from the startup receipt");
+  }
+  return problems;
+}
+
+/** Keep a verified running runner, or start the workspace's runner and verify it. */
+export function startManagedRunner(
+  ports: RunnerPorts,
+  root: string,
+  notify: string[],
+): RunnerResult {
+  const env = runnerEnv(ports.env);
+  try {
+    const status = runnerStatus(ports, root, env);
+    if (runnerRunning(status)) {
+      const pid = currentRunnerPid(status);
+      if (pid === null) {
+        throw new Error("Delivery Kit reports an incomplete runner identity or lock state");
+      }
+      return { pid, action: "kept" };
+    }
+    if (status.running !== false) {
+      throw new Error("Delivery Kit status does not confirm both runner locks are free");
+    }
+
+    const pid = startRunner(ports, root, notify, env);
+
+    const problems = verifyStarted(runnerStatus(ports, root, env), pid);
+    if (problems.length) {
+      throw new Error(`Started runner failed verification: ${problems.join("; ")}`);
+    }
+    return { pid, action: "started" };
+  } catch (error) {
+    return { action: "blocked", reason: errorMessage(error) };
+  }
+}
+
+/** Whether the root runner runs as the process PID and holds both locks. */
+export function runnerVerified(ports: RunnerPorts, root: string, pid: number | undefined): boolean {
+  return !verifyStarted(runnerStatus(ports, root, runnerEnv(ports.env)), pid).length;
 }
 
 // `runner stop` waits its default 15 minutes for every app to be idle and 150 seconds more for
@@ -342,7 +393,7 @@ function stopProblems(result: ProcessResult): string | null {
   }
 }
 
-export function stopManagedRunner(ports: { dk: DkPort; env: Env }, root: string): RunnerResult {
+export function stopManagedRunner(ports: RunnerPorts, root: string): RunnerResult {
   const env = runnerEnv(ports.env);
   const args = dkCommand.stop(root);
   let cause = "it returned no stop receipt with the locks free";

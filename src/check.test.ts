@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
@@ -9,35 +8,27 @@ import { runCheck } from "./check.ts";
 import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
 import { installKit } from "./testing/installed-kit.ts";
+import { codes, emptyRoot, id } from "./testing/workspace.ts";
 import type { Ports } from "./types.ts";
-import { ConfigMissing } from "./workspace-settings.ts";
 
 const check = command(runCheck, "check");
 
-function workspace(test: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
-  test.onTestFinished(() => rmSync(root, { recursive: true }));
-  const coordinationDir = join(root, ".coordination-kit");
-  return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
-}
-
-const ID = "12345678-1234-1234-1234-123456789abc";
-
-test("check validates configuration and kit installs without inspecting sessions", async (t) => {
-  const layout = workspace(t);
-  const { root } = layout;
-  const write = (value: unknown) =>
-    writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  installKit(layout.root);
+/**
+ * A root with the crew example/ops, Coordination Kit and Workspace Kit, and without Delivery Kit. Its ports
+ * fail when check inspects a process or a pane.
+ */
+function workspace(t: TestContext) {
+  const root = emptyRoot(t);
+  installKit(root);
   installKit(root, "workspace-kit", "0.5.1");
-  let report: any;
-  const dkCalls: string[][] = [];
-  let deliveryProblems: unknown[] = [];
   const state: FixtureState = {
     revision: 1,
-    crews: [crew("example/ops", { cwd: root }, { conversation: ID })],
+    crews: [crew("example/ops", { cwd: root }, { conversation: id(1) })],
   };
   const ck = coordinationKit(state);
+  const dkCalls: string[][] = [];
+  const delivery = { problems: [] as unknown[], warnings: [] as unknown[] };
+  let report: any;
   const ports: Ports = {
     ck,
     processes: () => assert.fail("check inspects no process"),
@@ -45,73 +36,38 @@ test("check validates configuration and kit installs without inspecting sessions
     output: (text) => (report = JSON.parse(text)),
     dk: (args) => {
       dkCalls.push(args);
-      const ok = !deliveryProblems.length;
-      return {
-        status: ok ? 0 : 1,
-        stdout: JSON.stringify({
-          schema: 1,
-          apps: [{ appId: "example", config: root, problems: deliveryProblems, warnings: [] }],
-          ok,
-          problems: [],
-          warnings: [],
-        }),
-      };
+      const ok = !delivery.problems.length;
+      const apps = [{ appId: "example", config: root, ...delivery }];
+      const reply = { schema: 1, apps, ok, problems: [], warnings: [] };
+      return { status: ok ? 0 : 1, stdout: JSON.stringify(reply) };
     },
   };
-  const args = ["--root", root];
-  assert.throws(() => check(ports, args), ConfigMissing);
-
-  write({ schema: 6, delivery: { managed: true } });
-  assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.problems, [
-    {
-      code: "kit-missing",
-      message:
-        `not installed at the workspace root (peer range ${report.kits.peerRanges.deliveryKit}). ` +
-        `Delivery is configured by ${join(root, "workspace-kit.json")}/delivery`,
-      subject: "delivery-kit",
+  return {
+    ck,
+    delivery,
+    dkCalls,
+    ports,
+    root,
+    /** Run check with the settings SETTINGS. */
+    run: (settings: object = {}) => {
+      writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 7, ...settings }));
+      return { code: check(ports, ["--root", root]), report };
     },
-  ]);
-  const { check: skipped } = report.delivery;
-  assert.equal(skipped, null);
-  // Without delivery settings and a delivery app, the workspace does not need Delivery Kit.
-  write({ schema: 6, delivery: { managed: false, notify: [] } });
-  assert.equal(check(ports, args), 0);
-  assert.deepEqual([report.problems, report.warnings], [[], []]);
-  assert.deepEqual({ ...report.delivery }, { managed: false, configuredBy: [], check: null });
-  // The delivery-kit.json of an app configures delivery, also when its link is broken.
-  const appConfig = join(root, "delivery-kit.json");
-  symlinkSync("missing.json", appConfig);
-  assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.delivery.configuredBy, [appConfig]);
-  assert.match(report.problems[0].message, /Delivery is configured by .*\/delivery-kit\.json$/);
-  assert.deepEqual(dkCalls, []);
-  rmSync(appConfig);
-  write({ schema: 6 });
-  assert.equal(report.schema, 3);
-  assert.deepEqual(report.warnings, []);
-  assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "30.0.0");
-  assert.equal(report.kits.installed.deliveryKit, null);
-  assert.equal(report.kits.installed.workspaceKit, "0.5.1");
+    state,
+  };
+}
 
-  for (const version of ["29.0.0", "31.0.0"]) {
-    // Reported whether delivery is configured or not.
-    installKit(root, "delivery-kit", version);
-    check(ports, args);
-    assert.deepEqual(report.problems, [
-      {
-        code: "kit-unsupported",
-        message: `version ${version} is outside the peer range >=30.0.0 <31.0.0`,
-        subject: "delivery-kit",
-      },
-    ]);
-  }
+test("a passing check reports the revision, the kits and the check of each kit", (t) => {
+  const { dkCalls, root, run } = workspace(t);
   installKit(root, "delivery-kit", "30.0.0");
-  write({ schema: 6, delivery: { managed: true } });
-  dkCalls.length = 0;
-  assert.equal(check(ports, args), 0);
+  const { code, report } = run({ delivery: { managed: true } });
+  assert.equal(code, 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
+  assert.deepEqual(report.kits.installed, {
+    coordinationKit: "30.0.0",
+    deliveryKit: "30.0.0",
+    workspaceKit: "0.5.1",
+  });
   assert.deepEqual(report, {
     schema: 3,
     ok: true,
@@ -132,9 +88,68 @@ test("check validates configuration and kit installs without inspecting sessions
     problems: [],
     warnings: [],
   });
+});
 
-  write({ schema: 6, delivery: { notify: ["nobody"] } });
-  assert.equal(check(ports, args), 1);
+test("Delivery Kit is needed and called only when the settings or an app configure delivery", (t) => {
+  const { dkCalls, root, run } = workspace(t);
+  const unconfigured = { managed: false, configuredBy: [], check: null };
+  const without = run({ delivery: { managed: false, notify: [] } });
+  assert.deepEqual([without.code, without.report.problems], [0, []]);
+  assert.deepEqual(without.report.delivery, unconfigured);
+
+  const settings = `${join(root, "workspace-kit.json")}/delivery`;
+  const managed = run({ delivery: { managed: true } });
+  assert.equal(managed.code, 1);
+  assert.deepEqual(managed.report.problems, [
+    {
+      code: "kit-missing",
+      message:
+        `not installed at the workspace root (peer range ${managed.report.kits.peerRanges.deliveryKit}). ` +
+        `Delivery is configured by ${settings}`,
+      subject: "delivery-kit",
+    },
+  ]);
+  assert.deepEqual(managed.report.delivery, {
+    managed: true,
+    configuredBy: [settings],
+    check: null,
+  });
+
+  // The delivery-kit.json of an app counts also when its link is broken.
+  const appConfig = join(root, "delivery-kit.json");
+  symlinkSync("missing.json", appConfig);
+  const byApp = run();
+  assert.deepEqual(codes(byApp.report), ["kit-missing"]);
+  assert.deepEqual(byApp.report.delivery.configuredBy, [appConfig]);
+  assert.deepEqual(dkCalls, []);
+
+  rmSync(appConfig);
+  installKit(root, "delivery-kit", "30.0.0");
+  const installed = run();
+  assert.equal(installed.code, 0);
+  assert.deepEqual(installed.report.delivery, unconfigured);
+  assert.deepEqual(dkCalls, []);
+});
+
+test("a Delivery Kit outside the peer range is a problem, also without delivery", (t) => {
+  const { root, run } = workspace(t);
+  for (const version of ["29.0.0", "31.0.0"]) {
+    installKit(root, "delivery-kit", version);
+    assert.deepEqual(run().report.problems, [
+      {
+        code: "kit-unsupported",
+        message: `version ${version} is outside the peer range >=30.0.0 <31.0.0`,
+        subject: "delivery-kit",
+      },
+    ]);
+  }
+});
+
+test("a notify address that is no crew or app is a problem", (t) => {
+  const { root, run } = workspace(t);
+  installKit(root, "delivery-kit", "30.0.0");
+  const { code, report } = run({ delivery: { notify: ["example", "example/ops", "nobody"] } });
+  assert.equal(code, 1);
   assert.deepEqual(report.problems, [
     {
       code: "notify-address-unknown",
@@ -142,91 +157,92 @@ test("check validates configuration and kit installs without inspecting sessions
       subject: `${join(root, "workspace-kit.json")}/delivery/notify`,
     },
   ]);
+});
 
-  // Only the crews of the selected sessions need their directory.
-  write({ schema: 6 });
+test("a crew whose working directory is missing is a problem", (t) => {
+  const { root, run, state } = workspace(t);
   const missing = join(root, "tech");
   state.crews.push(crew("example/tech", { cwd: missing }));
-  check(ports, args);
-  assert.deepEqual(report.problems, [
+  assert.deepEqual(run().report.problems, [
     {
       code: "working-directory-missing",
       message: `working directory missing: ${missing}`,
       subject: "example/tech",
     },
   ]);
-  check(ports, [...args, "example/ops"]);
-  assert.deepEqual(report.problems, []);
-  state.crews.splice(1);
+  mkdirSync(missing);
+  assert.deepEqual(run().report.problems, []);
+});
 
-  write({ deliveryStartup: "coordinator" });
-  check(ports, args);
-  const [invalid] = report.problems as { code: string; message: string }[];
-  assert.equal(invalid?.code, "config-invalid");
-  assert.match(String(invalid?.message), /schema must be 6/);
+test("invalid settings are a problem, and the rest of the check still runs", (t) => {
+  const { run, state } = workspace(t);
+  state.problems = [{ code: "work-files-missing", message: "does not exist" }];
+  const { code, report } = run({ schema: 6 });
+  assert.equal(code, 1);
+  assert.deepEqual(codes(report), ["config-invalid", "work-files-missing"]);
+  assert.match(report.problems[0].message, /schema must be 7/);
   assert.equal(report.delivery.managed, null);
+});
 
-  write({ schema: 6, delivery: { managed: true } });
-  // Coordination Kit's problems and warnings keep their own codes, path and line.
-  const missingDirectory = {
+test("the problems and warnings of the other kits keep their code, path and line", (t) => {
+  const { delivery, root, run, state } = workspace(t);
+  installKit(root, "delivery-kit", "30.0.0");
+  const missing = {
     code: "work-files-missing",
     message: "does not exist",
     path: "docs/work",
     line: 3,
     subject: "example",
   };
-  const deprecated = {
-    code: "config-deprecated",
-    message: "fixture is deprecated",
-    path: "coordination-kit.json",
-  };
-  state.problems = [missingDirectory];
-  state.warnings = [deprecated];
-  // Delivery Kit's problems keep their own codes, with the app as subject.
-  const configInvalid = {
+  const deprecated = { code: "config-deprecated", message: "old", path: "coordination-kit.json" };
+  const invalid = {
     code: "config-invalid",
     message: "/loadLimit: must be a number above 0; use pause to hold deliveries",
     path: join(root, "delivery-kit.json"),
   };
-  deliveryProblems = [configInvalid];
-  assert.equal(check(ports, args), 1);
-  assert.equal(report.coordination.check.ok, false);
-  assert.equal(report.delivery.check.ok, false);
-  assert.deepEqual(report.problems, [
-    {
-      code: "work-files-missing",
-      message: "does not exist",
-      subject: "example",
-      path: "docs/work",
-      line: 3,
-    },
-    { ...configInvalid, subject: "example" },
-  ]);
-  assert.deepEqual(report.warnings, [deprecated]);
+  const slow = { code: "gate-slow", message: "slow gate", path: join(root, "delivery-kit.json") };
+  state.problems = [missing];
+  state.warnings = [deprecated];
+  delivery.problems = [invalid];
+  delivery.warnings = [slow];
+  const { code, report } = run({ delivery: { managed: true } });
+  assert.equal(code, 1);
+  assert.deepEqual([report.coordination.check.ok, report.delivery.check.ok], [false, false]);
+  // Delivery Kit names the app apart from the problem.
+  assert.deepEqual(report.problems, [missing, { ...invalid, subject: "example" }]);
+  assert.deepEqual(report.warnings, [deprecated, { ...slow, subject: "example" }]);
+});
 
-  // Without delivery, an installed Delivery Kit is not called.
-  write({ schema: 6 });
-  dkCalls.length = 0;
-  assert.equal(check(ports, args), 1);
-  assert.deepEqual(dkCalls, []);
-  assert.deepEqual({ ...report.delivery }, { managed: false, configuredBy: [], check: null });
-  assert.deepEqual(
-    report.problems.map(({ code }: { code: string }) => code),
-    ["work-files-missing"],
-  );
+test("a call of another kit that fails is a problem and does not end the check", (t) => {
+  const { ck, ports, root, run } = workspace(t);
+  installKit(root, "delivery-kit", "30.0.0");
+  const failure = { status: 2, stdout: "", stderr: "store locked" };
+  const { dk } = ports;
+  for (const [failing, code, subject] of [
+    ["crew list", "crew-list-unavailable", "coordination-kit"],
+    ["check", "coordination-check-failed", "coordination-kit"],
+    ["delivery", "delivery-check-failed", "delivery-kit"],
+  ]) {
+    ports.ck = (dir, args, env) =>
+      args.slice(0, 2).join(" ") === failing ? failure : ck(dir, args, env);
+    ports.dk = failing === "delivery" ? () => failure : dk!;
+    const { code: exit, report } = run({ delivery: { managed: true } });
+    assert.equal(exit, 1);
+    assert.deepEqual(
+      report.problems.map((found: any) => [found.code, found.subject]),
+      [[code, subject]],
+    );
+    assert.match(report.problems[0].message, /store locked/);
+  }
+});
 
-  // check reads no Coordination Kit store, so a stale wake server or an unreadable store is not
-  // its problem.
-  state.problems = [];
-  state.warnings = [];
+test("a stale wake server or an unreadable store is no problem of check, which reads neither", (t) => {
+  const { ck, run, state } = workspace(t);
   state.coordination = {
     store: { status: "unavailable", reason: "store-unreadable" },
     staleServers: [{ session: "example-ops", crew: "example/ops" }],
   };
-  assert.equal(check(ports, args), 0);
-  assert.deepEqual(report.problems, []);
-  assert.equal(
-    ck.calls.some(({ args: ckArgs }) => ckArgs[0] === "status"),
-    false,
-  );
+  const { code, report } = run();
+  assert.deepEqual([code, report.problems], [0, []]);
+  assert.ok(!ck.calls.some(({ args }) => args[0] === "status"));
 });

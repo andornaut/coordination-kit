@@ -1,19 +1,19 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 import { ckJson, crewEntry, sessionEntry, workspaceLayout } from "./coordination-cli.ts";
 import { deliverySources } from "./delivery-runner.ts";
 import { kitCommands, kitVersionLine } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
-import { sendInstructionsAction } from "./problems.ts";
+import { harnessMode } from "./session-plan.ts";
 import type {
   CrewList,
-  Orientation,
   Ports,
   Session,
   StartupInstructions,
+  StartupMessage,
   Work,
   WorkspaceSettings,
 } from "./types.ts";
@@ -53,10 +53,9 @@ export function crewLine(crewList: CrewList, name: string): string | null {
 }
 
 /**
- * Write a session's startup instructions. They carry only facts and commands: the session, its crew with
- * its lead and other sessions, its items, the kits' commands and the working directory. The app
- * instructions and then the crew instructions follow verbatim, each when Coordination Kit reports it. The
- * general rules are Coordination Kit's, in the managed section of AGENTS.md.
+ * Write a session's startup instructions: facts and commands, and then the app and the crew instructions
+ * verbatim, each when Coordination Kit reports it. The general rules are Coordination Kit's, in the managed
+ * section of AGENTS.md.
  */
 export function startupInstructions(
   { crewList, settings }: { crewList: CrewList; settings: WorkspaceSettings },
@@ -76,7 +75,7 @@ export function startupInstructions(
       : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
     ...(others === null ? [] : [others]),
     `Working directory: ${cwd}`,
-    `Permission mode: ${settings[harness].mode}.`,
+    `Permission mode: ${harnessMode(settings, harness)}.`,
     ...(harness === "codex" && crew.codexNativeCwd !== cwd
       ? [`The conversation's own directory is ${crew.codexNativeCwd}, which only groups it.`]
       : []),
@@ -97,26 +96,18 @@ export function startupInstructions(
     instructionsSection("Crew", crew.instructions);
   const hash = createHash("sha256").update(text).digest("hex");
   const instructionsDir = resolve(stateDir, "session-instructions");
-  const path = resolve(instructionsDir, `${conversation}-${hash}.md`);
+  // A stable name, because the /clear hook of a running session reads it; see writeLaunchSettings.
+  const path = resolve(instructionsDir, `${conversation}.md`);
   mkdirSync(instructionsDir, { recursive: true, mode: 0o700 });
   // A crash can leave a file without its whole text.
   if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
     writePrivate(path, text);
   }
-  for (const file of readdirSync(instructionsDir)) {
-    if (
-      file !== basename(path) &&
-      file.startsWith(`${conversation}-`) &&
-      /^[0-9a-f]{64}\.md$/.test(file.slice(conversation.length + 1))
-    ) {
-      rmSync(resolve(instructionsDir, file), { force: true });
-    }
-  }
   return { path, hash };
 }
 
-/** The `msg send --key` of a session's orientation for one version of its startup instructions. */
-export function orientationKey(
+/** The `msg send --key` of the startup message for one version of a session's instructions. */
+function startupMessageKey(
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: Pick<StartupInstructions, "hash">,
 ): string {
@@ -131,11 +122,11 @@ export function orientationKey(
       ]),
     )
     .digest("hex");
-  return `orientation:${digest}`;
+  return `startup-message:${digest}`;
 }
 
-// Coordination Kit names a keyed message with the UUIDv5, in the URL namespace,
-// of `coordination-kit:msg:SENDER:KEY`. Workspace Kit sends as the operator.
+// Coordination Kit names a keyed message with the UUIDv5, in the URL namespace, of
+// `coordination-kit:msg:SENDER:KEY`. Workspace Kit sends as the operator.
 const URL_NAMESPACE = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
 
 /** The ID Coordination Kit gives an operator message sent with `--key KEY`. */
@@ -151,26 +142,26 @@ export function operatorMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** The Coordination Kit message ID of a session's orientation for one version of its instructions. */
-export function orientationId(
+/** The Coordination Kit message ID of the startup message for one version of a session's instructions. */
+function startupMessageId(
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: Pick<StartupInstructions, "hash">,
 ): string {
-  return operatorMessageId(orientationKey(session, instructions));
+  return operatorMessageId(startupMessageKey(session, instructions));
 }
 
 /**
- * Send a session its orientation as the operator, through the Coordination Kit port. With FYI it is for
- * information only: it wakes nobody, and the session reads it at its next inbox check.
+ * Send a session its startup message as the operator, through the Coordination Kit port. With FYI it
+ * wakes nobody, and the session reads it at its next inbox check.
  */
-export function queueOrientation(
+export function queueStartupMessage(
   ports: Ports,
   root: string,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
   fyi = false,
-): Orientation {
-  const id = orientationId(session, instructions);
+): StartupMessage {
+  const id = startupMessageId(session, instructions);
   try {
     // msg send stores the instructions before attempting the wake.
     const sent = ckJson(ports, root, [
@@ -179,40 +170,37 @@ export function queueOrientation(
       "--session",
       session.name,
       "--key",
-      orientationKey(session, instructions),
+      startupMessageKey(session, instructions),
       "--body-file",
       instructions.path,
       ...(fyi ? ["--fyi"] : []),
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
-    if (
-      session.harness === "mistral" &&
-      (message.id !== id || !["sent", "taken", "closed"].includes(String(message.state)))
-    ) {
-      throw new Error("Mistral orientation did not return its exact stored message receipt");
+    const { state } = message;
+    if (state !== "sent" && state !== "taken" && state !== "closed") {
+      throw new Error("coordination-kit msg send did not report a stored message");
+    }
+    if (session.harness === "mistral" && message.id !== id) {
+      throw new Error(
+        "The startup message of a Vibe session did not return its exact stored message receipt",
+      );
     }
     settleInstructions(workspaceLayout({ root }).stateDir, session.conversation);
     return {
       id: typeof message.id === "string" ? message.id : id,
-      state: (message.state as string | undefined) ?? "unknown",
+      state,
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
       wake: (wake.status as string | undefined) ?? (fyi ? "none" : "unknown"),
-      handling: "unverified",
-      ...(session.harness === "mistral" &&
-      !fyi &&
-      (message.state === "sent" || message.state === "taken") &&
-      wake.status !== "accepted"
-        ? { nextAction: "Run coordination-kit msg inbox from the verified Mistral session" }
+      ...(session.harness === "mistral" && !fyi && state !== "closed" && wake.status !== "accepted"
+        ? { nextAction: "Vibe gets no wakes: tell the session to run coordination-kit msg inbox" }
         : {}),
     };
   } catch (error) {
     return {
       id,
       state: "unavailable",
-      handling: "unverified",
       reason: `The store send outcome is unverified: ${errorMessage(error)}`,
-      nextAction: sendInstructionsAction(session.name),
     };
   }
 }

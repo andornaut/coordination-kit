@@ -16,10 +16,6 @@ import type {
   SessionState,
 } from "./types.ts";
 
-export const verification =
-  "Native project, pending questions, quota and Remote Control connection " +
-  "require supported native verification by the caller.";
-
 /** A tmux session or window name Workspace Kit accepts: no `.` or `:`, which tmux targets use. */
 export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 export const TMUX_NAME_RULE = "use letters, digits, hyphens or underscores";
@@ -178,12 +174,18 @@ export function remoteMatches(
   );
 }
 
-/** Whether a live frontend runs in the launch mode its harness is configured with. */
+/** The launch mode of HARNESS. Pi and Pi Roam have no permission prompts, so they always bypass them. */
+export const harnessMode = (
+  { mode }: Pick<SessionSettings, "mode">,
+  harness: Harness,
+): LaunchMode => (harness === "pi" || harness === "pi-roam" ? "bypass" : mode);
+
+/** Whether a live frontend runs in the launch mode of its harness. */
 export function modeMatches(
   settings: SessionSettings,
   session: Pick<Session, "harness" | "requestedMode">,
 ): boolean {
-  return session.requestedMode === settings[session.harness].mode;
+  return session.requestedMode === harnessMode(settings, session.harness);
 }
 
 /** Session fields Workspace Kit uses internally and leaves out of reports. */
@@ -229,7 +231,10 @@ function requestedMode(bypass: boolean, auto: boolean): LaunchMode | null {
   return bypass ? "bypass" : "auto";
 }
 
-// Only exact resume arguments establish frontend identity; names and markers are hints.
+/**
+ * The frontend that the command line ARGV runs, or null. Only the exact options that open a conversation
+ * identify it.
+ */
 export function identity(socket: string | null, argv: string[]): FrontendIdentity | null {
   const binary = argv[0]?.split("/").at(-1);
   if (binary === "claude") {
@@ -326,33 +331,16 @@ export function plan(
   return names.map((name) => planSession(sessionEntry(crewList, name), settings, panes, processes));
 }
 
-function planSession(
-  entry: SessionEntry,
-  settings: SessionSettings,
-  panes: Pane[],
-  processes: ProcessInfo[],
-): Session {
-  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, name } = entry;
-  const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
-  const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
-  const session: Session = {
-    name,
-    crew,
-    lead,
-    harness,
-    conversation,
-    cwd,
-    ...(launchCwd === undefined ? {} : { launchCwd }),
-    tmuxSession,
-    // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
-    ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
-    mode: settings[harness].mode,
-  };
+/** Which panes and processes belong to the session ENTRY, whose window is in TMUX-SESSION. */
+function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[]) {
+  const { conversation, cwd, harness, name } = entry;
   const lineage = conversationsOf(entry);
   const own = (candidate: string | null | undefined): boolean =>
     typeof candidate === "string" && lineage.has(candidate);
-  const inWindow = (pane: Pane) => pane.tmuxSession === tmuxSession && pane.window === name;
-  const managed = (pane: Pane) => inWindow(pane) && managedPane(pane, name, harness, lineage);
+  const inWindow = (pane: Pane): boolean =>
+    pane.tmuxSession === tmuxSession && pane.window === name;
+  const managed = (pane: Pane): boolean =>
+    inWindow(pane) && managedPane(pane, name, harness, lineage);
   // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
   // command line says.
   const needsProof = harness === "mistral" || harness === "pi";
@@ -373,6 +361,151 @@ function planSession(
       (frontend.conversation !== undefined && marked.has(frontend.conversation)) ||
       (harness === "pi" && proves(frontend)) ||
       panes.some((pane) => proven(pane, frontend)));
+  return { inWindow, managed, needsProof, own, ownFrontend, proof, proven, proves };
+}
+
+type SessionMatcher = ReturnType<typeof sessionMatcher>;
+
+/** Whether the one frontend of the live PANE is verified as the session ENTRY in DIRECTORY. */
+function verifiedIn(
+  { conversation, harness, name }: SessionEntry,
+  { managed, needsProof, own, ownFrontend, proven }: SessionMatcher,
+  pane: Pane,
+  directory: string,
+): boolean {
+  const [frontend] = pane.frontends;
+  if (pane.frontends.length !== 1 || !frontend) {
+    return false;
+  }
+  /** Whether the title shows the current conversation. An earlier one needs the exact markers. */
+  const codexTitled = (): boolean => {
+    const current = frontend.conversation === conversation;
+    return frontend.threadTitleConfigured
+      ? codexTitleMatches(pane.title, conversation) &&
+          (current || (managed(pane) && frontend.remoteRequested === true))
+      : current;
+  };
+  return (
+    ownFrontend(frontend) &&
+    frontend.cwd === directory &&
+    (!needsProof || proven(pane, frontend)) &&
+    (harness !== "codex" || codexTitled()) &&
+    (!pane.conversation || own(pane.conversation) || proven(pane, frontend)) &&
+    (!pane.name || pane.name === name) &&
+    (!pane.harness || pane.harness === harness)
+  );
+}
+
+interface Outcome {
+  state: SessionState;
+  reason?: string;
+  problemCode?: "checkout-not-reached";
+}
+
+/** The state of the session ENTRY by its CANDIDATES, the panes that can be its own, and its OWNERS. */
+function sessionOutcome(
+  entry: SessionEntry,
+  matcher: SessionMatcher,
+  launchCwd: string | undefined,
+  candidates: Pane[],
+  owners: ProcessInfo[],
+  unreadable: ProcessInfo | undefined,
+): Outcome {
+  const { crew, cwd, harness, name } = entry;
+  const { inWindow, own } = matcher;
+  const blocked = (reason: string) => ({ state: "blocked" as const, reason });
+  // The frontend of this pane has exited, so the pane can launch the session again.
+  const reusable = (exited: Pane): boolean =>
+    (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
+    // A dead pane in the session's window, or with its conversation under an earlier name, has nothing
+    // left to preserve.
+    (exited.dead === true && (inWindow(exited) || own(exited.conversation)));
+  if (unreadable) {
+    return blocked(`Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`);
+  }
+  if (candidates.length > 1 || owners.length > 1) {
+    return blocked("Multiple candidate panes or frontend processes");
+  }
+  const [pane] = candidates;
+  if (pane && !pane.dead) {
+    if (pane.shell && !pane.frontends.length && !owners.length && reusable(pane)) {
+      return { state: "dead" };
+    }
+    const runsIn = (directory: string) => verifiedIn(entry, matcher, pane, directory);
+    if (runsIn(cwd)) {
+      return { state: "live" };
+    }
+    const stranded =
+      launchCwd === undefined ? undefined : [launchCwd, groupDirectory(launchCwd)].find(runsIn);
+    if (stranded !== undefined) {
+      return {
+        ...blocked(
+          `Frontend is in ${stranded}, not its checkout ${cwd}. ` +
+            `Run workspace-kit start ${crew} --harness ${harness}`,
+        ),
+        problemCode: "checkout-not-reached",
+      };
+    }
+    return blocked(
+      harness === "mistral"
+        ? "Vibe's identity hooks have not verified the session. Set them up as " +
+            "https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md says"
+        : harness === "pi"
+          ? "Coordination Kit's extension has not verified the Pi session. Inspect its pane"
+          : "Live pane identity is ambiguous. Inspect the pane",
+    );
+  }
+  if (owners.length) {
+    return blocked("Frontend exists outside a verified live pane");
+  }
+  if (!pane) {
+    return { state: "missing" };
+  }
+  return reusable(pane)
+    ? { state: "dead" }
+    : blocked("The dead pane does not belong to this session");
+}
+
+/** The only process that belongs to the session, whatever its pane shows; see Session.owner. */
+function sessionOwner(
+  harness: Harness,
+  { managed, own, proof, proves }: SessionMatcher,
+  panes: Pane[],
+  processes: ProcessInfo[],
+): Session["owner"] {
+  // Without its proof, as at the trust question, the Pi in the session's own pane is still its frontend.
+  const piOwner = (found: ProcessInfo): boolean =>
+    harness === "pi" &&
+    (proves(found) ||
+      (proof === null &&
+        panes.some(
+          (pane) => managed(pane) && pane.frontends.length === 1 && pane.frontends[0] === found,
+        )));
+  const named = processes.filter(
+    (found) => found.harness === harness && (own(found.conversation) || piOwner(found)),
+  );
+  const [owner] = named;
+  if (named.length !== 1 || owner?.pid === undefined || !owner.startTime) {
+    return undefined;
+  }
+  // Keys reach the one frontend of a pane, never a client that another one runs as a child.
+  const pane = panes.find(
+    ({ frontends }) => frontends.length === 1 && frontends[0]?.pid === owner.pid,
+  );
+  return { pid: owner.pid, startTime: owner.startTime, ...(pane ? { pane: pane.pane } : {}) };
+}
+
+function planSession(
+  entry: SessionEntry,
+  settings: SessionSettings,
+  panes: Pane[],
+  processes: ProcessInfo[],
+): Session {
+  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, name } = entry;
+  const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
+  const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
+  const matcher = sessionMatcher(entry, tmuxSession, panes);
+  const { inWindow, own, ownFrontend } = matcher;
   const candidates = panes.filter(
     (pane) =>
       own(pane.conversation) ||
@@ -381,35 +514,9 @@ function planSession(
       pane.frontends.some(ownFrontend),
   );
   const owners = processes.filter(ownFrontend);
-  const live = candidates.filter((pane) => !pane.dead);
   const [pane] = candidates;
-  const [first] = live;
-  const [frontend] = first?.frontends ?? [];
-  // The frontend of this pane has exited, so the pane can launch the session again.
-  const reusable = (exited: Pane): boolean =>
-    (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
-    // A dead pane in the session's window, or with its conversation under an earlier name, has nothing
-    // left to preserve.
-    (exited.dead === true && (inWindow(exited) || own(exited.conversation)));
-  /** Whether the one frontend of the live pane is verified in DIRECTORY. */
-  const runsIn = (directory: string): boolean =>
-    first?.frontends.length === 1 &&
-    frontend !== undefined &&
-    ownFrontend(frontend) &&
-    frontend.cwd === directory &&
-    (!needsProof || proven(first, frontend)) &&
-    (harness !== "codex" || codexTitled(first, frontend)) &&
-    (!first.conversation || own(first.conversation) || proven(first, frontend)) &&
-    (!first.name || first.name === name) &&
-    (!first.harness || first.harness === harness);
-  /** Whether the title shows the current conversation. An earlier one needs the exact markers. */
-  const codexTitled = (titled: Pane, shown: ProcessInfo): boolean => {
-    const current = shown.conversation === conversation;
-    return shown.threadTitleConfigured
-      ? codexTitleMatches(titled.title, conversation) &&
-          (current || (managed(titled) && shown.remoteRequested === true))
-      : current;
-  };
+  const live = candidates.find(({ dead }) => !dead);
+  const [frontend] = live?.frontends ?? [];
   // A frontend whose conversation cannot be read could be this session unless another pane has it.
   const unreadable = processes.find(
     (process) =>
@@ -417,78 +524,24 @@ function planSession(
       process.harness === harness &&
       (own(process.conversation) ||
         (!process.conversation &&
-          (first?.frontends.some(({ pid }) => pid === process.pid) ||
+          (live?.frontends.some(({ pid }) => pid === process.pid) ||
             (!owners.length && process.cwd === cwd)))),
   );
-  const outcome = (): {
-    state: SessionState;
-    reason?: string;
-    problemCode?: "checkout-not-reached";
-  } => {
-    const blocked = (reason: string) => ({ state: "blocked" as const, reason });
-    if (unreadable) {
-      return blocked(
-        `Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`,
-      );
-    }
-    if (candidates.length > 1 || owners.length > 1) {
-      return blocked("Multiple candidate panes or frontend processes");
-    }
-    if (first) {
-      if (first.shell && !frontend && !owners.length && reusable(first)) {
-        return { state: "dead" };
-      }
-      if (runsIn(cwd)) {
-        return { state: "live" };
-      }
-      const stranded =
-        launchCwd === undefined ? undefined : [launchCwd, groupDirectory(launchCwd)].find(runsIn);
-      if (stranded !== undefined) {
-        return {
-          ...blocked(
-            `Frontend is in ${stranded}, not its checkout ${cwd}. ` +
-              `Run workspace-kit start ${session.crew} --harness ${harness}`,
-          ),
-          problemCode: "checkout-not-reached",
-        };
-      }
-      return blocked(
-        needsProof
-          ? `${harness === "pi" ? "Pi" : "Vibe"} native session identity is unverified; preserve it`
-          : "Live pane identity is ambiguous; preserve it",
-      );
-    }
-    if (owners.length) {
-      return blocked("Frontend exists outside a verified live pane");
-    }
-    if (!pane) {
-      return { state: "missing" };
-    }
-    return reusable(pane)
-      ? { state: "dead" }
-      : blocked("The dead pane does not belong to this session");
-  };
-  const result = outcome();
-  // Without its proof, as at the trust question, the Pi in the session's own pane is still its frontend.
-  const piOwner = (found: ProcessInfo): boolean =>
-    harness === "pi" &&
-    (proves(found) ||
-      (proof === null &&
-        panes.some(
-          ({ frontends, ...rest }) =>
-            managed({ frontends, ...rest }) && frontends.length === 1 && frontends[0] === found,
-        )));
-  const named = processes.filter(
-    (found) => found.harness === harness && (own(found.conversation) || piOwner(found)),
-  );
-  const [owner] = named;
-  // Keys reach the one frontend of a pane, never a client that another one runs as a child.
-  const ownerPane = panes.find(
-    ({ frontends }) => frontends.length === 1 && frontends[0]?.pid === owner?.pid,
-  );
+  const result = sessionOutcome(entry, matcher, launchCwd, candidates, owners, unreadable);
+  const owner = unreadable ? undefined : sessionOwner(harness, matcher, panes, processes);
   const verified = result.state === "live" || result.problemCode !== undefined;
   return {
-    ...session,
+    name,
+    crew,
+    lead,
+    harness,
+    conversation,
+    cwd,
+    ...(launchCwd === undefined ? {} : { launchCwd }),
+    tmuxSession,
+    // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
+    ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
+    mode: harnessMode(settings, harness),
     ...result,
     ...(verified && frontend?.pid !== undefined
       ? {
@@ -498,26 +551,17 @@ function planSession(
           remoteRequested: frontend.remoteRequested === true,
         }
       : {}),
-    ...(result.state === "live" && first
+    ...(result.state === "live" && live
       ? {
           remoteRequested: frontend?.remoteRequested === true,
           requestedMode: frontend?.mode ?? null,
           ...(frontend?.threadTitleConfigured ? { threadTitleConfigured: true as const } : {}),
           // Markers that name an earlier conversation are repaired to the current one.
-          missingMarkers:
-            first.name !== name || !first.harness || first.conversation !== conversation,
+          missingMarkers: live.name !== name || !live.harness || live.conversation !== conversation,
         }
       : {}),
     ...(pane ? { pane: pane.pane } : {}),
-    ...(!unreadable && named.length === 1 && owner?.pid !== undefined && owner.startTime
-      ? {
-          owner: {
-            pid: owner.pid,
-            startTime: owner.startTime,
-            ...(ownerPane ? { pane: ownerPane.pane } : {}),
-          },
-        }
-      : {}),
+    ...(owner ? { owner } : {}),
     ...(result.state === "dead" && pane && !pane.dead ? { shell: true } : {}),
     marker: marker(name, harness, conversation),
   };

@@ -434,8 +434,8 @@ function showsBusy(pane: ClaudePane): boolean {
 }
 
 /**
- * Verify the group of a session that `start` just launched, and correct it. SESSION is in its launch
- * directory. FRESH is whether the launch created the conversation.
+ * Verify the group of a session that `start` launched or continues, and correct it. FRESH is whether the
+ * launch created the conversation.
  */
 export async function establishClaude(
   context: SessionContext,

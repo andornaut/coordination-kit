@@ -5,20 +5,19 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
-import { lockFailure, resumeLock } from "./workspace-lifecycle.ts";
+import { lockFailure, withWorkspaceLifecycle } from "./workspace-lifecycle.ts";
 
-test("resume lock excludes concurrent helpers across an await and releases on descriptor close", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "sessions-lock-"));
-  t.onTestFinished(() => rmSync(root, { recursive: true }));
-  const path = join(root, "lock");
-  await resumeLock(path, async () => {
+test("the lifecycle lock excludes other commands until its operation ends", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "sessions-lock-"));
+  t.onTestFinished(() => rmSync(stateDir, { recursive: true }));
+  await withWorkspaceLifecycle({ stateDir }, async () => {
     await Promise.resolve();
     await assert.rejects(
-      () => resumeLock(path, () => assert.fail("duplicate lock")),
+      withWorkspaceLifecycle({ stateDir }, () => assert.fail("duplicate lock"), 0.1),
       /Resume lock unavailable: another Workspace Kit command holds/,
     );
   });
-  assert.equal(await resumeLock(path, () => "released"), "released");
+  assert.equal(await withWorkspaceLifecycle({ stateDir }, async () => "released"), "released");
 });
 
 test("a lock failure tells contention from a missing or failing flock", () => {

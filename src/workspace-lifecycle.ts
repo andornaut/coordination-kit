@@ -1,20 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
-import { wakeControl } from "./coordination-cli.ts";
-import type { Layout, Ports, WakeControl } from "./types.ts";
+import type { Layout } from "./types.ts";
 import { errorMessage } from "./values.ts";
 
-// Coordination Kit owns the wake pause state; Workspace Kit drives it through the CLI.
-export function workspaceWakeControl(root: string, ports: Ports): WakeControl {
-  if (ports.wakePaused || ports.setWakePaused) {
-    return { paused: ports.wakePaused, set: ports.setWakePaused };
-  }
-  return wakeControl(ports, root);
-}
-
-// flock --nonblock exits 1 when another descriptor holds the lock.
+// flock exits 1 when another descriptor still holds the lock after the wait.
 const FLOCK_CONFLICT = 1;
 
 /** The error for a failed `flock`: contention, a missing flock, or another flock failure. */
@@ -33,40 +24,31 @@ export function lockFailure(path: string, error: unknown): Error {
   return new Error(`Resume lock failed: flock could not lock ${path}: ${detail}`);
 }
 
-export async function resumeLock<T>(
-  path: string,
-  action: () => T | Promise<T>,
-  waitSeconds = 0,
-): Promise<T> {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const fd = openSync(path, "a", 0o600);
-  try {
-    // flock's duplicated descriptor shares this open-file description until close/exit.
-    try {
-      execFileSync(
-        "flock",
-        [...(waitSeconds ? ["--wait", String(waitSeconds)] : ["--nonblock"]), "3"],
-        {
-          stdio: ["ignore", "pipe", "pipe", fd],
-        },
-      );
-    } catch (error) {
-      throw lockFailure(path, error);
-    }
-    return await action();
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** How long a command waits for the lock. A Codex title hook holds it for a moment. */
 const LIFECYCLE_WAIT_SECONDS = 10;
+/** The wait of a detached stop or restart, which must not give up: longer than a stop holds the lock. */
+export const LONG_WAIT_SECONDS = 7200;
 
 /** Run OPERATION while no other command launches, ends, moves or rebinds a session of the workspace. */
-export function withWorkspaceLifecycle<T>(
+export async function withWorkspaceLifecycle<T>(
   { stateDir }: Pick<Layout, "stateDir">,
   operation: () => Promise<T>,
   waitSeconds = LIFECYCLE_WAIT_SECONDS,
 ): Promise<T> {
-  return resumeLock(resolve(stateDir, "workspace-lifecycle.lock"), operation, waitSeconds);
+  const path = resolve(stateDir, "workspace-lifecycle.lock");
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  const fd = openSync(path, "a", 0o600);
+  try {
+    // The lock belongs to the open file, which flock's descriptor 3 shares, so it lasts until fd closes.
+    try {
+      execFileSync("flock", ["--wait", String(waitSeconds), "3"], {
+        stdio: ["ignore", "pipe", "pipe", fd],
+      });
+    } catch (error) {
+      throw lockFailure(path, error);
+    }
+    return await operation();
+  } finally {
+    closeSync(fd);
+  }
 }

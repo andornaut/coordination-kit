@@ -60,8 +60,6 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     `workspace-kit: ${message}\nHint: run workspace-kit ${command ? `${command} ` : ""}--help\n`;
   for (const [args, message, command] of [
     [["bogus"], 'unknown command "bogus"'],
-    [["instructions", "bogus"], 'unknown command "instructions bogus"'],
-    [["instructions"], "VERB is required", "instructions"],
     [["--bogus"], "unknown option --bogus"],
     [["--root", "/nonexistent"], "COMMAND is required"],
     [["start", "--bogus", "example"], "unknown option --bogus", "start"],
@@ -76,7 +74,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     ],
     [
       ["init", "--app", "a", "--crew", "Art"],
-      '--crew Art: a name has lowercase letters, digits, "-" and "_", at most 64',
+      '--crew: a name has lowercase letters, digits, "-" and "_", at most 64',
       "init",
     ],
     [["start", "--harness", "claude", "--all"], "unknown option --all", "start"],
@@ -84,6 +82,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     [["stop", "--session"], "--session needs a value", "stop"],
     [["stop", "--harness", "--all"], "--harness needs a value", "stop"],
     [["check", "--root"], "--root needs a value", "check"],
+    [["check", "ada"], "check takes no argument", "check"],
     [
       ["start", "--harness", "claude", "--count", "0"],
       "--count must be a whole number from 1 to 99",
@@ -95,11 +94,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
       "start",
     ],
     [["stop"], "ADDRESS, --session, --harness or --all is required", "stop"],
-    [
-      ["instructions", "send"],
-      "ADDRESS, --session, --harness or --all is required",
-      "instructions send",
-    ],
+    [["instruct"], "ADDRESS, --session, --harness or --all is required", "instruct"],
     [
       ["stop", "--harness", "gemini"],
       "--harness must be claude, codex, mistral, pi or pi-roam",
@@ -139,15 +134,14 @@ test("help COMMAND prints the help that COMMAND --help prints", async () => {
   assert.equal(await run("help"), top);
   assert.equal(await run(), top);
   assert.equal(await run("--root", "/nonexistent", "-h"), top);
-  for (const command of ["check", "instructions", "instructions send", "start", "stop"]) {
-    const words = command.split(" ");
+  for (const command of ["check", "instruct", "start", "stop"]) {
     // eslint-disable-next-line no-await-in-loop
-    const help = await run(...words, "--help");
+    const help = await run(command, "--help");
     assert.match(help, new RegExp(`^usage: workspace-kit ${command}\\b`));
     for (const other of [
-      ["help", ...words],
-      ["--format", "json", "help", ...words],
-      ["-h", ...words],
+      ["help", command],
+      ["--format", "json", "help", command],
+      ["-h", command],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       assert.equal(await run(...other), help);
@@ -176,14 +170,14 @@ test("help comes from the command table without inspecting the workspace", async
     return output;
   };
   const top = await help("--help", "--root", "/nonexistent");
-  for (const command of ["check", "status", "instructions", "start", "stop", "regroup"]) {
+  for (const command of ["check", "status", "instruct", "start", "stop", "regroup"]) {
     assert.match(top, new RegExp(`\\n {2}${command} `));
   }
   // Kit code runs rebind.
   assert.doesNotMatch(top, /rebind/);
   assert.match(
-    await help("instructions", "send", "-h"),
-    /usage: .* instructions send \[ADDRESS\.\.\.\] \[--session NAME\]\.\.\. \[--harness HARNESS\]\|--all/,
+    await help("instruct", "-h"),
+    /usage: .* instruct \[ADDRESS\.\.\.\] \[--session NAME\]\.\.\. \[--harness HARNESS\]\|--all/,
   );
   assert.match(await help("start", "--help"), /usage: .* start \[ADDRESS\.\.\.\]/);
   assert.match(output, /--count N/);
@@ -258,7 +252,7 @@ test("a directory in a linked worktree means the same one of the primary checkou
 
 test("a command that needs a missing or unsupported kit is refused with the kit's name", async (t) => {
   const { root } = workspace(t);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 7 }));
   const refusal = async () => {
     const { status, stderr } = await cli("status", "--root", root, "--format", "json");
     assert.equal(status, 3, stderr);
@@ -278,16 +272,15 @@ test("the CLI refuses an unknown session or address with exit 3", async (t) => {
   const ck = coordinationKit({ revision: 1, crews: [crew("example", { cwd: root })] });
   const { stdout } = ck(root, ["crew", "list"]);
   writeFileSync(entry, `console.log(${JSON.stringify(stdout)});\n`);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 6 }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 7 }));
   const address = {
     error: "address-unknown",
     reason: "no crew or app nobody",
     address: "nobody",
   };
   for (const [args, refusal] of [
-    [["check", "nobody"], address],
     [["status", "nobody"], address],
-    [["instructions", "write", "nobody"], address],
+    [["instruct", "nobody"], address],
     [["stop", "nobody"], address],
     [["restart", "nobody"], address],
     [["start", "nobody", "--harness", "claude"], address],

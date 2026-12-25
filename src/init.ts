@@ -267,6 +267,50 @@ function onPath(name: string, env: Env): boolean {
   });
 }
 
+/** Install the kits MISSING at ROOT, and return the files that this changes. */
+function installMissing(
+  ports: Ports,
+  root: string,
+  packageJson: Json | null,
+  missing: (keyof typeof ARCHIVES)[],
+  env: Env,
+): string[] {
+  const packageFile = join(root, "package.json");
+  if (packageJson === null) {
+    writeFileSync(packageFile, `${JSON.stringify({ private: true }, null, 2)}\n`);
+  }
+  const named: Json = {
+    ...(packageJson?.dependencies as Json | undefined),
+    ...(packageJson?.devDependencies as Json | undefined),
+  };
+  // A kit that package.json names keeps its version.
+  const archives = missing.filter(
+    (kit) => named[`@andornaut/${kit.replace("Kit", "-kit")}`] === undefined,
+  );
+  (ports.installKits ?? installKits)(
+    root,
+    archives.map((kit) => ARCHIVES[kit]),
+    env,
+  );
+  return archives.length ? [packageFile, join(root, "package-lock.json")] : [];
+}
+
+/** The commands to run after an init of ROOT whose check found PROBLEMS. */
+function nextCommands(root: string, problems: Problem[], env: Env): string[] {
+  const at = `--root ${quote(root)}`;
+  const kit = `npm --prefix ${quote(root)} exec -- workspace-kit`;
+  // Sessions start without a Git remote. Any other problem comes first.
+  if (problems.some(({ code }) => code !== "remote-missing")) {
+    return [`${kit} check ${at}`];
+  }
+  const harnesses = (Object.keys(CLIENTS) as Harness[]).filter((name) =>
+    onPath(CLIENTS[name], env),
+  );
+  return (harnesses.length ? harnesses : ["HARNESS"]).map(
+    (name) => `${kit} start --harness ${name} ${at}`,
+  );
+}
+
 /** Run a parsed `init`: print its report and return the exit code of its `check`. */
 export function runInit(ports: Ports, request: Request): number {
   const env = ports.env ?? process.env;
@@ -274,14 +318,13 @@ export function runInit(ports: Ports, request: Request): number {
   const root = primaryCheckout(resolve(request.root ?? process.cwd()));
   const directories = [...new Set(request.apps.map((path) => primaryCheckout(resolve(path))))];
   const file = (name: string) => join(root, name);
-  const [appsFile, settingsFile, packageFile, ignoreFile] = [
+  const [appsFile, settingsFile, ignoreFile] = [
     file("coordination-kit.json"),
     file("workspace-kit.json"),
-    file("package.json"),
     file(".gitignore"),
   ];
   const config = readObject(appsFile);
-  const packageJson = readObject(packageFile);
+  const packageJson = readObject(file("package.json"));
   readObject(settingsFile);
   const { add, apps, report } = addApps(root, appsFile, config, directories, request.crews);
   const kits = kitVersions(root);
@@ -309,25 +352,7 @@ export function runInit(ports: Ports, request: Request): number {
     changed.push(ignoreFile);
   }
   if (missing.length) {
-    if (packageJson === null) {
-      writeFileSync(packageFile, `${JSON.stringify({ private: true }, null, 2)}\n`);
-    }
-    const named: Json = {
-      ...(packageJson?.dependencies as Json | undefined),
-      ...(packageJson?.devDependencies as Json | undefined),
-    };
-    // A kit that package.json names keeps its version.
-    const archives = missing.filter(
-      (kit) => named[`@andornaut/${kit.replace("Kit", "-kit")}`] === undefined,
-    );
-    (ports.installKits ?? installKits)(
-      root,
-      archives.map((kit) => ARCHIVES[kit]),
-      env,
-    );
-    if (archives.length) {
-      changed.push(packageFile, file("package-lock.json"));
-    }
+    changed.push(...installMissing(ports, root, packageJson, missing, env));
   }
   if (report.some(({ action }) => action !== "unchanged")) {
     writeJson(appsFile, { ...(config ?? { schema: COORDINATION_SCHEMA }), apps });
@@ -355,36 +380,23 @@ export function runInit(ports: Ports, request: Request): number {
     }
   }
 
-  // It writes the managed section of each untracked AGENTS.md, with the general rules.
+  // Coordination Kit writes the general rules to the managed section of each untracked AGENTS.md.
   ckJson(ports, root, ["init"]);
   let check: Json = {};
   const code = runCheck(
     { ...ports, output: (text) => (check = JSON.parse(text) as Json) },
     { ...request, root, format: "json" },
   );
-  const at = `--root ${quote(root)}`;
-  const kit = `npm --prefix ${quote(root)} exec -- workspace-kit`;
-  const harnesses = (Object.keys(CLIENTS) as Harness[]).filter((name) =>
-    onPath(CLIENTS[name], env),
-  );
-  // Sessions start without a Git remote. Any other problem comes first.
-  const startable = (check.problems as { code: string }[]).every(
-    (found) => found.code === "remote-missing",
-  );
-  const next = !startable
-    ? [`${kit} check ${at}`]
-    : (harnesses.length ? harnesses : ["HARNESS"]).map(
-        (name) => `${kit} start --harness ${name} ${at}`,
-      );
+  const problems = check.problems as Problem[];
   printReport(ports, request, "cause", {
     schema: 2,
     root,
     apps: report,
     kits: kitVersions(root),
     changed,
-    problems: check.problems as Problem[],
+    problems,
     warnings: check.warnings as Problem[],
-    next,
+    next: nextCommands(root, problems, env),
   });
   return code;
 }

@@ -1,4 +1,5 @@
 // The report that start, stop and restart share.
+import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
 import type { RunnerResult } from "./delivery-runner.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { printReport } from "./report.ts";
@@ -10,24 +11,22 @@ export interface LifecycleReport<S extends object = object> {
   sessions: S[];
   runner: RunnerResult | null;
   wakes: Json | null;
-  /** The file with the output of the detached process that does the command; see runDetached. */
+  /** The output file of the detached process that does the command or a regroup; see runDetached. */
   detachedOutput?: string;
   problems: Problem[];
 }
 
 /**
- * The JSON report of start, stop and restart: {schema, sessions, runner, wakes, problems, warnings}, with
- * detachedOutput when a detached process does the command. The
- * runner is null when the command left the workspace's Delivery Kit runner alone, and wakes is null
- * when stop left the wake pause alone.
+ * Print the report of start, stop or restart and return the exit code. In it, `runner` is null when the
+ * command left the workspace's Delivery Kit runner alone, and `wakes` when it left the wake pause alone.
  */
 export function printLifecycle(
   ports: Pick<Ports, "errorOutput" | "output">,
   request: Pick<Request, "format">,
   { detachedOutput, problems, runner, sessions, wakes }: LifecycleReport,
-): void {
+): number {
   printReport(ports, request, "cause", {
-    schema: 3,
+    schema: 4,
     sessions: sessions.map((session) => reportedSession(session)),
     runner,
     wakes,
@@ -35,12 +34,13 @@ export function printLifecycle(
     problems,
     warnings: [],
   });
+  return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }
 
 /** The reason of a blocked session that has no other. */
 const UNEXPLAINED = "The session could not be verified. Inspect its pane";
 
-/** A problem for each blocked session and a blocked runner, as start and stop report them. */
+/** A problem for each blocked session and for a blocked runner. */
 export function blockedProblems(
   sessions: {
     name: string;

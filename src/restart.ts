@@ -1,45 +1,55 @@
 // `workspace-kit restart`: stop sessions as `stop` does, and then start the same ones.
-import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
-import { printLifecycle } from "./lifecycle-report.ts";
+import { assertNotifyAddresses } from "./delivery-runner.ts";
+import { type LifecycleReport, printLifecycle } from "./lifecycle-report.ts";
+import { requestContext } from "./session-context.ts";
 import { startSessions } from "./start.ts";
-import { stopSessions } from "./stop.ts";
-import type { Ports, Request } from "./types.ts";
+import { runOrSchedule, stopSessions } from "./stop.ts";
+import type { Ports, Request, WorkspaceSettings } from "./types.ts";
+import { errorMessage } from "./values.ts";
 
 /** Run a parsed `restart` and return its exit code. */
 export async function runRestart(ports: Ports, request: Request): Promise<number> {
-  const stopped = await stopSessions(ports, request);
-  if (stopped.scheduled) {
-    printLifecycle(ports, request, stopped);
-    return EXIT_OK;
-  }
+  const context = requestContext(ports, request);
+  const { crewList, settings } = context;
+  // The start refuses these too, but only once the sessions have ended.
+  assertNotifyAddresses(crewList, settings.deliveryNotify);
+  const report = await runOrSchedule(context, request, () =>
+    restartSessions(ports, crewList.root, settings, request),
+  );
+  return printLifecycle(ports, request, report);
+}
+
+/** Stop the selected sessions and start the same ones, under the caller's lifecycle lock. */
+async function restartSessions(
+  ports: Ports,
+  root: string,
+  settings: WorkspaceSettings,
+  request: Request,
+): Promise<LifecycleReport> {
+  const stopped = await stopSessions(ports, root, settings, request);
   const { sessions } = stopped;
   // A start without a selection would take the whole workspace.
   if (!request.all && !sessions.length) {
-    printLifecycle(ports, request, stopped);
-    return EXIT_OK;
+    return stopped;
   }
-  const started = await startSessions(
+  const names = request.all ? [] : sessions.map(({ name }) => name);
+  const starting = startSessions(
     ports,
-    {
-      command: "start",
-      help: false,
-      all: false,
-      now: false,
-      whenIdle: false,
-      count: 1,
-      apps: [],
-      crews: [],
-      trust: [],
-      root: request.root,
-      format: request.format,
-      names: request.all ? [] : sessions.map(({ name }) => name),
-      addresses: [],
-    },
+    root,
+    settings,
+    { addresses: [], count: 1, names, root: request.root, trust: [] },
     "restart",
   );
-  const report = {
+  const started = await starting.catch((error: unknown) => {
+    const command = ["workspace-kit start", ...names.map((name) => `--session ${name}`)].join(" ");
+    throw new Error(
+      `The sessions were stopped, but the start failed: ${errorMessage(error)}. Run ${command}`,
+      { cause: error },
+    );
+  });
+  return {
     ...started,
-    // A session that did not stop still runs, so the start kept it.
+    // A session that did not stop keeps the state and reason of the stop.
     sessions: started.sessions.map((session) => {
       const { draftLost, endedBy, interrupted, reason, state } =
         sessions.find(({ name }) => name === session.name) ?? {};
@@ -54,6 +64,4 @@ export async function runRestart(ports: Ports, request: Request): Promise<number
     }),
     problems: [...stopped.problems, ...started.problems],
   };
-  printLifecycle(ports, request, report);
-  return report.problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

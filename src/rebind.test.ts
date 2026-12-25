@@ -78,7 +78,7 @@ function codexPane(t: TestContext) {
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture" }),
+    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture" }),
   );
   const entry = crew(
     "kit",

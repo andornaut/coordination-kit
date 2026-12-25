@@ -1,7 +1,7 @@
 ---
 title: Setup, commands and docs
 read-when: You change `init`, the setup skill, options, output, exit codes, the docs or the tests
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -30,7 +30,15 @@ commands share one grammar, and those that report results one report form, which
 ### Commands
 
 - Addresses, `--session NAME` and `--harness HARNESS` select sessions. `stop`, `restart`, `regroup` and
-  `instructions send` need a selection or `--all` (wk-0030).
+  `instruct` need a selection or `--all` (wk-0030).
+- `check` takes no selection, because it checks the configuration of the whole workspace
+  ([check](../reference/commands.md#check)).
+- Every command is one word ([usage](../reference/commands.md#usage)).
+- `start` prints how to open each tmux session with a selected live session, from a terminal and from
+  inside tmux. It names no address of a Pi Roam page, because `pi-roam start` prints a sign-in link
+  ([start](../reference/commands.md#start)).
+- One `mode` holds for Claude, Codex and Vibe, so that a workspace has one permission setting
+  ([launch modes](../reference/configuration.md#launch-modes)).
 - The three kits share the rules for refusals, problem lines, usage errors, exit codes, the help and
   `--version --format json` (wk-0030).
 - Reports are text by default, and JSON with `--format json` (wk-0028). `rebind` prints JSON, because a

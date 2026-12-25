@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test } from "vitest";
 
 import {
   coordinationCli,
   deliveryCli,
+  type InstalledCli,
   installedCli,
   installedMessaging,
   kitCommands,
@@ -16,54 +16,48 @@ import {
   kitVersions,
 } from "./installed-kits.ts";
 import { installKit } from "./testing/installed-kit.ts";
+import { emptyRoot } from "./testing/workspace.ts";
 
-function workspace(test: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
-  test.onTestFinished(() => rmSync(root, { recursive: true }));
-  const coordinationDir = join(root, ".coordination-kit");
-  return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
-}
+const codeOf = (found: InstalledCli) => ("code" in found ? found.code : null);
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
-  const layout = workspace(t);
+  const root = emptyRoot(t);
   for (const version of ["30.0.0", "30.7.2", "32.0.0"]) {
-    const cli = installKit(layout.root, "coordination-kit", version);
-    assert.deepEqual(installedMessaging(layout.root), {
-      status: "available",
-      cli,
-      version,
-    });
+    const cli = installKit(root, "coordination-kit", version);
+    assert.deepEqual(installedMessaging(root), { cli });
   }
   for (const version of ["29.0.1", "30.0.0-rc.1", "030.0.0", "30"]) {
-    installKit(layout.root, "coordination-kit", version);
-    const messaging = installedMessaging(layout.root);
-    assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=30\.0\.0, interface 3/);
+    installKit(root, "coordination-kit", version);
+    assert.deepEqual(installedMessaging(root), {
+      code: "kit-unsupported",
+      reason:
+        "Workspace Coordination Kit CLI missing or incompatible " +
+        "(stable peer range >=30.0.0, interface 3)",
+    });
   }
-  installKit(layout.root, "coordination-kit", "31.0.0", 4);
-  assert.equal(installedMessaging(layout.root).status, "missing");
+  installKit(root, "coordination-kit", "31.0.0", 4);
+  assert.equal(codeOf(installedMessaging(root)), "kit-unsupported");
   assert.deepEqual(
-    kitProblems(kitVersions(layout.root), []).filter(({ code }) => code === "kit-unsupported")
-      .length,
+    kitProblems(kitVersions(root), []).filter(({ code }) => code === "kit-unsupported").length,
     1,
   );
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
-  for (const [version, status] of [
-    ["24.3.9", "missing"],
-    ["24.4.0", "available"],
-    ["24.4.2", "available"],
-  ]) {
-    installKit(layout.root, "coordination-kit", version);
-    assert.equal(installedCli(layout.root, floor).status, status, version);
+  for (const [version, code] of [
+    ["24.3.9", "kit-unsupported"],
+    ["24.4.0", null],
+    ["24.4.2", null],
+  ] as const) {
+    installKit(root, "coordination-kit", version);
+    assert.equal(codeOf(installedCli(root, floor)), code, version);
   }
 });
 
 test("an install whose package.json exists but cannot be read is unreadable, not missing", (t) => {
-  const { root } = workspace(t);
+  const root = emptyRoot(t);
   const missing = kitVersions(root);
   assert.deepEqual(missing.unreadable, {});
-  assert.equal(installedMessaging(root).status, "missing");
+  assert.equal(codeOf(installedMessaging(root)), "kit-missing");
 
   installKit(root);
   const metadata = join(root, "node_modules/@andornaut/coordination-kit/package.json");
@@ -97,11 +91,10 @@ test("an install whose package.json exists but cannot be read is unreadable, not
     },
   ]);
   assert.deepEqual(installedMessaging(root), {
-    status: "unreadable",
     code: "kit-unreadable",
     reason: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
   });
-  assert.equal(installedCli(root, deliveryCli).status, "unreadable");
+  assert.equal(codeOf(installedCli(root, deliveryCli)), "kit-unreadable");
 
   writeFileSync(metadata, JSON.stringify({ name: "other", version: "20.3.2" }));
   assert.equal(
@@ -111,7 +104,7 @@ test("an install whose package.json exists but cannot be read is unreadable, not
 });
 
 test("the installed kits give one line each with their exact command", (t) => {
-  const { root } = workspace(t);
+  const root = emptyRoot(t);
   const cli = installKit(root);
   const shipping = installKit(root, "delivery-kit");
   const coordination = `Coordination Kit, messages, questions and work items: node '${cli}' --root '${root}' help`;

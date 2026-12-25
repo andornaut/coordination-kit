@@ -18,7 +18,13 @@ const report = {
       busy: true,
       waitsForAnswer: true,
     },
-    { name: "ada-2", crew: "ada", harness: "codex", state: "scheduled" },
+    {
+      name: "ada-2",
+      crew: "ada",
+      harness: "mistral",
+      state: "live",
+      startupMessage: { state: "sent", nextAction: "collect it" },
+    },
     {
       name: "ada-tech",
       crew: "ada/tech",
@@ -62,7 +68,7 @@ function printed(
 const TEXT = [
   "Sessions:",
   "  ada (claude, lead, ada, pane %5): live, waits for the user's answer, busy, items ada:ada-0001",
-  "  ada-2 (codex, ada): scheduled",
+  "  ada-2 (mistral, ada): live, instructions sent, collect it",
   "  ada-tech (pi, ada/tech): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Open in the crews:",
@@ -85,6 +91,28 @@ test("problems are the answer of a report and the cause of an action that was no
     assert.match(stdout, /^\{"schema":3,"ok":false,.*\}$/);
     assert.deepEqual(JSON.parse(stdout), { ...report, ok: false });
   }
+});
+
+test("a start names each tmux session that has a live session, and the page of Pi Roam", () => {
+  const session = (harness: string, state: string, tmuxSession?: string) => ({
+    name: harness,
+    crew: harness,
+    harness,
+    state,
+    action: "kept",
+    ...(tmuxSession ? { tmuxSession } : {}),
+  });
+  const next = (sessions: object[]) =>
+    printed("text", { sessions, problems: [], warnings: [] }, "cause").stdout.split("Next:\n")[1];
+  const claude = session("claude", "live", "claude-w");
+  assert.equal(
+    next([claude, claude, session("codex", "blocked", "codex-w"), session("pi-roam", "live")]),
+    "  tmux attach -t claude-w (inside tmux: tmux switch-client -t claude-w)\n" +
+      "  The Pi Roam sessions are on the page of their server",
+  );
+  assert.equal(next([session("codex", "blocked", "codex-w")]), undefined);
+  // The sessions of status have no action.
+  assert.equal(next([{ ...claude, action: undefined }]), undefined);
 });
 
 test("the text of a report counts its problems, and names the next commands", () => {
@@ -111,7 +139,7 @@ test("the text of a report counts its problems, and names the next commands", ()
   });
   assert.equal(
     stdout,
-    "Kits:\n  coordinationKit 29.0.0\n  workspaceKit unreadable\n" +
+    "Kits:\n  coordination-kit 29.0.0\n  workspace-kit unreadable\n" +
       "Changed files:\n  /w/package.json\n" +
       "Sessions: none\nNext:\n  workspace-kit start\n" +
       "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable twice (x)\n" +

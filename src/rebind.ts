@@ -13,11 +13,11 @@ import { sendStartupMessage } from "./startup-message.ts";
 import { runTmux } from "./tmux.ts";
 import type {
   CrewList,
-  Orientation,
   Pane,
   Ports,
   Request,
   SessionEntry,
+  StartupMessage,
   Tmux,
   WorkspaceSettings,
 } from "./types.ts";
@@ -75,7 +75,7 @@ function observe(
     !frontend.unreadable &&
     frontend.remoteRequested === true &&
     frontend.threadTitleConfigured === true &&
-    frontend.mode === settings.codex.mode;
+    frontend.mode === settings.mode;
   return { crewList, entry, pane, pid: frontend?.pid, valid };
 }
 
@@ -101,7 +101,7 @@ function sendInstructions(
   root: string,
   settings: WorkspaceSettings,
   { crewList, entry }: Observation,
-): Orientation {
+): StartupMessage {
   const work = crewCheck(ports, root, [entry.crew]).sessions.find(
     ({ name }) => name === entry.name,
   );
@@ -199,7 +199,7 @@ function repairMarkers(
   markPane(
     {
       ...entry,
-      mode: settings.codex.mode,
+      mode: settings.mode,
       tmuxSession: pane.tmuxSession,
       pane: pane.pane,
       marker: own,
@@ -235,7 +235,7 @@ async function groupThread(
     }
   };
   let groupingStatus;
-  let orientation;
+  let startupMessage;
   try {
     groupingStatus = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
       verified.crewList.codexControlSocket!,
@@ -245,10 +245,10 @@ async function groupThread(
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {
-      orientation = sendInstructions(ports, root, settings, verified);
+      startupMessage = sendInstructions(ports, root, settings, verified);
     }
   }
-  return { groupingStatus, orientation };
+  return { groupingStatus, startupMessage };
 }
 
 /** Reconcile the one pane of the request, which Workspace Kit launched, after its title changed. */
@@ -268,7 +268,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     }
   };
   const finish = (state: string, code: number, details = {}) => {
-    output(JSON.stringify({ schema: 2, pane: paneId, state, ...details }));
+    output(JSON.stringify({ schema: 3, pane: paneId, state, ...details }));
     return code;
   };
   const unverified = () => {
@@ -276,7 +276,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     return finish("unverified", EXIT_PROBLEMS);
   };
   try {
-    settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
+    settings = readWorkspaceSettings(root);
     const selectedSettings = settings;
     const look = () => observe(ports, root, selectedSettings, paneId);
     const { stateDir } = workspaceLayout({ root });
@@ -323,7 +323,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           return unverified();
         }
         setCodexThreadShort(tmux, paneId, id);
-        const { groupingStatus, orientation } = await groupThread(
+        const { groupingStatus, startupMessage } = await groupThread(
           ports,
           root,
           selectedSettings,
@@ -338,7 +338,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           crew,
           conversation: id,
           groupingStatus,
-          ...(orientation ? { orientation } : {}),
+          ...(startupMessage ? { startupMessage } : {}),
         });
       },
       LOCK_WAIT_SECONDS,
@@ -347,7 +347,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
     try {
       hide();
     } catch {
-      /* A missing pane has no tail to clear. Preserve the original failure. */
+      /* A missing pane has no short thread ID to clear. The first failure is the one to report. */
     }
     throw error;
   }

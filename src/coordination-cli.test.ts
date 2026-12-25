@@ -10,7 +10,6 @@ import {
   joinCrew,
   launchDecision,
   normaliseCrewList,
-  normaliseQuestionList,
   pendingQuestionSessions,
   readCoordinationStore,
   readCrewList,
@@ -24,7 +23,7 @@ import {
 } from "./coordination-cli.ts";
 import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import { id } from "./testing/workspace.ts";
-import type { CrewCheckEntry, Env, ProcessResult } from "./types.ts";
+import type { CkPort, CrewCheckEntry, Env, ProcessResult } from "./types.ts";
 
 /** Three sessions of ada/tech share one directory, and games is the crew of the root's own app. */
 const fixture = () => ({
@@ -307,7 +306,11 @@ test("sessions with a pending question come from the question list", () => {
   assert.deepEqual([...pendingQuestionSessions({ ck }, "/games")], ["ada-tech"]);
   assert.deepEqual(ck.calls[0]?.args, ["question", "list", "--state", "pending"]);
   for (const value of [{ questions: [] }, { schema: 1, questions: [{ id: "q" }] }]) {
-    assert.throws(() => normaliseQuestionList(value), /Unexpected .* question list output/);
+    const printed: CkPort = () => ({ status: 0, stdout: JSON.stringify(value) });
+    assert.throws(
+      () => pendingQuestionSessions({ ck: printed }, "/games"),
+      /Unexpected .* question list output/,
+    );
   }
 });
 

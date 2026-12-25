@@ -1,20 +1,14 @@
-// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
-// installed at the workspace root, the selected crews' working directories, what the selected Claude
-// sessions need to launch, and the notify addresses, then runs `coordination-kit check` and, when delivery
-// is configured, `delivery-kit check --root ROOT`, and lists their problems and warnings.
-// It reads no runtime state: no process, pane, conversation or Coordination Kit store.
+// `check`: read-only configuration check. It validates workspace-kit.json, the kits installed at the
+// workspace root, the crews' working directories, what the Claude sessions need to launch, and the notify
+// addresses. It adds the problems and warnings of `coordination-kit check` and, when delivery is
+// configured, of `delivery-kit check`. It reads no runtime state: no process, pane, conversation or
+// Coordination Kit store.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { claudeLaunchProblems } from "./claude-launch.ts";
 import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "./command-line.ts";
-import {
-  coordinationCheck,
-  readCrewList,
-  selectedCrews,
-  selectedSessions,
-  sessionEntry,
-} from "./coordination-cli.ts";
+import { coordinationCheck, readCrewList } from "./coordination-cli.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery-runner.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
@@ -43,16 +37,13 @@ export function runCheck(ports: Ports, request: Request): number {
   const settings: WorkspaceSettings | null = attempt(
     "config-invalid",
     resolve(root, "workspace-kit.json"),
-    () =>
-      ports.readWorkspaceSettings
-        ? ports.readWorkspaceSettings(root)
-        : readWorkspaceSettings(root, ports.readFile),
+    () => readWorkspaceSettings(root),
   );
   const crewList = attempt("crew-list-unavailable", "coordination-kit", () =>
     readCrewList(ports, root),
   );
   if (crewList) {
-    for (const { address, cwd } of selectedCrews(crewList, request)) {
+    for (const { address, cwd } of Object.values(crewList.crews)) {
       if (!existsSync(cwd)) {
         const message = `working directory missing: ${cwd}`;
         problems.push(problem("working-directory-missing", message, address));
@@ -63,7 +54,7 @@ export function runCheck(ports: Ports, request: Request): number {
         ...claudeLaunchProblems(
           settings,
           root,
-          selectedSessions(crewList, request).map((name) => sessionEntry(crewList, name)),
+          Object.values(crewList.sessions),
           ports.env ?? process.env,
         ),
         ...notifyProblems(crewList, settings.deliveryNotify),
@@ -87,7 +78,7 @@ export function runCheck(ports: Ports, request: Request): number {
     problems.push(...coordination.problems);
     warnings.push(...coordination.warnings);
   }
-  // A kit that is not installed or unreadable already is a problem.
+  // A Delivery Kit that is missing or unreadable is a problem already.
   const delivery =
     configuredBy.length && kits.installed.deliveryKit !== null ? deliveryCheck(ports, root) : null;
   if (delivery && "error" in delivery) {
@@ -100,7 +91,6 @@ export function runCheck(ports: Ports, request: Request): number {
   }
   printReport(ports, request, "answer", {
     schema: 3,
-    ok: !problems.length,
     revision: crewList?.revision ?? null,
     kits,
     coordination: { check: coordination },

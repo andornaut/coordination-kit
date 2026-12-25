@@ -7,7 +7,7 @@ import type { LaunchMode, WorkspaceSettings } from "./types.ts";
 import { isObject } from "./values.ts";
 
 /** The schema of workspace-kit.json that this version reads and `init` writes. */
-export const SETTINGS_SCHEMA = 6;
+export const SETTINGS_SCHEMA = 7;
 
 type ReadFile = (path: string, encoding: "utf8") => string;
 
@@ -26,8 +26,8 @@ class ConfigInvalid extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 6, tmuxSessionSuffix,
- * stopTimeoutSeconds, harnesses: {claude, codex, mistral, pi-roam}, delivery}`.
+ * Read workspace-kit.json at the workspace root: `{schema: 7, mode, tmuxSessionSuffix,
+ * stopTimeoutSeconds, harnesses: {claude, pi-roam}, delivery}`.
  * Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
@@ -54,24 +54,23 @@ function unknownKeys(value: Record<string, unknown>, known: string[]): string[] 
   return Object.keys(value).filter((key) => !known.includes(key));
 }
 
-const LAUNCH_MODES: readonly unknown[] = ["bypass", "auto"] satisfies LaunchMode[];
-
-function launchMode(file: string, harness: string, mode: unknown = "auto"): LaunchMode {
-  if (!LAUNCH_MODES.includes(mode)) {
-    throw new ConfigInvalid(file, `harnesses.${harness}.mode must be bypass or auto`);
-  }
-  return mode as LaunchMode;
-}
+const isLaunchMode = (value: unknown): value is LaunchMode =>
+  value === "bypass" || value === "auto";
 
 function parseSettings(root: string, file: string, metadata: unknown): WorkspaceSettings {
   if (!isObject(metadata)) {
     throw new ConfigInvalid(file, `expected an object`);
   }
   if (metadata.schema !== SETTINGS_SCHEMA) {
-    throw new ConfigInvalid(file, `schema must be ${SETTINGS_SCHEMA}`);
+    throw new ConfigInvalid(
+      file,
+      `schema must be ${SETTINGS_SCHEMA}, with one "mode" of bypass or auto at the top level, ` +
+        "auto when omitted, and none in harnesses",
+    );
   }
   const extra = unknownKeys(metadata, [
     "schema",
+    "mode",
     "tmuxSessionSuffix",
     "stopTimeoutSeconds",
     "harnesses",
@@ -80,7 +79,10 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (extra.length) {
     throw new ConfigInvalid(file, `unknown settings ${extra.join(", ")}`);
   }
-  const { delivery = {}, harnesses = {} } = metadata;
+  const { delivery = {}, harnesses = {}, mode = "auto" } = metadata;
+  if (!isLaunchMode(mode)) {
+    throw new ConfigInvalid(file, `mode must be bypass or auto`);
+  }
   if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify"]).length) {
     throw new ConfigInvalid(file, `delivery must contain only managed and notify`);
   }
@@ -112,25 +114,16 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   ) {
     throw new ConfigInvalid(file, `stopTimeoutSeconds must be a whole number from 0 to 3600`);
   }
-  if (
-    !isObject(harnesses) ||
-    unknownKeys(harnesses, ["claude", "codex", "mistral", "pi-roam"]).length
-  ) {
-    throw new ConfigInvalid(file, `harnesses must contain only claude, codex, mistral and pi-roam`);
+  if (!isObject(harnesses) || unknownKeys(harnesses, ["claude", "pi-roam"]).length) {
+    throw new ConfigInvalid(file, `harnesses must contain only claude and pi-roam`);
   }
-  const { claude = {}, codex = {}, mistral = {}, "pi-roam": piRoam = {} } = harnesses;
-  if (!isObject(claude) || unknownKeys(claude, ["mode", "remoteControl"]).length) {
-    throw new ConfigInvalid(file, `harnesses.claude must contain only mode and remoteControl`);
+  const { claude = {}, "pi-roam": piRoam = {} } = harnesses;
+  if (!isObject(claude) || unknownKeys(claude, ["remoteControl"]).length) {
+    throw new ConfigInvalid(file, `harnesses.claude must contain only remoteControl`);
   }
   const { remoteControl = false } = claude;
   if (typeof remoteControl !== "boolean") {
     throw new ConfigInvalid(file, `harnesses.claude.remoteControl must be true or false`);
-  }
-  if (!isObject(codex) || unknownKeys(codex, ["mode"]).length) {
-    throw new ConfigInvalid(file, `harnesses.codex must contain only mode`);
-  }
-  if (!isObject(mistral) || unknownKeys(mistral, ["mode"]).length) {
-    throw new ConfigInvalid(file, `harnesses.mistral must contain only mode`);
   }
   if (!isObject(piRoam) || unknownKeys(piRoam, ["server"]).length) {
     throw new ConfigInvalid(file, `harnesses.pi-roam must contain only server`);
@@ -145,11 +138,9 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   return {
     tmuxSessionSuffix,
     stopTimeoutSeconds,
-    claude: { mode: launchMode(file, "claude", claude.mode), remoteControl },
-    codex: { mode: launchMode(file, "codex", codex.mode) },
-    mistral: { mode: launchMode(file, "mistral", mistral.mode) },
-    pi: { mode: "bypass" },
-    "pi-roam": { mode: "bypass", server },
+    mode,
+    claude: { remoteControl },
+    "pi-roam": { server },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };

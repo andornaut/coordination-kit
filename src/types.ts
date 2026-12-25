@@ -78,7 +78,7 @@ export interface SessionEntry extends Directories {
   clearedFrom: string[];
   /** The Codex conversations this one was reset from, oldest first. */
   codexResetFrom: string[];
-  /** The proof of a running Vibe or Pi session, whose command line does not show it. */
+  /** The proof of a running Vibe or Pi session, whose command line does not prove it. */
   frontend: FrontendProof | null;
 }
 
@@ -103,28 +103,15 @@ export interface Layout {
  */
 export type LaunchMode = "bypass" | "auto";
 
-/** `harnesses.claude` in workspace-kit.json, resolved. */
-interface ClaudeSettings {
-  mode: LaunchMode;
-  remoteControl: boolean;
-}
-
-/** Harnesses with a launch mode and no Remote Control option. */
-interface ModeSettings {
-  mode: LaunchMode;
-}
-
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
   /** The suffix of the workspace's harness tmux sessions. */
   tmuxSessionSuffix: string;
-  claude: ClaudeSettings;
-  codex: ModeSettings;
-  mistral: ModeSettings;
-  /** Pi has no permission prompts, so its mode is fixed. */
-  pi: ModeSettings;
-  /** Pi Roam has none either. SERVER is the name of the server that runs the sessions. */
-  "pi-roam": ModeSettings & { server: string };
+  /** The launch mode of every harness that has permission prompts; see harnessMode. */
+  mode: LaunchMode;
+  claude: { remoteControl: boolean };
+  /** SERVER is the name of the server that runs the Pi Roam sessions. */
+  "pi-roam": { server: string };
 }
 
 /** workspace-kit.json with every default applied. */
@@ -140,7 +127,7 @@ export interface WorkspaceSettings extends SessionSettings {
 export interface ProcessInfo {
   pid?: number;
   ppid?: number;
-  /** Linux process start ticks, observed for the Vibe frontend. */
+  /** Linux process start ticks of a frontend, which tell it from a later process with its PID. */
   startTime?: string;
   harness?: string;
   conversation?: string | null | undefined;
@@ -175,13 +162,14 @@ export interface StartupInstructions {
   hash: string;
 }
 
-export interface Orientation {
+/** The message that carries a session's startup instructions, as `msg send` reported it. */
+export interface StartupMessage {
   id: string;
   state: string;
   senderVerification?: string;
   wake?: string;
-  handling?: string;
   reason?: string;
+  /** What is left to do for a message that was sent. */
   nextAction?: string;
 }
 
@@ -199,7 +187,7 @@ export interface Session {
   tmuxSession?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
-  /** The configured launch mode of the session's harness. */
+  /** The launch mode that the settings give the session's harness. */
   mode: LaunchMode;
   state?: SessionState;
   reason?: string;
@@ -219,15 +207,15 @@ export interface Session {
   regroup?: LastRegroup;
   missingMarkers?: boolean;
   pane?: string;
-  /** The process of a session verified in its checkout or launch directory. */
+  /** The process of a session verified in its checkout or on its way there. */
   frontendPid?: number;
   /** Its start time, which tells it from a later process with its PID. */
   frontendStartTime?: string | undefined;
   /** The directory of that process. */
   frontendCwd?: string;
   /**
-   * The only process whose own command line names a conversation of the session, whatever its pane,
-   * directory or screen shows. It is enough to end the session, and not to type in it.
+   * The only process whose command line names a conversation of the session, or for Pi the one that is
+   * proven or runs in the session's own pane. It is enough to end the session, and not to type a command.
    */
   owner?: { pid: number; startTime: string; pane?: string };
   shell?: boolean;
@@ -238,13 +226,13 @@ export interface Session {
   extension?: string;
   /** Whether a turn runs in a Pi Roam session. */
   busy?: boolean;
-  /** The `--settings` file of a session with a `launchCwd`. */
+  /** Claude only: the `--settings` file of the launch. */
   settingsFile?: string;
   /** The work items at the launch. */
   work?: Work;
   action?: string;
   instructions?: StartupInstructions | null;
-  orientation?: Orientation;
+  startupMessage?: StartupMessage;
   observedState?: string;
 }
 
@@ -272,6 +260,38 @@ export interface LastRegroup {
   at: string;
   action: string;
   reason?: string;
+}
+
+/** The outcome of one session of `start`. */
+export interface StartResult extends Pick<
+  Session,
+  | "action"
+  | "crew"
+  | "group"
+  | "groupingReason"
+  | "groupingStatus"
+  | "harness"
+  | "hookReason"
+  | "launchCwd"
+  | "name"
+  | "pane"
+  | "problemCode"
+  | "reason"
+  | "regroup"
+  | "startupMessage"
+  | "tmuxSession"
+  | "work"
+> {
+  state: string;
+  /** Whether start created the conversation. */
+  created: boolean;
+  /** A turn kept the session from being regrouped. */
+  busy?: true;
+  /** The outcome of the channels prompt. Only a session that has it can be typed in. */
+  prompt?: string;
+  /** The Codex thread name outcome, `failed` with `nameReason`. */
+  nameStatus?: NameStatus | "failed";
+  nameReason?: string;
 }
 
 /** A parsed command line. */
@@ -303,6 +323,12 @@ export interface Request {
   pane?: string;
 }
 
+/** What `start` reads of its request, and `restart` gives it. */
+export type StartRequest = Pick<
+  Request,
+  "addresses" | "count" | "harness" | "names" | "root" | "trust"
+>;
+
 export interface Work {
   /** The work items the session has, as `APP:WORK_ID`. */
   items: string[];
@@ -329,11 +355,6 @@ export interface CrewCheckReport {
   problems: Problem[];
   warnings: Problem[];
   [field: string]: unknown;
-}
-
-export interface WakeControl {
-  paused: (() => boolean) | undefined;
-  set: ((paused: boolean) => void | Promise<void>) | undefined;
 }
 
 /** `set` when Workspace Kit set a Codex thread's name, `unchanged` when the thread had it. */
@@ -369,15 +390,9 @@ export interface Ports {
   output?: (text: string) => void;
   /** Prints to stderr, why an action was not done. */
   errorOutput?: (text: string) => void;
-  readFile?: (path: string, encoding: "utf8") => string;
-  readWorkspaceSettings?: (root: string) => WorkspaceSettings;
   processes?: () => ProcessInfo[];
   panes?: (all: ProcessInfo[]) => Pane[];
   tmux?: Tmux;
-  wakePaused?: () => boolean;
-  setWakePaused?: (paused: boolean) => void | Promise<void>;
-  pendingSessions?: (ports: Ports, root: string) => Set<string>;
-  startupWait?: Sleep;
   sleep?: Sleep;
   now?: () => number;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
@@ -387,7 +402,7 @@ export interface Ports {
     target: CodexTarget,
     verifyBinding: () => void,
   ) => Promise<"unchanged" | "set" | "deferred">;
-  /** Read where a Codex thread is, without a change. */
+  /** Read where a Codex thread is and whether it is idle, without a change. */
   codexThreadGroup?: (
     socket: string,
     target: CodexTarget,

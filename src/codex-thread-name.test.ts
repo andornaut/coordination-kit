@@ -204,10 +204,10 @@ test("refuses a thread that is not the exact root conversation, or that changes 
   );
 });
 
-// Responses shaped like InitializeResponse and ThreadReadResponse of codex-cli 0.174's
-// `codex app-server generate-json-schema`.
+// Responses shaped like InitializeResponse and ThreadReadResponse of codex-cli 0.179's
+// `codex app-server generate-json-schema`, with the fields that the client reads and a few more.
 const initialized = {
-  userAgent: "workspace-kit/0.174.0 (Linux; x86_64)",
+  userAgent: "workspace-kit/0.179.0 (Linux; x86_64)",
   codexHome: "/home/user/.codex",
   platformFamily: "unix",
   platformOs: "linux",

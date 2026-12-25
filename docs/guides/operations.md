@@ -18,7 +18,7 @@ something to do names the next command in its `problems`.
 | Stop everything before a reboot                                | `workspace-kit stop --all`                       |
 | Put a session under its heading in the Claude or Codex app     | `workspace-kit regroup --session NAME`           |
 | Finish the start of a session that did not reach its checkout  | `workspace-kit start CREW`                       |
-| Send a session the changes of its startup instructions         | `workspace-kit instructions send --session NAME` |
+| Send a session the changes of its startup instructions         | `workspace-kit instruct --session NAME`          |
 | Apply a new kit version, launch mode or Remote Control setting | `workspace-kit restart --session NAME`           |
 
 Remove a session from its crew for good with Coordination Kit's

@@ -23,11 +23,9 @@ const cwd = "/fixture/ada";
 // Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   tmuxSessionSuffix: "workspace",
-  claude: { mode: "auto", remoteControl: false },
-  codex: { mode: "auto" },
-  mistral: { mode: "auto" },
-  pi: { mode: "bypass" },
-  "pi-roam": { mode: "bypass", server: "default" },
+  mode: "auto",
+  claude: { remoteControl: false },
+  "pi-roam": { server: "default" },
   stopTimeoutSeconds: 60,
 };
 const read = (...crews: FixtureCrew[]) =>
@@ -222,7 +220,7 @@ test("a Claude session on a cleared conversation is still the session", () => {
   // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
   const live = observe([{ pane, process }], list)[0]!;
   assert.deepEqual([live.state, live.conversation, live.missingMarkers], ["live", id(5), true]);
-  assert.equal(launchSession(live, socket, tmux, root).action, "markers-repaired");
+  assert.equal(launchSession(live, socket, tmux, root).action, "kept");
   assert.deepEqual(
     calls.find((args) => args.includes("@session-conversation")),
     ["set-option", "-p", "-t", "%1", "@session-conversation", id(5)],
@@ -343,15 +341,27 @@ test("identity reads the launch mode from the frontend command line", () => {
     mode([...codex, "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox"]),
     null,
   );
-  const settings = { ...workspaceDefaults, codex: { mode: "bypass" as const } };
-  assert.equal(modeMatches(settings, { harness: "claude", requestedMode: "auto" }), true);
-  assert.equal(modeMatches(settings, { harness: "codex", requestedMode: "auto" }), false);
-  assert.equal(modeMatches(settings, { harness: "codex", requestedMode: null }), false);
+  // One setting for every harness, but Pi and Pi Roam have no permission prompts.
+  for (const [harness, matching] of [
+    ["claude", "auto"],
+    ["codex", "auto"],
+    ["mistral", "auto"],
+    ["pi", "bypass"],
+    ["pi-roam", "bypass"],
+  ] as const) {
+    for (const requestedMode of ["auto", "bypass", null] as const) {
+      assert.equal(
+        modeMatches(workspaceDefaults, { harness, requestedMode }),
+        requestedMode === matching,
+        `${harness} in ${requestedMode}`,
+      );
+    }
+  }
 });
 
 test("Remote Control is a setting of Claude sessions only", () => {
   const settings = readWorkspaceSettings(root, () =>
-    JSON.stringify({ schema: 6, harnesses: { claude: { remoteControl: true } } }),
+    JSON.stringify({ schema: 7, harnesses: { claude: { remoteControl: true } } }),
   );
   const [claude, , codex] = plan(read(shared()), { names: NAMES, settings }, [], []);
   assert.equal(claude!.remoteControl, true);

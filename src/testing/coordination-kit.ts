@@ -101,7 +101,7 @@ export interface FixtureState {
   };
 }
 
-export type FixturePort = CkPort & {
+type FixturePort = CkPort & {
   calls: { root: string; args: string[] }[];
   state: FixtureState;
 };

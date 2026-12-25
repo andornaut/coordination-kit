@@ -1,8 +1,6 @@
-// The problems and warnings every report lists. A problem has a stable code, its message and, when
-// it concerns one, the session name, crew address or app as its subject. The problems and warnings of
-// Coordination Kit's check and crew check and of Delivery Kit's check keep their own codes and add
-// the file path and line they give.
-import { isObject } from "./values.ts";
+// The problems and warnings that every report lists. Those of Coordination Kit's check and crew check and
+// of Delivery Kit's check keep their own codes, and the file path and line that they give.
+import { isObject, isText } from "./values.ts";
 
 /** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
 export type ProblemCode =
@@ -67,15 +65,23 @@ export const problem = (code: ProblemCode, message: string, subject: string): Pr
   subject,
 });
 
+/** An error whose problem has a code of its own, instead of the reporting command's general one. */
+export class ProblemError extends Error {
+  readonly problemCode: ProblemCode | undefined;
+
+  constructor(message: string, problemCode: ProblemCode | undefined) {
+    super(message);
+    this.problemCode = problemCode;
+  }
+}
+
+/** The problem code that ERROR has of its own. */
+export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
+  error instanceof ProblemError ? error.problemCode : undefined;
+
 /** The command that applies the settings and installed kits to the session NAME. */
 export const restartCommand = (name: string): string =>
   `run workspace-kit restart --session ${name}`;
-
-/** What to do when the session NAME did not get its startup instructions. A repeat sends them once. */
-export const sendInstructionsAction = (name: string): string =>
-  `Run workspace-kit instructions send --session ${name}`;
-
-const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /**
  * Normalise a kit's `problems` or `warnings`: a list of `{code, message, subject?, path?, line?}`.
@@ -92,10 +98,10 @@ export function normaliseProblems(raw: unknown): Problem[] | null {
     }
     const { code, line, message, path, subject } = entry;
     if (
-      !text(code) ||
-      !text(message) ||
-      !(subject === undefined || text(subject)) ||
-      !(path === undefined || text(path)) ||
+      !isText(code) ||
+      !isText(message) ||
+      !(subject === undefined || isText(subject)) ||
+      !(path === undefined || isText(path)) ||
       !(line === undefined || (Number.isSafeInteger(line) && Number(line) > 0))
     ) {
       return null;

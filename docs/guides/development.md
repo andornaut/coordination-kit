@@ -13,7 +13,8 @@ scripts with ESLint. The `make` targets need only Docker.
 
 ## Conventions
 
-Read the [summaries](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/README.md) of the topic that you change, and update them with a rule that changes.
+Read the [summaries](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/README.md)
+of the topic that you change, and update them with a rule that changes.
 
 Every Boolean that can be omitted defaults to false, so omitting it means
 false: configuration keys, CLI options, environment settings, and in code
@@ -42,8 +43,8 @@ is below twice the CPU count.
 
 The npm scripts name each step, and the targets run them. The docs check, `npm run lint:docs`, fails
 when a doc in `docs/`, `docs/guides/`, `docs/reference/` or `docs/design/` is not in `files` of
-`package.json`, or when a packaged doc links by
-relative path to a file that is not. Link to those with their GitHub URL.
+`package.json`, or when a packaged doc links by relative path to a file that is not. Link to those
+with their GitHub URL.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
@@ -52,12 +53,11 @@ without the override.
 
 ### Package check
 
-The package ships `LICENSE`, `README.md`, `dist/cli.js`, the docs that
-`package.json` `files` lists, the setup skill and, in the
-[release archive](#release-archive), `SOURCE_COMMIT`, but not `docs/work/` or
-`docs/summaries/`. Add each new shipped doc to
-`files`. `node scripts/package-check.ts [ARCHIVE]` inspects ARCHIVE, a release
-asset, or without it packs the build. It fails when:
+The package ships `LICENSE`, `README.md`, `dist/cli.js`, the docs that `package.json` `files` lists,
+the setup skill and, in the [release archive](#release-archive), `SOURCE_COMMIT`, but not
+`docs/work/` or `docs/summaries/`. Add each new shipped doc to `files`.
+`node scripts/package-check.ts [ARCHIVE]` inspects ARCHIVE, a release asset, or without it packs the
+build. It fails when:
 
 - the shipped files differ from that list, or `SOURCE_COMMIT` is missing from a
   release archive or present in any other archive;
@@ -67,9 +67,9 @@ asset, or without it packs the build. It fails when:
 - the package exports modules or declares runtime dependencies;
 - `dist/cli.js` is not executable, imports anything other than `node:`
   modules, or fails `--help` or `--version`;
-- the [README](../../README.md#get-started) or
-  [getting started](getting-started.md#examples) does
-  not name the archive of `VERSION`, or names another version's.
+- the [README](../../README.md#get-started), [getting started](getting-started.md#examples) or the
+  [setup skill](../../skills/workspace-kit-setup/SKILL.md) does not name the archive of `VERSION`,
+  or names another version's.
 
 ## CI
 
@@ -93,29 +93,30 @@ workflow checks every push and pull request with
 
 `src/` is one folder. `src/testing/` holds the fixtures, and each test is next to its module.
 
-| Modules                                                                                                         | Hold                                                                          |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `bin.ts`, `cli.ts`, `command-line.ts`                                                                           | The executable, the dispatch, and the one table of commands, options and help |
-| `init.ts`, `check.ts`, `sessions.ts`, `pick.ts`, `start.ts`, `stop.ts`, `restart.ts`, `regroup.ts`, `rebind.ts` | One command each. `sessions.ts` has `status` and `instructions`               |
-| `report.ts`, `lifecycle-report.ts`, `problems.ts`, `refusal.ts`                                                 | What the commands print                                                       |
-| `coordination-cli.ts`, `delivery-runner.ts`, `installed-kits.ts`                                                | The only code that runs the other kits                                        |
-| `session-*.ts`, `startup-message.ts`, `owed-instructions.ts`                                                    | Planning, launching, observing, grouping and instructing a session            |
-| `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `wake-filter.ts`, `trust.ts`                          | What one harness needs                                                        |
-| `workspace-settings.ts`, `workspace-lifecycle.ts`, `private-file.ts`, `prune.ts`                                | Settings, the lifecycle lock and private state                                |
-| `tmux.ts`, `shell-quote.ts`, `values.ts`, `group-name.ts`, `types.ts`                                           | Helpers and shared types                                                      |
+| Modules                                                                                                           | Hold                                                                                |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `bin.ts`, `cli.ts`, `command-line.ts`                                                                             | The executable, the dispatch, and the one table of commands, options and help       |
+| `init.ts`, `check.ts`, `status.ts`, `instruct.ts`, `start.ts`, `stop.ts`, `restart.ts`, `regroup.ts`, `rebind.ts` | One command each                                                                    |
+| `report.ts`, `lifecycle-report.ts`, `problems.ts`, `refusal.ts`                                                   | What the commands print                                                             |
+| `coordination-cli.ts`, `delivery-runner.ts`                                                                       | The only code that knows the commands and output of the other kits, one module each |
+| `installed-kits.ts`, `kit-process.ts`                                                                             | Finding the installed kits and running their CLIs                                   |
+| `session-*.ts`, `startup-message.ts`, `owed-instructions.ts`                                                      | Planning, launching, observing, grouping and instructing a session                  |
+| `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `wake-filter.ts`, `trust.ts`                            | What one harness needs. `*-start.ts` has what its start needs beyond the launch     |
+| `workspace-settings.ts`, `workspace-lifecycle.ts`, `private-file.ts`, `prune.ts`                                  | Settings, the lifecycle lock and private state                                      |
+| `tmux.ts`, `shell-quote.ts`, `values.ts`, `types.ts`                                                              | Helpers and shared types                                                            |
 
-Source imports only Node.js builtins and its own modules, without import cycles, and never another kit.
-ESLint enforces both.
+Source imports only Node.js builtins and its own modules, without import cycles, and never another
+kit. ESLint enforces both.
 
 ## Release
 
 1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
    The package check and the release build refuse a `package.json` version
    that differs from `VERSION`.
-2. Update the Workspace Kit pin in the [README](../../README.md#get-started) in
+2. Update the Workspace Kit pin in the [README](../../README.md#get-started), in
    [Getting started](getting-started.md#examples) and in the
-   [setup skill](../../skills/workspace-kit-setup/SKILL.md).
-   The package check refuses any other pin.
+   [setup skill](../../skills/workspace-kit-setup/SKILL.md). The package check refuses any other
+   pin.
 3. Push to `main` and wait for CI. The `package` job retains the release archive
    built from that commit.
 4. After the CI and AI attributions workflows pass on that commit, download the

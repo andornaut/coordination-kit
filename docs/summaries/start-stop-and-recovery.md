@@ -1,7 +1,7 @@
 ---
 title: Start, stop and recovery
 read-when: You change `start`, `stop`, `restart`, directory trust or what a crash leaves behind
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -54,6 +54,9 @@ See [start](../reference/commands.md#start), [stop](../reference/commands.md#sto
 - `restart` applies a new kit version or changed settings (wk-0025). `start` never restarts a live
   session whose settings differ, and reports it
   ([remote configuration](../reference/configuration.md#remote-configuration)).
+- `restart` checks the settings and the notify addresses before it stops anything, and holds one lock
+  over its stop and its start, because its sessions must come back
+  ([restarting a session](../design/architecture.md#restarting-a-session)).
 - A session can restart itself (wk-0025) or stop itself ([stop](../reference/commands.md#stop)). A
   detached process does it, because the command would end with the turn that runs it
   ([restarting a session](../design/architecture.md#restarting-a-session)).

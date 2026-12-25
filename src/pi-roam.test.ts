@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
-import { askPiRoam, MissingPiRoam } from "./pi-roam.ts";
-import { runSessionCommand } from "./sessions.ts";
+import { askPiRoam, MissingPiRoam, startPiRoam } from "./pi-roam.ts";
 import { runStart } from "./start.ts";
+import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
 import { codes, workspace } from "./testing/workspace.ts";
 
-const sessions = command(runSessionCommand);
+const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
 const stop = command(runStop, "stop");
 const ROAM = ["--harness", "pi-roam"];
@@ -26,7 +26,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   const first = await run(start, ...ROAM);
   assert.equal(first.code, 0, JSON.stringify(first.report.problems));
   const [{ action, created, name, state: shown }] = first.report.sessions;
-  assert.deepEqual([name, shown, action, created], ["ada", "live", "launch-requested", true]);
+  assert.deepEqual([name, shown, action, created], ["ada", "live", "started", true]);
   const [[conversation, session]] = [...roam.sessions] as [[string, object]];
   assert.deepEqual(session, { name: "ada", folder: join(root, "ada"), state: "idle" });
   assert.equal(state.crews[0]!.sessions[0]!.conversation, conversation);
@@ -38,7 +38,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
     name: "ada",
   });
   const again = await run(start, ...ROAM);
-  assert.deepEqual([again.code, again.report.sessions[0].action], [0, "preserved"]);
+  assert.deepEqual([again.code, again.report.sessions[0].action], [0, "kept"]);
   assert.deepEqual([clients.length, sent.length, roam.sessions.size], [0, 1, 1]);
   // A second session gets its own name once it has joined.
   await run(start, "ada", ...ROAM, "--count", "2");
@@ -46,6 +46,17 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
     [...roam.sessions.values()].map((entry) => entry.name),
     ["ada", "ada-2"],
   );
+});
+
+test("the server does not inherit the identity of the session that starts it", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "workspace-kit-roam-"));
+  t.onTestFinished(() => rmSync(bin, { recursive: true }));
+  writeFileSync(join(bin, "pi-roam"), `#!/bin/sh\nenv >'${join(bin, "env")}'\n`, { mode: 0o755 });
+  const PATH = `${bin}:${process.env.PATH}`;
+  startPiRoam("default", { PATH, CLAUDE_CODE_SESSION_ID: "caller", KEPT: "yes" });
+  const seen = readFileSync(join(bin, "env"), "utf8");
+  assert.match(seen, /^KEPT=yes$/m);
+  assert.doesNotMatch(seen, /CLAUDE_CODE_SESSION_ID/);
 });
 
 test("the sessions of single-crew apps share the workspace's project", async (t) => {
@@ -91,7 +102,7 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   const restored = await run(start, ...ROAM);
   assert.deepEqual(
     [restored.code, restored.report.sessions[0].action, restored.report.sessions[0].created],
-    [0, "launch-requested", false],
+    [0, "started", false],
   );
   assert.deepEqual([session!.state, session!.name, roam.sessions.size], ["idle", "ada", 1]);
   assert.ok(sent.length >= 1);
@@ -105,7 +116,7 @@ test("a server that is down, serves another workspace or lost the session blocks
   const { ck, roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
   await run(start, ...ROAM);
   roam.failure = "its socket does not answer: ENOENT";
-  const down = await run(sessions, "status");
+  const down = await run(readStatus);
   assert.deepEqual(codes(down.report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
@@ -114,7 +125,7 @@ test("a server that is down, serves another workspace or lost the session blocks
   );
   assert.equal((await run(stop, "--session", "ada")).code, 1);
   roam.failure = "missing";
-  const missing = (await run(sessions, "status")).report.problems[0].message;
+  const missing = (await run(readStatus)).report.problems[0].message;
   assert.match(
     missing,
     /state is unknown\. The pi-roam command is not on the PATH of this process$/,
@@ -143,7 +154,7 @@ test("a state that Pi Roam reports and Workspace Kit does not know blocks the se
   const { roam, run } = world(t);
   await run(start, ...ROAM);
   [...roam.sessions.values()][0]!.state = "starting";
-  const { report } = await run(sessions, "status");
+  const { report } = await run(readStatus);
   assert.deepEqual(codes(report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(report.problems[0].message, /does not know: starting$/);
   assert.doesNotMatch(report.problems[0].message, /crew leave/);

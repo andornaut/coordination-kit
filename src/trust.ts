@@ -4,13 +4,9 @@ import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 import { UsageError } from "./command-line.ts";
+import { ProblemError } from "./problems.ts";
 import { quote } from "./shell-quote.ts";
-import type { Harness, Ports, Request } from "./types.ts";
-
-/** The harness does not trust a directory, and the user has not agreed to it. */
-export class DirectoryNotTrusted extends Error {
-  readonly problemCode = "directory-not-trusted";
-}
+import type { Harness, Ports, StartRequest } from "./types.ts";
 
 /** Ask at the terminal, or undefined unless both STDIN and STDERR are one. */
 export function terminalQuestion(
@@ -35,14 +31,14 @@ export function terminalQuestion(
 /** The user's agreement that HARNESS trusts directories. */
 export class Trust {
   readonly #ask: Ports["ask"];
-  readonly #request: Request;
+  readonly #request: StartRequest;
   readonly #harness: Harness;
   #needed: string[];
   readonly #named: Set<string>;
   #answer: Promise<boolean> | undefined;
 
   /** DIRECTORIES are those that HARNESS can ask about for the selected sessions. */
-  constructor(ask: Ports["ask"], request: Request, harness: Harness, directories: string[]) {
+  constructor(ask: Ports["ask"], request: StartRequest, harness: Harness, directories: string[]) {
     this.#ask = ask;
     this.#request = request;
     this.#harness = harness;
@@ -82,7 +78,7 @@ export class Trust {
   }
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
-  refusal(directory: string): DirectoryNotTrusted {
+  refusal(directory: string): ProblemError {
     const { addresses, count, harness, names, root } = this.#request;
     const command = [
       "workspace-kit start",
@@ -93,9 +89,10 @@ export class Trust {
       ...(root === undefined ? [] : [`--root ${quote(root)}`]),
       ...this.#needed.map((path) => `--trust ${quote(path)}`),
     ].join(" ");
-    return new DirectoryNotTrusted(
+    return new ProblemError(
       `${this.#harness} does not trust ${directory}. Ask the user whether to trust ` +
         `${this.#needed.join(", ")}, with any skills and plugins in there. Only if they agree, run ${command}`,
+      "directory-not-trusted",
     );
   }
 }

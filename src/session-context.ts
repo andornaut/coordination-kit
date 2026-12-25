@@ -3,11 +3,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { PanePorts } from "./claude-pane.ts";
+import { workspaceRoot } from "./command-line.ts";
 import { readCrewList, sameSession, workspaceLayout } from "./coordination-cli.ts";
 import { observeSessions } from "./session-observation.ts";
 import type { MessageReason } from "./startup-message.ts";
 import { runTmux } from "./tmux.ts";
-import type { CrewList, Ports, Session, WorkspaceSettings } from "./types.ts";
+import type { CrewList, Ports, Request, Session, WorkspaceSettings } from "./types.ts";
+import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 export interface SessionContext {
   ports: Ports & PanePorts;
@@ -47,6 +49,13 @@ export function sessionContext(
       return sameSession(crewList, fresh, name) ? fresh : null;
     },
   };
+}
+
+/** The context of the workspace of REQUEST, as its settings and crew list are now. */
+export function requestContext(ports: Ports, request: Pick<Request, "root">): SessionContext {
+  const root = workspaceRoot(ports.env ?? process.env, request);
+  const settings = readWorkspaceSettings(root);
+  return sessionContext(ports, settings, readCrewList(ports, root));
 }
 
 /** The session NAME observed with a crew list read now, or undefined when its record changed. */

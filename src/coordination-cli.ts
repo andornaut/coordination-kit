@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
-import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
+import { installedMessaging } from "./installed-kits.ts";
+import { jsonArgs, operatorEnv, processFailure, runKit } from "./kit-process.ts";
 import { normaliseProblems, type Problem, problem, restartCommand } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import type {
@@ -11,7 +11,6 @@ import type {
   CrewCheckReport,
   CrewEntry,
   CrewList,
-  Env,
   FrontendProof,
   Harness,
   Layout,
@@ -21,17 +20,17 @@ import type {
   SessionEntry,
   Work,
 } from "./types.ts";
-import { errorMessage, isObject } from "./values.ts";
+import { errorMessage, isObject, isText } from "./values.ts";
 
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
 const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi", "pi-roam"];
-const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const absolute = (value: unknown): value is string => text(value) && isAbsolute(value);
-/** Coordination Kit's slug rule, which app IDs and session names follow. */
+const absolute = (value: unknown): value is string => isText(value) && isAbsolute(value);
+/** Coordination Kit's slug rule, which app IDs, crew names and session names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
+export const isSlug = (value: unknown): value is string =>
+  typeof value === "string" && SLUG.test(value);
 /** Coordination Kit's canonical conversation ID: a lowercase UUID. */
 export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isConversation = (value: unknown): value is string =>
@@ -40,31 +39,6 @@ const conversationIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(isConversation) && new Set(value).size === value.length;
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
-
-/** Run an installed kit CLI with this Node.js. A missing or unsupported install fails the call. */
-export function runKit(
-  kit: InstalledCli,
-  args: string[],
-  env: Env | undefined,
-  timeout: number,
-): ProcessResult {
-  if (kit.cli === undefined) {
-    throw new Refusal(kit.code ?? "kit-missing", kit.reason ?? "a kit is not installed");
-  }
-  return spawnSync(process.execPath, [kit.cli, ...args], {
-    encoding: "utf8",
-    env,
-    maxBuffer: 16 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout,
-  });
-}
-
-/**
- * ARGS that ask a kit for JSON, whatever its default is, unless they name a format or
- * the command has only one. */
-export const jsonArgs = (args: string[]): string[] =>
-  args.includes("--format") || args[0] === "harness" ? args : ["--format", "json", ...args];
 
 /**
  * The default CLI port: run the workspace's installed Coordination Kit. The timeout covers
@@ -81,45 +55,8 @@ export function codexSocket({ codexControlSocket }: Pick<CrewList, "codexControl
   return codexControlSocket;
 }
 
-/** The variables that say which conversation runs a command. */
-export const IDENTITY_VARIABLES = [
-  "CLAUDE_CODE_SESSION_ID",
-  "CODEX_THREAD_ID",
-  "VIBE_SESSION",
-  "WORKSPACE_KIT_MISTRAL_CREW",
-  "PI_SESSION_ID",
-  "PI_SESSION_FILE",
-  "PI_ROAM_SESSION_ID",
-];
-
-/** Workspace Kit acts for the workspace, never as the calling conversation. */
-export const operatorEnv = (env: Env): Env =>
-  Object.fromEntries(Object.entries(env).filter(([name]) => !IDENTITY_VARIABLES.includes(name)));
-
 function runCk(ports: Ports, root: string, args: string[]): ProcessResult {
   return (ports.ck ?? installedCk)(root, args, operatorEnv(ports.env ?? process.env));
-}
-
-/** A kit's refusal, the last line on stderr: `{"error": CODE, "reason"?: TEXT, ...subject}`. */
-export function kitRefusal(result: ProcessResult): { error: string; reason?: string } | null {
-  try {
-    const line: unknown = JSON.parse((result.stderr ?? "").trim().split("\n").at(-1) ?? "");
-    return isObject(line) && text(line.error)
-      ? { error: line.error, ...(text(line.reason) ? { reason: line.reason } : {}) }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Why a child process failed: its refusal or its stderr, else its spawn error, else FALLBACK, which
- * defaults to `exit STATUS`.
- */
-export function processFailure(result: ProcessResult, fallback = `exit ${result.status}`): string {
-  const { error, reason } = kitRefusal(result) ?? {};
-  const refused = reason && error ? `${reason} (${error})` : error;
-  return refused || result.stderr?.trim() || result.error?.message || fallback;
 }
 
 /** The JSON of a Coordination Kit command, which must exit with one of ACCEPTED. */
@@ -159,6 +96,50 @@ function frontendProof(value: unknown): FrontendProof | null | undefined {
   return { conversation, cwd, pid: Number(value.pid), startTime };
 }
 
+const invalidCrewList = (detail: string) =>
+  new Error(`Unexpected coordination-kit crew list output: ${detail}`);
+
+/** The instructions file of the app or crew NAME, null when it is missing or none applies. */
+function instructionsOf({ instructions }: Record<string, unknown>, name: string): string | null {
+  if (instructions === null || absolute(instructions)) {
+    return instructions;
+  }
+  throw invalidCrewList(`${name}: invalid instructions path`);
+}
+
+/** The session MEMBER of CREW, the one at INDEX in joining order. */
+function crewSession(crew: CrewEntry, member: unknown, index: number): SessionEntry {
+  const { address, app, claudeLaunchCwd, codexNativeCwd, cwd } = crew;
+  const frontend = isObject(member) ? frontendProof(member.frontend) : undefined;
+  if (
+    !isObject(member) ||
+    !isSlug(member.name) ||
+    !isHarness(member.harness) ||
+    !isConversation(member.conversation) ||
+    member.lead !== (index === 0) ||
+    !conversationIds(member.clearedFrom) ||
+    !conversationIds(member.codexResetFrom) ||
+    frontend === undefined
+  ) {
+    throw invalidCrewList(`${address}: session ${isObject(member) ? String(member.name) : index}`);
+  }
+  const { clearedFrom, codexResetFrom, conversation, harness, name } = member;
+  return {
+    name,
+    crew: address,
+    app,
+    harness,
+    conversation,
+    lead: index === 0,
+    clearedFrom: [...clearedFrom],
+    codexResetFrom: [...codexResetFrom],
+    frontend,
+    cwd,
+    codexNativeCwd,
+    claudeLaunchCwd,
+  };
+}
+
 /**
  * Normalise `crew list` output:
  *
@@ -178,108 +159,78 @@ function frontendProof(value: unknown): FrontendProof | null | undefined {
  * directories.
  */
 export function normaliseCrewList(raw: unknown): CrewList {
-  const invalid = (detail: string) =>
-    new Error(`Unexpected coordination-kit crew list output: ${detail}`);
   if (!isObject(raw) || raw.schema !== 1) {
-    throw invalid("schema");
+    throw invalidCrewList("schema");
   }
   if (typeof raw.revision !== "number" || !Number.isSafeInteger(raw.revision) || raw.revision < 0) {
-    throw invalid("revision");
+    throw invalidCrewList("revision");
   }
   const { codexControlSocket, revision, root, stateDir } = raw;
   if (!absolute(root)) {
-    throw invalid("root");
+    throw invalidCrewList("root");
   }
   if (!absolute(stateDir)) {
-    throw invalid("stateDir");
+    throw invalidCrewList("stateDir");
   }
   if (codexControlSocket !== null && !absolute(codexControlSocket)) {
-    throw invalid("codexControlSocket");
+    throw invalidCrewList("codexControlSocket");
   }
-  /** The instructions file of an app or crew, null when it is missing or none applies. */
-  const instructionsOf = ({ instructions }: Record<string, unknown>, name: string) => {
-    if (instructions === null || absolute(instructions)) {
-      return instructions;
-    }
-    throw invalid(`${name}: invalid instructions path`);
-  };
   if (!Array.isArray(raw.apps)) {
-    throw invalid("apps");
+    throw invalidCrewList("apps");
   }
   const apps: Record<string, AppEntry> = {};
   for (const entry of raw.apps as unknown[]) {
-    if (!isObject(entry) || !slug(entry.app) || Object.hasOwn(apps, entry.app)) {
-      throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
+    if (!isObject(entry) || !isSlug(entry.app) || Object.hasOwn(apps, entry.app)) {
+      throw invalidCrewList(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
     const { app } = entry;
     apps[app] = { instructions: instructionsOf(entry, `app ${app}`) };
   }
   if (!Array.isArray(raw.crews)) {
-    throw invalid("crews");
+    throw invalidCrewList("crews");
   }
   const crews: Record<string, CrewEntry> = {};
   const sessions: Record<string, SessionEntry> = {};
   const conversations = new Set<string>();
   for (const entry of raw.crews as unknown[]) {
-    if (!isObject(entry) || !text(entry.address)) {
-      throw invalid("address");
+    if (!isObject(entry) || !isText(entry.address)) {
+      throw invalidCrewList("address");
     }
     const { address, app, base, cwd } = entry;
     const claudeLaunchCwd = entry.claudeLaunchCwd as string;
     const codexNativeCwd = entry.codexNativeCwd as string;
     if (
       Object.hasOwn(crews, address) ||
-      !text(app) ||
+      !isText(app) ||
       !Object.hasOwn(apps, app) ||
-      !slug(base) ||
+      !isSlug(base) ||
       !absolute(cwd) ||
       ![cwd, root].includes(codexNativeCwd) ||
       ![cwd, root].includes(claudeLaunchCwd) ||
       !Array.isArray(entry.sessions)
     ) {
-      throw invalid(address);
+      throw invalidCrewList(address);
     }
-    const directories = { cwd, codexNativeCwd, claudeLaunchCwd };
     const crew: CrewEntry = {
       address,
       app,
       base,
-      ...directories,
+      cwd,
+      codexNativeCwd,
+      claudeLaunchCwd,
       instructions: instructionsOf(entry, address),
       sessions: [],
     };
     crews[address] = crew;
     for (const [index, member] of (entry.sessions as unknown[]).entries()) {
-      const frontend = isObject(member) ? frontendProof(member.frontend) : undefined;
-      if (
-        !isObject(member) ||
-        !slug(member.name) ||
-        Object.hasOwn(sessions, member.name) ||
-        !isHarness(member.harness) ||
-        !isConversation(member.conversation) ||
-        conversations.has(member.conversation) ||
-        member.lead !== (index === 0) ||
-        !conversationIds(member.clearedFrom) ||
-        !conversationIds(member.codexResetFrom) ||
-        frontend === undefined
-      ) {
-        throw invalid(`${address}: session ${isObject(member) ? String(member.name) : index}`);
+      const session = crewSession(crew, member, index);
+      const { conversation, name } = session;
+      if (Object.hasOwn(sessions, name) || conversations.has(conversation)) {
+        throw invalidCrewList(`${address}: session ${name}`);
       }
-      const { clearedFrom, codexResetFrom, conversation, harness, name } = member;
       conversations.add(conversation);
       crew.sessions.push(name);
-      sessions[name] = {
-        name,
-        crew: address,
-        app,
-        harness,
-        conversation,
-        lead: index === 0,
-        clearedFrom: [...clearedFrom],
-        codexResetFrom: [...codexResetFrom],
-        frontend,
-        ...directories,
-      };
+      sessions[name] = session;
     }
   }
   for (const { address, app, claudeLaunchCwd, codexNativeCwd, cwd } of Object.values(crews)) {
@@ -287,7 +238,7 @@ export function normaliseCrewList(raw: unknown): CrewList {
       (codexNativeCwd !== cwd || claudeLaunchCwd !== cwd) &&
       Object.values(crews).filter((crew) => crew.app === app).length !== 1
     ) {
-      throw invalid(`${address}: only the crew of a single-crew app uses the root`);
+      throw invalidCrewList(`${address}: only the crew of a single-crew app uses the root`);
     }
   }
   return { revision, root, stateDir, codexControlSocket, apps, crews, sessions };
@@ -332,8 +283,8 @@ export function sameSession(before: CrewList, after: CrewList, name: string): bo
 }
 
 /**
- * Workspace paths, all taken from the crew list. Each kit keeps its state in
- * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
+ * The workspace root and Workspace Kit's state directory. Each kit keeps its state in `<root>/.<kit>/`,
+ * and the `stateDir` of `crew list` is Coordination Kit's.
  */
 export function workspaceLayout(crewList: Pick<CrewList, "root">): Layout {
   return {
@@ -427,13 +378,13 @@ interface Question {
 
 const isQuestion = (value: unknown): value is Question =>
   isObject(value) &&
-  text(value.id) &&
-  text(value.crew) &&
-  (value.session === null || text(value.session)) &&
-  text(value.state);
+  isText(value.id) &&
+  isText(value.crew) &&
+  (value.session === null || isText(value.session)) &&
+  isText(value.state);
 
 /** Normalise `question list` output: `{"schema": 1, "questions": [Question...]}`. */
-export function normaliseQuestionList(raw: unknown): Question[] {
+function normaliseQuestionList(raw: unknown): Question[] {
   if (
     !isObject(raw) ||
     raw.schema !== 1 ||
@@ -457,10 +408,7 @@ export function pendingQuestionSessions(ports: Ports, root: string): Set<string>
   );
 }
 
-/**
- * Normalise `wake pause` and `wake resume` output, `{"schema": 1, "paused": BOOLEAN}`.
- * `wake pause` waits for in-flight wakes.
- */
+/** Normalise `wake pause` and `wake resume` output, `{"schema": 1, "paused": BOOLEAN}`. */
 function normaliseWakeState(raw: unknown): boolean {
   if (!isObject(raw) || raw.schema !== 1 || typeof raw.paused !== "boolean") {
     throw new Error("Unexpected coordination-kit wake output");
@@ -468,13 +416,13 @@ function normaliseWakeState(raw: unknown): boolean {
   return raw.paused;
 }
 
-interface CkWakeControl {
+export interface WakeControl {
   paused: () => boolean;
   set: (paused: boolean) => void;
 }
 
 /** Wake control through the CLI: `status` reports the wake pause as `wakes.paused`. */
-export function wakeControl(ports: Ports, root: string): CkWakeControl {
+export function wakeControl(ports: Ports, root: string): WakeControl {
   return {
     paused: () => {
       const { paused, reason } = readCoordinationStore(ports, root);
@@ -517,10 +465,10 @@ function normaliseValidation(raw: unknown, passed: boolean): Validation | null {
 
 const isWork = (value: Record<string, unknown>): value is Record<string, unknown> & Work =>
   Array.isArray(value.items) &&
-  value.items.every(text) &&
+  value.items.every(isText) &&
   Array.isArray(value.lost) &&
   (value.lost as unknown[]).every(
-    (lost) => isObject(lost) && text(lost.item) && text(lost.session),
+    (lost) => isObject(lost) && isText(lost.item) && isText(lost.session),
   );
 
 const known = (value: unknown): value is boolean | null =>
@@ -545,10 +493,10 @@ function normaliseCrewCheck(raw: unknown, passed: boolean): CrewCheckReport {
     !(report.sessions as unknown[]).every(
       (session) =>
         isObject(session) &&
-        text(session.name) &&
-        text(session.crew) &&
+        isText(session.name) &&
+        isText(session.crew) &&
         isHarness(session.harness) &&
-        text(session.conversation) &&
+        isText(session.conversation) &&
         known(session.exists) &&
         known(session.running) &&
         known(session.socket) &&
@@ -570,15 +518,16 @@ export function crewCheck(ports: Ports, root: string, crews: string[]): CrewChec
   return normaliseCrewCheck(output, status === 0);
 }
 
+/** The items of session NAME in a crew check, which must precede the session's start. */
+export function workOf({ sessions }: Pick<CrewCheckReport, "sessions">, name: string): Work {
+  const { items = [], lost = [] } = sessions.find((session) => session.name === name) ?? {};
+  return { items, lost };
+}
+
 /** A `coordination-kit check` report, or {error} when the call failed or printed anything else. */
 type CoordinationCheck = Validation | { error: string };
 
-/**
- * Run `coordination-kit check`, which validates each app's work files and
- * documentation. It prints `{schema, ok, apps, problems, warnings}` and exits 0 when
- * ok, else 1 after the report. Returns the report, or {error} when the call fails or
- * prints anything else.
- */
+/** Run `coordination-kit check`, which validates each app's work files and documentation. */
 export function coordinationCheck(ports: Ports, root: string): CoordinationCheck {
   let result: ProcessResult;
   try {
@@ -627,7 +576,7 @@ export function launchDecision(
     };
   }
   // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes or
-  // creates one by the same option, and Pi Roam's server says it itself.
+  // creates one by the same option, and Pi Roam's server reports a missing one when it is observed.
   if (entry.exists === null && (harness === "claude" || harness === "codex")) {
     return { reason: `Whether conversation ${conversation} exists is unknown` };
   }
@@ -671,14 +620,14 @@ function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused
     throw invalid("root");
   }
   const addresses = isObject(raw.filters) ? raw.filters.addresses : null;
-  if (!Array.isArray(addresses) || !(addresses as unknown[]).every(text)) {
+  if (!Array.isArray(addresses) || !(addresses as unknown[]).every(isText)) {
     throw invalid("filters");
   }
   const { store } = raw;
   if (
     !isObject(store) ||
     !STORE_STATES.includes(store.status) ||
-    !(store.reason === undefined || text(store.reason))
+    !(store.reason === undefined || isText(store.reason))
   ) {
     throw invalid("store");
   }
@@ -689,13 +638,13 @@ function normaliseCoordinationStatus(raw: unknown): CoordinationStore & { paused
     }
     return entries as Record<string, unknown>[];
   };
-  const pendingQuestions = list("pendingQuestions", (question) => text(question.crew)).map(
+  const pendingQuestions = list("pendingQuestions", (question) => isText(question.crew)).map(
     ({ crew }) => ({ crew: crew as string }),
   );
-  const unread = list("unread", (message) => text(message.to)).map(({ to }) => ({
+  const unread = list("unread", (message) => isText(message.to)).map(({ to }) => ({
     to: to as string,
   }));
-  const staleServers = list("staleServers", (server) => text(server.session)).map(
+  const staleServers = list("staleServers", (server) => isText(server.session)).map(
     ({ session }) => ({ session: session as string }),
   );
   if (typeof raw.complete !== "boolean") {
@@ -746,11 +695,10 @@ export function countCoordination(crews: string[], store: CoordinationStore): Co
 }
 
 /**
- * Read the workspace's store and wake pause with one `status --format json`, which reads only the
- * store and the configuration and runs no Git command. Coordination Kit prints its report also when it
- * exits non-zero because it could not read a source. A failed call, unexpected output or an unavailable store is
- * `unavailable` with its reason, such as the store's refusal code, and no entries; only a printed
- * report gives the wake pause.
+ * Read the workspace's store and wake pause with one `status --format json`, which reads only the store
+ * and the configuration and runs no Git command. Coordination Kit prints its report also when it exits
+ * non-zero because it could not read a source. A failed call, unexpected output or an unavailable store
+ * is `unavailable` with its reason and no entries. Only a printed report gives the wake pause.
  */
 export function readCoordinationStore(ports: Ports, root: string): CoordinationStore {
   const unknown = (reason: string, paused: boolean | null = null): CoordinationStore => ({
@@ -826,7 +774,7 @@ export function joinCrew(
     !isObject(session) ||
     session.harness !== harness ||
     session.conversation !== conversation ||
-    !slug(session.name)
+    !isSlug(session.name)
   ) {
     throw new Error("Unexpected coordination-kit crew join output");
   }

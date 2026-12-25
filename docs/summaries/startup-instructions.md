@@ -1,17 +1,16 @@
 ---
 title: Startup instructions
 read-when: You change what a session is told at its start, after `/clear`, or when its crew or the kits change
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
 
-Each session gets its startup instructions as a Coordination Kit message: its facts, the kits' commands,
-and the app and crew instructions verbatim. The first message of a conversation has the whole text, and
-later ones only the changes. `start` and `restart` send it, and so do `regroup` for a session that it
-brings to its checkout and `rebind` after a Codex reset. `instructions send` sends it on request, and
-`/clear` in Claude shows the text again. See
-[startup instructions](../design/architecture.md#startup-instructions).
+Each session gets its startup instructions as a Coordination Kit message: its facts, the kits' commands, and
+the app and crew instructions verbatim. The first message of a conversation has the whole text, and later
+ones only the changes. `start` and `restart` send it, and so do `regroup` for a session that it brings to
+its checkout and `rebind` after a Codex reset. `instruct` sends it on request, and `/clear` in Claude shows
+the text again. See [startup instructions](../design/architecture.md#startup-instructions).
 
 ## Decisions
 
@@ -26,10 +25,13 @@ brings to its checkout and `rebind` after a Codex reset. `instructions send` sen
 - The text lists the crew's other sessions with their harness and the lead. `start` tells the running
   sessions of the selected crews when that list changed since their last message (wk-0035).
 - Paths of instructions files are absolute (wk-0028).
+- The file of a conversation's instructions keeps its name when its text changes, because the `/clear` hook
+  of a running Claude session reads it
+  ([cleared sessions](../design/architecture.md#cleared-and-reset-sessions)).
 - Each message has a key, so that a repeated send does not arrive twice
   ([Coordination Kit interface](../design/architecture.md#coordination-kit-interface)).
 - The instructions go only to a live, verified session that matches its launch mode and remote
-  configuration ([instructions](../reference/commands.md#instructions)).
+  configuration ([instruct](../reference/commands.md#instruct)).
 
 ## Limits
 
@@ -38,5 +40,6 @@ brings to its checkout and `rebind` after a Codex reset. `instructions send` sen
 - After Claude's or Vibe's `/clear` or Pi's `/new`, a session has no last message to compare with, so
   `start` does not tell it of a changed crew (`crewChanged` in
   [`src/startup-message.ts`](../../src/startup-message.ts)).
-- Vibe after `/clear` and Pi after `/new` do not get the startup instructions again until the next launch or `instructions send`. The hook that shows them is only for Claude (`writeLaunchSettings` in
+- Vibe after `/clear` and Pi after `/new` do not get the startup instructions again until the next launch or
+  `instruct`. The hook that shows them is only for Claude (`writeLaunchSettings` in
   [`src/claude-launch.ts`](../../src/claude-launch.ts)).

@@ -1,11 +1,14 @@
 // The sessions of Pi Roam: workers of a background server, without a terminal. Coordination Kit's
 // plugin serves a private socket in the server's data folder, one JSON line for each connection.
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { harnessExtension, processFailure } from "./coordination-cli.ts";
+import { harnessExtension } from "./coordination-cli.ts";
+import { operatorEnv, processFailure } from "./kit-process.ts";
+import { harnessMode } from "./session-plan.ts";
 import { quote } from "./shell-quote.ts";
 import type {
+  CrewEntry,
   CrewList,
   Env,
   Ports,
@@ -77,7 +80,8 @@ export function startPiRoam(name: string, env: Env): void {
   // Its output holds a sign-in link, so it is not read.
   const result = spawnSync("pi-roam", ["start", "--pi", name], {
     encoding: "utf8",
-    env,
+    // Its workers would pass the identity of the calling session on to their commands.
+    env: operatorEnv(env),
     stdio: "ignore",
     timeout: START_MS,
   });
@@ -142,7 +146,7 @@ export function observePiRoam(
     harness: "pi-roam" as const,
     conversation,
     cwd,
-    mode: settings["pi-roam"].mode,
+    mode: harnessMode(settings, "pi-roam"),
   }));
   let found: unknown;
   try {
@@ -197,7 +201,10 @@ export function observePiRoam(
   });
 }
 
-/** Restore the archived SESSION, or keep the live one, and give it its name. NEW is one just created. */
+/**
+ * Restore the archived SESSION, or keep the live one, and give it its name. IS-NEW is whether `start`
+ * just created it.
+ */
 export function launchPiRoam(
   ports: Ports,
   crewList: CrewList,
@@ -213,6 +220,19 @@ export function launchPiRoam(
     piRoam(ports, crewList, settings, { op: "name", session: conversation, name });
   }
   const launched = state === "dead" || isNew;
-  const kept = session.missingMarkers ? "markers-repaired" : "preserved";
-  return { ...session, action: launched ? "launch-requested" : kept };
+  return { ...session, action: launched ? "started" : "kept" };
+}
+
+/**
+ * The Pi Roam project of CREW's sessions: its app, or for the crew of a single-crew app the one project of
+ * the workspace, named after the root's own app or else the root.
+ */
+export function roamProject({ crews, root }: CrewList, crew: CrewEntry): string {
+  if (crew.codexNativeCwd !== root) {
+    return crew.app;
+  }
+  return (
+    Object.values(crews).find(({ cwd }) => cwd === root)?.app ??
+    basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
+  );
 }

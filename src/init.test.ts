@@ -116,7 +116,7 @@ test("init sets up an empty repository, and a repeat changes nothing", (t) => {
     schema: 3,
     apps: { ada: { path: "../ada" }, "dog-walks": { short: "dog", path: "../Dog.Walks" } },
   });
-  assert.deepEqual(json("workspace-kit.json"), { schema: 6 });
+  assert.deepEqual(json("workspace-kit.json"), { schema: 7 });
   assert.equal(text(".gitignore"), "/node_modules/\n/.*-kit/\n");
   assert.deepEqual(json("package.json"), { private: true });
   assert.ok(existsSync(join(dir, "ada/docs/work/.gitkeep")));

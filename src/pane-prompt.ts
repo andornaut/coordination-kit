@@ -87,7 +87,8 @@ export function classifyPane(text: string): PaneKind {
   ) {
     return "trust";
   }
-  // Codex 0.179.0 asks this when it resumes one, and shows the other line when one is archived while open.
+  // Codex 0.179.0 asks with the first line when it resumes an archived conversation, and shows the second
+  // when a conversation is archived while open.
   if (
     lines.includes("This conversation is archived") ||
     lines.some((line) => line.startsWith("This thread was archived"))
@@ -128,7 +129,10 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
   return null;
 }
 
-/** Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can quote one. */
+/**
+ * Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can quote
+ * one.
+ */
 export const showsDialog = (text: string): boolean =>
   classifyPane(text) !== "none" && !text.split("\n").some((line) => line.startsWith(PROMPT));
 

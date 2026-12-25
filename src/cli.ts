@@ -1,5 +1,4 @@
-// Dispatch workspace-kit commands. Reports go to stdout; usage errors and
-// failures go to stderr.
+// Dispatch workspace-kit commands. Reports go to stdout; usage errors, refusals and failures to stderr.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -15,20 +14,20 @@ import {
   UsageError,
 } from "./command-line.ts";
 import { runInit } from "./init.ts";
-import { runPick } from "./pick.ts";
+import { runInstruct } from "./instruct.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
 import { runRegroup } from "./regroup.ts";
 import { runRestart } from "./restart.ts";
-import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
+import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
 import { errorMessage } from "./values.ts";
 import { runWakeFilter, WAKE_FILTER } from "./wake-filter.ts";
 
 /**
- * Print the version, or with json `{schema: 1, version, distSha256}`, where distSha256 is the
- * SHA-256 of the executing CLI file, as the other kits do.
+ * Print the version, or with JSON also distSha256, the SHA-256 of the executing CLI file, as the other
+ * kits do.
  */
 function printVersion(json: boolean, entry: string): number {
   if (!json) {
@@ -41,9 +40,9 @@ function printVersion(json: boolean, entry: string): number {
 }
 
 /**
- * Run one command line and return its exit code: 0 ok, 1 for listed problems or a
- * failure, 2 for usage errors and 3 for a refusal: workspace-kit.json is missing or a
- * session or crew is unknown. entry is the executing CLI file, which --version --format json hashes.
+ * Run one command line and return its exit code: 0 ok, 1 for listed problems or a failure, 2 for a usage
+ * error and 3 for a refusal, such as a missing workspace-kit.json or an unknown session. ENTRY is the
+ * executing CLI file, which --version --format json hashes.
  */
 export async function main(args: string[], entry: string): Promise<number> {
   let json = false;
@@ -67,9 +66,6 @@ export async function main(args: string[], entry: string): Promise<number> {
     if (request.command === "check") {
       return runCheck({}, request);
     }
-    if (request.command === "pick") {
-      return await runPick({}, request);
-    }
     if (request.command === "start") {
       return await runStart({}, request);
     }
@@ -85,7 +81,10 @@ export async function main(args: string[], entry: string): Promise<number> {
     if (request.command === "stop") {
       return await runStop({}, request);
     }
-    return await runSessionCommand({}, request);
+    if (request.command === "instruct") {
+      return await runInstruct({}, request);
+    }
+    return await runStatus({}, request);
   } catch (error) {
     if (error instanceof Refusal) {
       console.error(

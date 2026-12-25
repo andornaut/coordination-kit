@@ -1,32 +1,17 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test } from "vitest";
 
-import {
-  operatorMessageId,
-  orientationId,
-  orientationKey,
-  queueOrientation,
-} from "./session-instructions.ts";
-import { runSessionCommand } from "./sessions.ts";
+import { runInstruct } from "./instruct.ts";
+import { operatorMessageId, queueStartupMessage } from "./session-instructions.ts";
 import { command } from "./testing/command.ts";
-import { crew } from "./testing/coordination-kit.ts";
+import { coordinationKit, crew } from "./testing/coordination-kit.ts";
 import { id, workspace } from "./testing/workspace.ts";
-import type { Harness, Ports, Session } from "./types.ts";
+import type { Ports, Session } from "./types.ts";
 
-const sessions = command(runSessionCommand);
-
-/** The layout of a workspace that holds nothing yet. */
-function emptyWorkspace(test: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
-  test.onTestFinished(() => rmSync(root, { recursive: true }));
-  const coordinationDir = join(root, ".coordination-kit");
-  return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
-}
+const instruct = command(runInstruct, "instruct");
 
 const ID = "12345678-1234-1234-1234-123456789abc";
 
@@ -54,51 +39,31 @@ const crews = (root: string) => [
   crew("ops", { cwd: root }),
 ];
 
-test("orientation reports sender verification independently of its wake outcome", (t) => {
-  const layout = emptyWorkspace(t);
-  const session = {
-    name: "recipient",
-    harness: "claude" as Harness,
-    conversation: "recipient-id",
+test("the startup message reports sender verification independently of its wake outcome", (t) => {
+  const { root, state } = workspace(t, crews);
+  const path = join(root, "instructions.md");
+  let sent: string[] = [];
+  state.send = (args) => {
+    sent = args;
+    return {
+      message: { state: "sent", senderVerification: "unverified" },
+      wake: { status: "refused" },
+    };
   };
-  const body = "Orientation fixture";
-  const instructions = {
-    path: join(layout.root, "instructions.md"),
-    hash: createHash("sha256").update(body).digest("hex"),
-  };
-  writeFileSync(instructions.path, body);
-  const id = orientationId(session, instructions);
-  const receipt = (senderVerification: string) => ({
-    message: { state: "sent", senderVerification },
-    wake: { status: "refused" },
-  });
-  const ports: Ports = {
-    ck: (root, args) => {
-      assert.equal(root, layout.root);
-      assert.deepEqual(args, [
-        "msg",
-        "send",
-        "--session",
-        session.name,
-        "--key",
-        orientationKey(session, instructions),
-        "--body-file",
-        instructions.path,
-      ]);
-      return { status: 0, stdout: JSON.stringify(receipt("unverified")) };
-    },
-  };
-  const result = queueOrientation(ports, layout.root, session, instructions);
+  const instructions = { path, hash: "fixture" };
+  const result = queueStartupMessage({ ck: coordinationKit(state) }, root, session(), instructions);
+  const [key] = sent.splice(sent.indexOf("--key") + 1, 1);
+  assert.deepEqual(sent, ["msg", "send", "--session", "ada", "--key", "--body-file", path]);
+  // Without an ID in the receipt it is the one that Coordination Kit gives this key.
   assert.deepEqual(result, {
-    id,
+    id: operatorMessageId(key!),
     state: "sent",
     senderVerification: "unverified",
     wake: "refused",
-    handling: "unverified",
   });
 });
 
-test("orientation IDs are the message IDs Coordination Kit gives operator keys", () => {
+test("startup message IDs are the message IDs Coordination Kit gives operator keys", () => {
   // Observed from Coordination Kit msg send --key at a plain shell.
   assert.equal(
     operatorMessageId("5e0c2b44-0000-5000-8000-000000000000"),
@@ -106,23 +71,27 @@ test("orientation IDs are the message IDs Coordination Kit gives operator keys",
   );
 });
 
-test("Mistral startup orientation reports manual collection after an exact pending store receipt", () => {
+test("the startup message of a Vibe session reports manual collection after an exact pending store receipt", () => {
   const session = {
     name: "kit",
     harness: "mistral" as const,
     conversation: ID,
   };
   const instructions = { path: "/workspace/brief", hash: "fixture" };
-  const messageId = orientationId(session, instructions);
   const receipt = {
-    id: messageId,
     to: "kit",
     state: "sent",
     senderVerification: "verified",
   };
-  const result = (message: unknown, wake = "refused") =>
-    queueOrientation(
-      { ck: () => ({ status: 0, stdout: JSON.stringify({ message, wake: { status: wake } }) }) },
+  const result = (message: object, wake = "refused") =>
+    queueStartupMessage(
+      {
+        ck: (_root, args) => {
+          const id = operatorMessageId(args[args.indexOf("--key") + 1]!);
+          const reply = { message: { id, ...message }, wake: { status: wake } };
+          return { status: 0, stdout: JSON.stringify(reply) };
+        },
+      },
       "/workspace",
       session,
       instructions,
@@ -130,22 +99,30 @@ test("Mistral startup orientation reports manual collection after an exact pendi
   const sent = result(receipt);
   assert.equal(sent.state, "sent");
   assert.equal(sent.wake, "refused");
-  assert.equal(sent.id, messageId);
   assert.equal(sent.senderVerification, "verified");
-  assert.match(sent.nextAction ?? "", /msg inbox from the verified Mistral session/);
+  assert.match(sent.nextAction ?? "", /tell the session to run coordination-kit msg inbox/);
   assert.equal(result(receipt, "accepted").nextAction, undefined);
   assert.equal(result({ ...receipt, state: "closed" }).nextAction, undefined);
-  for (const malformed of [
-    { ...receipt, id: "other" },
-    { ...receipt, state: "unknown" },
-  ]) {
-    const unavailable = result(malformed);
-    assert.equal(unavailable.state, "unavailable");
-    assert.match(unavailable.nextAction!, /instructions send/);
+  const unavailable = result({ ...receipt, id: "other" });
+  assert.deepEqual([unavailable.state, unavailable.nextAction], ["unavailable", undefined]);
+});
+
+test("a send that reports no stored message is not taken for sent", () => {
+  for (const harness of ["claude", "mistral"] as const) {
+    for (const message of [undefined, {}, { state: "unknown" }]) {
+      const { reason, state } = queueStartupMessage(
+        { ck: () => ({ status: 0, stdout: JSON.stringify({ message }) }) },
+        "/workspace",
+        { name: "kit", harness, conversation: ID },
+        { path: "/workspace/brief", hash: "fixture" },
+      );
+      assert.equal(state, "unavailable");
+      assert.match(reason ?? "", /did not report a stored message/);
+    }
   }
 });
 
-test("orientation reuses its key and reports an ambiguous send with its cause", (t) => {
+test("the startup message reuses its key and reports an ambiguous send with its cause", (t) => {
   const { ck, root, sent } = workspace(t, crews);
   const instructions = { hash: "instructions-hash", path: "/repo/instructions.md" };
   const ports: Ports = {
@@ -155,21 +132,19 @@ test("orientation reuses its key and reports an ambiguous send with its cause", 
       return ck(dir, args, env);
     },
   };
-  const first = queueOrientation(ports, root, session(), instructions);
-  const second = queueOrientation(ports, root, session(), instructions);
+  const first = queueStartupMessage(ports, root, session(), instructions);
+  const second = queueStartupMessage(ports, root, session(), instructions);
   assert.equal(first.state, "sent");
   assert.equal(first.id, second.id);
   assert.deepEqual(sent[0], sent[1]);
   // Another session of the crew has its own message.
   const other = { ...session(), name: "ada-2", conversation: id(2) };
-  assert.notEqual(queueOrientation(ports, root, other, instructions).id, first.id);
+  assert.notEqual(queueStartupMessage(ports, root, other, instructions).id, first.id);
   const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
-  assert.deepEqual(queueOrientation(failing, root, session(), instructions), {
+  assert.deepEqual(queueStartupMessage(failing, root, session(), instructions), {
     id: first.id,
     state: "unavailable",
-    handling: "unverified",
     reason: "The store send outcome is unverified: coordination-kit msg send failed: store locked",
-    nextAction: "Run workspace-kit instructions send --session ada",
   });
 });
 
@@ -184,9 +159,10 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   state.appInstructions = { ada: join(documents, "ada.md") };
   state.crews[0]!.instructions = join(documents, "tech.md");
   state.crews[0]!.codexNativeCwd = root;
-  const { code, report } = await run(sessions, "instructions", "write", "ada/tech");
-  assert.equal(code, 0);
-  assert.equal(report.schema, 4);
+  const { code, report } = await run(instruct, "ada/tech");
+  // It writes the instructions also of a session that is not live, and sends them only to a live one.
+  assert.equal(code, 1);
+  assert.equal(report.schema, 5);
   assert.deepEqual([launches(), sent], [[], []]);
   const [codex, claude] = report.sessions.map(({ instructions }: Session) =>
     readFileSync(instructions!.path, "utf8"),

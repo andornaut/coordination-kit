@@ -9,14 +9,22 @@ import { isObject as isRow } from "./values.ts";
 type Row = Record<string, unknown>;
 
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
+
+/** The names of the kits, by their keys in a report. */
+const KITS: Record<string, string> = {
+  coordinationKit: "coordination-kit",
+  deliveryKit: "delivery-kit",
+  workspaceKit: "workspace-kit",
+};
+
 const words = (...parts: unknown[]) => parts.filter((part) => part && part !== true).join(", ");
 
-/** CROWDED: the crew has other sessions in the report, so that each of them names it. */
+/** SESSION as one line. CROWDED, when the report has others of its crew, makes it name the crew. */
 function sessionLine(session: Row, items: unknown, crowded: boolean): string {
   const { action, busy, crew, draftLost, endedBy, harness, instructions, interrupted, name } =
     session;
 
-  const orientation = isRow(session.orientation) ? session.orientation.state : undefined;
+  const startupMessage = isRow(session.startupMessage) ? session.startupMessage : {};
   const held = Array.isArray(items) && items.length ? `items ${items.join(" ")}` : "";
   const facts = words(
     session.state,
@@ -27,7 +35,8 @@ function sessionLine(session: Row, items: unknown, crowded: boolean): string {
     interrupted ? "turn interrupted" : "",
     draftLost ? "draft lost" : "",
     held,
-    orientation ? `instructions ${String(orientation)}` : "",
+    startupMessage.state ? `instructions ${String(startupMessage.state)}` : "",
+    startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",
   );
   const place = words(
@@ -48,6 +57,21 @@ function crewLines(crews: unknown): string[] {
     );
     return open ? [`  ${crew}: ${open}`] : [];
   });
+}
+
+/** How to open the live SESSIONS of a start or restart. No other report has live entries with an action. */
+function openLines(sessions: Row[]): string[] {
+  const live = sessions.filter(({ action, state }) => action && state === "live");
+  const tmuxSessions = [...new Set(live.flatMap(({ tmuxSession }) => tmuxSession ?? []))];
+  return [
+    ...tmuxSessions.map(
+      (name) =>
+        `tmux attach -t ${String(name)} (inside tmux: tmux switch-client -t ${String(name)})`,
+    ),
+    ...(live.some(({ harness }) => harness === "pi-roam")
+      ? ["The Pi Roam sessions are on the page of their server"]
+      : []),
+  ];
 }
 
 const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
@@ -107,7 +131,7 @@ function reportText(report: Row): string {
         .filter(([kit, version]) => kit !== "deliveryKit" || version !== null || kit in unreadable)
         .map(
           ([kit, version]) =>
-            `  ${kit} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
+            `  ${KITS[kit]} ${String(version ?? (kit in unreadable ? "unreadable" : "missing"))}`,
         ),
     ),
     ...section(
@@ -141,14 +165,16 @@ function reportText(report: Row): string {
       : []),
     ...section(
       "Next:",
-      ((report.next ?? []) as string[]).map((command) => `  ${command}`),
+      [...((report.next ?? []) as string[]), ...openLines(sessions)].map(
+        (command) => `  ${command}`,
+      ),
     ),
   ].join("\n");
 }
 
 /**
- * Print REPORT. Its problems are an "answer" of a command that was asked for them, which goes to stdout, or
- * the "cause" why an action was not done, which goes to stderr. JSON always holds them.
+ * Print REPORT. Its problems are the "answer" of a command that was asked for them, which goes to stdout,
+ * or the "cause" why an action was not done, which goes to stderr. JSON always holds them.
  */
 export function printReport(
   { errorOutput = console.error, output = console.log }: Pick<Ports, "errorOutput" | "output">,

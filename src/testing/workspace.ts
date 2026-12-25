@@ -1,5 +1,5 @@
-// A workspace whose tmux server, process table and harness clients are simulated, so that start, stop,
-// status and instructions run for real against them.
+// A workspace whose tmux server, process table and harness clients are simulated, so that the commands run
+// for real against them.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,14 +12,9 @@ import { identity } from "../session-plan.ts";
 import type { Pane, Ports, ProcessInfo, RoamRequest } from "../types.ts";
 import { virtualClock } from "./clock.ts";
 import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordination-kit.ts";
+import { CHANNELS_DIALOG } from "./fake-claude.ts";
 import { installKit } from "./installed-kit.ts";
 
-const DIALOG = [
-  "WARNING: Loading development channels",
-  "Channels: server:coordination-kit",
-  "❯ 1. I am using this for local development",
-  "  2. Exit",
-].join("\n");
 export const SOCKET = "/run/codex/control.sock";
 /** A conversation ID. */
 export const id = (index: number): string =>
@@ -115,7 +110,7 @@ export function workspace(
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 6, tmuxSessionSuffix: "fixture", ...settings }),
+    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", ...settings }),
   );
   installKit(root);
   const sent: string[][] = [];
@@ -156,7 +151,7 @@ export function workspace(
     Object.assign(pane, { dead: false, shell: false, frontends: [process] });
     pane.title = `host | ${String(found.conversation).slice(0, 29)}...`;
     const client = new Client(pane, process);
-    client.dialog = found.harness === "claude" ? DIALOG : null;
+    client.dialog = found.harness === "claude" ? CHANNELS_DIALOG : null;
     const at = clients.findIndex((other) => other.pane === pane);
     if (at < 0) {
       clients.push(client);
@@ -263,7 +258,6 @@ export function workspace(
     ck,
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     ...clock,
-    startupWait: clock.sleep,
     tmux,
     processes: () => clients.filter(({ running }) => running).map(({ process }) => process),
     panes: () => clients.map(({ pane }) => pane),
@@ -305,6 +299,13 @@ export function workspace(
     state,
     tmuxCalls,
   };
+}
+
+/** A temporary directory for a workspace root, which the end of the test T deletes. */
+export function emptyRoot(t: TestContext): string {
+  const root = mkdtempSync(join(tmpdir(), "workspace-kit-root-"));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
+  return root;
 }
 
 /** The codes of a report's problems. */

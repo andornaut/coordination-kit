@@ -6,8 +6,8 @@ import { basename, resolve } from "node:path";
 
 import { workspaceLayout } from "./coordination-cli.ts";
 import { writePrivate } from "./private-file.ts";
-import { CREW_LINE, crewLine, queueOrientation } from "./session-instructions.ts";
-import type { CrewList, Orientation, Ports, Session, StartupInstructions } from "./types.ts";
+import { CREW_LINE, crewLine, queueStartupMessage } from "./session-instructions.ts";
+import type { CrewList, Ports, Session, StartupInstructions, StartupMessage } from "./types.ts";
 
 const REASONS = {
   start: "Workspace Kit started or resumed this session.",
@@ -81,7 +81,7 @@ export function sendStartupMessage(
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
   reason: MessageReason,
-): Orientation {
+): StartupMessage {
   const { root, stateDir } = workspaceLayout(crewList);
   const directory = resolve(stateDir, "session-instructions");
   const { conversation } = session;
@@ -117,7 +117,7 @@ export function sendStartupMessage(
     }
   }
   const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
-  const orientation = queueOrientation(
+  const startupMessage = queueStartupMessage(
     ports,
     root,
     session,
@@ -125,10 +125,10 @@ export function sendStartupMessage(
     sameButVersions(known, text),
   );
   if (
-    orientation.state !== "unavailable" &&
+    startupMessage.state !== "unavailable" &&
     (!existsSync(sent) || readFileSync(sent, "utf8") !== text)
   ) {
     writePrivate(sent, text);
   }
-  return orientation;
+  return startupMessage;
 }

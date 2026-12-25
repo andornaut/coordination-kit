@@ -1,241 +1,27 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test } from "vitest";
 
-import { workspaceDk } from "./delivery-runner.ts";
 import { blockedProblems } from "./lifecycle-report.ts";
 import { owedInstructions, oweInstructions } from "./owed-instructions.ts";
-import { classifyPane } from "./pane-prompt.ts";
 import { runRegroup } from "./regroup.ts";
-import { runSessionCommand } from "./sessions.ts";
-import { confirmChannelPrompts, reconcileRunner, runStart } from "./start.ts";
+import { runStart } from "./start.ts";
+import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
 import { command } from "./testing/command.ts";
 import { callsOf, crew } from "./testing/coordination-kit.ts";
+import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "./testing/delivery-kit.ts";
 import { QUESTION_DIALOG } from "./testing/fake-claude.ts";
 import { codes, id, SOCKET, workspace } from "./testing/workspace.ts";
-import type { Env, Tmux } from "./types.ts";
 
 const regroup = command(runRegroup, "regroup");
-const sessions = command(runSessionCommand);
+const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
 const stop = command(runStop, "stop");
-const root = "/workspace";
-const notify = ["games-workspace"];
-const atRoot = ["--root", root];
-const nativeEnv = {
-  CLAUDE_CODE_SESSION_ID: "fixture-claude",
-  CODEX_THREAD_ID: "fixture-codex",
-};
-const stopped = {
-  runner: {
-    status: "not running",
-    runnerLockHeld: false,
-    loopLockHeld: false,
-    identity: null,
-  },
-};
-const runner = {
-  status: "running",
-  runnerLockHeld: true,
-  loopLockHeld: true,
-  identity: { pid: 5151 },
-  identityStatus: "current",
-};
-const running = { runner };
-const receipt = { schema: 1, started: true, method: "spawn", pid: 5151 };
-
-function runnerPorts(replies: unknown[]) {
-  const calls: { args: string[]; env: Env | undefined }[] = [];
-  return {
-    calls,
-    env: { ...nativeEnv, SSH_AUTH_SOCK: "/caller/socket", PATH: "/bin" },
-    dk: (args: string[], env?: Env) => {
-      calls.push({ args, env });
-      assert.ok(replies.length, `unexpected Delivery Kit call: ${args.join(" ")}`);
-      return { status: 0, stdout: JSON.stringify(replies.shift()) };
-    },
-  };
-}
-
-test("startup preserves busy and idle incumbents and never invokes runner controls", () => {
-  for (const idle of [true, false]) {
-    const ports = runnerPorts([{ runner: { ...runner, idle } }]);
-    assert.deepEqual(reconcileRunner(ports, root, notify), {
-      pid: 5151,
-      action: "kept",
-    });
-    assert.deepEqual(
-      ports.calls.map(({ args }) => args),
-      [["status", ...atRoot]],
-    );
-  }
-});
-
-test("startup refuses ambiguous lock state before spawning", () => {
-  for (const status of [
-    { ...runner, identity: null },
-    { ...runner, identityStatus: "unattested" },
-    { ...runner, identityStatus: "stale", runnerLockHeld: false },
-    { ...runner, loopLockHeld: false },
-    { ...stopped.runner, loopLockHeld: undefined },
-    { ...stopped.runner, status: "running" },
-    // Delivery Kit reports status and no running boolean.
-    { ...stopped.runner, status: undefined, running: false },
-  ]) {
-    const ports = runnerPorts([{ runner: status }]);
-    assert.equal(reconcileRunner(ports, root, notify).action, "blocked");
-    assert.equal(ports.calls.length, 1);
-  }
-});
-
-test(
-  "a missing runner starts once through Delivery Kit with notify, " +
-    "without SSH_AUTH_SOCK or native identity",
-  () => {
-    const ports = runnerPorts([stopped, receipt, running]);
-    assert.deepEqual(reconcileRunner(ports, root, notify), {
-      pid: 5151,
-      action: "started",
-    });
-    assert.deepEqual(
-      ports.calls.map(({ args }) => args),
-      [
-        ["status", ...atRoot],
-        ["runner", "start", ...atRoot, "--notify", "games-workspace"],
-        ["status", ...atRoot],
-      ],
-    );
-    for (const { env } of ports.calls) {
-      assert.deepEqual(env, { PATH: "/bin" });
-    }
-    assert.deepEqual(ports.env, {
-      ...nativeEnv,
-      SSH_AUTH_SOCK: "/caller/socket",
-      PATH: "/bin",
-    });
-  },
-);
-
-test("startup requires an exact receipt and the same running PID with both locks", () => {
-  const scenarios: [unknown, unknown, RegExp][] = [
-    [{ ...receipt, started: false }, running, /exact startup receipt/],
-    [{ ...receipt, method: "other" }, running, /exact startup receipt/],
-    [receipt, { apps: [] }, /did not describe the runner/],
-    [receipt, { runner: { ...runner, identity: { pid: 5152 } } }, /PID differs/],
-    [receipt, { runner: { ...runner, loopLockHeld: false } }, /loop lock/],
-    [receipt, { runner: { ...runner, identityStatus: "unattested" } }, /identity is not current/],
-  ];
-  for (const [startReceipt, status, reason] of scenarios) {
-    const ports = runnerPorts([stopped, startReceipt, status]);
-    const result = reconcileRunner(ports, root, notify);
-    assert.equal(result.action, "blocked");
-    assert.match(String(result.reason), reason);
-    assert.ok(ports.calls.length <= 3, "startup must never retry on ambiguity");
-  }
-});
-
-const dialog = (option = "❯ 1. I am using this for local development") =>
-  [
-    " WARNING: Loading development channels",
-    "",
-    " --dangerously-load-development-channels is for local channel development only.",
-    "",
-    " Channels: server:coordination-kit",
-    "",
-    ` ${option}`,
-    "   2. Exit",
-    "",
-    " Enter to confirm · Esc to cancel",
-  ].join("\n");
-
-test("only the exact highlighted channel dialog is confirmable", () => {
-  assert.equal(classifyPane(dialog()), "channels");
-  assert.equal(classifyPane(dialog("  1. I am using this for local development")), "other-prompt");
-  assert.equal(
-    classifyPane(dialog().replace("server:coordination-kit", "server:other")),
-    "other-prompt",
-  );
-  assert.equal(classifyPane(`${dialog()}\n> draft text`), "other-prompt");
-  assert.equal(classifyPane("Do you trust the files in this folder?\n❯ 1. Yes\n  2. No"), "trust");
-  assert.equal(
-    classifyPane(
-      "WARNING: Claude Code running in Bypass Permissions mode\n❯ 1. No, exit\n  2. Yes, I accept",
-    ),
-    "other-prompt",
-  );
-  assert.equal(classifyPane("Welcome back\n"), "none");
-});
-
-function fakeClock() {
-  let now = 0;
-  return { now: () => now, sleep: async (ms: number) => void (now += ms) };
-}
-
-test("channel confirmation sends one Enter and never answers other prompts", async () => {
-  const sent: string[][] = [];
-  const screens: Record<string, string[]> = {
-    "%1": [dialog(), dialog(), "Welcome back"],
-    "%2": ["Do you trust the files in this folder?\n❯ 1. Yes"],
-    "%3": ["loading"],
-  };
-  const tmux = ((args: string[]) => {
-    if (args[0] === "send-keys") {
-      return void sent.push(args);
-    }
-    const queue = screens[String(args.at(-1))]!;
-    return queue.length > 1 ? queue.shift() : queue[0];
-  }) as Tmux;
-  const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
-    { name: "a", pane: "%1" },
-    { name: "b", pane: "%2" },
-    { name: "c", pane: "%3" },
-  ]);
-  assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
-  const byName = Object.fromEntries(results.map((r) => [r.name, r]));
-  assert.deepEqual([byName.a?.done, byName.a?.blocked], [true, undefined]);
-  assert.match(String(byName.b?.blocked), /Directory-trust/);
-  assert.match(String(byName.c?.blocked), /not observed/);
-});
-
-test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
-  t.onTestFinished(() => rmSync(dir, { recursive: true }));
-  const dk = workspaceDk(dir, 30000);
-  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
-  const kit = join(dir, "node_modules/@andornaut/delivery-kit");
-  mkdirSync(join(kit, "dist"), { recursive: true });
-  writeFileSync(join(kit, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
-  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
-  writeFileSync(
-    join(kit, "package.json"),
-    JSON.stringify({
-      name: "@andornaut/delivery-kit",
-      version: "15.0.0",
-      bin: { "delivery-kit": "dist/cli.js" },
-    }),
-  );
-  const result = dk(["status", "--root", dir], {});
-  assert.deepEqual(JSON.parse(String(result.stdout)), [
-    "--format",
-    "json",
-    ...["status", "--root", dir],
-  ]);
-});
-
 const work = (report: any) =>
   report.sessions.map(({ action, created, name, state }: any) => [name, state, action, created]);
 const CLAUDE = ["--harness", "claude"];
@@ -256,9 +42,13 @@ test("start creates the first session of each crew, and repeating it changes not
     const first = await run(start, "--harness", harness!);
     assert.equal(first.code, 0, JSON.stringify(first.report.problems));
     assert.deepEqual(work(first.report), [
-      ["ada-tech", "live", "launch-requested", harness !== "codex"],
-      ["ops", "live", "launch-requested", harness !== "codex"],
+      ["ada-tech", "live", "started", harness !== "codex"],
+      ["ops", "live", "started", harness !== "codex"],
     ]);
+    assert.deepEqual(
+      first.report.sessions.map(({ tmuxSession }: any) => tmuxSession),
+      [`${harness}-fixture`, `${harness}-fixture`],
+    );
     const launched = clients.map(({ pane, process }) => [pane.window, process.cwd]);
     assert.deepEqual(launched, [
       ["ada-tech", join(root, "ada")],
@@ -278,8 +68,8 @@ test("start creates the first session of each crew, and repeating it changes not
     const again = await run(start, "--harness", harness!);
     assert.equal(again.code, 0);
     assert.deepEqual(work(again.report), [
-      ["ada-tech", "live", "preserved", false],
-      ["ops", "live", "preserved", false],
+      ["ada-tech", "live", "kept", false],
+      ["ops", "live", "kept", false],
     ]);
     assert.deepEqual([launches().length, sent.length], [2, 2]);
     assert.equal(callsOf(ck, "crew join").length, joins, "a running session does not start again");
@@ -299,9 +89,9 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
   const { code, report } = await run(start, "ada/tech", ...CLAUDE, "--count", "3");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(work(report), [
-    ["ada-tech", "live", "launch-requested", false],
-    ["ada-tech-3", "live", "launch-requested", true],
-    ["ada-tech-4", "live", "launch-requested", true],
+    ["ada-tech", "live", "started", false],
+    ["ada-tech-3", "live", "started", true],
+    ["ada-tech-4", "live", "started", true],
   ]);
   assert.ok(
     launches()[0]!
@@ -312,7 +102,7 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
   // A second harness joins the same crew in the same checkout, beside the running sessions.
   const codex = await run(start, "ada/tech", ...CODEX);
   assert.equal(codex.code, 0, JSON.stringify(codex.report.problems));
-  assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "launch-requested", false]]);
+  assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "started", false]]);
   assert.equal(clients.length, 4);
   assert.equal(new Set(clients.map(({ process }) => process.cwd)).size, 1);
   // Only the session that ended starts again.
@@ -320,7 +110,7 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
   const again = await run(start, "ada/tech", ...CLAUDE);
   assert.deepEqual(
     again.report.sessions.map(({ action }: any) => action),
-    ["preserved", "launch-requested", "preserved"],
+    ["kept", "started", "kept"],
   );
 });
 
@@ -439,7 +229,7 @@ test("only a start of the whole workspace manages the runner, and each one resum
     { delivery: { managed: true, notify: ["sample"] } },
   );
   state.paused = true;
-  const native = runnerPorts([stopped, receipt, running, running]);
+  const native = runnerPorts([STOPPED, START_RECEIPT, RUNNING, RUNNING]);
   Object.assign(ports, { dk: native.dk, env: { ...ports.env, ...native.env } });
   const scoped = await run(start, "sample", ...CODEX);
   assert.equal(scoped.code, 0, JSON.stringify(scoped.report.problems));
@@ -473,7 +263,7 @@ test("wakes stay paused when a session is blocked or ends during start", async (
   state.paused = true;
   ports.dk = () => {
     client("ada").exit();
-    return { status: 0, stdout: JSON.stringify(running) };
+    return { status: 0, stdout: JSON.stringify(RUNNING) };
   };
   const { code, report } = await run(start, ...CODEX);
   assert.equal(code, 1);
@@ -508,8 +298,8 @@ test("start rejects invalid settings, crews and notify addresses before it chang
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
   await assert.rejects(run(start, "nobody", ...CLAUDE), /no crew or app nobody/);
   configure({ schema: 3 });
-  await assert.rejects(run(start, ...CLAUDE), /schema must be 6/);
-  configure({ schema: 6, delivery: { notify: ["nobody"] } });
+  await assert.rejects(run(start, ...CLAUDE), /schema must be 7/);
+  configure({ schema: 7, delivery: { notify: ["nobody"] } });
   await assert.rejects(run(start, ...CLAUDE), /\.json\/delivery\/notify: no crew or app nobody/);
   assert.deepEqual(tmuxCalls, []);
   assert.deepEqual(callsOf(ck, "crew join"), []);
@@ -577,12 +367,15 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   const { report } = await run(start, ...CODEX);
   assert.deepEqual(codes(report), ["session-blocked"]);
   assert.match(report.problems[0].message, /identity is ambiguous/);
-  assert.equal(report.sessions[0].orientation.state, "not-sent");
+  assert.equal(report.sessions[0].startupMessage.state, "not-sent");
   // Vibe needs the evidence of its hook.
   state.crews[0]!.sessions[0]!.harness = "mistral";
   onLaunch(() => (state.crews[0]!.sessions[0]!.frontend = null));
   const vibe = await run(start, "--harness", "mistral");
-  assert.match(vibe.report.problems[0].message, /Vibe native session identity is unverified/);
+  assert.match(
+    vibe.report.problems[0].message,
+    /Vibe's identity hooks have not verified the session/,
+  );
   assert.deepEqual(sent, []);
 });
 
@@ -710,7 +503,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
   assert.match(bodies[2]!, /\n- Kit versions: [^]*\nEnd of the startup instructions\.\n$/);
-  const status = (await run(sessions, "status", "--session", "ada-2")).report;
+  const status = (await run(readStatus, "--session", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });
 
@@ -733,7 +526,7 @@ test("a live session that is owed its instructions gets them from the next start
     oweInstructions(stateDir, conversation, work);
     sent.length = 0;
     // A continued Claude session also gets its group verified.
-    for (const action of [index ? "preserved" : "continued", "preserved"]) {
+    for (const action of [index ? "kept" : "continued", "kept"]) {
       // eslint-disable-next-line no-await-in-loop
       const { code, report } = await run(start, ...harness);
       assert.equal(code, 0, JSON.stringify(report.problems));
@@ -756,9 +549,9 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   const again = await run(start, ...CLAUDE);
   assert.equal(again.code, 1);
   assert.match(again.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
-  const { report } = await run(sessions, "status", "--session", "ada");
+  const { report } = await run(readStatus, "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
-  const none = await run(sessions, "status", "--harness", "mistral");
+  const none = await run(readStatus, "--harness", "mistral");
   assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
 });
 
@@ -773,7 +566,7 @@ test("a Claude session that asks the user a question is live and no problem", as
   for (const dialog of [QUESTION_DIALOG, review]) {
     client("ada").dialog = dialog;
     // eslint-disable-next-line no-await-in-loop
-    const { report } = await run(sessions, "status", "--session", "ada");
+    const { report } = await run(readStatus, "--session", "ada");
     assert.ok(!codes(report).includes("session-blocked"));
     assert.deepEqual([report.sessions[0].state, report.sessions[0].waitsForAnswer], ["live", true]);
     // eslint-disable-next-line no-await-in-loop
@@ -782,7 +575,7 @@ test("a Claude session that asks the user a question is live and no problem", as
   // A question that the conversation quotes does not hide another dialog below it.
   client("ada").dialog =
     `${QUESTION_DIALOG}\n  Allow this command?\n  ❯ 1. Yes\n    2. No\n  Esc to cancel`;
-  const { report } = await run(sessions, "status", "--session", "ada");
+  const { report } = await run(readStatus, "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /unrecognized prompt/);
 });
@@ -814,7 +607,7 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
     [stop, "--all"],
   ] as [typeof start, ...string[]][]) {
     const holder = spawn("flock", [
-      ...[lock, "sh", "-c", 'echo held; sleep 1; touch "$1"', "sh", released],
+      ...[lock, "sh", "-c", 'echo held; sleep 0.3; touch "$1"', "sh", released],
     ]);
     // eslint-disable-next-line no-await-in-loop
     await once(holder.stdout, "data");

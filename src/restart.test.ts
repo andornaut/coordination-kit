@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
@@ -77,8 +77,8 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
       endedBy,
     ]),
     [
-      ["ada", "live", "launch-requested", "exit"],
-      ["ada-3", "live", "launch-requested", "sigterm"],
+      ["ada", "live", "started", "exit"],
+      ["ada-3", "live", "started", "sigterm"],
     ],
   );
   assert.deepEqual(
@@ -134,6 +134,50 @@ test("restart with a selection that matches no session starts and stops nothing"
   assert.deepEqual([launches(), delivery, state.paused], [[], [], true]);
 });
 
+test("restart stops nothing when its start would refuse a notify address", async (t) => {
+  const { client, root, run } = world(t);
+  await run(start);
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } }),
+  );
+  await assert.rejects(run(restart, "--session", "ada"), /no crew or app nobody/);
+  assert.ok(client("ada").running);
+});
+
+test("a restart whose start fails says that the sessions are stopped", async (t) => {
+  const { ck, client, ports, run } = world(t);
+  await run(start);
+  ports.ck = (root, args, env) =>
+    args.join(" ").startsWith("crew check")
+      ? { status: 2, stdout: "", stderr: "store locked" }
+      : ck(root, args, env);
+  await assert.rejects(
+    run(restart, "--session", "ada"),
+    /^Error: The sessions were stopped, but the start failed: .*store locked\. Run workspace-kit start --session ada$/,
+  );
+  assert.equal(client("ada").running, false);
+});
+
+test("restart takes the lock once, so no other command runs between its stop and its start", async (t) => {
+  const { root, run } = world(t);
+  await run(start);
+  const bin = join(root, "bin");
+  const log = join(root, "flock.log");
+  mkdirSync(bin);
+  const { PATH = "" } = process.env;
+  writeFileSync(
+    join(bin, "flock"),
+    `#!/bin/sh\necho "$2" >>'${log}'\nPATH='${PATH}' exec flock "$@"\n`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
+  t.onTestFinished(() => void vi.unstubAllEnvs());
+  const { code, report } = await run(restart, "--session", "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["10"]);
+});
+
 test("a session that does not stop is reported as blocked, although it still runs", async (t) => {
   const { client, ports, run } = world(t);
   await run(start);
@@ -163,7 +207,6 @@ test("start deletes the private files of conversations that no session has", asy
     file(id(9)),
     join(frontends, "notes"),
     join(instructions, `${id(9)}-old.md`),
-    join(instructions, `${id(1)}-${"0".repeat(64)}.md`),
   ]) {
     writeFileSync(path, "{}");
   }
@@ -172,5 +215,4 @@ test("start deletes the private files of conversations that no session has", asy
   assert.ok(existsSync(join(frontends, "notes")));
   const left = readdirSync(instructions).map((name) => name.slice(0, 36));
   assert.deepEqual([...new Set(left)].sort(), [id(1), id(2), id(3)]);
-  assert.ok(!existsSync(join(instructions, `${id(1)}-${"0".repeat(64)}.md`)));
 });

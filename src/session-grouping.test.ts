@@ -18,30 +18,26 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import { runInstruct } from "./instruct.ts";
 import { runRegroup } from "./regroup.ts";
-import { runSessionCommand } from "./sessions.ts";
 import { runStart } from "./start.ts";
+import { runStatus } from "./status.ts";
 import { virtualClock } from "./testing/clock.ts";
 import { command } from "./testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "./testing/coordination-kit.ts";
-import { FakeClaude, QUESTION_DIALOG } from "./testing/fake-claude.ts";
+import { CHANNELS_DIALOG, FakeClaude, QUESTION_DIALOG } from "./testing/fake-claude.ts";
 import { installKit } from "./testing/installed-kit.ts";
 import type { Pane, Ports, ProcessInfo } from "./types.ts";
 
-const DIALOG = [
-  "WARNING: Loading development channels",
-  "Channels: server:coordination-kit",
-  "❯ 1. I am using this for local development",
-  "  2. Exit",
-].join("\n");
 const regroup = command(runRegroup, "regroup");
-const sessions = command(runSessionCommand);
+const instruct = command(runInstruct, "instruct");
+const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
 /** start for the Claude sessions of the crews in ARGV. */
 const startClaude = command(runStart, "start", "--harness", "claude");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
-/** A workspace in DIRECTORY whose NAMES are single-crew apps, each with a Claude session that launches in the root. */
+/** A workspace with the single-crew apps NAMES, each with a Claude session that launches in the root. */
 function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "session-grouping-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
@@ -52,7 +48,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
-      schema: 6,
+      schema: 7,
       tmuxSessionSuffix: "fixture",
       harnesses: { claude: { remoteControl: true } },
     }),
@@ -142,7 +138,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
         delete claude.createdIn[old];
         claude.lines = ["Welcome back"];
         claude.process.cwd = args[args.indexOf("-c") + 1]!;
-        claude.dialog = DIALOG;
+        claude.dialog = CHANNELS_DIALOG;
         return claude.pane.pane;
       }
       const claude = Object.values(claudes).find(
@@ -155,9 +151,6 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
       }
       return claude!.tmux(args);
     },
-    startupWait: async () => {},
-    pendingSessions: () => new Set(),
-    setWakePaused: () => {},
     codexThreadName: async () => "unchanged",
     output: (text) => (report = JSON.parse(text)),
   };
@@ -211,7 +204,7 @@ test("start records the registration of a conversation that it creates", async (
   assert.deepEqual(record, { registration, directory: root, pid: process.pid, startTime: "1" });
   assert.ok(Date.parse(at) >= 0);
   assert.equal(statSync(recordFile()).mode & 0o777, 0o600);
-  const status = (await run(sessions, "status", "--session", "app")).report;
+  const status = (await run(readStatus, "--session", "app")).report;
   assert.deepEqual(status.sessions[0].group, { state: "verified", directory: root });
   assert.ok(!codes(status).includes("group-unverified"));
 });
@@ -240,7 +233,7 @@ test("start reconnects a resumed conversation without a record, and later trusts
   assert.equal(second.code, 0);
   assert.deepEqual(claudes.app!.submitted, [`/cd ${cwd("app")}`]);
   assert.equal(
-    (await run(sessions, "status", "--session", "app")).report.sessions[0].group.state,
+    (await run(readStatus, "--session", "app")).report.sessions[0].group.state,
     "verified",
   );
 });
@@ -335,7 +328,7 @@ test("regroup gives sessions a new registration in their launch directory, once"
   state.crews[1]!.claudeLaunchCwd = cwd("lib");
   const [app, lib] = [live("app"), live("lib")];
   const before = [app.registration, lib.registration];
-  const unverified = (await run(sessions, "status", "--session", "app", "--session", "lib")).report;
+  const unverified = (await run(readStatus, "--session", "app", "--session", "lib")).report;
   assert.equal(codes(unverified).filter((code) => code === "group-unverified").length, 2);
   const { code, report } = await run(regroup, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -378,11 +371,15 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     [(claude) => (claude.dialog = QUESTION_DIALOG), /question is waiting for the user's answer/],
     [(claude) => (claude.menu = 2), /shows no Claude prompt/],
     [(claude) => (claude.process.cwd = "/elsewhere"), /identity is ambiguous/],
-    [(_, ports) => (ports.pendingSessions = () => new Set(["app"])), /pending question/],
-  ] as [(claude: FakeClaude, ports: Ports) => unknown, RegExp][]) {
-    const { live, ports, run } = workspace(t, ["app", "other"]);
+    [
+      (_, state) =>
+        (state.questions = [{ id: "q1", crew: "app", session: "app", state: "pending" }]),
+      /pending question/,
+    ],
+  ] as [(claude: FakeClaude, state: FixtureState) => unknown, RegExp][]) {
+    const { live, run, state } = workspace(t, ["app", "other"]);
     const [app, other] = [live("app"), live("other")];
-    prepare(app, ports);
+    prepare(app, state);
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(regroup, "--all");
     assert.equal(code, 1);
@@ -483,8 +480,7 @@ test("status does not trust a record that the live session may have left", async
   const { live, run } = workspace(t);
   const app = live("app");
   await run(regroup, "--session", "app");
-  const group = async () =>
-    (await run(sessions, "status", "--session", "app")).report.sessions[0].group;
+  const group = async () => (await run(readStatus, "--session", "app")).report.sessions[0].group;
   assert.equal((await group()).state, "verified");
   // The message has left the scrollback: the process still vouches for the record.
   const { lines } = app;
@@ -533,8 +529,7 @@ test("the caller's own session is regrouped by a detached process once it is idl
       `'--root' '${root}' 'regroup' '--when-idle' '--session' 'app' >'${output}' 2>&1`,
     ),
   );
-  const last = async () =>
-    (await run(sessions, "status", "--session", "app")).report.sessions[0].regroup;
+  const last = async () => (await run(readStatus, "--session", "app")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
   // The detached process waits for the turn to end.
   clock.at(clock.now() + 90000, () => (app.footer = "  ? for shortcuts"));
@@ -553,7 +548,7 @@ test("a scheduled regroup gives up after its bounded wait and says why", async (
   assert.match(report.sessions[0].reason, /holds a draft/);
   assert.ok(clock.now() >= 600000 && clock.now() < 610000);
   assert.deepEqual(app.submitted, []);
-  const { regroup: last } = (await run(sessions, "status", "--session", "app")).report.sessions[0];
+  const { regroup: last } = (await run(readStatus, "--session", "app")).report.sessions[0];
   assert.equal(last.action, "skipped");
 });
 
@@ -595,7 +590,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
       frontends: extra.processes,
     },
   ];
-  const status = (await run(sessions, "status", "--session", "codex")).report;
+  const status = (await run(readStatus, "--session", "codex")).report;
   assert.equal(status.sessions[0].group.state, "unverified");
   assert.ok(codes(status).includes("group-unverified"));
   const busy = await run(regroup, "--session", "codex");
@@ -655,7 +650,7 @@ test("a record of another launch directory does not verify a resumed conversatio
   assert.equal(createdIn[registration!], cwd("app"));
   // status compares the live record with the launch directory too.
   state.crews[0]!.claudeLaunchCwd = root;
-  const { group } = (await run(sessions, "status", "--session", "app")).report.sessions[0];
+  const { group } = (await run(readStatus, "--session", "app")).report.sessions[0];
   assert.equal(group.state, "unverified");
   assert.equal(group.directory, cwd("app"));
 });
@@ -673,7 +668,7 @@ test("a second crew leaves the first one's session live, and its next start resu
     { ...crew("app/main", { ...checkout, default: true }), sessions: first!.sessions },
     crew("app/ops", checkout),
   ];
-  const [live] = (await run(sessions, "status", "--session", "app")).report.sessions;
+  const [live] = (await run(readStatus, "--session", "app")).report.sessions;
   assert.deepEqual([live.state, live.crew], ["live", "app/main"]);
   claudes.app!.running = false;
   tmuxCalls.length = 0;
@@ -731,8 +726,8 @@ test("regroup finishes for a session that an interrupted command left outside it
       writeFileSync(recordFile(), JSON.stringify(record));
     });
     for (const [command, ...args] of [
-      [sessions, "status", "--session", "app"],
-      [sessions, "instructions", "send", "--session", "app"],
+      [readStatus, "--session", "app"],
+      [instruct, "--session", "app"],
     ] as [typeof start, ...string[]][]) {
       // eslint-disable-next-line no-await-in-loop
       const { report } = await run(command, ...args);
@@ -748,12 +743,12 @@ test("regroup finishes for a session that an interrupted command left outside it
     assert.equal(session.action, "regrouped");
     assert.match(session.reason, /moved there/);
     assert.deepEqual(session.group, { state: "verified", directory: root });
-    assert.equal(session.orientation.state, "sent");
+    assert.equal(session.startupMessage.state, "sent");
     assert.equal(sent.length, 1);
     assert.deepEqual(app.submitted, [...before, `/cd ${cwd("app")}`]);
     assert.ok(!tmuxCalls.some(([name]) => name === "new-session"));
     // eslint-disable-next-line no-await-in-loop
-    const status = (await run(sessions, "status", "--session", "app")).report.sessions[0];
+    const status = (await run(readStatus, "--session", "app")).report.sessions[0];
     assert.equal(status.state, "live");
     assert.equal(status.group.state, "verified");
   }
@@ -783,7 +778,7 @@ test("a recovered session without its instructions is a problem that names the c
   assert.equal(code, 1);
   assert.equal(report.sessions[0].action, "regrouped");
   assert.deepEqual(codes(report), ["instructions-not-sent"]);
-  assert.match(report.problems[0].message, /workspace-kit instructions send --session app$/);
+  assert.match(report.problems[0].message, /workspace-kit instruct --session app$/);
 });
 
 test("a session outside its checkout is left there while it is not ready", async (t) => {
@@ -916,7 +911,7 @@ test("a Codex frontend that waits at a prompt is blocked with that reason everyw
   for (const [command, ...args] of [
     [start, "codex", "--harness", "codex"],
     [start, "codex", "--harness", "codex"],
-    [sessions, "status", "--session", "codex"],
+    [readStatus, "--session", "codex"],
     [regroup, "--session", "codex"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
