@@ -23,7 +23,6 @@ import { runStart } from "./start.ts";
 import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
 import { errorMessage } from "./values.ts";
-import { runWakeFilter, WAKE_FILTER } from "./wake-filter.ts";
 
 /**
  * Print the version, or with JSON also distSha256, the SHA-256 of the executing CLI file, as the other
@@ -47,9 +46,6 @@ function printVersion(json: boolean, entry: string): number {
 export async function main(args: string[], entry: string): Promise<number> {
   let json = false;
   try {
-    if (args[0] === WAKE_FILTER) {
-      return await runWakeFilter(args.slice(1));
-    }
     const invocation = parseCommandLine(args);
     if (invocation.kind === "help") {
       console.log(helpText(invocation.command));

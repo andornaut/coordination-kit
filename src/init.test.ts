@@ -128,7 +128,7 @@ test("init sets up an empty repository, and a repeat changes nothing", (t) => {
   assert.ok(installs[0]![1]!.endsWith(`/v${version}/workspace-kit-${version}.tgz`));
   assert.deepEqual(
     report.next,
-    ["claude", "mistral"].map(
+    ["claude", "vibe"].map(
       (name) =>
         `npm --prefix '${root}' exec -- workspace-kit start --harness ${name} --root '${root}'`,
     ),

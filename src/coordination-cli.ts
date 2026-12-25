@@ -25,7 +25,7 @@ import { errorMessage, isObject, isText } from "./values.ts";
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
 
-const HARNESSES: readonly string[] = ["claude", "codex", "mistral", "pi", "pi-roam"];
+export const HARNESSES: readonly Harness[] = ["claude", "codex", "vibe", "pi", "pi-roam"];
 const absolute = (value: unknown): value is string => isText(value) && isAbsolute(value);
 /** Coordination Kit's slug rule, which app IDs, crew names and session names follow. */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -38,7 +38,7 @@ const isConversation = (value: unknown): value is string =>
 const conversationIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(isConversation) && new Set(value).size === value.length;
 export const isHarness = (value: unknown): value is Harness =>
-  typeof value === "string" && HARNESSES.includes(value);
+  typeof value === "string" && (HARNESSES as readonly string[]).includes(value);
 
 /**
  * The default CLI port: run the workspace's installed Coordination Kit. The timeout covers

@@ -184,7 +184,7 @@ test("the CLI port runs as the workspace operator and reports failures", () => {
       CLAUDE_CODE_SESSION_ID: "a",
       CODEX_THREAD_ID: "b",
       VIBE_SESSION: "1",
-      WORKSPACE_KIT_MISTRAL_CREW: "old",
+      WORKSPACE_KIT_VIBE_CREW: "old",
     },
     ck: (root: string, args: string[], env?: Env) => {
       seen.push({ root, args, env });
@@ -442,9 +442,9 @@ test("a session launches only when the crew check knows its conversation", () =>
   refused(decideCodex({ socket: false }), /control socket does not answer/);
   refused(decideCodex({ exists: false }), /crew leave ada-tech-3, then start/);
   // Vibe proves a conversation only while its frontend runs.
-  const vibe = { ...codex, harness: "mistral" as const };
+  const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(
-    launchDecision(facts({ ...codexFacts, harness: "mistral", exists: null }), vibe, false),
+    launchDecision(facts({ ...codexFacts, harness: "vibe", exists: null }), vibe, false),
     { create: false },
   );
 });

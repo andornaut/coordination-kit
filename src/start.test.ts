@@ -31,7 +31,7 @@ test("start creates the first session of each crew, and repeating it changes not
   for (const [harness, option] of [
     ["claude", "--session-id"],
     ["codex", "resume"],
-    ["mistral", "--session-id"],
+    ["vibe", "--session-id"],
     ["pi", "--session-id"],
   ]) {
     const { ck, clients, launches, root, run, sent, state } = workspace(t, (dir) => [
@@ -369,9 +369,9 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   assert.match(report.problems[0].message, /identity is ambiguous/);
   assert.equal(report.sessions[0].startupMessage.state, "not-sent");
   // Vibe needs the evidence of its hook.
-  state.crews[0]!.sessions[0]!.harness = "mistral";
+  state.crews[0]!.sessions[0]!.harness = "vibe";
   onLaunch(() => (state.crews[0]!.sessions[0]!.frontend = null));
-  const vibe = await run(start, "--harness", "mistral");
+  const vibe = await run(start, "--harness", "vibe");
   assert.match(
     vibe.report.problems[0].message,
     /Vibe's identity hooks have not verified the session/,
@@ -551,7 +551,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   assert.match(again.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
   const { report } = await run(readStatus, "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
-  const none = await run(readStatus, "--harness", "mistral");
+  const none = await run(readStatus, "--harness", "vibe");
   assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
 });
 

@@ -54,8 +54,8 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     const exited = fields[0] === "Z";
     const harness =
       comm === "vibe-rs"
-        ? "mistral"
-        : isHarness(comm) && comm !== "mistral" && comm !== "pi-roam"
+        ? "vibe"
+        : isHarness(comm) && comm !== "vibe" && comm !== "pi-roam"
           ? comm
           : null;
     if (!harness || exited) {

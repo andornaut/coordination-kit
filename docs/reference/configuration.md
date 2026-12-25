@@ -9,7 +9,7 @@ and the instructions directory, `instructionsRoot`, are set in
 
 ## Example
 
-This example names the tmux sessions `claude-games`, `codex-games` and `mistral-games`, launches
+This example names the tmux sessions `claude-games`, `codex-games` and `vibe-games`, launches
 Claude, Codex and Vibe in `auto` mode and Claude with Remote Control, and lets Workspace Kit start
 and stop the workspace's Delivery Kit runner.
 
@@ -34,16 +34,16 @@ and stop the workspace's Delivery Kit runner.
 `schema` must be 7. Every other key is optional. An unknown key at the top
 level, in `harnesses`, in any harness or in `delivery` is refused.
 
-| Key                              | Default                   | Meaning                                                                              |
-| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `schema`                         | None, required            | `7`.                                                                                 |
-| `mode`                           | `auto`                    | The [launch mode](#launch-modes) of Claude, Codex and Vibe: `bypass` or `auto`.      |
-| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `mistral-SUFFIX` and `pi-SUFFIX`. |
-| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                     |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.      |
-| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](#pi-roam-server) that runs the sessions.                        |
-| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.      |
-| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.        |
+| Key                              | Default                   | Meaning                                                                           |
+| -------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `schema`                         | None, required            | `7`.                                                                              |
+| `mode`                           | `auto`                    | The [launch mode](#launch-modes) of Claude, Codex and Vibe: `bypass` or `auto`.   |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`. |
+| `stopTimeoutSeconds`             | `60`                      | How long [`stop`](#stoptimeoutseconds) waits for a running turn.                  |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control`. Other harnesses are unaffected.   |
+| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](#pi-roam-server) that runs the sessions.                     |
+| `delivery.managed`               | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.   |
+| `delivery.notify`                | `[]`                      | Distinct extra app or crew addresses for runner reports, one `--notify` each.     |
 
 ### tmuxSessionSuffix
 
@@ -89,7 +89,7 @@ page. See [Set up Pi Roam](../guides/operations.md#set-up-pi-roam).
 `mode` sets the option that each launch adds. Any other value is a settings error. Pi and Pi Roam
 have no permission prompts, so their sessions always run in the mode `bypass`, whatever `mode` says.
 
-| Mode     | Claude                           | Codex                                        | Vibe (`mistral`)                  |
+| Mode     | Claude                           | Codex                                        | Vibe                              |
 | -------- | -------------------------------- | -------------------------------------------- | --------------------------------- |
 | `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-policy auto-approve`  |
 | `auto`   | `--permission-mode auto`         | `--approve-for-me`                           | `--approval-policy smart-approve` |
@@ -120,12 +120,12 @@ stops, or leave it `false` for a runner managed elsewhere or no runner; see
 A live frontend matches its remote configuration when its command line has the
 remote option its launch would give it:
 
-| Harness          | Matches when                                                                                                           |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Claude           | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
-| Codex            | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
-| Pi, Pi Roam      | Always. Wakes arrive through Coordination Kit's extension or plugin.                                                   |
-| Vibe (`mistral`) | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
+| Harness     | Matches when                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Claude      | `harnesses.claude.remoteControl` is `false` or omitted, or it is `true` and the frontend runs with `--remote-control`. |
+| Codex       | The frontend runs with `--remote unix://SOCKET`, where `SOCKET` is the Codex control socket that `crew list` reports.  |
+| Pi, Pi Roam | Always. Wakes arrive through Coordination Kit's extension or plugin.                                                   |
+| Vibe        | Local frontend only. Remote Control and automatic native inbox wakes are unavailable.                                  |
 
 Workspace Kit keeps a live frontend that does not match and never restarts it:
 
@@ -142,12 +142,12 @@ receives its startup instructions without Remote Control.
 
 Workspace Kit reads a live frontend's mode from its command line:
 
-| Harness          | `bypass`                                                                  | `auto`                            |
-| ---------------- | ------------------------------------------------------------------------- | --------------------------------- |
-| Claude           | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
-| Codex            | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
-| Pi, Pi Roam      | Always                                                                    | Not available                     |
-| Vibe (`mistral`) | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
+| Harness     | `bypass`                                                                  | `auto`                            |
+| ----------- | ------------------------------------------------------------------------- | --------------------------------- |
+| Claude      | `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` | `--permission-mode auto`          |
+| Codex       | `--dangerously-bypass-approvals-and-sandbox`                              | `--approve-for-me`                |
+| Pi, Pi Roam | Always                                                                    | Not available                     |
+| Vibe        | `--approval-policy auto-approve`                                          | `--approval-policy smart-approve` |
 
 A frontend matches when it runs in the configured `mode`, and one of Pi or Pi Roam always does. One
 with options for neither mode, or for both, has no known mode and matches

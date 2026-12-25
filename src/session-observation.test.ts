@@ -119,7 +119,7 @@ test("Vibe native frontend candidate carries the Linux process start ticks", (t)
     {
       pid: 42,
       ppid: 41,
-      harness: "mistral",
+      harness: "vibe",
       conversation: id(1),
       mode: "auto",
       remoteRequested: false,
@@ -134,15 +134,15 @@ test("actual tmux inventory format preserves an empty final pane title", (t) => 
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const line = [
     String.raw`\%0`,
-    "mistral-fixture",
+    "vibe-fixture",
     "ada",
     "1",
     "209",
     "ada",
-    "mistral",
+    "vibe",
     id(1),
     "tmux",
-    marker("ada", "mistral", id(1)),
+    marker("ada", "vibe", id(1)),
     "",
   ].join(" | ");
   writeFileSync(

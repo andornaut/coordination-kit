@@ -87,7 +87,7 @@ export function startupInstructions(
     `Kit versions: ${kitVersionLine(root, delivery)}.`,
     ...kitCommands(root, delivery),
     "Each command prints the next one.",
-    ...(harness === "mistral" ? ["Messages do not wake you: collect them with msg inbox."] : []),
+    ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");
   const text =
@@ -181,7 +181,7 @@ export function queueStartupMessage(
     if (state !== "sent" && state !== "taken" && state !== "closed") {
       throw new Error("coordination-kit msg send did not report a stored message");
     }
-    if (session.harness === "mistral" && message.id !== id) {
+    if (session.harness === "vibe" && message.id !== id) {
       throw new Error(
         "The startup message of a Vibe session did not return its exact stored message receipt",
       );
@@ -192,7 +192,7 @@ export function queueStartupMessage(
       state,
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
       wake: (wake.status as string | undefined) ?? (fyi ? "none" : "unknown"),
-      ...(session.harness === "mistral" && !fyi && state !== "closed" && wake.status !== "accepted"
+      ...(session.harness === "vibe" && !fyi && state !== "closed" && wake.status !== "accepted"
         ? { nextAction: "Vibe gets no wakes: tell the session to run coordination-kit msg inbox" }
         : {}),
     };

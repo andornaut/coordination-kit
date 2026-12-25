@@ -21,7 +21,7 @@ const report = {
     {
       name: "ada-2",
       crew: "ada",
-      harness: "mistral",
+      harness: "vibe",
       state: "live",
       startupMessage: { state: "sent", nextAction: "collect it" },
     },
@@ -68,7 +68,7 @@ function printed(
 const TEXT = [
   "Sessions:",
   "  ada (claude, lead, ada, pane %5): live, waits for the user's answer, busy, items ada:ada-0001",
-  "  ada-2 (mistral, ada): live, instructions sent, collect it",
+  "  ada-2 (vibe, ada): live, instructions sent, collect it",
   "  ada-tech (pi, ada/tech): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Open in the crews:",

@@ -2,7 +2,7 @@
 
 import type { Problem, ProblemCode } from "./problems.ts";
 
-export type Harness = "claude" | "codex" | "mistral" | "pi" | "pi-roam";
+export type Harness = "claude" | "codex" | "vibe" | "pi" | "pi-roam";
 export type Env = Record<string, string | undefined>;
 export type Json = Record<string, unknown>;
 

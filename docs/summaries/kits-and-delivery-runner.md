@@ -16,7 +16,7 @@ See [ownership](../design/architecture.md#ownership) and
 
 ### Coordination Kit
 
-- Workspace Kit needs a lowest version of Coordination Kit and its interface number, now 3 (wk-0030), and
+- Workspace Kit needs a lowest version of Coordination Kit and its interface number ([compatibility](../design/architecture.md#compatibility)), and
   sets no highest version, so that a new major version with the same interface needs no Workspace Kit
   release (wk-0026).
 - A Coordination Kit with another interface is reported by `check`, and no command runs it (wk-0026).

@@ -7,8 +7,7 @@ updated: 2026-12-25
 ## Current state
 
 Each harness is started, verified, instructed, named, grouped, woken and stopped as far as it allows.
-Codex, Vibe and Pi run in tmux. Pi Roam runs its sessions in a background server, without tmux. The
-configuration calls Vibe `mistral`. Pi and Pi Roam are two harnesses, because they share no process or
+Codex, Vibe and Pi run in tmux. Pi Roam runs its sessions in a background server, without tmux. Pi and Pi Roam are two harnesses, because they share no process or
 plugin API (wk-0022). Session groups are in
 [session groups and checkouts](session-groups-and-checkouts.md).
 
@@ -32,7 +31,7 @@ plugin API (wk-0022). Session groups are in
   argument is not enough, also because it does not change after `/clear`
   ([Vibe native sessions](../design/architecture.md#vibe-native-sessions)).
 - The user adds those hooks to Vibe's own `hooks.toml`
-  ([setup](../guides/operations.md#configure-mistral-vibes-identity-hooks)).
+  ([setup](../guides/operations.md#configure-vibes-identity-hooks)).
 
 ### Pi
 

@@ -101,7 +101,7 @@ workflow checks every push and pull request with
 | `coordination-cli.ts`, `delivery-runner.ts`                                                                       | The only code that knows the commands and output of the other kits, one module each |
 | `installed-kits.ts`, `kit-process.ts`                                                                             | Finding the installed kits and running their CLIs                                   |
 | `session-*.ts`, `startup-message.ts`, `owed-instructions.ts`                                                      | Planning, launching, observing, grouping and instructing a session                  |
-| `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `wake-filter.ts`, `trust.ts`                            | What one harness needs. `*-start.ts` has what its start needs beyond the launch     |
+| `claude-*.ts`, `codex-*.ts`, `pi-*.ts`, `pane-prompt.ts`, `trust.ts`                                              | What one harness needs. `*-start.ts` has what its start needs beyond the launch     |
 | `workspace-settings.ts`, `workspace-lifecycle.ts`, `private-file.ts`, `prune.ts`                                  | Settings, the lifecycle lock and private state                                      |
 | `tmux.ts`, `shell-quote.ts`, `values.ts`, `types.ts`                                                              | Helpers and shared types                                                            |
 

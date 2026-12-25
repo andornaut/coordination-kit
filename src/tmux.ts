@@ -25,7 +25,7 @@ export function missingTmuxServer(error: unknown): boolean {
  */
 export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
   const running =
-    harness === "mistral"
+    harness === "vibe"
       ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
       : `#{==:#{pane_current_command},${harness}}`;
   return (

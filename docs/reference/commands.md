@@ -23,8 +23,7 @@ workspace-kit --version
 | [`regroup`](#regroup)   | Corrects the group of live sessions in their native app | A usage error                                   |
 | [`help`](#help)         | Prints help                                             | Prints the top-level help                       |
 
-Kit code runs two more commands, which the help does not list: [`rebind`](#rebind) and the
-[wake filter](../design/architecture.md#wakes).
+Kit code runs one more command, which the help does not list: [`rebind`](#rebind).
 
 `workspace-kit --help` lists the commands, and `workspace-kit COMMAND --help` the options of one.
 
@@ -49,7 +48,7 @@ except [`init`](#init) reads [`workspace-kit.json`](configuration.md) at the roo
   means every crew of the app.
 - `--session NAME` is one session, by its [name](../design/architecture.md#session-names). It adds
   to the crews that ADDRESS selects.
-- `--harness HARNESS` keeps only the sessions of that harness: `claude`, `codex`, `mistral`, `pi`
+- `--harness HARNESS` keeps only the sessions of that harness: `claude`, `codex`, `vibe`, `pi`
   or `pi-roam`. For `start` it also [creates](#start) missing ones, so it does not go with
   `--session`.
 - `--all` is every session. `stop`, `restart`, `regroup` and `instruct` need it, or
@@ -473,7 +472,7 @@ appear, or is still shown, after 60 seconds.
 
 A Pi session is blocked when it does not [prove itself](../design/architecture.md#pi-sessions)
 within 30 seconds. A Vibe session is live only when its
-[hook](../guides/operations.md#configure-mistral-vibes-identity-hooks) has proven it. It gets no
+[hook](../guides/operations.md#configure-vibes-identity-hooks) has proven it. It gets no
 wake, so the report says to have the session run `coordination-kit msg inbox`.
 
 `runner` has the `action` `kept`, `started` or `blocked`, the last with a

@@ -31,7 +31,7 @@ Find out yourself what the machine can tell. Change nothing yet.
 
 - Tools: Node.js 24.24 or later, npm, Git, tmux and `flock`. If one is missing, say how to install it on
   this system and stop until it is there.
-- Harnesses on `PATH`: `claude`, `codex`, `vibe` (which the kits call `mistral`), `pi` and `pi-roam`.
+- Harnesses on `PATH`: `claude`, `codex`, `vibe`, `pi` and `pi-roam`.
 - An existing workspace: a `coordination-kit.json` and a `workspace-kit.json` in the working directory or
   a folder beside it. If there is one, run `npx --no-install workspace-kit check` and `status` in it, and
   use it unless the user wants another.
@@ -102,7 +102,7 @@ you go on. Its message names the fix.
 ## 5. Start
 
 1. Vibe and Pi Roam need a setup of their own first. For Vibe, add its
-   [identity hooks](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md#configure-mistral-vibes-identity-hooks)
+   [identity hooks](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md#configure-vibes-identity-hooks)
    to the user's `hooks.toml`, once the user agrees. For Pi Roam, follow
    [its setup](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md#set-up-pi-roam).
    The user signs in to the model provider on its page.

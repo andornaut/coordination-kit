@@ -279,7 +279,7 @@ function trustDirectories(crewList: CrewList, crew: string, harness: Harness): s
   return {
     claude: [claudeLaunchCwd, cwd],
     codex: codexDirectories(crewList, crew),
-    mistral: [],
+    vibe: [],
     pi: [cwd],
     "pi-roam": [],
   }[harness];

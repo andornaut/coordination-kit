@@ -250,7 +250,7 @@ test("a session that never reached its checkout stops too", async (t) => {
 
 test("stop finds a Vibe session by the evidence of its hook, after a reset too", async (t) => {
   const { client, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
-  assert.equal((await run(start, "--harness", "mistral")).code, 0);
+  assert.equal((await run(start, "--harness", "vibe")).code, 0);
   const [member] = state.crews[0]!.sessions;
   member!.conversation = id(5);
   assert.equal(

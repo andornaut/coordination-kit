@@ -21,13 +21,12 @@ import {
 import { observeCurrent, type SessionContext } from "./session-context.ts";
 import { groupingFor } from "./session-grouping.ts";
 import { startupInstructions } from "./session-instructions.ts";
-import { launchArgs, modeMatches, remoteMatches } from "./session-plan.ts";
+import { groupDirectory, launchArgs, modeMatches, remoteMatches } from "./session-plan.ts";
 import { quote } from "./shell-quote.ts";
 import { type MessageReason, sendStartupMessage } from "./startup-message.ts";
 import { missingTmuxServer } from "./tmux.ts";
 import type { Layout, Session, Sleep, StartupMessage, Tmux, Work } from "./types.ts";
 import { errorMessage } from "./values.ts";
-import { wakeFilterArgs } from "./wake-filter.ts";
 
 /** Observe a launched session until it is live or its pane has ended or changed, for about two seconds. */
 async function observeStartup(
@@ -53,8 +52,8 @@ async function observeStartup(
 }
 
 /**
- * The launch configuration of a Claude frontend's wake server, `coordination-kit wake serve`, behind
- * the wake filter when the session launches outside its checkout. It serves the Claude session that
+ * The launch configuration of a Claude frontend's wake server, `coordination-kit wake serve`, which
+ * holds its wakes while the session is still outside its checkout. It serves the Claude session that
  * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
 export function wakeServer<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
@@ -69,16 +68,23 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
   if (!("cli" in messaging)) {
     throw new Error(messaging.reason);
   }
-  const serve = [messaging.cli, "--root", root, "wake", "serve"];
+  // Its wakes would start a turn with the instructions and permissions of the launch directory.
+  const { launchCwd } = session;
+  const holds = launchCwd === undefined ? [] : [launchCwd, groupDirectory(launchCwd)];
   const path = frontendFile(stateDir, session.conversation, "mcp.json");
   const content = `${JSON.stringify(
     {
       mcpServers: {
         [CHANNEL_SERVER]: {
           command: process.execPath,
-          args: session.launchCwd
-            ? wakeFilterArgs(root, session.launchCwd, [process.execPath, ...serve])
-            : serve,
+          args: [
+            messaging.cli,
+            "--root",
+            root,
+            "wake",
+            "serve",
+            ...holds.flatMap((directory) => ["--hold-in", directory]),
+          ],
         },
       },
     },
@@ -162,7 +168,7 @@ function launchCommand(session: Session, socket: string | null, root: string): s
     ...{
       claude: [`CODEX_CONTROL_SOCKET=${socket}`],
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
-      mistral: [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_MISTRAL_CREW=${session.crew}`],
+      vibe: [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_VIBE_CREW=${session.crew}`],
       pi: [`COORDINATION_KIT_ROOT=${root}`],
       "pi-roam": [],
     }[session.harness],
@@ -171,7 +177,7 @@ function launchCommand(session: Session, socket: string | null, root: string): s
   // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
   // in the pane shell before exec so the native hook can verify the actual owner.
   const beforeLaunch =
-    session.harness === "mistral"
+    session.harness === "vibe"
       ? Object.entries(paneMarkers(session)).map(
           ([key, value]) =>
             `tmux set-option -p -t "$TMUX_PANE" ${quote(`@${key}`)} ${quote(value)}`,

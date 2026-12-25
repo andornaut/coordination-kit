@@ -64,7 +64,7 @@ test("a passing check reports the revision, the kits and the check of each kit",
   assert.equal(code, 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
   assert.deepEqual(report.kits.installed, {
-    coordinationKit: "30.0.0",
+    coordinationKit: "32.0.0",
     deliveryKit: "30.0.0",
     workspaceKit: "0.5.1",
   });

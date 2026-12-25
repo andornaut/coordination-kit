@@ -14,7 +14,7 @@ const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
  * The interface of Coordination Kit that this version reads: its commands, output and exit codes. Its
  * package states the number, which changes when they change incompatibly.
  */
-const COORDINATION_INTERFACE = 3;
+const COORDINATION_INTERFACE = 4;
 
 interface InstalledPackage {
   name: string;

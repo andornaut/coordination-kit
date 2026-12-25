@@ -17,13 +17,13 @@ import { basename, delimiter, dirname, join, relative, resolve } from "node:path
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
-import { ckJson } from "./coordination-cli.ts";
+import { ckJson, HARNESSES } from "./coordination-cli.ts";
 import { kitProblems, kitVersions } from "./installed-kits.ts";
 import type { Problem } from "./problems.ts";
 import { Refusal } from "./refusal.ts";
 import { printReport } from "./report.ts";
 import { quote } from "./shell-quote.ts";
-import type { Env, Harness, Json, Ports, Request } from "./types.ts";
+import type { Env, Json, Ports, Request } from "./types.ts";
 import { errorMessage, isObject } from "./values.ts";
 import { SETTINGS_SCHEMA } from "./workspace-settings.ts";
 
@@ -38,14 +38,6 @@ const ARCHIVES = {
   workspaceKit:
     "https://github.com/andornaut/workspace-kit/releases/download/" +
     `v${workspacePackage.version}/workspace-kit-${workspacePackage.version}.tgz`,
-};
-
-const CLIENTS: Record<Harness, string> = {
-  claude: "claude",
-  codex: "codex",
-  mistral: "vibe",
-  pi: "pi",
-  "pi-roam": "pi-roam",
 };
 
 /** The resolved directory when it is the top of a primary Git checkout, else a refusal. */
@@ -303,9 +295,8 @@ function nextCommands(root: string, problems: Problem[], env: Env): string[] {
   if (problems.some(({ code }) => code !== "remote-missing")) {
     return [`${kit} check ${at}`];
   }
-  const harnesses = (Object.keys(CLIENTS) as Harness[]).filter((name) =>
-    onPath(CLIENTS[name], env),
-  );
+  // Each harness has the name of its program.
+  const harnesses = HARNESSES.filter((name) => onPath(name, env));
   return (harnesses.length ? harnesses : ["HARNESS"]).map(
     (name) => `${kit} start --harness ${name} ${at}`,
   );

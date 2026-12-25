@@ -30,7 +30,7 @@ name each kit's command.
 
 A crew is the scope that sessions join: an inbox, a queue of work items and a
 lead, which is the first session. Any number of sessions can join a crew, from
-any harness (Claude, Codex, Pi, Pi Roam, or Vibe, selected as `mistral`), and
+any harness (Claude, Codex, Pi, Pi Roam or Vibe), and
 several from one harness. All sessions of a crew work in the same checkout.
 
 A session is one conversation of one harness. It keeps its crew while it is
@@ -72,7 +72,7 @@ name `ada`, or the app's ID for an app with one crew, such as `workspace-kit`.
 Each later one adds a number, such as `ada-tech-2`. A session keeps its name, also
 through a restart and after an earlier session of the crew leaves.
 
-The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`, `mistral-SUFFIX`
+The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX`
 or `pi-SUFFIX`, with the suffix from
 [`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). It is
 also the Claude launch and Remote Control title, the Codex thread name and the
@@ -475,15 +475,11 @@ Workspace Kit writes the launch configuration under `.workspace-kit/`. The
 channel survives the move to the [checkout](#claude-launch-directory).
 
 `wake serve` announces an outstanding wake when it starts. For a session that
-launches in the root, the configuration therefore runs it behind a filter,
-`workspace-kit wake-filter`, an internal command. The filter holds channel
-notifications while the session's process directory is the root or
-[`.workspace-kit/group`](#session-groups), and releases them in order once it is
-anywhere else, so no wake starts a turn with the root's instructions and
-permissions. Every other line passes at once. The filter ends with the server,
-its input or the session. A session that stays in the root, or that its user
-moves there, gets its wakes when it leaves. A session that launches in its
-checkout runs `wake serve` directly.
+launches in the root, the configuration therefore passes `--hold-in` with the root
+and with [`.workspace-kit/group`](#session-groups). The server holds its wakes while
+the session's process directory is one of them, so no wake starts a turn with the
+root's instructions and permissions. A session that stays in the root, or that its user
+moves there, gets its wakes when it leaves.
 
 `stop --all` pauses automatic wakes with
 `coordination-kit wake pause`, which wake publishers and Claude channels of
@@ -567,7 +563,7 @@ Coordination Kit and Delivery Kit for each report with `--format json`.
 | `wake pause`, `wake resume`                    | By `stop --all` and the next `start`                                                                                                                                                                                    |
 | `status --format json`                         | The wake pause, and each crew's pending questions, unread messages and stale wake servers                                                                                                                               |
 | `msg send --session NAME --key KEY [--fyi]`    | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
-| `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, behind the [filter](#wakes) when it launches in the root                                                                                                 |
+| `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, with [`--hold-in`](#wakes) when it launches in the root                                                                                                  |
 
 Before each change to a session, Workspace Kit reads `crew list` again and
 refuses when that session's record has changed. Other sessions can join, leave
@@ -589,11 +585,11 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=30.0.0` and, optionally, Delivery Kit
+Package peers are Coordination Kit `>=32.0.0` and, optionally, Delivery Kit
 `>=30.0.0 <31.0.0`. Coordination Kit's `package.json` states its interface
 number in `coordinationKitInterface`. It changes only when a command, output
 field or exit code that Workspace Kit uses changes incompatibly, so the range
-has no upper end. Workspace Kit needs interface 3. Workspace Kit finds each
+has no upper end. Workspace Kit needs interface 4. Workspace Kit finds each
 kit's CLI through the `bin` entry of the package installed at the workspace
 root. It runs Coordination Kit only inside the peer range and with that
 interface, so commands and startup instructions fail with a missing or

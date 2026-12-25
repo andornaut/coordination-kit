@@ -64,12 +64,12 @@ conversation was opened from Codex's task list, or when its session ended soon
 after `/new`. Wait 90 seconds, then run `start` once: an earlier try starts the
 wait again.
 
-## Configure Mistral Vibe's identity hooks
+## Configure Vibe's identity hooks
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
 (qualified with version 3.2.7) and configure its model in Vibe's own
 configuration. Workspace Kit passes `COORDINATION_KIT_ROOT` and
-`WORKSPACE_KIT_MISTRAL_CREW` to the session and leaves the user's model and tool
+`WORKSPACE_KIT_VIBE_CREW` to the session and leaves the user's model and tool
 settings to Vibe.
 
 Add the following entries to Vibe's existing user `hooks.toml` (normally
@@ -79,26 +79,26 @@ this name unique. See [Vibe hooks](https://docs.mistral.ai/vibe/code/cli/hooks).
 
 ```toml
 [[hooks]]
-name = "coordination-kit-mistral-start"
+name = "coordination-kit-vibe-start"
 type = "session_start"
 command = '''
 if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
-   [ -n "${WORKSPACE_KIT_MISTRAL_CREW:-}" ] && \
+   [ -n "${WORKSPACE_KIT_VIBE_CREW:-}" ] && \
    [ -n "${TMUX_PANE:-}" ]; then
   exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --root "$COORDINATION_KIT_ROOT" crew join "$WORKSPACE_KIT_MISTRAL_CREW" --mistral-hook >/dev/null
+    --root "$COORDINATION_KIT_ROOT" crew join "$WORKSPACE_KIT_VIBE_CREW" --vibe-hook >/dev/null
 fi
 '''
 
 [[hooks]]
-name = "coordination-kit-mistral-end"
+name = "coordination-kit-vibe-end"
 type = "session_end"
 command = '''
 if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
-   [ -n "${WORKSPACE_KIT_MISTRAL_CREW:-}" ] && \
+   [ -n "${WORKSPACE_KIT_VIBE_CREW:-}" ] && \
    [ -n "${TMUX_PANE:-}" ]; then
   exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --root "$COORDINATION_KIT_ROOT" session end "$WORKSPACE_KIT_MISTRAL_CREW" >/dev/null
+    --root "$COORDINATION_KIT_ROOT" session end "$WORKSPACE_KIT_VIBE_CREW" >/dev/null
 fi
 '''
 ```

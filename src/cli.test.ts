@@ -97,7 +97,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     [["instruct"], "ADDRESS, --session, --harness or --all is required", "instruct"],
     [
       ["stop", "--harness", "gemini"],
-      "--harness must be claude, codex, mistral, pi or pi-roam",
+      "--harness must be claude, codex, vibe, pi or pi-roam",
       "stop",
     ],
     [
@@ -261,7 +261,7 @@ test("a command that needs a missing or unsupported kit is refused with the kit'
   const missing = await refusal();
   assert.equal(missing.error, "kit-missing");
   assert.match(missing.reason, /Coordination Kit/);
-  installKit(root, "coordination-kit", "29.0.0", 2);
+  installKit(root, "coordination-kit", "31.0.0", 3);
   assert.equal((await refusal()).error, "kit-unsupported");
 });
 

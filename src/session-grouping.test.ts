@@ -558,7 +558,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   Object.assign(codex, { codexNativeCwd: root, claudeLaunchCwd: codex.cwd });
   codex.sessions[0].harness = "codex";
   const proof = { conversation: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
-  Object.assign(vibe.sessions[0], { harness: "mistral", frontend: proof });
+  Object.assign(vibe.sessions[0], { harness: "vibe", frontend: proof });
   let directory = codex.cwd;
   let idle = false;
   const writes: string[] = [];

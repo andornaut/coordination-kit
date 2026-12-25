@@ -154,7 +154,7 @@ function ungrouped(reason: string): HarnessGrouping {
 const GROUPINGS: Record<Harness, HarnessGrouping> = {
   claude,
   codex,
-  mistral: ungrouped("Vibe has no session groups"),
+  vibe: ungrouped("Vibe has no session groups"),
   pi: ungrouped("Pi has no session groups"),
   "pi-roam": ungrouped("Pi Roam keeps the session in the project that has it"),
 };

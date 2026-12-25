@@ -125,7 +125,7 @@ test("restart with a selection that matches no session starts and stops nothing"
     return { status: 1, stdout: "", stderr: "unused" };
   };
   state.paused = true;
-  for (const selection of [["--harness", "mistral"], ["ops"]]) {
+  for (const selection of [["--harness", "vibe"], ["ops"]]) {
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(restart, ...selection);
     assert.equal(code, 0, JSON.stringify(report.problems));

@@ -5,8 +5,8 @@
 - Node.js 24.24 or later, Git, tmux, `flock` and the agent harnesses that you use.
 - A Git repository for the workspace root and a primary Git checkout of each app. Each app needs at least one
   commit and one Git remote, or `check` reports a problem.
-- For Vibe, whose harness name is `mistral`, its
-  [identity hooks](operations.md#configure-mistral-vibes-identity-hooks), and for Pi Roam a server with
+- For Vibe, its
+  [identity hooks](operations.md#configure-vibes-identity-hooks), and for Pi Roam a server with
   [Coordination Kit's plugin](operations.md#set-up-pi-roam).
 
 ## Set up with your agent

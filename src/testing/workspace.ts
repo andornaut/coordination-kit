@@ -158,7 +158,7 @@ export function workspace(
     } else {
       clients[at] = client;
     }
-    if (found.harness === "mistral" || found.harness === "pi") {
+    if (found.harness === "vibe" || found.harness === "pi") {
       // The Vibe hook or the Pi extension records the session.
       const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
       const member = state.crews

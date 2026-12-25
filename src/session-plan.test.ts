@@ -345,7 +345,7 @@ test("identity reads the launch mode from the frontend command line", () => {
   for (const [harness, matching] of [
     ["claude", "auto"],
     ["codex", "auto"],
-    ["mistral", "auto"],
+    ["vibe", "auto"],
     ["pi", "bypass"],
     ["pi-roam", "bypass"],
   ] as const) {
@@ -371,7 +371,7 @@ test("Remote Control is a setting of Claude sessions only", () => {
 test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
   const target = {
     name: "ops",
-    harness: "mistral" as const,
+    harness: "vibe" as const,
     mode: "auto" as const,
     conversation: id(1),
     cwd: root,
@@ -391,7 +391,7 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
     args("--session-id", "auto-approve"),
   );
   assert.deepEqual(identity(socket, launchArgs(target, socket)), {
-    harness: "mistral",
+    harness: "vibe",
     conversation: id(1),
     remoteRequested: false,
     mode: "auto",
@@ -404,13 +404,11 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
 
 test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
   const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
-  const { pane, process } = run("ada", "mistral", id(1), 42);
+  const { pane, process } = run("ada", "vibe", id(1), 42);
   const observeVibe = (frontend: unknown, runs = [{ pane, process }]) =>
-    observe(
-      runs,
-      read(crew("ada", { cwd }, { harness: "mistral", conversation: id(1), frontend })),
-      ["ada"],
-    )[0]?.state;
+    observe(runs, read(crew("ada", { cwd }, { harness: "vibe", conversation: id(1), frontend })), [
+      "ada",
+    ])[0]?.state;
   assert.equal(observeVibe(null), "blocked");
   assert.equal(observeVibe(proof), "live");
   process.conversation = id(2); // stale argv after /clear
@@ -420,7 +418,7 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
   const dead: Pane = {
     ...pane,
     conversation: id(2),
-    marker: marker("ada", "mistral", id(2)),
+    marker: marker("ada", "vibe", id(2)),
     dead: true,
     frontends: [],
   };

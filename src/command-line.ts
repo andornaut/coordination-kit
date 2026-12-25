@@ -132,7 +132,7 @@ const options: Record<string, OptionSpec> = {
     type: "string",
     value: "HARNESS",
     description:
-      "Select the sessions of one harness: claude, codex, mistral, pi or pi-roam. In start, " +
+      "Select the sessions of one harness: claude, codex, vibe, pi or pi-roam. In start, " +
       "also create its missing sessions.",
   },
   session: {
@@ -465,7 +465,7 @@ function parseRequest(command: string, args: string[]): Request {
   const [count = "1", harness, pane] = [values.count, values.harness, values.pane].map(text);
   const all = values.all === true;
   if (harness !== undefined && !isHarness(harness)) {
-    throw usage("--harness must be claude, codex, mistral, pi or pi-roam");
+    throw usage("--harness must be claude, codex, vibe, pi or pi-roam");
   }
   if (!/^[1-9]\d?$/.test(count)) {
     throw usage("--count must be a whole number from 1 to 99");

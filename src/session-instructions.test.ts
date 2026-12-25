@@ -74,7 +74,7 @@ test("startup message IDs are the message IDs Coordination Kit gives operator ke
 test("the startup message of a Vibe session reports manual collection after an exact pending store receipt", () => {
   const session = {
     name: "kit",
-    harness: "mistral" as const,
+    harness: "vibe" as const,
     conversation: ID,
   };
   const instructions = { path: "/workspace/brief", hash: "fixture" };
@@ -108,7 +108,7 @@ test("the startup message of a Vibe session reports manual collection after an e
 });
 
 test("a send that reports no stored message is not taken for sent", () => {
-  for (const harness of ["claude", "mistral"] as const) {
+  for (const harness of ["claude", "vibe"] as const) {
     for (const message of [undefined, {}, { state: "unknown" }]) {
       const { reason, state } = queueStartupMessage(
         { ck: () => ({ status: 0, stdout: JSON.stringify({ message }) }) },
@@ -171,7 +171,7 @@ test("instructions state the facts, each kit's command, and the app and crew ins
   const shared = [
     "Your work items: none.",
     "",
-    "Kit versions: Coordination Kit 30.0.0.",
+    "Kit versions: Coordination Kit 32.0.0.",
     `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
     "Each command prints the next one.",
     "",

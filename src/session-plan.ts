@@ -76,7 +76,7 @@ type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | 
 const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<LaunchMode, string[]>> = {
   claude: { bypass: ["--dangerously-skip-permissions"], auto: ["--permission-mode", "auto"] },
   codex: { bypass: ["--dangerously-bypass-approvals-and-sandbox"], auto: ["--approve-for-me"] },
-  mistral: {
+  vibe: {
     bypass: ["--approval-policy", "auto-approve"],
     auto: ["--approval-policy", "smart-approve"],
   },
@@ -102,12 +102,12 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
       session.conversation,
     ];
   }
-  if (session.harness === "mistral") {
+  if (session.harness === "vibe") {
     return [
       "vibe",
       session.create ? "--session-id" : "--resume",
       session.conversation,
-      ...MODE_ARGS.mistral[session.mode],
+      ...MODE_ARGS.vibe[session.mode],
       "--workdir",
       session.cwd,
     ];
@@ -166,7 +166,7 @@ export function remoteMatches(
   session: Pick<Session, "harness" | "remoteRequested">,
 ): boolean {
   return (
-    session.harness === "mistral" ||
+    session.harness === "vibe" ||
     session.harness === "pi" ||
     session.harness === "pi-roam" ||
     session.remoteRequested === true ||
@@ -263,7 +263,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     }
     const approval = optionValue(argv, "--approval-policy");
     return {
-      harness: "mistral",
+      harness: "vibe",
       conversation: id,
       remoteRequested: false,
       mode: requestedMode(approval === "auto-approve", approval === "smart-approve"),
@@ -343,7 +343,7 @@ function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[])
     inWindow(pane) && managedPane(pane, name, harness, lineage);
   // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
   // command line says.
-  const needsProof = harness === "mistral" || harness === "pi";
+  const needsProof = harness === "vibe" || harness === "pi";
   const proof = needsProof && entry.frontend?.conversation === conversation ? entry.frontend : null;
   const proves = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
@@ -353,7 +353,7 @@ function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[])
     managed(pane) && proves(frontend) && proof?.cwd === cwd;
   // Without a current proof, an old Vibe conversation in the session's own pane blocks a relaunch.
   const marked = new Set(
-    harness === "mistral" ? panes.filter(managed).map((pane) => pane.conversation) : [],
+    harness === "vibe" ? panes.filter(managed).map((pane) => pane.conversation) : [],
   );
   const ownFrontend = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
@@ -447,7 +447,7 @@ function sessionOutcome(
       };
     }
     return blocked(
-      harness === "mistral"
+      harness === "vibe"
         ? "Vibe's identity hooks have not verified the session. Set them up as " +
             "https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md says"
         : harness === "pi"
