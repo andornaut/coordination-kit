@@ -98,6 +98,7 @@ workflow checks every push and pull request with
 | `bin.ts`, `cli.ts`, `command-line.ts`                                                                             | The executable, the dispatch, and the one table of commands, options and help       |
 | `init.ts`, `check.ts`, `status.ts`, `instruct.ts`, `start.ts`, `stop.ts`, `restart.ts`, `regroup.ts`, `rebind.ts` | One command each                                                                    |
 | `report.ts`, `lifecycle-report.ts`, `problems.ts`, `refusal.ts`                                                   | What the commands print                                                             |
+| `app-work.ts`                                                                                                     | The work of each app in `status`, from Git and the other kits                       |
 | `coordination-cli.ts`, `delivery-runner.ts`                                                                       | The only code that knows the commands and output of the other kits, one module each |
 | `installed-kits.ts`, `kit-process.ts`, `kit-upgrade.ts`                                                           | Finding, installing and upgrading the kits, and running their CLIs                  |
 | `session-*.ts`, `startup-*.ts`, `owed-instructions.ts`                                                            | Planning, launching, observing, grouping and instructing a session                  |

@@ -368,6 +368,85 @@ export function selectedCrews(crewList: CrewList, selection: Selection): CrewEnt
   );
 }
 
+/** An app of `work list`. REASON says why it could not be read, and MAIN is its default branch's commit. */
+export interface WorkApp {
+  app: string;
+  checkout: string;
+  reason: string | null;
+  main: string | null;
+}
+
+/** An open work item. SESSION is the one that has it. */
+export interface WorkItem {
+  id: string;
+  app: string;
+  title: string;
+  milestone: string;
+  blocked: boolean;
+  session: string | null;
+}
+
+export interface WorkList {
+  apps: WorkApp[];
+  items: WorkItem[];
+  /** Whether Coordination Kit could read its store, which has the progress of the items. */
+  storeRead: boolean;
+}
+
+/**
+ * Read the open work of every app with `work list --all`:
+ *
+ *   {"apps": [{"app", "checkout": ABS, "reason": TEXT|null, "main": SHA|null, ...}],
+ *    "items": [{"id", "app", "title", "milestone", "blocked", "assignee": {"session"}|null, ...}],
+ *    "store": {"status"}, ...}
+ *
+ * It exits 1 after its report when it could not read an app or the store.
+ */
+export function readWorkList(ports: Ports, root: string): WorkList {
+  const { output } = ckOutput(ports, root, ["work", "list", "--all"], [0, 1]);
+  const { apps, items, store } = isObject(output) ? output : {};
+  const textOrNull = (value: unknown) => value === null || isText(value);
+  const isApp = (entry: unknown) =>
+    isObject(entry) &&
+    isText(entry.app) &&
+    absolute(entry.checkout) &&
+    textOrNull(entry.reason) &&
+    textOrNull(entry.main);
+  const isItem = (entry: unknown) =>
+    isObject(entry) &&
+    [entry.id, entry.app, entry.title, entry.milestone].every(isText) &&
+    typeof entry.blocked === "boolean" &&
+    (entry.assignee === null || (isObject(entry.assignee) && isText(entry.assignee.session)));
+  if (
+    !Array.isArray(apps) ||
+    !Array.isArray(items) ||
+    !isObject(store) ||
+    !(apps as unknown[]).every(isApp) ||
+    !(items as unknown[]).every(isItem)
+  ) {
+    throw new Error("Unexpected coordination-kit work list output");
+  }
+  return {
+    apps: (apps as WorkApp[]).map(({ app, checkout, main, reason }) => ({
+      app,
+      checkout,
+      main,
+      reason,
+    })),
+    items: (items as (WorkItem & { assignee: { session: string } | null })[]).map(
+      ({ app, assignee, blocked, id, milestone, title }) => ({
+        id,
+        app,
+        title,
+        milestone,
+        blocked,
+        session: assignee?.session ?? null,
+      }),
+    ),
+    storeRead: store.status !== "unavailable",
+  };
+}
+
 interface Question {
   id: string;
   crew: string;

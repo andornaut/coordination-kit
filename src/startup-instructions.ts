@@ -8,6 +8,7 @@ import { kitCommands } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import { harnessMode } from "./session-plan.ts";
+import { workspaceCommand } from "./shell-quote.ts";
 import type {
   CrewList,
   Ports,
@@ -88,6 +89,8 @@ export function startupInstructions(
       : []),
     "",
     ...kitCommands(root, delivery),
+    "When the user asks for the status, or what is live, in progress or next, run " +
+      `${workspaceCommand(root, `status ${crew.app}`)}.`,
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");

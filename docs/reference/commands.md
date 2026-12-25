@@ -127,15 +127,15 @@ with the fields below.
 
 [`init`](#init) has its own refusals.
 
-| Command            | Report                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `check`            | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                  |
-| `status`           | `complete`, `revision`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `next`, `problems` and `warnings` |
-| `instruct`         | `revision`, `sessions` with each session's `instructions` (`path` and `hash`) and `startupMessage`, `problems` and `warnings`                                            |
-| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                    |
-| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `startupMessage`), any `detachedOutput`, `problems` and `warnings`                                    |
-| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                |
-| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                              |
+| Command            | Report                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check`            | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                                          |
+| `status`           | `complete`, `revision`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `work`, `next`, `instructions`, `problems` and `warnings` |
+| `instruct`         | `revision`, `sessions` with each session's `instructions` (`path` and `hash`) and `startupMessage`, `problems` and `warnings`                                                                    |
+| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                                            |
+| `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `startupMessage`), any `detachedOutput`, `problems` and `warnings`                                                            |
+| `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                                        |
+| `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                                      |
 
 In the `status` and `instruct` reports, each `sessions` entry has the session's `name`, `crew`,
 `lead`, `harness`, `conversation`, `state`, tmux session and pane, working directory `cwd`,
@@ -199,6 +199,7 @@ entry, the app ID as `subject`. `init` lists what `check` does, and `restart` wh
 | `working-directory-not-reached`  | `status`, `instruct`, `start`          | A Claude session launched in the workspace root is not in its [working directory](../design/architecture.md#claude-launch-directory).                                                                                                                                                          |
 | `crew-check-unavailable`         | `status`                               | `coordination-kit crew check` did not run.                                                                                                                                                                                                                                                     |
 | `wakes-unavailable`              | `status`                               | The wake pause could not be read.                                                                                                                                                                                                                                                              |
+| `work-unavailable`               | `status`                               | The [work](#work) of an app, or the whole work list, could not be read.                                                                                                                                                                                                                        |
 | `coordination-unavailable`       | `status`                               | The Coordination Kit store could not be read.                                                                                                                                                                                                                                                  |
 | `delivery-unavailable`           | `status`                               | `delivery-kit status` did not describe the runner.                                                                                                                                                                                                                                             |
 | `wake-server-stale`              | `status`                               | A session's wake server runs a Coordination Kit that is no longer installed.                                                                                                                                                                                                                   |
@@ -335,13 +336,13 @@ workspace-kit status [ADDRESS...] [--session NAME]... [--harness HARNESS] [--roo
 
 Reports runtime only and changes nothing: each selected session's tmux pane,
 conversation and group, `coordination-kit crew check` with its problems, the
-workspace wake pause, each crew's [coordination counts](#coordination-counts) and, when
+workspace wake pause, each crew's [coordination counts](#coordination-counts) when
 [delivery is configured](configuration.md#delivery), `delivery-kit status --root ROOT` for the runner
-and each delivery app.
+and each delivery app, and the [work](#work) of each app that has a selected crew.
 
 Each delivery app reports its configured `deliveryMode` (`scheduled` or `one-off`),
-`initialEnabled` setting, persisted `desiredState` (`enabled` or `paused`), and
-last `outcome` where available. Mode and control fields are `null` when unavailable.
+`initialEnabled` setting, persisted `desiredState` (`enabled` or `paused`), the time of its
+`nextDelivery` in UTC or `null`, and last `outcome` where available. Mode and control fields are `null` when unavailable.
 An initially paused app may have an enabled persisted control after resuming.
 
 `delivery.runner` has `status`, `runnerLockHeld`, `idle`,
@@ -363,6 +364,8 @@ version that the root runner proves it runs, or `null`). Without configured deli
   read;
 - `delivery-kit status` fails or does not describe the runner, so
   `delivery.runner.status` is `unavailable`;
+- `coordination-kit work list` fails or prints unexpected output, or the checkout of an app or its Git
+  repository cannot be read;
 - tmux pane inspection fails, other than finding no tmux server. Each selected session is then
   reported as `blocked` with the failure as its `reason`, `tmux inspection unavailable: CAUSE`.
 
@@ -389,6 +392,27 @@ the `at`, `action` and `reason` of the conversation's last
 `next` lists what is left to do, and the text shows it under "Next" when there is any: plain `start`
 when a selected session is `stopped` or the wakes are paused, and how to open each tmux session with a
 session that waits for the user's answer or is blocked in a pane.
+
+### Work
+
+`work` has one entry for each app of the selected crews. It comes from `coordination-kit work list --all`,
+the Delivery Kit status and the app's local Git repository, without a fetch:
+
+| Field          | Content                                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`          | The app's ID                                                                                                                                                                                                    |
+| `live`         | The `commit` that Delivery Kit deployed last, or else the newest tag on the default branch with its `tag`, `commit` and time `at`. `null` when there is neither, and absent when the Delivery Kit status failed |
+| `shipsNext`    | The subjects of the commits on the default branch after the live one, newest first, or `null` without a live one                                                                                                |
+| `nextDelivery` | The time of the next scheduled delivery, or `null`                                                                                                                                                              |
+| `branches`     | Each local branch with commits that the default branch lacks (`ahead`) or with its own `worktree`, and the time `at` and `subject` of its last commit                                                           |
+| `items`        | The open work items: `id`, `title`, `milestone`, `blocked` and the `session` that has it, or `null`                                                                                                             |
+
+The text shows at most 10 commits and 10 branches of an app.
+
+`instructions`, at the end of the text under "For agents", tells an agent how to answer a user who asked for
+the status: one table of what waits for the user, is live, ships next, is in progress and is planned. The
+agent adds what only its conversation shows. The [startup instructions](../design/architecture.md#startup-instructions)
+name this command.
 
 ### Coordination counts
 

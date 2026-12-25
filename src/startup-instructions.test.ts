@@ -173,6 +173,8 @@ test("instructions state the facts, each kit's command, and the app and crew ins
     "Your work items: none.",
     "",
     `Coordination Kit, messages, questions and work items: node '${kit}' --root '${root}' help`,
+    "When the user asks for the status, or what is live, in progress or next, run " +
+      `npm --prefix '${root}' exec -- workspace-kit status ada --root '${root}'.`,
     "",
     `## App instructions: ${join(documents, "ada.md")}`,
     "",

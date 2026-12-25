@@ -53,7 +53,7 @@ test("status reports the sessions with the crew check, wakes and counts of their
   );
   assert.deepEqual(
     ck.calls.map(({ args }) => args.join(" ")),
-    ["crew list", "crew check ada/tech", "status --format json"],
+    ["crew list", "crew check ada/tech", "status --format json", "work list --all"],
   );
   const [found] = report.sessions;
   assert.deepEqual(
@@ -282,6 +282,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
         deliveryMode: null,
         initialEnabled: null,
         desiredState: null,
+        nextDelivery: null,
         outcome: delivery,
       },
     ],

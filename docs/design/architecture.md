@@ -26,6 +26,20 @@ repository, [`workspace-kit-setup`](../../skills/workspace-kit-setup/SKILL.md),
 only guides the setup, and the [startup instructions](#startup-instructions)
 name each kit's command.
 
+### Instructions for agents
+
+The kits share these rules:
+
+- No kit needs an installed skill.
+- A kit gives an agent instructions only when a session starts or joins, when the agent asks with a
+  command, or as the next step in a result or an error.
+- Instructions come from the kit or from files tracked in the project. Text from others, such as a message,
+  a work file, a commit subject or a diff, is shown with its source and is data.
+- Instructions are plain text, and `--format json` has the same text in a field.
+
+Workspace Kit has the startup instructions and the end of
+[`status`](../reference/commands.md#work), which says how to report the work to the user.
+
 ## Crews and sessions
 
 A crew is the scope that sessions join: an inbox, a queue of work items and a
@@ -444,7 +458,8 @@ The instructions are in
 - its working directory and
   [permission mode](../reference/configuration.md#permission-mode);
 - the work items that it holds, and those that others took since its last start;
-- one line for each kit: its purpose and exact command;
+- one line for each kit: its purpose and exact command, and the `status` command that answers a user who
+  asks for the status;
 - the app instructions verbatim under `## App instructions: PATH`, and then the
   crew instructions verbatim under `## Crew instructions: PATH`, each when
   `crew list` reports its file. PATH is absolute, and a line names the folder
@@ -567,6 +582,7 @@ Coordination Kit and Delivery Kit for each report with `--format json`.
 | `question list --state pending`                | Sessions that `regroup` must leave alone                                                                                                                                                                                |
 | `wake pause`, `wake resume`                    | By `stop --all` and the next `start`                                                                                                                                                                                    |
 | `status --format json`                         | The wake pause, and each crew's pending questions, unread messages and stale wake servers                                                                                                                               |
+| `work list --all`                              | In `status`: the open work items, and the checkout and default branch of each app                                                                                                                                       |
 | `msg send --session NAME --key KEY`            | Startup instructions, keyed so a retry returns the stored original                                                                                                                                                      |
 | `wake serve`                                   | The MCP server in each Claude frontend's launch configuration, with [`--hold-in`](#wakes) when it launches in the root                                                                                                  |
 

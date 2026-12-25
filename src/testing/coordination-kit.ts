@@ -90,6 +90,8 @@ export interface FixtureState {
   failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
   /** The work items of a session, by name. */
   work?: Record<string, Work>;
+  /** What `work list` prints; defaults to no apps and no items. */
+  workList?: { apps?: unknown[]; items?: unknown[] };
   /** What `msg send` prints; defaults to a stored message with an accepted wake. */
   send?: (args: string[]) => unknown;
   /** The store sections `status` prints; defaults to an available store with nothing recorded. */
@@ -247,6 +249,9 @@ export function coordinationKit(state: FixtureState): FixturePort {
         complete: (coordination.store as { status?: unknown }).status !== "unavailable",
         wakes: { paused: Boolean(state.paused) },
       };
+    } else if (command === "work list") {
+      const { store = { status: "available" } } = state.coordination ?? {};
+      reply = { schema: 1, apps: [], items: [], store, ...state.workList };
     } else if (command === "crew add") {
       const file = join(state.root!, "coordination-kit.json");
       const config = JSON.parse(readFileSync(file, "utf8"));

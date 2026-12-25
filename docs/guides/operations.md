@@ -10,6 +10,7 @@ paused or a session waits for you in a pane.
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Check the configuration and kit installs                               | `workspace-kit check`                                              |
 | See the sessions, crews, wakes and runner                              | `workspace-kit status`                                             |
+| See what is live, ships next, is in progress and is planned in one app | `workspace-kit status APP`                                         |
 | Resume every session, such as after a reboot or a power loss           | `workspace-kit start`                                              |
 | Create a session of a harness in each crew without one                 | `workspace-kit start --harness H`                                  |
 | Resume the sessions of one crew                                        | `workspace-kit start CREW`                                         |

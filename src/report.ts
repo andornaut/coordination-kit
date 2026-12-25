@@ -69,6 +69,44 @@ function crewLines(crews: unknown): string[] {
   });
 }
 
+/** The most commits or branches of an app that the text shows. */
+const SHOWN = 10;
+
+/** The first LINES, and how many more there are. */
+const shown = (lines: string[]): string[] =>
+  lines.length > SHOWN
+    ? [...lines.slice(0, SHOWN), `      and ${lines.length - SHOWN} more`]
+    : lines;
+
+/** The work of an app, which says so when there is nothing. */
+function workLines(work: Row): string[] {
+  const { app, branches, items, live, nextDelivery, shipsNext } = work;
+  const released = isRow(live) ? live : null;
+  const commits = Array.isArray(shipsNext) ? (shipsNext as string[]) : [];
+  return [
+    `  ${String(app)}: ${
+      released
+        ? `live ${words(released.tag ?? String(released.commit).slice(0, 12), released.at)}`
+        : live === null
+          ? "nothing deployed or tagged"
+          : "what is live is unknown"
+    }`,
+    ...(released ? [`    Ships next: ${count(commits.length, "commit") || "nothing"}`] : []),
+    ...shown(commits.map((subject) => `      ${subject}`)),
+    ...(nextDelivery ? [`    Next delivery: ${String(nextDelivery)}`] : []),
+    ...shown(
+      rows(branches).map(
+        ({ ahead, at, branch, subject }) =>
+          `    Branch ${String(branch)}: ${ahead ? `${words(at)}, ${String(subject)}` : "no commit yet"}`,
+      ),
+    ),
+    ...rows(items).map(
+      ({ blocked, id, milestone, session, title }) =>
+        `    Item ${String(id)} (${words(milestone, blocked ? "blocked" : "", session)}): ${String(title)}`,
+    ),
+  ];
+}
+
 /** How to open the tmux session NAME, from a plain terminal and from inside tmux. */
 export const attachLine = (name: string): string =>
   `tmux attach -t ${name} (inside tmux: tmux switch-client -t ${name})`;
@@ -176,6 +214,7 @@ function reportText(report: Row): string {
     ...(isRow(runner)
       ? [`Delivery runner: ${words(runner.status, runner.action, runner.reason)}`]
       : []),
+    ...section("Work:", rows(report.work).flatMap(workLines)),
     ...section(
       "Next:",
       [...((report.next ?? []) as string[]), ...openLines(sessions)].map(
@@ -203,7 +242,9 @@ export function printReport(
   const text = reportText(rest);
   const lines = problemLines(rest);
   if (problemsAre === "answer") {
-    output([text, ...lines, countLine(rest)].filter(Boolean).join("\n"));
+    const { instructions } = rest;
+    const agent = typeof instructions === "string" ? ["For agents:", instructions] : [];
+    output([text, ...lines, countLine(rest), ...agent].filter(Boolean).join("\n"));
     return;
   }
   if (text) {

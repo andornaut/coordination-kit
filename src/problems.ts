@@ -22,6 +22,7 @@ export type ProblemCode =
   | "pi-roam-unavailable"
   | "crew-check-unavailable"
   | "wakes-unavailable"
+  | "work-unavailable"
   | "coordination-unavailable"
   | "delivery-unavailable"
   | "wake-server-stale"

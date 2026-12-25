@@ -1,10 +1,12 @@
-// `workspace-kit status`: what the sessions, wakes, coordination and delivery of the workspace do now.
+// `workspace-kit status`: what the sessions, wakes, coordination, delivery and work of the workspace are now.
+import { type AppWork, readWork, WORK_INSTRUCTIONS } from "./app-work.ts";
 import { remoteOriginProblems } from "./claude-launch.ts";
 import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
 import {
   countCoordination,
   crewCheck,
   readCoordinationStore,
+  readWorkList,
   selectedCrews,
   selectedSessions,
   staleServerProblems,
@@ -79,7 +81,7 @@ function nextSteps(root: string, sessions: Session[], paused: boolean | null): s
 
 /**
  * Report the selected sessions with their groups, Coordination Kit's identity checks, the wake pause,
- * the questions and unread messages of each crew, and the Delivery Kit runner.
+ * the questions and unread messages of each crew, the Delivery Kit runner and the work of each app.
  */
 async function statusReport(context: SessionContext, request: Request) {
   const { crewList, ports, settings } = context;
@@ -156,6 +158,23 @@ async function statusReport(context: SessionContext, request: Request) {
       ),
     );
   }
+  let work: AppWork[] = [];
+  try {
+    const list = readWorkList(ports, root);
+    const apps = selectedCrews(crewList, request).map(({ app }) => app);
+    const read = readWork(
+      list,
+      apps,
+      delivery.runner.status === "unavailable" ? null : delivery.apps,
+    );
+    ({ work } = read);
+    problems.push(...read.problems);
+    // Without the store, which has its own problem above, the progress of the items is unknown.
+    complete &&= list.storeRead && !read.problems.length;
+  } catch (error) {
+    complete = false;
+    problems.push(problem("work-unavailable", errorMessage(error), "coordination-kit"));
+  }
   problems.push(...staleServerProblems(crewList, store, names));
   return {
     schema: 5,
@@ -166,7 +185,9 @@ async function statusReport(context: SessionContext, request: Request) {
     coordination,
     delivery: { managed: settings.deliveryManaged, configuredBy, ...delivery },
     sessions: sessions.map((session) => reportedSession(session)),
+    work,
     next: nextSteps(root, sessions, paused),
+    instructions: WORK_INSTRUCTIONS.join("\n"),
     problems,
     warnings,
   };

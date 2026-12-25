@@ -422,6 +422,17 @@ const deploymentStates: readonly unknown[] = [
   "superseded",
 ];
 
+/** What Delivery Kit's `status` says about an app. */
+export interface AppDelivery {
+  app: string;
+  deliveryMode: "scheduled" | "one-off" | null;
+  initialEnabled: boolean | null;
+  desiredState: "enabled" | "paused" | null;
+  /** The next scheduled delivery, or null without one. */
+  nextDelivery: string | null;
+  outcome?: NonNullable<ReturnType<typeof deliveryOutcome>>;
+}
+
 function deliveryOutcome(delivery: unknown) {
   const fields = isObject(delivery) ? delivery : {};
   const pushSha = deliverySha(fields.pushSha);
@@ -473,7 +484,10 @@ function observeRunner(runner: RunnerStatus) {
  * `status --root ROOT`. Returns {runner, apps}; the runner is
  * {status: "unavailable", reason} when the call or its output fails.
  */
-export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json; apps: Json[] } {
+export function deliveryDiagnostics(
+  ports: Ports,
+  root: string,
+): { runner: Json; apps: AppDelivery[] } {
   const env = runnerEnv(ports.env ?? process.env);
   try {
     const status = dkStatus({ dk: ports.dk ?? workspaceDk(root, 3000) }, root, env);
@@ -484,17 +498,19 @@ export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json;
       runner,
       apps: apps
         .filter((entry) => isObject(entry) && typeof entry.appId === "string")
-        .map((entry) => {
-          const { appId, control, delivery, deliveryMode, initialEnabled } = entry as Json;
+        .map((entry): AppDelivery => {
+          const { appId, control, delivery, deliveryMode, initialEnabled, nextDelivery } =
+            entry as Json;
           const desired =
             isObject(control) && isObject(control.desired) ? control.desired.state : null;
           const outcome = deliveryOutcome(delivery);
           return {
-            app: appId,
+            app: appId as string,
             deliveryMode:
               deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
             initialEnabled: typeof initialEnabled === "boolean" ? initialEnabled : null,
             desiredState: desired === "enabled" || desired === "paused" ? desired : null,
+            nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
             ...(outcome ? { outcome } : {}),
           };
         }),

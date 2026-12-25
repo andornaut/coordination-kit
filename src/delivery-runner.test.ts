@@ -93,7 +93,13 @@ test("status reads the runner with idle, notify and the version it runs", () => 
       deliveryKitVersion: "31.0.0",
     },
     apps: [
-      { app: "qual", deliveryMode: "scheduled", initialEnabled: true, desiredState: "enabled" },
+      {
+        app: "qual",
+        deliveryMode: "scheduled",
+        initialEnabled: true,
+        desiredState: "enabled",
+        nextDelivery: "2027-01-01T00:00:00Z",
+      },
     ],
   });
   assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-stopped"), env }, root).runner, {
@@ -133,6 +139,7 @@ test("status reports the last push's CI and deployment, and only known states", 
       deliveryMode: "scheduled",
       initialEnabled: true,
       desiredState: "enabled",
+      nextDelivery: "2027-01-01T00:00:00Z",
       outcome: { pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha },
     },
   ]);
@@ -142,6 +149,7 @@ test("status reports the last push's CI and deployment, and only known states", 
       deliveryMode: "scheduled",
       initialEnabled: true,
       desiredState: "enabled",
+      nextDelivery: "2027-01-01T00:00:00Z",
       outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null },
     },
   ]);
@@ -177,10 +185,34 @@ test("status distinguishes configured delivery from persisted runtime controls",
   ];
   const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
   assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).apps, [
-    { app: "scheduled", deliveryMode: "scheduled", initialEnabled: true, desiredState: "paused" },
-    { app: "resumed", deliveryMode: "one-off", initialEnabled: false, desiredState: "enabled" },
-    { app: "unclaimed", deliveryMode: "one-off", initialEnabled: false, desiredState: null },
-    { app: "invalid", deliveryMode: null, initialEnabled: null, desiredState: null },
+    {
+      app: "scheduled",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      desiredState: "paused",
+      nextDelivery: null,
+    },
+    {
+      app: "resumed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      desiredState: "enabled",
+      nextDelivery: null,
+    },
+    {
+      app: "unclaimed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      desiredState: null,
+      nextDelivery: null,
+    },
+    {
+      app: "invalid",
+      deliveryMode: null,
+      initialEnabled: null,
+      desiredState: null,
+      nextDelivery: null,
+    },
   ]);
 });
 
