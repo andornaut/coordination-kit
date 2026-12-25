@@ -306,6 +306,13 @@ export const SPECS = {
     options: {},
     summary: "review the checkout HEAD as the item's candidate",
   },
+  "work review-instructions": {
+    forms: [[]],
+    options: {},
+    summary:
+      "print the instructions that AI review gives a reviewer by default, for any review; " +
+      "it reads no configuration",
+  },
   "work ready": {
     forms: [["WORK", "summary", "evidence"]],
     options: WORK_READY_OPTIONS,

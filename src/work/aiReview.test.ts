@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { localGit } from "../core/git.ts";
 import { requireAiReview, runAiReview } from "./aiReview.ts";
+import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
 import { git } from "./testLive.ts";
 
 const paths: string[] = [];
@@ -20,7 +21,7 @@ const blocker = {
 function setup(
   advisory = false,
   reviewers = ["first", "second"],
-  skill = "SKILL.md",
+  instructions: string | null = "REVIEW.md",
   model?: unknown,
 ) {
   const root = mkdtempSync(join(tmpdir(), "ai-review-test-"));
@@ -28,7 +29,7 @@ function setup(
   git(root, "init", "-b", "main");
   mkdirSync(join(root, "docs/work"), { recursive: true });
   writeFileSync(join(root, "docs/work/ck-0001.md"), "Approved main scope");
-  writeFileSync(join(root, "SKILL.md"), "Trusted criteria");
+  writeFileSync(join(root, "REVIEW.md"), "Trusted criteria");
   const config = join(root, "coordination-kit.json");
   writeFileSync(
     config,
@@ -42,7 +43,7 @@ function setup(
           reviewers: reviewers.map((name) => ({
             name,
             model: model ?? { codex: name },
-            skill,
+            ...(instructions === null ? {} : { instructions }),
           })),
         },
       ],
@@ -123,7 +124,7 @@ describe("AI work review", () => {
                 blockOnFail: true,
                 runByDefault,
                 reviewers: [
-                  { model: { codex: "fixture" }, name: "correctness", skill: "SKILL.md" },
+                  { model: { codex: "fixture" }, name: "correctness", instructions: "REVIEW.md" },
                 ],
                 maxRounds: 1,
               },
@@ -147,11 +148,11 @@ describe("AI work review", () => {
   it("pins main policy and scope, and carries blockers forward without re-reviewing the same SHA", () => {
     const { advance, config, input } = setup();
     rmSync(config);
-    writeFileSync(join(input.root, "SKILL.md"), "Untrusted candidate criteria");
+    writeFileSync(join(input.root, "REVIEW.md"), "Untrusted candidate criteria");
     advance("second");
     const review = vi.fn((_model: string, prompt: string) => {
       expect(prompt).toContain("Approved main scope");
-      expect(prompt).toContain("Criteria:\nTrusted criteria");
+      expect(prompt).toContain("Review instructions:\nTrusted criteria");
       return { findings: [blocker] };
     });
     expect(() => requireAiReview(input)).toThrow("ai-review-required");
@@ -223,49 +224,25 @@ describe("AI work review", () => {
     expect(retry).toHaveBeenCalledExactlyOnceWith("second", expect.any(String), input.env);
   });
 
-  it("binds the result to the contents of the canonical global Claude skill", () => {
-    const { input } = setup(undefined, ["first"], "work-review");
-    const home = join(input.root, "home");
-    const directory = join(home, ".claude/skills/work-review");
-    const candidate = { ...input, env: { ...input.env, HOME: home } };
-    mkdirSync(directory, { recursive: true });
-    expect(() => runAiReview(candidate)).toThrow("ai-review-policy-invalid");
-    const skill = join(directory, "SKILL.md");
-    writeFileSync(skill, "Shared review standard");
+  it("gives a reviewer without instructions of its own the kit's", () => {
+    const { input } = setup(undefined, ["first"], null);
     const review = vi.fn((_model: string, prompt: string) => {
-      expect(prompt).toContain("Shared review standard");
+      expect(prompt).toContain(`Review instructions:\n${REVIEW_INSTRUCTIONS}`);
       return { findings: [] };
     });
-    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
-    expect(() => requireAiReview(candidate)).not.toThrow();
-    writeFileSync(skill, "Updated shared review standard");
-    expect(() => requireAiReview(candidate)).toThrow("ai-review-required");
+    expect(runAiReview(input, review)).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(input)).not.toThrow();
   });
 
-  it("reads a global skill whose folder links to the shared skills folder", () => {
-    const { input } = setup(undefined, ["first"], "work-review");
-    const home = join(input.root, "home");
-    const candidate = { ...input, env: { ...input.env, HOME: home } };
-    const shared = join(home, ".agents/skills/work-review");
-    const link = join(home, ".claude/skills/work-review");
-    mkdirSync(shared, { recursive: true });
-    mkdirSync(dirname(link), { recursive: true });
-    writeFileSync(join(shared, "SKILL.md"), "Linked review standard");
-    symlinkSync(shared, link);
-    const review = vi.fn((_model: string, prompt: string) => {
-      expect(prompt).toContain("Linked review standard");
-      return { findings: [] };
-    });
-    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
-    // A link to a missing target or to a file is still refused.
-    rmSync(link);
-    symlinkSync(join(home, "missing"), link);
-    expect(() => requireAiReview(candidate)).toThrow(
-      "global skill work-review is not installed at ~/.claude/skills/work-review/SKILL.md",
-    );
-    rmSync(link);
-    symlinkSync(join(shared, "SKILL.md"), link);
-    expect(() => requireAiReview(candidate)).toThrow("global skill work-review is not a folder");
+  it("asks for a new review once the reviewer's instructions change", () => {
+    const { input } = setup(undefined, ["first"]);
+    expect(runAiReview(input, () => ({ findings: [] }))).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(input)).not.toThrow();
+    git(input.root, "checkout", "main");
+    writeFileSync(join(input.root, "REVIEW.md"), "Stricter criteria");
+    git(input.root, "commit", "-qam", "Change the instructions");
+    git(input.root, "checkout", "candidate");
+    expect(() => requireAiReview(input)).toThrow("ai-review-required");
   });
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {
@@ -333,7 +310,7 @@ describe("review policy and scope", () => {
   });
 
   it("names the cause of an unusable policy", () => {
-    const { config, input } = setup(undefined, ["first"], "skills/review/SKILL.md");
+    const { config, input } = setup(undefined, ["first"], "docs/review.md");
     const onMain = (change: () => void) => {
       git(input.root, "checkout", "main");
       change();
@@ -342,14 +319,14 @@ describe("review policy and scope", () => {
       git(input.root, "checkout", "candidate");
     };
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-policy-invalid: reviewer first skill skills/review/SKILL.md is missing on refs/heads/main",
+      "ai-review-policy-invalid: reviewer first instructions docs/review.md is missing on refs/heads/main",
     );
     onMain(() => {
-      mkdirSync(join(input.root, "skills/review"), { recursive: true });
-      writeFileSync(join(input.root, "skills/review/SKILL.md"), " \n");
+      mkdirSync(join(input.root, "docs"), { recursive: true });
+      writeFileSync(join(input.root, "docs/review.md"), " \n");
     });
     expect(() => runAiReview(input)).toThrow(
-      "ai-review-policy-invalid: reviewer first skill skills/review/SKILL.md is empty",
+      "ai-review-policy-invalid: reviewer first instructions docs/review.md is empty",
     );
     onMain(() => writeFileSync(config, "{"));
     expect(() => runAiReview(input)).toThrow(
@@ -359,47 +336,18 @@ describe("review policy and scope", () => {
     expect(() => runAiReview(input)).toThrow(
       "ai-review-policy-invalid: coordination-kit.json on refs/heads/main is not a JSON object",
     );
-    // A slug names a global skill only, even when the checkout tracks a file of that name.
-    const global = setup(undefined, ["first"], "absent-review");
-    git(global.input.root, "checkout", "main");
-    writeFileSync(join(global.input.root, "absent-review"), "Project criteria");
-    git(global.input.root, "add", ".");
-    git(global.input.root, "commit", "-m", "Project file named like the skill");
-    git(global.input.root, "checkout", "candidate");
-    const absent = { ...global.input, env: { ...global.input.env, HOME: global.input.root } };
-    expect(() => runAiReview(absent)).toThrow(
-      "ai-review-policy-invalid: global skill absent-review is not installed at " +
-        "~/.claude/skills/absent-review/SKILL.md",
-    );
   });
 
-  it("reads a root file without an extension as ./NAME and refuses the global: prefix", () => {
-    const { config, input } = setup(undefined, ["first"], "./criteria");
-    git(input.root, "checkout", "main");
-    writeFileSync(join(input.root, "criteria"), "Root criteria");
-    git(input.root, "add", ".");
-    git(input.root, "commit", "-m", "Root criteria");
-    git(input.root, "checkout", "candidate");
-    const review = vi.fn((_model: string, prompt: string) => {
-      expect(prompt).toContain("Criteria:\nRoot criteria");
-      return { findings: [] };
-    });
-    expect(runAiReview(input, review)).toMatchObject({ status: "passed" });
-    for (const [skill, problem] of [
-      ["global:work-review", "must be a global skill slug or a relative path"],
-      ["../outside.md", "must be a global skill slug or a relative path"],
-    ] as const) {
-      git(input.root, "checkout", "main");
-      const policy = JSON.parse(readFileSync(config, "utf8"));
-      policy.review[0].reviewers[0].skill = skill;
-      writeFileSync(config, JSON.stringify(policy));
-      git(input.root, "commit", "-qam", "Change the skill");
-      git(input.root, "checkout", "candidate");
-      expect(() => runAiReview(input, review)).toThrow(
-        `ai-review-policy-invalid: coordination-kit.json on refs/heads/main: /review/0/reviewers/0/skill: ${problem}`,
+  it.each(["../outside.md", "/etc/criteria.md", "./REVIEW.md"])(
+    "refuses instructions outside the checkout's own paths: %s",
+    (path) => {
+      const { input } = setup(undefined, ["first"], path);
+      expect(() => runAiReview(input)).toThrow(
+        "ai-review-policy-invalid: coordination-kit.json on refs/heads/main: " +
+          "/review/0/reviewers/0/instructions: must be a relative path inside the app's checkout",
       );
-    }
-  });
+    },
+  );
 
   it("reports a failed reviewer's stderr without URL credentials", () => {
     const { input } = setup(undefined, ["first"]);
@@ -500,7 +448,7 @@ describe("review harness", () => {
             blockOnFail: true,
             runByDefault: true,
             reviewers: [
-              { name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" },
+              { name: "first", model: { ...model, codex: "updated" }, instructions: "REVIEW.md" },
             ],
             maxRounds: 2,
           },
@@ -543,9 +491,13 @@ describe("review harness", () => {
             runByDefault: true,
             maxRounds: 2,
             reviewers: [
-              { name: "correctness", model: { codex: astra, claude: "opus" }, skill: "SKILL.md" },
-              { name: "security", model: { claude: "opus" }, skill: "security.md" },
-              { name: "tests", model: { codex: astra }, skill: "tests.md" },
+              {
+                name: "correctness",
+                model: { codex: astra, claude: "opus" },
+                instructions: "REVIEW.md",
+              },
+              { name: "security", model: { claude: "opus" }, instructions: "security.md" },
+              { name: "tests", model: { codex: astra }, instructions: "tests.md" },
             ],
           },
         ],
@@ -577,7 +529,7 @@ describe("review harness", () => {
     });
     const criteria = review.mock.calls.map(([model, prompt]) => [
       model,
-      /Criteria:\n(.*)/u.exec(prompt)?.[1],
+      /Review instructions:\n(.*)/u.exec(prompt)?.[1],
     ]);
     expect(criteria).toEqual([
       ["opus", "Trusted criteria"],

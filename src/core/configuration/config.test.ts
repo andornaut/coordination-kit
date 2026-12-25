@@ -61,7 +61,7 @@ describe("validateConfig", () => {
     });
     const stage = {
       maxRounds: 1,
-      reviewers: [{ model: { codex: "fixture" }, name: "correctness", skill: "review.md" }],
+      reviewers: [{ model: { codex: "fixture" }, name: "correctness", instructions: "review.md" }],
       type: "ai",
     };
     expect(validateConfig({ ...GAMES, review: [stage] }).review).toEqual([
@@ -133,7 +133,9 @@ describe("validateConfig", () => {
           {
             blockOnFail: "yes",
             maxRounds: 1,
-            reviewers: [{ model: { codex: "fixture" }, name: "correctness", skill: "review.md" }],
+            reviewers: [
+              { model: { codex: "fixture" }, name: "correctness", instructions: "review.md" },
+            ],
             type: "ai",
           },
         ],
@@ -152,7 +154,7 @@ describe("validateConfig", () => {
           {
             blockOnFail: true,
             maxRounds: 1,
-            reviewers: [{ model: {}, name: "correctness", skill: "SKILL.md" }],
+            reviewers: [{ model: {}, name: "correctness", instructions: "REVIEW.md" }],
             runByDefault: true,
             type: "ai",
           },

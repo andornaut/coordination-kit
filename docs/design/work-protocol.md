@@ -21,8 +21,8 @@ AI review before ready. An item's AI override affects only that stage.
 
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
 for the next round. Each reviewer runs only on the harnesses its `model` object names, so a
-review's reviewer set and its result belong to one harness. The reviewer skill, a global skill's
-slug or a path in the checkout, defines the blocking standard. Advisory findings and provider
+review's reviewer set and its result belong to one harness. The reviewer's instructions, the
+kit's own or a file in the checkout, define the blocking standard. Advisory findings and provider
 failures have distinct outcomes, and the round limit bounds the review and repair cycle.
 
 ## One kind per item

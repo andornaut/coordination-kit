@@ -19,40 +19,22 @@ export interface ReviewStage {
     readonly name: string;
     /** The model for each harness the reviewer runs on. */
     readonly model: { readonly codex?: string; readonly claude?: string };
-    /** A global skill's slug, or a path tracked in the app's checkout: see `reviewerSkill`. */
-    readonly skill: string;
+    /** A file tracked in the app's checkout that replaces the kit's review instructions. */
+    readonly instructions?: string;
   }[];
 }
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
-/** A global skill's name: a slug, without `/` or `.`. */
-const SKILL_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 const PATH_SEGMENT = /^[a-zA-Z0-9_.-]{1,128}$/u;
 
-/** Where a reviewer's criteria come from. */
-type ReviewerSkill = { readonly global: string } | { readonly path: string };
-
-/**
- * A reviewer's `skill`: a slug (no `/` or `.`) names the global skill
- * `~/.claude/skills/NAME/SKILL.md`; anything else is a path in the app's checkout, relative to its
- * root, with `./NAME` for a root file without an extension. Null when it is neither.
- */
-export function reviewerSkill(value: string): ReviewerSkill | null {
-  if (SKILL_SLUG.test(value)) {
-    return { global: value };
-  }
-  const path = value.startsWith("./") ? value.slice(2) : value;
-  return path.split("/").every((part) => PATH_SEGMENT.test(part) && part !== "." && part !== "..")
-    ? { path }
-    : null;
-}
-
-function checkSkill(issues: Issues, at: string, value: unknown): void {
+/** `value` must be a path relative to the root of the app's checkout, inside it. */
+function checkInstructions(issues: Issues, at: string, value: unknown): void {
   if (!checkString(issues, at, null, value)) {
     return;
   }
-  if (reviewerSkill(value) === null) {
-    issues.add(at, "must be a global skill slug or a relative path inside the app's checkout");
+  const inside = (part: string) => PATH_SEGMENT.test(part) && part !== "." && part !== "..";
+  if (!value.split("/").every(inside)) {
+    issues.add(at, "must be a relative path inside the app's checkout");
   }
 }
 
@@ -82,7 +64,8 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
   const names = new Set<string>();
   for (const [index, reviewer] of stage.reviewers.entries()) {
     const path = `${reviewers}/${index}`;
-    if (!checkObject(issues, path, { required: ["name", "model", "skill"] }, reviewer)) {
+    const keys = { optional: ["instructions"], required: ["name", "model"] };
+    if (!checkObject(issues, path, keys, reviewer)) {
       continue;
     }
     if (checkString(issues, `${path}/name`, label, reviewer.name)) {
@@ -107,7 +90,9 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
         checkString(issues, `${model}/${harness}`, label, reviewer.model[harness]);
       }
     }
-    checkSkill(issues, `${path}/skill`, reviewer.skill);
+    if (reviewer.instructions !== undefined) {
+      checkInstructions(issues, `${path}/instructions`, reviewer.instructions);
+    }
   }
 }
 

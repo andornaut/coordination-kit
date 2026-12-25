@@ -64,6 +64,14 @@ describe("dispatcher", () => {
     expect(await run(root, "--format=json", "--version")).toEqual(json);
   });
 
+  it("prints the review instructions in both formats, without a configuration", async () => {
+    const text = await dispatch("work", "review-instructions");
+    expect(text).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(text.out).toMatch(/^# Work review\n/u);
+    const json = await dispatch("--format=json", "work", "review-instructions");
+    expect(JSON.parse(json.out)).toEqual({ instructions: text.out, schema: 1 });
+  });
+
   it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
     const work = await dispatch("work", "--help");
     expect(work).toMatchObject({ code: EXIT_OK, err: "" });

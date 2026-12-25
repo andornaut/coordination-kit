@@ -212,16 +212,14 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
 | `runByDefault` | `true` reviews every item; `false` reviews only items that opt in. An item's `ai-review: required` or `off` overrides it. |
 | `blockOnFail`  | `true` refuses ready while findings remain after the last round; `false` records them and allows ready.                   |
 | `maxRounds`    | 1 to 5 review and repair rounds.                                                                                          |
-| `reviewers`    | One to eight `{name, model, skill}` entries with unique names.                                                            |
+| `reviewers`    | One to eight `{name, model, instructions}` entries with unique names.                                                     |
 
 - `model` is an object naming a model for `codex`, `claude` or both, at least one. The reviewer
   runs only when the review's harness is one it names, and a review whose harness no reviewer
   names is refused with `ai-review-no-reviewer`. A string `model` is `config-invalid`.
-- `skill` is a global skill's slug or a path tracked in the app's checkout. A slug, letters,
-  digits, `-` and `_` without `/` or `.`, names `~/.claude/skills/NAME/SKILL.md` for every
-  harness and never a file in the checkout. Any other value is a path relative to the checkout
-  root, such as `skills/work-review/SKILL.md`; write a root file without an extension as
-  `./NAME`.
+- `instructions` is optional: a file tracked in the app's checkout, relative to its root, such as
+  `docs/review/security.md`. Without it the reviewer follows the instructions that
+  [work review-instructions](commands.md#work-review-instructions) prints.
 
 ## CI
 

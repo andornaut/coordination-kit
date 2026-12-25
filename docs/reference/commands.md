@@ -192,7 +192,7 @@ command without another note exits 0 and prints JSON, with its `schema`, for `--
 - The [exit statuses](#output-and-exit-status), and with `--format json` a refusal's
   `{"error": CODE}` as the last line of stderr, with a `CODE` of lower-case letters, digits and
   hyphens, at most 64.
-- `coordination-kit.json` [schema 3](configuration.md).
+- `coordination-kit.json` [schema 3](configuration.md), except the `reviewers` of `review`.
 - `--version --format json`: `version`, `interface`.
 - [crew list](#crew-list): `revision`, `root`, `stateDir`, `codexControlSocket`; of `apps`, `app`,
   `name`, `path`, `instructions`; of `crews`, `address`, `app`, `base`, `cwd`, `codexNativeCwd`,
@@ -1183,7 +1183,7 @@ prints the result and exits 1 with nothing on stderr; a provider failure is the 
 report. Each failed report carries that cause as `reason`, such as the end of the reviewer's
 stderr with any credentials in a URL removed. A policy that cannot be used is
 `ai-review-policy-invalid`, whose `reason` names the cause, such as invalid JSON, a configuration
-problem, or a reviewer skill that is missing, empty, too large or not a regular file. A missing or
+problem, or a reviewer's `instructions` file that is missing, empty, too large or not a regular file. A missing or
 empty scope is `ai-review-scope-unavailable` with its cause. A diff that is empty or over
 250,000 characters is `ai-review-diff-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
 `harness` and `model`. A reviewer runs only on the harnesses its `model` object names. When no reviewer
@@ -1191,6 +1191,16 @@ runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 [reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness). `next` is
 `work ready APP:WORK_ID --summary TEXT --evidence REF` when the review passed, is advisory or is
 off, else null.
+
+### work review-instructions
+
+```text
+coordination-kit work review-instructions
+```
+
+Prints the instructions that [work review](#work-review) gives a reviewer without `instructions` of
+its own, for an agent that reviews a change outside a work item. It reads no configuration and runs
+in any directory. The JSON is `{schema, instructions}`, with the same text.
 
 ### work ready
 

@@ -40,18 +40,17 @@ rounds and names three reviewers:
       "reviewers": [
         {
           "name": "correctness",
-          "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
-          "skill": "work-review"
+          "model": { "codex": "gpt-6.3-astra", "claude": "opus" }
         },
         {
           "name": "security",
           "model": { "claude": "opus" },
-          "skill": "skills/security-review/SKILL.md"
+          "instructions": "docs/review/security.md"
         },
         {
           "name": "tests",
           "model": { "codex": "gpt-6.3-astra" },
-          "skill": "skills/test-review/SKILL.md"
+          "instructions": "docs/review/tests.md"
         }
       ]
     }
@@ -67,34 +66,28 @@ session runs `correctness` and `security` with `opus`, and one from a Codex sess
 `correctness` and `tests` with `gpt-6.3-astra`. The result's `reviewers` lists each reviewer that
 ran with its harness and model.
 
-The review policy digest covers the reviewers that ran, with their harness, model and skill
-content, so it is the same for every review from one harness. A result recorded under one harness
+The review policy digest covers the reviewers that ran, with their harness, model and
+instructions, so it is the same for every review from one harness. A result recorded under one harness
 does not satisfy a review required under the other: run the review from the session that runs
 `work ready`. `model` is always an object; a string is `config-invalid`.
 
-Review reads the configuration, its skills and the item's work file
+Review reads the configuration, the instructions it names and the item's work file
 (`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
 
-### Name the reviewer skill
+### Give a reviewer its instructions
 
-A `skill` without `/` or `.`, such as `work-review`, is a global skill's slug. Every harness reads
-it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the checkout. Use the
-same slug throughout related projects that share a review standard. Coordination Kit ships no
-reviewer skill: install it at that path on each review machine. The skill folder may be a link,
-such as `~/.claude/skills/NAME` to `~/.agents/skills/NAME`, but `SKILL.md` must be a regular file.
-Until it exists, review refuses with `ai-review-policy-invalid` and the reason
-`global skill NAME is not installed at ~/.claude/skills/NAME/SKILL.md`; a link to something other
-than a folder is `global skill NAME is not a folder`, and a linked `SKILL.md` is
-`global skill NAME SKILL.md is not a regular file`. Review passes only the skill's `SKILL.md` to the
-reviewer, so keep the standard in that one file. Updating it invalidates prior results under the
-old standard.
+A reviewer without `instructions` follows the ones that Coordination Kit ships, which
+[`work review-instructions`](../reference/commands.md#work-review-instructions) prints. An agent
+can run that command for any other review too.
 
-Any other `skill` is a path tracked in the app's checkout, relative to its root, such as
-`skills/work-review/SKILL.md`; write a root file without an extension as `./NAME`.
-Commit the configuration and any tracked skill to the base branch before submitting a
-candidate. Fetch the base branch if your project tracks it through a remote.
-Add a reviewer with a distinct name and a different skill for an independent
-adversarial pass.
+To replace them for one reviewer, set its `instructions` to a file tracked in the app's checkout,
+relative to its root, such as `docs/review/security.md`. The reviewer gets only that file. Commit
+the configuration and the file to the base branch before submitting a candidate. Fetch the base
+branch if your project tracks it through a remote. Add a reviewer with a distinct name and other
+instructions for an independent adversarial pass.
+
+New instructions, in the project or in a Coordination Kit upgrade that changes the shipped ones,
+invalidate the results recorded under the old ones.
 
 Coordination Kit runs a fresh local reviewer process using the review's harness.
 Use a rolling alias where the harness supports one. Here `opus` follows
@@ -113,7 +106,7 @@ Running a review leaves the candidate and the configured policy intact.
 2. Compare each configured model with the harness's model inventory. Keep a rolling alias, such as
    `opus`. Update an exact pin only when the inventory confirms a newer model in the same family,
    never by inferring it from a name, and leave it when no inventory is available.
-3. Change only the model: keep the other harness entries, reviewer names and skills, round limits,
+3. Change only the model: keep the other harness entries, reviewer names and instructions, round limits,
    gate settings and stage order. Commit the change through the project's usual process; it
    changes the review policy digest.
 

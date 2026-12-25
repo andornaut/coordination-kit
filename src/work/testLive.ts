@@ -231,15 +231,17 @@ export async function refusal(action: () => Promise<unknown>): Promise<string | 
   }
 }
 
-/** A review stage with one Codex reviewer whose criteria are `SKILL.md`. */
+/** A review stage with one Codex reviewer whose criteria are `REVIEW.md`. */
 export const REVIEW_POLICY = {
-  "SKILL.md": "Trusted criteria",
+  "REVIEW.md": "Trusted criteria",
   "coordination-kit.json": JSON.stringify({
     review: [
       {
         blockOnFail: true,
         maxRounds: 1,
-        reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
+        reviewers: [
+          { instructions: "REVIEW.md", model: { codex: "test-model" }, name: "reviewer" },
+        ],
         runByDefault: true,
         type: "ai",
       },

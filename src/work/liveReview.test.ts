@@ -40,14 +40,16 @@ describe("work review and the AI review gate of work ready", () => {
   it("exits 1 after an AI review with blocking findings, with nothing on stderr", async () => {
     const fixture = kitFixture(codexKit);
     commit(fixture.kit, "Enable review on main", {
-      "SKILL.md": "Trusted criteria",
+      "REVIEW.md": "Trusted criteria",
       "coordination-kit.json": JSON.stringify({
         review: [
           {
             type: "ai",
             blockOnFail: true,
             runByDefault: true,
-            reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
+            reviewers: [
+              { model: { codex: "test-model" }, name: "reviewer", instructions: "REVIEW.md" },
+            ],
             maxRounds: 2,
           },
         ],

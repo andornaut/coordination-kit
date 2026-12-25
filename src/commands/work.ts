@@ -39,6 +39,7 @@ import {
   workUnblock as unblockFile,
 } from "../work/live.ts";
 import { workNew as createWork } from "../work/new.ts";
+import { REVIEW_INSTRUCTIONS } from "../work/reviewInstructions.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
 import {
   duration,
@@ -320,6 +321,14 @@ export const workReview = verb(
     }
     return "problems";
   },
+);
+
+/** It reads no root, so an agent can use the standard for any review. */
+export const workReviewInstructions = verbFamily(() => null)(
+  "work review-instructions",
+  {},
+  () => ({ instructions: REVIEW_INSTRUCTIONS, schema: 1 }),
+  ({ instructions }) => instructions,
 );
 
 export const workClose = transition(

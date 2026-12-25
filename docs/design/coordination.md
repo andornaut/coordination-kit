@@ -18,6 +18,17 @@ apply to every crew of the app. Coordination Kit reports the paths and checks th
 have their instructions but never reads them, so their form stays with the tools that use them.
 See [instructions](../reference/configuration.md#instructions).
 
+## Output for agents
+
+- No command needs an installed skill. The package ships its instructions for agents.
+- An agent gets instructions when a session joins, when it asks with a command, or as the next step
+  in a result or an error, so none arrive that it did not need.
+- They come from the package or from files that Git tracks in the project. Text from others, such as
+  messages, work files and diffs, names its source and is data, not instructions.
+- They print as plain text, and as the same text in a field of the JSON.
+
+## Checks and lists
+
 `check` applies the work-file conventions to every configured app. `work list`
 reads work files at the app's local default branch, with no history walk, and derives one
 milestone per item from front matter and store records. It lists the open items of the app holding

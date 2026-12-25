@@ -118,7 +118,7 @@ it("checks every app in a shared checkout", async () => {
 });
 
 it("refuses a reviewer's string model as config-invalid", async () => {
-  const reviewer = { name: "correctness", skill: "SKILL.md" };
+  const reviewer = { name: "correctness", instructions: "REVIEW.md" };
   const root = fixture({
     "coordination-kit.json": `${JSON.stringify({
       apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },

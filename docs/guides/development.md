@@ -112,8 +112,10 @@ store handlers.
 
 ## Agent instructions
 
-`src/work/summaryInstructions.ts` is what `summary start` tells the agent that writes summaries. Feedback
-of one project does not change it. Fix a defect in code, or print the advice only where it applies.
+`src/work/summaryInstructions.ts` is what `summary start` tells the agent that writes summaries, and
+`src/work/reviewInstructions.ts` what AI review tells a reviewer. The rules for
+[output for agents](../design/coordination.md#output-for-agents) apply to both. Feedback
+of one project does not change them. Fix a defect in code, or print the advice only where it applies.
 A new rule needs one of these:
 
 - the same problem reported by two projects;
