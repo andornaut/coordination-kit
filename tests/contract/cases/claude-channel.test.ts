@@ -1,12 +1,12 @@
 // The stdio MCP wake server, driven as a Claude Code client drives it: it answers the
 // initialize handshake and emits a wake notification only after initialization.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { bare, CLI, execute } from "../lib/adapter.ts";
-import { Channel, claudeGame } from "../lib/claude-fixture.ts";
+import { bare, channel as channelCommand, CLI, execute } from "../lib/adapter.ts";
+import { Channel, claudeGame, RECIPIENT } from "../lib/claude-fixture.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
@@ -93,7 +93,13 @@ describe("wake serve server", () => {
     await channel.waitFor(() => channel.channel().length === 2);
     expect(status()).toMatchObject({ distSha256: first });
 
-    const next = install(`${built}\n// next\n`);
+    // The next one records each program that it runs as, with the state it inherited.
+    const runs = join(ws.coordinator, "runs");
+    const next = install(
+      `${built}\nprocess.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(runs)}, ` +
+        "JSON.stringify([process.argv.slice(2), process.env.COORDINATION_KIT_WAKE_STATE ?? null])" +
+        ' + "\\n");\n',
+    );
     wake(ws, 3, 1);
     await channel.waitFor(() => status().distSha256 === next);
     expect(status()).toMatchObject({ pid });
@@ -103,6 +109,59 @@ describe("wake serve server", () => {
     await channel.waitFor(() => channel.channel().at(-1)!.params.meta.seq === "4");
     // No second handshake was needed and no wake was repeated.
     expect(channel.channel().map(({ params }) => params.meta.seq)).toEqual(["1", "2", "3", "4"]);
+    expect((await channel.close()).code).toBe(0);
+    // Each check of the replaced server read the store in a child of its own.
+    const checks = readFileSync(runs, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as [string[], string | null])
+      .filter(([args]) => args.includes("waiting-senders"));
+    expect(checks.length).toBeGreaterThan(0);
+    for (const check of checks) {
+      expect(check).toEqual([
+        ["--root", ws.coordinator, "waiting-senders", "game-coordinator", "game-coordinator"],
+        null,
+      ]);
+    }
+  });
+
+  it("holds a wake until its parent leaves a directory, also through a replacement", async () => {
+    const ws = workspace();
+    claudeGame(ws);
+    const entry = join(ws.coordinator, "installed", "dist", "cli.js");
+    mkdirSync(dirname(entry), { recursive: true });
+    const built = readFileSync(CLI, "utf8");
+    writeFileSync(entry, built);
+    const server = channelCommand(ws, RECIPIENT, ["--hold-in", ws.coordinator], entry);
+    const parent = join(ws.coordinator, "parent.cjs");
+    writeFileSync(
+      parent,
+      'const { spawn } = require("node:child_process");\n' +
+        'const server = spawn(process.argv[2], process.argv.slice(3), { stdio: "inherit" });\n' +
+        'server.on("exit", (code) => process.exit(code));\n' +
+        'process.on("SIGUSR2", () => process.chdir("/"));\n',
+    );
+    const channel = new Channel({ ...server, argv: [process.execPath, parent, ...server.argv] });
+    const file = join(ws.coordinator, ".coordination-kit/wake/game-coordinator.server.json");
+    const digest = () =>
+      existsSync(file)
+        ? (JSON.parse(readFileSync(file, "utf8")) as { distSha256: string }).distSha256
+        : undefined;
+    channel.initialize();
+    channel.initialized();
+    await message(ws);
+    wake(ws, 1, 1);
+    await channel.waitFor(() => digest() !== undefined);
+    const first = digest();
+    appendFileSync(entry, "// next\n");
+    await channel.waitFor(() => digest() !== first);
+    await channel.collect(700);
+    channel.send({ id: 2, jsonrpc: "2.0", method: "ping" });
+    await channel.waitFor(() => channel.messages.some(({ id }) => id === 2));
+    expect(channel.channel()).toEqual([]);
+    process.kill(channel.resident.child.pid!, "SIGUSR2");
+    await channel.waitFor(() => channel.channel().length === 1);
+    expect(channel.channel()[0]!.params.meta.seq).toBe("1");
     expect((await channel.close()).code).toBe(0);
   });
 });

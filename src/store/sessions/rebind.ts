@@ -169,7 +169,7 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
 const REBIND_ATTEMPTS = 5;
 
 /**
- * `harness wakes --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
+ * `wake stream --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
  * to TO. `from` lists the conversations the same Pi process left by `/new` since it started,
  * resumed or forked, oldest first, so a quick second `/new` finds the session also before the first
  * one's relay moved it. The session is the one with the latest of them, and its server status, when

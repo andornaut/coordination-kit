@@ -48,6 +48,11 @@ export function inheritedState(env: NodeJS.ProcessEnv): ServerState | null {
   };
 }
 
+/** `env` for a child of a server, without the state only the next server reads. */
+export function withoutServerState(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, [STATE_VARIABLE]: undefined };
+}
+
 /** Whether this platform can replace a running process. */
 export const CAN_REPLACE = typeof process.execve === "function";
 

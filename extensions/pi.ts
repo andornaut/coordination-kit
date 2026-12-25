@@ -1,5 +1,5 @@
 // The Pi extension of Coordination Kit, which Pi loads with `--extension`. At each session start it
-// starts `harness wakes` for the session and sends each wake to the session as a user message, which
+// starts `wake stream` for the session and sends each wake to the session as a user message, which
 // steers a running turn. The session's end closes the relay's input, which ends it. After `/new` it names the conversations this Pi process left by `/new`, so the crew session moves to the
 // new one.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -48,8 +48,8 @@ export default function coordinationKit(pi: Pi): void {
     }
     const args = [
       CLI,
-      "harness",
-      "wakes",
+      "wake",
+      "stream",
       "--harness",
       "pi",
       "--conversation",

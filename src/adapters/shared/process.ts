@@ -37,6 +37,22 @@ export function processIdentity(pid: number): ProcessIdentity | null {
   }
 }
 
+/**
+ * Reads the working directory of the process that started this one: null once that process exited,
+ * when another adopts this one, or when the directory cannot be read.
+ */
+export function parentDirectory(): () => string | null {
+  const parent = process.ppid;
+  return () => {
+    try {
+      const directory = readlinkSync(`/proc/${parent}/cwd`);
+      return process.ppid === parent ? directory : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** The process that shows a session to the user, as `crew list` reports it. */
 export interface Frontend {
   readonly conversation: string;

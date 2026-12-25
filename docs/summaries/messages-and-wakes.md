@@ -7,7 +7,7 @@ read-when: You change sending, the inbox, closing or how unread messages wake a 
 
 `msg send`, `msg inbox`, `msg show`, `msg close` and `msg history` form the one message path. A send
 stores the message first, then attempts a guarded wake. Recipients pull their messages. Each harness
-has one wake adapter: a wake file for Claude, Pi and Pi Roam, which `wake serve` or `harness wakes`
+has one wake adapter: a wake file for Claude, Pi and Pi Roam, which `wake serve` or `wake stream`
 announces, and the control socket for Codex. A Vibe session reads its inbox by hand.
 
 ## Decisions

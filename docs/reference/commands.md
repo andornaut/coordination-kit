@@ -105,7 +105,7 @@ indented block for a body, with control characters escaped. The wording may chan
 
 With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
-ignore `--format`: [wake serve](#wake-serve), [harness wakes](#harness-wakes) and
+ignore `--format`: [wake serve](#wake-serve), [wake stream](#wake-stream) and
 [harness extension](#harness-extension).
 
 Validation results, from [check](#check) and [crew check](#crew-check), report
@@ -728,7 +728,7 @@ present when the wake was not accepted and N messages to the crew wait unread.
 ### wake serve
 
 ```text
-coordination-kit wake serve
+coordination-kit wake serve [--hold-in DIR]...
 ```
 
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the session
@@ -741,12 +741,14 @@ install the server [replaces itself](messages.md#replacement-after-an-install) w
 Wakes for a server that has not are refused with `wake-server-stale`; see
 [stale wake server](messages.md#stale-wake-server).
 
-## Harnesses
+`--hold-in` is for a session that starts outside its project folder. While the process that
+started the server works in one of the directories, no wake goes out; see
+[held wakes](messages.md#held-wakes). `DIR` is an absolute path and need not exist.
 
-### harness wakes
+### wake stream
 
 ```text
-coordination-kit harness wakes --harness pi|pi-roam --conversation ID [--from ID]...
+coordination-kit wake stream --harness pi|pi-roam --conversation ID [--from ID]...
 ```
 
 The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin
@@ -766,6 +768,8 @@ oldest first. When no session has `ID` or left it, the session with the latest o
 `ID` and appends the conversations it left to `clearedFrom`. Its status file, when a relay wrote
 one, must name the same Pi process generation, else `rebind-frontend-mismatch`; none of them
 registered is `rebind-source-mismatch`. Either is reported on stderr and the relay goes on.
+
+## Harnesses
 
 ### harness extension
 

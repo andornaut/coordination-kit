@@ -39,6 +39,10 @@ session, and `crew check` diagnoses sessions. A session's wake file is
 - Claude channel configurations name the stable `dist/cli.js` path (ck-0016). After an install the
   running server replaces itself in place and keeps its process ID and connection, so no `/mcp`
   reconnect is needed (ck-0250).
+- A wake server reads the store in a child process, because reading a long journal takes memory
+  that a process keeps.
+- `wake serve --hold-in DIR` holds wakes while the Claude process works in DIR, for sessions that
+  start outside their project folder.
 - One wake server serves a session. Another one for the same session waits while the first lives
   (ck-0251).
 - `crew check` reports whether each session's conversation exists, whether it runs and whether the

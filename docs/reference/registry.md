@@ -45,7 +45,7 @@ Configuration and events name crews, never conversation IDs. Only these write th
 - A Vibe `clear` start moves the session its previous marker names and appends the old ID to
   `clearedFrom`.
 - A Pi `/new` moves the session whose wake relay runs in the same Pi process, proven by its
-  recorded frontend, and appends the old ID to `clearedFrom`; see [harness wakes](commands.md#harness-wakes).
+  recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
 - [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
 - [`crew leave`](commands.md#crew-leave) removes a session.
 - [`app rename` and `crew rename`](commands.md#app-rename-and-crew-rename) change each session's

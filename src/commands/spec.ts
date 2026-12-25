@@ -206,12 +206,14 @@ export const SPECS = {
     summary: "resume workspace wakes and wake the sessions that have messages waiting",
   },
   "wake serve": {
-    forms: [[]],
-    options: {},
+    forms: [["hold-in?"]],
+    options: { "hold-in": { multiple: true, type: "string" } },
     summary:
-      "the stdio server your Claude session starts; emits one notification per wake of the session",
+      "the stdio server your Claude session starts; emits one notification per wake of the " +
+      "session, but none while the process that started it works in a --hold-in directory",
+    values: { "hold-in": "DIR" },
   },
-  "harness wakes": {
+  "wake stream": {
     forms: [["harness", "conversation", "from?"]],
     options: {
       conversation: { type: "string" },

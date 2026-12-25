@@ -4,9 +4,14 @@
 // the conversation the server last found it by: first the launching conversation
 // (`CLAUDE_CODE_SESSION_ID`), which Claude keeps in a server's environment after /clear, then the
 // session's conversation at each poll, so the server keeps its session after the launching
-// conversation leaves the bounded chain, also through its self-replacement.
+// conversation leaves the bounded chain, also through its self-replacement. With `--hold-in DIR` no
+// wake goes out while the Claude process, its parent, works in DIR.
+import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
+
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
 import { claudeProjectsDir } from "../../adapters/claude/lineage.ts";
+import { parentDirectory } from "../../adapters/shared/process.ts";
 import { command } from "../../core/cli/command.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -15,9 +20,9 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { clearedClaudeSession } from "../../store/context.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
-import { fail, parseOptions } from "../args.ts";
+import { fail, parseOptions, wellFormed } from "../args.ts";
 import { SPECS } from "../spec.ts";
-import { watchSession, writeStdoutLine } from "./watch.ts";
+import { type AskWaiting, watchSession, writeStdoutLine } from "./watch.ts";
 
 const POLL_MS = 5000;
 
@@ -30,6 +35,21 @@ interface ChannelOptions {
   readonly now?: () => number;
   /** Milliseconds between polls of the wake file; defaults to five seconds. */
   readonly pollMs?: number;
+  /** The parent's working directory, or null when unknown; defaults to reading `/proc`. */
+  readonly parentDirectory?: () => string | null;
+  /** The senders of the waiting messages; defaults to a child process of the CLI. */
+  readonly waiting?: AskWaiting;
+}
+
+/** Whether `directory` is one of `holds`, which need not exist. */
+function isOneOf(holds: readonly string[], directory: string): boolean {
+  return holds.some((hold) => {
+    try {
+      return realpathSync(hold) === directory;
+    } catch {
+      return hold === directory;
+    }
+  });
 }
 
 /**
@@ -45,8 +65,12 @@ export async function wakeServe(
   const input = options.input ?? process.stdin;
   const write = options.write ?? writeStdoutLine;
   let launch: string;
+  let holds: readonly string[];
   try {
-    parseOptions(SPECS["wake serve"].options, args);
+    const { values } = parseOptions(SPECS["wake serve"].options, args);
+    holds = (values["hold-in"] ?? []).map((path) =>
+      wellFormed("--hold-in", path, isAbsolute, "an absolute path"),
+    );
     const session = sessionOf(io.env);
     if (session?.harness !== "claude" || !isCanonicalUuid(session.conversation)) {
       throw new ReasonedStoreError(
@@ -58,16 +82,23 @@ export async function wakeServe(
   } catch (error) {
     return fail(io, error, "wake serve");
   }
-  const { initialized, replace, wake } = watchSession(io, root, {
+  const directory = options.parentDirectory ?? parentDirectory();
+  const held = () => {
+    const at = directory();
+    return at === null || isOneOf(holds, at);
+  };
+  const { close, initialized, replace, wake } = watchSession(io, root, {
     // A conversation in a session's /clear chain is that session's, as the launch ID stays after
     // /clear.
     find: (registry, known) =>
       clearedClaudeSession(registry, claudeProjectsDir(io.env), known, true)?.session,
     launch,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.waiting === undefined ? {} : { waiting: options.waiting }),
   });
-  return serve(
+  const code = await serve(
     {
+      ...(holds.length === 0 ? {} : { held }),
       inbox: command(io.entry, root, "msg inbox"),
       initialized,
       pollMs: options.pollMs ?? POLL_MS,
@@ -82,4 +113,6 @@ export async function wakeServe(
     input,
     write,
   );
+  close();
+  return code;
 }

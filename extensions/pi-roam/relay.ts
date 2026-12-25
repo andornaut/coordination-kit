@@ -1,5 +1,5 @@
 // The wake relay: while the server is live it reads `crew list` from the Coordination Kit root
-// every few seconds, keeps one `harness wakes --harness pi-roam` child per pi-roam session there
+// every few seconds, keeps one `wake stream --harness pi-roam` child per pi-roam session there
 // that exists on this server and is not archived, and puts each wake in front of the session. The
 // plugin's folder gives the CLI, and `resolveRoot` the root; the children end with their closed
 // input, also when the server is killed.
@@ -212,8 +212,8 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
             cli,
             "--root",
             root,
-            "harness",
-            "wakes",
+            "wake",
+            "stream",
             "--harness",
             "pi-roam",
             "--conversation",

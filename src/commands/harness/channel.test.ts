@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -17,19 +17,19 @@ import {
   writeWakeFile,
 } from "../../adapters/shared/wakeFile.ts";
 import { readWakeServerStatus, writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
-import { EXIT_OK, EXIT_REFUSED, type Io } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
-import { TEST_CLOCK } from "../../core/testFixtures.ts";
+import { scratchDirectory, TEST_CLOCK } from "../../core/testFixtures.ts";
 import type { Mutable, SessionRecord } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
-import { storeSend } from "../../store/messages/service.ts";
+import { storeSend, storeWaiting } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
 import { storeJoin, storeLeave } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
-import { wakeServe } from "./channel.ts";
+import { wakeServe as serveWakes } from "./channel.ts";
 
 /** A poll interval no test reaches: each test polls by its input. */
 const HOUR_MS = 3_600_000;
@@ -40,6 +40,13 @@ function io(conversation: string | null = RECIPIENT): Io & { errors: string[] } 
   const env = conversation === null ? {} : { CLAUDE_CODE_SESSION_ID: conversation };
   return { cwd: "/", env, err: (text) => void errors.push(text), errors, out: () => undefined };
 }
+
+/** `wake serve` that reads the waiting messages in this process. */
+const wakeServe: typeof serveWakes = (caller, root, args, options) =>
+  serveWakes(caller, root, args, {
+    waiting: (session) => storeWaiting(storeContext(io(), root), session),
+    ...options,
+  });
 
 /**
  * A channel's input and its notification lines. `poll` sends `notifications/initialized` and a
@@ -327,6 +334,88 @@ describe("wake serve options", () => {
         meta: { kind: "wake", seq: "3" },
       },
     ]);
+  });
+});
+
+describe("wake serve --hold-in", () => {
+  /** A server with a wake for its session, whose parent works in `parent.directory`. */
+  async function hold(directory: string | null, ...holds: string[]) {
+    const { layout } = claudeFixture();
+    const parent = { directory, reads: 0 };
+    const { input, lines, poll, write } = feed();
+    const args = holds.flatMap((path) => ["--hold-in", path]);
+    const done = wakeServe(io(), layout.root, args, {
+      input,
+      parentDirectory: () => {
+        parent.reads += 1;
+        return parent.directory;
+      },
+      pollMs: HOUR_MS,
+      write,
+    });
+    await poll();
+    const stop = async () => {
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+    };
+    /** Poll until the server has asked for the directory, so a wake is held. */
+    const asked = () =>
+      vi.waitFor(async () => {
+        await poll();
+        expect(parent.reads).toBeGreaterThan(0);
+      });
+    const leave = () => {
+      parent.directory = "/";
+    };
+    return { asked, layout, leave, lines, parent, poll, stop };
+  }
+
+  it("holds a wake while the parent is in a directory and sends the latest once it left", async () => {
+    const base = realpathSync(scratchDirectory("coordination-kit-hold-"));
+    const link = join(scratchDirectory("coordination-kit-hold-"), "link");
+    symlinkSync(base, link);
+    const { asked, layout, leave, lines, parent, stop } = await hold(base, "/nonexistent", link);
+    try {
+      await setTimeout(100);
+      // Without a wake the directory does not matter.
+      expect(parent.reads).toBe(0);
+      queue(layout);
+      await asked();
+      // The timer asks again without any message from the client.
+      const { reads } = parent;
+      await vi.waitFor(() => expect(parent.reads).toBeGreaterThan(reads + 1), { timeout: 2000 });
+      expect(lines).toEqual([]);
+      const latest = queue(layout);
+      leave();
+      // Only the hold's timer can send it: the poll is an hour away.
+      await vi.waitFor(() => expect(lines).toHaveLength(1), { timeout: 2000 });
+      expect(JSON.parse(lines[0]!).params.meta.seq).toBe(String(latest));
+    } finally {
+      await stop();
+    }
+  });
+
+  it("never sends a wake while the parent's directory is unknown", async () => {
+    const { asked, layout, lines, stop } = await hold(null, "/nonexistent");
+    queue(layout);
+    await asked();
+    await setTimeout(600);
+    await stop();
+    expect(lines).toEqual([]);
+  });
+
+  it("does not ask for the directory without the option, and refuses a relative one", async () => {
+    const { layout, lines, parent, poll, stop } = await hold(null);
+    queue(layout);
+    await vi.waitFor(async () => {
+      await poll();
+      expect(lines).toHaveLength(1);
+    });
+    await stop();
+    expect(parent.reads).toBe(0);
+    const caller = io();
+    expect(await wakeServe(caller, layout.root, ["--hold-in", "app"])).toBe(EXIT_USAGE);
+    expect(caller.errors.join("")).toContain("--hold-in must be an absolute path");
   });
 });
 

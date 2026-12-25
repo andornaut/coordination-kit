@@ -206,6 +206,14 @@ export class WakeWatcher {
     return this.#seen;
   }
 
+  /** `checking` while the senders are asked for, `ready` while a wake waits to be announced. */
+  get outstanding(): "checking" | "ready" | undefined {
+    if (this.#checking !== undefined) {
+      return "checking";
+    }
+    return this.#pending === undefined ? undefined : "ready";
+  }
+
   /** Watch a new wake file of the session, which starts at seq 1, from a new start. */
   restart(): void {
     this.#start += 1;

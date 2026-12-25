@@ -1,5 +1,5 @@
 // The Pi extension as Pi loads it, with this process standing in for Pi: each session start starts
-// the built CLI's `harness wakes`, a wake reaches the session as a user message, `/new` keeps the
+// the built CLI's `wake stream`, a wake reaches the session as a user message, `/new` keeps the
 // crew session and a fork does not.
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";

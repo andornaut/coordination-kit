@@ -290,6 +290,20 @@ the same session record. A torn or malformed file is skipped until a later poll.
 [wakes are paused](commands.md#wake-pause) the server announces nothing, and it announces a
 pending increase at the first poll after `wake resume`.
 
+The check reads the store in a short-lived child process of the same CLI, because reading a long
+journal takes memory that a process keeps. The child has 30 seconds. When it fails, the server
+announces the wake without its senders.
+
+### Held wakes
+
+With [`--hold-in DIR`](commands.md#wake-serve) the server announces no wake while the working
+directory of its parent, the process that started it, is one of the directories, compared as
+resolved paths. Other MCP traffic passes. While a wake is held the server reads that directory
+every 250 milliseconds, and announces the latest wake once the parent works elsewhere. When the
+parent has ended or its directory cannot be read, the wake is not sent. A held wake stays
+outstanding for the next server while its messages wait, and is no problem in `crew check` or
+`status`. The hold lasts over a [replacement](#replacement-after-an-install).
+
 ### Channel status file
 
 <a id="wake-server-file"></a>
@@ -352,7 +366,7 @@ session whose latest wake was refused this way under `staleServers`. Reconnect t
 
 <a id="pi-wake-relay"></a>
 
-Pi and Pi Roam sessions read wakes through [`harness wakes`](commands.md#harness-wakes), which
+Pi and Pi Roam sessions read wakes through [`wake stream`](commands.md#wake-stream), which
 works as a wake server whose notifications are JSON lines on stdout. Its parent puts each line's
 `text` in front of the session as a user message, which starts a turn when the session is idle and
 steers a running one, so the agent sees it at its next step, and ends the relay by closing its stdin, also by ending.
@@ -395,7 +409,7 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   `--pi NAME` for a named server, in a shell with the variable as intended: the server takes the
   environment of that shell, and `pi-roam apply` and `pi-roam plugin update` keep the running
   plugin code. Other commands use a changed `dist/cli.js` at once, but each relay keeps the
-  `harness wakes` process it started with until that restart.
+  `wake stream` process it started with until that restart.
 - The plugin also serves a private socket for a session launcher:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.

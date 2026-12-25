@@ -1,5 +1,5 @@
 // The wake server's status file: `.coordination-kit/wake/NAME.server.json`, written when
-// `wake serve` (Claude) or `harness wakes` (Pi) finds its session and rewritten when the session's
+// `wake serve` (Claude) or `wake stream` (Pi) finds its session and rewritten when the session's
 // conversation changes. It names the session and conversation the server serves, the CLI version
 // and dist digest it loaded, its launch command and, for Pi, the frontend process that started it,
 // so a reader can tell whether the session runs and what code its server runs without contacting

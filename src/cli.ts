@@ -7,7 +7,8 @@ import { crewAdd } from "./commands/crewAdd.ts";
 import { crewCheckCommand } from "./commands/crewCheck.ts";
 import { crewListCommand } from "./commands/crewList.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
-import { harnessExtension, harnessWakes } from "./commands/harness/pi.ts";
+import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
+import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
@@ -53,7 +54,7 @@ const GLOBAL_HELP = [
   "Global options, anywhere before --:",
   "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory. A folder",
   "                      in a linked worktree means the same folder of the primary checkout.",
-  "  --format text|json  Text by default; JSON for programs. No effect on wake serve, harness wakes",
+  "  --format text|json  Text by default; JSON for programs. No effect on wake serve, wake stream",
   "                      and harness extension, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
@@ -111,7 +112,7 @@ const USAGE = [
   "  Maintenance         store",
   "",
   "Run by harnesses and launchers, not by hand:",
-  "  session, harness, wake serve",
+  "  session, harness, wake serve, wake stream",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -130,7 +131,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "crew list": crewListCommand,
   "crew rename": crewRename,
   "harness extension": harnessExtension,
-  "harness wakes": harnessWakes,
   init,
   "msg close": msgClose,
   "msg history": msgHistory,
@@ -151,6 +151,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake serve": wakeServe,
+  "wake stream": wakeStream,
   "work block": workBlock,
   "work close": workClose,
   "work drop": workDrop,
@@ -228,7 +229,7 @@ function extractGlobals(args: string[]): Globals {
  * in a linked worktree stands for the same folder of the primary checkout, except to `init`, which
  * refuses it.
  */
-function resolveRoot(io: Io, root: string | undefined, command: Command): string {
+function resolveRoot(io: Io, root: string | undefined, command: string): string {
   const given = root ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
   return command === "init" ? given : rootAt(io.env, given);
 }
@@ -356,6 +357,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       return EXIT_OK;
     }
     return unknownCommand(io, args.slice(1)) ?? usage(io, null, new Usage("help takes only words"));
+  }
+  if (word === WAITING_SENDERS) {
+    try {
+      return await waitingSenders(io, resolveRoot(io, root, word), args.slice(1));
+    } catch (error) {
+      return fail(io, error);
+    }
   }
   const found = commandOf(args);
   if (found === undefined) {

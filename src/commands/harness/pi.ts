@@ -1,5 +1,5 @@
-// `harness wakes` and `harness extension`, for the harnesses whose own code relays wakes: the Pi
-// extension and the Pi Roam plugin, which the package ships, start `harness wakes` for their
+// `wake stream` and `harness extension`, for the harnesses whose own code relays wakes: the Pi
+// extension and the Pi Roam plugin, which the package ships, start `wake stream` for their
 // session and pass each line it prints to the session.
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -25,9 +25,9 @@ import {
 } from "../args.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
-import { type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
+import { type AskWaiting, type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
 
-/** The harnesses whose sessions relay wakes through `harness wakes`. */
+/** The harnesses whose sessions relay wakes through `wake stream`. */
 const RELAY_HARNESSES = ["pi", "pi-roam"] as const;
 type RelayHarness = (typeof RELAY_HARNESSES)[number];
 
@@ -66,7 +66,7 @@ export function harnessExtension(io: Io, _root: string, args: string[]): number 
   }
 }
 
-interface WakesOptions {
+interface StreamOptions {
   /** The relay's input, whose end ends the server; defaults to stdin. */
   readonly input?: NodeJS.ReadableStream;
   /** Writes one line; defaults to a synchronous write to stdout. */
@@ -77,27 +77,29 @@ interface WakesOptions {
   readonly frontendPid?: number;
   /** Milliseconds between polls of the wake file; defaults to two seconds. */
   readonly pollMs?: number;
+  /** The senders of the waiting messages; defaults to a child process of the CLI. */
+  readonly waiting?: AskWaiting;
 }
 
 /**
- * `harness wakes --harness pi|pi-roam --conversation ID [--from ID...]`: print `{"seq","text"}` for
+ * `wake stream --harness pi|pi-roam --conversation ID [--from ID...]`: print `{"seq","text"}` for
  * each wake of the session that has the conversation, under the workspace wake pause, until the
  * input ends. A Pi server records its parent as the session's frontend; with `--from`, the
  * conversations the Pi process left by `/new`, it first moves the session the same frontend
  * showed.
  */
-export async function harnessWakes(
+export async function wakeStream(
   io: Io,
   root: string,
   args: string[],
-  options: WakesOptions = {},
+  options: StreamOptions = {},
 ): Promise<number> {
   let harness: RelayHarness;
   let launch: string;
   let from: readonly string[];
   let frontend: FrontendProcess | undefined;
   try {
-    const { values } = parseOptions(SPECS["harness wakes"].options, args);
+    const { values } = parseOptions(SPECS["wake stream"].options, args);
     harness = relayHarness(required(values, "harness"), "--harness");
     launch = conversationId("--conversation", required(values, "conversation"));
     from = ((values.from as string[] | undefined) ?? []).map((id) => conversationId("--from", id));
@@ -111,7 +113,7 @@ export async function harnessWakes(
       }
     }
   } catch (error) {
-    return fail(io, error, "harness wakes");
+    return fail(io, error, "wake stream");
   }
   if (from.length > 0) {
     try {
@@ -131,10 +133,11 @@ export async function harnessWakes(
     ...(frontend === undefined ? {} : { frontend }),
     launch,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.waiting === undefined ? {} : { waiting: options.waiting }),
   });
   const inbox = command(io.entry, root, "msg inbox");
   const write = options.write ?? writeStdoutLine;
-  return relay(
+  const code = await relay(
     watch,
     options.pollMs ?? POLL_MS,
     (seq, senders) =>
@@ -144,6 +147,8 @@ export async function harnessWakes(
       }) === true,
     options.input ?? process.stdin,
   );
+  watch.close();
+  return code;
 }
 
 /** Poll until `input` ends (exit 0) or a write fails (exit 1). */

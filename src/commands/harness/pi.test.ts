@@ -18,13 +18,13 @@ import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
-import { storeSend } from "../../store/messages/service.ts";
+import { storeSend, storeWaiting } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { storeJoin } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
-import { harnessExtension, harnessWakes } from "./pi.ts";
+import { harnessExtension, wakeStream } from "./pi.ts";
 
 const FIRST = "01900000-0000-7000-8000-0000000000f1";
 const SECOND = "01900000-0000-7000-8000-0000000000f2";
@@ -67,7 +67,7 @@ function queue(layout: Layout): void {
   writeWakeFile(layout, { count: 1, session: SESSION });
 }
 
-/** Run `harness wakes` with `args` until `body` returns, then end its input. */
+/** Run `wake stream` with `args` until `body` returns, then end its input. */
 async function relay(
   layout: Layout,
   args: string[],
@@ -77,10 +77,11 @@ async function relay(
   const caller = io();
   const input = new PassThrough();
   const lines: string[] = [];
-  const done = harnessWakes(caller, layout.root, args, {
+  const done = wakeStream(caller, layout.root, args, {
     frontendPid,
     input,
     pollMs: 20,
+    waiting: (session) => storeWaiting(storeContext(io(), layout.root), session),
     write: (line) => void lines.push(line),
   });
   await body(lines);
@@ -114,7 +115,7 @@ describe("harness extension", () => {
   });
 });
 
-describe("harness wakes", () => {
+describe("wake stream", () => {
   it("prints each wake of a Pi session and records its frontend", async () => {
     const layout = piFixture();
     queue(layout);
@@ -255,11 +256,11 @@ describe("harness wakes", () => {
     const layout = piFixture();
     const pass = { input: new PassThrough(), write: () => undefined };
     const roam = ["--harness", "pi-roam", "--conversation", ROAM, "--from", FIRST];
-    expect(await harnessWakes(io(), layout.root, roam, pass)).toBe(EXIT_USAGE);
+    expect(await wakeStream(io(), layout.root, roam, pass)).toBe(EXIT_USAGE);
     // The harness is an option here and a positional argument of `harness extension`.
     const named = io();
     const codex = ["--harness", "codex", "--conversation", FIRST];
-    expect(await harnessWakes(named, layout.root, codex, pass)).toBe(EXIT_USAGE);
+    expect(await wakeStream(named, layout.root, codex, pass)).toBe(EXIT_USAGE);
     expect(named.errors.join("")).toContain("coordination-kit: --harness must be pi or pi-roam\n");
     const positional = io();
     expect(harnessExtension(positional, "/", ["codex"])).toBe(EXIT_USAGE);
@@ -268,7 +269,7 @@ describe("harness wakes", () => {
     );
     const caller = io();
     const upper = ["--harness", "pi", "--conversation", FIRST.toUpperCase().replace("0", "A")];
-    expect(await harnessWakes(caller, layout.root, upper, pass)).toBe(EXIT_USAGE);
+    expect(await wakeStream(caller, layout.root, upper, pass)).toBe(EXIT_USAGE);
     expect(caller.errors.join("")).toContain(
       "coordination-kit: --conversation must be a conversation ID, a lowercase UUID\n",
     );

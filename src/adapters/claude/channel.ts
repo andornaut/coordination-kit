@@ -46,11 +46,17 @@ interface ServeOptions {
   readonly initialized: boolean;
   /** Called on every timed poll that holds no partial input; may replace the process. */
   readonly replace?: (initialized: boolean) => void;
+  /** Whether wakes must wait; asked only while one is outstanding. */
+  readonly held?: () => boolean;
 }
+
+/** How often a held wake asks whether it may go out. */
+const HELD_POLL_MS = 250;
 
 /**
  * Serve until input ends (exit 0) or the output fails (exit 1). Wakes are emitted only after
- * `notifications/initialized`, then after every message and every poll.
+ * `notifications/initialized`, then after every message and every poll. A held wake stays
+ * outstanding and goes out soon after it is no longer held.
  */
 export function serve(
   options: ServeOptions,
@@ -66,12 +72,33 @@ export function serve(
       if (!finished) {
         finished = true;
         clearInterval(timer);
+        clearTimeout(release);
         input.removeAllListeners("data");
         // Release stdin so the process can exit once the consumer stops.
         input.pause();
         (input as { destroy?: () => void }).destroy?.();
         resolve(code);
       }
+    };
+    let release: NodeJS.Timeout | undefined;
+    const releaseSoon = (): void => {
+      release ??= setTimeout(() => {
+        release = undefined;
+        const { outstanding } = options.wake;
+        if (outstanding === undefined || finished) {
+          return;
+        }
+        // Reading the directory alone keeps a long hold cheap.
+        if (outstanding === "ready" && options.held?.() === true) {
+          releaseSoon();
+          return;
+        }
+        drain();
+        // A wake newer than the held one is checked first.
+        if (!finished && options.wake.outstanding === "checking") {
+          releaseSoon();
+        }
+      }, HELD_POLL_MS);
     };
     const drain = (): void => {
       if (running || finished) {
@@ -82,13 +109,17 @@ export function serve(
         if (!initialized) {
           return;
         }
-        options.wake.poll((wake, senders) =>
-          options.publishWake(() =>
+        options.wake.poll((wake, senders) => {
+          if (options.held?.() === true) {
+            releaseSoon();
+            return false;
+          }
+          return options.publishWake(() =>
             write(
               `${JSON.stringify(wakeNotification(wakeText(options.inbox, senders), wake.seq))}\n`,
             ),
-          ),
-        );
+          );
+        });
       } catch {
         finish(1);
       } finally {

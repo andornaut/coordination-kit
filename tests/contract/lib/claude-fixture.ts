@@ -6,7 +6,7 @@ import { channel, type Command, type Resident, type Result, start } from "./adap
 import type { Json } from "./json.ts";
 import type { Workspace } from "./workspace.ts";
 
-const RECIPIENT = "00000000-0000-4000-8000-000000000001";
+export const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const ARCHIE = "00000000-0000-4000-8000-000000000002";
 const CHIBI = "00000000-0000-4000-8000-000000000003";
 

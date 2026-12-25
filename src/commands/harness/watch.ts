@@ -1,4 +1,4 @@
-// What `wake serve` (Claude) and `harness wakes` (Pi) share: each finds its session again at every
+// What `wake serve` (Claude) and `wake stream` (Pi) share: each finds its session again at every
 // poll, so a rename, a reset or a later join applies, records its status, waits while another
 // server of the session lives, and replaces itself with a newly installed CLI.
 import { writeSync } from "node:fs";
@@ -21,8 +21,7 @@ import { cliIdentity, SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { storeWaiting } from "../../store/messages/service.ts";
-import { storeContext } from "../store/context.ts";
+import { askWaitingSenders, type WaitingSession } from "./waiting.ts";
 
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
@@ -51,7 +50,12 @@ export interface SessionWatch {
    * is the MCP handshake's state, which a relay without one leaves out.
    */
   readonly replace?: (initialized?: boolean) => void;
+  /** End a check that still runs, so the process can exit. */
+  readonly close: () => void;
 }
+
+/** The sender of each message that waits for the session. */
+export type AskWaiting = (session: WaitingSession) => Promise<readonly string[]>;
 
 interface WatchOptions {
   /** The conversation the server was started for. */
@@ -62,6 +66,8 @@ interface WatchOptions {
   readonly frontend?: FrontendProcess;
   /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
   readonly now?: () => number;
+  /** Defaults to a child process of the CLI. */
+  readonly waiting?: AskWaiting;
 }
 
 export function watchSession(io: Io, root: string, options: WatchOptions): SessionWatch {
@@ -147,16 +153,19 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     inherited.joinedAt === current.joinedAt
       ? inherited.seen
       : undefined;
-  const watcher = new WakeWatcher(locate, seen ?? undefined, () =>
-    storeWaiting(storeContext(io, root), current!),
-  );
+  const closing = new AbortController();
+  const waiting =
+    options.waiting ?? ((session) => askWaitingSenders(io, root, session, closing.signal));
+  const watcher = new WakeWatcher(locate, seen ?? undefined, () => waiting(current!));
   return {
+    close: () => closing.abort(),
     initialized: inherited?.initialized ?? false,
     ...(replaceable === null
       ? {}
       : {
           replace: (initialized = false) => {
-            if (replaceable()) {
+            // The next program would not reap the child of a check.
+            if (watcher.outstanding !== "checking" && replaceable()) {
               replaceProcess(io.env, {
                 conversation: known,
                 initialized,
