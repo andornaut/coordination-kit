@@ -1,8 +1,8 @@
 // An app's work files and summaries as committed on its default branch, read without touching the
 // working tree.
-import { posix } from "node:path";
+import { basename, posix } from "node:path";
 
-import { blobAt, type GitRunner, refTip } from "../core/git.ts";
+import { blobAt, type GitRunner, readFilesAt, refTip } from "../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import {
   CONVENTION_FILE,
@@ -10,6 +10,7 @@ import {
   type FrontMatterValue,
   OPEN_STATUSES,
   parseFrontMatter,
+  STATUSES,
 } from "../workfiles/files.ts";
 import { parseCovers, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import {
@@ -81,6 +82,30 @@ export function isOpen(status: string | null | undefined): boolean {
   return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
 }
 
+/** Whether a work file's status is a valid one of a closed item. */
+export function isClosed(status: string | null): boolean {
+  return (STATUSES as readonly (string | null)[]).includes(status) && !isOpen(status);
+}
+
+/**
+ * The text of each work file on the app's default branch, by file name without `.md`, from one Git
+ * call. Subdirectories hold index pages, not work files.
+ */
+export function committedWorkFiles(git: GitRunner, app: App): Map<string, string> {
+  const directory = workDirectory(app);
+  const files = readFilesAt(git, appCheckout(app), defaultBranchRef(app), directory);
+  return new Map(
+    [...files]
+      .filter(
+        ([path]) =>
+          path === `${directory}/${basename(path)}` &&
+          path.endsWith(".md") &&
+          basename(path) !== CONVENTION_FILE,
+      )
+      .map(([path, text]) => [basename(path, ".md"), text]),
+  );
+}
+
 /**
  * The work files on the app's local default branch whose `supersedes` (one ID or a list) names `id`, in ID
  * order. One `git grep` for the ID narrows the candidates, which are then parsed. The item's own
@@ -132,4 +157,24 @@ export function committedCovers(git: GitRunner, app: App): Set<string> | null {
   } catch (error) {
     throw appGitFailed(error);
   }
+}
+
+/**
+ * Whether the summaries on an app's default branch cover an item, read once per app. An app whose
+ * summaries cannot be read covers nothing, so its records stay listed.
+ */
+export function summarizedItems(git: GitRunner): (app: App, id: string) => boolean {
+  const read = (app: App): ReadonlySet<string> => {
+    try {
+      return committedCovers(git, app) ?? new Set();
+    } catch {
+      return new Set();
+    }
+  };
+  const covers = new Map<string, ReadonlySet<string>>();
+  return (app, id) => {
+    const covered = covers.get(app.id) ?? read(app);
+    covers.set(app.id, covered);
+    return covered.has(id);
+  };
 }

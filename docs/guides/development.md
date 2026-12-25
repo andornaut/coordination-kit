@@ -109,6 +109,19 @@ wake channel, `project/` holds `init`, and `store/` groups the message, question
 store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 
+## Agent instructions
+
+`src/work/summaryInstructions.ts` is what `summary start` tells the agent that writes summaries. Feedback
+of one project does not change it. Fix a defect in code, or print the advice only where it applies.
+A new rule needs one of these:
+
+- the same problem reported by two projects;
+- a blind comparison: at least two agents per version summarize the same work files of one commit, and
+  judges who do not know the versions score them. Two runs of one version differ by several points, so
+  a small gain proves nothing.
+
+Remove or merge a rule when you add one.
+
 ## Release
 
 `VERSION` and `package.json` carry the version, and `make pack` refuses a mismatch. The CLI and its

@@ -13,8 +13,9 @@ import { parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
 import { appCrewKeys, rootApp } from "../core/configuration/layout.ts";
+import { systemGit } from "../core/git.ts";
 import { appKey, retireRegistry, writtenRegistry } from "../registry/store.ts";
-import { type StoreServiceContext, withStore } from "../store/context.ts";
+import { journalRenames, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
@@ -23,6 +24,8 @@ import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
+import { listApps } from "../work/apps.ts";
+import { summarizedItems } from "../work/committed.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { retireText } from "./crewText.ts";
@@ -37,13 +40,15 @@ interface Entry {
 
 /**
  * What the app has open in the store: pending questions, open messages, started work.
- * `configured` names the apps whose work `work close` can settle.
+ * `configured` names the apps whose work `work close` can settle, and `summarized` the work that is
+ * over because summaries cover it.
  */
 function openItems(
   store: Store,
   app: string,
   crews: readonly string[],
   configured: (app: string) => boolean,
+  summarized: (app: string, id: string) => boolean,
 ): Entry[] {
   const open: Entry[] = [];
   for (const { id } of listQuestions(store, { crews, states: ["pending"] })) {
@@ -59,7 +64,8 @@ function openItems(
     if (
       startedAt != null &&
       finishedAt == null &&
-      (repository === app || (owner !== null && crews.includes(owner)))
+      (repository === app || (owner !== null && crews.includes(owner))) &&
+      !summarized(repository, id)
     ) {
       const close = `work close ${ref}`;
       const settle = configured(repository)
@@ -107,9 +113,15 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
     ? appCrewKeys(layout.config, app)
     : [...new Set(sessions.map(({ crew }) => crew))].sort();
   const states = await sessionStates(context, sessions);
+  const git = systemGit(context.env);
+  const apps = listApps(git, layout, journalRenames(layout));
+  const covers = summarizedItems(git);
+  const summarized = (name: string, id: string) =>
+    apps.some((entry) => entry.id === name && covers(entry, id));
   const found = await withStore(
     context,
-    (store) => openItems(store, app, crews, (id) => Object.hasOwn(layout.config.apps, id)),
+    (store) =>
+      openItems(store, app, crews, (id) => Object.hasOwn(layout.config.apps, id), summarized),
     { existingOnly: true },
   );
   const open = found.filter(({ kind }) => kind !== "work");

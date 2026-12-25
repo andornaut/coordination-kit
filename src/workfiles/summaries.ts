@@ -5,13 +5,12 @@ import { join } from "node:path";
 
 import { CONFIG_FILE_NAME, type SummaryLimits } from "../core/configuration/config.ts";
 import { WORK_ID, WORK_ID_SOURCE } from "../core/ids.ts";
-import { parseFrontMatter } from "./files.ts";
+import { parseFrontMatter, WORK_DIR } from "./files.ts";
 
 export const SUMMARY_DIR = join("docs", "summaries");
 /** The index of the summaries: their list and the work they cover. */
 export const SUMMARY_INDEX = "README.md";
-const SUMMARY_FIELDS = ["title", "read-when", "updated"] as const;
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const SUMMARY_FIELDS = ["title", "read-when"] as const;
 
 export type SummaryFindingCode =
   | "summaries-too-large"
@@ -189,10 +188,7 @@ function fieldProblem(name: string, text: string): string | null {
     return `${missing} is required`;
   }
   const expected = fileName(front.fields.title as string);
-  if (name !== expected) {
-    return `its title gives the file name ${expected}`;
-  }
-  return DATE.test(front.fields.updated as string) ? null : "updated must be a date, YYYY-MM-DD";
+  return name === expected ? null : `its title gives the file name ${expected}`;
 }
 
 /** What is wrong with the index, whose text is undefined when it does not exist; null if valid. */
@@ -223,16 +219,6 @@ export function writeIndex(covers: ReadonlySet<string>, root: string): void {
       rows.length === 0 ? "" : `\nEach link says when to read it.\n\n${rows.join("\n")}\n`
     }`,
   );
-}
-
-/** Set `updated` in the front matter of a summary; a text without front matter stays as it is. */
-export function stampUpdated(date: string, text: string): string {
-  const [, front, rest] = /^(---\n[\s\S]*?)(\n---(?:\n|$)[\s\S]*)$/u.exec(text) ?? [];
-  if (front === undefined) {
-    return text;
-  }
-  const kept = front.split("\n").filter((line) => !line.startsWith("updated:"));
-  return `${[...kept, `updated: ${date}`].join("\n")}${rest}`;
 }
 
 interface SummarySizes {
@@ -268,7 +254,7 @@ export function summaryWarnings(
         code: "summary-near-limit" as const,
         message:
           `is ${kilobytes(size)} of ${limits.maxFileKB} KB: ` +
-          `split the topic, or raise summaries.maxFileKB in ${CONFIG_FILE_NAME}`,
+          `ask the user whether to raise summaries.maxFileKB in ${CONFIG_FILE_NAME}`,
         path,
       })),
     ...(near(total, limits.maxTotalKB)
@@ -277,7 +263,7 @@ export function summaryWarnings(
             code: "summaries-near-limit" as const,
             message:
               `the summaries are ${kilobytes(total)} of ${limits.maxTotalKB} KB: ` +
-              `raise summaries.maxTotalKB in ${CONFIG_FILE_NAME}`,
+              `ask the user whether to raise summaries.maxTotalKB in ${CONFIG_FILE_NAME}`,
             path: SUMMARY_DIR,
           },
         ]
@@ -339,6 +325,10 @@ export function summaryFindings(limits: SummaryLimits, root: string): SummaryFin
   if (invalid !== null) {
     findings.push({ code: "summary-index-invalid", message: invalid, path: indexPath });
   }
+  // `summary close` writes the links once the summaries are done.
+  const pending = [...(coveredIds(root) ?? [])].some((id) =>
+    existsSync(join(root, WORK_DIR, `${id}.md`)),
+  );
   for (const name of summaryFiles(root)) {
     const path = join(SUMMARY_DIR, name);
     const text = readFileSync(join(root, path), "utf8");
@@ -346,7 +336,7 @@ export function summaryFindings(limits: SummaryLimits, root: string): SummaryFin
     if (problem !== null) {
       findings.push({ code: "summary-invalid", message: problem, path });
     }
-    if (index?.includes(`](${name})`) !== true) {
+    if (!pending && index?.includes(`](${name})`) !== true) {
       findings.push({ code: "summary-unlisted", message: `is not linked in ${indexPath}`, path });
     }
   }

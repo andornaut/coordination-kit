@@ -1,7 +1,6 @@
 ---
 title: Sessions and channels
 read-when: You change caller identity, joining, `/clear` handling, the wake server or crew check
-updated: 2026-12-24
 ---
 
 ## Current state

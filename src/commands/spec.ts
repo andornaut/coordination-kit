@@ -358,21 +358,21 @@ export const SPECS = {
   },
   "summary start": {
     forms: [
-      ["[APP]", "limit"],
       ["[APP]", "before"],
+      ["[APP]", "limit"],
     ],
     options: SUMMARY_START_OPTIONS,
     summary:
-      "list the closed work files that closed first, a count such as 50, a share such as 50% or " +
-      "those before a date, with instructions to consolidate them into docs/summaries",
-    values: { limit: "N|N%" },
+      "list the closed work files that closed before a date, or the first N to close, with " +
+      "instructions to consolidate them into docs/summaries",
+    values: { limit: "N" },
   },
   "summary close": {
     forms: [["[APP]", "uncited?"]],
     options: SUMMARY_CLOSE_OPTIONS,
     summary:
-      "check the summaries and write their index, then delete the work files they cover, the links " +
-      "to them and their store records, without committing; --uncited confirms IDs that no summary cites",
+      "check the summaries and write their index, then delete the work files they cover and the " +
+      "links to them, without committing; --uncited confirms IDs that no summary cites",
     values: { uncited: "IDS" },
   },
 } as const satisfies Readonly<Record<string, CommandSpec>>;

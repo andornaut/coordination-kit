@@ -1,7 +1,6 @@
 ---
 title: Messages and wakes
 read-when: You change sending, the inbox, closing or how unread messages wake a recipient
-updated: 2026-12-24
 ---
 
 ## Current state

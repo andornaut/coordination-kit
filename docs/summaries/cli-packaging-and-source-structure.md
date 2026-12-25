@@ -1,7 +1,6 @@
 ---
 title: CLI, packaging and source structure
 read-when: You change commands, configuration, exports, docs, module layout, tests or checks
-updated: 2026-12-24
 ---
 
 ## Current state

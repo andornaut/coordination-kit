@@ -128,9 +128,9 @@ they differ, and one that is not closed is planned work. An agent writes them as
 [`summary close`](commands.md#summary-close) deletes the work files they cover.
 
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
-with dashes. Its front matter has `title`, `read-when` (what a reader is about to change) and
-`updated` (a local date). Its sections are Current state, Decisions and Limits, without empty ones. A
-decision or limit names the work ID that made it, or links its source.
+with dashes. Its front matter has `title` and `read-when` (what a reader is about to change). Its
+sections are Current state, Decisions and Limits, without empty ones. A decision or limit names the
+work ID that made it, or links its source.
 
 `docs/summaries/README.md` is the index, which the two commands write. It links every summary, and its
 front matter has one field,
@@ -142,7 +142,7 @@ A summary belongs to no crew: whoever changes a rule updates the summary that st
 
 From 80% of a [size limit](configuration.md#apps-and-crews), `summary start`, `summary close` and
 [`check`](commands.md#check) warn: `summary-near-limit` for one file and `summaries-near-limit` for
-all of them. Raise the limit before the agent has to drop rules that still hold.
+all of them. The agent then asks the user whether to raise the limit, before it has to drop rules that hold.
 
 ## check
 
@@ -167,7 +167,7 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                           |
 | `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                    |
 | `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
-| `summary-unlisted`                                | The index links every summary, and `docs/README.md`, if there is one, links the index.                                                                                                                                                  |
+| `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                                           |
 | `summary-too-large`, `summaries-too-large`        | The summaries are within the app's [size limits](configuration.md#apps-and-crews).                                                                                                                                                      |
 | `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                 |
 

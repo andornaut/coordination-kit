@@ -1,6 +1,5 @@
 // `store prune`: replace the journal with the events that still carry live state and, with a
-// cutoff, those of the records that ended at or after it. `summary close` removes the events of the
-// work it deletes.
+// cutoff, those of the records that ended at or after it.
 import { type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { payloadText } from "../eventCodec.ts";
@@ -59,46 +58,6 @@ interface PruneResult {
   /** Events in the journal before and after the prune. */
   readonly events: { readonly before: number; readonly after: number };
   readonly head: { readonly seq: number; readonly hash: string };
-}
-
-/**
- * Remove what the store holds about the work items `refs`, each `APP:WORK_ID`, whose work files are
- * gone: their work events, and the closed messages that name no other work. Null when it holds
- * nothing about them.
- */
-export async function storeForget(
-  context: StoreServiceContext,
-  refs: ReadonlySet<string>,
-): Promise<PruneResult["events"] | null> {
-  return withStore(context, (store) => {
-    const about = (message: unknown) => {
-      const row = typeof message === "string" ? store.index.get("messages", [message]) : undefined;
-      if (row === undefined || isOpenMessageState(row.state)) {
-        return false;
-      }
-      const links = JSON.parse(row.links as string) as { kind: string; ref: string }[];
-      const named = [
-        ...(row.item == null ? [] : [row.item as string]),
-        ...links.filter(({ kind }) => kind === "work").map(({ ref }) => ref),
-      ];
-      return named.length > 0 && named.every((ref) => refs.has(ref));
-    };
-    const forgotten = ({ seq }: StoredEvent) => {
-      const { kind, payload } = store.eventAt(seq)!;
-      return WORK.has(kind)
-        ? refs.has(`${payloadText(payload, "repository")}:${payloadText(payload, "id")}`)
-        : (kind === "msg.sent" || kind === "msg.closed") && about(payload.id);
-    };
-    if (!store.events().some(forgotten)) {
-      return null;
-    }
-    let before = 0;
-    const { events } = store.rewrite((all) => {
-      before = all.length;
-      return all.filter((event) => !forgotten(event));
-    });
-    return { after: events, before };
-  });
 }
 
 /** Prune the store under its writer lock; with `before`, an instant, only what ended before it. */

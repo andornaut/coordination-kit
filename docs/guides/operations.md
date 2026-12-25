@@ -141,23 +141,17 @@ Closed work files pile up, and later ones reverse earlier ones. Replace the ones
 with a few [topic summaries](../reference/work-files.md#summaries). Run `summary start` and
 `summary close` in the same worktree, since each reads the summaries of the worktree it runs in:
 
-1. Ask an agent to run `ck summary start --limit 50%`, or with a count such as `--limit 50` or a
-   cutoff such as `--before 2026-11-01`, and to follow what it prints. It writes or updates
-   `docs/summaries/`. When a [size limit](../reference/configuration.md#apps-and-crews) is close,
-   the command warns and the agent asks you whether to raise it.
-2. The agent runs `ck summary close`, which dates the summaries, writes their index and checks them,
-   then deletes the work files they cover, the links to those files and their store records. It
-   refuses while a work file is cited by no summary, until the agent confirms that nothing in it was
-   lost. If the agent stops halfway, run `ck summary start` again: it resumes with the same files.
+1. Ask an agent to run `ck summary start --before 2026-11-01`, or `--limit 50` for the 50 files that
+   closed first, and to follow what it prints. It writes or updates `docs/summaries/`. When a
+   [size limit](../reference/configuration.md#apps-and-crews) is close, the command warns and the
+   agent asks you whether to raise it.
+2. The agent runs `ck summary close`, which writes the index of the summaries and checks them, then
+   deletes the work files they cover and the links to those files. It refuses while a work file is
+   cited by no summary, until the agent confirms that nothing in it was lost. If the agent stops
+   halfway, run `ck summary start` again: it resumes with the same files.
 3. Read the summaries, and any reference doc the agent moved a rule to. Git still has the deleted
-   files, but nothing restores the store records.
+   files.
 4. Commit the summaries and the deletions together, and land the commit on the default branch.
-5. In every other clone, pull the default branch, then run `ck summary close`. Until then that
-   clone's store keeps its records of the covered items.
-
-With [`workSync`](standalone.md#share-work-through-git), a sync that runs before the commit is on
-the clone's default branch brings the deleted store records back, and every work command that
-records a change runs a sync. Run `ck summary close` again after the commit to remove them.
 
 Repeat the steps when closed work has piled up again. The agent then corrects the existing summaries
 from the newer work files.

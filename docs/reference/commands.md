@@ -665,11 +665,11 @@ the registry keeps its sessions has those sessions removed.
   each blocker as `KIND ID`, and the line adds `app` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
 
-  | Kind              | ID            | Blocks while                                                                      |
-  | ----------------- | ------------- | --------------------------------------------------------------------------------- |
-  | `session`         | session name  | A session of the app is known to run.                                             |
-  | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown. |
-  | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished.  |
+  | Kind              | ID            | Blocks while                                                                                                                     |
+  | ----------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+  | `session`         | session name  | A session of the app is known to run.                                                                                            |
+  | `session-unknown` | session name  | The Codex control socket does not answer, so whether the session runs is unknown.                                                |
+  | `work`            | `APP:WORK_ID` | A work item of the app, or owned by one of its crews, is started and unfinished, and no summary on the default branch covers it. |
 
   `work close` reads the item's work file through its configured app, so started work is settled
   before the retirement. For an app that is not configured, `settle` says to add it to
@@ -1028,8 +1028,9 @@ formats. In the JSON each item has its app, title, owner, milestone,
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
-`superseded`. A store record of a configured app without a work file keeps its item. Of an app that is not
-configured, as after [app retire](#app-retire), only the started, unfinished records are listed. The JSON is
+`superseded`. A store record of a configured app without a work file keeps its item, unless the
+[summaries](#summaries) on the default branch cover it. Of an app that is not configured, as after
+[app retire](#app-retire), only the started, unfinished records are listed. The JSON is
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
@@ -1355,35 +1356,37 @@ there.
 ### summary start
 
 ```text
-coordination-kit summary start [APP] --limit N|N%
 coordination-kit summary start [APP] --before DATE
+coordination-kit summary start [APP] --limit N
 ```
 
 Lists the closed work files of the default branch that closed first, tells the agent how to
 summarize them, and writes their IDs to `covers` of the index. An item closed when the newest commit
 that set its present `status` was made. Until [summary close](#summary-close) deletes the covered
-files, every `summary start` resumes with the same ones; to give up, restore `docs/summaries/` with
-Git.
+files, every `summary start` resumes with the same ones. To drop a file from the run, remove its ID
+from `covers`; delete the index when no ID is left.
 
-- `--limit` takes a count such as `50`, or a share such as `50%`, rounded up, of the closed work
-  files that are not `waiting`.
 - `--before` takes a date or a timestamp with a timezone and selects what closed before it.
+- `--limit` takes a count, such as `50`, of the files that closed first.
 - One run takes at most 80 KB of work files, or one larger file, so an agent can read them all. After
-  `summary close`, repeat `summary start` for the rest; one commit can hold all runs.
-- An item the store still tracks waits for its [work close](#work-close); `waiting` lists it.
+  `summary close`, run the `summary start` that it prints for the rest; one commit can hold all runs.
+- An item the store still tracks waits for its [work close](#work-close), and so does a work file
+  that supersedes one, because that close needs it. `waiting` lists both.
 - The JSON is `{schema, app, bytes, directory, docs, firstClosedAt, instructions, limits, postponed,
 remaining, resumed, summaries, summaryBytes, waiting, warnings}`.
   - `docs` lists `{id, path, title, closedAt, namedBy, supersededBy}` in closing order.
     `namedBy` holds the work files that name it and closed later or are open, and `supersededBy`
     those whose `supersedes` does.
-  - `firstClosedAt` is when the first of the `remaining` files closed, or null.
-  - `postponed` counts the selected files left for the next run.
+  - `firstClosedAt` is when the first of the listed and `remaining` files closed, or null.
+  - `postponed` counts the selected files left for the next run. It is null when the run resumes,
+    because the selection is not recorded.
   - `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is the
     size of the present summaries without the index, which counts towards `maxTotalKB`.
   - `instructions` is null when nothing is selected.
   - `warnings` names each limit that is [close](work-files.md#summaries) or exceeded, and a
     `docs/README.md` that does not link the index.
-- `summary-index-invalid` refuses an index without a valid `covers`.
+- `summary-index-invalid` refuses an index without a valid `covers`, and `work-file-missing` a
+  selected file that the worktree lacks: merge the default branch there first.
 
 ### summary close
 
@@ -1391,41 +1394,33 @@ remaining, resumed, summaries, summaryBytes, waiting, warnings}`.
 coordination-kit summary close [APP] [--uncited IDS]
 ```
 
-While covered work files exist, it first sets `updated` in each changed summary and writes the index
-from the titles and `read-when` lines. It then checks the summaries and, without a problem:
+While covered work files exist, it first writes the index from the titles and `read-when` lines. It
+then checks the summaries and, without a problem:
 
 - replaces each link to a covered work file with a link to the summary that cites its ID, else with
-  the ID. A link text that is only the ID gains the title of the summary. A URL of another
-  revision than the default branch stays;
-- deletes the covered work files from the worktree;
-- deletes what the store holds about the covered items: their work events and the closed messages that
-  name no other work. Questions stay.
+  the ID, or in a link definition with a link to the index. A link text that is only the ID gains the
+  title of the summary. A URL of another revision than the default branch stays;
+- deletes the covered work files from the worktree.
 
-It does not commit: the user reads the summaries after it, then commit them and the deletions
-together. Git can restore the files, but not the store records. Links from other repositories stay.
+It does not commit. Commit the summaries and the deletions together once the user has read the
+summaries; Git can restore the files. The store keeps its records of the items, but [work
+list](#work-list) leaves them out once the default branch has the summaries without the work files.
+Links from other repositories stay.
 
-Each covered ID, and each ID that the summaries on the default branch cite, must be cited in a
-summary. `--uncited` confirms the others, as IDs and ranges such as `"ck-0001 to ck-0004, ck-0009"`:
-nothing in them holds that no document states.
+Each covered ID must be cited in a summary. `--uncited` confirms the others, as IDs and ranges such
+as `"ck-0001 to ck-0004, ck-0009"`: nothing in them holds that no document states.
 
-Repeating it does what remains, such as removing the records from the store of another clone that
-pulled the deletions. With [`workSync`](configuration.md#apps-and-crews), a [work sync](#work-sync)
-imports the published records again while the clone's default branch still has the work files; run
-`summary close` again once it does not.
+The text names the deleted IDs. The JSON is `{schema, app, directory, deleted, problems, relinked,
+warnings}`, with the deleted IDs as `deleted` and the files with replaced links as `relinked`. With
+any problem it deletes nothing and exits 1. The problems are those [check](work-files.md#check)
+reports for summaries, and:
 
-The text names the deleted IDs. The JSON is `{schema, app, directory, deleted, events, problems,
-relinked, warnings}`, with the deleted IDs as `deleted`, the files with
-replaced links as `relinked`, and `events` as `{before, after}`, or null when none
-were removed. With any problem it deletes nothing and exits 1. The problems are those
-[check](work-files.md#check) reports for summaries, and:
-
-| Code                     | Problem                                                                                                                                |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                                                                              |
-| `summarized-linked`      | A link definition names a work file about to be deleted that no summary cites.                                                         |
-| `summarized-open`        | A covered item is not closed in its work file or in the store.                                                                         |
-| `summarized-uncited`     | No summary cites a covered ID, or one cited before, and `--uncited` does not name it.                                                  |
-| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. Links that an earlier close replaced are allowed. |
+| Code                     | Problem                                                                                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `summarized-dropped`     | The index lacks IDs that it covers on the default branch.                                                                                                  |
+| `summarized-open`        | A covered item whose work file is on the default branch is not closed there or in the store.                                                               |
+| `summarized-uncited`     | No summary cites a covered ID, and `--uncited` does not name it.                                                                                           |
+| `summarized-uncommitted` | A covered work file differs from the default branch, so Git would not keep its text. Whitespace and the links that an earlier close replaced do not count. |
 
 ## Store
 

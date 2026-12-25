@@ -1,7 +1,6 @@
 ---
 title: Work and questions
 read-when: You change work files, work commands, questions, initialization, AI review or closing
-updated: 2026-12-24
 ---
 
 ## Current state

@@ -34,26 +34,24 @@ function warningLines(app: string, warnings: Plan["warnings"]): string[] {
   );
 }
 
-const LIMIT = /^([1-9][0-9]{0,5})(%?)$/u;
-
 function selection(values: Values): SummarySelection {
   const [before, limit] = [text(values, "before"), text(values, "limit")];
   if ((limit === undefined) === (before === undefined)) {
-    throw new Usage("give one of --limit and --before");
+    throw new Usage("give one of --before and --limit");
   }
   if (before !== undefined) {
     return { before: isoInstant(before, "--before") };
   }
-  const [, number, percent] = LIMIT.exec(limit!) ?? [];
-  const value = Number(number);
-  if (number === undefined || (percent === "%" && value > 100)) {
-    throw new Usage("--limit takes 1 to 999999, or 1% to 100%");
+  if (!/^[1-9][0-9]{0,5}$/u.test(limit!)) {
+    throw new Usage("--limit takes 1 to 999999");
   }
-  return percent === "%" ? { percent: value } : { count: value };
+  return { count: Number(limit) };
 }
 
 const noted = (relation: string, ids: readonly string[]) =>
   ids.length === 0 ? "" : ` (${relation} ${formatCovers(ids)})`;
+
+const index = join(SUMMARY_DIR, SUMMARY_INDEX);
 
 function startText(plan: Plan): string {
   const {
@@ -73,7 +71,9 @@ function startText(plan: Plan): string {
     warnings,
   } = plan;
   const held =
-    waiting.length === 0 ? [] : [`Left out until work close records them: ${waiting.join(", ")}`];
+    waiting.length === 0
+      ? []
+      : [`Left out until work close records them or what they supersede: ${waiting.join(", ")}`];
   const stay = `Closed work files that stay: ${remaining}`;
   if (instructions === null) {
     return textOf([
@@ -85,7 +85,13 @@ function startText(plan: Plan): string {
     ]);
   }
   return textOf([
-    ...(resumed ? ["Resuming the summary start that is not closed yet"] : []),
+    ...(resumed
+      ? [
+          "Resuming the summary start that is not closed yet, whose selection may hold more files",
+          `To drop a work file from it, remove its ID from covers in ${index}; ` +
+            "delete the index, not the work file, when no ID is left",
+        ]
+      : []),
     `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
     ...docs.map(({ closedAt, namedBy, path, supersededBy, title }) =>
@@ -100,19 +106,17 @@ function startText(plan: Plan): string {
       ].join(""),
     ),
     `Directory: ${directory}`,
-    ...(resumed
-      ? []
-      : [`Wrote ${join(SUMMARY_DIR, SUMMARY_INDEX)}, which now covers these work files`]),
+    ...(resumed ? [] : [`Wrote ${index}, which now covers these work files`]),
     `Existing summaries: ${
       summaries.length === 0
         ? "none"
         : `${(summaryBytes / 1024).toFixed(1)} of ${limits.maxTotalKB} KB: ${summaries.join(", ")}`
     }`,
-    ...(postponed === 0
+    ...(postponed === null || postponed === 0
       ? []
       : [
-          `Left for the next run: ${postponed}. After summary close, repeat summary start for them; ` +
-            "one commit can hold all runs",
+          `Left for the next run: ${postponed}. After summary close, run ` +
+            `summary start ${app} --limit ${postponed}; one commit can hold all runs`,
         ]),
     stay,
     ...held,
@@ -124,15 +128,7 @@ function startText(plan: Plan): string {
   ]);
 }
 
-function closeText({
-  app,
-  deleted,
-  directory,
-  events,
-  problems,
-  relinked,
-  warnings,
-}: Closed): string {
+function closeText({ app, deleted, directory, problems, relinked, warnings }: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
@@ -156,16 +152,11 @@ function closeText({
       ? []
       : [
           `Replaced the links to them in ${relinked.join(", ")}: read the changed lines with git diff ` +
-            "and reword each link text that promises more than the summary holds",
+            "and, except in work files, reword each link text that promises more than the summary holds",
         ]),
-    ...(events === null
-      ? []
-      : [
-          `Removed ${counted(events.before - events.after, "store event").toLowerCase()} about summarized work`,
-        ]),
-    ...(deleted.length === 0 && events === null
+    ...(deleted.length === 0
       ? [
-          `Nothing to close for ${app}: ${join(directory, SUMMARY_DIR, SUMMARY_INDEX)} ` +
+          `Nothing to close for ${app}: ${join(directory, index)} ` +
             "covers no work file that still exists",
         ]
       : []),

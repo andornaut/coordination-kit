@@ -1,11 +1,14 @@
 // Links to work files that `summary close` deletes, in the Markdown files that stay.
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 
 import type { GitRunner } from "../core/git.ts";
+import { WORK_ID_SOURCE } from "../core/ids.ts";
 
 const INLINE = /\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"\n]*")?\)/gu;
 const REFERENCE = /^(\s{0,3}\[[^\]]+\]:\s*)<?([^\s>]+)>?/gmu;
+const NOTED_ID = new RegExp(` \\((${WORK_ID_SOURCE})\\)`, "gu");
+const TITLED_ID = new RegExp(`^(${WORK_ID_SOURCE}) \\(.*\\)$`, "u");
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/iu;
 
 /** The summary that cites a deleted work file. */
@@ -17,22 +20,21 @@ interface Home {
 interface Relinked {
   readonly path: string;
   readonly text: string;
-  /** Reference definitions of a deleted file that no summary cites: nothing can replace them. */
-  readonly left: readonly { readonly id: string; readonly line: number }[];
 }
 
 /**
  * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by path
  * or repository URL, with those links replaced: by the summary in `homes` that cites the ID, else by
- * the text of the link and the ID. A link text that is only the ID gains the title of the summary. A
- * file in `homes` itself names the ID without a link. A URL of another revision than `branch` stays:
- * the file still exists there.
+ * the text of the link and the ID, or in a link definition by `index`, the index of the summaries. A
+ * link text that is only the ID gains the title of the summary. A file in `homes` itself names the ID
+ * without a link. A URL of another revision than `branch` stays: the file still exists there.
  */
 export function relink(
   git: GitRunner,
   branch: string,
   gone: ReadonlyMap<string, string>,
   homes: ReadonlyMap<string, Home>,
+  index: string,
   top: string,
 ): Relinked[] {
   const summaries = new Set([...homes.values()].map((home) => home.path));
@@ -50,47 +52,58 @@ export function relink(
     .sort()
     .flatMap((path) => {
       const before = readFileSync(join(top, path), "utf8");
-      const left: { id: string; line: number }[] = [];
-      /** The deleted file a link names, with the link to its summary, if one cites it. */
+      /** The deleted item a link names, the summary that cites it, and `to`, a link of the same form. */
       const resolve = (link: string) => {
         const target = link.replace(/[#?].*$/u, "");
-        const file = ABSOLUTE.test(target)
+        const absolute = ABSOLUTE.test(target);
+        const file = absolute
           ? [...gone.keys()].find((name) => target.endsWith(`/${branch}/${name}`))
           : posix.normalize(posix.join(dirname(path), target));
         const id = file === undefined ? undefined : gone.get(file);
-        if (id === undefined) {
-          return undefined;
-        }
-        const home = summaries.has(path) ? undefined : homes.get(id);
-        if (home === undefined) {
-          return { id };
-        }
-        const to = ABSOLUTE.test(target)
-          ? target.slice(0, -file!.length) + home.path
-          : posix.relative(dirname(path), home.path);
-        return { id, title: home.title, to };
+        return id === undefined
+          ? undefined
+          : {
+              home: summaries.has(path) ? undefined : homes.get(id),
+              id,
+              to: (other: string) =>
+                absolute
+                  ? target.slice(0, -file!.length) + other
+                  : posix.relative(dirname(path), other),
+            };
       };
-      const inline = before.replaceAll(INLINE, (whole, label: string, link: string) => {
-        const found = resolve(link);
-        if (found === undefined) {
-          return whole;
-        }
-        if (found.to !== undefined) {
-          const name = label === found.id ? `${label} (${found.title})` : label;
-          return `[${name}](${found.to})`;
-        }
-        return label.includes(found.id) ? label : `${label} (${found.id})`;
-      });
-      const text = inline.replaceAll(
-        REFERENCE,
-        (whole, start: string, link: string, at: number) => {
+      const text = before
+        .replaceAll(INLINE, (whole, label: string, link: string) => {
           const found = resolve(link);
-          if (found !== undefined && found.to === undefined) {
-            left.push({ id: found.id, line: inline.slice(0, at).split("\n").length });
+          if (found === undefined) {
+            return whole;
           }
-          return found?.to === undefined ? whole : `${start}${found.to}`;
-        },
-      );
-      return text === before && left.length === 0 ? [] : [{ left, path, text }];
+          const { home, id, to } = found;
+          if (home !== undefined) {
+            return `[${label === id ? `${id} (${home.title})` : label}](${to(home.path)})`;
+          }
+          return label.includes(id) ? label : `${label} (${id})`;
+        })
+        .replaceAll(REFERENCE, (whole, start: string, link: string) => {
+          const found = resolve(link);
+          return found === undefined ? whole : start + found.to(found.home?.path ?? index);
+        });
+      return text === before ? [] : [{ path, text }];
     });
+}
+
+/**
+ * `text` without whitespace, the dashes of a table and what `relink` changes in links to the deleted
+ * items `gone`: equal for a file before and after a relink and a formatter, and not after an edit of
+ * its words. The targets of links to summaries do not count.
+ */
+export function withoutLinks(gone: ReadonlySet<string>, text: string): string {
+  const replaced = (link: string) =>
+    link.includes("summaries/") || gone.has(basename(link.replace(/[#?].*$/u, ""), ".md"));
+  return text
+    .replaceAll(INLINE, (whole, label: string, link: string) =>
+      replaced(link) ? label.replace(TITLED_ID, "$1") : whole,
+    )
+    .replaceAll(REFERENCE, (whole, start: string, link: string) => (replaced(link) ? start : whole))
+    .replaceAll(NOTED_ID, (whole, id: string) => (gone.has(id) ? "" : whole))
+    .replaceAll(/\s|-{3,}/gu, "");
 }

@@ -1,20 +1,14 @@
 // Every configured app's work items: each work file on its app's default branch joined with its
 // store record, the inventory `work list` reads, with one work-file read per app and one read of
 // the store. Read-only; it reads no Git history.
-import { basename } from "node:path";
-
 import { loadLayout } from "../core/configuration/layout.ts";
-import { type GitRunner, readFilesAt, refTip } from "../core/git.ts";
+import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { type App, appNamed, defaultBranchRef, listApps, workDirectory } from "../work/apps.ts";
+import { type App, appNamed, defaultBranchRef, listApps } from "../work/apps.ts";
+import { committedWorkFiles, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
-import {
-  CONVENTION_FILE,
-  fieldIds,
-  type FrontMatterValue,
-  parseFrontMatter,
-} from "../workfiles/files.ts";
+import { fieldIds, type FrontMatterValue, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
@@ -143,20 +137,11 @@ function appItems(
   app: App,
   storeWork: Pick<StoreWorkSnapshot, "records">,
 ): InventoryItem[] {
-  const directory = workDirectory(app);
-  const files = readFilesAt(git, app.checkout!, defaultBranchRef(app), directory);
-  const works = [...files]
-    // Work files sit directly in the work directory; subdirectories hold index pages.
-    .filter(
-      ([path]) =>
-        path === `${directory}/${basename(path)}` &&
-        path.endsWith(".md") &&
-        basename(path) !== CONVENTION_FILE,
-    )
+  const works = [...committedWorkFiles(git, app)]
     .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([path, body]) => {
+    .map(([stem, body]) => {
       const fields = parseFrontMatter(body)?.fields ?? {};
-      return { fields, id: text(fields.id) ?? basename(path, ".md") };
+      return { fields, id: text(fields.id) ?? stem };
     });
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it.
@@ -210,7 +195,10 @@ function readApp(
   }
 }
 
-/** Every configured app's items, open and closed, and the store records without a work file. */
+/**
+ * Every configured app's items, open and closed, and the store records without a work file, other
+ * than those the app's summaries cover.
+ */
 export function collectInventory(git: GitRunner, root: string): WorkInventory {
   const layout = loadLayout(root);
   const apps = listApps(git, layout, journalRenames(layout));
@@ -226,14 +214,16 @@ export function collectInventory(git: GitRunner, root: string): WorkInventory {
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
-  // A record whose work file left the default branch, or whose app cannot be read or is not
-  // configured. An app that is not configured, as after `app retire`, lists only its started and
-  // unfinished records.
+  // A record whose work file left the default branch without a summary that covers it, or whose app
+  // cannot be read or is not configured. An app that is not configured, as after `app retire`, lists
+  // only its started and unfinished records.
+  const summarized = summarizedItems(git);
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
     const configured = named(record.repository);
     const app = configured?.id ?? record.repository;
     const live = record.startedAt != null && record.finishedAt == null;
-    return listed.has(`${app}\n${record.id}`) || (configured === undefined && !live)
+    return listed.has(`${app}\n${record.id}`) ||
+      (configured === undefined ? !live : summarized(configured, record.id))
       ? []
       : [
           inventoryItem(app, record.id, record, {
