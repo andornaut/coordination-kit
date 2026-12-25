@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 
 import { parseAddress } from "../core/address.ts";
-import type { Io, Rendered } from "../core/cli/io.ts";
+import type { Handler, Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { localGit } from "../core/git.ts";
@@ -85,6 +85,7 @@ export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
   reason: { type: "string" },
 } as const;
+export const WORK_REVIEW_OPTIONS = { instructions: { type: "boolean" } } as const;
 export const WORK_READY_OPTIONS = {
   evidence: { multiple: true, type: "string" },
   summary: { type: "string" },
@@ -290,7 +291,7 @@ export const workReady = transition(
   readyText,
 );
 
-export const workReview = verb(
+const reviewItem = verb(
   "work review",
   {},
   (context, _values, item) => {
@@ -323,13 +324,16 @@ export const workReview = verb(
   },
 );
 
-/** It reads no root, so an agent can use the standard for any review. */
-export const workReviewInstructions = verbFamily(() => null)(
-  "work review-instructions",
-  {},
+/** `work review --instructions` reads nothing else, so an agent can use them for any review. */
+const reviewInstructions = verbFamily(() => null)(
+  "work review",
+  WORK_REVIEW_OPTIONS,
   () => ({ instructions: REVIEW_INSTRUCTIONS, schema: 1 }),
   ({ instructions }) => instructions,
 );
+
+export const workReview: Handler = (io, root, args) =>
+  (args.includes("--instructions") ? reviewInstructions : reviewItem)(io, root, args);
 
 export const workClose = transition(
   "work close",

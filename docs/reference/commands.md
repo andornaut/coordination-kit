@@ -1170,6 +1170,7 @@ took, else the next step of the change, as for [work take](#work-take).
 
 ```text
 coordination-kit work review WORK
+coordination-kit work review --instructions
 ```
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` against its merge
@@ -1192,15 +1193,9 @@ runs, it refuses with `ai-review-no-reviewer` (exit 3). See
 `work ready APP:WORK_ID --summary TEXT --evidence REF` when the review passed, is advisory or is
 off, else null.
 
-### work review-instructions
-
-```text
-coordination-kit work review-instructions
-```
-
-Prints the instructions that [work review](#work-review) gives a reviewer without `instructions` of
-its own, for an agent that reviews a change outside a work item. It reads no configuration and runs
-in any directory. The JSON is `{schema, instructions}`, with the same text.
+`--instructions` prints only the instructions of a reviewer that has none of its own, for an agent
+that reviews a change outside a work item. It reads nothing else and runs in any directory. The JSON
+is `{schema, instructions}`, with the same text.
 
 ### work ready
 
@@ -1404,7 +1399,8 @@ remaining, resumed, summaries, summaryBytes, waiting, warnings}`.
     because the selection is not recorded.
   - `limits` holds the app's [size limits](configuration.md#apps-and-crews). `summaryBytes` is the
     size of the present summaries without the index, which counts towards `maxTotalKB`.
-  - `instructions` is null when nothing is selected.
+  - `instructions` is what the text prints last, under `For agents:`, and null when nothing is
+    selected.
   - `warnings` names each limit that is [close](work-files.md#summaries) or exceeded, and a
     `docs/README.md` that does not link the index.
 - `summary-index-invalid` refuses an index without a valid `covers`, and `work-file-missing` a

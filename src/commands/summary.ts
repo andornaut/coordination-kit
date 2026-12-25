@@ -122,10 +122,10 @@ function startText(plan: Plan): string {
     stay,
     ...held,
     ...warningLines(app, warnings),
-    "",
-    ...instructions.trimEnd().split("\n"),
-    "",
     ...nextLine(`summary close ${app}, which checks the summaries and deletes these work files`),
+    "",
+    "For agents:",
+    ...instructions.trimEnd().split("\n"),
   ]);
 }
 

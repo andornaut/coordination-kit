@@ -18,6 +18,7 @@ import {
   WORK_LIST_OPTIONS,
   WORK_NEW_OPTIONS,
   WORK_READY_OPTIONS,
+  WORK_REVIEW_OPTIONS,
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
@@ -302,16 +303,11 @@ export const SPECS = {
     summary: "clear a work-file item's open block",
   },
   "work review": {
-    forms: [["WORK"]],
-    options: {},
-    summary: "review the checkout HEAD as the item's candidate",
-  },
-  "work review-instructions": {
-    forms: [[]],
-    options: {},
+    forms: [["WORK"], ["instructions"]],
+    options: WORK_REVIEW_OPTIONS,
     summary:
-      "print the instructions that AI review gives a reviewer by default, for any review; " +
-      "it reads no configuration",
+      "review the checkout HEAD as the item's candidate; --instructions prints only what a " +
+      "reviewer is told by default, for any review, and reads nothing else",
   },
   "work ready": {
     forms: [["WORK", "summary", "evidence"]],

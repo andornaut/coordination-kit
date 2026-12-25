@@ -166,7 +166,10 @@ describe("summary start and close", () => {
       /^Resuming [^\n]+\nTo drop a work file [^\n]+; delete the index, not the work file, /u,
     );
     expect(out).toContain("2 closed work files of sample-kit to summarize");
-    expect(out).toContain("Next: summary close sample-kit");
+    // What the agent is told comes last.
+    expect(out).toMatch(
+      /\nNext: summary close sample-kit, [^\n]+\n\nFor agents:\nWork files record /u,
+    );
     // An item that reopened counts from its last close.
     for (const status of ["approved", "done"]) {
       commit(fixture.kit, "Reopen, then close", {

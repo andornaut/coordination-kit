@@ -42,7 +42,8 @@ commands; this page states the rules they follow.
 11. **JSON output** is one compact line, camelCase, with `schema` first. A command whose output
     only a program reads has one format.
 12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--evidence REF`, `--harness HARNESS`,
-    `--session NAME` and `--timeout DURATION` with a unit. Usage shows a repeatable flag as
+    `--session NAME`, `--timeout DURATION` with a unit and `--instructions`, which prints only a
+    command's [instructions for agents](../design/coordination.md#output-for-agents). Usage shows a repeatable flag as
     `[--flag VALUE]...`, and help starts with lowercase `usage:`.
 
 `check` is static validation of configuration and files, with no network. A destructive bulk

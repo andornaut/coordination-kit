@@ -77,7 +77,7 @@ Review reads the configuration, the instructions it names and the item's work fi
 ### Give a reviewer its instructions
 
 A reviewer without `instructions` follows the ones that Coordination Kit ships, which
-[`work review-instructions`](../reference/commands.md#work-review-instructions) prints. An agent
+[`work review --instructions`](../reference/commands.md#work-review) prints. An agent
 can run that command for any other review too.
 
 To replace them for one reviewer, set its `instructions` to a file tracked in the app's checkout,

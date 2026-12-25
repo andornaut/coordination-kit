@@ -153,7 +153,7 @@ describe("the verb wrapper", () => {
       code: EXIT_USAGE,
       err:
         'coordination-kit: unknown command "lst"; work takes list, show, history, new, take, drop, ' +
-        "block, unblock, review, review-instructions, ready, close, sync\nHint: run coordination-kit work --help\n",
+        "block, unblock, review, ready, close, sync\nHint: run coordination-kit work --help\n",
       out: "",
     });
     expect(await run({}, root, "bogus")).toEqual({

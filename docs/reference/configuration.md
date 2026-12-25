@@ -219,7 +219,7 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
   names is refused with `ai-review-no-reviewer`. A string `model` is `config-invalid`.
 - `instructions` is optional: a file tracked in the app's checkout, relative to its root, such as
   `docs/review/security.md`. Without it the reviewer follows the instructions that
-  [work review-instructions](commands.md#work-review-instructions) prints.
+  [`work review --instructions`](commands.md#work-review) prints.
 
 ## CI
 
