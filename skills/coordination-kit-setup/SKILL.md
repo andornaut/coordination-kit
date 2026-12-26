@@ -85,13 +85,14 @@ covers steps 4 and 5, but not folder trust or a remote repository.
    its other roles were removed.
 5. Write the instructions of each new role in the file that the command lists, `docs/roles/ROLE.md`: what the role
    does, what it leaves to others, and to whom it hands its work. Five to ten lines, from what the user told you.
-6. For `bypass`, set `"launch": { "mode": "bypass" }` in `coordination-kit.json`. Pi and Pi Roam always run without
+6. For `bypass`, set `"launch": { "mode": "bypass" }` in `coordination-kit.json`. If the user's
+   other workspaces share further `launch` settings, such as `remoteControl`, copy them. Pi and Pi Roam always run without
    prompts.
 7. Run `npx --no-install coordination-kit check`. `remote-missing` is no obstacle: only publishing needs a Git remote.
    Offer to create one, and do so only if the user agrees and says whether it is private. For `branch-unresolved`, run
    the command that the message names. Fix any other problem first; its message names the fix.
 8. Commit the files that the commands list, `package.json`, `package-lock.json`, `.gitignore` and your edits, each
-   in its own repository. Commit nothing else, and do not push.
+   in its own repository. Commit nothing else. Push only if the user asked for it or their instructions say so.
 
 Write no other settings by hand when a command does it.
 
@@ -106,6 +107,8 @@ Write no other settings by hand when a command does it.
    line that `init` or `project add` printed, `... session join PROJECT`, and follow what it prints. `session start` would
    create a second session there instead. If `status` then reports `group-unverified` for your session, run the
    `session regroup` command that it names. The kit does it once your turn has ended, so do not wait for it.
+   If it reports your session as `unknown`, ask the user to exit it and run `npx --no-install coordination-kit session start`
+   in the folder that holds the workspace, which resumes this conversation where the kit can wake it.
 3. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
    none of that harness.
 4. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and

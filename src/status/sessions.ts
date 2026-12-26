@@ -24,7 +24,9 @@ export interface StatusSession extends SessionFacts {
 const OUTSIDE = "It runs, but in no tmux pane of the kit";
 const LOADED = "No tmux pane shows it, but the Codex app server has its conversation loaded";
 const NO_SOCKET = "No tmux pane shows it, and the Codex control socket does not answer";
-const UNPROVEN = "No tmux pane shows it, and without a wake server nothing tells whether it runs";
+const UNPROVEN =
+  "No tmux pane shows it, and without a wake server nothing tells whether it runs. " +
+  "If it does, exit it, then run session start";
 const UNCHECKED = "Whether it runs could not be checked";
 
 /** The state of a session that no pane shows running. */
