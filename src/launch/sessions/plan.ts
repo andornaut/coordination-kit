@@ -27,8 +27,9 @@ export function marker(name: string, harness: string, conversation: string): str
 }
 
 /**
- * Whether a launch made PANE for the session NAME. The marker can name another of its
- * CONVERSATIONS than the pane does, when a change of the markers was cut off.
+ * Whether a launch made PANE for the session NAME with one of its CONVERSATIONS. Workspaces can
+ * share a tmux session, so another root's pane can have the same name. The marker can name another
+ * of the conversations than the pane does, when a change of the markers was cut off.
  */
 export function managedPane(
   pane: Pane,
@@ -40,9 +41,8 @@ export function managedPane(
     pane.name === name &&
     pane.harness === harness &&
     typeof pane.conversation === "string" &&
-    [pane.conversation, ...conversations].some(
-      (conversation) => pane.marker === marker(name, harness, conversation),
-    )
+    conversations.has(pane.conversation) &&
+    [...conversations].some((conversation) => pane.marker === marker(name, harness, conversation))
   );
 }
 
@@ -344,8 +344,7 @@ interface PlanOptions {
 
 /**
  * Plan each of the sessions NAMES from PANES and PROCESSES. A session is identified by its
- * conversation and its name, never by its directory or its title, which it shares with the others
- * of its role.
+ * conversation, never by its directory, its title or its tmux session, which others can share.
  */
 export function plan(
   sessionList: SessionList,
@@ -358,17 +357,13 @@ export function plan(
   );
 }
 
-/** Which panes and processes belong to the session ENTRY, whose window is in TMUX-SESSION. */
-function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[]) {
-  const { conversation, cwd, harness, name, title } = entry;
+/** Which panes and processes belong to the session ENTRY. */
+function sessionMatcher(entry: SessionEntry) {
+  const { conversation, cwd, harness, name } = entry;
   const lineage = conversationsOf(entry);
   const own = (candidate: string | null | undefined): boolean =>
     typeof candidate === "string" && lineage.has(candidate);
-  // A project can have the title of another project's role, so the marker decides when there is one.
-  const inWindow = (pane: Pane): boolean =>
-    pane.tmuxSession === tmuxSession && pane.window === title && (!pane.name || pane.name === name);
-  const managed = (pane: Pane): boolean =>
-    pane.tmuxSession === tmuxSession && managedPane(pane, name, harness, lineage);
+  const managed = (pane: Pane): boolean => managedPane(pane, name, harness, lineage);
   // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
   // command line says.
   const needsProof = harness === "vibe" || harness === "pi";
@@ -379,17 +374,10 @@ function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[])
     proof?.startTime === frontend.startTime;
   const proven = (pane: Pane, frontend: ProcessInfo): boolean =>
     managed(pane) && proves(frontend) && proof?.cwd === cwd;
-  // Without a current proof, an old Vibe conversation in the session's own pane blocks a relaunch.
-  const marked = new Set(
-    harness === "vibe" ? panes.filter(managed).map((pane) => pane.conversation) : [],
-  );
   const ownFrontend = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
-    (own(frontend.conversation) ||
-      (frontend.conversation !== undefined && marked.has(frontend.conversation)) ||
-      (harness === "pi" && proves(frontend)) ||
-      panes.some((pane) => proven(pane, frontend)));
-  return { inWindow, managed, needsProof, own, ownFrontend, proof, proven, proves };
+    (own(frontend.conversation) || (proof !== null && proves(frontend)));
+  return { managed, needsProof, own, ownFrontend, proof, proven, proves };
 }
 
 type SessionMatcher = ReturnType<typeof sessionMatcher>;
@@ -445,14 +433,11 @@ function sessionOutcome(
   unreadable: ProcessInfo | undefined,
 ): Outcome {
   const { cwd, harness, name } = entry;
-  const { inWindow, own } = matcher;
+  const { own } = matcher;
   const blocked = (reason: string) => ({ state: "blocked" as const, reason });
   // The frontend of this pane has exited, so the pane can launch the session again.
   const reusable = (exited: Pane): boolean =>
-    (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
-    // A dead pane in the session's window, or with its conversation under an earlier name, has
-    // nothing left to preserve.
-    (exited.dead === true && (inWindow(exited) || own(exited.conversation)));
+    exited.name === name && exited.harness === harness && own(exited.conversation);
   if (unreadable) {
     return blocked(`Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`);
   }
@@ -494,15 +479,15 @@ function sessionOutcome(
   if (!pane) {
     return { state: "missing" };
   }
-  return reusable(pane)
-    ? { state: "dead" }
-    : blocked("The dead pane does not belong to this session");
+  // A dead pane has nothing left to preserve, also with the session's conversation under an earlier
+  // name.
+  return { state: "dead" };
 }
 
 /** The only process that belongs to the session, whatever its pane shows; see Session.owner. */
 function sessionOwner(
   harness: Harness,
-  { managed, own, proof, proves }: SessionMatcher,
+  { managed, ownFrontend, proof }: SessionMatcher,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session["owner"] {
@@ -510,14 +495,12 @@ function sessionOwner(
   // frontend.
   const piOwner = (found: ProcessInfo): boolean =>
     harness === "pi" &&
-    (proves(found) ||
-      (proof === null &&
-        panes.some(
-          (pane) => managed(pane) && pane.frontends.length === 1 && pane.frontends[0] === found,
-        )));
-  const named = processes.filter(
-    (found) => found.harness === harness && (own(found.conversation) || piOwner(found)),
-  );
+    found.harness === harness &&
+    proof === null &&
+    panes.some(
+      (pane) => managed(pane) && pane.frontends.length === 1 && pane.frontends[0] === found,
+    );
+  const named = processes.filter((found) => ownFrontend(found) || piOwner(found));
   const [owner] = named;
   if (named.length !== 1 || owner?.pid === undefined || !owner.startTime) {
     return undefined;
@@ -529,6 +512,12 @@ function sessionOwner(
   return { pid: owner.pid, startTime: owner.startTime, ...(pane ? { pane: pane.pane } : {}) };
 }
 
+/** The tmux session in which the workspace opens the windows of HARNESS. */
+const harnessTmuxSession = (
+  harness: Harness,
+  { tmuxSessionSuffix }: Pick<SessionSettings, "tmuxSessionSuffix">,
+): string => (tmuxSessionSuffix === null ? harness : `${harness}-${tmuxSessionSuffix}`);
+
 function planSession(
   entry: SessionEntry,
   settings: SessionSettings,
@@ -537,15 +526,10 @@ function planSession(
 ): Session {
   const { address, claudeLaunchCwd, conversation, cwd, harness, lead, name, title } = entry;
   const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
-  const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
-  const matcher = sessionMatcher(entry, tmuxSession, panes);
-  const { inWindow, own, ownFrontend } = matcher;
+  const matcher = sessionMatcher(entry);
+  const { own, ownFrontend } = matcher;
   const candidates = panes.filter(
-    (pane) =>
-      own(pane.conversation) ||
-      inWindow(pane) ||
-      (pane.tmuxSession === tmuxSession && pane.name === name && pane.harness === harness) ||
-      pane.frontends.some(ownFrontend),
+    (pane) => own(pane.conversation) || pane.frontends.some(ownFrontend),
   );
   const owners = processes.filter(ownFrontend);
   const [pane] = candidates;
@@ -573,7 +557,8 @@ function planSession(
     conversation,
     cwd,
     ...(launchCwd === undefined ? {} : { launchCwd }),
-    tmuxSession,
+    // A pane keeps its place when the settings change.
+    tmuxSession: pane?.tmuxSession ?? harnessTmuxSession(harness, settings),
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
     mode: harnessMode(settings, harness),

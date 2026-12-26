@@ -99,12 +99,15 @@ agree: its markers name the session, its harness and that conversation, and a Co
 current one. A session whose frontend or pane does not agree is `blocked` and left alone. A frontend that the
 user starts in the same directory for another conversation is no session.
 
+Workspaces can share a tmux session, so the name of a window or a tmux session identifies nothing either. A pane without
+the session's conversation, in its markers or its frontend, is another's, also a dead one of the same name.
+
 A frontend whose command line cannot be read blocks a session when it runs in the session's pane, or in its
 working directory while no other process has the session's conversation.
 
 The session's title is the [base](../reference/commands.md#sessions) of its role, without its harness: its tmux window in
-`claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` or `pi-SUFFIX`, the Claude launch and Remote Control title, the Codex
-thread name, and the Pi and Pi Roam session name. Sessions of a role share it, and no two of them share a tmux session.
+the [tmux session](../reference/configuration.md#launch) of its harness, the Claude launch and Remote Control title, the Codex
+thread name, and the Pi and Pi Roam session name. Sessions of a role share it, each in the tmux session of its harness.
 `session start` corrects the window, Codex and Pi Roam titles of running sessions too. Claude and Pi take theirs only at
 a launch, and Vibe has only the window.
 

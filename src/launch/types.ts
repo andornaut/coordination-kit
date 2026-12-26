@@ -39,8 +39,8 @@ export type PermissionMode = "bypass" | "auto";
 
 /** The resolved settings that shape sessions; see readWorkspaceSettings. */
 export interface SessionSettings {
-  /** The suffix of the workspace's harness tmux sessions. */
-  tmuxSessionSuffix: string;
+  /** The suffix of the workspace's harness tmux sessions, or null for none. */
+  tmuxSessionSuffix: string | null;
   /** The permission mode of every harness that has permission prompts; see harnessMode. */
   mode: PermissionMode;
   /** MODEL is that of the sessions that `start` creates. Absent, the harness chooses. */

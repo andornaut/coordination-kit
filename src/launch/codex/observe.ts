@@ -44,17 +44,13 @@ function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Obs
   const panes = (ports.panes ?? inspectPanes)(all);
   const pane = panes.find((candidate) => candidate.pane === paneId);
   const entry = pane?.name ? sessionList.sessions[pane.name] : undefined;
-  if (
-    !pane ||
-    entry?.harness !== "codex" ||
-    pane.tmuxSession !== `codex-${settings.tmuxSessionSuffix}`
-  ) {
+  if (!pane || entry?.harness !== "codex") {
     return null;
   }
   const lineage = conversationsOf(entry);
   const own = (conversation: string | null | undefined): boolean =>
     typeof conversation === "string" && lineage.has(conversation);
-  if (!own(pane.conversation) || !managedPane(pane, entry.name, "codex", lineage)) {
+  if (!managedPane(pane, entry.name, "codex", lineage)) {
     return null;
   }
   const [frontend] = pane.frontends;

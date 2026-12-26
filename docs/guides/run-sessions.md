@@ -24,8 +24,10 @@
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each session to be idle, so they interrupt no turn and
 lose no question. Answer what a session asks, or add `--now` to `stop` or `restart`.
 
-Each harness except Pi Roam has a tmux session, such as `claude-my-project`, with one window for each of its
-sessions. `session start` prints how to open it. Pi Roam sessions are on the page of its server.
+Each harness except Pi Roam has a tmux session with one window for each of its sessions: `claude` in a workspace of one
+project, else `claude-` and the [suffix](../reference/configuration.md#launch) of the workspace. Several workspaces of one
+project share it, also with windows of your own, and the kit changes only the windows of its own workspace's sessions.
+`session start` prints how to open it. Pi Roam sessions are on the page of its server.
 
 ## Steps that need you
 

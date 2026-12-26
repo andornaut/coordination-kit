@@ -40,9 +40,13 @@ test("a root without the launch key has the default of every setting", (t) => {
   assert.deepEqual(readWorkspaceSettings(root), defaults);
 });
 
-test("the tmux session suffix defaults to the root's name as tmux accepts it", () => {
-  const { launch } = validateConfig(project);
-  const suffix = (root: string) => workspaceSettings(root, launch).tmuxSessionSuffix;
+test("only a workspace of several projects has a tmux session suffix by default", () => {
+  const several = { ada: { path: "." }, bob: { path: "bob" } };
+  const suffix = (root: string, projects: object = several, launch: object = {}) =>
+    workspaceSettings(root, validateConfig({ launch, projects, schema: 4 })).tmuxSessionSuffix;
+  assert.equal(suffix("/srv/games", project.projects), null);
+  assert.equal(suffix("/srv/games", project.projects, { tmuxSessionSuffix: "set" }), "set");
+  // The name of the root as tmux accepts it.
   assert.equal(suffix("/srv/my.project"), "my-project");
   assert.equal(suffix("/srv/.project"), "workspace");
 });

@@ -310,6 +310,16 @@ test("a title with another name or another session's conversation stays unverifi
   assert.equal(seen.short, oldId.slice(-12));
 });
 
+test("a pane is the session's in any tmux session, and another root's of the same name is not", async (t) => {
+  const { observe, pane, seen } = codexPane(t);
+  pane.tmuxSession = "codex";
+  assert.equal((await observe()).state, "verified");
+  const writes = seen.writes;
+  Object.assign(pane, { conversation: clearId, marker: marker("kit", "codex", clearId) });
+  assert.equal((await observe()).state, "unmanaged");
+  assert.equal(seen.writes, writes);
+});
+
 test("a failed session check or a session that left clears the thread ID, only in an owned pane", async (t) => {
   const { fail, observe, root, seen, state } = codexPane(t);
   assert.notEqual((await observe()).state, "unverified");

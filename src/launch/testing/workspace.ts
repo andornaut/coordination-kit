@@ -205,9 +205,10 @@ export function workspace(
       case "new-session":
       case "new-window": {
         const window = args[args.indexOf("-n") + 1]!;
-        const tmuxSession = `${identity(SOCKET, frontendArgs(args.at(-1)!))!.harness}-fixture`;
-        const windows = frontends.map(({ pane }) => `@${pane.pane.slice(1)}`);
-        if (args.includes("-t") && ![...windows, `${tmuxSession}:`].includes(target!)) {
+        const beside = frontends.find(({ pane }) => `@${pane.pane.slice(1)}` === target);
+        const tmuxSession =
+          args[0] === "new-session" ? args[args.indexOf("-s") + 1]! : beside?.pane.tmuxSession;
+        if (tmuxSession === undefined) {
           throw new Error(`can't find window: ${target}`);
         }
         const pane = { pane: `%${frontends.length + 1}`, tmuxSession, window, frontends: [] };

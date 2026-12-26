@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { test } from "vitest";
 
@@ -13,15 +13,18 @@ import { callsOf, role } from "../testing/coordinationKit.ts";
 import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { writeSettings } from "../testing/settings.ts";
-import { codes, id, shellWords, SOCKET, workspace } from "../testing/workspace.ts";
-import type { Session } from "../types.ts";
+import { codes, Frontend, id, shellWords, SOCKET, workspace } from "../testing/workspace.ts";
+import type { Pane, Session } from "../types.ts";
 import { blockedProblems } from "./lifecycleReport.ts";
+import { marker } from "./plan.ts";
 import { runRegroup } from "./regroup.ts";
+import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 
 const regroup = command(runRegroup);
 const readStatus = command(observeStatus);
+const restart = command(runRestart);
 const start = command(runStart);
 const stop = command(runStop);
 const work = (report: any) =>
@@ -634,9 +637,8 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
   const files = join(root, ".coordination-kit/launch/session-frontends");
-  // The computer stopped: every process is gone, and a pane had no markers yet.
+  // The computer stopped: every process is gone, and one window too.
   frontends.forEach((found) => found.exit());
-  Object.assign(frontend("ada").pane, { name: "", harness: "", conversation: "", marker: "" });
   frontends.splice(frontends.indexOf(frontend("ada-3")), 1);
   // Files that a command was writing, among them those of a process with this PID.
   writeFileSync(join(files, `${id(1)}.mcp.json.${process.pid}.tmp`), "{");
@@ -930,10 +932,112 @@ test("sessions renamed while they were stopped start in their panes, under their
     ["respawn-pane", "respawn-pane"],
   );
   assert.ok(relaunched[1]!.at(-1)!.includes(" --name eve-ops "));
-  // The dead pane of another conversation stays.
+  // The dead pane of another conversation stays, and the session gets a window of its own.
   frontend("eve").exit();
   Object.assign(frontend("eve").pane, { window: "other", conversation: id(9) });
-  assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /does not belong/);
+  assert.equal((await run(start, "eve", ...CODEX)).code, 0);
+  assert.equal(launches().at(-1)![0], "new-window");
+});
+
+test("workspaces that share a tmux session leave each other's windows alone", async (t) => {
+  for (const harness of ["claude", "codex"] as const) {
+    // A workspace of one project has no suffix.
+    const { frontend, frontends, launches, run, signals, tmuxCalls } = workspace(
+      t,
+      (dir) => [role("ada", { cwd: dir }, { harness, conversation: id(1) })],
+      { tmuxSessionSuffix: undefined },
+    );
+    // Another root's running and ended session of the same name, and windows of the user.
+    const theirs = (pane: string, conversation: string, fields: Partial<Pane>) => {
+      const process = {
+        pid: Number(pane.slice(1)),
+        startTime: "1",
+        harness,
+        conversation,
+        cwd: "/elsewhere",
+      };
+      const found = new Frontend(
+        { pane, tmuxSession: harness, window: "ada", frontends: [process], ...fields },
+        process,
+      );
+      if (fields.frontends) {
+        found.running = false;
+      }
+      frontends.push(found);
+      return found;
+    };
+    const marked = (conversation: string) => ({
+      name: "ada",
+      harness,
+      conversation,
+      marker: marker("ada", harness, conversation),
+    });
+    const others = [
+      theirs("%91", id(91), marked(id(91))),
+      theirs("%92", id(92), { ...marked(id(92)), dead: true, frontends: [] }),
+      theirs("%93", id(93), { dead: true, frontends: [] }),
+      theirs("%94", id(94), { shell: true, frontends: [] }),
+      theirs("%95", id(95), {}),
+    ];
+    const before = structuredClone(others.map(({ pane }) => pane));
+    const steps: [typeof start, string[], string][] = [
+      [start, ["--harness", harness], "new-window"],
+      [restart, ["--all"], "respawn-pane"],
+      [stop, ["--all"], ""],
+      [start, [], "respawn-pane"],
+      [stop, ["ada", "--now"], ""],
+    ];
+    for (const [command, args, launch] of steps) {
+      const count = launches().length;
+      // eslint-disable-next-line no-await-in-loop
+      const { code, report } = await run(command, ...args);
+      assert.equal(code, 0, JSON.stringify(report.problems));
+      assert.equal(launches().slice(count)[0]?.[0] ?? "", launch);
+      assert.equal(report.sessions.length, 1);
+      if (launch) {
+        assert.deepEqual(
+          [frontend("ada").pane.tmuxSession, report.sessions[0].tmuxSession],
+          [harness, harness],
+        );
+      }
+    }
+    assert.deepEqual(
+      others.map(({ pane }) => pane),
+      before,
+    );
+    assert.ok(others.every(({ received }) => received.length === 0));
+    assert.ok(signals.every(([pid]) => pid > 95));
+    // Only the place of a new window refers to theirs.
+    const panes = before.flatMap(({ pane }) => [pane, `@${pane.slice(1)}`]);
+    assert.ok(
+      tmuxCalls.every(
+        ([name, ...args]) => name === "new-window" || !args.some((arg) => panes.includes(arg)),
+      ),
+    );
+  }
+});
+
+test("a session keeps its tmux session when the workspace gets a second project", async (t) => {
+  const { frontends, launches, root, run } = workspace(
+    t,
+    (dir) => [role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
+    { tmuxSessionSuffix: undefined },
+  );
+  assert.equal((await run(start)).code, 0);
+  const projects = { ada: { path: "." }, bob: { path: "bob" } };
+  writeFileSync(join(root, "coordination-kit.json"), JSON.stringify({ projects, schema: 4 }));
+  const status = (await run(readStatus)).report;
+  assert.deepEqual(status.problems, []);
+  assert.deepEqual([status.sessions[0].state, status.sessions[0].tmuxSession], ["live", "claude"]);
+  const kept = await run(start);
+  assert.deepEqual([kept.code, kept.report.sessions[0].action], [0, "kept"]);
+  assert.equal(kept.report.sessions[0].tmuxSession, "claude");
+  assert.equal(launches().length, 1);
+  // A restart uses its pane again. Without its window it opens in the new tmux session.
+  assert.equal((await run(restart, "--all")).report.sessions[0].tmuxSession, "claude");
+  assert.equal((await run(stop, "--all")).code, 0);
+  frontends.pop();
+  assert.equal((await run(start)).report.sessions[0].tmuxSession, `claude-${basename(root)}`);
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {

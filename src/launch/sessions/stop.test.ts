@@ -318,7 +318,6 @@ test("stop finds a Vibe session by the evidence of its hook, after a reset too",
   assert.equal((await run(start, "--harness", "vibe")).code, 0);
   const [member] = state.roles[0]!.sessions;
   member!.conversation = id(5);
-  assert.equal((await run(stop, "--name", "ada")).code, 1, "no evidence of the new conversation");
   member!.frontend = { ...member!.frontend!, conversation: id(5) };
   const { code, report } = await run(stop, "--name", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));

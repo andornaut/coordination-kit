@@ -180,20 +180,17 @@ function launchCommand(session: Session, socket: string, root: string): string {
     }[session.harness],
   ];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(shellWord).join(" ");
-  // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
-  // in the pane shell before exec so the native hook can verify the actual owner.
-  const beforeLaunch =
-    session.harness === "vibe"
-      ? Object.entries(paneMarkers(session)).map(
-          ([key, value]) =>
-            `tmux set-option -p -t "$TMUX_PANE" ${shellWord(`@${key}`)} ${shellWord(String(value))}`,
-        )
-      : [];
+  // The pane is marked before the launcher gets its ID, so that a start that is cut off leaves no
+  // pane whose owner is unknown, and Vibe's session_start hook can verify the owner.
+  const markers = Object.entries(paneMarkers(session)).map(
+    ([key, value]) =>
+      `tmux set-option -p -t "$TMUX_PANE" ${shellWord(`@${key}`)} ${shellWord(String(value))}`,
+  );
   return [
     // A frontend that exits early, as at a trust or sign-in failure, leaves its pane for
     // inspection.
     'tmux set-option -p -t "$TMUX_PANE" remain-on-exit on',
-    ...beforeLaunch,
+    ...markers,
     `exec ${launch}`,
   ].join(" && ");
 }

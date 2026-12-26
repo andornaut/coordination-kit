@@ -143,19 +143,23 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 `launch` says how [sessions run in tmux](../guides/run-sessions.md) and what the workspace does with
 [Delivery Kit](../guides/delivery.md). The key and each key in it are optional.
 
-| Key                              | Default                   | Meaning                                                                                |
-| -------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
-| `mode`                           | `auto`                    | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
-| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
-| `harnesses.HARNESS.model`        | The harness's own         | The [model](#model) of the sessions that `session start` creates on that harness.      |
-| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control NAME`.                                   |
-| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
-| `delivery.managed`               | `false`                   | `true` when `session start` and `session stop --all` also run the delivery runner.     |
-| `delivery.notify`                | `[]`                      | Distinct addresses that also get the runner's reports.                                 |
+| Key                              | Default           | Meaning                                                                                |
+| -------------------------------- | ----------------- | -------------------------------------------------------------------------------------- |
+| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
+| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
+| `harnesses.HARNESS.model`        | The harness's own | The [model](#model) of the sessions that `session start` creates on that harness.      |
+| `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`.                                   |
+| `harnesses.pi-roam.server`       | `default`         | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
+| `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.     |
+| `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                 |
 
-- `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. In the
-  root's directory name every other character becomes a hyphen; when that gives no valid name, the suffix is
-  `workspace`.
+- `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. By default a
+  workspace of one project has no suffix, so its tmux sessions are `claude`, `codex`, `vibe` and `pi`, which other such
+  workspaces share. With several projects it is the root's directory name, in which every other character becomes a
+  hyphen; when that gives no valid name, the suffix is `workspace`.
+- After a change of the suffix, also by a second project, a session keeps its window, where `status` shows it as before
+  and `session start` and `session restart` use it again. Once the window is closed, the next `session start` opens one
+  in the new tmux session.
 - One Pi Roam server can serve several workspaces. Its name has lower-case letters, digits, `-` and `_`.
 - Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 

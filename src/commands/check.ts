@@ -285,7 +285,7 @@ function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
       sessions.map(({ address, harness, name }) => [name, { ...directories(address), harness }]),
     ),
   };
-  return checkSessions({ env }, roles, config.launch);
+  return checkSessions({ env }, roles, config);
 }
 
 export const check: Handler = storeVerb(

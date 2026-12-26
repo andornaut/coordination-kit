@@ -33,7 +33,7 @@ function workspace(t: TestContext) {
   };
   const run = (launch: object = {}, sessionList = roles) => {
     const config = validateConfig({ projects: { example: { path: "." } }, launch, schema: 4 });
-    return checkSessions(ports, sessionList, config.launch);
+    return checkSessions(ports, sessionList, config);
   };
   return { calls, roles, delivery, ports, root, run };
 }

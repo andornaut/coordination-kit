@@ -38,8 +38,8 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 - A session keeps its key through a restart
   (wk-0028).
 - The suffix of the tmux sessions is `tmuxSessionSuffix` (wk-0010), else it is derived from the root's
-  directory name ([tmuxSessionSuffix](../reference/configuration.md#launch)). The user decided
-  to keep this default (wk-0038).
+  directory name ([tmuxSessionSuffix](../reference/configuration.md#launch)). A workspace of one project has none
+  (ck-0291).
 
 ### Identity
 

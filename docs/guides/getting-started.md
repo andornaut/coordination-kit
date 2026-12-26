@@ -86,7 +86,7 @@ coordination-kit session start --harness claude
 ```
 
 This creates a Claude session for the project, gives it its instructions and prints the command that opens it, such
-as `tmux attach -t claude-my-project`. Later, plain `session start` resumes every session, and `session stop --all`
+as `tmux attach -t claude`. Later, plain `session start` resumes every session, and `session stop --all`
 ends them. [Running sessions](run-sessions.md) covers daily use.
 
 ### Join a session that you started

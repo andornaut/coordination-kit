@@ -25,10 +25,7 @@ import { runStart } from "./start.ts";
 
 /** What `check` reports about the sessions. */
 const check = command(async (ports, { root }) =>
-  reported(
-    1,
-    checkSessions(ports, ports.coordination.sessionList(), loadLayout(root).config.launch),
-  ),
+  reported(1, checkSessions(ports, ports.coordination.sessionList(), loadLayout(root).config)),
 );
 const regroup = command(runRegroup);
 const instruct = command(runInstruct);

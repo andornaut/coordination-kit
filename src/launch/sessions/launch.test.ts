@@ -193,7 +193,10 @@ test("a dead pane is respawned in its directory and stays after exit, never kill
   );
   assert.deepEqual(calls[0].slice(0, 5), ["respawn-pane", "-t", "%1", "-c", current.cwd]);
   assert.match(calls[0][5], /CODEX_CONTROL_SOCKET=/);
-  assert.match(calls[0][5], /^tmux set-option -p -t "\$TMUX_PANE" remain-on-exit on && exec /);
+  assert.match(
+    calls[0][5],
+    /^tmux set-option -p -t "\$TMUX_PANE" remain-on-exit on && tmux set-option .* && exec /,
+  );
   assert.equal(
     calls.some((args) => args[0] === "kill-pane" || args[0] === "send-keys"),
     false,

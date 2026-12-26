@@ -181,23 +181,13 @@ test("a session's pane needs its exact conversation, not only its name or window
     ["another directory", { frontends: [{ ...process, cwd: "/other" }] }, true, "blocked"],
     ["an unknown child", { frontends: [] }, true, "blocked"],
     ["an idle shell", { shell: true }, false, "dead"],
-    ["an idle shell without markers", { shell: true, conversation: "" }, false, "blocked"],
+    ["an idle shell without markers", { shell: true, conversation: "" }, false, "missing"],
     ["a dead pane", { dead: true }, false, "dead"],
-    // A crash can end the frontend before the launch marks its pane.
-    ["a dead pane without markers", { dead: true, name: "", conversation: "" }, false, "dead"],
+    // It can be another workspace's or the user's, whatever its window is called.
+    ["a dead pane without markers", { dead: true, name: "", conversation: "" }, false, "missing"],
+    ["a dead pane of the same name", { dead: true, conversation: id(9) }, false, "missing"],
     ["a dead pane that the user moved", { dead: true, window: "x" }, false, "dead"],
-    [
-      "a dead pane of another window",
-      { dead: true, window: "x", conversation: id(9) },
-      false,
-      "blocked",
-    ],
-    [
-      "another tmux session",
-      { tmuxSession: "claude-other", conversation: id(9), frontends: [] },
-      false,
-      "missing",
-    ],
+    ["another tmux session", { tmuxSession: "claude" }, true, "live"],
   ] as [string, Partial<Pane>, boolean, string][]) {
     assert.equal(select(change, running).state, state, name);
   }
@@ -419,9 +409,17 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
   const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
   const { pane, process } = run("ada", "vibe", id(1), 42);
   const observeVibe = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
-    observe(runs, read(role("ada", { cwd }, { harness: "vibe", conversation: id(1), frontend })), [
-      "ada",
-    ])[0]?.state;
+    observe(
+      runs,
+      read(
+        role(
+          "ada",
+          { cwd },
+          { harness: "vibe", conversation: id(1), clearedFrom: [id(2)], frontend },
+        ),
+      ),
+      ["ada"],
+    )[0]?.state;
   assert.equal(observeVibe(null), "blocked");
   assert.equal(observeVibe(proof), "live");
   process.conversation = id(2); // stale argv after /clear
