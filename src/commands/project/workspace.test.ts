@@ -138,6 +138,7 @@ it("adds each checkout as an app, with its files, sections and next commands", a
       { action: "update", path: join(dir, "ada/.git/info/exclude") },
       { action: "update", path: join(dir, "Dog.Walks/.git/info/exclude") },
     ],
+    moved: null,
     next: [`${prefix} check`, `${prefix} crew start ada dog-walks --harness HARNESS`],
     schema: 1,
   });

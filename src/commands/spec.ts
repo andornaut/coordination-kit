@@ -283,13 +283,19 @@ export const SPECS = {
     summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
   },
   "app add": {
-    forms: [["PATH...", "app?", "name?", "short?", "crew?"]],
+    forms: [
+      ["PATH...", "app?", "name?", "short?", "crew?"],
+      ["PATH...", "move"],
+      ["move", "workspace"],
+    ],
     options: APP_ADD_OPTIONS,
     summary:
       "add the app of each PATH, the top of a primary Git checkout, to the workspace; the app ID " +
       "and short name come from the directory name; the options need a single PATH, and --crew, " +
-      "given at least twice, names the app's crews",
-    values: { app: "ID", name: "NAME", short: "SHORT" },
+      "given at least twice, names the app's crews; --move brings the apps over from the workspace " +
+      "that has them, or every app of --workspace, with their crews, sessions, open questions, " +
+      "unread messages and work in progress, while no session of theirs runs",
+    values: { app: "ID", name: "NAME", short: "SHORT", workspace: "PATH" },
   },
   "app rename": {
     forms: [["APP", "NEW"]],

@@ -142,11 +142,15 @@ interface UnavailableApp {
     "app-checkout-unavailable" | "app-path-missing" | "app-root-conflict" | "workspace-unknown";
 }
 
-/** Why the workspace at `root` must leave the checkout `folder` alone, or null. */
-function foreign(root: string, folder: string): UnavailableApp["reason"] | null {
+/** Why the workspace at `root` must leave the checkout `folder` alone, or null; `from` gives it up. */
+function foreign(
+  root: string,
+  folder: string,
+  from: string | undefined,
+): UnavailableApp["reason"] | null {
   try {
     const owner = folder === root ? null : workspaceOf(folder);
-    return owner === null || owner === root ? null : "app-root-conflict";
+    return owner === null || owner === root || owner === from ? null : "app-root-conflict";
   } catch (error) {
     if (error instanceof WorkspaceUnknown) {
       return "workspace-unknown";
@@ -158,11 +162,12 @@ function foreign(root: string, folder: string): UnavailableApp["reason"] | null 
 /**
  * The folders of a workspace's sections: the root, then each other app checkout in configuration
  * order. Apps that share a checkout share its section, and an app inside the root's checkout is
- * named in the root's.
+ * named in the root's. `from` is the root of a workspace whose checkouts move to this one.
  */
 export function workspaceFolders(
   git: GitRunner,
   layout: Pick<Layout, "config" | "root">,
+  from?: string,
 ): { folders: InstructionsFolder[]; unavailable: UnavailableApp[] } {
   const root = realpathSync(layout.root);
   const apps = new Map<string, string[]>([[root, []]]);
@@ -183,7 +188,7 @@ export function workspaceFolders(
     apps.set(checkout, [...(apps.get(checkout) ?? []), id]);
   }
   const folders = [...apps].flatMap(([folder, ids]) => {
-    const reason = foreign(root, folder);
+    const reason = foreign(root, folder, from);
     if (reason !== null) {
       unavailable.push(...ids.map((app) => ({ app, reason })));
       return [];

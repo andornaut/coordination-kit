@@ -4,6 +4,7 @@
 // add appliers for existing kinds and pick them up on the next open.
 import { MESSAGES_PROJECTION } from "./projections/messages.ts";
 import { MESSAGE_WAKE_PROJECTION } from "./projections/messageWake.ts";
+import { MOVES_PROJECTION } from "./projections/moves.ts";
 import { QUESTIONS_PROJECTION } from "./projections/questions.ts";
 import { SESSIONS_PROJECTION } from "./projections/sessions.ts";
 import { WORK_PROJECTION } from "./projections/work.ts";
@@ -16,4 +17,5 @@ export const PROJECTIONS: readonly Projection[] = [
   QUESTIONS_PROJECTION,
   WORK_PROJECTION,
   SESSIONS_PROJECTION,
+  MOVES_PROJECTION,
 ];
