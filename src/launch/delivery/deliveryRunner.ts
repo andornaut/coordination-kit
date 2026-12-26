@@ -9,7 +9,7 @@ import type { CrewEntry, CrewList } from "../coordination.ts";
 import { normaliseProblems, type Problem, problem } from "../problems.ts";
 import type { DkPort, Env, ProcessResult, SystemPorts, WorkspaceSettings } from "../types.ts";
 import { deliveryCli, installedCli } from "./installedKits.ts";
-import { kitRefusal, processFailure, runKit } from "./kitProcess.ts";
+import { kitRefusal, processFailure, runKit, runKitAsync } from "./kitProcess.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
 // no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
@@ -277,13 +277,12 @@ function parseDkResult(args: string[], result: ProcessResult): unknown {
 }
 
 /** The report of `delivery-kit status`, which it prints also when it exits non-zero over a source. */
+const statusReport = (args: string[], result: ProcessResult): unknown =>
+  parseDkResult(args, !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result);
+
 function dkStatus(ports: { dk: DkPort }, root: string, env: Env): unknown {
   const args = dkCommand.status(root);
-  const result = ports.dk(args, env);
-  return parseDkResult(
-    args,
-    !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result,
-  );
+  return statusReport(args, ports.dk(args, env));
 }
 
 function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
@@ -424,7 +423,6 @@ const deploymentStates: readonly unknown[] = [
 export interface AppDelivery {
   app: string;
   deliveryMode: "scheduled" | "one-off" | null;
-  initialEnabled: boolean | null;
   desiredState: "enabled" | "paused" | null;
   /** The next scheduled delivery, or null without one. */
   nextDelivery: string | null;
@@ -463,7 +461,7 @@ function observeRunner(runner: RunnerStatus) {
     runner.provenance?.residentStatus === "attested";
   const runnerVersion = runner.provenance?.resident?.version;
   return {
-    status: runner.running ? "running" : "not running",
+    status: runner.running ? ("running" as const) : ("not running" as const),
     runnerLockHeld: runner.runnerLockHeld,
     idle: typeof runner.idle === "boolean" ? runner.idle : null,
     notify:
@@ -477,43 +475,73 @@ function observeRunner(runner: RunnerStatus) {
   };
 }
 
-/**
- * Observe the workspace runner and each delivery app's mode, control and last outcome with one
- * `status --root ROOT`. Returns {runner, apps}; the runner is
- * {status: "unavailable", reason} when the call or its output fails.
- */
-export function deliveryDiagnostics(
+/** The root runner. Only one that Delivery Kit described has the fields of observeRunner. */
+export interface DeliveryRunner extends Partial<Omit<ReturnType<typeof observeRunner>, "status">> {
+  status: "running" | "not running" | "not configured" | "unavailable";
+  /** Why it is unavailable. */
+  reason?: string;
+}
+
+interface DeliveryObservation {
+  runner: DeliveryRunner;
+  apps: AppDelivery[];
+}
+
+/** The runner and each app's mode, control and last outcome in the STATUS that Delivery Kit printed. */
+function describeDelivery(status: unknown): DeliveryObservation {
+  const runner = observeRunner(rootRunner(status));
+  const apps: unknown[] =
+    isRecord(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
+  return {
+    runner,
+    apps: apps
+      .filter((entry) => isRecord(entry) && typeof entry.appId === "string")
+      .map((entry): AppDelivery => {
+        const { appId, control, delivery, deliveryMode, nextDelivery } = entry as Json;
+        const desired =
+          isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
+        const outcome = deliveryOutcome(delivery);
+        return {
+          app: appId as string,
+          deliveryMode:
+            deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
+          desiredState: desired === "enabled" || desired === "paused" ? desired : null,
+          nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
+          ...(outcome ? { outcome } : {}),
+        };
+      }),
+  };
+}
+
+const unavailable = (error: unknown): DeliveryObservation => ({
+  runner: { status: "unavailable", reason: errorMessage(error) },
+  apps: [],
+});
+
+/** Observe the workspace runner and each delivery app with one `status --root ROOT`. */
+export function deliveryDiagnostics(ports: SystemPorts, root: string): DeliveryObservation {
+  try {
+    const dk = ports.dk ?? workspaceDk(root, 3000);
+    return describeDelivery(dkStatus({ dk }, root, runnerEnv(ports.env ?? process.env)));
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+/** As deliveryDiagnostics, for a caller that reads more while Delivery Kit has MS to answer. */
+export async function observeDelivery(
   ports: SystemPorts,
   root: string,
-): { runner: Json; apps: AppDelivery[] } {
-  const env = runnerEnv(ports.env ?? process.env);
+  ms: number,
+): Promise<DeliveryObservation> {
   try {
-    const status = dkStatus({ dk: ports.dk ?? workspaceDk(root, 3000) }, root, env);
-    const runner = observeRunner(rootRunner(status));
-    const apps: unknown[] =
-      isRecord(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
-    return {
-      runner,
-      apps: apps
-        .filter((entry) => isRecord(entry) && typeof entry.appId === "string")
-        .map((entry): AppDelivery => {
-          const { appId, control, delivery, deliveryMode, initialEnabled, nextDelivery } =
-            entry as Json;
-          const desired =
-            isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
-          const outcome = deliveryOutcome(delivery);
-          return {
-            app: appId as string,
-            deliveryMode:
-              deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
-            initialEnabled: typeof initialEnabled === "boolean" ? initialEnabled : null,
-            desiredState: desired === "enabled" || desired === "paused" ? desired : null,
-            nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
-            ...(outcome ? { outcome } : {}),
-          };
-        }),
-    };
+    const args = dkCommand.status(root);
+    const env = runnerEnv(ports.env ?? process.env);
+    const result = await (ports.dk
+      ? ports.dk(args, env)
+      : runKitAsync(installedCli(root, deliveryCli), ["--format", "json", ...args], env, ms));
+    return describeDelivery(statusReport(args, result));
   } catch (error) {
-    return { runner: { status: "unavailable", reason: errorMessage(error) }, apps: [] };
+    return unavailable(error);
   }
 }

@@ -72,7 +72,9 @@ it("prints every field that interface 4 covers", async () => {
     });
     expect(manifest.coordinationKitInterface).toBe(4);
 
-    expect(await covers(["status"], [])).toMatchObject({ store: { status: "absent" } });
+    // The apps of the fixture are no Git repositories, so what is live is unknown.
+    const partial = { code: 1 };
+    expect(await covers(["status"], [], partial)).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];
     const inSession = (names: string[], prefix = "") => names.map((name) => `${prefix}.${name}`);
     await covers(
@@ -132,10 +134,13 @@ it("prints every field that interface 4 covers", async () => {
       [...inSession(["id", "crew", "session", "state"], "questions[]")],
     );
     const report = [
-      ...["root", "filters.addresses", "store.status", "complete", "wakes.paused", "staleServers"],
-      ...["pendingQuestions[].crew", "unread[].to"],
+      ...["root", "addresses", "store.status", "complete", "wakes.paused", "runner.status"],
+      ...["pendingQuestions[].crew", "unread[].to", "work[].app", "problems", "warnings", "next"],
+      ...inSession([...session, "crew", "lead", "state"], "sessions[]"),
     ];
-    expect(await covers(["status"], report)).toMatchObject({ store: { status: "available" } });
+    expect(await covers(["status"], report, partial)).toMatchObject({
+      store: { status: "available" },
+    });
     await covers(["wake", "pause"], ["paused"]);
     await covers(["wake", "resume"], ["paused"]);
     // The fixture's other apps have no checkouts, and this work file has a malformed decision.

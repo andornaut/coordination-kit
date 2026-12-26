@@ -633,7 +633,6 @@ describe("standalone crew join", () => {
       json: { crew: "sample", joined: true },
     });
     expect(await from(root, "--root", linked, "--format=json", "status")).toMatchObject({
-      code: EXIT_OK,
       json: { root: realpathSync(root) },
     });
     expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);

@@ -18,7 +18,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { runStatus } from "../status.ts";
+import { observeStatus } from "../status.ts";
 import { virtualClock } from "../testing/clock.ts";
 import { command } from "../testing/command.ts";
 import {
@@ -37,7 +37,7 @@ import { runStart } from "./start.ts";
 
 const regroup = command(runRegroup);
 const instruct = command(runInstruct);
-const readStatus = command(runStatus);
+const readStatus = command(observeStatus);
 const start = command(runStart);
 /** start for the Claude sessions of the crews in ARGV. */
 const startClaude = command(runStart, "--harness", "claude");

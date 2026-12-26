@@ -119,7 +119,8 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
       PANE_FIELDS.map((field) => `#{q:${field}}`).join(PANE_SEPARATOR),
     ]);
   } catch (error) {
-    if (missingTmuxServer(error)) {
+    // Without tmux on this machine there is no pane either.
+    if (missingTmuxServer(error) || errorCode(error) === "ENOENT") {
       return [];
     }
     const { message, stderr } = error as { message?: unknown; stderr?: unknown };

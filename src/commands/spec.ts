@@ -12,6 +12,7 @@ import {
 } from "./launch/options.ts";
 import { APP_ADD_OPTIONS } from "./project/appAdd.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
+import { STATUS_OPTIONS } from "./statusInstructions.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
 import {
@@ -342,11 +343,12 @@ export const SPECS = {
       "folder (pi-roam)",
   },
   status: {
-    forms: [["[ADDRESS...]"]],
-    options: {},
+    forms: [["[ADDRESS...]"], ["instructions"]],
+    options: STATUS_OPTIONS,
     summary:
-      "pending questions, unread messages, stale wake servers and the wake pause " +
-      "of every app, or of the apps (APP) and crews (APP/CREW) named",
+      "pending questions, unread messages, sessions, the delivery runner, and what is live, " +
+      "in progress and next, of every app, or of the apps (APP) and crews (APP/CREW) named; " +
+      "--instructions prints only how an agent reports it",
   },
   check: {
     forms: [["[APP...]"]],

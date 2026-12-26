@@ -9,7 +9,6 @@ import type {
   FrontendProof,
   StoredMessage,
   Work,
-  WorkList,
 } from "../coordination.ts";
 
 /** A session of a crew. */
@@ -76,8 +75,6 @@ export interface FixtureState {
   failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
   /** The work items of a session, by name. */
   work?: Record<string, Work>;
-  /** By default no apps and no items. */
-  workList?: Partial<WorkList>;
   /** What becomes of a message, by default stored with an accepted wake. */
   send?: (message: Message) => Partial<StoredMessage> | undefined;
   /** By default an available store with nothing recorded. */
@@ -219,13 +216,10 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
     store: () => ({
       status: "available",
       pendingQuestions: [],
-      unread: [],
-      staleServers: [],
       ...state.store,
     }),
     wakesPaused: () => state.paused === true,
     setWakesPaused: async (paused) => void (state.paused = paused),
-    workList: () => ({ apps: [], items: [], storeRead: true, ...state.workList }),
     piExtension: () => "/kit/pi",
   };
   const recorded = Object.fromEntries(

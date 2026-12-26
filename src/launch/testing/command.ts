@@ -45,7 +45,7 @@ export function request(root: string, args: string[] = []): AnyRequest {
   };
 }
 
-/** The report of a command as its JSON has it, and its exit code: of a status, whether it is complete. */
+/** The report of a command as its JSON has it, and its exit code. */
 export interface Outcome {
   code: number;
   report: any;
@@ -58,5 +58,5 @@ export const command =
     const report = JSON.parse(
       JSON.stringify(await run(ports, request(root, [...prefix, ...args]))),
     );
-    return { code: (report.complete ?? report.ok) ? 0 : 1, report };
+    return { code: report.ok ? 0 : 1, report };
   };

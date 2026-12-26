@@ -33,9 +33,12 @@ export class MissingPiRoam extends Error {
 
 const sockets = new Map<string, string>();
 
-/** Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously. */
-export function askPiRoam(name: string, request: RoamRequest): unknown {
-  const options = { encoding: "utf8", timeout: REQUEST_MS } as const;
+/**
+ * Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously. Each
+ * child process has MS to answer.
+ */
+export function askPiRoam(name: string, request: RoamRequest, ms = REQUEST_MS): unknown {
+  const options = { encoding: "utf8", timeout: ms } as const;
   let socket = sockets.get(name);
   if (socket === undefined) {
     const paths = spawnSync("pi-roam", ["paths", "--pi", name, "--json"], options);

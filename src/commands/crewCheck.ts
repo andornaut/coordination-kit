@@ -16,6 +16,7 @@ import { Store } from "../store/db.ts";
 import {
   claudeExists,
   codexClient,
+  type RunState,
   sessionStates,
   shownRunning,
 } from "../store/sessions/running.ts";
@@ -105,44 +106,38 @@ function socketPath(env: NodeJS.ProcessEnv): string {
   }
 }
 
+interface CheckedSession {
+  readonly record: SessionRecord;
+  /** The harness has the conversation; null when unknown. */
+  readonly exists: boolean | null;
+  /** Codex only: whether the control socket answered. */
+  readonly socket: boolean | null;
+  readonly run: RunState;
+}
+
+/** What the harnesses say about some sessions. */
+interface SessionChecks {
+  readonly problems: readonly CrewProblem[];
+  readonly warnings: readonly CrewProblem[];
+  readonly sessions: readonly CheckedSession[];
+}
+
 /**
- * Check every session of the selected crews, or of every crew, on `harness` alone when given: does its harness have the
- * conversation, and does it run. The Codex control socket is contacted only for a Codex session.
+ * Check `sessions`: does the harness have the conversation, and does it run. The Codex control socket
+ * is contacted only for a Codex session.
  */
-export async function crewCheck(
+export async function sessionChecks(
   env: NodeJS.ProcessEnv,
   layout: Layout,
-  registry: Registry,
-  addresses: readonly string[],
-  harness?: Harness,
-): Promise<CrewCheck> {
-  const crews =
-    addresses.length === 0
-      ? crewKeys(layout.config).sort()
-      : resolveTargetList(layout.config.apps, addresses);
+  sessions: readonly SessionRecord[],
+): Promise<SessionChecks> {
   const problems: CrewProblem[] = [];
   const warnings: CrewProblem[] = [];
-  const sessions: SessionRecord[] = [];
-  for (const crew of crews) {
-    const members = crewSessions(registry, crew);
-    if (members.length === 0 && harness === undefined) {
-      warnings.push({
-        code: "crew-empty",
-        kind: "crew",
-        message: "the crew has no sessions",
-        subject: crew,
-      });
-    }
-    sessions.push(
-      ...members.filter((session) => harness === undefined || session.harness === harness),
-    );
-  }
   const context = { env, layout };
   const client = sessions.some(({ harness }) => harness === "codex")
     ? await codexClient(context)
     : undefined;
-  const entries: CrewCheckSession[] = [];
-  const store = Store.readLayout(layout);
+  const checked: CheckedSession[] = [];
   try {
     if (client === null) {
       const path = socketPath(env);
@@ -155,7 +150,7 @@ export async function crewCheck(
     }
     const running = await sessionStates(context, sessions, client ?? null);
     for (const session of sessions) {
-      const { conversation, harness, name } = session;
+      const { harness, name } = session;
       // One serial call per session over the shared connection.
       // eslint-disable-next-line no-await-in-loop
       const exists = await conversationExists(env, layout, client ?? null, session);
@@ -179,29 +174,71 @@ export async function crewCheck(
           subject: name,
         });
       }
-      entries.push({
-        conversation,
-        crew: session.crew,
+      checked.push({
         exists,
-        harness,
-        ...(store === null ? { items: [], lost: [] } : sessionWork(store, name)),
-        name,
-        running: shownRunning(running.get(name) ?? null),
+        record: session,
+        run: running.get(name) ?? null,
         socket: harness === "codex" ? client != null : null,
       });
     }
   } finally {
     client?.close();
+  }
+  return { problems, sessions: checked, warnings };
+}
+
+/**
+ * Check every session of the selected crews, or of every crew, on `harness` alone when given, with
+ * its work items.
+ */
+export async function crewCheck(
+  env: NodeJS.ProcessEnv,
+  layout: Layout,
+  registry: Registry,
+  addresses: readonly string[],
+  harness?: Harness,
+): Promise<CrewCheck> {
+  const crews =
+    addresses.length === 0
+      ? crewKeys(layout.config).sort()
+      : resolveTargetList(layout.config.apps, addresses);
+  const empty: CrewProblem[] = [];
+  const members: SessionRecord[] = [];
+  for (const crew of crews) {
+    const all = crewSessions(registry, crew);
+    if (all.length === 0 && harness === undefined) {
+      empty.push({
+        code: "crew-empty",
+        kind: "crew",
+        message: "the crew has no sessions",
+        subject: crew,
+      });
+    }
+    members.push(...all.filter((session) => harness === undefined || session.harness === harness));
+  }
+  const { problems, sessions, warnings } = await sessionChecks(env, layout, members);
+  const store = Store.readLayout(layout);
+  try {
+    return {
+      ok: problems.length === 0,
+      problems,
+      revision: registry.revision,
+      schema: 1,
+      sessions: sessions.map(({ exists, record, run, socket }) => ({
+        conversation: record.conversation,
+        crew: record.crew,
+        exists,
+        harness: record.harness,
+        ...(store === null ? { items: [], lost: [] } : sessionWork(store, record.name)),
+        name: record.name,
+        running: shownRunning(run),
+        socket,
+      })),
+      warnings: [...empty, ...warnings],
+    };
+  } finally {
     store?.close();
   }
-  return {
-    ok: problems.length === 0,
-    problems,
-    revision: registry.revision,
-    schema: 1,
-    sessions: entries,
-    warnings,
-  };
 }
 
 /**

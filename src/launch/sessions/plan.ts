@@ -410,6 +410,9 @@ function verifiedIn(
   );
 }
 
+/** Why a session whose process has no pane, as in a terminal of the user, is blocked. */
+export const OUTSIDE_PANE = "The session runs outside a verified live pane";
+
 interface Outcome {
   state: SessionState;
   reason?: string;
@@ -470,7 +473,7 @@ function sessionOutcome(
     );
   }
   if (owners.length) {
-    return blocked("The session runs outside a verified live pane");
+    return blocked(OUTSIDE_PANE);
   }
   if (!pane) {
     return { state: "missing" };

@@ -17,7 +17,7 @@ import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { moveSession } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { collectStatus } from "../../status/collect.ts";
+import { readAttention, selectedCrews } from "../../status/collect.ts";
 import { Store } from "../db.ts";
 import * as questions from "../decisions/questions.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
@@ -176,7 +176,7 @@ describe("wakes behind an accepted wake", () => {
     ]);
     expect(await send(TECH_CREW)).toMatchObject({ status: "refused" });
     // `status` reports the session.
-    const reported = collectStatus(layout.root).staleServers;
+    const reported = readAttention(layout, selectedCrews(layout, [])).staleServers;
     expect(reported.map(({ session }) => session)).toEqual([TECH_SESSION]);
     // A restarted server records the installed version, and the next send wakes it.
     serve("20.3.4");

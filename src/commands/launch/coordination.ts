@@ -7,11 +7,9 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
-import { localGit } from "../../core/git.ts";
 import type { Coordination, CrewList, SessionEntry } from "../../launch/index.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { collectStatus } from "../../status/collect.ts";
-import { CLOSED, collectInventory } from "../../status/inventory.ts";
+import { readAttention, selectedCrews } from "../../status/collect.ts";
 import { storeSend } from "../../store/messages/service.ts";
 import { withoutSession } from "../../store/sessions/identity.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
@@ -84,33 +82,12 @@ export function coordinationOf(caller: Io, root: string): Coordination {
       await (paused ? setWorkspaceWakePaused(at.layout, true) : resumeWakes(at));
     },
     store: () => {
-      const { pendingQuestions, staleServers, store, unread } = collectStatus(root);
-      return { ...store, pendingQuestions, staleServers, unread };
+      const { layout } = context();
+      const { pendingQuestions, store } = readAttention(layout, selectedCrews(layout, []));
+      return { ...store, pendingQuestions: pendingQuestions ?? [] };
     },
     transferLead: async (crews, harness) =>
       (await storeTransfer(context(), { crews, harness })).crews,
     wakesPaused: () => workspaceWakePaused(context().layout),
-    workList: () => {
-      const { apps, items, store } = collectInventory(localGit(io.env), root);
-      return {
-        apps: apps.map(({ app, checkout, main, path, reason }) => ({
-          app,
-          checkout: checkout ?? path,
-          main,
-          reason,
-        })),
-        items: items
-          .filter(({ milestone }) => !CLOSED.has(milestone))
-          .map(({ app, assignee, blocked, id, milestone, title }) => ({
-            app,
-            blocked,
-            id,
-            milestone,
-            session: assignee,
-            title: title ?? id,
-          })),
-        storeRead: store.status !== "unavailable",
-      };
-    },
   };
 }

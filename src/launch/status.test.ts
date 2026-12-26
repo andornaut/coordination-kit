@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { observeDelivery } from "./delivery/deliveryRunner.ts";
 import { runStart } from "./sessions/start.ts";
-import { runStatus } from "./status.ts";
+import { observeStatus } from "./status.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
+import { installKit } from "./testing/installedKit.ts";
 import { writeSettings } from "./testing/settings.ts";
-import { codes, id, workspace } from "./testing/workspace.ts";
-import type { Ports, ProcessInfo } from "./types.ts";
+import { id, workspace } from "./testing/workspace.ts";
+import type { ProcessInfo } from "./types.ts";
 
-const readStatus = command(runStatus);
+const readStatus = command(observeStatus);
 const start = command(runStart);
 
 /** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
@@ -27,33 +30,18 @@ const crews = (root: string) => [
 ];
 const CODEX = ["--harness", "codex"];
 const RUNNER = { status: "not running", runnerLockHeld: false };
-const dk = () => ({
-  status: 0,
-  stdout: JSON.stringify({ schema: 1, runner: RUNNER, apps: [] }),
-});
 
-test("status reports the sessions with the crew check, wakes and counts of their crews", async (t) => {
-  const { ck, ports, run, state } = workspace(t, crews);
-  ports.dk = dk;
+test("status observes the selected sessions with their groups, and asks nothing else", async (t) => {
+  const { ck, ports, run } = workspace(t, crews);
+  ports.dk = () => assert.fail("a workspace without delivery calls no Delivery Kit");
   await run(start, "ada/tech", ...CODEX);
   ck.calls.length = 0;
-  const { code, report } = await run(readStatus, "--session", "ada-tech");
-  assert.equal(code, 0);
-  assert.equal(report.schema, 5);
-  assert.equal(report.complete, true);
-  assert.deepEqual([report.problems, report.warnings], [[], []]);
-  assert.deepEqual(report.wakes, { paused: false });
-  assert.deepEqual(report.coordination, {
-    status: "available",
-    crews: { "ada/tech": { pendingQuestions: 0, unread: 0 } },
-  });
-  assert.deepEqual(
-    report.crewCheck.sessions.map(({ name }: any) => name),
-    ["ada-tech", "ada-tech-2"],
-  );
+  const { report } = await run(readStatus, "--session", "ada-tech");
+  assert.deepEqual(report.problems, []);
+  assert.deepEqual([report.runner, report.deliveries], [{ status: "not configured" }, []]);
   assert.deepEqual(
     ck.calls.map(({ name }) => name),
-    ["crewList", "crewCheck", "store", "wakesPaused", "workList"],
+    ["crewList"],
   );
   const [found] = report.sessions;
   assert.deepEqual(
@@ -64,83 +52,49 @@ test("status reports the sessions with the crew check, wakes and counts of their
     ...["conversation", "crew", "cwd", "group", "harness", "lead", "mode", "name", "pane"],
     ...["state", "tmuxSession"],
   ]);
-  // Without a selection it reports every session, and also the crews without one.
-  state.failures = { "ada-tech": "conversation-missing" };
-  const every = (await run(readStatus)).report;
+  // Without a selection it reports every session.
   assert.deepEqual(
-    every.sessions.map(({ name, state: at }: any) => [name, at]),
+    (await run(readStatus)).report.sessions.map(({ name, state: at }: any) => [name, at]),
     [
       ["ada-tech", "live"],
       ["ada-tech-2", "stopped"],
     ],
   );
-  assert.deepEqual(Object.keys(every.coordination.crews), ["ada/tech", "ops"]);
-  // The crew check's problems keep their own codes, and a check that fails a session is complete.
-  assert.deepEqual(codes(every), ["conversation-missing"]);
-  assert.equal(every.complete, true);
 });
 
-test("status leaves delivery out of a workspace that does not configure it", async (t) => {
+test("sessions whose panes or processes cannot be read are unknown, with one problem", async (t) => {
   const { ports, run } = workspace(t, crews);
-  ports.dk = () => assert.fail("status calls no Delivery Kit");
-  const { code, report } = await run(readStatus);
-  assert.equal(code, 0);
-  assert.deepEqual(report.delivery, {
-    managed: false,
-    configuredBy: [],
-    runner: { status: "not configured" },
-    apps: [],
-  });
+  await run(start, ...CODEX);
+  const working = { ...ports };
+  const fail = () => {
+    throw new Error("fixture failure");
+  };
+  for (const broken of [{ panes: fail }, { processes: fail }]) {
+    Object.assign(ports, working, broken);
+    // eslint-disable-next-line no-await-in-loop
+    const { report } = await run(readStatus);
+    assert.deepEqual(
+      report.sessions.map(({ group, reason, state }: any) => [state, reason, group]),
+      report.sessions.map(() => ["unknown", "fixture failure", undefined]),
+    );
+    assert.deepEqual(report.problems, [
+      { code: "tmux-unavailable", message: "fixture failure", subject: "tmux" },
+    ]);
+  }
 });
 
-test("status is complete only when it read every source", async (t) => {
-  const { ck, ports, run, state } = workspace(t, crews, { delivery: { managed: true } });
-  const fails = (name: "crewCheck") => ({
-    coordination: {
-      ...ck,
-      [name]: () => {
-        throw new Error("fixture failure");
-      },
-    },
-  });
-  const working = { ...ports, dk };
-  for (const [expected, failing] of [
-    [[], {}],
-    [["crew-check-unavailable"], fails("crewCheck")],
-    [["delivery-unavailable"], { dk: () => ({ status: 1, stderr: "fixture failure" }) }],
-    [
-      ["tmux-unavailable"],
-      {
-        panes: () => {
-          throw new Error("tmux inspection unavailable");
-        },
-      },
-    ],
-  ] as [string[], Partial<Ports>][]) {
-    Object.assign(ports, working, failing);
-    // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(readStatus, "--session", "ada-tech");
-    assert.equal(code, expected.length ? 1 : 0);
-    assert.deepEqual(codes(report), expected);
-    assert.equal(report.complete, expected.length === 0, expected.join());
-  }
-  Object.assign(ports, working);
-  // The store is absent when nothing is recorded yet, which is a complete read.
-  state.store = { status: "absent" };
-  assert.equal((await run(readStatus)).report.complete, true);
-  state.store = { status: "unavailable", reason: "store-unreadable" };
-  const { report } = await run(readStatus, "ada/tech");
-  assert.equal(report.complete, false);
-  assert.deepEqual(report.coordination, {
-    status: "unavailable",
-    reason: "store-unreadable",
-    crews: { "ada/tech": { pendingQuestions: null, unread: null } },
-  });
+test("a session in a terminal of the user is live without a pane and no problem", async (t) => {
+  const { frontend, ports, run } = workspace(t, crews);
+  await run(start, ...CODEX);
+  const { process } = frontend("ada-tech");
+  Object.assign(ports, { panes: () => [], processes: () => [process] });
+  const { report } = await run(readStatus, "--session", "ada-tech");
+  const [{ pane, state }] = report.sessions;
+  assert.deepEqual([state, pane, report.problems], ["live", undefined, []]);
 });
 
 test("status names each setting that a live session does not have, with the restart", async (t) => {
-  const { frontend, ports, run, tmuxCalls } = workspace(t, crews);
-  ports.dk = dk;
+  const { frontend, run, tmuxCalls } = workspace(t, crews);
   await run(start, ...CODEX);
   tmuxCalls.length = 0;
   const { process } = frontend("ada-tech");
@@ -197,23 +151,15 @@ test("a session whose pane is dead or an idle shell is stopped, and its pane is 
   }
 });
 
-test("status names the start of what is stopped, and how to open what waits for the user", async (t) => {
-  const { frontend, root, run, state } = workspace(t, crews);
-  const cli = join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js");
-  const command = `node ${cli} --root ${root} crew start`;
-  const next = async (...args: string[]) => (await run(readStatus, ...args)).report.next;
+test("status names how to open what waits for the user", async (t) => {
+  const { frontend, run } = workspace(t, crews);
+  const open = async () => (await run(readStatus)).report.open;
   await run(start);
-  assert.deepEqual(await next(), []);
-  state.paused = true;
-  assert.deepEqual(await next(), [command]);
-  state.paused = false;
+  assert.deepEqual(await open(), []);
   frontend("ada-tech-2").dialog = "Do you trust the files in this folder?";
-  const attach =
-    "tmux attach -t claude-fixture (inside tmux: tmux switch-client -t claude-fixture)";
-  assert.deepEqual(await next(), [attach]);
-  frontend("ada-tech").exit();
-  assert.deepEqual(await next(), [command, attach]);
-  assert.deepEqual(await next("--session", "ada-tech-2"), [attach]);
+  assert.deepEqual(await open(), [
+    "tmux attach -t claude-fixture (inside tmux: tmux switch-client -t claude-fixture)",
+  ]);
 });
 
 test("status names the command that goes on at each prompt", async (t) => {
@@ -261,74 +207,42 @@ test("status reports the workspace's delivery runner and each app's last outcome
     const apps = [{ appId: "ada", delivery }];
     return { status: 0, stdout: JSON.stringify({ schema: 1, runner, apps }) };
   };
-  const { code, report } = await run(readStatus);
-  assert.deepEqual([code, report.problems], [0, []]);
+  const { report } = await run(readStatus);
+  assert.deepEqual(report.problems, []);
   assert.deepEqual(calls, [["status", "--root", root]]);
-  assert.deepEqual(report.delivery, {
-    managed: true,
-    configuredBy: [`${join(root, "coordination-kit.json")}/launch/delivery`],
-    runner: {
-      ...RUNNER,
-      idle: null,
-      notify: null,
-      identityStatus: "unknown",
-      deliveryKitVersion: null,
-    },
-    apps: [
-      {
-        app: "ada",
-        deliveryMode: null,
-        initialEnabled: null,
-        desiredState: null,
-        nextDelivery: null,
-        outcome: delivery,
-      },
-    ],
+  assert.deepEqual(report.runner, {
+    ...RUNNER,
+    idle: null,
+    notify: null,
+    identityStatus: "unknown",
+    deliveryKitVersion: null,
   });
+  assert.deepEqual(report.deliveries, [
+    {
+      app: "ada",
+      deliveryMode: null,
+      desiredState: null,
+      nextDelivery: null,
+      outcome: delivery,
+    },
+  ]);
 
   runner = {};
   const reason = "Delivery Kit status did not describe the runner";
-  const failed = await run(readStatus);
-  assert.equal(failed.code, 1);
-  assert.deepEqual(failed.report.delivery.runner, { status: "unavailable", reason });
-  assert.deepEqual(failed.report.problems, [
-    {
-      code: "delivery-unavailable",
-      message: `status unavailable: ${reason}`,
-      subject: "delivery-kit",
-    },
+  const failed = (await run(readStatus)).report;
+  assert.deepEqual([failed.runner, failed.deliveries], [{ status: "unavailable", reason }, null]);
+  assert.deepEqual(failed.problems, [
+    { code: "delivery-unavailable", message: reason, subject: "delivery-kit" },
   ]);
 });
 
-test("a stale wake server is a problem of its session, and the counts are unchanged", async (t) => {
-  const { run, state } = workspace(t, crews);
-  state.store = { staleServers: [{ session: "ada-tech-2" }] };
-  const { report } = await run(readStatus, "ada/tech");
-  assert.deepEqual(report.problems, [
-    {
-      code: "wake-server-stale",
-      message:
-        "the wake server runs a version of the kit that is no longer installed; " +
-        "reconnect /mcp in the session, or run crew restart --session ada-tech-2",
-      subject: "ada-tech-2",
-    },
-  ]);
-  assert.deepEqual(report.coordination.crews, { "ada/tech": { pendingQuestions: 0, unread: 0 } });
-});
-
-test("status counts the open questions and unread messages of each crew", async (t) => {
-  const { run, state } = workspace(t, crews);
-  state.paused = true;
-  state.store = {
-    pendingQuestions: [{ crew: "ada/tech", session: "ada-tech" }],
-    unread: [{ to: "ada/tech" }, { to: "ada/tech" }],
-    staleServers: [{ session: "left" }],
-  };
-  const { report } = await run(readStatus);
-  assert.deepEqual(report.wakes, { paused: true });
-  assert.deepEqual(report.coordination.crews, {
-    "ada/tech": { pendingQuestions: 1, unread: 2 },
-    ops: { pendingQuestions: 0, unread: 0 },
+test("status waits a bounded time for Delivery Kit", async (t) => {
+  const { root } = workspace(t, crews);
+  const cli = installKit(root, "delivery-kit", "31.0.0");
+  writeFileSync(cli, "setInterval(() => {}, 1000);");
+  const { runner } = await observeDelivery({ env: {} }, root, 300);
+  assert.deepEqual(runner, {
+    status: "unavailable",
+    reason: "delivery-kit status failed: no answer within 300 ms",
   });
-  assert.deepEqual(codes(report), []);
 });

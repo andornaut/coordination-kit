@@ -7,13 +7,13 @@ import { test, type TestContext, vi } from "vitest";
 
 import { runStart } from "../sessions/start.ts";
 import { runStop } from "../sessions/stop.ts";
-import { runStatus } from "../status.ts";
+import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { callsOf, crew } from "../testing/coordinationKit.ts";
 import { codes, workspace } from "../testing/workspace.ts";
 import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
 
-const readStatus = command(runStatus);
+const readStatus = command(observeStatus);
 const start = command(runStart);
 const stop = command(runStop);
 const ROAM = ["--harness", "pi-roam"];

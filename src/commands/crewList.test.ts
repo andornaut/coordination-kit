@@ -18,7 +18,7 @@ import {
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
 import { crewCheckCommand } from "./crewCheck.ts";
 import { crewListCommand } from "./crewList.ts";
-import { status } from "./status.ts";
+import { statusCommand } from "./status.ts";
 import { crewJoin } from "./store/session.ts";
 
 const SOCKET = "/run/fixture/codex.sock";
@@ -67,7 +67,7 @@ describe("crew list", () => {
       true,
     );
     expect(await run(crewCheckCommand, root)).toMatchObject({ code: 0, json: { ok: true } });
-    expect(await run(status, root)).toMatchObject({ code: 0, json: { unread: [] } });
+    expect((await run(statusCommand(), root)).json).toMatchObject({ sessions: [], unread: [] });
     const joined = await run(
       crewJoin,
       root,

@@ -93,16 +93,13 @@ export interface CrewCheckReport {
   readonly warnings: readonly CrewProblem[];
 }
 
-/** What the store holds that needs attention. */
+/** The questions that wait for an answer. */
 export interface CoordinationStore {
   /** `absent` means that nothing is recorded. */
   readonly status: "available" | "absent" | "unavailable";
   readonly reason?: string;
   /** SESSION asked it, or is null when that session has left. */
   readonly pendingQuestions: readonly { readonly crew: string; readonly session: string | null }[];
-  readonly unread: readonly { readonly to: string }[];
-  /** The Claude sessions whose wake server runs code that is no longer installed. */
-  readonly staleServers: readonly { readonly session: string }[];
 }
 
 /** A message in the store and what became of its wake. */
@@ -111,31 +108,6 @@ export interface StoredMessage {
   readonly state: string;
   readonly senderVerification: string;
   readonly wake: string;
-}
-
-/** An app with work. REASON says why it could not be read, and MAIN is its default branch's commit. */
-export interface WorkApp {
-  readonly app: string;
-  readonly checkout: string;
-  readonly reason: string | null;
-  readonly main: string | null;
-}
-
-/** An open work item. SESSION is the one that has it. */
-export interface WorkItem {
-  readonly id: string;
-  readonly app: string;
-  readonly title: string;
-  readonly milestone: string;
-  readonly blocked: boolean;
-  readonly session: string | null;
-}
-
-export interface WorkList {
-  readonly apps: readonly WorkApp[];
-  readonly items: readonly WorkItem[];
-  /** Whether the store, which has the progress of the items, could be read. */
-  readonly storeRead: boolean;
 }
 
 /** The LEAD of CREW after a transfer, and the one before, which is the same when it led already. */
@@ -164,7 +136,6 @@ export interface Coordination {
   wakesPaused: () => boolean;
   /** Pause the wakes, or resume them and wake the sessions whose messages wait. */
   setWakesPaused: (paused: boolean) => Promise<void>;
-  workList: () => WorkList;
   /** The absolute path of the extension that identifies and wakes a Pi session. */
   piExtension: () => string;
 }

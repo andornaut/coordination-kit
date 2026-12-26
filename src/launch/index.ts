@@ -9,5 +9,6 @@ export { runRegroup } from "./sessions/regroup.ts";
 export { runRestart } from "./sessions/restart.ts";
 export { runStart, runTransfer } from "./sessions/start.ts";
 export { runStop } from "./sessions/stop.ts";
+export { type Observation as LaunchObservation, observeStatus } from "./status.ts";
 export type { Ports as LaunchPorts, Selection, SystemPorts } from "./types.ts";
 export { whileReplaceable } from "./upgrade.ts";

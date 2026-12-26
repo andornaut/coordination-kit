@@ -1,6 +1,6 @@
 // The text each command family prints by default. The JSON of the same commands is covered beside
 // each command.
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/u;
 function setup() {
   const { base, layout, root } = storeFixture();
   for (const { path } of Object.values(layout.config.apps)) {
-    mkdirSync(resolve(root, path), { recursive: true });
+    execFileSync("git", ["init", "-q", resolve(root, path)]);
   }
   const as = (env: NodeJS.ProcessEnv) =>
     textAt(root, base, { HOME: "/home/fixture", PATH: process.env.PATH, ...env });

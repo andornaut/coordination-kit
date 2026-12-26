@@ -1,0 +1,73 @@
+// Whether each session runs, from what its pane or server shows and from what its wake server, live
+// marker or the Codex app server says.
+import type { Harness } from "../registry/schema.ts";
+import type { RunState } from "../store/sessions/running.ts";
+
+interface SessionFacts {
+  readonly name: string;
+  readonly crew: string;
+  readonly harness: Harness;
+  readonly conversation: string;
+  readonly lead: boolean;
+}
+
+/** A session with what the launch layer observed of it, which adds its own fields. */
+export interface StatusSession extends SessionFacts {
+  /** `blocked` is a pane that the kit cannot take for the session, or a prompt that waits in it. */
+  readonly state: "live" | "stopped" | "blocked" | "unknown";
+  /** Why the state is `blocked` or `unknown`, or where a session without a pane runs. */
+  readonly reason?: string;
+  readonly pane?: string;
+  readonly waitsForAnswer?: boolean;
+}
+
+const OUTSIDE = "It runs, but in no tmux pane of the kit";
+const LOADED = "No tmux pane shows it, but the Codex app server has its conversation loaded";
+const NO_SOCKET = "No tmux pane shows it, and the Codex control socket does not answer";
+const UNPROVEN = "No tmux pane shows it, and without a wake server nothing tells whether it runs";
+const UNCHECKED = "Whether it runs could not be checked";
+
+/** The state of a session that no pane shows running. */
+function unseenState(
+  harness: Harness,
+  run: RunState | undefined,
+): Pick<StatusSession, "reason" | "state"> {
+  if (run === false) {
+    return { state: "stopped" };
+  }
+  if (run === true && harness !== "codex") {
+    return { reason: OUTSIDE, state: "live" };
+  }
+  const reasons = new Map([
+    [true, LOADED],
+    [null, NO_SOCKET],
+    ["assumed", UNPROVEN],
+  ] as [RunState | undefined, string][]);
+  return { reason: reasons.get(run) ?? UNCHECKED, state: "unknown" };
+}
+
+/**
+ * The sessions by name. `observed` holds those that the launch layer observed, and `states` what
+ * runs by the other evidence. Only its server knows a Pi Roam session.
+ */
+export function statusSessions(
+  sessions: readonly SessionFacts[],
+  observed: readonly StatusSession[],
+  states: ReadonlyMap<string, RunState>,
+): StatusSession[] {
+  return sessions.map((facts): StatusSession => {
+    const seen = observed.find(({ name }) => name === facts.name);
+    const { conversation, crew, harness, lead, name } = facts;
+    if (
+      seen !== undefined &&
+      (harness === "pi-roam" || seen.state === "live" || seen.state === "blocked")
+    ) {
+      return seen;
+    }
+    const { reason, ...known } = seen ?? { conversation, crew, harness, lead, name };
+    const unseen = unseenState(harness, states.get(name));
+    // Why the pane is unknown says more than what is missing besides.
+    const why = unseen.state === "unknown" && reason !== undefined ? { reason } : {};
+    return { ...known, ...unseen, ...why };
+  });
+}

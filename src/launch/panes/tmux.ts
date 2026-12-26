@@ -4,11 +4,17 @@ import { execFileSync } from "node:child_process";
 import type { Harness } from "../../registry/schema.ts";
 import type { Tmux } from "../types.ts";
 
-export const runTmux: Tmux = (args) =>
-  execFileSync("tmux", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).replace(/\r?\n$/u, "");
+/** Run tmux, for at most MS when it is given. */
+export const tmuxWithin =
+  (ms?: number): Tmux =>
+  (args) =>
+    execFileSync("tmux", args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: ms,
+    }).replace(/\r?\n$/u, "");
+
+export const runTmux: Tmux = tmuxWithin();
 
 /** The value of FIELD, which a tmux format printed with `q:`. */
 export const unquoteField = (field: string): string => field.replace(/\\(.)/gu, "$1");

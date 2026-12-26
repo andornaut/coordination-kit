@@ -98,25 +98,17 @@ it("lists the crews by address and the sessions by name, read anew on each call"
   ).rejects.toMatchObject({ code: "rebind-native-unavailable" });
 });
 
-it("pauses and resumes the wakes, and reports what waits", async () => {
+it("pauses and resumes the wakes, and reports the pending questions", async () => {
   const { coordination, layout } = setup();
-  expect(coordination.store()).toMatchObject({ pendingQuestions: [], unread: [] });
+  expect(coordination.store()).toEqual({ pendingQuestions: [], status: "absent" });
   await coordination.setWakesPaused(true);
   expect([coordination.wakesPaused(), workspaceWakePaused(layout)]).toEqual([true, true]);
-  await coordination.sendMessage({ body: "Hello", key: "k", session: "game-coordinator" });
-  expect(coordination.store()).toMatchObject({
-    status: "available",
-    unread: [{ to: "game-coordinator" }],
-  });
   await coordination.setWakesPaused(false);
   expect(coordination.wakesPaused()).toBe(false);
 });
 
-it("checks the crews that it is given and lists the open work", async () => {
+it("checks the crews that it is given", async () => {
   const { coordination } = setup();
   const { sessions } = await coordination.crewCheck(["game-coordinator"]);
   expect(sessions).toMatchObject([{ conversation: COORDINATOR, items: [], lost: [] }]);
-  const { apps, items } = coordination.workList();
-  expect(apps.map(({ app }) => app)).toContain(GAME);
-  expect(items).toEqual([]);
 });

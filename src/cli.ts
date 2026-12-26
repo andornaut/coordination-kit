@@ -18,7 +18,7 @@ import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
-import { status } from "./commands/status.ts";
+import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
 import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
 import {
@@ -111,7 +111,7 @@ const USAGE = [
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files, crew instructions and remotes",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
-  "  coordination-kit status             Show what needs attention",
+  "  coordination-kit status             Show what needs attention, runs and is in progress",
   "",
   "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
   "noun, such as crew start or app add, acts on something in it.",
@@ -172,7 +172,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "session end": sessionEnd,
   "session observe": sessionObserve,
   "session rebind": sessionRebind,
-  status,
+  status: statusCommand(),
   "store prune": storePruneCommand,
   "store verify": storeVerifyCommand,
   "summary close": summaryClose,

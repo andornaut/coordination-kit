@@ -1,7 +1,7 @@
 // Every configured app's work items: each work file on its app's default branch joined with its
 // store record, the inventory `work list` reads, with one work-file read per app and one read of
 // the store. Read-only; it reads no Git history.
-import { loadLayout } from "../core/configuration/layout.ts";
+import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
@@ -189,13 +189,31 @@ function readApp(
   }
 }
 
+/** `layout` with only the apps that `selected` names. */
+function layoutOf(layout: Layout, selected: ReadonlySet<string>): Layout {
+  const { config } = layout;
+  const apps = Object.fromEntries(Object.entries(config.apps).filter(([id]) => selected.has(id)));
+  return { ...layout, config: { ...config, apps } };
+}
+
 /**
- * Every configured app's items, open and closed, and the store records without a work file, other
- * than those the app's summaries cover.
+ * The items, open and closed, of every configured app or of those that `selected` names, and the
+ * store records without a work file, other than those the app's summaries cover.
  */
-export function collectInventory(git: GitRunner, root: string): WorkInventory {
+export function collectInventory(
+  git: GitRunner,
+  root: string,
+  {
+    apps: selected,
+    storeWork: snapshot,
+  }: { readonly apps?: ReadonlySet<string>; readonly storeWork?: StoreWorkSnapshot } = {},
+): WorkInventory {
   const layout = loadLayout(root);
-  const apps = listApps(git, layout, journalRenames(layout));
+  const apps = listApps(
+    git,
+    selected === undefined ? layout : layoutOf(layout, selected),
+    journalRenames(layout),
+  );
   const named = (name: string) => {
     try {
       return appNamed(apps, name);
@@ -203,21 +221,23 @@ export function collectInventory(git: GitRunner, root: string): WorkInventory {
       return undefined;
     }
   };
-  const storeWork = readStoreWork(layout);
+  const storeWork = snapshot ?? readStoreWork(layout);
   const reports = apps.map((app) => readApp(git, app, storeWork));
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
   // A record whose work file left the default branch without a summary that covers it, or whose app
   // cannot be read or is not configured. An app that is not configured, as after `app retire`, lists
-  // only its started and unfinished records.
+  // only its started and unfinished records, and nothing when apps are selected.
   const summarized = summarizedItems(git);
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
     const configured = named(record.repository);
     const app = configured?.id ?? record.repository;
     const live = record.startedAt != null && record.finishedAt == null;
     return listed.has(`${app}\n${record.id}`) ||
-      (configured === undefined ? !live : summarized(configured, record.id))
+      (configured === undefined
+        ? selected !== undefined || !live
+        : summarized(configured, record.id))
       ? []
       : [
           inventoryItem(app, record.id, record, {

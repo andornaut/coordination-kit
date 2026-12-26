@@ -142,9 +142,9 @@ describe("the verb wrapper", () => {
     }
     const status = (...argv: string[]) => runCli(root, {}, ["status", ...argv]);
     const text = await status();
-    expect(text).toMatchObject({ code: EXIT_OK, json: null });
+    expect(text).toMatchObject({ code: EXIT_INVALID, err: "", json: null });
     expect(await status("--format", "text")).toEqual(text);
-    expect((await status("--format=json")).json).toMatchObject({ schema: 5 });
+    expect((await status("--format=json")).json).toMatchObject({ schema: 6 });
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {

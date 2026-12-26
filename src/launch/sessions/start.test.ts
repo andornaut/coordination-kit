@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
-import { runStatus } from "../status.ts";
+import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { callsOf, crew } from "../testing/coordinationKit.ts";
 import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
@@ -21,7 +21,7 @@ import { runStart, runTransfer } from "./start.ts";
 import { runStop } from "./stop.ts";
 
 const regroup = command(runRegroup);
-const readStatus = command(runStatus);
+const readStatus = command(observeStatus);
 const start = command(runStart);
 const stop = command(runStop);
 const work = (report: any) =>
@@ -632,7 +632,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   const { report } = await run(readStatus, "--session", "ada");
   assert.equal(report.sessions[0].state, "blocked");
   const none = await run(readStatus, "--harness", "vibe");
-  assert.deepEqual([none.report.sessions, none.report.crewCheck], [[], null]);
+  assert.deepEqual(none.report.sessions, []);
 });
 
 test("a Claude session that asks the user a question is live and no problem", async (t) => {

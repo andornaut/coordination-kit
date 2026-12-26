@@ -12,7 +12,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { checkSessions } from "../check.ts";
 import { trustSelection } from "../panes/prompt.ts";
 import { reported } from "../report.ts";
-import { runStatus } from "../status.ts";
+import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "../testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
@@ -29,7 +29,7 @@ const check = command(async (ports, { root }) =>
 );
 const regroup = command(runRegroup);
 const instruct = command(runInstruct);
-const readStatus = command(runStatus);
+const readStatus = command(observeStatus);
 /** start for the Claude sessions of the crews in ARGV. */
 const start = command(runStart, "--harness", "claude");
 

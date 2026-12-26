@@ -1,27 +1,66 @@
 // Run the CLI of an installed kit, and say why a child process failed.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 
 import { isRecord, isText } from "../../core/validate.ts";
 import { Refusal } from "../refusal.ts";
 import type { Env, ProcessResult } from "../types.ts";
 import type { InstalledCli } from "./installedKits.ts";
 
-/** Run an installed kit CLI with this Node.js. A missing or unsupported install fails the call. */
+const MAX_OUTPUT = 16 * 1024 * 1024;
+
+/** The CLI file of KIT. A missing or unsupported install fails the call. */
+function cliOf(kit: InstalledCli): string {
+  if (!("cli" in kit)) {
+    throw new Refusal(kit.code, kit.reason);
+  }
+  return kit.cli;
+}
+
+/** Run an installed kit CLI with this Node.js. */
 export function runKit(
   kit: InstalledCli,
   args: string[],
   env: Env | undefined,
   timeout: number,
 ): ProcessResult {
-  if (!("cli" in kit)) {
-    throw new Refusal(kit.code, kit.reason);
-  }
-  return spawnSync(process.execPath, [kit.cli, ...args], {
+  return spawnSync(process.execPath, [cliOf(kit), ...args], {
     encoding: "utf8",
     env,
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: MAX_OUTPUT,
     stdio: ["ignore", "pipe", "pipe"],
     timeout,
+  });
+}
+
+/** As runKit, without blocking this process. */
+export function runKitAsync(
+  kit: InstalledCli,
+  args: string[],
+  env: Env,
+  timeout: number,
+): Promise<ProcessResult> {
+  const argv = [cliOf(kit), ...args];
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      argv,
+      { encoding: "utf8", env, maxBuffer: MAX_OUTPUT, timeout },
+      (error, stdout, stderr) => {
+        // An exit code is a number; a kill or a failed spawn is an error.
+        const exited = typeof error?.code === "number";
+        resolve({
+          status: exited ? Number(error.code) : error ? null : 0,
+          stdout,
+          stderr,
+          ...(error?.killed
+            ? { error: new Error(`no answer within ${timeout} ms`) }
+            : error && !exited
+              ? { error }
+              : {}),
+        });
+      },
+    );
+    child.stdin?.end();
   });
 }
 
