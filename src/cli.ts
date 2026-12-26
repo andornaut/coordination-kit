@@ -1,6 +1,9 @@
 // The dispatcher reads the global options anywhere before `--`, then matches the longest command
 // path first.
 
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+
 import { errorMessage, fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { crewAdd } from "./commands/crewAdd.ts";
@@ -333,6 +336,28 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
+  }
+}
+
+/**
+ * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
+ * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
+ * hands over to it. Undefined without one, and for bad options or an unreadable root, which `main`
+ * reports.
+ */
+export function pinnedCli(
+  { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
+  argv: readonly string[],
+): string | undefined {
+  try {
+    const { root } = extractGlobals([...argv]);
+    const given = rootAt(env, resolve(cwd, root ?? (env.COORDINATION_KIT_ROOT || ".")));
+    const pinned = realpathSync(
+      join(given, "node_modules/@andornaut/coordination-kit/dist/cli.js"),
+    );
+    return pinned === realpathSync(entry) ? undefined : pinned;
+  } catch {
+    return undefined;
   }
 }
 

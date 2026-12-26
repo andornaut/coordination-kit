@@ -39,6 +39,9 @@ primary checkout moved, the folder is its own root when it holds `.coordination-
 command exits 1 with Git's error. App files come from each app's configured
 [path](configuration.md#apps-and-crews) under the root.
 
+When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was
+called. A kit on `PATH` thus works at the version that each project pins, `--version` and help included.
+
 ### Identity
 
 The caller is the calling session in the [registry](registry.md): the session whose harness and

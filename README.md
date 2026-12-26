@@ -63,7 +63,7 @@ needs a Git remote whose HEAD ref names the default branch. A clone has one; aft
    [wake server](docs/reference/messages.md#wake-channel); without it, the session reads its messages with
    `msg inbox`.
 
-[Getting started](docs/guides/getting-started.md) covers several crews, shared workspaces and the first work item.
+[Getting started](docs/guides/getting-started.md) covers an [install on `PATH`](docs/guides/getting-started.md#install-on-path), several crews, shared workspaces and the first work item.
 
 To have an agent do the setup, give it this README. For a workspace whose agents run in tmux sessions, use the
 [workspace-kit-setup skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).

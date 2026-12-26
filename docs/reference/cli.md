@@ -13,7 +13,8 @@ commands; this page states the rules they follow.
    has a `help [WORDS...]` verb.
 3. **Root.** `--root`, then `COORDINATION_KIT_ROOT`, then the working directory. Whichever results,
    a directory in a linked worktree means that repository's primary checkout. `init` alone refuses
-   in a linked worktree, with `checkout-not-primary`.
+   in a linked worktree, with `checkout-not-primary`. The copy that the root pins in `node_modules`
+   runs the command, also when another copy was called.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [APP...]`. `APP`
    alone means the app's default crew where one crew is needed and all its crews elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.

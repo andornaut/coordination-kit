@@ -1,6 +1,16 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +44,48 @@ describe("dist/cli.js", () => {
       2,
       "coordination-kit: unknown option --bogus\nHint: run coordination-kit check --help\n",
     ]);
+  });
+
+  it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
+    const base = mkdtempSync(join(tmpdir(), "ck-pinned-"));
+    try {
+      const project = join(base, "project");
+      const pinned = join(project, "node_modules/@andornaut/coordination-kit");
+      mkdirSync(join(pinned, "dist"), { recursive: true });
+      writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
+      writeFileSync(
+        join(pinned, "dist/cli.js"),
+        'console.log("pinned", ...process.argv.slice(2)); process.exitCode = 3;\n',
+      );
+      const cli = join(root, "dist/cli.js");
+      const run = (cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) => {
+        const { status, stdout } = spawnSync(process.execPath, [cli, ...args], {
+          cwd,
+          encoding: "utf8",
+          env: { PATH: process.env.PATH, ...env },
+        });
+        return [status, stdout];
+      };
+      expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
+      expect(run(base, ["status", "--root", "project"])).toEqual([
+        3,
+        "pinned status --root project\n",
+      ]);
+      expect(run(base, ["status"], { COORDINATION_KIT_ROOT: project })).toEqual([
+        3,
+        "pinned status\n",
+      ]);
+      // Without a pinned copy, and as that copy itself, it runs.
+      expect(run(base, ["--version"])[0]).toBe(0);
+      copyFileSync(cli, join(pinned, "dist/cli.js"));
+      const own = spawnSync(process.execPath, [join(pinned, "dist/cli.js"), "--version"], {
+        cwd: project,
+        encoding: "utf8",
+      });
+      expect([own.status, own.stderr]).toEqual([0, ""]);
+    } finally {
+      rmSync(base, { force: true, recursive: true });
+    }
   });
 
   it("imports only node: builtins", () => {

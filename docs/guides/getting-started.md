@@ -40,6 +40,20 @@ commands. Every command takes its root from `--root`, then `COORDINATION_KIT_ROO
 working directory, and a folder in a linked worktree means the same folder of the primary checkout
 ([root](../reference/commands.md#root)).
 
+### Install on PATH
+
+To call the kit by name in any project or workspace, also install the release you verified globally:
+
+```sh
+npm install --global --ignore-scripts "$release/coordination-kit-$version.tgz"
+cd /path/to/project && coordination-kit status
+coordination-kit status --root /path/to/workspace
+```
+
+`release` and `version` are the variables of the README's step 1. The command works on the project or workspace in
+the working directory, or on the one that `--root` names, and runs [the version pinned there](../reference/commands.md#root).
+A project without a pinned copy uses the global one.
+
 ## Set up a standalone project
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
