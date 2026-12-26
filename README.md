@@ -14,7 +14,7 @@ You need Node 24.24.0 or later, Git, `flock`, tmux and an agent harness. In the 
 
 ```sh
 npm install --save-dev --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v35.0.0/coordination-kit-35.0.0.tgz
 printf '/.*-kit/\n/node_modules/\n' >> .gitignore
 npx --no-install coordination-kit init
 npx --no-install coordination-kit session start --harness claude
