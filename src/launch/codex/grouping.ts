@@ -1,0 +1,138 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
+import { CONVERSATION_ID } from "../coordinationCli.ts";
+import type { CodexTarget } from "../types.ts";
+import { isObject } from "../values.ts";
+
+type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
+type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
+
+/**
+ * Whether DIRECTORY, which a thread records, belongs to TARGET. A thread that began in the workspace root
+ * stays there until it is moved, also when its app gets a second crew. After a rename of the workspace root
+ * the recorded path no longer exists, or is a link to the new one.
+ */
+function belongs(directory: unknown, { cwd, nativeCwd, root }: CodexTarget): directory is string {
+  if (typeof directory !== "string" || !isAbsolute(directory)) {
+    return false;
+  }
+  const own = [cwd, nativeCwd, root];
+  if (own.includes(directory)) {
+    return true;
+  }
+  try {
+    return own.includes(realpathSync(directory));
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/** Fail unless SERVER, an `initialize` result, is the version these exchanges are tested with. */
+export function requireQualified(server: unknown): void {
+  if (
+    !isObject(server) ||
+    typeof server.userAgent !== "string" ||
+    !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
+  ) {
+    throw new Error("Codex threads require the qualified app-server 0.179.0");
+  }
+}
+
+/** Run ACTION with a verified reader of the exact root conversation. */
+function withThread<T>(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  target: CodexTarget,
+  action: (read: Read, call: Call) => Promise<T>,
+): Promise<T> {
+  const { threadId } = target;
+  return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
+    requireQualified(server);
+    const read: Read = async () => {
+      const result = await client.call("thread/read", { threadId, includeTurns: false });
+      const thread = isObject(result) ? result.thread : null;
+      if (
+        !isObject(thread) ||
+        thread.id !== threadId ||
+        thread.parentThreadId != null ||
+        !["cli", "vscode", "exec", "appServer"].includes(String(thread.source)) ||
+        !belongs(thread.cwd, target) ||
+        (thread.projectId !== null &&
+          (typeof thread.projectId !== "string" || !CONVERSATION_ID.test(thread.projectId)))
+      ) {
+        throw new Error(`Codex did not confirm the exact root conversation ${threadId}`);
+      }
+      return { ...thread, cwd: thread.cwd };
+    };
+    return action(read, (method, params) => client.call(method, params));
+  });
+}
+
+/** A thread whose last turn failed, for example on a usage limit, runs no turn either. */
+export const isIdle = ({ status }: Record<string, unknown>): boolean =>
+  isObject(status) && (status.type === "idle" || status.type === "systemError");
+
+export async function groupCodexThread(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  target: CodexTarget,
+  verifyBinding: () => void,
+): Promise<"unchanged" | "set" | "deferred"> {
+  const { nativeCwd, threadId } = target;
+  return withThread(open, timeoutMs, socket, target, async (read, call) => {
+    const before = await read();
+    if (before.cwd === nativeCwd) {
+      return "unchanged";
+    }
+    if (!isIdle(before)) {
+      return "deferred";
+    }
+    verifyBinding();
+    await call("thread/settings/update", { threadId, cwd: nativeCwd });
+    for (let attempt = 0; attempt < 20; attempt++) {
+      // Readback can lag the successful settings response.
+      // eslint-disable-next-line no-await-in-loop
+      const after = await read();
+      if (after.projectId !== before.projectId) {
+        throw new Error(`Codex conversation ${threadId} changed projects during grouping`);
+      }
+      if (after.cwd === nativeCwd) {
+        verifyBinding();
+        return "set";
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await delay(100);
+    }
+    throw new Error(`Codex conversation ${threadId} did not confirm its grouping directory`);
+  });
+}
+
+/** Read where the thread is and whether it is idle, without a change. */
+export function readCodexThreadGroup(
+  open: (socket: string) => Transport,
+  timeoutMs: number,
+  socket: string,
+  target: CodexTarget,
+): Promise<{ directory: string; idle: boolean }> {
+  return withThread(open, timeoutMs, socket, target, async (read) => {
+    const thread = await read();
+    return { directory: thread.cwd, idle: isIdle(thread) };
+  });
+}
+
+export function codexThreadGroup(socket: string, target: CodexTarget) {
+  return readCodexThreadGroup(codexProxy, 15000, socket, target);
+}
+
+export function codexThreadGrouping(
+  socket: string,
+  target: CodexTarget,
+  verifyBinding: () => void,
+) {
+  return groupCodexThread(codexProxy, 15000, socket, target, verifyBinding);
+}

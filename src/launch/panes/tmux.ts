@@ -1,0 +1,41 @@
+// Run tmux, read what it prints, and send keys to a pane.
+import { execFileSync } from "node:child_process";
+
+import type { Harness, Tmux } from "../types.ts";
+
+export const runTmux: Tmux = (args) =>
+  execFileSync("tmux", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).replace(/\r?\n$/u, "");
+
+/** The value of FIELD, which a tmux format printed with `q:`. */
+export const unquoteField = (field: string): string => field.replace(/\\(.)/gu, "$1");
+
+/** Whether ERROR says that no tmux server runs. */
+export function missingTmuxServer(error: unknown): boolean {
+  return /^(?:no server running|no sessions|error connecting to .* \(No such file or directory\))/m.test(
+    String((error as { stderr?: unknown } | null)?.stderr),
+  );
+}
+
+/**
+ * Send KEYS while HARNESS runs in the foreground of PANE outside copy mode. Returns whether they were
+ * sent.
+ */
+export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
+  const running =
+    harness === "vibe"
+      ? "#{||:#{==:#{pane_current_command},vibe},#{==:#{pane_current_command},vibe-rs}}"
+      : `#{==:#{pane_current_command},${harness}}`;
+  return (
+    tmux([
+      "if-shell",
+      "-F",
+      "-t",
+      pane,
+      `#{&&:${running},#{==:#{pane_in_mode},0}}`,
+      `send-keys -t ${pane} ${keys} ; display-message -p sent`,
+    ]) === "sent"
+  );
+}

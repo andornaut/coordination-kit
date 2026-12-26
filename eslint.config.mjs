@@ -38,6 +38,7 @@ const LAYERS = [
   ["registry"],
   ["workfiles"],
   ["adapters"],
+  ["launch"],
   ["store"],
   ["status", "work"],
   ["commands"],

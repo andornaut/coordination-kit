@@ -1,0 +1,521 @@
+import { lstatSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import { deliveryCli, installedCli } from "./installedKits.ts";
+import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./kitProcess.ts";
+import { normaliseProblems, type Problem, problem } from "../problems.ts";
+import type {
+  CrewList,
+  DkPort,
+  Env,
+  Json,
+  Ports,
+  ProcessResult,
+  WorkspaceSettings,
+} from "../types.ts";
+import { errorMessage, isObject } from "../values.ts";
+
+// Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
+// no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
+// configuration.
+function runnerEnv(base: Env): Env {
+  const env = operatorEnv(base);
+  delete env.DELIVERY_KIT_ROOT;
+  delete env.COORDINATION_KIT_ROOT;
+  delete env.SSH_AUTH_SOCK;
+  return env;
+}
+
+/** Whether PATH may exist: only a missing entry is absent, and not one that cannot be read. */
+function present(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return !["ENOENT", "ENOTDIR"].includes(String((error as NodeJS.ErrnoException).code));
+  }
+}
+
+/**
+ * What configures delivery at the workspace ROOT: the delivery settings of workspace-kit.json when they
+ * differ from the defaults, and the delivery-kit.json of each app. Delivery Kit is an add-on: without an
+ * entry here, no command calls or names it. Unreadable settings or crews, null here, have their own
+ * problem.
+ */
+export function deliverySources(
+  root: string,
+  crewList: Pick<CrewList, "crews"> | null,
+  settings: Pick<WorkspaceSettings, "deliveryManaged" | "deliveryNotify"> | null,
+): string[] {
+  const directories = new Set(Object.values(crewList?.crews ?? {}).map(({ cwd }) => cwd));
+  return [
+    ...(settings && (settings.deliveryManaged || settings.deliveryNotify.length)
+      ? [`${resolve(root, "workspace-kit.json")}/delivery`]
+      : []),
+    ...[...directories].map((cwd) => join(cwd, "delivery-kit.json")).filter(present),
+  ];
+}
+
+/** A problem for each delivery.notify entry that is neither a crew address nor an app. */
+export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] {
+  return notify
+    .filter(
+      (address) =>
+        !Object.hasOwn(crewList.crews, address) && !Object.hasOwn(crewList.apps, address),
+    )
+    .map((address) =>
+      problem(
+        "notify-address-unknown",
+        `no crew or app ${address}`,
+        `${resolve(crewList.root, "workspace-kit.json")}/delivery/notify`,
+      ),
+    );
+}
+
+/** Fail on a delivery.notify entry that is neither a crew address nor an app. */
+export function assertNotifyAddresses(crewList: CrewList, notify: string[]): void {
+  const [first] = notifyProblems(crewList, notify);
+  if (first) {
+    throw new Error(`${first.subject}: ${first.message}`);
+  }
+}
+
+const rootFlag = "--root";
+
+/**
+ * The arguments of every Delivery Kit call. `runner start` passes the complete notify set: without
+ * addresses the runner has no other recipients.
+ */
+const dkCommand = {
+  check: (root: string) => ["check", rootFlag, root],
+  start: (root: string, notify: string[]) => [
+    "runner",
+    "start",
+    rootFlag,
+    root,
+    ...notify.flatMap((address) => ["--notify", address]),
+  ],
+  status: (root: string) => ["status", rootFlag, root],
+  stop: (root: string) => ["runner", "stop", rootFlag, root],
+};
+
+/** The command words of Delivery Kit ARGS, such as `check` or `runner stop`. */
+const commandName = (args: string[]) =>
+  (args[0] === "runner" ? args.slice(0, 2) : args.slice(0, 1)).join(" ");
+
+/**
+ * A `delivery-kit check` report with every problem and warning: the root's, then each app's with
+ * the app ID as its subject. Or {error} when the call failed or printed anything else.
+ */
+type DeliveryCheck = { report: Json; problems: Problem[]; warnings: Problem[] } | { error: string };
+
+/**
+ * Normalise a `check` report, `{"schema": 1, "apps": [{"appId", "problems", "warnings", ...}],
+ * "ok": BOOLEAN, "problems", "warnings"}`, whose `ok` must agree with the exit status and with
+ * the problems of the root and its apps. Returns null for any other output.
+ */
+function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | null {
+  if (!isObject(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.apps)) {
+    return null;
+  }
+  const problems = normaliseProblems(raw.problems);
+  const warnings = normaliseProblems(raw.warnings);
+  if (problems === null || warnings === null) {
+    return null;
+  }
+  for (const app of raw.apps as unknown[]) {
+    const appProblems = isObject(app) ? normaliseProblems(app.problems) : null;
+    const appWarnings = isObject(app) ? normaliseProblems(app.warnings) : null;
+    if (
+      !isObject(app) ||
+      typeof app.appId !== "string" ||
+      appProblems === null ||
+      appWarnings === null
+    ) {
+      return null;
+    }
+    const subject = app.appId;
+    problems.push(...appProblems.map((entry) => ({ ...entry, subject: entry.subject ?? subject })));
+    warnings.push(...appWarnings.map((entry) => ({ ...entry, subject: entry.subject ?? subject })));
+  }
+  return passed === !problems.length ? { report: raw, problems, warnings } : null;
+}
+
+/**
+ * Run `delivery-kit check --root ROOT` once. Returns its report with its problems and warnings,
+ * or {error} when the call fails, exits other than 0 or 1, or prints no report whose `ok`
+ * matches the exit. Delivery Kit also exits 1 on a runtime error, with no report on stdout.
+ */
+export function deliveryCheck(ports: Ports, root: string): DeliveryCheck {
+  const dk = ports.dk ?? workspaceDk(root, 30000);
+  const env = runnerEnv(ports.env ?? process.env);
+  let result: ProcessResult;
+  try {
+    result = dk(dkCommand.check(root), env);
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+  if (!result.error && (result.status === 0 || result.status === 1)) {
+    try {
+      const check = normaliseDeliveryCheck(JSON.parse(result.stdout ?? ""), result.status === 0);
+      if (check) {
+        return check;
+      }
+    } catch {
+      // Unparseable output is reported as an error below.
+    }
+  }
+  return {
+    error: processFailure(result, `unexpected delivery-kit check output (exit ${result.status})`),
+  };
+}
+
+function isRunnerPid(pid: unknown): pid is number {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
+}
+
+/** The root runner fields Workspace Kit reads from Delivery Kit status. */
+interface RunnerStatus {
+  /** Derived from the root runner's `status`, "running" or "not running". */
+  running: boolean;
+  runnerLockHeld: boolean;
+  identityStatus?: unknown;
+  identity?: { pid?: unknown } | null;
+  idle?: unknown;
+  notify?: unknown;
+  provenance?: { residentStatus?: unknown; resident?: { version?: unknown } } | null;
+}
+
+/** The root runner of the STATUS that `delivery-kit status` reports. */
+function rootRunner(status: unknown): RunnerStatus {
+  const runner = isObject(status) ? status.runner : undefined;
+  if (
+    !isObject(runner) ||
+    (runner.status !== "running" && runner.status !== "not running") ||
+    typeof runner.runnerLockHeld !== "boolean"
+  ) {
+    throw new Error("Delivery Kit status did not describe the runner");
+  }
+  return { ...runner, running: runner.status === "running" } as unknown as RunnerStatus;
+}
+
+function startReceiptPid(receipt: unknown): number | null {
+  return isObject(receipt) &&
+    receipt.schema === 1 &&
+    receipt.started === true &&
+    receipt.method === "spawn" &&
+    isRunnerPid(receipt.pid)
+    ? receipt.pid
+    : null;
+}
+
+// Delivery Kit's refusal exit. `runner start` refuses with runner-active when a root runner
+// holds the root's lock.
+const startRefused = 3;
+
+/**
+ * Run `delivery-kit runner start` and return the PID of its exact startup receipt. Throws when Delivery
+ * Kit refuses, fails or prints no receipt.
+ */
+function startRunner(ports: { dk: DkPort }, root: string, notify: string[], env: Env): number {
+  const args = dkCommand.start(root, notify);
+  const result = ports.dk(args, env);
+  if (!result.error && result.status === startRefused) {
+    const refused = kitRefusal(result);
+    const detail = refused?.reason ?? processFailure(result);
+    throw new Error(
+      refused?.error === "runner-active"
+        ? `Delivery Kit refused to start: a root runner holds the root's lock (${detail})`
+        : `Delivery Kit refused to start: ${processFailure(result)}`,
+    );
+  }
+  const pid = startReceiptPid(parseDkResult(args, result));
+  if (pid === null) {
+    throw new Error("Delivery Kit did not return an exact startup receipt");
+  }
+  return pid;
+}
+
+export interface RunnerResult {
+  action: string;
+  pid?: number;
+  reason?: string;
+}
+
+function stopReceiptResult(receipt: unknown): RunnerResult | null {
+  if (!isObject(receipt) || receipt.schema !== 1 || receipt.stopped !== true) {
+    return null;
+  }
+  if (receipt.method === "none" && receipt.pid === null) {
+    return { action: "already-stopped" };
+  }
+  if (receipt.method === "signal" && isRunnerPid(receipt.pid)) {
+    return { pid: receipt.pid, action: "stopped" };
+  }
+  return null;
+}
+
+function currentRunnerPid(status: RunnerStatus): number | null {
+  const pid = status.identity?.pid;
+  return status.identityStatus === "current" && status.runnerLockHeld && isRunnerPid(pid)
+    ? pid
+    : null;
+}
+
+/** Run the Delivery Kit installed at the workspace root. A missing install fails each call. */
+export function workspaceDk(root: string, timeout = 300000): DkPort {
+  return (args, env) => runKit(installedCli(root, deliveryCli), jsonArgs(args), env, timeout);
+}
+
+function parseDkResult(args: string[], result: ProcessResult): unknown {
+  if (result.error || result.status !== 0) {
+    throw new Error(`delivery-kit ${commandName(args)} failed: ${processFailure(result)}`);
+  }
+  try {
+    return JSON.parse(result.stdout ?? "");
+  } catch {
+    throw new Error(`delivery-kit ${commandName(args)} printed invalid JSON`);
+  }
+}
+
+/** The report of `delivery-kit status`, which it prints also when it exits non-zero over a source. */
+function dkStatus(ports: { dk: DkPort }, root: string, env: Env): unknown {
+  const args = dkCommand.status(root);
+  const result = ports.dk(args, env);
+  return parseDkResult(
+    args,
+    !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result,
+  );
+}
+
+function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
+  return rootRunner(dkStatus(ports, root, env));
+}
+
+export interface RunnerPorts {
+  dk: DkPort;
+  env: Env;
+}
+
+function verifyStarted(status: RunnerStatus, expectedPid: number | undefined): string[] {
+  const problems = [];
+  if (!status.running) {
+    problems.push("runner is not running");
+  }
+  if (!status.runnerLockHeld) {
+    problems.push("runner lock is not held");
+  }
+  if (status.identityStatus !== "current") {
+    problems.push("runner identity is not current");
+  }
+  if (status.identity?.pid !== expectedPid) {
+    problems.push("runner PID differs from the startup receipt");
+  }
+  return problems;
+}
+
+/** Keep a verified running runner, or start the workspace's runner and verify it. */
+export function startManagedRunner(
+  ports: RunnerPorts,
+  root: string,
+  notify: string[],
+): RunnerResult {
+  const env = runnerEnv(ports.env);
+  try {
+    const status = runnerStatus(ports, root, env);
+    if (status.runnerLockHeld) {
+      const pid = currentRunnerPid(status);
+      if (pid === null) {
+        throw new Error("Delivery Kit reports an incomplete runner identity or lock state");
+      }
+      return { pid, action: "kept" };
+    }
+    if (status.running !== false) {
+      throw new Error("Delivery Kit status does not confirm that the runner lock is free");
+    }
+
+    const pid = startRunner(ports, root, notify, env);
+
+    const problems = verifyStarted(runnerStatus(ports, root, env), pid);
+    if (problems.length) {
+      throw new Error(`Started runner failed verification: ${problems.join("; ")}`);
+    }
+    return { pid, action: "started" };
+  } catch (error) {
+    return { action: "blocked", reason: errorMessage(error) };
+  }
+}
+
+/** Whether the root runner runs as the process PID and holds its lock. */
+export function runnerVerified(ports: RunnerPorts, root: string, pid: number | undefined): boolean {
+  return !verifyStarted(runnerStatus(ports, root, runnerEnv(ports.env)), pid).length;
+}
+
+// `runner stop` waits its default 15 minutes for every app to be idle and 150 seconds more for
+// the lock to clear.
+export const stopCommandTimeout = 1_080_000;
+
+/**
+ * Why `runner stop` printed a receipt and exited 1: each problem it reports, such as an invalid
+ * deployment receipt, or null when its stdout holds no such receipt.
+ */
+function stopProblems(result: ProcessResult): string | null {
+  if (result.error || result.status !== 1) {
+    return null;
+  }
+  try {
+    const receipt: unknown = JSON.parse(result.stdout ?? "");
+    const problems = isObject(receipt) ? normaliseProblems(receipt.problems) : null;
+    return problems?.length
+      ? problems
+          .map(({ message, subject }) => (subject ? `${subject}: ${message}` : message))
+          .join("; ")
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function stopManagedRunner(ports: RunnerPorts, root: string): RunnerResult {
+  const env = runnerEnv(ports.env);
+  const args = dkCommand.stop(root);
+  let cause = "it returned no receipt of a stopped runner";
+  try {
+    const run = ports.dk(args, env);
+    const problems = stopProblems(run);
+    if (problems !== null) {
+      cause = problems;
+    } else {
+      const result = stopReceiptResult(parseDkResult(args, run));
+      if (result) {
+        return result;
+      }
+    }
+  } catch (error) {
+    cause = errorMessage(error);
+  }
+  return {
+    action: "blocked",
+    reason:
+      `Delivery Kit did not verify an idle stop (${cause}). ` +
+      "Check delivery-kit status before retrying",
+  };
+}
+
+const deliverySha = (value: unknown): string | null =>
+  typeof value === "string" && /^[a-f0-9]{40}$/.test(value) ? value : null;
+
+const ciStates: readonly unknown[] = [
+  "failure",
+  "pending",
+  "running",
+  "success",
+  "superseded",
+  "timeout",
+  "unauthenticated",
+];
+const deploymentStates: readonly unknown[] = [
+  "failure",
+  "pending",
+  "skipped",
+  "success",
+  "superseded",
+];
+
+/** What Delivery Kit's `status` says about an app. */
+export interface AppDelivery {
+  app: string;
+  deliveryMode: "scheduled" | "one-off" | null;
+  initialEnabled: boolean | null;
+  desiredState: "enabled" | "paused" | null;
+  /** The next scheduled delivery, or null without one. */
+  nextDelivery: string | null;
+  outcome?: NonNullable<ReturnType<typeof deliveryOutcome>>;
+}
+
+function deliveryOutcome(delivery: unknown) {
+  const fields = isObject(delivery) ? delivery : {};
+  const pushSha = deliverySha(fields.pushSha);
+  const lastDeployedSha = deliverySha(fields.lastDeployedSha);
+  if (pushSha === null && lastDeployedSha === null) {
+    return null;
+  }
+  return {
+    pushSha,
+    ci: pushSha !== null && ciStates.includes(fields.ci) ? fields.ci : null,
+    deployment:
+      pushSha !== null && deploymentStates.includes(fields.deployment) ? fields.deployment : null,
+    lastDeployedSha,
+  };
+}
+
+const identityStatuses: readonly unknown[] = [
+  "current",
+  "stale",
+  "unattested",
+  "unreadable",
+  "absent",
+];
+
+function observeRunner(runner: RunnerStatus) {
+  const attested =
+    runner.running &&
+    runner.runnerLockHeld &&
+    runner.identityStatus === "current" &&
+    runner.provenance?.residentStatus === "attested";
+  const runnerVersion = runner.provenance?.resident?.version;
+  return {
+    status: runner.running ? "running" : "not running",
+    runnerLockHeld: runner.runnerLockHeld,
+    idle: typeof runner.idle === "boolean" ? runner.idle : null,
+    notify:
+      Array.isArray(runner.notify) && runner.notify.every((address) => typeof address === "string")
+        ? (runner.notify as string[])
+        : null,
+    identityStatus: identityStatuses.includes(runner.identityStatus)
+      ? runner.identityStatus
+      : "unknown",
+    deliveryKitVersion: attested && typeof runnerVersion === "string" ? runnerVersion : null,
+  };
+}
+
+/**
+ * Observe the workspace runner and each delivery app's mode, control and last outcome with one
+ * `status --root ROOT`. Returns {runner, apps}; the runner is
+ * {status: "unavailable", reason} when the call or its output fails.
+ */
+export function deliveryDiagnostics(
+  ports: Ports,
+  root: string,
+): { runner: Json; apps: AppDelivery[] } {
+  const env = runnerEnv(ports.env ?? process.env);
+  try {
+    const status = dkStatus({ dk: ports.dk ?? workspaceDk(root, 3000) }, root, env);
+    const runner = observeRunner(rootRunner(status));
+    const apps: unknown[] =
+      isObject(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
+    return {
+      runner,
+      apps: apps
+        .filter((entry) => isObject(entry) && typeof entry.appId === "string")
+        .map((entry): AppDelivery => {
+          const { appId, control, delivery, deliveryMode, initialEnabled, nextDelivery } =
+            entry as Json;
+          const desired =
+            isObject(control) && isObject(control.desired) ? control.desired.state : null;
+          const outcome = deliveryOutcome(delivery);
+          return {
+            app: appId as string,
+            deliveryMode:
+              deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
+            initialEnabled: typeof initialEnabled === "boolean" ? initialEnabled : null,
+            desiredState: desired === "enabled" || desired === "paused" ? desired : null,
+            nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
+            ...(outcome ? { outcome } : {}),
+          };
+        }),
+    };
+  } catch (error) {
+    return { runner: { status: "unavailable", reason: errorMessage(error) }, apps: [] };
+  }
+}
