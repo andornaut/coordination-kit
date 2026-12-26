@@ -156,7 +156,7 @@ coordination-kit role add my-project/review
 coordination-kit session start my-project/review --harness claude
 ```
 
-The project's present role becomes `my-project/main`, and its sessions keep running under their names. Describe each
+The project's present role becomes `my-project/main`, or takes the role name it had before, and its sessions keep running under their names. Describe each
 role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `coordination-kit.json`. `my-project` alone now means the default role where one is needed, as in `msg send --to my-project`, and
 both roles elsewhere, as in `status my-project`.
 

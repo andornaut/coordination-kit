@@ -125,9 +125,9 @@ export const SPECS = {
     forms: [["PROJECT/NEW"]],
     options: {},
     summary:
-      "add a role to a project; the only role of a project becomes PROJECT/main in the configuration, the " +
-      "registry and the store's history, and its sessions keep their names; roles without " +
-      "instructions get a file to fill in",
+      "add a role to a project; the only role of a project takes the role name it had before, else " +
+      "PROJECT/main, in the configuration, the registry and the store's history, and its sessions keep " +
+      "their names; roles without instructions get a file to fill in",
   },
   "role remove": {
     forms: [["PROJECT/ROLE"]],

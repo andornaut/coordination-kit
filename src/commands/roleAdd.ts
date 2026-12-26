@@ -1,10 +1,11 @@
 // `role add PROJECT/NEW`: add a role to a configured project. A project with several roles gets NEW
-// in its `roles`. A project with one role gets `roles` of `main` and NEW with `main` as its
-// default: its only role becomes `PROJECT/main` through the rename `role rename` applies, except
-// that its sessions keep their names and may run, and the markers of its Vibe sessions follow. The
-// operator or a session of the project may add, and a rerun finishes an interrupted add while a
-// session or a store record is still under `PROJECT`. The new role, and the only one that becomes
-// `PROJECT/main`, get placeholder instructions where they have none.
+// in its `roles`. The only role of a project gets a name first: the one it had before `role remove`
+// left it alone, else `main`. `roles` is then that name and NEW, with the first as the default,
+// through the rename `role rename` applies, except that its sessions keep their names and may run,
+// and the markers of its Vibe sessions follow. The operator or a session of the project may add,
+// and a rerun finishes an interrupted add while a session or a store record is still under
+// `PROJECT`. The new role, and the only one that gets a name, get placeholder instructions where
+// they have none.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -18,8 +19,8 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { ownsProjectionRows, renameRecorded } from "../store/renames.ts";
-import { projectUnknown, ReasonedStoreError } from "../store/types.ts";
+import { formerRole, ownsProjectionRows, renameRecorded } from "../store/renames.ts";
+import { projectUnknown, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { Usage } from "./args.ts";
 import { withSettings, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { authorize, renameNames } from "./rename.ts";
@@ -31,7 +32,7 @@ import { roleInstructionsPlan, writeRoleInstructions } from "./setup/scaffold.ts
 import { planSections } from "./setup/workspace.ts";
 import { storeVerb } from "./store/context.ts";
 
-/** The name the only role of a project takes when the project gets a second role. */
+/** The name the only role of a project takes with a second role, unless it had one before. */
 const MAIN = "main";
 
 export interface RoleAddOutput {
@@ -81,7 +82,7 @@ function planInstructions(
 /** The address that the history of `address` reads under now: another one when it is a former name. */
 const currentName = (store: Store, address: string) => store.renames()?.address(address) ?? address;
 
-/** Refuse a former name, whose history belongs to another role. */
+/** Refuse a name that a rename took elsewhere with its history; a removed role keeps its own. */
 function refuseFormer(store: Store, address: string): void {
   if (currentName(store, address) !== address) {
     throw new ReasonedStoreError("name-taken", address);
@@ -99,7 +100,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     throw projectUnknown(project);
   }
   const entry = layout.config.projects[project]!;
-  const [key, main] = [`${project}/${role}`, `${project}/${MAIN}`];
+  const key = `${project}/${role}`;
   const config = resolve(layout.configFile);
   const next = [
     command(
@@ -142,42 +143,50 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
       );
     });
   }
+  const own = await withStore(context, (store) => formerRole(store.renameSteps(), project), {
+    existingOnly: true,
+  });
+  const first = own ?? `${project}/${MAIN}`;
+  const firstName = splitAddress(first).role!;
   // An interrupted add leaves the configuration naming both roles, the journal without the rename
   // of the only role, and a session or a record of the store still under the project's own key.
   const resumed =
     entry.roles.length === 2 &&
-    entry.roles[0] === main &&
+    entry.roles[0] === first &&
     entry.roles[1] === key &&
-    entry.defaultRole === main;
+    entry.defaultRole === first;
   if (entry.roles.length > 1 && !resumed) {
     throw new ReasonedStoreError("role-exists", key);
   }
-  if (role === MAIN) {
+  if (key === first) {
     throw new ReasonedStoreError(
       "role-exists",
-      `the only role of ${project} becomes ${main}; choose another name`,
+      reasonLine(
+        `the only role of ${project} becomes ${first}` +
+          `${own === undefined ? "" : " again, the name it had"}; choose another name`,
+      ),
     );
   }
   // The roles of a project at `path` have their instructions there, unless the project's own are
   // elsewhere.
   const settings = {
-    defaultRole: MAIN,
-    roles: [MAIN, role],
+    defaultRole: firstName,
+    roles: [firstName, role],
     ...(resumed || projectInstructions(layout.root, layout.config, project) !== null
       ? {}
       : checkoutInstructionsRoot(layout.root, layout.config, entry)),
   };
   const { files, write } = planInstructions(layout, withSettings(raw, project, settings), project, [
-    main,
+    first,
     key,
   ]);
-  const step = { from: project, kind: "role" as const, to: main };
+  const step = { from: project, kind: "role" as const, to: first };
   // The marker lock comes first, as in the hooks, which join under it.
   const output = await withVibeMarkers(layout, (renameMarkers) =>
     renameNames(context, {
       applied() {
         write();
-        renameMarkers(project, main);
+        renameMarkers(project, first);
       },
       command: "role add",
       config: (current) => withSettings(current, project, settings),
@@ -192,14 +201,13 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
         ) {
           throw new ReasonedStoreError("role-exists", key);
         }
-        // History under a name stays its own, as for a rename. After `role remove` left the project
-        // one role, the history of PROJECT/main can be that role's own.
+        // History under a name stays its own, as for a rename.
         if (!resumed) {
-          if (
-            ![main, project].includes(currentName(store, main)) ||
-            ownsProjectionRows(store.index, "role", main)
-          ) {
-            throw new ReasonedStoreError("name-taken", main);
+          if (own === undefined) {
+            refuseFormer(store, first);
+            if (ownsProjectionRows(store.index, "role", first)) {
+              throw new ReasonedStoreError("name-taken", first);
+            }
           }
           refuseFormer(store, key);
         }
@@ -214,7 +222,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     files: [...files, ...output.files],
     next,
     registry: output.registry,
-    renamed: { from: project, to: main },
+    renamed: { from: project, to: first },
     resumed,
     schema: 2,
   };

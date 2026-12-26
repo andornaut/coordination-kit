@@ -7,7 +7,13 @@ import { describe, expect, it } from "vitest";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
 import { RENAME_KIND } from "./recorded.ts";
-import { NameHistory, renameEvent, renameEventKey, type RenameStep } from "./renames.ts";
+import {
+  formerRole,
+  NameHistory,
+  renameEvent,
+  renameEventKey,
+  type RenameStep,
+} from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 
 /** The renames events recorded before `steps` read under. */
@@ -212,4 +218,15 @@ describe("NameHistory.current", () => {
       "dogs/main",
     ]);
   });
+});
+
+it("names the former role of a project's only role, under the project's current ID", () => {
+  const removed: RenameStep = { from: "dogs/tech", kind: "role", to: "dogs" };
+  const project: RenameStep = { from: "dogs", kind: "project", to: "birds" };
+  expect(formerRole([], "dogs")).toBeUndefined();
+  expect(formerRole([removed], "dogs")).toBe("dogs/tech");
+  expect(formerRole([removed, project], "birds")).toBe("birds/tech");
+  expect(
+    formerRole([removed, { from: "dogs", kind: "role", to: "dogs/tech" }], "dogs"),
+  ).toBeUndefined();
 });

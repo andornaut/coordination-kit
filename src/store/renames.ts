@@ -76,6 +76,25 @@ export function renameRecorded(steps: readonly RenameStep[], step: RenameStep): 
   return last !== -1 && !steps.slice(last + 1).some(({ to }) => to === step.from);
 }
 
+/**
+ * The role address that the only role of PROJECT had until `role remove` left it alone, under the
+ * project's current ID, or undefined when it had none.
+ */
+export function formerRole(steps: readonly RenameStep[], project: string): string | undefined {
+  const current = (name: string, at: number) =>
+    steps
+      .slice(at + 1)
+      .reduce((key, step) => (step.kind === "project" ? renamedKey(step, key) : key), name);
+  const last = steps.findLastIndex(
+    ({ from, kind, to }, at) =>
+      kind === "role" && [from, to].some((name) => current(name, at) === project),
+  );
+  const step = steps[last];
+  return step !== undefined && current(step.to, last) === project
+    ? current(step.from, last)
+    : undefined;
+}
+
 /** The renames a store reads its events under: each recorded step, for the events before it. */
 export class NameHistory {
   readonly #steps: { readonly seq: number; readonly step: RenameStep }[] = [];

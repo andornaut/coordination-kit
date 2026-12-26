@@ -99,13 +99,13 @@ describe("role remove", () => {
     expect((await operator("role", "remove", ART)).code).toBe(EXIT_OK);
     startWork("adw-0002", TECH_ROLE);
     await runningServer(layout, "archie-tech");
-    for (const former of [TECH_ROLE, `${GAME}/main`]) {
+    for (let round = 0; round < 2; round += 1) {
       // eslint-disable-next-line no-await-in-loop
       const removed = await operator("role", "remove", GAMEPLAY);
       expect(removed.code, removed.err).toBe(EXIT_OK);
       expect(removed.json).toMatchObject({
         address: GAMEPLAY,
-        renamed: { from: former, to: GAME },
+        renamed: { from: TECH_ROLE, to: GAME },
         resumed: false,
       });
       expect(entry()).not.toHaveProperty("roles");
@@ -118,17 +118,59 @@ describe("role remove", () => {
         session: { name: "archie-tech" },
       });
       // eslint-disable-next-line no-await-in-loop
+      expect((await operator("role", "add", TECH_ROLE)).err).toBe(
+        `{"error":"role-exists","reason":"the only role of ${GAME} becomes ${TECH_ROLE} again, ` +
+          'the name it had; choose another name"}\n',
+      );
+      // eslint-disable-next-line no-await-in-loop
       const added = await operator("role", "add", GAMEPLAY);
       expect(added.code, added.err).toBe(EXIT_OK);
-      expect(added.json).toMatchObject({ renamed: { from: GAME, to: `${GAME}/main` } });
-      expect(workOwner("adw-0002")).toBe(`${GAME}/main`);
-      expect(addresses()).toContain(`${GAME}/main`);
+      expect(added.json).toMatchObject({ renamed: { from: GAME, to: TECH_ROLE } });
+      expect(workOwner("adw-0002")).toBe(TECH_ROLE);
+      expect(addresses()).toContain(TECH_ROLE);
     }
-    // The history of the former name belongs to the role that is PROJECT/main now.
-    expect((await operator("role", "add", TECH_ROLE)).err).toBe(
-      `{"error":"name-taken","reason":"${TECH_ROLE}"}\n`,
-    );
     expect((await operator("store", "verify")).code).toBe(EXIT_OK);
+  });
+
+  it("adds a removed role again with its history, and refuses only a renamed name", async () => {
+    const { operator, root } = setup();
+    const kit = "game-kit";
+    const [main, api, ui] = ["main", "api", "ui"].map((name) => `${kit}/${name}`) as [
+      string,
+      string,
+      string,
+    ];
+    const ok = async (...args: string[]) => {
+      const result = await operator(...args);
+      expect(result.code, result.err).toBe(EXIT_OK);
+      return result.json as Record<string, unknown>;
+    };
+    const send = (to: string) => ok("msg", "send", "--to", to, "--body", `To ${to}.`);
+    /** The number of messages sent to each role, under the current names. */
+    const received = () =>
+      withStore(loadLayout(root), (store) =>
+        [main, api, ui].map(
+          (address) =>
+            store.index.rows("messages").filter((row) => row.to_address === address).length,
+        ),
+      );
+    await send(kit);
+    await ok("role", "add", api);
+    await send(api);
+    expect(await ok("role", "remove", api)).toMatchObject({ renamed: { from: main, to: kit } });
+    expect(await ok("role", "add", api)).toMatchObject({ renamed: { from: kit, to: main } });
+    expect(received()).toEqual([1, 1, 0]);
+
+    expect(await ok("role", "remove", main)).toMatchObject({ renamed: { from: api, to: kit } });
+    await send(kit);
+    expect(await ok("role", "add", ui)).toMatchObject({ renamed: { from: kit, to: api } });
+    expect(await ok("role", "add", main)).toMatchObject({ renamed: null });
+    expect(received()).toEqual([1, 2, 0]);
+
+    await ok("role", "rename", ui, `${kit}/web`);
+    expect((await operator("role", "add", ui)).err).toBe(
+      `{"error":"name-taken","reason":"${ui}"}\n`,
+    );
   });
 
   it("refuses a running session and started work, and changes nothing", async () => {

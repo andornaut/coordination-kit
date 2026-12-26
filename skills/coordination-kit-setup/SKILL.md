@@ -80,7 +80,8 @@ covers steps 4 and 5, but not folder trust or a remote repository.
    refuses with `project-root-conflict`, the project is in another workspace. Ask the user before you add `--move`, which
    brings it over with its sessions, messages and work, and needs its sessions stopped.
 4. For a role of a project that is there, `npx --no-install coordination-kit role add PROJECT/ROLE`. The present role of
-   a project without named roles is then called `main`.
+   a project without named roles is then called `main`, or as it was before
+   its other roles were removed.
 5. Write the instructions of each new role in the file that the command lists, `docs/roles/ROLE.md`: what the role
    does, what it leaves to others, and to whom it hands its work. Five to ten lines, from what the user told you.
 6. For `bypass`, set `"launch": { "mode": "bypass" }` in `coordination-kit.json`. Pi and Pi Roam always run without

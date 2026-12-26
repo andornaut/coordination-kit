@@ -504,16 +504,18 @@ Adds a role to a configured project, also one in use: its sessions keep running 
 and the markers of its Vibe sessions follow the rename.
 
 - A project with several roles gets `NEW` appended to its `roles`.
-- The unnamed role of a project without `roles` becomes `PROJECT/main`: `roles` becomes `["main", NEW]` with
-  `defaultRole` `main`, and the registry and the store's history follow as in a
-  [role rename](#project-rename-and-role-rename). Its work files have no `role`, so they belong to `main`.
-  `PROJECT/main` as `NEW` is `role-exists`.
+- The unnamed role of a project without `roles` takes the name it had before [`role remove`](#role-remove) left it alone,
+  else `main`. With `main`, `roles` becomes `["main", NEW]` with `defaultRole` `main`, and the registry and the store's history follow as in a
+  [role rename](#project-rename-and-role-rename). Its work files have no `role`, so they belong to that role.
+  Its name as `NEW` is `role-exists`.
+- A removed role may be added again: its history then reads again. A name that a rename took elsewhere is `name-taken`,
+  as is `PROJECT/main` for the unnamed role while another role's history is there.
 - A role the project already has is `role-exists`, and a project the configuration does not name
   `project-unknown`. The operator or a session of the project may add; another session is refused with
   `caller-unauthorized`, whose `reason` starts `role add is not authorized`. `PROJECT` without a role name is a usage
   error.
 
-It creates the [instructions file](configuration.md#instructions) of the new role, and of `main`, for you to
+It creates the [instructions file](configuration.md#instructions) of the new role, and of the one that got a name, for you to
 fill in, and refreshes the managed `AGENTS.md` sections. The output names the files to commit and the command that
 starts a session. A command that stopped
 part way finishes when repeated, with `resumed: true`, while a session or a store record is still
@@ -539,8 +541,8 @@ names and may run. It reads only the project's instructions, so its own instruct
 
 - The default role is `default-role` while several others remain: set another `defaultRole` first.
 - The only role is `only-role`: use `project remove`.
-- A later `role add` cannot give the former name of the remaining role to a new role (`name-taken`), because that name's
-  history belongs to the remaining one. It is also `name-taken` once `PROJECT/main` was removed and has history.
+- A later `role add` gives the remaining role its former name again, so the histories of the two roles never mix. The
+  removed role may be added again too.
 
 A command that stopped part way finishes when repeated, with `resumed: true` when the configuration was written. The JSON is
 `{schema, address, renamed: {from, to} | null, config, registry: {revision} | null, removed, open, instructions,
