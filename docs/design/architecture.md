@@ -45,7 +45,7 @@ A project that sets `workSync` also shares its work records with its other clone
 [journal branch](../reference/work-files.md#journal-branch). See
 [state](../reference/configuration.md#state) for the files.
 
-The kit reads its settings only from its own JSON files, never from `AGENTS.md` or other prose.
+The kit reads its settings only from its own JSON files, never from prose.
 
 ## Boundaries
 

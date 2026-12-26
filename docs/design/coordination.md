@@ -16,7 +16,8 @@ so their form is free.
 ## Output for agents
 
 - No command needs an installed skill. The package ships its instructions for agents.
-- `AGENTS.md` holds only what a session needs before its first command, so it does not go stale with the kit's version.
+- The kit neither reads nor writes `AGENTS.md`. `session start` tells a session what it needs, and `session join` tells an
+  agent that the user opened.
 - An agent gets instructions when a session joins, when it asks with a command, or as the next step
   in a result or an error, so none arrive that it did not need.
 - They come from the package or from files that Git tracks in the project. Text from others, such as

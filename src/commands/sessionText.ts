@@ -81,7 +81,7 @@ export function sessionListText({ roles }: SessionList): string {
 }
 
 export function renameText(result: RenameOutput): string {
-  const { commit, files, from, instructions, kind, resumed, sessions, to, workFiles } = result;
+  const { commit, from, instructions, kind, resumed, sessions, to, workFiles } = result;
   return textOf([
     `${resumed ? "Finished renaming" : "Renamed"} ${kind} ${from} to ${to}`,
     ...sessions.map((session) => `Session ${session.from} is now ${session.to}`),
@@ -91,7 +91,6 @@ export function renameText(result: RenameOutput): string {
       : [
           `${instructions.action === "copy" ? "Copied" : "Moved"} ${instructions.from} to ${instructions.to}`,
         ]),
-    ...files.map(fileLine),
     ...nextSteps(commit),
   ]);
 }
@@ -116,7 +115,7 @@ export const moveCommit = ({ config, copied, removedConfig }: MoveOutput): strin
 ];
 
 export function moveText(result: MoveOutput): string {
-  const { config, copied, from, history, instructions, projects, sessions, to } = result;
+  const { config, copied, from, history, projects, sessions, to } = result;
   const { messages, next, questions, removedConfig, resumed, unavailable, work } = result;
   const names = projects.map(({ project }) => project).join(", ");
   return textOf([
@@ -126,10 +125,7 @@ export function moveText(result: MoveOutput): string {
     ...(questions.length === 0 ? [] : [`Pending questions: ${questions.join(", ")}`]),
     ...(work.length === 0 ? [] : [`Work in progress: ${work.join(", ")}`]),
     ...copied.map((path) => `Copied ${path}`),
-    ...instructions
-      .filter(({ action }) => action === "create" || action === "update")
-      .map(({ path }) => `Updated ${path}`),
-    ...unavailable.map((project) => `No instructions for ${project}: its checkout cannot be read`),
+    ...unavailable.map((project) => `No link for ${project}: its checkout cannot be read`),
     `Older history stays in ${from}: ${history}`,
     ...next.map((command) => `Next: ${command}`),
     ...nextSteps([
@@ -149,7 +145,7 @@ const openLines = (open: readonly Entry[]): string[] =>
       ];
 
 export function roleRemoveText(result: RoleRemoveOutput): string {
-  const { address, commit, files, instructions, open, renamed, resumed, workFiles } = result;
+  const { address, commit, instructions, open, renamed, resumed, workFiles } = result;
   return textOf([
     `${resumed ? "Finished removing" : "Removed"} role ${address}`,
     ...(renamed === null
@@ -158,7 +154,6 @@ export function roleRemoveText(result: RoleRemoveOutput): string {
     ...instructions.map((path) => `Kept ${path}, which no role reads now`),
     ...workFiles.map((path) => `Updated ${path}`),
     ...openLines(open),
-    ...files.map(fileLine),
     ...nextSteps(commit),
   ]);
 }

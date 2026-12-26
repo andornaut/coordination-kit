@@ -97,7 +97,11 @@ describe("text output", () => {
 
   it("prints memberships, roles, renames, wakes and the store without registry internals", async () => {
     const { coordinator, operator, root, stranger, tech } = setup();
-    const rules = `\nFor agents:\n${WORK_INSTRUCTIONS}`;
+    const rules =
+      "\nFor agents:\n- Coordination Kit connects the agent sessions of this workspace through messages, " +
+      "questions and\n  work items. Run each of its commands as " +
+      `\`coordination-kit --root ${root} COMMAND\`,\n` +
+      `  also from linked worktrees. \`help\` lists them.\n${WORK_INSTRUCTIONS}`;
     expect(await tech("session", "join")).toBe(
       `Already a member of ${TECH_ADDRESS} as archie-tech, its lead\n${rules}`,
     );
@@ -128,7 +132,7 @@ describe("text output", () => {
     const renamed = await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`);
     expect(renamed).toContain(
       `Renamed role ${TECH_ADDRESS} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
-        `Session archie-tech-pi is now archie-eng-pi\nCreated ${join(root, "AGENTS.md")}\n`,
+        `Session archie-tech-pi is now archie-eng-pi\n`,
     );
     expect(renamed.endsWith(`\nNext: commit ${config}\n`)).toBe(true);
     expect(await tech("session", "remove")).toBe(
@@ -157,10 +161,8 @@ describe("text output", () => {
     const text = textAt(fixture.root, fixture.kit, env);
     const created = await text("init");
     expect(created).toContain(`Kept ${join(fixture.root, "coordination-kit.json")}\n`);
-    expect(created).toContain(`Created ${join(fixture.kit, "AGENTS.md")}\n`);
     expect(created).toContain(`Updated ${join(fixture.kit, ".git/info/exclude")}\n`);
-    expect(created).not.toContain("session join");
-    expect(await text("init")).toContain(`Kept ${join(fixture.kit, "AGENTS.md")}\n`);
+    expect(created).toMatch(/ {4}Run `\S.* session join PROJECT` and follow what it prints\.\n$/u);
     const checked = await runCli(fixture.kit, env, ["--root", fixture.root, "check", KIT]);
     expect(checked).toMatchObject({ code: 1, err: "" });
     // Each problem names its file as PROJECT:PATH; the count closes the report.
@@ -279,13 +281,17 @@ describe("text output", () => {
       initWorkspaceText({
         commit: [],
         configFile: "/w/coordination-kit.json",
-        instructions: [],
+        checkouts: [],
+        join: "ck session join PROJECT",
         kit: null,
         unavailable: [{ project: "gone", reason: "project-path-missing" }],
       }),
     ).toEqual({
       err: "warning: gone: skipped: its checkout is unavailable (project-path-missing)\n",
-      out: "Kept /w/coordination-kit.json\n",
+      out:
+        "Kept /w/coordination-kit.json\n" +
+        "To let an agent that you opened yourself take part, tell it:\n" +
+        "    Run `ck session join PROJECT` and follow what it prints.\n",
     });
     // Nothing was closed: the causes go to stderr, and stdout keeps what was recorded.
     expect(closeText(result)).toEqual({

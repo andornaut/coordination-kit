@@ -32,8 +32,6 @@ import { withSettings, withUnchangedConfig, writeConfig } from "./configEdit.ts"
 import { type Entry, leftOpen, removeSessions } from "./remove.ts";
 import { renameNames, writeOwnerEdits } from "./rename.ts";
 import { roleRemoveText } from "./sessionText.ts";
-import type { File } from "./setup/initText.ts";
-import { planSections } from "./setup/workspace.ts";
 import { storeVerb } from "./store/context.ts";
 
 const REMOVED_KIND = "role.removed";
@@ -55,8 +53,6 @@ export interface RoleRemoveOutput {
   readonly instructions: readonly string[];
   /** The work files that lost their `role`. */
   readonly workFiles: readonly string[];
-  /** What it did with the managed sections. */
-  readonly files: readonly File[];
   /** The changed files that Git tracks. */
   readonly commit: readonly string[];
   readonly resumed: boolean;
@@ -156,17 +152,16 @@ async function removeRole(
       const next = withSettings(raw, project, {
         roles: rest.map((each) => splitAddress(each).role!),
       });
-      const writeSections = planSections(context, validateConfig(next, layout.configFile));
+      validateConfig(next, layout.configFile);
       const edits = renamedOwners(resolve(layout.root, entry.path), [role], null);
       const done = removeSessions(context, registry, sessions, leaves, lock);
       writeOwnerEdits(edits);
       writeConfig(layout, next);
-      return { ...done, files: writeSections(), workFiles: edits.map(({ path }) => path) };
+      return { ...done, workFiles: edits.map(({ path }) => path) };
     });
     return {
       ...base,
       commit: [config, ...written.workFiles],
-      files: written.files,
       instructions: kept(address),
       registry: written.registry === undefined ? null : { revision: written.registry.revision },
       removed: written.removed,
@@ -208,7 +203,6 @@ async function removeRole(
   return {
     ...base,
     commit: output.commit,
-    files: output.files,
     instructions: kept(address, remaining),
     registry: output.registry,
     removed,

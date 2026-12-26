@@ -11,7 +11,18 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
   [the kit's plugin](run-sessions.md#set-up-pi-roam).
 - Optionally `gh`, signed in, for the CI wait of `work close`.
 
-## Set up a project
+## Let an agent set it up
+
+Open an agent in the project and tell it:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
+```
+
+It asks a few questions, does everything that follows and starts the sessions. The same text adds a project, a role or a
+harness later, and upgrades the kit. Nothing of it stays installed.
+
+## Set up a project by hand
 
 In the project's primary checkout, not a linked worktree:
 
@@ -46,12 +57,6 @@ A project without a Git remote works, with the warning `remote-missing` from `ch
 branch and run `git remote set-head origin --auto`, so that the
 [default branch](../reference/configuration.md#remote-and-default-branch) is known.
 
-An agent can do all of this. Tell it:
-
-```text
-Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up this project for me.
-```
-
 ### Install on PATH
 
 To type `coordination-kit` in any project, install the release globally as well:
@@ -62,8 +67,8 @@ npm install --global --ignore-scripts \
 ```
 
 It runs [the version that the workspace pins](../reference/commands.md#root). The guides write
-`coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents find their exact
-command in the project's `AGENTS.md`.
+`coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents get their exact
+command when they start or join.
 
 ### Verify a release
 
@@ -86,14 +91,15 @@ ends them. [Running sessions](run-sessions.md) covers daily use.
 
 ### Join a session that you started
 
-A session that you start yourself, in any terminal, joins once. After that it stays registered, also when it is
-resumed or compacted:
+An agent that you open yourself, in any terminal, knows nothing of the kit. Give it this line, with the command that `init`
+and `project add` print:
 
-```sh
-coordination-kit session join my-project
+```text
+Run `node ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js --root ROOT session join my-project` and follow what it prints.
 ```
 
-It prints what waits for the session and the rules for its work. Without a [wake](../reference/messages.md#wake-channel)
+The join prints what waits for the session, the command for everything else, and the rules for its work. The session stays
+registered when it is resumed or compacted. Give the line again in a new conversation, also after `/clear`. Without a [wake](../reference/messages.md#wake-channel)
 connection such a session collects its messages with `msg list`. For Claude,
 [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
 `--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;

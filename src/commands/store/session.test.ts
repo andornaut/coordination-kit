@@ -92,21 +92,19 @@ describe("session join", () => {
     const { coordinator, kit, read, root } = setup();
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // A join leaves AGENTS.md to init and the user.
-    const managed = [
-      "<!-- BEGIN coordination-kit: standalone -->",
-      "Old section.",
-      "<!-- END coordination-kit: standalone -->",
-      "",
-    ].join("\n");
-    writeFileSync(join(root, "AGENTS.md"), managed);
+    // An agent that knows nothing of the kit learns the command and its files from the join.
+    const rules = join(root, "docs", "roles", `${KIT}.md`);
+    mkdirSync(join(root, "docs", "roles"), { recursive: true });
+    writeFileSync(rules, "Be kind.\n");
     const first = await kit("session", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
+    const { instructions } = first.json as { instructions: string };
+    expect(instructions).toContain(` --root ${root} COMMAND\``);
+    expect(instructions).toContain(`\n  ${rules}\n`);
     expect(first.json).toEqual({
       counts: { messages: 1, questions: 1 },
       address: KIT,
-      instructions: WORK_INSTRUCTIONS,
+      instructions: expect.stringContaining(WORK_INSTRUCTIONS),
       items: [],
       joined: false,
       lost: [],

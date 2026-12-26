@@ -13,7 +13,7 @@ import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitAddress } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
+import { validateConfig } from "../core/configuration/config.ts";
 import { projectInstructions } from "../core/configuration/instructions.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
@@ -29,7 +29,6 @@ import { type File, writtenPaths } from "./setup/initText.ts";
 import { lastingEntry } from "./setup/pin.ts";
 import { checkoutInstructionsRoot } from "./setup/projects.ts";
 import { roleInstructionsPlan, writeRoleInstructions } from "./setup/scaffold.ts";
-import { planSections } from "./setup/workspace.ts";
 import { storeVerb } from "./store/context.ts";
 
 /** The name the only role of a project takes with a second role, unless it had one before. */
@@ -46,7 +45,7 @@ export interface RoleAddOutput {
   readonly config: string;
   /** The registry revision after the rename of the only role, or null without one. */
   readonly registry: { readonly revision: number } | null;
-  /** The role instructions that the add created, and what it did with the managed sections. */
+  /** The role instructions that the add created. */
   readonly files: readonly File[];
   /** The changed files that Git tracks. */
   readonly commit: readonly string[];
@@ -64,7 +63,6 @@ function planInstructions(
   project: string,
   roles: readonly string[],
 ): {
-  readonly config: WorkspaceConfig;
   readonly files: readonly File[];
   readonly write: () => void;
 } {
@@ -73,7 +71,6 @@ function planInstructions(
     ? roleInstructionsPlan(root, config, roles).filter(({ action }) => action === "create")
     : [];
   return {
-    config,
     files: plan.map(({ action, path }) => ({ action, path })),
     write: () => writeRoleInstructions(plan),
   };
@@ -114,25 +111,25 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     const configBytes = readFileSync(layout.configFile);
     const names = entry.roles.map((each) => splitAddress(each).role!);
     const settings = { roles: [...names, role] };
-    const {
-      config: changed,
-      files,
-      write,
-    } = planInstructions(layout, withSettings(raw, project, settings), project, [key]);
+    const { files, write } = planInstructions(
+      layout,
+      withSettings(raw, project, settings),
+      project,
+      [key],
+    );
     return withStore(context, (store) => {
       const registry = existsSync(layout.registryFile) ? readRegistry(context) : undefined;
       authorize(context, registry, project, [project], "role add");
       refuseFormer(store, key);
       return store.transaction(() =>
         withUnchangedConfig(layout, configBytes, (current) => {
-          const writeSections = planSections(context, changed);
           write();
           writeConfig(layout, withSettings(current, project, settings));
           return {
             address: key,
             commit: [config, ...writtenPaths(files)],
             config,
-            files: [...files, ...writeSections()],
+            files,
             next,
             registry: null,
             renamed: null,
@@ -219,7 +216,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     address: key,
     commit: [config, ...writtenPaths(files)],
     config,
-    files: [...files, ...output.files],
+    files,
     next,
     registry: output.registry,
     renamed: { from: project, to: first },

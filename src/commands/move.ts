@@ -74,8 +74,7 @@ import {
   StoreError,
 } from "../store/types.ts";
 import { withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
-import { workspaceFolders } from "./setup/instructions.ts";
-import { applyInstructions, instructionsPlan } from "./setup/scaffold.ts";
+import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./setup/checkouts.ts";
 
 type Raw = Record<string, unknown>;
 
@@ -101,9 +100,7 @@ export interface MoveOutput {
   readonly work: readonly string[];
   /** The instruction files copied to the other workspace. */
   readonly copied: readonly string[];
-  /** The AGENTS.md of each moved checkout. */
-  readonly instructions: readonly { readonly action: string; readonly path: string }[];
-  /** The moved projects whose checkout cannot be read, so that its AGENTS.md is unchanged. */
+  /** The moved projects whose checkout cannot be read, so that its link is unchanged. */
   readonly unavailable: readonly string[];
   /** The command that reads the messages that stay. */
   readonly history: string;
@@ -157,7 +154,7 @@ function checkSeparable(git: GitRunner, { layout, root }: Side, projects: readon
   if (notified !== undefined) {
     throw blocked(`launch.delivery.notify in ${layout.configFile} names ${notified}`);
   }
-  for (const { folder, projects: sharing } of workspaceFolders(git, layout).folders) {
+  for (const { folder, projects: sharing } of workspaceCheckouts(git, layout).checkouts) {
     const project = sharing.find((id) => projects.includes(id));
     const other = sharing.find((id) => staying.includes(id));
     if (project !== undefined && (folder === root || other !== undefined)) {
@@ -375,10 +372,10 @@ function applyMove(
   const plan = pending ?? planMove(git, source, sides.target, projects, sessions);
   const raw = withEntries(sides.target.raw, plan.entries);
   const config = validateConfig(raw, sides.target.layout.configFile);
-  const { folders, unavailable } = workspaceFolders(git, { config, root: plan.to }, plan.from);
-  const sections = folders
+  const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: plan.to }, plan.from);
+  const links = checkouts
     .filter(({ projects: ids }) => ids.some((id) => projects.includes(id)))
-    .map(({ folder, scope }) => instructionsPlan(git, context.entry, folder, scope));
+    .map(({ folder }) => checkoutPlan(git, folder, plan.to));
 
   const record = (move: MovePlan) => {
     departProjects(source.store, OPERATOR_ACTOR, move);
@@ -426,10 +423,8 @@ function applyMove(
   ];
   addSessions(context, sides.target, config, joining);
   wrote("target registry");
-  for (const section of sections) {
-    applyInstructions(git, section);
-  }
-  wrote("AGENTS.md");
+  links.forEach(applyCheckout);
+  wrote("links");
   const empty = removeProjects(context, source, projects, joining, wrote);
   rmSync(moveFile(source.layout), { force: true });
 
@@ -443,7 +438,6 @@ function applyMove(
     copied: plan.copies.map(({ to }) => to),
     from: plan.from,
     history: command(context.entry, history, "msg history"),
-    instructions: sections.map(({ instructions: { action, path } }) => ({ action, path })),
     messages: ids("messages"),
     next: [command(context.entry, plan.to, `session start ${projects.join(" ")}`)],
     projects: projects.map((project) => ({

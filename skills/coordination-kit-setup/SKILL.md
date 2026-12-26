@@ -6,7 +6,8 @@ description: Set up Coordination Kit in a project, or add to a workspace that ha
 # Set up Coordination Kit
 
 Lead the user from their project to running agent sessions. The kit's commands do the work. Your part is
-to look, ask little, run them and explain the result in plain words.
+to look, ask little, run them and explain the result in plain words. The user gave you this text to read once: do not
+install it as a skill.
 
 - **Project**: a Git repository that agents work on.
 - **Role**: what sessions of a project are responsible for, such as `review`. A project has one role without a
@@ -32,6 +33,7 @@ Find out yourself what the machine can tell. Change nothing yet.
 
 - Tools: Node.js 24.24.0 or later, npm, Git, tmux and `flock`. If one is missing, say how to install it on
   this system and stop until it is there.
+- Git's `user.name` and `user.email`, because you will commit. If one is not set, ask the user for it.
 - Harnesses on `PATH`: `claude`, `codex`, `vibe`, `pi` and `pi-roam`.
 - The project: the working directory, or what the user named. It has to be a primary Git checkout.
 - A workspace: `coordination-kit.json` or `.coordination-kit/workspace.json` in the project. The second names the
@@ -124,7 +126,17 @@ Tell the user, with the real names:
 | `npx --no-install coordination-kit session start`      | Bring every session back, such as after a reboot |
 | `npx --no-install coordination-kit session stop --all` | Stop everything; conversations are kept          |
 
-Add that this skill also adds a project, a role or a harness later, and upgrades the kit. Offer
+An agent that the user opens outside `session start` knows nothing of the kit. Give the user the line for it that `init` and
+`project add` print, `Run ... session join PROJECT and follow what it prints`.
+
+Add that this text also serves to add a project, a role or a harness later, and to upgrade the kit. They can tell any
+agent in the workspace:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and add a project to my workspace.
+```
+
+Offer
 [Delivery Kit](https://github.com/andornaut/delivery-kit#readme) only if the user asked for scheduled or
 checked delivery.
 

@@ -63,7 +63,7 @@ settings can only make the value stricter (`hold` or `refuse`). See Claude Code'
 ## Rename a project or a role
 
 [`project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`](../reference/commands.md#project-rename-and-role-rename) rename it in
-the configuration, the registry, the history, the work files, `AGENTS.md` and the name of the instructions file in `docs/roles`.
+the configuration, the registry, the history, the work files and the name of the instructions file in `docs/roles`.
 
 1. Stop its sessions, since their names can change.
 2. Run the rename from a plain shell or a session of the project.
@@ -97,7 +97,7 @@ Run every command from a plain shell outside the workspace's sessions.
 5. If the remote repository was renamed too, run `git -C NEW_ROOT remote set-url origin URL`.
 6. Update absolute paths to the old root in configuration, instructions and shell files.
 7. Run `git worktree repair` in the root, and in each project inside it, with the paths of its linked worktrees.
-8. In the new root, run `coordination-kit init`, which updates the links and instructions of the projects, and then
+8. In the new root, run `coordination-kit init`, which updates the links of the projects, and then
    `session start` and `status`.
 
 ## Upgrade
@@ -154,16 +154,15 @@ Run `coordination-kit session stop --all`, and with Delivery Kit follow its
 [Remove Delivery Kit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-delivery-kit).
 Work files and role instructions are the project's own and stay.
 
-| Remove                                                                                | With                                                          |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| The package and its pin                                                               | `npm uninstall @andornaut/coordination-kit`, then commit      |
-| `coordination-kit.json`                                                               | `git rm`, then commit                                         |
-| `.coordination-kit/` of the root, which holds every message, question and record      | Delete it: Git has no copy                                    |
-| `.coordination-kit/` of the other projects' checkouts                                 | Delete it                                                     |
-| The managed section of each untracked `AGENTS.md`                                     | Delete the lines from its `BEGIN` marker to its `END` marker  |
-| The lines of `init` in each `.git/info/exclude`                                       | Delete `/AGENTS.md`, `/.worktrees/` and `/.coordination-kit/` |
-| A wake server entry in your own Claude MCP configuration                              | Delete the `coordination-kit` entry                           |
-| [Vibe's hooks](run-sessions.md#configure-vibes-identity-hooks) and the Pi Roam plugin | Delete them when no other workspace uses them                 |
+| Remove                                                                                | With                                                     |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| The package and its pin                                                               | `npm uninstall @andornaut/coordination-kit`, then commit |
+| `coordination-kit.json`                                                               | `git rm`, then commit                                    |
+| `.coordination-kit/` of the root, which holds every message, question and record      | Delete it: Git has no copy                               |
+| `.coordination-kit/` of the other projects' checkouts                                 | Delete it                                                |
+| The lines of `init` in each `.git/info/exclude`                                       | Delete `/.worktrees/` and `/.coordination-kit/`          |
+| A wake server entry in your own Claude MCP configuration                              | Delete the `coordination-kit` entry                      |
+| [Vibe's hooks](run-sessions.md#configure-vibes-identity-hooks) and the Pi Roam plugin | Delete them when no other workspace uses them            |
 
 ## Share work through Git
 

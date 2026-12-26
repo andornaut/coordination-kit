@@ -1,6 +1,13 @@
 // The rules for an agent that works in a role. `session join` prints them for the session that
-// joins, and `instructions show work` prints them alone.
+// joins, after what only that session needs, and `instructions show work` prints them alone.
+import { parseAddress } from "../core/address.ts";
+import { command } from "../core/cli/command.ts";
+import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
+import type { Layout } from "../core/configuration/layout.ts";
+
 export const WORK_INSTRUCTIONS = [
+  "- A session joins its role once, and stays joined when it restarts, resumes or compacts its",
+  "  context. After a compaction, read these rules again with `instructions show work`.",
   "- Act within the scope the user approved, and do not ask again for what they approved, also",
   "  when another agent passes the approval on. Commit and push approved work without asking. Ask",
   "  the user only when the scope is unclear, or before an unapproved action that destroys data,",
@@ -23,3 +30,31 @@ export const WORK_INSTRUCTIONS = [
   "  coordination-kit.json. Without `--to` it goes to the default role of the project there.",
   "",
 ].join("\n");
+
+/**
+ * The rules for a session that joined `address`, and for an agent that knows nothing of the kit yet:
+ * the command, whose prefix `entry` and the root give, and the files of its project and role.
+ */
+export function joinInstructions(
+  entry: string | undefined,
+  { config, root }: Pick<Layout, "config" | "root">,
+  address: string,
+): string {
+  const { project } = parseAddress(address);
+  const files = [
+    projectInstructions(root, config, project),
+    roleInstructions(root, config, address),
+  ].filter((path) => path !== null);
+  return [
+    "- Coordination Kit connects the agent sessions of this workspace through messages, questions and",
+    `  work items. Run each of its commands as \`${command(entry, root, "COMMAND")}\`,`,
+    "  also from linked worktrees. `help` lists them.",
+    ...(files.length === 0
+      ? []
+      : [
+          "- Read the instructions of your project and role now, and again after a compaction:",
+          ...files.map((path) => `  ${path}`),
+        ]),
+    WORK_INSTRUCTIONS,
+  ].join("\n");
+}

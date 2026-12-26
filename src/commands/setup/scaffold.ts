@@ -1,14 +1,6 @@
-// What every form of `init` does at a checkout: file checks, the init lock, role instructions and
-// the managed section of AGENTS.md.
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
+// What every form of `init` does at a checkout: file checks, the init lock, and role
+// instructions.
+import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { namedRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
@@ -17,18 +9,10 @@ import {
   STATE_DIR_NAME,
   type WorkspaceConfig,
 } from "../../core/configuration/layout.ts";
-import { linkedWorkspace, linkFile, writeLink } from "../../core/configuration/workspaceLink.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, outsideRepository } from "../../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import {
-  INSTRUCTIONS,
-  managedSection,
-  newlineOf,
-  type SectionScope,
-  withSection,
-} from "./instructions.ts";
 
 /**
  * The top of a primary checkout at `path`, never a linked worktree or a folder below; else
@@ -190,115 +174,5 @@ export function writeRoleInstructions(plan: ReturnType<typeof roleInstructionsPl
       ensureDirectory(dirname(path));
       writeDurable(path, placeholderInstructions(address), { exclusive: true, mode: 0o644 });
     }
-  }
-}
-
-/** The folder of a project checkout's worker worktrees, one per work item. */
-const WORKTREES = ".worktrees/";
-
-/**
- * The managed section of the AGENTS.md in `folder`: unless Git tracks the file, its section is
- * created or updated. `excluded` are the lines for the repository's exclude file `localExclude`:
- * that file and the folder of the worker worktrees, unless Git already ignores them. A checkout
- * other than the root also gets its link to the workspace, in a state folder that Git is to ignore.
- */
-export function instructionsPlan(
-  git: GitRunner,
-  entry: string | undefined,
-  folder: string,
-  scope: SectionScope,
-) {
-  const path = join(folder, INSTRUCTIONS);
-  const tracked = git(folder, ["ls-files", "--", INSTRUCTIONS]) !== "";
-  const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
-  const content = managedSection(entry, scope, newlineOf(existing));
-  const updated = withSection(existing, content);
-  const { root } = scope;
-  const linked = folder === root ? null : linkedWorkspace(folder);
-  const link =
-    folder === root
-      ? null
-      : {
-          action: linked === null ? "create" : linked === root ? "preserve" : "update",
-          path: linkFile(folder),
-          root,
-        };
-  const excluded = [
-    ...(tracked || isIgnored(git, folder, INSTRUCTIONS) ? [] : [`/${INSTRUCTIONS}`]),
-    ...(isIgnored(git, folder, WORKTREES) ? [] : [`/${WORKTREES}`]),
-  ];
-  if (link !== null && !isIgnored(git, folder, `${STATE_DIR_NAME}/`)) {
-    excluded.push(`/${STATE_DIR_NAME}/`);
-  }
-  const localExclude =
-    excluded.length === 0
-      ? null
-      : git(folder, [
-          "rev-parse",
-          "--path-format=absolute",
-          "--git-path",
-          "info/exclude",
-        ]).trimEnd();
-  return {
-    excluded,
-    existing,
-    folder,
-    instructions: {
-      action: tracked
-        ? "preserve-tracked"
-        : existing === undefined
-          ? "create"
-          : existing === updated
-            ? "preserve"
-            : "update",
-      content,
-      path,
-    },
-    link,
-    localExclude,
-    tracked,
-    updated,
-  };
-}
-
-/** Write what `instructionsPlan` planned, refusing a file Git still does not ignore. */
-export function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsPlan>): void {
-  const { excluded, existing, folder, link, localExclude, tracked, updated } = plan;
-  if (localExclude !== null) {
-    ensureDirectory(dirname(localExclude));
-    const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
-    const line = previous.includes("\r\n") ? "\r\n" : "\n";
-    const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
-    const lines = excluded.map((pattern) => `${pattern}${line}`).join("");
-    appendFileSync(localExclude, `${prefix}${lines}`, { mode: 0o644 });
-  }
-  if (link !== null && link.action !== "preserve") {
-    writeLink(folder, link.root);
-  }
-  if (tracked) {
-    return;
-  }
-  if (!isIgnored(git, folder, INSTRUCTIONS)) {
-    throw new StoreError("instructions-not-ignored");
-  }
-  const { path } = plan.instructions;
-  if (updated !== existing) {
-    writeDurable(
-      path,
-      updated,
-      existing === undefined
-        ? { exclusive: true, mode: 0o644 }
-        : {
-            mode: lstatSync(path).mode & 0o777,
-            onStage(stage) {
-              if (
-                stage === "synced" &&
-                (!regularFile(path) || readFileSync(path, "utf8") !== existing)
-              ) {
-                throw new Error(`${INSTRUCTIONS} changed during setup`);
-              }
-            },
-          },
-    );
   }
 }

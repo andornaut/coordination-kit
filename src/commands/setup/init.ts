@@ -21,16 +21,14 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
+import { applyCheckout, checkoutPlan } from "./checkouts.ts";
 import { initText, writtenPaths } from "./initText.ts";
-import { singleProjectScope } from "./instructions.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
 import { directoryId, optionConflicts, optionProblem, shortName } from "./projects.ts";
 import {
-  applyInstructions,
   assertNoRegistry,
   CONFIG_CHANGED,
   ensureWorkFolder,
-  instructionsPlan,
   primaryCheckout,
   regularFile,
   roleInstructionsPlan,
@@ -101,13 +99,12 @@ function scaffoldPlan(
   repo: string,
   config: SingleProjectSettings,
 ) {
-  const plan = instructionsPlan(git, entry, repo, singleProjectScope(repo, config));
+  const plan = checkoutPlan(git, repo, repo);
   const work = workFolder(repo);
   return {
     plan,
     report: {
       createWorkDirectory: work.missing,
-      instructions: plan.instructions,
       localExclude: plan.localExclude,
       next: [
         command(entry, repo, "check"),
@@ -129,7 +126,7 @@ function applyScaffold(
   const { plan, report, work } = scaffoldPlan(git, entry, repo, config);
   ensureWorkFolder(work);
   writeRoleInstructions(report.roleInstructions);
-  applyInstructions(git, plan);
+  applyCheckout(plan);
   return {
     commit: [...(work.missing ? [work.keep] : []), ...writtenPaths(report.roleInstructions)],
     report,
@@ -165,7 +162,8 @@ function initProject(
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);
-    const { commit, report } = applyScaffold(git, lastingEntry(repo, io.entry), repo, config);
+    const entry = lastingEntry(repo, io.entry);
+    const { commit, report } = applyScaffold(git, entry, repo, config);
     print(
       io,
       {
@@ -177,6 +175,7 @@ function initProject(
         configFile,
         defaultRole: config.projects[config.project.id]!.defaultRole,
         duplicate: existing !== undefined,
+        join: command(entry, repo, `session join ${config.project.id}`),
         kit,
         project: config.project.id,
         registryFile: layout.registryFile,

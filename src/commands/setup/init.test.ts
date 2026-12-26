@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { format } from "prettier";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
@@ -81,68 +80,17 @@ function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
 }
 
 describe("single-project init", () => {
-  it("updates only its local managed section", async () => {
+  it("neither reads nor writes AGENTS.md, and gives the command with which an agent joins", async () => {
     const root = fixture();
-    const path = join(root, "AGENTS.md");
-    const custom = [
-      "# Local instructions",
-      "<!-- BEGIN faramir: credentials -->",
-      "Use configured credential references.",
-      "<!-- END faramir: credentials -->",
-      "",
-    ].join("\r\n");
-    writeFileSync(path, custom);
+    const own = "# Mine\n";
+    writeFileSync(join(root, "AGENTS.md"), own);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { scaffold: { instructions: { action: "update", path } } },
+      json: { join: `coordination-kit --root ${root} session join sample` },
     });
-    const first = readFileSync(path, "utf8");
-    expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("lists the commands.");
-    expect(existsSync(join(root, "docs", "work"))).toBe(true);
-    expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
-    expect(await run(init, root, "--project", "sample")).toMatchObject({
-      code: EXIT_OK,
-      json: { scaffold: { instructions: { action: "preserve" } } },
-    });
-    expect(readFileSync(path, "utf8")).toBe(first);
-    writeFileSync(
-      path,
-      `${first.replace("`help TOPIC` lists", "Stale managed instructions.")}After.\r\n`,
-    );
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
-    expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
-    const brokerEnd = "<!-- END faramir: credentials -->\r\n";
-    const overlap = `${first.replace(brokerEnd, "")}${brokerEnd}`;
-    writeFileSync(path, overlap);
-    expect(await run(init, root, "--project", "sample")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"instructions-markers-invalid","reason":"overlapping managed instruction sections"}\n',
-    });
-    expect(readFileSync(path, "utf8")).toBe(overlap);
-  });
-
-  it("names session join in local instructions and preserves a tracked file", async () => {
-    const root = fixture();
-    expect(await run(init, root, "--project", "sample")).toMatchObject({
-      code: EXIT_OK,
-      json: { scaffold: { instructions: { action: "create" } } },
-    });
-    const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
-    expect(instructions).toContain("run `session join sample` once");
-    const several = fixture();
-    await run(init, several, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
-    expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
-      "run `session join ADDRESS` with your role (sample/maintainer, sample/reviewer) once.",
-    );
-    const other = fixture();
-    writeFileSync(join(other, "AGENTS.md"), "# Tracked instructions\n");
-    git(other, ["add", "AGENTS.md"]);
-    expect(await run(init, other, "--project", "sample")).toMatchObject({
-      code: EXIT_OK,
-      json: { scaffold: { instructions: { action: "preserve-tracked" } } },
-    });
-    expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(own);
+    expect(readFileSync(join(root, ".git/info/exclude"), "utf8")).toMatch(/\/\.worktrees\/\n$/u);
+    expect(git(root, ["status", "--porcelain"])).toContain("?? AGENTS.md");
   });
 
   it("infers the project ID and points the next steps at check and session start", async () => {
@@ -171,7 +119,7 @@ describe("single-project init", () => {
         },
       },
     });
-    // An installed package with another kit beside it, which the section does not name; a path
+    // An installed package with another kit beside it, which no command names; a path
     // with a quote is quoted for a shell.
     const modules = join(fixture(), "kit's modules", "@andornaut");
     const kit = (name: string, description: string) => {
@@ -195,37 +143,6 @@ describe("single-project init", () => {
       `${ck} --root ${root} check`,
       `${ck} --root ${root} session start --harness HARNESS`,
     ]);
-    // Agent shells lose shell functions between commands, so the section names exact prefixes.
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(
-      [
-        "<!-- BEGIN coordination-kit: standalone -->",
-        "",
-        `## Coordination Kit for ${project}`,
-        "",
-        `Run \`${ck} --root ${root} COMMAND\` with this exact prefix, also from linked worktrees. ` +
-          "`help` lists the commands.",
-        "",
-        `- In each new session, run \`session join ${project}\` once. It prints the rules for working ` +
-          "here. A session that",
-        "  restarts, resumes or compacts its context stays joined.",
-        "- If you are already joined, or your context was compacted, read the rules with",
-        "  `instructions show work`.",
-        "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
-        "",
-        "<!-- END coordination-kit: standalone -->",
-        "",
-      ].join("\n"),
-    );
-    // An old section is replaced by the next init.
-    const current = readFileSync(join(root, "AGENTS.md"), "utf8");
-    const stale = current.replace(/^Run [\s\S]*?(?=\n<!-- END)/mu, "Old section.\n");
-    expect(stale).not.toBe(current);
-    writeFileSync(join(root, "AGENTS.md"), stale);
-    await init({ cwd: root, entry, env: {}, err: () => {}, out: () => {} }, root, []);
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(current);
-    // The section is Markdown as the repository's formatter writes it.
-    const section = readFileSync(join(root, "AGENTS.md"), "utf8");
-    expect(await format(section, { parser: "markdown", printWidth: 100 })).toBe(section);
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       projects: { [project]: { path: ".", short: "sample" } },
       schema: 4,
@@ -707,8 +624,7 @@ it("refuses a linked worktree whose primary checkout moved, instead of reading i
 describe("workspace init", () => {
   /**
    * A workspace root with a project at `.` and one inside it, an outside checkout of two projects,
-   * one with a tracked AGENTS.md and a project whose checkout is missing; the kits installed at the
-   * root.
+   * another one and a project whose checkout is missing; the kit installed at the root.
    */
   function workspace() {
     const base = realpathSync(fixture(true));
@@ -723,8 +639,6 @@ describe("workspace init", () => {
     mkdirSync(join(root, "tools"));
     mkdirSync(join(checkout(join(base, "ada")), "docs"));
     checkout(join(base, "archie"));
-    writeFileSync(join(base, "archie", "AGENTS.md"), "# Archie\n");
-    git(join(base, "archie"), ["add", "AGENTS.md"]);
     const config = JSON.stringify({
       projects: {
         games: { roles: ["lead", "tech"], defaultRole: "lead", path: "." },
@@ -738,16 +652,11 @@ describe("workspace init", () => {
     });
     writeFileSync(join(root, "coordination-kit.json"), config);
     const modules = join(root, "node_modules", "@andornaut");
-    for (const [name, description] of [
-      ["coordination-kit", "Roles and messages."],
-      ["delivery-kit", "Scheduled delivery."],
-    ] as const) {
-      mkdirSync(join(modules, name, "dist"), { recursive: true });
-      writeFileSync(
-        join(modules, name, "package.json"),
-        JSON.stringify({ bin: { [name]: "dist/cli.js" }, description }),
-      );
-    }
+    mkdirSync(join(modules, "coordination-kit", "dist"), { recursive: true });
+    writeFileSync(
+      join(modules, "coordination-kit", "package.json"),
+      JSON.stringify({ bin: { "coordination-kit": "dist/cli.js" } }),
+    );
     const entry = join(modules, "coordination-kit", "dist", "cli.js");
     const initAt = async (...args: string[]) => {
       let out = "";
@@ -766,85 +675,61 @@ describe("workspace init", () => {
       );
       return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
     };
-    return { base, config, entry, initAt, modules, root };
+    return { base, config, entry, initAt, root };
   }
 
   const read = (path: string) => readFileSync(path, "utf8");
 
-  it("writes one section per checkout, keeps the configuration and repeats unchanged", async () => {
-    const { base, config, initAt, modules, root } = workspace();
-    const ck = `node ${join(modules, "coordination-kit", "dist/cli.js")}`;
+  it("links each checkout, keeps the configuration and repeats unchanged", async () => {
+    const { base, config, entry, initAt, root } = workspace();
+    const [ada, archie] = [join(base, "ada"), join(base, "archie")];
     const exclude = (path: string) => join(path, ".git", "info", "exclude");
+    const link = (folder: string, action: string) => ({
+      action,
+      path: join(folder, ".coordination-kit", "workspace.json"),
+    });
     const first = await initAt();
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
-      projects: ["games", "tools", "ada", "ada-docs", "archie", "gone"],
-      duplicate: true,
-      instructions: [
+      checkouts: [
+        { folder: root, link: null, localExclude: exclude(root), projects: ["games", "tools"] },
         {
-          action: "create",
-          projects: ["games", "tools"],
-          localExclude: exclude(root),
-          path: join(root, "AGENTS.md"),
-        },
-        {
-          action: "create",
+          folder: ada,
+          link: link(ada, "create"),
+          localExclude: exclude(ada),
           projects: ["ada", "ada-docs"],
-          localExclude: exclude(join(base, "ada")),
-          path: join(base, "ada", "AGENTS.md"),
         },
         {
-          action: "preserve-tracked",
+          folder: archie,
+          link: link(archie, "create"),
+          localExclude: exclude(archie),
           projects: ["archie"],
-          localExclude: exclude(join(base, "archie")),
-          path: join(base, "archie", "AGENTS.md"),
         },
       ],
+      duplicate: true,
+      join: `node ${entry} --root ${root} session join PROJECT`,
+      projects: ["games", "tools", "ada", "ada-docs", "archie", "gone"],
       unavailable: [{ project: "gone", reason: "project-path-missing" }],
     });
     expect(read(join(root, "coordination-kit.json"))).toBe(config);
     expect(existsSync(join(root, "docs"))).toBe(false);
-    const ada = read(join(base, "ada", "AGENTS.md"));
-    // Only Coordination Kit is named, whatever else the root has installed.
-    expect(ada.split("\n").slice(0, 7)).toEqual([
-      "<!-- BEGIN coordination-kit: standalone -->",
-      "",
-      "## Coordination Kit for ada, ada-docs",
-      "",
-      `Run \`${ck} --root ${root} COMMAND\` with this exact prefix, also from linked worktrees. ` +
-        "`help` lists the commands.",
-      "",
-      "- In each new session, run `session join ADDRESS` with your role (ada/art, ada/tech, ada-docs) once. " +
-        "It prints the rules for working here. A session that",
-    ]);
-    const games = read(join(root, "AGENTS.md"));
-    expect(games).toContain("## Coordination Kit for games, tools\n");
-    expect(games).not.toContain("Delivery Kit:");
-    expect(games).toContain("your role (games/lead, games/tech, tools) once.");
-    expect(read(join(base, "archie", "AGENTS.md"))).toBe("# Archie\n");
-    // A tracked AGENTS.md stays out of the exclude file; the worker worktrees never show.
-    expect(read(exclude(join(base, "archie")))).not.toContain("AGENTS.md");
-    for (const path of [root, join(base, "ada"), join(base, "archie")]) {
+    const folders = [root, ada, archie];
+    for (const path of folders) {
       mkdirSync(join(path, ".worktrees"));
       writeFileSync(join(path, ".worktrees", "file"), "");
-      expect(git(path, ["status", "--porcelain"])).not.toContain(".worktrees");
-    }
-    for (const path of [root, join(base, "ada")]) {
-      expect(git(path, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
+      expect(git(path, ["status", "--porcelain"])).not.toMatch(/\.worktrees|\.coordination-kit/u);
+      expect(existsSync(join(path, "AGENTS.md"))).toBe(false);
     }
 
-    const excludes = [root, join(base, "ada")].map((path) => read(exclude(path)));
-    const again = await initAt();
-    expect(again.json).toMatchObject({
-      instructions: [
-        { action: "preserve", localExclude: null },
-        { action: "preserve", localExclude: null },
-        { action: "preserve-tracked", localExclude: null },
+    const excludes = folders.map((path) => read(exclude(path)));
+    expect((await initAt()).json).toMatchObject({
+      checkouts: [
+        { link: null, localExclude: null },
+        { link: link(ada, "preserve"), localExclude: null },
+        { link: link(archie, "preserve"), localExclude: null },
       ],
     });
-    expect(read(join(root, "AGENTS.md"))).toBe(games);
-    expect(read(join(base, "ada", "AGENTS.md"))).toBe(ada);
-    expect([root, join(base, "ada")].map((path) => read(exclude(path)))).toEqual(excludes);
+    expect(folders.map((path) => read(exclude(path)))).toEqual(excludes);
 
     // The options of a new single-project root do not apply.
     expect(await initAt("--project", "games")).toMatchObject({

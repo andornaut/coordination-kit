@@ -67,7 +67,7 @@ describe("dispatcher", () => {
   it.each([
     ["review", /^# Work review\n/u],
     ["status", /one table: Work, State, Next step/u],
-    ["work", /^- Act within the scope the user approved/u],
+    ["work", /^- A session joins its role once/u],
   ])("prints the %s instructions in both formats, without a configuration", async (name, body) => {
     expect((await dispatch("instructions", "list")).out).toMatch(new RegExp(`^${name}: `, "mu"));
     const text = await dispatch("instructions", "show", name);

@@ -42,9 +42,8 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
 - `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a
   new key is a schema decision of this kit alone (ck-0232).
-- What an agent has to do is in the commands. The managed `AGENTS.md` section names only the command prefix and
-  `session join`, which prints the rules (ck-0284). `init` and the commands that change projects or roles write it
-  (ck-0288). The package ships no skills (ck-0251).
+- What an agent has to do is in the commands. The kit neither reads nor writes `AGENTS.md`:
+  `session start` and `session join` print the command prefix and the rules (ck-0292). The package ships no skills (ck-0251).
 - `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the

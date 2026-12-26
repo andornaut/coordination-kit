@@ -10,7 +10,13 @@ project in Git and a local store. It works for one project, and for several that
 
 ## Get started
 
-You need Node 24.24.0 or later, Git, `flock`, tmux and an agent harness. In the project's primary checkout:
+You need Node 24.24.0 or later, Git, `flock`, tmux and an agent harness. Open an agent in your project and tell it:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
+```
+
+Or do it by hand, in the project's primary checkout:
 
 ```sh
 npm install --save-dev --ignore-scripts \
@@ -38,8 +44,6 @@ npx --no-install coordination-kit msg send --to my-project/review --body "Please
 npx --no-install coordination-kit status
 ```
 
-To have an agent do the setup, tell it to read the
-[setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit-setup/SKILL.md).
 [Getting started](docs/guides/getting-started.md) explains each step.
 
 [Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked

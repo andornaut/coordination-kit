@@ -181,7 +181,6 @@ describe("moving projects", () => {
       projects: [{ project: GAME, path: game }],
       config: [join(hub, "coordination-kit.json"), join(old, "coordination-kit.json")],
       copied: [join(hub, "docs", "roles", "tech.md")],
-      instructions: [{ action: "create", path: join(game, "AGENTS.md") }],
       messages: [ids.taken, ids.unread, ids.own],
       removedConfig: null,
       resumed: false,
@@ -197,7 +196,8 @@ describe("moving projects", () => {
     });
     expect(Object.keys(config(old).projects)).toEqual(["art-kit", "game-coordinator"]);
     expect(names(old)).toEqual(["game-coordinator"]);
-    expect(readFileSync(join(game, "AGENTS.md"), "utf8")).toContain(`--root ${hub} COMMAND`);
+    const link = readFileSync(join(game, ".coordination-kit", "workspace.json"), "utf8");
+    expect(JSON.parse(link)).toEqual({ root: "../hub", schema: 1 });
     withStore(loadLayout(hub), (store) => {
       expect(store.index.get("messages", [ids.unread])).toMatchObject({ created_at: sentAt });
     });
@@ -413,7 +413,7 @@ describe("project add --move", () => {
     expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
 
-  it.each(["source journal", "target journal", "AGENTS.md", "source configuration"])(
+  it.each(["source journal", "target journal", "links", "source configuration"])(
     "finishes a move interrupted after the %s when it runs again",
     async (step) => {
       const { game, hub, old } = workspaces();
@@ -471,7 +471,7 @@ describe("moving projects interruptions", () => {
     "instruction files",
     "target configuration",
     "target registry",
-    "AGENTS.md",
+    "links",
     "source registry",
     "source configuration",
   ])("finishes a move interrupted after the %s, with each item once", async (step) => {

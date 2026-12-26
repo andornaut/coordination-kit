@@ -1,30 +1,25 @@
-// `init` of a workspace of several projects, and the managed sections of its checkouts.
+// `init` of a workspace of several projects, and what its checkouts need.
 import { realpathSync } from "node:fs";
 
+import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Io, print } from "../../core/cli/io.ts";
 import { type Layout, loadLayout, singleProjectSettings } from "../../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
+import { applyCheckout, checkoutFiles, checkoutPlan, workspaceCheckouts } from "./checkouts.ts";
 import { type File, initWorkspaceText, writtenPaths } from "./initText.ts";
-import { workspaceFolders } from "./instructions.ts";
 import { type InitPorts, lastingEntry, pinning } from "./pin.ts";
-import { applyInstructions, CONFIG_CHANGED, instructionsPlan, withInitLock } from "./scaffold.ts";
+import { CONFIG_CHANGED, withInitLock } from "./scaffold.ts";
 
-/**
- * The plans of a workspace's sections, one per folder, and the projects whose checkout cannot be
- * read.
- */
-function workspacePlans(
-  git: GitRunner,
-  entry: string | undefined,
-  layout: Pick<Layout, "config" | "root">,
-) {
-  const { folders, unavailable } = workspaceFolders(git, layout);
+/** The plan of each checkout, and the projects whose checkout cannot be read. */
+function workspacePlans(git: GitRunner, layout: Pick<Layout, "config" | "root">) {
+  const root = realpathSync(layout.root);
+  const { checkouts, unavailable } = workspaceCheckouts(git, layout);
   return {
-    plans: folders.map(({ folder, projects, scope }) => ({
-      plan: instructionsPlan(git, entry, folder, scope),
+    plans: checkouts.map(({ folder, projects }) => ({
+      plan: checkoutPlan(git, folder, root),
       projects,
     })),
     unavailable,
@@ -32,39 +27,28 @@ function workspacePlans(
 }
 
 /**
- * Plan the managed sections of the workspace as `config` has it, which refuses, and return their
- * writer. It returns what it did with each file, without those that were right already.
+ * Plan the checkouts of the workspace as `config` has it, which refuses, and return their writer.
+ * It returns what it did with each file, without those that were right already.
  */
-export function planSections(
-  { entry, env, layout }: Pick<StoreServiceContext, "entry" | "env" | "layout">,
+export function planCheckouts(
+  { env, layout }: Pick<StoreServiceContext, "env" | "layout">,
   config: Layout["config"],
 ): () => File[] {
-  const git = systemGit(env);
-  const root = realpathSync(layout.root);
-  const { plans } = workspacePlans(git, lastingEntry(root, entry), { config, root });
+  const { plans } = workspacePlans(systemGit(env), { config, root: layout.root });
   return () => {
-    for (const { plan } of plans) {
-      applyInstructions(git, plan);
-    }
-    return [
-      ...plans.flatMap(({ plan: { instructions, link } }) =>
-        [instructions, ...(link === null ? [] : [link])]
-          .filter(({ action }) => action !== "preserve")
-          .map(({ action, path }) => ({ action, path })),
-      ),
-      ...plans.flatMap(({ plan: { localExclude } }) =>
-        localExclude === null ? [] : [{ action: "update", path: localExclude }],
-      ),
-    ];
+    plans.forEach(({ plan }) => applyCheckout(plan));
+    return plans
+      .flatMap(({ plan }) => checkoutFiles(plan))
+      .filter(({ action }) => action !== "preserve");
   };
 }
 
 /**
  * `init` on a workspace of several projects: the configuration stays as it is, and the root and
- * each project checkout get the managed section under the rules of a single-project root's.
+ * each project checkout get their exclude lines and links.
  */
 export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitPorts): number {
-  workspacePlans(git, io.entry, loadLayout(repo));
+  workspacePlans(git, loadLayout(repo));
   const kit = pinning(io, git, repo, ports)();
   return withInitLock(repo, () => {
     const layout = loadLayout(repo);
@@ -72,22 +56,21 @@ export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitP
       throw new ReasonedStoreError("init-config-conflict", CONFIG_CHANGED);
     }
     const { revision } = readRegistry(layout);
-    const { plans, unavailable } = workspacePlans(git, lastingEntry(repo, io.entry), layout);
-    for (const { plan } of plans) {
-      applyInstructions(git, plan);
-    }
+    const { plans, unavailable } = workspacePlans(git, layout);
+    plans.forEach(({ plan }) => applyCheckout(plan));
     print(
       io,
       {
+        checkouts: plans.map(({ plan: { folder, link, localExclude }, projects }) => ({
+          folder,
+          link,
+          localExclude,
+          projects,
+        })),
         commit: writtenPaths(kit?.files ?? []),
         configFile: layout.configFile,
         duplicate: true,
-        instructions: plans.map(({ plan, projects }) => ({
-          ...plan.instructions,
-          link: plan.link === null ? null : { action: plan.link.action, path: plan.link.path },
-          localExclude: plan.localExclude,
-          projects,
-        })),
+        join: command(lastingEntry(repo, io.entry), repo, "session join PROJECT"),
         kit,
         projects: Object.keys(layout.config.projects),
         registryFile: layout.registryFile,

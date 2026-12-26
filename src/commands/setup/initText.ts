@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import type { Rendered } from "../../core/cli/io.ts";
 import { problemLine, textOf, withCauses } from "../../core/cli/text.ts";
+import { checkoutFiles } from "./checkouts.ts";
 
 export interface File {
   readonly action: string;
@@ -23,11 +24,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   update: "Updated",
 };
 
-export function fileLine({ action, path }: File): string {
-  return action === "preserve-tracked"
-    ? `Kept ${path}, which Git tracks: add its section yourself, from init --format json`
-    : `${ACTIONS[action]} ${path}`;
-}
+export const fileLine = ({ action, path }: File): string => `${ACTIONS[action]} ${path}`;
 
 function kitLines(kit: Kit | null): string[] {
   if (kit === null) {
@@ -61,38 +58,35 @@ export function nextSteps(commit: readonly string[], next: readonly string[] = [
   ];
 }
 
-/** A managed AGENTS.md section, and the exclude file of what Git should ignore. */
-function instructionsLines(file: File, localExclude: string | null, link?: File | null): string[] {
-  return [
-    fileLine(file),
-    ...(link == null ? [] : [fileLine(link)]),
-    ...(localExclude === null ? [] : [fileLine({ action: "update", path: localExclude })]),
-  ];
-}
+/** What the user can tell an agent that the kit did not start; `join` is the command it runs. */
+export const joinLines = (join: string): string[] => [
+  "To let an agent that you opened yourself take part, tell it:",
+  `    Run \`${join}\` and follow what it prints.`,
+];
 
 /** `init` of a single-project root. */
 export function initText({
   commit,
   configFile,
   duplicate,
+  join: joining,
   kit,
   scaffold,
 }: {
   readonly commit: readonly string[];
   readonly configFile: string;
   readonly duplicate: boolean;
+  readonly join: string;
   readonly kit: Kit | null;
   readonly scaffold: {
     readonly createWorkDirectory: boolean;
     readonly roleInstructions: readonly File[];
-    readonly instructions: File;
     readonly localExclude: string | null;
     readonly next: readonly string[];
     readonly workDirectory: string;
   };
 }): string {
-  const { createWorkDirectory, instructions, localExclude, next, roleInstructions, workDirectory } =
-    scaffold;
+  const { createWorkDirectory, localExclude, next, roleInstructions, workDirectory } = scaffold;
   return textOf([
     ...kitLines(kit),
     fileLine({ action: duplicate ? "preserve" : "create", path: configFile }),
@@ -102,25 +96,28 @@ export function initText({
       path: join(workDirectory, "/"),
     }),
     ...roleInstructions.map(fileLine),
-    ...instructionsLines(instructions, localExclude),
+    ...checkoutFiles({ link: null, localExclude }).map(fileLine),
     ...nextSteps(commit, next),
+    ...joinLines(joining),
   ]);
 }
 
 /** `init` of a workspace of several projects. */
 export function initWorkspaceText({
+  checkouts,
   commit,
   configFile,
-  instructions,
+  join: joining,
   kit,
   unavailable,
 }: {
   readonly commit: readonly string[];
-  readonly configFile: string;
-  readonly instructions: readonly (File & {
+  readonly checkouts: readonly {
     readonly link: File | null;
     readonly localExclude: string | null;
-  })[];
+  }[];
+  readonly configFile: string;
+  readonly join: string;
   readonly kit: Kit | null;
   readonly unavailable: readonly { readonly project: string; readonly reason: string }[];
 }): Rendered {
@@ -128,8 +125,9 @@ export function initWorkspaceText({
     [
       ...kitLines(kit),
       fileLine({ action: "preserve", path: configFile }),
-      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude, file.link)),
+      ...checkouts.flatMap(checkoutFiles).map(fileLine),
       ...nextSteps(commit),
+      ...joinLines(joining),
     ],
     unavailable.map(({ project, reason }) =>
       problemLine("warning", project, "skipped: its checkout is unavailable", reason),

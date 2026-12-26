@@ -4,8 +4,7 @@
 // and the sessions of each role whose session base changes, and for a role rewrites the `role` of its
 // project's work files. Store history recorded under a former name, session names included, reads
 // under the new one. The operator or a session of the project may rename, while none of the renamed
-// sessions runs. The instructions file of the renamed project or role follows, and the managed
-// sections of AGENTS.md name the result.
+// sessions runs. The instructions file of the renamed project or role follows.
 import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -47,8 +46,6 @@ import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { renameText } from "./sessionText.ts";
-import type { File } from "./setup/initText.ts";
-import { planSections } from "./setup/workspace.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Plan extends RenameStep {
@@ -343,8 +340,6 @@ export interface RenameOutput {
   /** The absolute paths of the work files whose `role` the rename rewrote. */
   readonly workFiles: readonly string[];
   readonly instructions: InstructionsMove | null;
-  /** What the rename did with the managed sections. */
-  readonly files: readonly File[];
   /** The changed files that Git tracks. */
   readonly commit: readonly string[];
   readonly resumed: boolean;
@@ -396,7 +391,6 @@ export async function renameNames(
         const next = step.resumed ? undefined : change.config(raw, step);
         const config = next === undefined ? layout.config : validateConfig(next, layout.configFile);
         const instructions = instructionsMove(layout, config, step);
-        const writeSections = planSections(context, config);
         if (next !== undefined) {
           writeConfig(layout, next);
         }
@@ -431,7 +425,6 @@ export async function renameNames(
         return {
           commit: [resolve(layout.configFile), ...workFiles, ...moved],
           config: resolve(layout.configFile),
-          files: writeSections(),
           from,
           instructions,
           kind: step.kind,

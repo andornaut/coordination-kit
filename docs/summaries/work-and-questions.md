@@ -51,8 +51,8 @@ at `.`.
   (ck-0203). Writes still need exact IDs (ck-0074).
 - Generated evidence is retired after release unless a current consumer or an open decision needs it
   (ck-0123).
-- `init` keeps the configuration of a root with several projects and only writes the managed `AGENTS.md`
-  sections there. It refuses setup options with `init-options-unsupported` (ck-0258).
+- `init` keeps the configuration of a root with several projects and only writes the links and
+  exclude lines of its checkouts. It refuses setup options with `init-options-unsupported` (ck-0258).
 - A command in a linked worktree uses the primary checkout's configuration and store. `init` refuses
   there with `checkout-not-primary` (ck-0262).
 

@@ -13,8 +13,6 @@ export const REASONS: Readonly<Record<string, string>> = {
   "id-conflict": "the ID already names a question with other content",
   "init-options-unsupported":
     "this root has several projects; give the options with one PATH, or run init without them",
-  "instructions-not-ignored":
-    "a .gitignore rule such as !/AGENTS.md overrides .git/info/exclude; remove the rule",
   "journal-busy": "another process is writing to the store; run the command again",
   "move-same-workspace": "the projects are already in this workspace",
   "name-reserved":

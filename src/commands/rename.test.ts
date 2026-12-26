@@ -192,7 +192,7 @@ describe("project rename and role rename", () => {
     ]);
   });
 
-  it("moves the instructions file with the name and refreshes AGENTS.md, or refuses before it writes", async () => {
+  it("moves the instructions file with the name, or refuses before it writes", async () => {
     const { configFile, operator, root } = setup();
     const roles = join(root, "docs", "roles");
     const file = (name: string) => join(roles, `${name}.md`);
@@ -204,19 +204,16 @@ describe("project rename and role rename", () => {
       "instructions-conflict",
     );
     expect(readFileSync(configFile, "utf8")).toBe(before);
-    expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
 
     rmSync(file(NEW));
     const renamed = await operator(...rename(OLD, NEW));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
       commit: [configFile, file(OLD), file(NEW)],
-      files: [{ action: "create", path: join(root, "AGENTS.md") }, { action: "update" }],
       instructions: { action: "move", from: file(OLD), to: file(NEW) },
     });
     expect(existsSync(file(OLD))).toBe(false);
     expect(readFileSync(file(NEW), "utf8")).toBe("Coordinate.\n");
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain(`session join ${NEW}`);
   });
 
   it("copies role instructions that a role of another project has too", async () => {

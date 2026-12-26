@@ -23,7 +23,7 @@ import { moveCommit, moveText } from "../sessionText.ts";
 import { storeVerb } from "../store/context.ts";
 import { workspaceLayout } from "../store/messages.ts";
 import { INIT_OPTIONS } from "./init.ts";
-import { type File, fileLine, nextSteps, writtenPaths } from "./initText.ts";
+import { type File, fileLine, joinLines, nextSteps, writtenPaths } from "./initText.ts";
 import { lastingEntry } from "./pin.ts";
 import { type AddedProject, optionProblem, planProjects } from "./projects.ts";
 import {
@@ -34,7 +34,7 @@ import {
   workFolder,
   writeRoleInstructions,
 } from "./scaffold.ts";
-import { planSections } from "./workspace.ts";
+import { planCheckouts } from "./workspace.ts";
 
 export const PROJECT_ADD_OPTIONS = {
   ...INIT_OPTIONS,
@@ -55,6 +55,8 @@ interface ProjectAddOutput {
   /** What came over from another workspace, else null. */
   readonly moved: MoveOutput | null;
   readonly next: readonly string[];
+  /** The command with which an agent joins that the kit did not start. */
+  readonly join: string;
 }
 
 /** The configuration `next` as it reads, or the usage error of the option behind an issue. */
@@ -82,7 +84,7 @@ function planFiles(
   const work = added.map(({ path }) => workFolder(path)).filter(({ missing }) => missing);
   const roles = added.flatMap(({ project }) => config.projects[project]!.roles);
   const instructions = roleInstructionsPlan(realpathSync(context.layout.root), config, roles);
-  const writeSections = planSections(context, config);
+  const writeCheckouts = planCheckouts(context, config);
   return () => {
     work.forEach(ensureWorkFolder);
     writeRoleInstructions(instructions);
@@ -92,7 +94,7 @@ function planFiles(
         .filter(({ action }) => action === "create")
         .map(({ action, path }) => ({ action, path })),
     ];
-    return { commit: writtenPaths(tracked), files: [...tracked, ...writeSections()] };
+    return { commit: writtenPaths(tracked), files: [...tracked, ...writeCheckouts()] };
   };
 }
 
@@ -120,13 +122,19 @@ function addProjects(
     values,
   );
   const added = results.filter(({ duplicate }) => !duplicate);
-  const report = { config: resolve(layout.configFile), projects: results, schema: 1 as const };
+  const entry = lastingEntry(root, context.entry);
+  const only = results.length === 1 ? results[0]!.project : "PROJECT";
+  const report = {
+    config: resolve(layout.configFile),
+    join: command(entry, root, `session join ${only}`),
+    projects: results,
+    schema: 1 as const,
+  };
   if (added.length === 0) {
     return { ...report, commit: [], duplicate: true, files: [], moved: null, next: [] };
   }
   const next = { ...raw, projects };
   const config = validated(next, added[0]!.project, values);
-  const entry = lastingEntry(root, context.entry);
   const write = planFiles(context, config, added);
   const { commit, files } = withUnchangedConfig(layout, before, () => {
     const written = write();
@@ -190,6 +198,7 @@ async function bringProjects(
     config: resolve(layout.configFile),
     duplicate: false,
     files: [],
+    join: command(entry, root, "session join PROJECT"),
     moved,
     next: moved.next,
     projects: moved.projects.map((project) => ({ ...project, duplicate: false })),
@@ -254,6 +263,7 @@ const addedText = ({
   commit,
   duplicate: unchanged,
   files,
+  join,
   next,
   projects,
 }: ProjectAddOutput): string =>
@@ -264,7 +274,7 @@ const addedText = ({
         : `Added project ${project}, ${path}`,
     ),
     ...files.map(fileLine),
-    ...(unchanged ? [] : nextSteps(commit, next)),
+    ...(unchanged ? [] : [...nextSteps(commit, next), ...joinLines(join)]),
   ]);
 
 export const projectAdd: Handler = storeVerb(

@@ -17,7 +17,8 @@ import {
 } from "../../store/sessions/service.ts";
 import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
 import { endText, joinText, leadText, sessionRemoveText } from "../sessionText.ts";
-import { WORK_INSTRUCTIONS } from "../workInstructions.ts";
+import { lastingEntry } from "../setup/pin.ts";
+import { joinInstructions } from "../workInstructions.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -59,7 +60,9 @@ export const sessionJoin: Handler = storeVerb(
     const joined = vibeHook
       ? await storeVibeJoin(context, { ...request, address: address! }, hookInput())
       : await storeJoin(context, request);
-    return { ...joined, instructions: WORK_INSTRUCTIONS };
+    const { entry, layout } = context;
+    const lasting = lastingEntry(layout.root, entry);
+    return { ...joined, instructions: joinInstructions(lasting, layout, joined.address) };
   },
   joinText,
   ["[ADDRESS]"],

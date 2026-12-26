@@ -99,6 +99,7 @@ export function startupInstructions(
       : []),
     "",
     `Coordination Kit, for messages, questions, work items and sessions: ${kit("help")}`,
+    "Use this prefix for each of its commands, also from linked worktrees.",
     ...(delivery !== null && "cli" in delivery
       ? [`Delivery Kit, for delivery: ${command(delivery.cli, root, "help")}`]
       : []),

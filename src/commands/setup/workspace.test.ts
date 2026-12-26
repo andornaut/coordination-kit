@@ -105,7 +105,7 @@ function repositories(...names: string[]) {
   };
 }
 
-it("adds each checkout as a project, with its files, sections and next commands", async () => {
+it("adds each checkout as a project, with its files, link and next commands", async () => {
   const { add, dir, init, json, read, root } = repositories("games", "ada", "Dog.Walks");
   expect((await init()).code).toBe(EXIT_OK);
   expect(json("coordination-kit.json")).toEqual({ projects: { games: { path: "." } }, schema: 4 });
@@ -120,7 +120,6 @@ it("adds each checkout as a project, with its files, sections and next commands"
     schema: 4,
   });
   const prefix = `node /npx/dist/cli.js --root ${root}`;
-  expect(readFileSync(join(dir, "ada/AGENTS.md"), "utf8")).toContain(`\`${prefix} COMMAND\``);
   expect(report).toEqual({
     projects: [
       { project: "ada", duplicate: false, path: join(dir, "ada") },
@@ -136,13 +135,12 @@ it("adds each checkout as a project, with its files, sections and next commands"
     files: [
       { action: "create", path: join(dir, "ada/docs/work/.gitkeep") },
       { action: "create", path: join(dir, "Dog.Walks/docs/work/.gitkeep") },
-      { action: "create", path: join(dir, "ada/AGENTS.md") },
       { action: "create", path: join(dir, "ada/.coordination-kit/workspace.json") },
-      { action: "create", path: join(dir, "Dog.Walks/AGENTS.md") },
-      { action: "create", path: join(dir, "Dog.Walks/.coordination-kit/workspace.json") },
       { action: "update", path: join(dir, "ada/.git/info/exclude") },
+      { action: "create", path: join(dir, "Dog.Walks/.coordination-kit/workspace.json") },
       { action: "update", path: join(dir, "Dog.Walks/.git/info/exclude") },
     ],
+    join: `${prefix} session join PROJECT`,
     moved: null,
     next: [`${prefix} check`, `${prefix} session start ada dog-walks --harness HARNESS`],
     schema: 1,
@@ -331,7 +329,7 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
   ]);
   rmSync(link);
   expect((await init()).json).toMatchObject({
-    instructions: [{ link: null }, { link: { action: "create", path: link } }],
+    checkouts: [{ link: null }, { link: { action: "create", path: link } }],
     unavailable: [],
   });
   expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
@@ -452,9 +450,10 @@ it("upgrades the copy that package.json names, in place and once", async () => {
     name: "games",
   });
   expect(read("package.json")).toMatch(/^\{\n\t"name": "games",\n/);
-  // The section names the copy that the root pins, not the one that npx ran.
-  expect(read("AGENTS.md")).toContain(file(`node_modules/${PACKAGE}/dist/cli.js`));
-  expect((await init()).json.kit).toBeNull();
+  // The commands name the copy that the root pins, not the one that npx ran.
+  const again = (await init()).json;
+  expect(again.join).toContain(file(`node_modules/${PACKAGE}/dist/cli.js`));
+  expect(again.kit).toBeNull();
   expect(installs).toEqual([VERSION]);
 });
 

@@ -111,7 +111,7 @@ export const SPECS = {
     forms: [["PROJECT", "NEW"]],
     options: {},
     summary:
-      "rename a project in the configuration, the registry, the store's history and AGENTS.md, and its " +
+      "rename a project in the configuration, the registry, the store's history, and its " +
       "instructions file",
   },
   "project remove": {
@@ -142,7 +142,7 @@ export const SPECS = {
     options: {},
     summary:
       "rename a role of a project in the configuration, the registry, the store's history, the " +
-      "project's work files and AGENTS.md, and its instructions file",
+      "project's work files, and its instructions file",
   },
   "session join": {
     forms: [["[ADDRESS]"], ["ADDRESS", "vibe-hook"], ["ADDRESS", "harness", "conversation"]],

@@ -274,42 +274,38 @@ In a repository without `coordination-kit.json` it creates:
   its roles, the first as the default one;
 - `docs/work/.gitkeep`, and `docs/roles/ROLE.md` for each named role, for you to
   [fill in](configuration.md#instructions);
-- the managed `coordination-kit: standalone` section of `AGENTS.md`, unless Git tracks that file. It gives agents the
-  exact command, `node ENTRY --root ROOT`, since a shell function does not persist between their commands,
-  and names [`session join`](#session-join), which prints the rules for the work;
-- lines in `.git/info/exclude` for `/AGENTS.md` and `/.worktrees/`, when Git does not ignore them already.
+- a line in `.git/info/exclude` for `/.worktrees/`, when Git does not ignore it already.
 
-In an existing workspace it leaves the settings alone and refreshes what it manages: the section and the
+In an existing workspace it leaves the settings alone and refreshes what it manages: the
 exclude lines of the root and of each project's checkout, and each checkout's
-[workspace link](configuration.md#one-workspace-per-project). Projects that share a checkout share one section. In a workspace of
+[workspace link](configuration.md#one-workspace-per-project). In a workspace of
 several projects the options above are `init-options-unsupported`.
 
-The text has one line per file, `Created`, `Updated` or `Kept`, and then the files to commit and the next
-commands. The JSON is,
+The text has one line per file, `Created`, `Updated` or `Kept`, then the files to commit and the next
+commands, and last what you can tell [an agent that you opened yourself](../guides/getting-started.md#join-a-session-that-you-started).
+The JSON is,
 for a workspace of one project and for one of several:
 
 ```text
-{schema, project, roles, defaultRole, configFile, registryFile, revision, duplicate, kit, commit,
+{schema, project, roles, defaultRole, configFile, registryFile, revision, duplicate, kit, commit, join,
  scaffold: {workDirectory, createWorkDirectory, roleInstructions: [{address, path, action}],
-            instructions: {action, content, path}, localExclude, next}}
-{schema, projects, configFile, registryFile, revision, duplicate: true, kit, commit,
- instructions: [{projects, action, content, path, link, localExclude}], unavailable: [{project, reason}]}
+            localExclude, next}}
+{schema, projects, configFile, registryFile, revision, duplicate: true, kit, commit, join,
+ checkouts: [{folder, projects, link: {action, path} | null, localExclude}], unavailable: [{project, reason}]}
 ```
 
-`kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. An `action` is `create`, `update`, `preserve` or
-`preserve-tracked`. `unavailable` names each project whose checkout cannot be read, where nothing is written.
+`kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. `join` is
+the command with which such an agent joins. An `action` is `create`, `update` or `preserve`. `unavailable` names each project whose checkout cannot be read, where nothing is written.
 
-| Refusal                        | Meaning                                                                                                               |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `checkout-not-primary`         | The folder is a linked worktree or not the top of a checkout.                                                         |
-| `state-not-ignored`            | Git does not ignore a folder that the kit needs. The reason has the lines for `.gitignore`, which `init` never edits. |
-| `state-dir-tracked`            | Git tracks files of `.coordination-kit/`.                                                                             |
-| `instructions-not-ignored`     | A `.gitignore` rule overrides the exclude line of `AGENTS.md`.                                                        |
-| `project-root-conflict`        | The repository is a project of another workspace. Run [`project remove`](#project-remove) there first.                |
-| `init-config-conflict`         | The options differ from the configuration, or it changed during the command.                                          |
-| `registry-without-config`      | The state folder has a registry, but `coordination-kit.json` is gone.                                                 |
-| `instructions-markers-invalid` | `AGENTS.md` lacks a single ordered pair of section markers, or another managed section overlaps them.                 |
-| `path-conflict`                | A file or folder that the kit needs exists as something else.                                                         |
+| Refusal                   | Meaning                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `checkout-not-primary`    | The folder is a linked worktree or not the top of a checkout.                                                         |
+| `state-not-ignored`       | Git does not ignore a folder that the kit needs. The reason has the lines for `.gitignore`, which `init` never edits. |
+| `state-dir-tracked`       | Git tracks files of `.coordination-kit/`.                                                                             |
+| `project-root-conflict`   | The repository is a project of another workspace. Run [`project remove`](#project-remove) there first.                |
+| `init-config-conflict`    | The options differ from the configuration, or it changed during the command.                                          |
+| `registry-without-config` | The state folder has a registry, but `coordination-kit.json` is gone.                                                 |
+| `path-conflict`           | A file or folder that the kit needs exists as something else.                                                         |
 
 #### Upgrade
 
@@ -385,8 +381,9 @@ Only the operator or a session of the project at `.` may run it. It works while 
 
 One that is here already changes nothing, and options that differ from its settings are
 `init-config-conflict`. The JSON is
-`{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next}`, where `files` lists
-what it did with each file, `commit` the files to commit, `next` the commands to run, and `moved` is null without `--move`.
+`{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next, join}`, where `files` lists
+what it did with each file, `commit` the files to commit, `next` the commands to run, `join` the one of an
+agent that you opened yourself, and `moved` is null without `--move`.
 
 - `project-root-conflict`: the project is in another workspace, which the reason names. Add `--move` to bring it
   over.
@@ -409,7 +406,7 @@ reads the old history.
 
 Afterwards commit both configurations, and run `session start` for the projects. A move that stopped part way
 finishes when repeated. `moved` in the JSON is `{schema, from, to, projects, sessions, messages, questions, work,
-copied, instructions, unavailable, history, config, removedConfig, next, resumed}`.
+copied, unavailable, history, config, removedConfig, next, resumed}`.
 
 | Refusal                 | Meaning                                                                                                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -514,7 +511,7 @@ and the markers of its Vibe sessions follow the rename.
   error.
 
 It creates the [instructions file](configuration.md#instructions) of the new role, and of the one that got a name, for you to
-fill in, and refreshes the managed `AGENTS.md` sections. The output names the files to commit and the command that
+fill in. The output names the files to commit and the command that
 starts a session. A command that stopped
 part way finishes when repeated, with `resumed: true`, while a session or a store record is still
 under `PROJECT`; without one the repeat is `role-exists` and writes nothing. The JSON is
@@ -544,7 +541,7 @@ names and may run. It reads only the project's instructions, so its own instruct
 
 A command that stopped part way finishes when repeated, with `resumed: true` when the configuration was written. The JSON is
 `{schema, address, renamed: {from, to} | null, config, registry: {revision} | null, removed, open, instructions,
-workFiles, files, commit, resumed}`, where `instructions` lists the instructions files that no role reads any more.
+workFiles, commit, resumed}`, where `instructions` lists the instructions files that no role reads any more.
 
 ### project rename and role rename
 
@@ -566,7 +563,6 @@ Renames a project, or one role of a project, everywhere in one step:
 - For a role, each work file in the project's working tree whose `role` names the former one.
 - The [instructions file](configuration.md#instructions) of the project or role, `OLD.md`, becomes `NEW.md`. It is
   copied instead when another project or role has it too.
-- The managed sections of `AGENTS.md`.
 
 Other kits' state folders keep their paths. Commit the files that the output names
 afterwards. Until then, a committed work file's `role` that has the former name
@@ -591,7 +587,7 @@ The configuration is written first and the journal last. When the command stops 
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files, the
 instructions and the journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, roles: [{from, to}],
 sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH],
-instructions: {action: move | copy, from, to} | null, files, commit, resumed}`.
+instructions: {action: move | copy, from, to} | null, commit, resumed}`.
 
 ## Status
 
@@ -713,7 +709,8 @@ the rules, for a session that `session start` joined or whose context was compac
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
   from.
-- `instructions` is the text of the rules. A join writes no `AGENTS.md`; see [init](#init).
+- `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
+  worktrees, the paths of its project and role [instructions](configuration.md#instructions), and the rules.
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that
   has stopped: it keeps the session's name, lead, messages, items and questions, and the JSON adds
   `replaced: {from}`. While the session runs, or a Codex session may run, the join is `session-running`. A Claude
