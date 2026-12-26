@@ -135,12 +135,12 @@ test("Delivery Kit is needed and called only when the settings or an app configu
 
 test("a Delivery Kit outside the peer range is a problem, also without delivery", (t) => {
   const { root, run } = workspace(t);
-  for (const version of ["30.2.0", "32.0.0"]) {
+  for (const version of ["30.2.0", "33.0.0"]) {
     installKit(root, "delivery-kit", version);
     assert.deepEqual(run().report.problems, [
       {
         code: "kit-unsupported",
-        message: `version ${version} is outside the peer range >=31.0.0 <32.0.0`,
+        message: `version ${version} is outside the peer range >=31.0.0 <33.0.0`,
         subject: "delivery-kit",
       },
     ]);

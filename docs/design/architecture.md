@@ -612,7 +612,7 @@ Ignore the state folders in Git. Configuration stays tracked:
 ## Compatibility
 
 Package peers are Coordination Kit `>=32.2.0` and, optionally, Delivery Kit
-`>=31.0.0 <32.0.0`. Coordination Kit's `package.json` states its interface
+`>=31.0.0 <33.0.0`. Coordination Kit's `package.json` states its interface
 number in `coordinationKitInterface`. It changes only when a command, output
 field or exit code that Workspace Kit uses changes incompatibly, so the range
 has no upper end. Workspace Kit needs interface 4. Workspace Kit finds each

@@ -258,8 +258,8 @@ test("init refuses before it writes anything", (t) => {
     assert.equal(readFileSync(join(root, name), "utf8"), content);
     rmSync(join(root, name));
   }
-  installKit(root, "coordination-kit", "33.0.0", 5);
-  assert.match(refusal("ada"), /^kit-unsupported: .*33\.0\.0 has interface 5/);
+  installKit(root, "coordination-kit", "34.0.0", 5);
+  assert.match(refusal("ada"), /^kit-unsupported: .*34\.0\.0 has interface 5/);
   assert.ok(!existsSync(join(root, ".gitignore")));
   assert.deepEqual(installs, []);
 });
