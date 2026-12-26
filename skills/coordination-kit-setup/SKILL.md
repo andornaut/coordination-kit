@@ -102,12 +102,16 @@ Write no other settings by hand when a command does it.
    to the user's `hooks.toml`, once the user agrees. For Pi Roam, follow
    [its setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/run-sessions.md#set-up-pi-roam).
    The user signs in to the model provider on its page.
-2. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
+2. If the user wants to go on in your own session, which they opened themselves, join it before you start others: run the
+   line that `init` or `project add` printed, `... session join PROJECT`, and follow what it prints. `session start` would
+   create a second session there instead. If `status` then reports `group-unverified` for your session, run the
+   `session regroup` command that it names. The kit does it once your turn has ended, so do not wait for it.
+3. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
    none of that harness.
-3. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and
+4. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and
    plugins in them. Only if they agree, run the command that the message prints. Never answer a trust
    prompt in a pane yourself.
-4. Run `npx --no-install coordination-kit status`, and report any problem as it is.
+5. Run `npx --no-install coordination-kit status`, and report any problem as it is.
 
 ## 6. Hand over
 
@@ -125,7 +129,7 @@ Tell the user, with the real names:
 | `npx --no-install coordination-kit session start`      | Bring every session back, such as after a reboot |
 | `npx --no-install coordination-kit session stop --all` | Stop everything; conversations are kept          |
 
-An agent that the user opens outside `session start` knows nothing of the kit. Give the user the line for it that `init` and
+Any other agent that the user opens outside `session start` knows nothing of the kit. Give the user the line for it that `init` and
 `project add` print, `Run ... session join PROJECT and follow what it prints`.
 
 Add that this text also serves to add a project, a role or a harness later, and to upgrade the kit. They can tell any
@@ -141,8 +145,8 @@ checked delivery.
 
 ## Upgrade
 
-1. A restart ends every running session once it is idle, also yours if it belongs to this workspace. In that case, give the user the
-   commands to run in a terminal instead. Otherwise ask for the user's yes.
+1. A restart ends every running session once it is idle and resumes its conversation. Ask for the user's yes. If your own
+   session belongs to this workspace, the kit restarts it once your turn has ended, so commit (step 3) before you restart.
 2. In the folder that holds the workspace, run the `init` of the new release, and restart:
 
    ```sh
