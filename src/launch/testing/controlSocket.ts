@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 
-import {
-  acceptKey,
-  decodeFrames,
-  encodeFrame,
-  OPCODE,
-  type Transport,
-} from "../codex/threadName.ts";
+import { acceptKey, decodeFrames, encodeFrame, OPCODE } from "../../adapters/codex/websocket.ts";
+import type { Transport } from "../codex/threadName.ts";
 
 type Reply = (message: Record<string, unknown>) => unknown[] | undefined;
 
@@ -28,7 +23,7 @@ export function controlSocket(reply: Reply, options: { accept?: string } = {}) {
       frames.map((frame) =>
         Buffer.isBuffer(frame)
           ? frame
-          : encodeFrame(OPCODE.text, Buffer.from(JSON.stringify(frame), "utf8")),
+          : encodeFrame(false, OPCODE.text, Buffer.from(JSON.stringify(frame), "utf8")),
       ),
     );
     const middle = Math.floor(bytes.length / 2);

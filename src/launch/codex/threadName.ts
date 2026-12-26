@@ -5,9 +5,16 @@
 // request, sends `initialize` and the `initialized` notification, and exchanges bounded requests.
 // Server notifications and server requests belong to other clients and are skipped.
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
+import {
+  acceptKey,
+  decodeFrames,
+  encodeFrame,
+  MessageAssembler,
+  OPCODE,
+} from "../../adapters/codex/websocket.ts";
 import { isRecord } from "../../core/validate.ts";
 import type { CodexThreadNamePort, NameStatus } from "../types.ts";
 
@@ -44,15 +51,6 @@ export function codexProxy(socket: string): Transport {
   };
 }
 
-const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-export const OPCODE = { continuation: 0x0, text: 0x1, close: 0x8, ping: 0x9, pong: 0xa };
-
-export function acceptKey(key: string): string {
-  return createHash("sha1")
-    .update(key + WEBSOCKET_GUID)
-    .digest("base64");
-}
-
 function upgradeRequest(key: string): string {
   return [
     "GET / HTTP/1.1",
@@ -66,83 +64,15 @@ function upgradeRequest(key: string): string {
   ].join("\r\n");
 }
 
-/** One final frame. A client masks its frames; a server does not. */
-export function encodeFrame(opcode: number, payload: Buffer, mask?: Buffer): Buffer {
-  const length = payload.length;
-  const head =
-    length < 126
-      ? Buffer.from([0x80 | opcode, length])
-      : length < 0x10000
-        ? Buffer.from([0x80 | opcode, 126, length >> 8, length & 0xff])
-        : Buffer.concat([Buffer.from([0x80 | opcode, 127]), bigEndian64(length)]);
-  if (!mask) {
-    return Buffer.concat([head, payload]);
-  }
-  head[1] = (head[1] ?? 0) | 0x80;
-  const masked = Buffer.from(payload.map((byte, index) => byte ^ mask[index % 4]!));
-  return Buffer.concat([head, mask, masked]);
-}
-
-function bigEndian64(value: number): Buffer {
-  const bytes = Buffer.alloc(8);
-  bytes.writeBigUInt64BE(BigInt(value));
-  return bytes;
-}
-
-interface Frame {
-  fin: boolean;
-  opcode: number;
-  payload: Buffer;
-}
-
-/** Decode the complete frames at the start of BYTES; `rest` holds an incomplete frame. */
-export function decodeFrames(bytes: Buffer): { frames: Frame[]; rest: Buffer } {
-  const frames: Frame[] = [];
-  let offset = 0;
-  for (;;) {
-    if (bytes.length - offset < 2) {
-      break;
-    }
-    const first = bytes[offset]!;
-    const second = bytes[offset + 1]!;
-    let length = second & 0x7f;
-    let header = 2;
-    if (length === 126) {
-      if (bytes.length - offset < 4) {
-        break;
-      }
-      length = bytes.readUInt16BE(offset + 2);
-      header = 4;
-    } else if (length === 127) {
-      if (bytes.length - offset < 10) {
-        break;
-      }
-      length = Number(bytes.readBigUInt64BE(offset + 2));
-      header = 10;
-    }
-    const masked = (second & 0x80) !== 0;
-    const start = offset + header + (masked ? 4 : 0);
-    if (bytes.length < start + length) {
-      break;
-    }
-    let payload = bytes.subarray(start, start + length);
-    if (masked) {
-      const mask = bytes.subarray(start - 4, start);
-      payload = Buffer.from(payload.map((byte, index) => byte ^ mask[index % 4]!));
-    }
-    frames.push({ fin: (first & 0x80) !== 0, opcode: first & 0x0f, payload: Buffer.from(payload) });
-    offset = start + length;
-  }
-  return { frames, rest: Buffer.from(bytes.subarray(offset)) };
-}
-
 /** A JSON-RPC client over WebSocket frames on a transport. */
 class ControlClient {
   private readonly transport: Transport;
   private key = "";
   private buffer: Buffer = Buffer.alloc(0);
   private open = false;
-  private fragments: Buffer[] = [];
+  private readonly assembler = new MessageAssembler((opcode, payload) =>
+    this.send(opcode, payload),
+  );
   private readonly messages: unknown[] = [];
   private failure: Error | undefined;
   private wake: (() => void) | undefined;
@@ -160,7 +90,7 @@ class ControlClient {
     if (this.failure) {
       throw this.failure;
     }
-    this.transport.write(encodeFrame(opcode, payload, randomBytes(4)));
+    this.transport.write(encodeFrame(true, opcode, payload));
   }
 
   fail(error: Error): void {
@@ -187,9 +117,11 @@ class ControlClient {
       }
       const { frames, rest } = decodeFrames(this.buffer);
       this.buffer = rest;
-      for (const frame of frames) {
-        this.frame(frame);
+      const texts = this.assembler.accept(frames);
+      if (texts === null) {
+        throw new Error("control socket closed the connection");
       }
+      this.messages.push(...texts.map((text): unknown => JSON.parse(text)));
     } catch (error) {
       this.fail(error as Error);
     }
@@ -211,25 +143,6 @@ class ControlClient {
       throw new Error(`control socket refused the WebSocket upgrade: ${status}`);
     }
     this.open = true;
-  }
-
-  private frame({ fin, opcode, payload }: Frame): void {
-    if (opcode === OPCODE.close) {
-      throw new Error("control socket closed the connection");
-    }
-    if (opcode === OPCODE.ping) {
-      this.send(OPCODE.pong, payload);
-      return;
-    }
-    if (opcode !== OPCODE.text && opcode !== OPCODE.continuation) {
-      return;
-    }
-    this.fragments.push(payload);
-    if (fin) {
-      const text = Buffer.concat(this.fragments).toString("utf8");
-      this.fragments = [];
-      this.messages.push(JSON.parse(text));
-    }
   }
 
   private async until(ready: () => boolean): Promise<void> {

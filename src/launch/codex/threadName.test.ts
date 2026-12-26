@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { encodeFrame, OPCODE } from "../../adapters/codex/websocket.ts";
 import { controlSocket } from "../testing/controlSocket.ts";
 import { groupCodexThread, readCodexThreadGroup, requireQualified } from "./grouping.ts";
-import { decodeFrames, encodeFrame, nameCodexThread, OPCODE } from "./threadName.ts";
+import { nameCodexThread } from "./threadName.ts";
 
 const socket = "/run/codex/control.sock";
 const threadId = "019a0000-0000-7000-8000-000000000001";
@@ -235,7 +236,7 @@ function codexServer(name: string | null) {
       return [
         { method: "thread/status/changed", params: { threadId } },
         { id: "server-1", method: "item/tool/requestUserInput", params: {} },
-        encodeFrame(OPCODE.ping, Buffer.from("ping")),
+        encodeFrame(false, OPCODE.ping, Buffer.from("ping")),
         { id, result: thread(name) },
       ];
     }
@@ -311,21 +312,6 @@ test("a JSON-RPC error, a refused upgrade or silence rejects and closes the tran
     /no answer from the Codex control socket within 20 ms/,
   );
   assert.equal(silent.closed(), true);
-});
-
-test("frames round-trip with 7-bit, 16-bit and 64-bit lengths, masked or not", () => {
-  for (const length of [0, 125, 126, 65535, 65536]) {
-    const payload = Buffer.alloc(length, 0x61);
-    for (const mask of [undefined, Buffer.from([1, 2, 3, 4])]) {
-      const frame = encodeFrame(OPCODE.text, payload, mask);
-      const { frames, rest } = decodeFrames(Buffer.concat([frame, frame.subarray(0, 1)]));
-      assert.equal(frames.length, 1);
-      assert.equal(frames[0]?.fin, true);
-      assert.equal(frames[0]?.opcode, OPCODE.text);
-      assert.ok(frames[0]?.payload.equals(payload));
-      assert.equal(rest.length, 1);
-    }
-  }
 });
 
 test("only the exact qualified app server is used", () => {
