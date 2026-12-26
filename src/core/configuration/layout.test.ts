@@ -9,8 +9,8 @@ import {
   projectAddresses,
   roleAddresses,
   rootProject,
-  standaloneProject,
-  standaloneSettings,
+  singleProject,
+  singleProjectSettings,
 } from "./layout.ts";
 
 const projectConfig = {
@@ -49,7 +49,7 @@ describe("layout", () => {
       "dashboard/operator",
       "dashboard/tech",
     ]);
-    expect(standaloneProject(layout)).toBeNull();
+    expect(singleProject(layout)).toBeNull();
     expect(existsSync(layout.varDir)).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe("layout", () => {
     expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
   });
 
-  it("treats one project at the root as a standalone root", () => {
+  it("treats one project at the root as a single-project root", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
       projects: { dashboard: { path: ".", short: "dash" } },
@@ -67,8 +67,11 @@ describe("layout", () => {
       schema: 4,
     });
     const layout = loadLayout(root);
-    expect(standaloneProject(layout)).toBe("dashboard");
-    expect(standaloneSettings(layout)?.project).toEqual({ id: "dashboard", roles: ["dashboard"] });
+    expect(singleProject(layout)).toBe("dashboard");
+    expect(singleProjectSettings(layout)?.project).toEqual({
+      id: "dashboard",
+      roles: ["dashboard"],
+    });
   });
 
   it("finds the root project by its normalized path", () => {
@@ -97,7 +100,7 @@ describe("layout", () => {
     expect(at({ coordinator: "..", game: "../game" })).toBeNull();
     expect(at({ coordinator: ".", other: "./" })).toBeNull();
     expect(
-      standaloneProject({
+      singleProject({
         config: {
           projects: {
             only: {

@@ -29,17 +29,10 @@ interface ProjectStatus {
 
 /** An item's milestone: its work file's status, advanced by its store record. */
 type Milestone =
-  | "proposed"
-  | "approved"
-  | "in-progress"
-  | "ready"
-  | "done"
-  | "declined"
-  | "cancelled"
-  | "superseded";
+  "proposed" | "approved" | "in-progress" | "ready" | "done" | "cancelled" | "superseded";
 
 /** Milestones after which an item needs nothing more. */
-export const CLOSED: ReadonlySet<string> = new Set(["done", "declined", "cancelled", "superseded"]);
+export const CLOSED: ReadonlySet<string> = new Set(["done", "cancelled", "superseded"]);
 
 export interface InventoryItem {
   readonly project: string;
@@ -87,7 +80,7 @@ function milestone(
   if (status === "superseded" || superseded) {
     return "superseded";
   }
-  if (status === "done" || status === "declined" || status === "cancelled") {
+  if (status === "done" || status === "cancelled") {
     return status;
   }
   if (record?.readyAt != null) {
@@ -143,7 +136,7 @@ function projectItems(
   const started = (id: string) => storeWork.records.get(`${project.id}\n${id}`)?.startedAt != null;
   for (const { fields, id } of works) {
     const status = text(fields.status) ?? "proposed";
-    if (!["declined", "cancelled"].includes(status) && (status !== "proposed" || started(id))) {
+    if (status !== "cancelled" && (status !== "proposed" || started(id))) {
       for (const id of fieldIds(fields.supersedes)) {
         supersededBy.add(id);
       }

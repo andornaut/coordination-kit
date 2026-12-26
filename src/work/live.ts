@@ -66,7 +66,7 @@ import {
   resolveItem,
   workFilePath,
 } from "./projects.ts";
-import { callerWorktree, itemWorktree, listedWorktree } from "./worktree.ts";
+import { callerWorktree, itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
 /** The role that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
@@ -566,7 +566,7 @@ interface UnverifiedOutput extends Pick<
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
  * without a forge. The finish records the released commit. A superseded item needs a successor
- * there; a cancelled one closes.
+ * there; a cancelled one closes. `next` removes the item's worktree and branch, when they exist.
  */
 export async function workClose(
   context: WorkContext,
@@ -623,6 +623,7 @@ export async function workClose(
         successors,
         ...(released === null ? {} : { sha: released }),
       }),
+      removalCommand(context.git, at.project, at.ref.id),
     );
   });
 }

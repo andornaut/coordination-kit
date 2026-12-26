@@ -343,7 +343,10 @@ describe("work verbs on work-file items", () => {
     const fixture = kitFixture();
     const kit = live(fixture, undefined, fixture.kit);
     const item = itemOf(kit, KIT, "sk-0001");
-    expect(await refusal(() => workReady(kit, item))).toBe("work-not-started");
+    await expect(workReady(kit, item)).rejects.toMatchObject({
+      code: "work-not-started",
+      reason: `take the item first: work take ${KIT}:sk-0001`,
+    });
     await workTake(kit, item, { session: KIT });
     // A bare PROJECT as the owner is the project's default role.
     const blocked = await workBlock(kit, item, { owner: GAME, reason: "Needs a pin" });
@@ -598,14 +601,36 @@ describe("work verbs on work-file items", () => {
     expect((await workShow(kit, item)).record).toBeNull();
   });
 
-  it("refuses to close a declined item", async () => {
+  it("refuses to close an open item", async () => {
     const fixture = liveFixture({
-      kit: { "sk-0011": workFile("sk-0011", "Declined item", "declined") },
+      kit: { "sk-0011": workFile("sk-0011", "Open item", "approved") },
     });
     const kit = live(fixture, IDS.kit);
     expect(await refusal(() => workClose(kit, itemOf(kit, KIT, "sk-0011"), NO_CI))).toBe(
       "work-not-done",
     );
+  });
+
+  it("names the command that removes a closed item's worktree and branch", async () => {
+    const fixture = liveFixture({
+      kit: { "sk-0011": workFile("sk-0011", "Stopped item", "cancelled") },
+    });
+    const kit = live(fixture, IDS.kit);
+    const next = async () => (await workClose(kit, itemOf(kit, KIT, "sk-0011"), NO_CI)).next;
+    const checkout = realpathSync(fixture.kit);
+    const path = join(checkout, ".worktrees/sk-0011");
+    const branchOnly = `git -C ${checkout} branch -d sk-0011`;
+    git(fixture.kit, "worktree", "add", "-q", "-b", "sk-0011", path);
+    expect(await next()).toBe(`git -C ${checkout} worktree remove ${path} && ${branchOnly}`);
+    rmSync(path, { recursive: true });
+    expect(await next()).toBe(`git -C ${checkout} worktree prune && ${branchOnly}`);
+    git(fixture.kit, "worktree", "prune");
+    expect(await next()).toBe(branchOnly);
+    git(fixture.kit, "checkout", "-q", "sk-0011");
+    expect(await next()).toBeNull();
+    git(fixture.kit, "checkout", "-q", "main");
+    git(fixture.kit, "branch", "-d", "sk-0011");
+    expect(await next()).toBeNull();
   });
 
   it("links a cross-role child to its parent as a parent edge", async () => {

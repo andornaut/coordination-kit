@@ -424,7 +424,12 @@ export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWr
   }
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
-    ensure(existing?.startedAt != null, "work-not-started");
+    if (existing?.startedAt == null) {
+      throw new ReasonedStoreError(
+        "work-not-started",
+        reasonLine(`take the item first: work take ${ref.repository}:${ref.id}`),
+      );
+    }
     ensure(existing.finishedAt === null, "work-finished");
     ensure(existing.block === null, "work-blocked");
     if (existing.readyAt !== null) {

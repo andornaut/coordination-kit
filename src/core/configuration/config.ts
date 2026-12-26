@@ -1,5 +1,5 @@
 // The one committed configuration, coordination-kit.json schema 4: projects and their roles, the
-// instructions root, the review policy and the launch settings. A standalone root with one project
+// instructions root, the review policy and the launch settings. A root with one project
 // at `.` and a workspace of many projects use the same file.
 import { type ProjectRoles, RESERVED_ADDRESSES, slugProblem } from "../address.ts";
 import {

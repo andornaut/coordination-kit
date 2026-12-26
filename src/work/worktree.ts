@@ -2,6 +2,7 @@
 // reads or writes, and the one on an item's branch.
 import { existsSync } from "node:fs";
 
+import { shellWord } from "../core/cli/command.ts";
 import { type GitRunner, type Worktree, worktreeAt } from "../core/git.ts";
 import type { Project } from "./projects.ts";
 
@@ -69,4 +70,28 @@ export function itemWorktree(
         ? null
         : { dirty: git(path, ["status", "--porcelain"]).trim() !== "", path },
   };
+}
+
+/**
+ * The command that removes the worktree and branch of item `id`, or null without a branch or while
+ * the primary checkout is on it. Git refuses it for uncommitted changes and an unmerged branch.
+ */
+export function removalCommand(
+  git: GitRunner,
+  project: Pick<Project, "checkout">,
+  id: string,
+): string | null {
+  const { branch, worktree } = itemWorktree(git, project, id);
+  const checkout = project.checkout!;
+  if (branch === null || worktree?.path === checkout) {
+    return null;
+  }
+  const at = `git -C ${shellWord(checkout)}`;
+  const listed = listedWorktree(git, checkout, id) !== undefined;
+  return [
+    ...(worktree === null ? [] : [`${at} worktree remove ${shellWord(worktree.path)}`]),
+    // Git refuses to delete a branch while it lists a worktree of it whose folder is gone.
+    ...(worktree === null && listed ? [`${at} worktree prune`] : []),
+    `${at} branch -d ${branch}`,
+  ].join(" && ");
 }

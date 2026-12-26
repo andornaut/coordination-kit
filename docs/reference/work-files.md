@@ -51,7 +51,7 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
 | `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                      |
 | `title`      | A short imperative title.                                                                                    |
-| `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                       |
+| `status`     | `proposed` or `approved` (both open), `done`, `cancelled` or `superseded`.                                   |
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                    |
 | `related`    | A list of related work IDs.                                                                                  |
 | `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                                 |
@@ -159,7 +159,7 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                                |
 | `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `role` (a role of the project) and `ai-review` are optional; any other field is `field-unknown`. |
 | `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                         |
-| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                    |
+| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `cancelled` or `superseded`.                                                                                                                                                                |
 | `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                            |
 | `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                          |
 | `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                           |

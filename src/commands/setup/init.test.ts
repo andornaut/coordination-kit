@@ -41,7 +41,7 @@ const IGNORE = "/.*-kit/\n";
 
 /** A project directory, a Git repository unless `plain`. */
 function fixture(plain = false): string {
-  const root = mkdtempSync(join(tmpdir(), "standalone-project-"));
+  const root = mkdtempSync(join(tmpdir(), "single-project-"));
   if (!plain) {
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
@@ -80,7 +80,7 @@ function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
     );
 }
 
-describe("standalone init", () => {
+describe("single-project init", () => {
   it("updates only its local managed section", async () => {
     const root = fixture();
     const path = join(root, "AGENTS.md");
@@ -552,7 +552,7 @@ describe("standalone init", () => {
   });
 });
 
-describe("standalone session join", () => {
+describe("single-project session join", () => {
   it("joins the sole role from a session, then resumes it", async () => {
     const root = fixture();
     await run(init, root, "--project", "sample");
@@ -841,7 +841,7 @@ describe("workspace init", () => {
     expect(read(join(base, "ada", "AGENTS.md"))).toBe(ada);
     expect([root, join(base, "ada")].map((path) => read(exclude(path)))).toEqual(excludes);
 
-    // The options of a new standalone root do not apply.
+    // The options of a new single-project root do not apply.
     expect(await initAt("--project", "games")).toMatchObject({
       code: EXIT_REFUSED,
       err: refusalLine("init-options-unsupported"),

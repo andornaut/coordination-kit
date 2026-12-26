@@ -13,7 +13,7 @@ at `.`.
 ## Decisions
 
 - Work that gets its own branch, goes to another agent or must survive a restart has a work item. A
-  small fix needs none (ck-0251). `proposed` and `declined` are valid states (ck-0020).
+  small fix needs none (ck-0251). `proposed` is a valid state (ck-0020).
 - Every item has a work file, which `work new` writes and the user or agent commits (ck-0220).
   Without `--role` it belongs to the project's default role (ck-0251).
 - Work records are keyed by project ID and work ID. Only a session of the owner role or the operator may

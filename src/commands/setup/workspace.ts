@@ -1,6 +1,6 @@
 // `init` of a workspace of several projects, and the managed sections of its checkouts.
 import { EXIT_OK, type Io, print } from "../../core/cli/io.ts";
-import { type Layout, loadLayout, standaloneSettings } from "../../core/configuration/layout.ts";
+import { type Layout, loadLayout, singleProjectSettings } from "../../core/configuration/layout.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
@@ -30,14 +30,14 @@ export function workspacePlans(
 
 /**
  * `init` on a workspace of several projects: the configuration stays as it is, and the root and
- * each project checkout get the managed section under the rules of a standalone root's.
+ * each project checkout get the managed section under the rules of a single-project root's.
  */
 export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitPorts): number {
   workspacePlans(git, io.entry, loadLayout(repo));
   const kit = pinning(io, git, repo, ports)();
   return withInitLock(repo, () => {
     const layout = loadLayout(repo);
-    if (standaloneSettings(layout) !== undefined) {
+    if (singleProjectSettings(layout) !== undefined) {
       throw new ReasonedStoreError("init-config-conflict", CONFIG_CHANGED);
     }
     const { revision } = readRegistry(layout);

@@ -54,7 +54,6 @@ export const REASONS: Readonly<Record<string, string>> = {
   "work-finished": "the item is already closed",
   "work-mismatch": "the question names another work item",
   "work-not-open": "the item is closed, or has no work file on the default branch",
-  "work-not-started": "take the item first: work take",
   "work-project-mismatch": "the item must be of the project whose role asks",
   "work-project-required": "name the project: the working directory belongs to none",
 };

@@ -54,7 +54,7 @@ function instructionsLines(file: File, localExclude: string | null, link?: File 
   ];
 }
 
-/** `init` of a standalone root. */
+/** `init` of a single-project root. */
 export function initText({
   configFile,
   duplicate,

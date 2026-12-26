@@ -1335,7 +1335,7 @@ formats. In the JSON each item has its project, title, owner, milestone,
 `blocked`, `closedAt`, `commit`, `assignee` and `started`. `assignee` is `{session, running}` or
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item. An open item is a work file on the default branch, joined with
-its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
+its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
 [project remove](#project-remove), only the started, unfinished records are listed. The JSON is
@@ -1373,7 +1373,7 @@ A work-file item takes the first milestone that applies:
 1. The store's close: `done`, `superseded` or `cancelled`.
 2. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
    `supersedes`.
-3. `cancelled`, `declined` or `done`: the front-matter status.
+3. `cancelled` or `done`: the front-matter status.
 4. `ready`, then `in-progress`: the store recorded the item ready, or a session took it.
 5. `approved`, then `proposed` for `proposed` or any other value.
 
@@ -1594,6 +1594,9 @@ When a run failed, was cancelled without a deciding later commit, or still runs 
 wait, the item stays open and the command exits 1. In the JSON, `commit` is then the released
 commit, `ci` is `{sha, state, runs}` with the commit whose runs decided, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
+
+After the close, `next` is the Git command that removes the item's worktree and branch, or null when the item has no
+branch. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
 
 ### work sync
 

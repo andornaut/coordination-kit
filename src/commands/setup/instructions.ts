@@ -1,10 +1,10 @@
-// The managed `coordination-kit: standalone` section of AGENTS.md, in a standalone root or in the
+// The managed `coordination-kit: standalone` section of AGENTS.md, in a single-project root or the
 // root and each project checkout of a workspace of several projects. Only `init` writes it.
 import { existsSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
-import type { Layout, StandaloneSettings } from "../../core/configuration/layout.ts";
+import type { Layout, SingleProjectSettings } from "../../core/configuration/layout.ts";
 import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { type GitRunner, repositoryRoot } from "../../core/git.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
@@ -22,8 +22,8 @@ export interface SectionScope {
   readonly root: string;
 }
 
-/** The scope of a standalone root's section. */
-export function standaloneScope(root: string, config: StandaloneSettings): SectionScope {
+/** The scope of a single-project root's section. */
+export function singleProjectScope(root: string, config: SingleProjectSettings): SectionScope {
   return { roles: config.project.roles, root, title: config.project.id };
 }
 

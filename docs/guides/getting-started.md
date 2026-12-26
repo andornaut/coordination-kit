@@ -143,10 +143,12 @@ must survive a restart. The agent usually runs these commands.
 
    ```sh
    coordination-kit work close ops-0001
-   git worktree remove .worktrees/ops-0001 && git branch -d ops-0001
    ```
 
-`work list` shows the open items, and `work list "blank name"` finds one by its words, closed ones included. To make
+   It then prints the command that removes the item's worktree and branch. Run it yourself.
+
+`work list` shows the open items, and `work list "blank name"` finds one by its words, closed ones included. To hand an
+item to another session of its role, use `work take ID --session NAME`, which also sends that session a message. To make
 an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
 default branch and run `work close`.
 

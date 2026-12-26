@@ -10,8 +10,8 @@ import {
   CONFIG_FILE_NAME,
   loadLayout,
   readConfig,
-  type StandaloneSettings,
-  standaloneSettings,
+  type SingleProjectSettings,
+  singleProjectSettings,
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
@@ -23,7 +23,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
 import { initText } from "./initText.ts";
-import { standaloneScope } from "./instructions.ts";
+import { singleProjectScope } from "./instructions.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
 import { directoryId, optionConflicts, optionProblem, shortName } from "./projects.ts";
 import {
@@ -47,7 +47,7 @@ export const INIT_OPTIONS = {
   short: { type: "string" },
 } as const;
 
-function proposedConfig(values: Values, directory: string, existing?: StandaloneSettings) {
+function proposedConfig(values: Values, directory: string, existing?: SingleProjectSettings) {
   const id = text(values, "project") ?? existing?.project.id ?? directoryId(directory);
   const name = text(values, "name");
   const short = text(values, "short") ?? shortName(id, new Set(), []);
@@ -65,7 +65,7 @@ function proposedConfig(values: Values, directory: string, existing?: Standalone
       projects: { [id]: project },
       schema: 4,
     };
-    const config = standaloneSettings({ config: validateConfig(source) })!;
+    const config = singleProjectSettings({ config: validateConfig(source) })!;
     return { config, source, values };
   } catch (error) {
     if (error instanceof ValidationError) {
@@ -75,18 +75,18 @@ function proposedConfig(values: Values, directory: string, existing?: Standalone
   }
 }
 
-/** The existing configuration of a standalone root, or `workspace` for one of several projects. */
-function existingConfig(path: string): StandaloneSettings | "workspace" | undefined {
+/** The existing configuration of a single-project root, or `workspace` for one of several projects. */
+function existingConfig(path: string): SingleProjectSettings | "workspace" | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
-  return standaloneSettings({ config: readConfig(path) }) ?? "workspace";
+  return singleProjectSettings({ config: readConfig(path) }) ?? "workspace";
 }
 
 function checkInit(
-  config: StandaloneSettings | undefined,
+  config: SingleProjectSettings | undefined,
   { values }: ReturnType<typeof proposedConfig>,
-): StandaloneSettings | undefined {
+): SingleProjectSettings | undefined {
   const id = config?.project.id;
   const conflicts = id === undefined ? [] : optionConflicts(id, config!.projects[id]!, values);
   if (conflicts.length > 0) {
@@ -99,9 +99,9 @@ function scaffoldPlan(
   git: GitRunner,
   entry: string | undefined,
   repo: string,
-  config: StandaloneSettings,
+  config: SingleProjectSettings,
 ) {
-  const plan = instructionsPlan(git, entry, repo, standaloneScope(repo, config));
+  const plan = instructionsPlan(git, entry, repo, singleProjectScope(repo, config));
   const workDirectory = join(repo, "docs", "work");
   return {
     plan,
@@ -123,7 +123,7 @@ function applyScaffold(
   git: GitRunner,
   entry: string | undefined,
   repo: string,
-  config: StandaloneSettings,
+  config: SingleProjectSettings,
 ) {
   const { plan, report } = scaffoldPlan(git, entry, repo, config);
   ensureDirectory(dirname(report.workDirectory));
@@ -139,7 +139,7 @@ function initProject(
   git: GitRunner,
   repo: string,
   values: Values,
-  configured: StandaloneSettings | undefined,
+  configured: SingleProjectSettings | undefined,
   ports: InitPorts,
 ): number {
   const configFile = join(repo, CONFIG_FILE_NAME);

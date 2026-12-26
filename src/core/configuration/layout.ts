@@ -1,4 +1,4 @@
-// The configuration and ignored state paths of a Coordination Kit root. A standalone root and a
+// The configuration and ignored state paths of a Coordination Kit root. A single-project root and a
 // workspace of many projects share one layout.
 import { lstatSync } from "node:fs";
 import { normalize, resolve } from "node:path";
@@ -104,22 +104,24 @@ export function rootProject(layout: {
   return projects.length === 1 ? projects[0]![0] : null;
 }
 
-/** The project of a standalone root: the only configured project, at the root. */
-export function standaloneProject(layout: {
+/** The project of a single-project root: the only configured project, at the root. */
+export function singleProject(layout: {
   readonly config: Pick<WorkspaceConfig, "projects">;
 }): string | null {
   const projects = Object.entries(layout.config.projects);
   return projects.length === 1 && atRoot(projects[0]![1].path) ? projects[0]![0] : null;
 }
 
-/** A standalone root's configuration with its project and addresses. */
-export interface StandaloneSettings extends WorkspaceConfig {
+/** A single-project root's configuration with its project and addresses. */
+export interface SingleProjectSettings extends WorkspaceConfig {
   readonly project: { readonly id: string; readonly roles: readonly string[] };
 }
 
-/** The settings of a standalone root, or undefined for a workspace of several projects. */
-export function standaloneSettings(layout: Pick<Layout, "config">): StandaloneSettings | undefined {
-  const id = standaloneProject(layout);
+/** The settings of a single-project root, or undefined for a workspace of several projects. */
+export function singleProjectSettings(
+  layout: Pick<Layout, "config">,
+): SingleProjectSettings | undefined {
+  const id = singleProject(layout);
   return id === null
     ? undefined
     : { ...layout.config, project: { id, roles: layout.config.projects[id]!.roles } };

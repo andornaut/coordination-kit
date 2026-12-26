@@ -275,5 +275,5 @@ Coordination Kit keeps its configuration in `<root>/coordination-kit.json` and i
 [session list](commands.md#session-list) reports, and keeps any per-project state inside its folder.
 Coordination Kit reports no other tool's folder and creates, reads or moves nothing in it.
 
-See the [project configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
+See the [project configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/project-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).
