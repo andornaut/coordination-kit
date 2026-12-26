@@ -4,6 +4,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { STATE_DIR_NAME } from "../configuration/layout.ts";
+import { workspaceOf } from "../configuration/workspaceLink.ts";
 import { systemGit } from "../git.ts";
 
 /** The nearest folder at or above `path` that holds a `.git` entry, when that entry is a file. */
@@ -49,4 +50,21 @@ export function rootAt(env: NodeJS.ProcessEnv, path: string): string {
   return gitDir !== common && common.endsWith("/.git")
     ? join(realpathSync(dirname(common)), relative(realpathSync(top), realpathSync(path)))
     : path;
+}
+
+/**
+ * The root of a command: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory,
+ * or the workspace that its link names. Only the folder itself counts, never one above it: neither a
+ * coordination-kit.json nor a link is looked up from a folder below it.
+ */
+export function commandRoot(
+  { cwd, env }: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  root: string | undefined,
+): string {
+  const given = root ?? (env.COORDINATION_KIT_ROOT || undefined);
+  if (given !== undefined) {
+    return rootAt(env, resolve(cwd, given));
+  }
+  const folder = rootAt(env, cwd);
+  return (existsSync(folder) ? workspaceOf(folder) : null) ?? folder;
 }

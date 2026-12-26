@@ -347,15 +347,14 @@ describe("moving apps refusals", () => {
     expect(await refusal(move(old, hub, ["game-coordinator"]))).toMatchObject({
       error: "move-blocked",
     });
-    // A session of another app, of either workspace.
-    for (const conversation of [COORDINATOR, HUB]) {
-      const env = { CLAUDE_CODE_SESSION_ID: conversation };
-      // eslint-disable-next-line no-await-in-loop
-      expect(await refusal(move(old, hub, ["art-kit"], { env }))).toEqual({
-        error: "caller-unauthorized",
-        reason: "run as the operator or a session of art-kit",
-      });
-    }
+    // A session of the receiving root's app may move, as it may add; one that it does not know may not.
+    const as = (conversation: string) => ({ env: { CLAUDE_CODE_SESSION_ID: conversation } });
+    expect(await refusal(move(old, hub, ["art-kit"], as(COORDINATOR)))).toMatchObject({
+      error: "caller-unbound",
+    });
+    expect(await refusal(move(old, hub, [GAME], as(HUB)))).toMatchObject({
+      error: "session-running",
+    });
     expect(await refusal(move(old, hub, [GAME]))).toEqual({
       error: "session-running",
       reason: "archie-gameplay",
@@ -493,7 +492,7 @@ describe("moving apps interruptions", () => {
     expect(await refusal(move(third, old))).toEqual(pending);
     for (const argv of [
       ["app", "rename", GAME, "other"],
-      ["app", "retire", "art-kit"],
+      ["app", "remove", "art-kit"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(JSON.parse((await at(old)(...argv)).err), argv.join(" ")).toEqual(pending);

@@ -15,8 +15,8 @@ import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
 import { appAdd } from "./commands/project/appAdd.ts";
 import { init } from "./commands/project/init.ts";
+import { appRemove } from "./commands/remove.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
-import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
@@ -46,7 +46,7 @@ import {
 import { workSync } from "./commands/workJournal.ts";
 import { installedCopy } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
-import { rootAt } from "./core/cli/root.ts";
+import { commandRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 import { errorMessage } from "./core/errors.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
@@ -59,8 +59,9 @@ function describeCommand(command: Command): string[] {
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
-  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory. A folder",
-  "                      in a linked worktree means the same folder of the primary checkout.",
+  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory, or in the",
+  "                      top folder of an app's checkout its workspace. A folder in a linked",
+  "                      worktree means the same folder of the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake serve, wake stream",
   "                      and harness extension, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
@@ -143,8 +144,8 @@ const {
 } = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   "app add": appAdd,
+  "app remove": appRemove,
   "app rename": appRename,
-  "app retire": appRetire,
   check,
   "crew add": crewAdd,
   "crew check": crewCheckCommand,
@@ -253,14 +254,11 @@ function extractGlobals(args: string[]): Globals {
   return { format, root, version: extractFlag(args, "version") };
 }
 
-/**
- * The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. A folder
- * in a linked worktree stands for the same folder of the primary checkout, except to `init`, which
- * refuses it.
- */
+/** The root of `command`. `init` takes the folder as given, and refuses a linked worktree or an app's checkout. */
 function resolveRoot(io: Io, root: string | undefined, command: string): string {
-  const given = root ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
-  return command === "init" ? given : rootAt(io.env, given);
+  return command === "init"
+    ? resolve(io.cwd, root ?? (io.env.COORDINATION_KIT_ROOT || "."))
+    : commandRoot(io, root);
 }
 
 function commandOf(args: readonly string[]) {
@@ -371,8 +369,7 @@ export function pinnedCli(
   try {
     const args = [...argv];
     const { root } = extractGlobals(args);
-    const given = rootAt(env, resolve(cwd, root ?? (env.COORDINATION_KIT_ROOT || ".")));
-    const { cli, version } = installedCopy(given)!;
+    const { cli, version } = installedCopy(commandRoot({ cwd, env }, root))!;
     const pinned = realpathSync(cli);
     const upgrades = args[0] === "init" && olderVersion(version ?? "", VERSION);
     return upgrades || pinned === realpathSync(entry) ? undefined : pinned;

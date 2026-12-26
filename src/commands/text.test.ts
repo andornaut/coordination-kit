@@ -135,8 +135,8 @@ describe("text output", () => {
     expect(await tech("crew", "leave")).toBe(
       `archie-eng left ${GAME}/eng\nThe crew's lead is archie-eng-pi\n`,
     );
-    expect(await operator("app", "retire", "art-kit")).toBe(
-      `Retired app art-kit\nNext: commit ${config}\n`,
+    expect(await operator("app", "remove", "art-kit")).toBe(
+      `Removed app art-kit\nNext: commit ${config}\n`,
     );
     expect(await operator("store", "verify")).toMatch(
       /^Verified \d+ events; the head is sequence \d+\n$/u,

@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { expect, it, onTestFinished } from "vitest";
 
@@ -325,6 +325,92 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
     unavailable: [],
   });
   expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
+});
+
+it("finds the workspace of the app's checkout that a command runs in", async () => {
+  const { add, dir, init, root, write } = repositories("games", "ada", "other");
+  await init();
+  await add("ada");
+  const [ada, other] = [join(dir, "ada"), join(dir, "other")];
+  const status = (cwd: string, env: NodeJS.ProcessEnv = {}, ...argv: string[]) =>
+    runCli(cwd, { HOME: dir, PATH: process.env.PATH, ...env }, [
+      ...argv,
+      "--format=json",
+      "status",
+    ]);
+  expect(await status(ada)).toMatchObject({ code: EXIT_OK, json: { root } });
+  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+  git(ada, [...identity, "commit", "-q", "--allow-empty", "-m", "x"]);
+  git(ada, ["worktree", "add", "-q", join(dir, "linked")]);
+  expect(await status(join(dir, "linked"))).toMatchObject({ code: EXIT_OK, json: { root } });
+
+  // A folder below, a checkout without a link and a named folder are no root.
+  for (const [cwd, env, argv, at] of [
+    [join(ada, "docs"), {}, [], join(ada, "docs")],
+    [other, {}, [], other],
+    [ada, { COORDINATION_KIT_ROOT: other }, [], other],
+    [root, {}, ["--root", ada], ada],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop
+    expect((await status(cwd, env, ...argv)).err).toContain(`${at}/coordination-kit.json does not`);
+  }
+  write("coordination-kit.json", "{");
+  expect((await status(ada)).err).toContain('"error":"workspace-unknown"');
+});
+
+it("removes the link of a checkout with its last app", async () => {
+  const { add, cli, dir, init, json, root, write } = repositories("games", "mono");
+  await init();
+  await add("mono");
+  mkdirSync(join(dir, "mono/bob"));
+  const config = json("coordination-kit.json");
+  const apps = { ...config.apps, bob: { path: "../mono/bob" } };
+  write("coordination-kit.json", JSON.stringify({ ...config, apps }));
+  const link = join(dir, "mono/.coordination-kit/workspace.json");
+  expect((await cli({}, "app", "remove", "mono")).json).toMatchObject({ removed: [] });
+  expect(existsSync(link)).toBe(true);
+  expect((await cli({}, "app", "remove", "bob")).json).toMatchObject({ removed: [link] });
+  expect(existsSync(link)).toBe(false);
+  // The checkout is free for a workspace of its own.
+  writeFileSync(join(dir, "mono/.gitignore"), IGNORE);
+  const at = ["--root", join(dir, "mono"), "init"];
+  expect((await runCli(root, { HOME: dir, PATH: process.env.PATH }, at)).code).toBe(EXIT_OK);
+});
+
+it("reports a checkout whose link does not name the workspace, which init repairs", async () => {
+  const { add, cli, dir, init, root } = repositories("games", "ada", "other");
+  await init();
+  await add("ada");
+  const link = join(dir, "ada/.coordination-kit/workspace.json");
+  const links = async () => {
+    const { problems } = (await cli({}, "check", "ada")).json;
+    return (problems as { code: string; message: string; path: string }[])
+      .filter(({ path }) => path === ".coordination-kit/workspace.json")
+      .map(({ code, message }) => [code, message]);
+  };
+  expect(await links()).toEqual([]);
+  rmSync(link);
+  const missing = "the checkout has no link to this workspace: run init";
+  expect(await links()).toEqual([["link-invalid", missing]]);
+  const other = join(dir, "other");
+  writeFileSync(link, '{"root":"../other","schema":1}');
+  const configure = (path: string) =>
+    writeFileSync(
+      join(other, "coordination-kit.json"),
+      JSON.stringify({ apps: { x: { path } }, schema: 3 }),
+    );
+  configure(".");
+  const stale = `the link of the checkout names ${other}, which does not have it: run init`;
+  expect(await links()).toEqual([["link-invalid", stale]]);
+  configure("../ada");
+  const both = `the checkout is in the workspace ${other} too: run app remove in one of them`;
+  expect(await links()).toEqual([["app-root-conflict", both]]);
+  writeFileSync(join(other, "coordination-kit.json"), "{");
+  expect(await links()).toEqual([["workspace-unknown", expect.stringContaining(other)]]);
+  configure(".");
+  expect((await init()).code).toBe(EXIT_OK);
+  expect(await links()).toEqual([]);
+  expect(JSON.parse(readFileSync(link, "utf8")).root).toBe(relative(join(dir, "ada"), root));
 });
 
 it("installs nothing where package.json does not name the kit", async () => {

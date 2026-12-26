@@ -12,8 +12,8 @@ import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
 import type { MoveOutput } from "./move.ts";
 import { fileLine } from "./project/initText.ts";
+import type { RemoveOutput } from "./remove.ts";
 import type { RenameOutput } from "./rename.ts";
-import type { RetireOutput } from "./retire.ts";
 
 export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
   const { cleared, counts, crew, instructions, items, joined, lost, next, replaced, session } =
@@ -151,9 +151,9 @@ export function moveText(result: MoveOutput): string {
   ]);
 }
 
-export function retireText({ app, config, open }: RetireOutput): string {
+export function removeText({ app, config, open }: RemoveOutput): string {
   return textOf([
-    `Retired app ${app}`,
+    `Removed app ${app}`,
     ...(open.length === 0 ? [] : ["Still open, with the command that settles each:"]),
     ...open.map(({ id, kind, settle }) => `- ${kind} ${id}: ${settle}`),
     `Next: commit ${config}`,

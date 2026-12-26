@@ -3,6 +3,7 @@
 // app's checkout, it reads that worktree. An app other than the root with its own
 // coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
 // declares in `crews` without its instructions file, or whose file is also an app's instructions.
+// So is a checkout outside the root's whose link does not name this workspace.
 // So is a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout
 // without a remote is a warning. Without APP, it also checks what the sessions need to launch
 // and, with `launch.delivery` set, Delivery Kit.
@@ -19,6 +20,13 @@ import {
   declaredCrew,
 } from "../core/configuration/instructions.ts";
 import { CONFIG_FILE_NAME, crewKeys, type Layout } from "../core/configuration/layout.ts";
+import {
+  linkedWorkspace,
+  linkFile,
+  repositoryTop,
+  workspaceOf,
+  WorkspaceUnknown,
+} from "../core/configuration/workspaceLink.ts";
 import { systemGit, type Worktree } from "../core/git.ts";
 import { checkSessions } from "../launch/index.ts";
 import { claudeLaunchDirectory, crewWorkingDirectory } from "../registry/crewDirectory.ts";
@@ -65,6 +73,41 @@ function rootConflicts(layout: Layout, app: App): Finding[] {
       message: `app ${app.id} has its own ${CONFIG_FILE_NAME}; an app belongs to exactly one root`,
       path: relative(app.path, file).split(sep).join("/"),
     }));
+}
+
+/** A checkout other than the root's whose link does not name this workspace. */
+function linkFindings(layout: Layout, app: App): Finding[] {
+  if (app.checkout === null) {
+    return [];
+  }
+  const root = realpathSync(layout.root);
+  const checkout = realpathSync(app.checkout);
+  // One with its own configuration is a finding already.
+  if (checkout === repositoryTop(root) || existsSync(join(checkout, CONFIG_FILE_NAME))) {
+    return [];
+  }
+  const path = relative(app.path, linkFile(checkout)).split(sep).join("/");
+  try {
+    const linked = linkedWorkspace(checkout);
+    if (linked === root) {
+      return [];
+    }
+    const owner = workspaceOf(checkout);
+    if (owner !== null) {
+      const message = `the checkout is in the workspace ${owner} too: run app remove in one of them`;
+      return [{ code: "app-root-conflict", message, path }];
+    }
+    const problem =
+      linked === null
+        ? "the checkout has no link to this workspace"
+        : `the link of the checkout names ${linked}, which does not have it`;
+    return [{ code: "link-invalid", message: `${problem}: run init`, path }];
+  } catch (error) {
+    if (error instanceof WorkspaceUnknown) {
+      return [{ code: "workspace-unknown", message: error.message, path }];
+    }
+    throw error;
+  }
 }
 
 /**
@@ -163,6 +206,7 @@ function checkApp(
 } {
   const layoutFindings = [
     ...rootConflicts(layout, app),
+    ...linkFindings(layout, app),
     ...instructionsFindings(layout, app),
     ...remoteFindings(app),
   ];

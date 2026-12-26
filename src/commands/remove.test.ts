@@ -17,7 +17,7 @@ import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/tes
 import { DetailedStoreError } from "../store/types.ts";
 import { cliAt, refusalLine } from "../testCli.ts";
 import { CREWS, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
-import { retireApp } from "./retire.ts";
+import { removeApp } from "./remove.ts";
 
 function cli(root: string, session?: string) {
   return cliAt(root, root, {
@@ -86,7 +86,7 @@ async function started(child: ReturnType<typeof spawn>) {
   });
 }
 
-describe("app retire", () => {
+describe("app remove", () => {
   it("removes the app, keeps its history readable and leaves out its work records", async () => {
     const fixture = liveFixture();
     const { root } = fixture;
@@ -124,10 +124,10 @@ describe("app retire", () => {
     );
 
     const entry = JSON.parse(readFileSync(layout.configFile, "utf8")).apps[SAMPLE];
-    const retired = await coordinator("app", "retire", SAMPLE);
-    expect(retired.code, retired.err).toBe(EXIT_OK);
+    const removed = await coordinator("app", "remove", SAMPLE);
+    expect(removed.code, removed.err).toBe(EXIT_OK);
     const wake = wakeFilePath(layout, TECH_SESSION);
-    expect(retired.json).toEqual({
+    expect(removed.json).toEqual({
       app: SAMPLE,
       config: join(root, "coordination-kit.json"),
       crews: [CREWS.art, CREWS.tech],
@@ -164,12 +164,12 @@ describe("app retire", () => {
       code: EXIT_REFUSED,
       err: `{"error":"recipient-unknown","reason":"${SAMPLE}"}\n`,
     });
-    // The retired app's history stays its own.
+    // The removed app's history stays its own.
     expect(await operator("app", "rename", KIT, SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"name-taken","reason":"${SAMPLE}"}\n`,
     });
-    expect(await operator("app", "retire", SAMPLE)).toMatchObject({
+    expect(await operator("app", "remove", SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
       err: `{"error":"app-unknown","reason":"${SAMPLE}"}\n`,
     });
@@ -192,26 +192,26 @@ describe("app retire", () => {
     expect(await closedIds()).toContain("sg-0001");
     const rejoined = await cli(root, IDS.tech)("crew", "join", CREWS.tech);
     expect(rejoined.code, rejoined.err).toBe(EXIT_OK);
-    expect((await coordinator("app", "retire", SAMPLE)).code).toBe(EXIT_OK);
+    expect((await coordinator("app", "remove", SAMPLE)).code).toBe(EXIT_OK);
   });
 
-  it("retires an app under the name an earlier rename gave it", async () => {
+  it("removes an app under the name an earlier rename gave it", async () => {
     const { root } = liveFixture();
     const operator = cli(root);
     append(root, work(KIT, "sk-0001", KIT, true));
     expect((await operator("app", "rename", KIT, "paint-kit")).code).toBe(EXIT_OK);
     const listed = await operator("work", "list", "--all", "--state", "closed");
     expect(listed.json!.items).toMatchObject([{ app: "paint-kit", id: "sk-0001" }]);
-    const retired = await operator("app", "retire", "paint-kit");
-    expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retired.json).toMatchObject({ app: "paint-kit", crews: ["paint-kit"] });
+    const removed = await operator("app", "remove", "paint-kit");
+    expect(removed.code, removed.err).toBe(EXIT_OK);
+    expect(removed.json).toMatchObject({ app: "paint-kit", crews: ["paint-kit"] });
     const closed = await operator("work", "list", "--all", "--state", "closed");
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
     expect((await operator("app", "rename", KIT, "brush-kit")).err).toBe(
       `{"error":"app-unknown","reason":"${KIT}"}\n`,
     );
-    expect((await operator("app", "retire", KIT)).err).toBe(
+    expect((await operator("app", "remove", KIT)).err).toBe(
       `{"error":"app-unknown","reason":"${KIT}"}\n`,
     );
   });
@@ -219,16 +219,16 @@ describe("app retire", () => {
   it("refuses the app at the root, other sessions and APP/CREW", async () => {
     const { root } = storeFixture();
     const operator = cli(root);
-    expect(await operator("app", "retire", "game-coordinator")).toMatchObject({
+    expect(await operator("app", "remove", "game-coordinator")).toMatchObject({
       code: EXIT_REFUSED,
       err: refusalLine("root-app-protected"),
     });
-    expect(await operator("app", "retire", "nope")).toMatchObject({
+    expect(await operator("app", "remove", "nope")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"app-unknown","reason":"nope"}\n',
     });
-    expect((await operator("app", "retire", `${GAME}/tech`)).code).toBe(EXIT_USAGE);
-    expect(await cli(root, TECH)("app", "retire", "art-kit")).toMatchObject({
+    expect((await operator("app", "remove", `${GAME}/tech`)).code).toBe(EXIT_USAGE);
+    expect(await cli(root, TECH)("app", "remove", "art-kit")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     });
@@ -244,7 +244,7 @@ function claudeFixture() {
   });
 }
 
-describe("app retire with work open", () => {
+describe("app remove with work open", () => {
   const TECH_CREW = `${GAME}/tech`;
 
   it("prints what the app leaves open, and the operator settles each after it is gone", async () => {
@@ -259,9 +259,9 @@ describe("app retire with work open", () => {
     const sent = await operator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
     expect(sent.code, sent.err).toBe(EXIT_OK);
     const message = (sent.json!.message as { id: string }).id;
-    const retired = await operator("app", "retire", GAME);
-    expect(retired.code, retired.err).toBe(EXIT_OK);
-    const open = retired.json!.open as { kind: string; id: string; settle: string }[];
+    const removed = await operator("app", "remove", GAME);
+    expect(removed.code, removed.err).toBe(EXIT_OK);
+    const open = removed.json!.open as { kind: string; id: string; settle: string }[];
     expect(open).toEqual([
       { id: "q-1", kind: "question", settle: "question answer q-1, or question cancel q-1" },
       { id: "q-2", kind: "question", settle: "question answer q-2, or question cancel q-2" },
@@ -286,7 +286,7 @@ describe("app retire with work open", () => {
       ...work("old-kit", "ok-0001", TECH_CREW, false),
     ]);
     const before = readFileSync(layout.configFile, "utf8");
-    const refused = await cli(root)("app", "retire", GAME);
+    const refused = await cli(root)("app", "remove", GAME);
     expect(refused.code).toBe(EXIT_REFUSED);
     expect(JSON.parse(refused.err)).toMatchObject({
       blockers: [
@@ -298,7 +298,7 @@ describe("app retire with work open", () => {
           settle: "add old-kit to coordination-kit.json again, then work close old-kit:ok-0001",
         },
       ],
-      error: "retire-blocked",
+      error: "remove-blocked",
     });
     expect(readFileSync(layout.configFile, "utf8")).toBe(before);
   });
@@ -313,14 +313,14 @@ describe("app retire with work open", () => {
       config: readFileSync(layout.configFile, "utf8"),
       registry: readRegistry(layout),
     };
-    const refused = await cli(root)("app", "retire", GAME);
+    const refused = await cli(root)("app", "remove", GAME);
     expect(refused).toMatchObject({ code: EXIT_REFUSED });
     expect(JSON.parse(refused.err)).toEqual({
       app: GAME,
       blockers: [
         { id: "archie-gameplay", kind: "session", settle: "end the session archie-gameplay" },
       ],
-      error: "retire-blocked",
+      error: "remove-blocked",
       reason: "session archie-gameplay",
     });
     expect({
@@ -338,8 +338,8 @@ describe("app retire with work open", () => {
           : Promise.reject(new Error(`unexpected ${method}`)),
       close() {},
     });
-    const retire = (connect: () => Promise<RpcClient>) =>
-      retireApp(
+    const remove = (connect: () => Promise<RpcClient>) =>
+      removeApp(
         {
           clock: TEST_CLOCK,
           env: { HOME: "/home/fixture", PATH: process.env.PATH },
@@ -350,7 +350,7 @@ describe("app retire with work open", () => {
       );
     const blockers = async (connect: () => Promise<RpcClient>) => {
       try {
-        await retire(connect);
+        await remove(connect);
       } catch (error) {
         expect(error).toBeInstanceOf(DetailedStoreError);
         return (error as DetailedStoreError).details.blockers;
@@ -367,7 +367,7 @@ describe("app retire with work open", () => {
         settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
       },
     ]);
-    const done = await retire(() => Promise.resolve(client([])));
+    const done = await remove(() => Promise.resolve(client([])));
     expect(done).toMatchObject({ app: GAME, open: [] });
   });
 });
@@ -399,14 +399,14 @@ describe("wake server liveness", () => {
   });
 });
 
-describe("app retire interruptions", () => {
+describe("app remove interruptions", () => {
   const crews = [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`];
 
   it.each([
     [
       "the wake files",
       () =>
-        vi.spyOn(registryStore, "retireRegistry").mockImplementationOnce(() => {
+        vi.spyOn(registryStore, "removeFromRegistry").mockImplementationOnce(() => {
           throw new Error("interrupted");
         }),
     ],
@@ -422,18 +422,18 @@ describe("app retire interruptions", () => {
         });
       },
     ],
-  ])("finishes a retirement interrupted after %s", async (_after, interrupt) => {
+  ])("finishes a removal interrupted after %s", async (_after, interrupt) => {
     const { layout, root } = claudeFixture();
     const operator = cli(root);
     writeWakeFile(layout, { count: 1, session: "archie-tech" });
     const spy = interrupt(layout);
     try {
-      expect((await operator("app", "retire", GAME)).code).toBe(EXIT_INVALID);
+      expect((await operator("app", "remove", GAME)).code).toBe(EXIT_INVALID);
     } finally {
       spy.mockRestore();
     }
     expect(Object.keys(loadLayout(root).config.apps)).toContain(GAME);
-    const finished = await operator("app", "retire", GAME);
+    const finished = await operator("app", "remove", GAME);
     expect(finished.code, finished.err).toBe(EXIT_OK);
     expect(finished.json).toMatchObject({ app: GAME, crews, open: [] });
     expect(Object.keys(loadLayout(root).config.apps)).not.toContain(GAME);
@@ -441,7 +441,7 @@ describe("app retire interruptions", () => {
       "game-coordinator",
     ]);
     expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
-    expect((await operator("app", "retire", GAME)).err).toBe(
+    expect((await operator("app", "remove", GAME)).err).toBe(
       `{"error":"app-unknown","reason":"${GAME}"}\n`,
     );
   });
@@ -452,21 +452,21 @@ describe("app retire interruptions", () => {
     delete raw.apps[GAME];
     writeFileSync(layout.configFile, `${JSON.stringify(raw, null, 2)}\n`);
     const before = readFileSync(layout.configFile, "utf8");
-    expect(await cli(root)("app", "retire", "art-kit")).toMatchObject({
+    expect(await cli(root)("app", "remove", "art-kit")).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("registry.json is invalid"),
     });
     expect(readFileSync(layout.configFile, "utf8")).toBe(before);
   });
 
-  it("retires the sessions of an app removed from the configuration by hand", async () => {
+  it("removes the sessions of an app removed from the configuration by hand", async () => {
     const { layout, root } = claudeFixture();
     const raw = JSON.parse(readFileSync(layout.configFile, "utf8"));
     delete raw.apps[GAME];
     writeFileSync(layout.configFile, `${JSON.stringify(raw, null, 2)}\n`);
-    const retired = await cli(root)("app", "retire", GAME);
-    expect(retired.code, retired.err).toBe(EXIT_OK);
-    expect(retired.json).toMatchObject({ crews, registry: { revision: 2 } });
+    const removed = await cli(root)("app", "remove", GAME);
+    expect(removed.code, removed.err).toBe(EXIT_OK);
+    expect(removed.json).toMatchObject({ crews, registry: { revision: 2 } });
     expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).toEqual([
       "game-coordinator",
     ]);

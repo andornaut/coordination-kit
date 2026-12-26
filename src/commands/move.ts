@@ -38,7 +38,7 @@ import type { Registry, SessionRecord } from "../registry/schema.ts";
 import {
   appKey,
   readRegistry,
-  retireRegistry,
+  removeFromRegistry,
   updateRegistry,
   writtenRegistry,
 } from "../registry/store.ts";
@@ -61,12 +61,12 @@ import {
   refusePendingMove,
   takenItem,
 } from "../store/moves.ts";
+import { callerIn, OPERATOR_ACTOR, rootCaller } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { withoutApps, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { workspaceFolders } from "./project/instructions.ts";
 import { applyInstructions, instructionsPlan } from "./project/scaffold.ts";
-import { authorize } from "./rename.ts";
 
 type Raw = Record<string, unknown>;
 
@@ -310,7 +310,7 @@ function removeApps(
     }
   }
   for (const app of apps) {
-    retireRegistry(context.clock, layout, undefined, app, { held: lock });
+    removeFromRegistry(context.clock, layout, undefined, app, { held: lock });
   }
   wrote("source registry");
   const next = withoutApps(raw, apps);
@@ -353,7 +353,7 @@ function applyMove(
     .map(({ folder, scope }) => instructionsPlan(git, context.entry, folder, scope));
 
   const record = (move: MovePlan) => {
-    departApps(source.store, actor, move);
+    departApps(source.store, OPERATOR_ACTOR, move);
     wrote("source journal");
     arriveApps(sides.target.store, actor, move);
     wrote("target journal");
@@ -489,28 +489,6 @@ export function appsAt(
 }
 
 /**
- * Only the operator or a session of each moved app may move it. The caller runs the move from the
- * other workspace, so a session that this one does not know is refused like any other.
- */
-function mover(
-  context: StoreServiceContext,
-  registry: Registry | undefined,
-  apps: readonly string[],
-) {
-  try {
-    return apps.map((app) => authorize(context, registry, app, [app]))[0]!;
-  } catch (error) {
-    if (error instanceof StoreError && error.code === "caller-unbound") {
-      throw new ReasonedStoreError(
-        "caller-unauthorized",
-        `run as the operator or a session of ${apps.join(", ")}`,
-      );
-    }
-    throw error;
-  }
-}
-
-/**
  * Move the apps `names`, or every app without one, from the workspace `source` to that of `context`.
  * The same call finishes an interrupted move. `wrote` is a test hook, called with the name of each
  * write.
@@ -527,6 +505,9 @@ export async function moveApps(
   if (sourceRoot === targetRoot) {
     throw new StoreError("move-same-workspace");
   }
+  // As `app add`: the operator or a session of the receiving root's app.
+  const actor = callerIn(writtenRegistry(target), context.env, target);
+  rootCaller(target, actor);
   return withStore(from, (store) =>
     withStore(context, async (targetStore) => {
       const pending = pendingMove(source, store);
@@ -536,7 +517,6 @@ export async function moveApps(
         pending === undefined && existsSync(source.registryFile)
           ? currentRegistry(from)
           : writtenRegistry(source);
-      const actor = mover(from, registry, apps);
       const sessions = (registry?.sessions ?? []).filter(({ crew }) =>
         apps.some((app) => appKey(app, crew)),
       );
