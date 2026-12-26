@@ -1,7 +1,7 @@
 # Work files
 
-A work file records one request, its approved scope, decisions and outcome in Git. Each app keeps
-its work files in `<app path>/docs/work/<id>.md` on its checkout's
+A work file records one request, its approved scope, decisions and outcome in Git. Each project keeps
+its work files in `<project path>/docs/work/<id>.md` on its checkout's
 [default branch](configuration.md#remote-and-default-branch). Live progress (start, blocks, ready
 and finish) is recorded in the coordination store with the `work` verbs
 ([work records](store.md#work-records)). [`check`](#check) validates the files. See the
@@ -9,7 +9,7 @@ and finish) is recorded in the coordination store with the `work` verbs
 this repository follows.
 
 An item is described by its work file on the default branch, which
-[`work new`](commands.md#work-new) writes ([standalone walkthrough](../guides/standalone.md#start-and-build)).
+[`work new`](commands.md#work-new) writes ([walkthrough](../guides/getting-started.md#do-a-piece-of-work)).
 
 ## New items
 
@@ -17,7 +17,7 @@ An item is described by its work file on the default branch, which
 
 - `id`, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
   `--approved REF`.
-- `crew`: the item's crew, in an app with several crews.
+- `role`: the item's role, in a project with several roles.
 - `ai-review`: `--ai-review`, when given.
 
 The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
@@ -30,14 +30,14 @@ the work. A taken proposed item's `supersedes` counts as an approved one's does.
 
 ## Work references
 
-A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
+A work reference is `PROJECT:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
 item: `work` verbs, `--parent` and `--work`. Every one of them also accepts a bare
-ID, which resolves to the app whose directory holds the working directory, else to the only
-configured app. A bare ID outside every app, with several apps, is
-`work-app-required`. A reference to an unconfigured app is `app-unknown`.
+ID, which resolves to the project whose directory holds the working directory, else to the only
+configured project. A bare ID outside every project, with several projects, is
+`work-project-required`. A reference to an unconfigured project is `project-unknown`.
 
 A work ID is a lowercase prefix, a dash and a zero-padded sequence of at least four digits, such
-as `ck-0001`. The prefix need not match the app ID.
+as `ck-0001`. The prefix need not match the project ID.
 
 ## Work-item structure
 
@@ -55,14 +55,11 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                    |
 | `related`    | A list of related work IDs.                                                                                  |
 | `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                                 |
-| `crew`       | The owning crew as `APP/CREW`, such as `dashboard/builder`, or `APP` for the app's default crew; optional.   |
+| `role`       | The name of the owning role, such as `builder`, without its project; optional.                               |
 | `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review). |
 
-Without `crew`, or with `crew: APP`, the item belongs to the app's default crew, which is the only
-crew of a single-crew app. `check`, `work take`, `work show`, `work list` and
-`work new --crew` resolve the address the same way; a bare crew name such as `builder` names no
-crew. An item whose crew resolves to none is refused with `owner-unresolved`, and `check`
-reports a `crew` that names no crew of the app as `field-invalid`.
+Without `role` the item belongs to the project's default role. An item whose `role` names none of the project's
+roles is refused with `owner-unresolved`, and `check` reports it as `field-invalid`.
 
 ## Verification
 
@@ -107,10 +104,10 @@ Projects may use any other branch.
 
 ## Journal branch
 
-[`work sync`](../guides/standalone.md#share-work-through-git) shares the work metadata of an app
-that sets [`workSync`](configuration.md#apps-and-crews) on a journal branch of its checkout's
-remote: `coordination-kit-work` for an app at the checkout root, or `coordination-kit-work-<app>`
-for an app in a subdirectory. Apps that share a checkout keep
+[`work sync`](../guides/operations.md#share-work-through-git) shares the work metadata of a project
+that sets [`workSync`](configuration.md#projects-and-roles) on a journal branch of its checkout's
+remote: `coordination-kit-work` for a project at the checkout root, or `coordination-kit-work-<project>`
+for a project in a subdirectory. Projects that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
 [remote and default branch](configuration.md#remote-and-default-branch).
 
@@ -139,9 +136,9 @@ front matter has one field,
 taken: [`work new`](commands.md#work-new) refuses them with `work-exists`, and `related` and
 `supersedes` may name them. The deleted files stay in the Git history.
 
-A summary belongs to no crew: whoever changes a rule updates the summary that states it.
+A summary belongs to no role: whoever changes a rule updates the summary that states it.
 
-From 80% of a [size limit](configuration.md#apps-and-crews), `summary start`, `summary close` and
+From 80% of a [size limit](configuration.md#projects-and-roles), `summary start`, `summary close` and
 [`check`](commands.md#check) warn: `summary-near-limit` for one file and `summaries-near-limit` for
 all of them. The agent then asks the user whether to raise the limit, before it has to drop rules that hold.
 
@@ -152,15 +149,15 @@ coordination-kit check
 coordination-kit check dashboard
 ```
 
-[`check`](commands.md#check) applies these rules to each app's work files; its output, exit
-status and its other problems are described there. The app's work items are `docs/work/*.md`
+[`check`](commands.md#check) applies these rules to each project's work files; its output, exit
+status and its other problems are described there. The project's work items are `docs/work/*.md`
 other than `docs/work/README.md`. Other files, such as a hand-written index under
 `docs/work/index/` or a design page, are ordinary documentation.
 
 | Code                                              | Rule                                                                                                                                                                                                                                    |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                                |
-| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `crew` (an address of the app) and `ai-review` are optional; any other field is `field-unknown`. |
+| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `role` (a role of the project) and `ai-review` are optional; any other field is `field-unknown`. |
 | `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                         |
 | `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                    |
 | `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                            |
@@ -169,7 +166,7 @@ other than `docs/work/README.md`. Other files, such as a hand-written index unde
 | `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                    |
 | `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
 | `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                                           |
-| `summary-too-large`, `summaries-too-large`        | The summaries are within the app's [size limits](configuration.md#apps-and-crews).                                                                                                                                                      |
+| `summary-too-large`, `summaries-too-large`        | The summaries are within the project's [size limits](configuration.md#projects-and-roles).                                                                                                                                              |
 | `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                 |
 
 A problem never echoes the matched path or UUID.
@@ -182,7 +179,7 @@ A decision is one bullet in the work file's Decisions section:
 - D2 (user, 2026-11-18; answers q-coordination-kit-14; supersedes D1): Short decision text.
 ```
 
-`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a crew
+`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or an
 address) and the date, then optionally the question it answers and the decision it supersedes,
 in that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
 prose. `check` validates these lines, and

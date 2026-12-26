@@ -1,13 +1,13 @@
 # Guides
 
-| Guide                                              | Covers                                                                                  |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Getting started](getting-started.md)              | Prerequisites, installation, the CLI helper, setup and joining a workspace              |
-| [Standalone projects](standalone.md)               | One work item from proposal through review, merge and landing, a second agent, Git sync |
-| [Operations](operations.md)                        | Attention checks, wakes, renames, upgrades, backups, removal, pruning and cleanup       |
-| [AI work review](ai-review.md)                     | A bounded review loop before ready                                                      |
-| [Shared workspace demos](shared-workspace-demo.md) | Initial setup, two-crew messaging and delivery of a tracked work item                   |
-| [Project documentation](project-documentation.md)  | Layout, requirement audits and link checks with `check`                                 |
-| [Development](development.md)                      | Local checks, source layout and releases                                                |
+| Guide                                             | Covers                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [Getting started](getting-started.md)             | Setting up a project, its first session and work item, then more roles and projects    |
+| [Running sessions](run-sessions.md)               | Starting, stopping and handing over sessions, the steps that need you, Vibe, Pi Roam   |
+| [Operations](operations.md)                       | Attention checks, wakes, renames, moves, upgrades, backups, removal, Git sync, pruning |
+| [Delivery](delivery.md)                           | The optional Delivery Kit and its runner                                               |
+| [AI work review](ai-review.md)                    | A bounded review loop before ready                                                     |
+| [Project documentation](project-documentation.md) | Layout and requirement audits                                                          |
+| [Development](development.md)                     | Local checks, source layout and releases                                               |
 
 The [reference](../reference/README.md) gives exact command and configuration details.

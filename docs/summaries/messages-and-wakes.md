@@ -17,7 +17,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
 - `msg inbox` takes the messages offered to the calling session in one transaction (ck-0251).
   `msg inbox --peek` prints the same listing and records nothing (ck-0219).
 - A plain shell sends as the operator, and `--from` names a declared sender without a session. Each
-  message reports its sender as `verified` or `declared`. A session that no crew has is refused as
+  message reports its sender as `verified` or `declared`. A session that no role has is refused as
   `caller-unbound` (ck-0184).
 - `msg close` takes only message IDs. A close records no work item, successor, question or evidence,
   and a question names no message (ck-0278 D1).
@@ -36,7 +36,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
 - A message stays open until it is closed (ck-0184). A wait is tracked in the work item or question
   it depends on.
 - A pending question withholds only the wakes of the session that asked it (ck-0251).
-- Answering or cancelling a question attempts one wake for each session of the crew that has
+- Answering or cancelling a question attempts one wake for each session of the role that has
   messages offered to it (ck-0253).
 - A refused or failed wake leaves nothing outstanding, so the next send tries again (ck-0184). An
   accepted or ambiguous wake stays outstanding until its session reads the inbox, leaves, is renamed

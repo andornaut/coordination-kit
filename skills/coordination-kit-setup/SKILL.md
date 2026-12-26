@@ -1,0 +1,149 @@
+---
+name: coordination-kit-setup
+description: Set up Coordination Kit in a project, or add to a workspace that has it. Use when the user wants agents such as Claude Code, Codex, Vibe or Pi to work on one or more projects in tmux sessions, wants to start a new project that way, or wants to add a project, a role or a harness to a workspace, bring in a project of another workspace, or upgrade the kit. Not for daily use, which `coordination-kit help` covers.
+---
+
+# Set up Coordination Kit
+
+Lead the user from their project to running agent sessions. The kit's commands do the work. Your part is
+to look, ask little, run them and explain the result in plain words.
+
+- **Project**: a Git repository that agents work on.
+- **Role**: what sessions of a project are responsible for, such as `review`. A project has one role without a
+  name unless the user wants several.
+- **Session**: one agent at a project or role, in its own tmux window.
+- **Workspace**: the projects that one `coordination-kit.json` lists. The first project holds it, and is its root.
+
+Ask each question, also for the confirmation, with a call of your harness's question tool. A question
+written in a reply does not open one:
+
+- Claude Code: `AskUserQuestion`
+- Codex: `request_user_input`
+- Mistral Vibe: `ask_user_question`
+- Pi Roam: in `codemode`, run `await tools.pi__things__workspace__ask({ question, choices, why })` once
+  for each question, with 2 to 10 choices. It returns a receipt. The answer arrives later as a message:
+  wait for it.
+
+Ask in the reply only if none is available. In a subagent, return the questions to the parent agent instead.
+
+## 1. Look
+
+Find out yourself what the machine can tell. Change nothing yet.
+
+- Tools: Node.js 24.24.0 or later, npm, Git, tmux and `flock`. If one is missing, say how to install it on
+  this system and stop until it is there.
+- Harnesses on `PATH`: `claude`, `codex`, `vibe`, `pi` and `pi-roam`.
+- The project: the working directory, or what the user named. It has to be a primary Git checkout.
+- A workspace: `coordination-kit.json` or `.coordination-kit/workspace.json` in the project. The second names the
+  folder of its workspace in `root`. If there is one, run `npx --no-install coordination-kit check` and
+  `npx --no-install coordination-kit status` in that folder and use it. If `status` lists a session as
+  `blocked`, settle that with the user before you add anything. To upgrade, go to [Upgrade](#upgrade).
+
+## 2. Ask
+
+Ask only what is still open, at most four questions at once, each with a recommended answer:
+
+| Question                                                                              | Recommend                                                                     |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Which project? An existing folder, or a new one and its name                          | The project in the working directory                                          |
+| One agent for the project, or several roles? Which ones?                              | One agent. Roles suit work that differs in kind, such as `build` and `review` |
+| Which harness?                                                                        | The one that you run in                                                       |
+| Which permission mode? `auto` asks the user before risky actions. `bypass` never asks | `auto`                                                                        |
+
+In an existing workspace, ask only about what is added. Do not ask about more projects: they can be added at any
+time. When the user names several, the first holds the workspace. Offer a folder of its own for it only when the
+projects are equal, or when the first is public and should not list the others.
+
+## 3. Confirm
+
+Show one short summary: the projects with their roles, the harness and permission mode, new folders and
+repositories, and that you commit the files that the setup writes. Wait for the user's yes. It
+covers steps 4 and 5, but not folder trust or a remote repository.
+
+## 4. Set up
+
+1. For a new project, create the folder, run `git init -b main`, add a `README.md` with one line on its purpose, and
+   commit it.
+2. In the project that holds the workspace, unless it has the kit already:
+
+   ```sh
+   npm install --save-dev --ignore-scripts \
+     https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz
+   npx --no-install coordination-kit init
+   ```
+
+   `init` refuses with `state-not-ignored` until `.gitignore` has the lines that it names, normally `/.*-kit/`
+   and `/node_modules/`. Add them and run it again. For several roles from the start, add `--role build --role review`.
+   The first is the default, which gets the messages that name only the project.
+
+3. For each further project, `npx --no-install coordination-kit project add PATH`, with the same `--role` options. If it
+   refuses with `project-root-conflict`, the project is in another workspace. Ask the user before you add `--move`, which
+   brings it over with its sessions, messages and work, and needs its sessions stopped.
+4. For a role of a project that is there, `npx --no-install coordination-kit role add PROJECT/ROLE`. The present role of
+   a project without named roles is then called `main`.
+5. Write the instructions of each new role in the file that the command lists, `docs/roles/ROLE.md`: what the role
+   does, what it leaves to others, and to whom it hands its work. Five to ten lines, from what the user told you.
+6. For `bypass`, set `"launch": { "mode": "bypass" }` in `coordination-kit.json`. Pi and Pi Roam always run without
+   prompts.
+7. Run `npx --no-install coordination-kit check`. `remote-missing` is no obstacle: only publishing needs a Git remote.
+   Offer to create one, and do so only if the user agrees and says whether it is private. For `branch-unresolved`, run
+   the command that the message names. Fix any other problem first; its message names the fix.
+8. Commit the files that the commands list and your edits, each in its own repository. Commit nothing else, and do not
+   push.
+
+Write no other settings by hand when a command does it.
+
+## 5. Start
+
+1. Vibe and Pi Roam need a setup of their own first. For Vibe, add its
+   [identity hooks](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/run-sessions.md#configure-vibes-identity-hooks)
+   to the user's `hooks.toml`, once the user agrees. For Pi Roam, follow
+   [its setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/run-sessions.md#set-up-pi-roam).
+   The user signs in to the model provider on its page.
+2. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
+   none of that harness.
+3. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and
+   plugins in them. Only if they agree, run the command that the message prints. Never answer a trust
+   prompt in a pane yourself.
+4. Run `npx --no-install coordination-kit status`, and report any problem as it is.
+
+## 6. Hand over
+
+Tell the user, with the real names:
+
+- how to open the sessions, with the commands that `session start` printed under "Next"; `Ctrl-b n` goes to the
+  next window. Pi Roam sessions are on its page instead;
+- that they now work in those sessions, and can simply tell an agent what they want, also to pass
+  something on to another role or project;
+- these commands, run in the folder that holds the workspace:
+
+| Command                                                | Use                                              |
+| ------------------------------------------------------ | ------------------------------------------------ |
+| `npx --no-install coordination-kit status`             | See what runs and what waits for an answer       |
+| `npx --no-install coordination-kit session start`      | Bring every session back, such as after a reboot |
+| `npx --no-install coordination-kit session stop --all` | Stop everything; conversations are kept          |
+
+Add that this skill also adds a project, a role or a harness later, and upgrades the kit. Offer
+[Delivery Kit](https://github.com/andornaut/delivery-kit#readme) only if the user asked for scheduled or
+checked delivery.
+
+## Upgrade
+
+1. Read the notes of each [release](https://github.com/andornaut/coordination-kit/releases) after the installed one, and
+   tell the user which configuration changes and stops they need.
+2. A restart ends every running session, also yours if it belongs to this workspace. In that case, give the user the
+   commands to run in a terminal instead. Otherwise ask for the user's yes.
+3. In the folder that holds the workspace, run the `init` of the new release, make the configuration changes of its
+   notes, and restart:
+
+   ```sh
+   npx --yes --ignore-scripts \
+     https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz init
+   npx --no-install coordination-kit check
+   npx --no-install coordination-kit session restart --all
+   ```
+
+   If `init` refuses or fails, report the reason as it is. It leaves Delivery Kit alone, so it fails when the release
+   needs a newer one.
+
+4. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.

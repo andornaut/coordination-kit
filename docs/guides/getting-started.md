@@ -1,194 +1,213 @@
 # Getting started
 
+This guide sets up a workspace with one project, runs agent sessions on it, takes a piece of work through to its release, and then
+grows the workspace. The [model](../design/architecture.md#model) defines the terms.
+
 ## Prerequisites
 
-Coordination Kit needs no other kit; the README lists [which kits to install](../../README.md#choose-the-kits).
+- Node 24.24.0 or later with npm, Git, `flock` (from util-linux) and tmux.
+- The agent harnesses that you use. Vibe needs its
+  [identity hooks](run-sessions.md#configure-vibes-identity-hooks), and Pi Roam a server with
+  [the kit's plugin](run-sessions.md#set-up-pi-roam).
+- Optionally `gh`, signed in, for the CI wait of `work close`.
 
-- Node 24.24.0 or later, with npm.
-- Git.
-- `flock` (from util-linux).
-- `curl` and `sha256sum` to download and verify a release.
-- Optionally `gh`, authenticated, for the CI wait of `work close`.
+## Set up a project
 
-## Choose a path
+In the project's primary checkout, not a linked worktree:
 
-- [Set up a standalone project](#set-up-a-standalone-project) to track and review work in one Git repository.
-- [Set up an app workspace](#set-up-an-app-workspace) to coordinate crews across apps.
-- [Join an existing workspace](#join-an-existing-workspace) from a configured crew.
-- [Share work through Git](#share-work-through-git) across checkouts.
+1. Install the release, which pins it in `package.json`. A project without that file gets one.
 
-## Get the CLI
+   ```sh
+   npm install --save-dev --ignore-scripts \
+     https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz
+   ```
 
-For a new setup, verify and install the release in the root's primary checkout as the
-[README](../../README.md#get-started) shows in step 1: npm records the pin in `package.json` and
-`package-lock.json`. If you are joining a workspace, use its installed pin.
+   To verify it first, see [verify a release](#verify-a-release).
 
-### Define the CLI helper
+2. Ignore the state and package folders. The kit never edits `.gitignore`, and refuses to write state that Git
+   would track.
 
-Set `root` to the absolute path of the primary checkout that holds `coordination-kit.json`.
+   ```sh
+   printf '/.*-kit/\n/node_modules/\n' >> .gitignore
+   ```
 
-```sh
-ck() {
-  node "${root:?set the primary checkout path}/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --root "$root" "$@"
-}
-ck --version
+3. Run [`init`](../reference/commands.md#init). It makes the repository a workspace with itself as the first project.
+
+   ```sh
+   npx --no-install coordination-kit init
+   npx --no-install coordination-kit check
+   ```
+
+4. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`.
+
+In a clone of a project that is set up, run `npm ci` and `init`.
+
+A project without a Git remote works, with the warning `remote-missing` from `check`. After `git remote add`, run
+`git remote set-head origin --auto`, so that the
+[default branch](../reference/configuration.md#remote-and-default-branch) is known.
+
+An agent can do all of this. Tell it:
+
+```text
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up this project for me.
 ```
-
-Confirm the version matches the installed pin. Keep the helper in the shell that runs the
-commands. Every command takes its root from `--root`, then `COORDINATION_KIT_ROOT`, then the
-working directory, and a folder in a linked worktree means the same folder of the primary checkout
-([root](../reference/commands.md#root)).
 
 ### Install on PATH
 
-To call the kit by name in any project or workspace, also install the release you verified globally:
+To type `coordination-kit` in any project, install the release globally as well:
 
 ```sh
-npm install --global --ignore-scripts "$release/coordination-kit-$version.tgz"
-cd /path/to/project && coordination-kit status
-coordination-kit status --root /path/to/workspace
+npm install --global --ignore-scripts \
+  https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz
 ```
 
-`release` and `version` are the variables of the README's step 1. The command works on the project or workspace in
-the working directory, or on the one that `--root` names, and runs [the version pinned there](../reference/commands.md#root).
-A project without a pinned copy uses the global one.
+It runs [the version that the workspace pins](../reference/commands.md#root). The guides write
+`coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents find their exact
+command in the project's `AGENTS.md`.
 
-## Set up a standalone project
-
-No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
-kit's state folder, including `.coordination-kit/`, which the store requires ([why](../design/architecture.md#where-records-live)); `init` refuses with
-`state-not-ignored` otherwise. `init` ignores the worker worktrees in this clone; `.worktrees/` in
-`.gitignore` also covers other clones and the tools that read that file.
-Then run [`init`](../reference/commands.md#init) with the helper.
+### Verify a release
 
 ```sh
-printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> "$root/.gitignore"
-ck init
+release=https://github.com/andornaut/coordination-kit/releases/download/v34.0.0
+cd "$(mktemp -d)"
+curl -fsSLO "$release/coordination-kit-34.0.0.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
+sha256sum -c SHA256SUMS
 ```
 
-`init` writes a schema 3 `coordination-kit.json` with one app at `.`, named after the checkout
-directory unless you pass `--app ID`. For an app with several crews, pass `--crew CREW` once
-per crew; [`crew add`](standalone.md#add-a-second-agent) adds one later. It creates `docs/work/` and adds a managed section to an
-untracked `AGENTS.md` that gives agent sessions the exact command prefix and `crew join`, which prints the rules for
-their work. With several crews
-it also writes placeholder [crew instructions](../reference/configuration.md#instructions) for
-each crew in the default instructions root, such as `docs/crews/maintainer.md`; a single-crew
-project needs none.
-Review starts disabled. For a checkout named `ops`:
-
-```json
-{
-  "apps": {
-    "ops": {
-      "path": "."
-    }
-  },
-  "schema": 3
-}
-```
-
-Configure [AI review](ai-review.md#configure-a-review) in `coordination-kit.json`, then commit
-it with `package.json`, `package-lock.json` and `.gitignore`. [Back up](operations.md#back-up-verify-and-restore-the-store) the ignored
-`.coordination-kit/` directory separately. Start your
-agent session in the primary checkout, [join its crew](#start-or-resume-a-registered-session) and
-follow the [standalone walkthrough](standalone.md#start-and-build).
-
-## Set up an app workspace
-
-Follow [Demo 1](shared-workspace-demo.md#demo-1-set-up-the-workspace-and-exchange-a-message)
-to install the verified archive, configure an app with two crews, join two sessions and
-exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the workspace's
-primary checkout as the root.
-
-Once `coordination-kit.json` lists the apps, run `ck init` in the workspace's primary checkout. It
-leaves the configuration alone and writes the managed section to the untracked `AGENTS.md` of the
-root and of each app's checkout, naming the crews that work there and the command with the workspace's
-`--root`. An app whose checkout is missing is listed in `unavailable`.
-See [init](../reference/commands.md#init).
-
-## Start or resume a registered session
-
-Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_ID` for Claude,
-`CODEX_THREAD_ID` for Codex, `PI_SESSION_ID` for Pi and `PI_ROAM_SESSION_ID` for Pi Roam. A plain
-shell without any of them is the operator. There are no identity flags.
-
-A Claude session receives wakes through the [wake server](../reference/messages.md#wake-channel),
-which its MCP configuration starts; the
-[channel configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json)
-shows the entry. A session without one reads its messages with `ck msg inbox`.
-
-A Pi session receives wakes through the extension that
-[`harness extension pi`](../reference/commands.md#harness-extension) names, loaded with
-`pi --extension PATH`. A Pi Roam server receives them through the plugin folder that
-`harness extension pi-roam` names, installed in place from the root's `node_modules` with
-`pi-roam plugin install FOLDER --yes`. With the package installed outside the root, start the
-server with `COORDINATION_KIT_PI_ROAM_ROOT` set to the root's absolute path. After a new package
-version or a change of that variable, run `pi-roam restart` in a shell with the variable as
-intended. One Roam server serves one root: run a second workspace's sessions on its own server
-with `pi-roam --pi NAME`; see [Pi wake relay](../reference/messages.md#pi-wake-relay).
-
-In a new agent session started by hand, join the session to its crew once with
-[`crew join`](../reference/commands.md#crew-join) and the crew's address: `APP/CREW`, or `APP`
-alone for the app's default crew, which is the only crew of a single-crew app. A session a launcher
-started is already joined.
+## Start a session
 
 ```sh
-ck crew join ops
+coordination-kit session start --harness claude
 ```
 
-The first join adds the session to the crew under its own name and records the session start.
-Later, run `crew join` alone to resume the membership. It prints the session, the crew's counts of
-open messages and questions, the next command and the rules for its work. Every crew works in the app's directory
-in its primary checkout ([crew directories](../reference/configuration.md#crew-directories)).
-After Claude `/clear`, the session's next command records the new conversation when its
-transcript proves the `/clear`.
+This creates a Claude session for the project, gives it its instructions and prints the command that opens it, such
+as `tmux attach -t claude-my-project`. Later, plain `session start` resumes every session, and `session stop --all`
+ends them. [Running sessions](run-sessions.md) covers daily use.
 
-The kit keeps no crew checkpoint. A starting or resumed session rebuilds its state from
-`git worktree list` (worktrees and their uncommitted work), `ck work list` (items, owners and
-evidence), `ck status ADDRESS` (pending questions and unread messages) and the reasons of
-blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
+### Join a session that you started
 
-`crew join` refuses a plain shell with `session-required` and a member of another crew with
-`session-in-crew`. A crew has one session per harness: a new conversation takes the place of a stopped
-one, and is refused with `session-running` while the other runs. `ck crew leave SESSION` removes a session that
-should not return.
-
-### Join an existing workspace
-
-Use the [CLI helper](#define-the-cli-helper) with the workspace's installed pin and primary
-checkout. In your agent session, run the following, with your crew's address.
+A session that you start yourself, in any terminal, joins once. After that it stays registered, also when it is
+resumed or compacted:
 
 ```sh
-ck crew join dashboard/builder
-ck msg inbox
+coordination-kit session join my-project
 ```
 
-`msg inbox` takes and prints every open message with its body and the command that closes it. After
-acting on messages, run `ck msg close ID...` with their exact IDs. A message stays open, and `msg inbox` keeps
-printing it, until you close it. See the [messages reference](../reference/messages.md).
+It prints what waits for the session and the rules for its work. Without a [wake](../reference/messages.md#wake-channel)
+connection such a session collects its messages with `msg inbox`. For Claude,
+[this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) connects it;
+for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
+
+A plain shell is the operator, which may act on any record.
+
+## Do a piece of work
+
+A small fix that you ask for needs no record. Use a work item when work gets its own branch, goes to another agent or
+must survive a restart. The agent usually runs these commands.
+
+1. Write the item and commit its [work file](../reference/work-files.md). It exists once the file is on the default
+   branch.
+
+   ```sh
+   coordination-kit work new ops-0001 --title "Validate service settings" \
+     --scope "Reject a blank service name and cover it with a test." --approved "user, 2026-12-18"
+   git add docs/work/ops-0001.md && git commit -m "Add ops-0001"
+   ```
+
+2. Take it, and create its worktree with the command that `work take` prints.
+
+   ```sh
+   coordination-kit work take ops-0001
+   git worktree add -b ops-0001 .worktrees/ops-0001 main
+   ```
+
+3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
+   commit both together.
+
+4. Run the project's checks and, when it is configured, the [AI review](ai-review.md). Then record the
+   candidate from the worktree:
+
+   ```sh
+   coordination-kit work ready ops-0001 --summary "Rejects blank service names." --evidence ci:run-42
+   ```
+
+5. Land it by the project's own procedure: a pull request, or a fast-forward push of the default branch. The kit
+   takes no action in the forge. If the candidate changes, repeat the checks and `work ready`.
+
+   ```sh
+   git merge --ff-only ops-0001 && git push origin main
+   ```
+
+6. Close it. [`work close`](../reference/commands.md#work-close) waits until the commit is on the remote's default
+   branch and its CI runs passed. When a run failed, the item stays open: fix forward and close again.
+
+   ```sh
+   coordination-kit work close ops-0001
+   git worktree remove .worktrees/ops-0001 && git branch -d ops-0001
+   ```
+
+`work list` shows the open items, and `work list "blank name"` finds one by its words, closed ones included. To make
+an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
+default branch and run `work close`.
+
+## Add a role
+
+One session per harness works at an address. For a second agent of the same harness with a responsibility of its own,
+add a role:
+
+```sh
+coordination-kit role add my-project/review
+coordination-kit session start my-project/review --harness claude
+```
+
+The project's present role becomes `my-project/main`, and its sessions keep running under their names. Describe each
+role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `coordination-kit.json` and the changed
+work files. `my-project` alone now means the default role where one is needed, as in `msg send --to my-project`, and
+both roles elsewhere, as in `status my-project`.
+
+```sh
+coordination-kit msg send --to my-project/review --body "Please review ops-0002."
+```
+
+The receiving session reads it with `msg inbox` and closes it with `msg close ID` once it is handled.
+
+## Add a project
+
+```sh
+coordination-kit project add ../other-project
+coordination-kit session start other-project --harness claude
+```
+
+The workspace stays where it is, and commands also work from inside the other project. Its work files stay in its
+own repository. When it is in another workspace already, `project add ../other-project --move`
+[brings it over](operations.md#move-a-project-to-another-workspace) with its open state.
+
+### Use a separate folder
+
+The project that you began with holds the list of the others. Give the workspace a repository of its own instead when:
+
+- the projects are equal, and none is the natural place for the others; or
+- the first project is public and should not list the others.
+
+```sh
+git init games-workspace && cd games-workspace
+# install, ignore and run init, as in "Set up a project"
+coordination-kit project add ../ada ../bella --move
+```
+
+`--move` takes the projects out of the workspace that they are in, and adds one that has none.
 
 ### Message another workspace
 
-To reach a workspace on the same machine, name the folder of its `coordination-kit.json`:
+Two workspaces on one machine can also stay separate and exchange messages:
 
 ```sh
-ck msg send --workspace ../other-workspace --body "The schema change is merged."
+coordination-kit msg send --workspace ../other-workspace --body "The schema change is merged."
 ```
 
-Without `--to` it goes to the default crew of that workspace's app at `.`. A message from a
-session prints there as `From: SESSION of CREW in PATH`, with the reply command; see
+Without `--to` it goes to the default role of the project at `.` there; see
 [messages to another workspace](../reference/messages.md#messages-to-another-workspace).
-
-## Share work through Git
-
-[Git work sync](standalone.md#share-work-through-git) shares work metadata across checkouts, in
-standalone projects and shared workspaces, through a journal branch on the app's remote that
-anyone who can read the repository can read. It is opt-in per app with `workSync`. To inspect
-sync output before publishing real work, run sync in a disposable copy with a local bare Git
-remote and inspect the resulting branch there.
 
 ## Next step
 
-Follow the [work-item workflow](standalone.md#start-and-build) and run the project day to day with
-the [operations guide](operations.md).
+Run the workspace day to day with [running sessions](run-sessions.md) and [operations](operations.md).

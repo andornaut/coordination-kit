@@ -23,7 +23,7 @@ docs/
     <id>.md                  one request, its decisions and outcome
 ```
 
-When one checkout holds several apps, each app keeps this layout under its configured `path`.
+When one checkout holds several projects, each keeps this layout under its configured `path`.
 
 - Put current requirements and rationale under `docs/design/` or in one clearly linked
   authoritative document. Choose topic names that suit the project. Games can keep a

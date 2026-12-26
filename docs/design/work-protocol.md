@@ -2,7 +2,7 @@
 
 Work uses [tracked work files](../reference/work-files.md) and
 [store records](../reference/store.md) for scope, ownership and evidence. A work item belongs to
-an app and is named `APP:WORK_ID`. An item is described by its work file on the app's
+a project and is named `PROJECT:WORK_ID`. An item is described by its work file on the project's
 [default branch](../reference/configuration.md#remote-and-default-branch), which `work new` writes
 and the owner commits; the file's status records its approval, and starting it approves it.
 
