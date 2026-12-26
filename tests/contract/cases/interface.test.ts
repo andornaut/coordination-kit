@@ -76,7 +76,7 @@ it("prints every field that interface 4 covers", async () => {
     const session = ["name", "harness", "conversation"];
     const inSession = (names: string[], prefix = "") => names.map((name) => `${prefix}.${name}`);
     await covers(
-      ["crew", "join", art, "--harness", "codex", "--conversation", JOINED],
+      ["crew", "join", art, "--harness", "pi", "--conversation", JOINED],
       ["crew", "items", "lost", ...inSession(session, "session")],
     );
     await covers(
