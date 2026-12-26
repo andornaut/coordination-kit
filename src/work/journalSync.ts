@@ -3,12 +3,14 @@
 // the project enables `workSync`.
 import { join } from "node:path";
 
-import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
+import { JsonSyntaxError, readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
+import { GIT_OBJECT_ID } from "../core/ids.ts";
+import { isRecord } from "../core/validate.ts";
 import { withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
-import { ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { workFileFieldFindings } from "../workfiles/check.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
@@ -25,7 +27,7 @@ import {
   validate,
   validItems,
 } from "./journal.ts";
-import { type Project, projectCheckout, projectRemote } from "./projects.ts";
+import { ITEM_ID, type Project, projectCheckout, projectRemote } from "./projects.ts";
 import { cursorPath, journalBranch, reconcile, type Resolution, transport } from "./sync.ts";
 
 /**
@@ -49,15 +51,45 @@ interface Run {
   readonly store: Store;
 }
 
+function invalidCursor(path: string, repository: string): ReasonedStoreError {
+  return new ReasonedStoreError(
+    "work-cursor-invalid",
+    reasonLine(`${path} is not a schema 1 sync cursor of ${repository}`),
+  );
+}
+
+/** Whether a parsed value is a schema 1 cursor of `repository`. Unknown keys stay readable. */
+function isCursor(value: unknown, repository: string): value is Cursor {
+  if (!isRecord(value) || value.schema !== 1 || value.repository !== repository) {
+    return false;
+  }
+  if (value.tip !== null && (typeof value.tip !== "string" || !GIT_OBJECT_ID.test(value.tip))) {
+    return false;
+  }
+  if (value.conflicts === undefined) {
+    return true;
+  }
+  return (
+    Array.isArray(value.conflicts) &&
+    value.conflicts.every((id: unknown) => typeof id === "string" && ITEM_ID.test(id)) &&
+    new Set(value.conflicts).size === value.conflicts.length
+  );
+}
+
 function readCursor(path: string, repository: string): Cursor {
-  // The first run starts from an empty cursor: no tip.
-  const saved = readJsonIfExists(path) as Cursor | undefined;
-  const cursor: Cursor = saved ?? { repository, schema: 1, tip: null };
-  if (cursor.schema !== 1 || cursor.repository !== repository) {
-    throw new ReasonedStoreError(
-      "work-cursor-invalid",
-      `${path} is not a schema 1 sync cursor of ${repository}`,
-    );
+  let saved: unknown;
+  try {
+    saved = readJsonIfExists(path);
+  } catch (error) {
+    if (error instanceof JsonSyntaxError) {
+      throw invalidCursor(path, repository);
+    }
+    throw error;
+  }
+  // The first run starts from an empty cursor: no tip. A present null is malformed, not absent.
+  const cursor: unknown = saved === undefined ? { repository, schema: 1, tip: null } : saved;
+  if (!isCursor(cursor, repository)) {
+    throw invalidCursor(path, repository);
   }
   return cursor;
 }

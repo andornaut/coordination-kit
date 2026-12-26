@@ -44,7 +44,7 @@ export interface Observation {
   changing: boolean;
   sessions: ObservedSession[];
   runner: DeliveryRunner;
-  /** What Delivery Kit says about each project, or null when it did not answer. */
+  /** What Delivery Kit says about each project, or null when it supplied no report. */
   deliveries: ProjectDelivery[] | null;
   /** How to open each tmux session that has a session which waits for the user. */
   open: string[];
@@ -137,7 +137,11 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
   const changing = busyBefore || (await lifecycleBusy(context));
   const passes = ({ problemCode, state }: Session): boolean =>
     changing && state === "blocked" && PASSING.has(problemCode ?? "session-blocked");
-  const delivery = (await asked) ?? { runner: { status: "not configured" as const }, projects: [] };
+  const delivery = (await asked) ?? {
+    runner: { status: "not configured" as const },
+    projects: [],
+    partial: false,
+  };
   const unanswered = delivery.runner.status === "unavailable";
   const waiting = sessions.filter(
     (session) =>
@@ -150,7 +154,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
       return reason === undefined || passes(session) ? observed : { ...observed, reason };
     }),
     runner: delivery.runner,
-    deliveries: unanswered ? null : delivery.projects,
+    deliveries: unanswered && delivery.partial !== true ? null : delivery.projects,
     open: [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))].map(attachLine),
     problems: [
       ...(failure === undefined ? [] : [problem("tmux-unavailable", failure, "tmux")]),

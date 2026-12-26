@@ -1,8 +1,16 @@
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   JsonFileError,
@@ -11,6 +19,32 @@ import {
   writeDurable,
   writeJsonDurable,
 } from "./durable.ts";
+
+const ownership = vi.hoisted(() => ({ error: null as Error | null, calls: [] as string[] }));
+
+// Inject an ownership failure while every other filesystem operation keeps its real implementation.
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return {
+    ...actual,
+    fchmodSync: (fd: number, mode: number) => {
+      ownership.calls.push("chmod");
+      actual.fchmodSync(fd, mode);
+    },
+    fchownSync: (fd: number, uid: number, gid: number) => {
+      ownership.calls.push("chown");
+      if (ownership.error !== null) {
+        throw ownership.error;
+      }
+      actual.fchownSync(fd, uid, gid);
+    },
+  };
+});
+
+beforeEach(() => {
+  ownership.error = null;
+  ownership.calls = [];
+});
 
 function scratch(): string {
   return mkdtempSync(join(tmpdir(), "durable-"));
@@ -25,7 +59,32 @@ describe("writeDurable", () => {
     expect(readFileSync(path, "utf8")).toBe("new\n");
     expect(statSync(path).mode & 0o777).toBe(0o640);
     expect(readdirSync(dir)).toEqual(["state.json"]);
+    expect(ownership.calls).toEqual(["chmod"]);
   });
+
+  it.each([false, true])(
+    "applies current-user ownership, mode and bytes with exclusive=%s",
+    (exclusive) => {
+      const uid = process.getuid?.();
+      const gid = process.getgid?.();
+      if (uid === undefined || gid === undefined) {
+        return;
+      }
+      const dir = scratch();
+      const path = join(dir, "state.json");
+      if (!exclusive) {
+        writeFileSync(path, "old\n");
+      }
+      writeDurable(path, "new\n", { exclusive, mode: 0o640, owner: { uid, gid } });
+      const found = statSync(path);
+      expect(found.uid).toBe(uid);
+      expect(found.gid).toBe(gid);
+      expect(found.mode & 0o777).toBe(0o640);
+      expect(readFileSync(path, "utf8")).toBe("new\n");
+      expect(readdirSync(dir)).toEqual(["state.json"]);
+      expect(ownership.calls).toEqual(["chown", "chmod"]);
+    },
+  );
 
   it("syncs the temp file before the rename and keeps the old target until then", () => {
     const dir = scratch();
@@ -58,6 +117,32 @@ describe("writeDurable", () => {
     expect(readFileSync(path, "utf8")).toBe("old");
     expect(readdirSync(dir)).toEqual(["state.json"]);
   });
+
+  it.each([false, true])(
+    "cleans up and leaves an existing target unchanged when ownership fails with exclusive=%s",
+    (exclusive) => {
+      const dir = scratch();
+      const path = join(dir, "state.json");
+      writeFileSync(path, "old\n");
+      chmodSync(path, 0o640);
+      const before = statSync(path);
+      ownership.error = new Error("ownership refused");
+      expect(() =>
+        writeDurable(path, "new\n", {
+          exclusive,
+          mode: 0o600,
+          owner: { uid: 12345, gid: 54321 },
+        }),
+      ).toThrow("ownership refused");
+      const after = statSync(path);
+      expect(readFileSync(path, "utf8")).toBe("old\n");
+      expect(after.mode & 0o777).toBe(0o640);
+      expect(after.uid).toBe(before.uid);
+      expect(after.gid).toBe(before.gid);
+      expect(readdirSync(dir)).toEqual(["state.json"]);
+      expect(ownership.calls).toEqual(["chown"]);
+    },
+  );
 });
 
 describe("JSON helpers", () => {
@@ -70,5 +155,27 @@ describe("JSON helpers", () => {
     expect(() => readJson(join(dir, "absent.json"))).toThrow(JsonFileError);
     writeFileSync(path, "{");
     expect(() => readJsonIfExists(path)).toThrow("invalid JSON");
+  });
+
+  it("records errno metadata without changing missing-file absence", () => {
+    const dir = scratch();
+    const path = join(dir, "absent.json");
+    expect(readJsonIfExists(path)).toBeUndefined();
+    let failure: unknown;
+    try {
+      readJson(path);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(JsonFileError);
+    expect(failure).toMatchObject({ code: "ENOENT", path });
+  });
+
+  it("keeps read-based absence semantics for a dangling entry", () => {
+    const dir = scratch();
+    const link = join(dir, "link.json");
+    symlinkSync(join(dir, "absent.json"), link);
+    // Ownership callers use lstat before readJson. This helper keeps its existing read semantics.
+    expect(readJsonIfExists(link)).toBeUndefined();
   });
 });

@@ -113,13 +113,12 @@ export async function workNew(
       ? []
       : committedWorkFiles(context.git, project).keys();
   const projectDir = join(worktreeFor(callerWorktree(context), checkout), project.within);
+  const local = [projectDir, join(checkout, project.within)].flatMap((root) => readWorkFiles(root));
   const id =
     given ??
     nextId(context.layout.config.projects[project.id]!.short, [
       ...committed,
-      ...[projectDir, join(checkout, project.within)].flatMap((root) =>
-        readWorkFiles(root).map(({ stem }) => stem),
-      ),
+      ...local.map(({ stem }) => stem),
       ...covered,
       ...recorded,
     ]);

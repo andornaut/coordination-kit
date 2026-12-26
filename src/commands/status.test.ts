@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +9,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { connectControl } from "../adapters/codex/rpc.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { setWorkspaceWakePaused } from "../core/configuration/workspaceWake.ts";
+import {
+  setWorkspaceWakePaused,
+  workspaceWakePaused,
+} from "../core/configuration/workspaceWake.ts";
 import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
 import type { SystemPorts } from "../launch/index.ts";
 import { withWorkspaceLifecycle } from "../launch/sessions/workspaceLifecycle.ts";
 import { workspaceLayout } from "../launch/workspace.ts";
+import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { Store } from "../store/db.ts";
@@ -21,9 +25,11 @@ import { openQuestion } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
 import { cliAt } from "../testCli.ts";
+import { sessionCheck } from "./sessionCheck.ts";
 import { sessionLookup } from "./sessionLookup.ts";
 import { type Status, statusCommand } from "./status.ts";
 import { statusText } from "./statusText.ts";
+import { resumeWakes } from "./wake.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => {
   const actual = await original<typeof import("../adapters/codex/rpc.ts")>();
@@ -228,6 +234,26 @@ describe("status", () => {
     expect(silent).toMatchObject({ code: EXIT_INVALID, err: "" });
     const unread = JSON.parse(silent.out) as Status;
     expect([unread.complete, codes(unread)]).toEqual([false, ["codex-socket-unavailable"]]);
+
+    const directory = join(fixture, ".coordination-kit", "unreadable-codex");
+    mkdirSync(directory);
+    const blocked = join(directory, "control.sock");
+    writeFileSync(blocked, "");
+    chmodSync(directory, 0o000);
+    try {
+      const result = await run(fixture, [], IDLE, undefined, {
+        CODEX_CONTROL_SOCKET: blocked,
+      });
+      expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
+      const status = JSON.parse(result.out) as Status;
+      expect(status.complete).toBe(false);
+      expect(codes(status)).toContain("codex-socket-unavailable");
+      expect(status.warnings).not.toContainEqual(
+        expect.objectContaining({ code: "codex-socket-unavailable" }),
+      );
+    } finally {
+      chmodSync(directory, 0o700);
+    }
   });
 
   it("reports what the other sources say when the panes or a project cannot be read", async () => {
@@ -367,6 +393,32 @@ describe("status", () => {
     // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
     expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");
     expect(storeUnavailableReason(new Error("EIO: i/o error"))).toBe("store-unreadable");
+  });
+
+  it("keeps store permission failures unavailable to status, session checks and wake resume", async () => {
+    const root = buildFixture();
+    const layout = loadLayout(root);
+    const path = join(root, ".coordination-kit", "coordination");
+    await setWorkspaceWakePaused(layout, true);
+    chmodSync(path, 0o000);
+    try {
+      const result = await run(root, [TECH_ADDRESS]);
+      expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
+      const status = JSON.parse(result.out) as Status;
+      expect(status).toMatchObject({
+        complete: false,
+        pendingQuestions: null,
+        store: { reason: "store-unreadable", status: "unavailable" },
+        unread: null,
+      });
+      expect(codes(status)).toContain("store-unavailable");
+      const failure = expect.objectContaining({ code: "EACCES" });
+      await expect(sessionCheck(ENV, layout, readRegistry(layout), [])).rejects.toThrow(failure);
+      await expect(resumeWakes({ ...TEST_CONTEXT, env: ENV, layout })).rejects.toThrow(failure);
+      expect(workspaceWakePaused(layout)).toBe(true);
+    } finally {
+      chmodSync(path, 0o700);
+    }
   });
 
   it("is complete and exits 0 in a root without a store yet", async () => {

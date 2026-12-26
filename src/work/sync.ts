@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join } from "node:path";
 
 import { GIT_OBJECT_ID, sha256Hex } from "../core/ids.ts";
+import { isRecord } from "../core/validate.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { type Entry, entryKey, type Item, type Journal } from "./journal.ts";
@@ -309,6 +310,28 @@ export function gitFailure(
 
 /** The Git commands that reach the remote. */
 const REMOTE_COMMANDS = new Set(["fetch", "ls-remote", "push"]);
+const ITEM_KEYS = new Set(["entries", "id", "repository", "schema"]);
+
+/** The top-level object shape of a portable item; journal validation checks its contents. */
+function itemObject(value: unknown): value is Item {
+  return isRecord(value) && Object.keys(value).every((key) => ITEM_KEYS.has(key));
+}
+
+/** Parse one published item without exposing parser messages that can quote its data. */
+function parseJournalItem(raw: string, commit: string, id: string): Item {
+  try {
+    const item: unknown = JSON.parse(raw);
+    if (itemObject(item) && raw === canonicalJson(item)) {
+      return item;
+    }
+  } catch {
+    // The same sanitized refusal covers JSON syntax and canonicalization failures.
+  }
+  throw new ReasonedStoreError(
+    "work-journal-item-invalid",
+    reasonLine(`the journal at ${commit} holds ${id}.json, which is not a journal item`),
+  );
+}
 
 // Use plumbing so neither the source index nor a checked-out branch participates.
 export function transport(
@@ -320,8 +343,8 @@ export function transport(
   const env = Object.fromEntries(
     Object.entries(environment).filter(([key]) => !key.startsWith("GIT_")),
   );
-  function git(args: string[], input?: string) {
-    const result = spawnSync("git", args, {
+  function runGit(args: string[], input?: string): SpawnSyncReturns<string> {
+    return spawnSync("git", args, {
       cwd: root,
       encoding: "utf8",
       env: {
@@ -334,7 +357,9 @@ export function transport(
       maxBuffer: 64 * 1024 * 1024,
       timeout: 60000,
     });
-    if (result.status !== 0) {
+  }
+  function gitOutput(args: string[], result: SpawnSyncReturns<string>): string {
+    if (result.error !== undefined || result.status !== 0) {
       const command = args[0]!;
       throw gitFailure(
         command,
@@ -344,6 +369,9 @@ export function transport(
       );
     }
     return result.stdout.trimEnd();
+  }
+  function git(args: string[], input?: string): string {
+    return gitOutput(args, runGit(args, input));
   }
   const cache = new Map<string, Journal>();
   function read(commit: string | null): Journal {
@@ -366,33 +394,31 @@ export function transport(
           );
         }
         const raw = git(["cat-file", "blob", match[1]!]);
-        const item = JSON.parse(raw) as Item;
-        if (
-          raw !== canonicalJson(item) ||
-          !Object.keys(item).every((k) => ["entries", "id", "repository", "schema"].includes(k))
-        ) {
-          throw new ReasonedStoreError(
-            "work-journal-item-invalid",
-            `the journal at ${commit} holds ${match[2]!}.json, which is not a journal item`,
-          );
-        }
+        const item = parseJournalItem(raw, commit, match[2]!);
         items.set(match[2]!, item);
       }
     }
     cache.set(commit, items);
     return items;
   }
-  /** Whether `commit` is a commit in the local repository. */
+  /**
+   * Whether `commit` is a commit in the local repository. Unlike `cat-file`, quiet `rev-parse`
+   * reports a missing object with status 1, which `succeeds` accepts as a negative answer.
+   */
   function has(commit: string): boolean {
-    return GIT_OBJECT_ID.test(commit) && succeeds(["cat-file", "-e", `${commit}^{commit}`]);
+    return (
+      GIT_OBJECT_ID.test(commit) &&
+      succeeds(["rev-parse", "--verify", "--quiet", `${commit}^{commit}`])
+    );
   }
+  /** Whether a Git query succeeded; its expected status 1 means no. Other failures propagate. */
   function succeeds(args: string[]): boolean {
-    try {
-      git(args);
-      return true;
-    } catch {
+    const result = runGit(args);
+    if (result.error === undefined && result.status === 1) {
       return false;
     }
+    gitOutput(args, result);
+    return true;
   }
   /** The previous tip the root commit of `tip` records as a restarted journal, or null. */
   function restartOf(tip: string): string | null {

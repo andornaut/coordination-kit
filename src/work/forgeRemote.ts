@@ -1,5 +1,5 @@
 // The forge a checkout pushes to, read from its remote URL: a GitHub repository on github.com.
-import type { GitRunner } from "../core/git.ts";
+import { GitError, type GitRunner } from "../core/git.ts";
 import { StoreError } from "../store/types.ts";
 
 export interface RemoteForge {
@@ -52,8 +52,11 @@ export function remoteForge(git: GitRunner, checkout: string, remote: string): R
   let url: string;
   try {
     url = git(checkout, ["config", "--get", `remote.${remote}.url`]).trim();
-  } catch {
-    throw new StoreError("project-forge-unconfigured");
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) {
+      throw new StoreError("project-forge-unconfigured");
+    }
+    throw error;
   }
   const forge = parseRemote(url);
   if (forge === null) {

@@ -4,7 +4,7 @@
 // and dist digest it loaded, its launch command and, for Pi, the frontend process that started it,
 // so a reader can tell whether the session runs and what code its server runs without contacting
 // it.
-import { mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { SOURCE_DIGEST } from "../../core/cli/version.ts";
@@ -57,13 +57,41 @@ export function writeWakeServerStatus(layout: Layout, status: WakeServerStatus):
   }
 }
 
-/** The recorded status, or null when it is absent, unreadable or malformed. */
-export function readWakeServerStatus(layout: Layout, session: string): WakeServerStatus | null {
-  let value: unknown;
+/**
+ * Whether `path` is missing below a directory that exists, false when its entry exists, or null
+ * when a dangling symlink or another lookup failure leaves that uncertain.
+ */
+function confirmedAbsent(path: string, original = path): boolean | null {
   try {
-    value = readJsonIfExists(wakeServerPath(layout, session));
+    lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      return null;
+    }
+    const parent = dirname(path);
+    return parent === path ? null : confirmedAbsent(parent, original);
+  }
+  if (path === original) {
+    return false;
+  }
+  try {
+    return statSync(path).isDirectory() ? true : null;
   } catch {
     return null;
+  }
+}
+
+/** The recorded status, or a sentinel when it is absent or cannot be read. */
+function readStatus(layout: Layout, session: string): WakeServerStatus | "absent" | "unknown" {
+  const path = wakeServerPath(layout, session);
+  let value: unknown;
+  try {
+    value = readJsonIfExists(path);
+  } catch {
+    return "unknown";
+  }
+  if (value === undefined) {
+    return confirmedAbsent(path) === true ? "absent" : "unknown";
   }
   if (
     !isRecord(value) ||
@@ -79,9 +107,15 @@ export function readWakeServerStatus(layout: Layout, session: string): WakeServe
     !value.argv.every((item) => typeof item === "string") ||
     (value.frontend !== undefined && !isFrontend(value.frontend))
   ) {
-    return null;
+    return "unknown";
   }
   return value as unknown as WakeServerStatus;
+}
+
+/** The recorded status, or null when it is absent, unreadable or malformed. */
+export function readWakeServerStatus(layout: Layout, session: string): WakeServerStatus | null {
+  const status = readStatus(layout, session);
+  return typeof status === "string" ? null : status;
 }
 
 function installedVersion(entry: string): string | null {
@@ -157,20 +191,26 @@ function resolvedFrom(cwd: string | null, path: string): string | null {
 }
 
 /**
- * Whether the session's wake server still runs: the recorded PID is alive and is still that
- * server, its command line ending with the recorded script and arguments. A reused PID runs
- * another command. Linux only: without `/proc` no server counts as running.
+ * Whether the session's wake server still runs: true when the recorded PID is alive and is still
+ * that server, its command line ending with the recorded script and arguments; false when the
+ * status or process is absent, or the process runs another command; null when the status or its
+ * `/proc` entries cannot be read. A reused PID runs another command. Linux only: without `/proc`
+ * no server counts as running.
  */
-export function wakeServerLive(layout: Layout, session: string): boolean {
-  const status = readWakeServerStatus(layout, session);
-  if (status === null || status.argv.length < 2) {
+export function wakeServerLive(layout: Layout, session: string): boolean | null {
+  const status = readStatus(layout, session);
+  if (status === "absent") {
     return false;
+  }
+  if (status === "unknown" || status.pid <= 0 || status.argv.length < 2) {
+    return null;
   }
   let cmdline: string[];
   try {
     cmdline = readFileSync(`/proc/${status.pid}/cmdline`, "utf8").split("\0");
-  } catch {
-    return false;
+  } catch (error) {
+    // ENOENT also keeps the documented limitation of a host without `/proc`: no server runs.
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? false : null;
   }
   if (cmdline.at(-1) === "") {
     cmdline.pop();
@@ -184,11 +224,11 @@ export function wakeServerLive(layout: Layout, session: string): boolean {
   if (script === status.argv[1]) {
     return true;
   }
-  let cwd: string | null;
+  let cwd: string;
   try {
     cwd = readlinkSync(`/proc/${status.pid}/cwd`);
-  } catch {
-    cwd = null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? false : null;
   }
   const recorded = resolvedFrom(null, status.argv[1]!);
   return recorded !== null && resolvedFrom(cwd, script) === recorded;
@@ -209,7 +249,7 @@ export function liveFrontend(
     frontend === undefined ||
     status!.conversation !== conversation ||
     processIdentity(frontend.pid)?.startTime !== frontend.startTime ||
-    !wakeServerLive(layout, session)
+    wakeServerLive(layout, session) !== true
   ) {
     return null;
   }

@@ -1,5 +1,5 @@
 // The coordination journal is authoritative. Projections are disposable in-memory indexes.
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Clock } from "../core/clock.ts";
@@ -59,10 +59,13 @@ function rechain(events: readonly RecordedEvent[]): RecordedEvent[] {
   });
 }
 
-/** The journal path of the layout's store. */
+/** The journal path of the layout's store. Only a confirmed missing lock means no store. */
 function layoutJournal(layout: Layout): { readonly path: string; readonly exists: boolean } {
   const path = storePath(layout);
-  return { exists: existsSync(join(path, "writer.lock")), path };
+  return {
+    exists: lstatSync(join(path, "writer.lock"), { throwIfNoEntry: false }) !== undefined,
+    path,
+  };
 }
 
 /** Refuse state that Git does not ignore in a root without a store; a store proves the check. */

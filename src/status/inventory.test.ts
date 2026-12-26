@@ -1,13 +1,24 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, readlinkSync, renameSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK } from "../core/cli/io.ts";
-import { type GitRunner, systemGit } from "../core/git.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { GitError, type GitRunner, systemGit } from "../core/git.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
+import { journalRenames } from "../store/context.ts";
+import { storePath } from "../store/db.ts";
 import { workBlock, workClose, workTake } from "../work/live.ts";
 import {
   ADDRESSES,
@@ -21,7 +32,13 @@ import {
   liveIo,
   workFile,
 } from "../work/testLive.ts";
-import { collectInventory, type InventoryItem } from "./inventory.ts";
+import {
+  collectInventory,
+  incomplete,
+  type InventoryItem,
+  inventoryStoreFailure,
+} from "./inventory.ts";
+import { readStoreWork } from "./sources.ts";
 
 /** No forge on the remote: no CI to wait for. */
 const NO_CI = () => Promise.resolve(undefined);
@@ -173,5 +190,126 @@ describe("work inventory", () => {
       expect.objectContaining({ project: GAME, path: fixture.game, status: "unavailable" }),
     );
     expect(listed.items.map(({ id }: { id: string }) => id)).toEqual(["sk-0001"]);
+  });
+});
+
+describe("work inventory problems", () => {
+  it("marks malformed committed work files unavailable instead of proposing defaults", () => {
+    const valid = workFile("sk-0001", "Valid", "approved");
+    for (const [body, reason] of [
+      ["Just prose\n", "no front matter"],
+      ["---\nid: sk-0001\nnot a field\n---\n", 'expected "key: value"'],
+      [valid.replace("id: sk-0001", "id: sk-0009"), "id is sk-0009, not sk-0001"],
+    ] as const) {
+      const fixture = liveFixture({
+        game: { "sg-0001": workFile("sg-0001", "Other", "approved", { role: "tech" }) },
+        kit: { "sk-0001": body },
+      });
+      const report = inventory(fixture.root);
+      const status = report.projects.find(({ project }) => project === KIT)!;
+      expect(status).toMatchObject({
+        status: "unavailable",
+        reason: expect.stringContaining("work-file-invalid"),
+      });
+      expect(status.reason).toContain(reason);
+      expect(report.items.filter(({ project }) => project === KIT)).toEqual([]);
+      expect(report.items.filter(({ project }) => project === GAME)).toHaveLength(1);
+      expect(incomplete(report)).toBe(true);
+    }
+  });
+
+  it("marks summary read failures unavailable and retains record-only items", async () => {
+    const fixture = liveFixture({
+      kit: { "sk-0001": workFile("sk-0001", "Item", "approved") },
+    });
+    const kit = live(fixture, IDS.kit);
+    await workTake(kit, itemOf(kit, KIT, "sk-0001"));
+    commit(fixture.kit, "Remove the work file", { "docs/work/sk-0001.md": null });
+    const checkout = realpathSync(fixture.kit);
+    const real = systemGit({ PATH: process.env.PATH });
+    const failing: GitRunner = (cwd, args) => {
+      if (cwd === checkout && args[0] === "ls-tree" && args.includes("docs/summaries/README.md")) {
+        throw new GitError("git-failed: fatal: summary read failed", 128);
+      }
+      return real(cwd, args);
+    };
+    const report = inventory(fixture.root, failing);
+    expect(report.projects.find(({ project }) => project === KIT)).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("summary read failed"),
+    });
+    expect(report.projects.find(({ project }) => project === GAME)).toMatchObject({
+      status: "available",
+    });
+    expect(report.items).toContainEqual(
+      expect.objectContaining({
+        id: "sk-0001",
+        milestone: "in-progress",
+        project: KIT,
+        title: null,
+      }),
+    );
+    expect(report[inventoryStoreFailure]).toBeUndefined();
+    expect(incomplete(report)).toBe(true);
+
+    commit(fixture.kit, "Invalid summary index", {
+      "docs/summaries/README.md": "---\ncovers: not-an-id\n---\n",
+    });
+    const invalid = inventory(fixture.root);
+    expect(invalid.projects.find(({ project }) => project === KIT)).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("summary-index-invalid"),
+    });
+    expect(invalid.items).toContainEqual(
+      expect.objectContaining({ id: "sk-0001", project: KIT, title: null }),
+    );
+    expect(incomplete(invalid)).toBe(true);
+  });
+
+  it("reports journal rename failures through inventory and check", async () => {
+    const fixture = liveFixture({
+      kit: { "sk-0001": workFile("sk-0001", "Item", "approved") },
+    });
+    const kit = live(fixture, IDS.kit);
+    await workTake(kit, itemOf(kit, KIT, "sk-0001"));
+    const layout = loadLayout(fixture.root);
+    const snapshot = readStoreWork(layout);
+    expect(snapshot.state.status).toBe("available");
+    const former = "former-kit";
+    const records = new Map(
+      [...snapshot.records.values()].map((record) => {
+        const changed = { ...record, repository: former };
+        return [`${former}\n${changed.id}`, changed] as const;
+      }),
+    );
+    writeFileSync(join(storePath(layout), "journal", "batches", "stray"), "");
+
+    const report = collectInventory(systemGit({ PATH: process.env.PATH }), fixture.root, {
+      storeWork: { ...snapshot, records },
+    });
+    expect(report.projects.length).toBeGreaterThan(0);
+    for (const project of report.projects) {
+      expect(project).toMatchObject({
+        status: "unavailable",
+        reason: expect.stringContaining("journal-corrupt"),
+      });
+    }
+    expect(report.items).toContainEqual(
+      expect.objectContaining({
+        id: "sk-0001",
+        milestone: "in-progress",
+        project: former,
+        title: null,
+      }),
+    );
+    expect(report[inventoryStoreFailure]).toMatchObject({ code: "journal-corrupt" });
+    expect(incomplete(report)).toBe(true);
+
+    const renames = journalRenames(layout);
+    expect(() => renames()).toThrow(expect.objectContaining({ code: "journal-corrupt" }));
+    expect(() => renames()).toThrow(expect.objectContaining({ code: "journal-corrupt" }));
+    const io = liveIo(fixture, fixture.root);
+    expect(await main(io, ["--format=json", "check", "unknown"])).toBe(EXIT_REFUSED);
+    expect(JSON.parse(io.output().err)).toMatchObject({ error: "journal-corrupt" });
   });
 });

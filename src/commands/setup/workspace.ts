@@ -49,13 +49,15 @@ export function planCheckouts(
  */
 export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitPorts): number {
   workspacePlans(git, loadLayout(repo));
-  const kit = pinning(io, git, repo, ports)();
+  // Refuse known conflicts before creating the lock. The call under it re-reads pin state.
+  pinning(io, git, repo, ports);
   return withInitLock(repo, () => {
     const layout = loadLayout(repo);
     if (singleProjectSettings(layout) !== undefined) {
       throw new ReasonedStoreError("init-config-conflict", CONFIG_CHANGED);
     }
     const { revision } = readRegistry(layout);
+    const kit = pinning(io, git, repo, ports)();
     const { plans, unavailable } = workspacePlans(git, layout);
     plans.forEach(({ plan }) => applyCheckout(plan));
     print(

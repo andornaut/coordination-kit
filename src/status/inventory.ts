@@ -4,11 +4,12 @@
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
+import { StoreError } from "../store/types.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { committedWorkFiles, summarizedItems } from "../work/committed.ts";
+import { committedWorkFiles, parseMainWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
-import { fieldIds, type FrontMatterValue, parseFrontMatter } from "../workfiles/files.ts";
+import { fieldIds, type FrontMatterValue } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
@@ -25,6 +26,19 @@ interface ProjectStatus {
   readonly reason: string | null;
   /** The default branch's commit; null without one. */
   readonly main: string | null;
+}
+
+function projectStatus(project: Project): ProjectStatus {
+  return {
+    checkout: project.checkout,
+    main: null,
+    name: project.name,
+    path: project.path,
+    project: project.id,
+    reason: project.reason,
+    roles: project.roles,
+    status: "unavailable",
+  };
 }
 
 /** An item's milestone: its work file's status, advanced by its store record. */
@@ -124,8 +138,8 @@ function projectItems(
   const works = [...committedWorkFiles(git, project)]
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([stem, body]) => {
-      const fields = parseFrontMatter(body)?.fields ?? {};
-      return { fields, id: text(fields.id) ?? stem };
+      const file = parseMainWorkFile(project, stem, body);
+      return { fields: file.fields, id: stem };
     });
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it.
@@ -148,21 +162,29 @@ function projectItems(
   );
 }
 
+/** A store record whose committed work file cannot be joined to the inventory. */
+function recordOnlyItem(record: WorkRecord, project: string = record.repository): InventoryItem {
+  return inventoryItem(project, record.id, record, {
+    owner: null,
+    status: null,
+    superseded: false,
+    title: null,
+  });
+}
+
+function byProjectAndId(left: InventoryItem, right: InventoryItem): number {
+  return (
+    (left.project < right.project ? -1 : left.project > right.project ? 1 : 0) ||
+    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+  );
+}
+
 function readProject(
   git: GitRunner,
   project: Project,
   storeWork: StoreWorkSnapshot,
 ): { readonly status: ProjectStatus; readonly items: InventoryItem[] } {
-  const base: ProjectStatus = {
-    checkout: project.checkout,
-    main: null,
-    name: project.name,
-    path: project.path,
-    project: project.id,
-    reason: project.reason,
-    roles: project.roles,
-    status: "unavailable",
-  };
+  const base = projectStatus(project);
   if (project.reason !== null || project.checkout === null) {
     return { items: [], status: base };
   }
@@ -200,19 +222,57 @@ export function collectInventory(
   }: { readonly projects?: ReadonlySet<string>; readonly storeWork?: StoreWorkSnapshot } = {},
 ): WorkInventory {
   const layout = loadLayout(root);
+  const storeWork = snapshot ?? readStoreWork(layout);
+  const renames = journalRenames(layout);
   const projects = listProjects(
     git,
     selected === undefined ? layout : layoutOf(layout, selected),
-    journalRenames(layout),
+    storeWork.state.status === "unavailable" ? undefined : renames,
   );
   const named = (name: string) => {
     try {
       return projectNamed(projects, name);
-    } catch {
-      return undefined;
+    } catch (error) {
+      if (error instanceof StoreError && error.code === "project-unknown") {
+        return undefined;
+      }
+      throw error;
     }
   };
-  const storeWork = snapshot ?? readStoreWork(layout);
+  const names = new Map<string, Project | undefined>();
+  let renameFailure: { readonly error: unknown } | undefined;
+  // Resolve every record name before joining items, so a rename failure uses the project channel.
+  for (const record of storeWork.records.values()) {
+    if (names.has(record.repository)) {
+      continue;
+    }
+    try {
+      names.set(record.repository, named(record.repository));
+    } catch (error) {
+      renameFailure = { error };
+      break;
+    }
+  }
+  if (renameFailure !== undefined) {
+    // Without renames no store-to-project join is complete. Retain records under their recorded
+    // names; a selected report can include only names it can still assign to a selected project.
+    const items = [...storeWork.records.values()]
+      .filter((record) => selected === undefined || selected.has(record.repository))
+      .map((record) => recordOnlyItem(record))
+      .sort(byProjectAndId);
+    const reason = errorText(renameFailure.error);
+    const failure = storeWork.failure === undefined ? renameFailure.error : storeWork.failure;
+    return {
+      items,
+      projects: projects.map((project): ProjectStatus => ({
+        ...projectStatus(project),
+        reason,
+        status: "unavailable",
+      })),
+      store: storeWork.state,
+      ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
+    };
+  }
   const reports = projects.map((project) => readProject(git, project, storeWork));
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ id, project }) => `${project}\n${id}`)),
@@ -221,9 +281,14 @@ export function collectInventory(
   // project cannot be read or is not configured. A project that is not configured, as after
   // `project remove`, lists only its started and unfinished records, and nothing when projects are
   // selected.
-  const summarized = summarizedItems(git);
+  const summaryProblems = new Map<string, unknown>();
+  const summarized = summarizedItems(git, (project, error) => {
+    if (!summaryProblems.has(project.id)) {
+      summaryProblems.set(project.id, error);
+    }
+  });
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
-    const configured = named(record.repository);
+    const configured = names.get(record.repository);
     const project = configured?.id ?? record.repository;
     const live = record.startedAt != null && record.finishedAt == null;
     return listed.has(`${project}\n${record.id}`) ||
@@ -231,23 +296,18 @@ export function collectInventory(
         ? selected !== undefined || !live
         : summarized(configured, record.id))
       ? []
-      : [
-          inventoryItem(project, record.id, record, {
-            owner: null,
-            status: null,
-            superseded: false,
-            title: null,
-          }),
-        ];
+      : [recordOnlyItem(record, project)];
   });
-  const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(
-    (left, right) =>
-      (left.project < right.project ? -1 : left.project > right.project ? 1 : 0) ||
-      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
-  );
+  const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(byProjectAndId);
+  const reported = reports.map(({ status }): ProjectStatus => {
+    const error = summaryProblems.get(status.project);
+    return error === undefined || status.status === "unavailable"
+      ? status
+      : { ...status, main: null, reason: errorText(error), status: "unavailable" };
+  });
   return {
     items,
-    projects: reports.map(({ status }) => status),
+    projects: reported,
     store: storeWork.state,
     ...(storeWork.failure === undefined ? {} : { [inventoryStoreFailure]: storeWork.failure }),
   };

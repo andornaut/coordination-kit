@@ -1,14 +1,15 @@
 // The copy of the kit that a root pins: `init` of a release installs itself where package.json
 // names the kit and has no copy as new. It adds itself to no other project.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 
 import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
 import { errorMessage } from "../../core/errors.ts";
+import { writeDurable } from "../../core/files/durable.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
 import { type SystemPorts, whileReplaceable } from "../../launch/index.ts";
@@ -38,19 +39,56 @@ interface PinPlan {
 const namedVersion = (spec: unknown): string | null =>
   /(?:^|\/v)(\d+\.\d+\.\d+)(?:$|\/[^/]+\.tgz$)/.exec(String(spec))?.[1] ?? null;
 
+interface PackageState {
+  readonly content: Buffer | undefined;
+  readonly gid: number | undefined;
+  readonly mode: number | undefined;
+  readonly uid: number | undefined;
+}
+
+/** Read one package file without following a symlink, or refuse a non-regular entry. */
+function packageState(path: string): PackageState {
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found === undefined) {
+    return { content: undefined, gid: undefined, mode: undefined, uid: undefined };
+  }
+  if (!found.isFile()) {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      `${basename(path)} is not a regular file: replace it with a regular file`,
+    );
+  }
+  return {
+    content: readFileSync(path),
+    gid: found.gid,
+    mode: found.mode & 0o777,
+    uid: found.uid,
+  };
+}
+
 function readPackage(root: string): Json {
-  const path = join(root, "package.json");
-  if (!existsSync(path)) {
+  const { content } = packageState(join(root, "package.json"));
+  if (content === undefined) {
     return {};
   }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(path, "utf8"));
+    value = JSON.parse(content.toString("utf8"));
   } catch {
     value = undefined;
   }
   if (!isRecord(value)) {
     throw new ReasonedStoreError("config-invalid", "package.json is not a JSON object");
+  }
+  return value;
+}
+
+function packageDependencies(field: string, value: unknown): Json {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    throw new ReasonedStoreError("config-invalid", `package.json ${field} must be an object`);
   }
   return value;
 }
@@ -65,7 +103,10 @@ function planPin(
   { entry, running }: { entry: string | undefined; running: string },
 ): PinPlan | null {
   const { dependencies, devDependencies } = readPackage(root);
-  const named: Json = { ...(devDependencies as Json), ...(dependencies as Json) };
+  const named: Json = {
+    ...packageDependencies("devDependencies", devDependencies),
+    ...packageDependencies("dependencies", dependencies),
+  };
   const copy = installedCopy(root);
   const own =
     copy !== undefined &&
@@ -133,39 +174,80 @@ function withArchive(text: string, archive: string): string {
   return `${JSON.stringify(metadata, null, indent)}\n`;
 }
 
+/** Restore one package file and verify its type, bytes, mode and ownership. */
+function restorePackage(path: string, before: PackageState): void {
+  if (before.content === undefined) {
+    rmSync(path, { force: true });
+    if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+      throw new Error(`${basename(path)} remains after restoration`);
+    }
+    return;
+  }
+  writeDurable(path, before.content, {
+    mode: before.mode!,
+    owner: { gid: before.gid!, uid: before.uid! },
+  });
+  const found = lstatSync(path);
+  if (
+    !found.isFile() ||
+    (found.mode & 0o777) !== before.mode ||
+    !readFileSync(path).equals(before.content)
+  ) {
+    throw new Error(`${basename(path)} was not restored`);
+  }
+  if (found.uid !== before.uid || found.gid !== before.gid) {
+    throw new Error(`${basename(path)} ownership was not restored`);
+  }
+}
+
 /**
- * Install `plan` with `install`, and return the changed files. A failure leaves them as they were.
+ * Install `plan` with `install`, and return the changed files. A failure restores their bytes,
+ * modes and ownership, or reports that restoration failed.
  */
 function applyPin(root: string, { archive }: PinPlan, install: () => void): File[] {
   const paths = ["package.json", "package-lock.json"].map((name) => join(root, name));
-  const before = paths.map((path) => (existsSync(path) ? readFileSync(path) : undefined));
+  const before = paths.map(packageState);
   try {
     // npm refuses a Delivery Kit that does not accept the kit only for what package.json names.
     // Given the archive as an argument, it removes Delivery Kit and succeeds.
     if (archive !== null) {
-      writeFileSync(paths[0]!, withArchive(before[0]!.toString(), archive));
+      const current = before[0]!;
+      if (current.content === undefined) {
+        throw new Error("package.json disappeared before installation");
+      }
+      writeDurable(paths[0]!, withArchive(current.content.toString(), archive), {
+        mode: current.mode!,
+        owner: { gid: current.gid!, uid: current.uid! },
+      });
     }
     install();
-  } catch (error) {
-    paths.forEach((path, index) => {
-      const content = before[index];
-      if (content === undefined) {
-        rmSync(path, { force: true });
-      } else {
-        writeFileSync(path, content);
+    const after = paths.map(packageState);
+    for (const [index, path] of paths.entries()) {
+      if (before[index]!.content !== undefined && after[index]!.content === undefined) {
+        throw new Error(`${basename(path)} is missing after npm install`);
       }
+    }
+    return paths.flatMap((path, index) => {
+      const previous = before[index]!.content;
+      const current = after[index]!.content;
+      if (current === undefined || previous?.equals(current) === true) {
+        return [];
+      }
+      return [{ action: previous === undefined ? "create" : "update", path }];
     });
+  } catch (error) {
+    try {
+      paths.forEach((path, index) => restorePackage(path, before[index]!));
+    } catch (restoration) {
+      throw new Error(
+        `${errorMessage(error)}; package restoration failed: ${errorMessage(restoration)}`,
+        { cause: restoration },
+      );
+    }
     throw new Error(`${errorMessage(error)}; package.json and package-lock.json are as they were`, {
       cause: error,
     });
   }
-  return paths.flatMap((path, index) => {
-    const content = before[index];
-    if (!existsSync(path) || content?.equals(readFileSync(path)) === true) {
-      return [];
-    }
-    return [{ action: content === undefined ? "create" : "update", path }];
-  });
 }
 
 /**
@@ -185,6 +267,10 @@ export function pinning(
   ports: InitPorts,
 ): () => Kit | null {
   const plan = planPin(repo, { entry, running: ports.version });
+  // Validate the lock file before the init lock as well. `applyPin` reads both files again.
+  if (plan !== null) {
+    packageState(join(repo, "package-lock.json"));
+  }
   assertIgnored(git, repo, plan !== null);
   if (plan === null) {
     return () => null;

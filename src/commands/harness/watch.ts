@@ -129,10 +129,11 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     }
     current = session;
     known = session.conversation;
-    // One server per session: while another process's server lives, this one waits.
+    // One server per session: while another process's server lives or its state is unknown, this
+    // one waits.
     if (
       readWakeServerStatus(layout, session.name)?.pid !== process.pid &&
-      wakeServerLive(layout, session.name)
+      wakeServerLive(layout, session.name) !== false
     ) {
       reported = undefined;
       throw new Error(`another wake server serves ${session.name}`);

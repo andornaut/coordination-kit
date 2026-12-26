@@ -22,7 +22,7 @@ export function whileReplaceable<T>(ports: SystemPorts, root: string, operation:
           "stop the delivery runner first, with delivery-kit runner stop; session start starts it again",
         );
       }
-      if (runner.status !== "not running") {
+      if (runner.status !== "not running" || runner.runnerLockHeld !== false) {
         throw new Refusal(
           "runner-unknown",
           `cannot tell whether the delivery runner runs: ${String(runner.reason)}`,

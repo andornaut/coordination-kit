@@ -67,14 +67,14 @@ function inRange(range: string, version: string): boolean {
   );
 }
 
-/** What is wrong with the Delivery Kit that `launch.delivery` needs at ROOT, or null. */
+/** What is wrong with the Delivery Kit needed by delivery configuration at ROOT, or null. */
 export function deliveryKitProblem(root: string): Problem | null {
   const read = readInstalledPackage(root, deliveryKit);
   if (read.status === "unreadable") {
     return problem("kit-unreadable", `install unreadable: ${read.reason}`, "delivery-kit");
   }
   if (read.status === "missing") {
-    const message = `launch.delivery needs it installed at the root (accepted versions ${deliveryRange})`;
+    const message = `delivery configuration needs it installed at the root (accepted versions ${deliveryRange})`;
     return problem("kit-missing", message, "delivery-kit");
   }
   const { version } = read.pkg;

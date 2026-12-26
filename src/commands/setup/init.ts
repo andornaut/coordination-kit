@@ -20,7 +20,7 @@ import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
+import { fail, parseOptions, refuseBlankValues, text, Usage, type Values } from "../args.ts";
 import { applyCheckout, checkoutPlan } from "./checkouts.ts";
 import { initText, writtenPaths } from "./initText.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
@@ -128,7 +128,7 @@ function applyScaffold(
   writeRoleInstructions(report.roleInstructions);
   applyCheckout(plan);
   return {
-    commit: [...(work.missing ? [work.keep] : []), ...writtenPaths(report.roleInstructions)],
+    commit: [...(work.keepMissing ? [work.keep] : []), ...writtenPaths(report.roleInstructions)],
     report,
   };
 }
@@ -146,7 +146,8 @@ function initProject(
   const requested = proposedConfig(values, repo, configured);
   checkInit(configured, requested);
   scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
-  const kit = pinning(io, git, repo, ports)();
+  // Refuse known conflicts before creating the lock. The call under it re-reads pin state.
+  pinning(io, git, repo, ports);
   return withInitLock(repo, (varDir) => {
     const found = existingConfig(configFile);
     if (found === "workspace") {
@@ -155,9 +156,12 @@ function initProject(
     const existing = checkInit(found, requested);
     regularFile(join(varDir, "registry.json"));
     regularFile(join(varDir, "registry.lock"));
-    const config = existing ?? requested.config;
     if (existing === undefined) {
       assertNoRegistry(varDir);
+    }
+    const kit = pinning(io, git, repo, ports)();
+    const config = existing ?? requested.config;
+    if (existing === undefined) {
       writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
     }
     const layout = loadLayout(repo);
@@ -196,6 +200,7 @@ export const initWith =
   (io, root, args) => {
     try {
       const { values } = parseOptions(INIT_OPTIONS, args);
+      refuseBlankValues(values);
       const git = systemGit(io.env);
       const repo = primaryCheckout(git, root, "run init at the top of the primary checkout");
       const configured = existingConfig(join(repo, CONFIG_FILE_NAME));

@@ -1,17 +1,21 @@
 import {
+  chmodSync,
+  chownSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import { main } from "../../cli.ts";
 import {
@@ -21,6 +25,7 @@ import {
   EXIT_USAGE,
   type Handler,
 } from "../../core/cli/io.ts";
+import { holdLock, LockBusy, LockMissing } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import type { SystemPorts } from "../../launch/index.ts";
 import { runCli } from "../../testCli.ts";
@@ -34,6 +39,56 @@ const archive = (version: string) =>
   `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +
   `coordination-kit-${version}.tgz`;
 const PACKAGE = "@andornaut/coordination-kit";
+
+const ownerFailure = vi.hoisted(() => ({ error: null as Error | null }));
+
+// Inject an ownership failure while every other filesystem operation keeps its real implementation.
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return {
+    ...actual,
+    fchownSync: (fd: number, uid: number, gid: number) => {
+      if (ownerFailure.error !== null) {
+        throw ownerFailure.error;
+      }
+      actual.fchownSync(fd, uid, gid);
+    },
+  };
+});
+
+/** Whether another open file description holds the lock at `path`. */
+function lockHeld(path: string): boolean {
+  try {
+    holdLock(path, { nonBlocking: true, readOnly: true }).release();
+    return false;
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      return true;
+    }
+    if (error instanceof LockMissing) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function fileOwner(path: string): { readonly uid: number; readonly gid: number } {
+  const found = lstatSync(path);
+  return { uid: found.uid, gid: found.gid };
+}
+
+/** Change to a different owner when permitted, and return the owner that must be preserved. */
+function ownerToPreserve(path: string): { readonly uid: number; readonly gid: number } {
+  const current = fileOwner(path);
+  const uid = current.uid === 0 ? 1 : 0;
+  const gid = current.gid === 0 ? 1 : 0;
+  try {
+    chownSync(path, uid, gid);
+  } catch {
+    // Keep the current owner when the test user cannot change it.
+  }
+  return fileOwner(path);
+}
 
 /** Empty Git repositories `names` beside each other, and `init` of version 34.0.0 in the first. */
 function repositories(...names: string[]) {
@@ -154,6 +209,41 @@ it("adds each checkout as a project, with its files, link and next commands", as
   expect(existsSync(join(root, "package.json"))).toBe(false);
   // Init of the workspace refreshes the sections and keeps its projects.
   expect((await init()).json).toMatchObject({ projects: ["games", "ada", "dog-walks"], kit: null });
+});
+
+it("reports a keep file created in an existing work directory", async () => {
+  const { add, dir, init, root } = repositories("games", "ada");
+  await init();
+  const keep = join(dir, "ada", "docs", "work", ".gitkeep");
+  mkdirSync(dirname(keep), { recursive: true });
+  const result = await add("ada");
+  expect(result.code, result.err).toBe(EXIT_OK);
+  expect(result.json.commit).toEqual([join(root, "coordination-kit.json"), keep]);
+  expect(result.json.files).toContainEqual({ action: "create", path: keep });
+  writeFileSync(keep, "mine\n");
+  expect((await add("ada")).json).toMatchObject({ commit: [], duplicate: true, files: [] });
+  expect(readFileSync(keep, "utf8")).toBe("mine\n");
+});
+
+it("refuses a non-regular keep entry without changing project files", async () => {
+  const { add, dir, init, read } = repositories("games", "ada");
+  await init();
+  const keep = join(dir, "ada", "docs", "work", ".gitkeep");
+  const target = join(dir, "target");
+  mkdirSync(dirname(keep), { recursive: true });
+  writeFileSync(target, "target\n");
+  symlinkSync(target, keep);
+  const before = read("coordination-kit.json");
+  const exclude = join(dir, "ada", ".git", "info", "exclude");
+  const excluded = readFileSync(exclude, "utf8");
+  const result = await add("ada");
+  expect(result.code).toBe(EXIT_REFUSED);
+  expect(result.refusal?.error).toBe("path-conflict");
+  expect(read("coordination-kit.json")).toBe(before);
+  expect(readFileSync(exclude, "utf8")).toBe(excluded);
+  expect(existsSync(join(dir, "ada", ".coordination-kit", "workspace.json"))).toBe(false);
+  expect(lstatSync(keep).isSymbolicLink()).toBe(true);
+  expect(readFileSync(target, "utf8")).toBe("target\n");
 });
 
 it("keeps what the user wrote, and gives the project of a single path the options", async () => {
@@ -462,6 +552,7 @@ it("upgrades the copy that package.json names, in place and once", async () => {
   const { file, init, installed, installs, json, read, write } = repositories("games");
   const dependencies = { zod: "1.0.0", [PACKAGE]: archive("33.1.0") };
   write("package.json", JSON.stringify({ name: "games", dependencies }, null, "\t"));
+  chmodSync(file("package.json"), 0o600);
   installed("33.1.0");
   expect((await init()).json.kit).toEqual({
     files: [
@@ -476,6 +567,7 @@ it("upgrades the copy that package.json names, in place and once", async () => {
     name: "games",
   });
   expect(read("package.json")).toMatch(/^\{\n\t"name": "games",\n/);
+  expect(lstatSync(file("package.json")).mode & 0o777).toBe(0o600);
   // The commands name the copy that the root pins, not the one that npx ran.
   const again = (await init()).json;
   expect(again.join).toContain(file(`node_modules/${PACKAGE}/dist/cli.js`));
@@ -484,10 +576,63 @@ it("upgrades the copy that package.json names, in place and once", async () => {
 });
 
 it("installs the version that package.json names when there is no copy", async () => {
-  const { init, installs, name } = repositories("games");
+  const { init, installs, name, ports, root } = repositories("games");
   name(archive(VERSION));
+  const install = ports.install;
+  const locks: boolean[][] = [];
+  ports.install = () => {
+    locks.push([
+      lockHeld(join(root, ".coordination-kit", "init.lock")),
+      lockHeld(join(root, ".coordination-kit", "launch", "lifecycle.lock")),
+    ]);
+    install();
+  };
   expect((await init()).json.kit).toMatchObject({ from: null, to: VERSION });
   expect(installs).toEqual([VERSION]);
+  expect(locks).toEqual([[true, false]]);
+});
+
+it("holds the init lock before the lifecycle lock during an upgrade", async () => {
+  const { init, installed, json, name, ports, root, write } = repositories("games");
+  await init();
+  name(archive("33.1.0"));
+  installed("33.1.0");
+  const config = json("coordination-kit.json");
+  write(
+    "coordination-kit.json",
+    JSON.stringify({ ...config, launch: { delivery: { managed: true } } }),
+  );
+  const initLock = join(root, ".coordination-kit", "init.lock");
+  const lifecycleLock = join(root, ".coordination-kit", "launch", "lifecycle.lock");
+  const observations: { at: string; init: boolean; lifecycle: boolean }[] = [];
+  const observe = (at: string) => {
+    observations.push({ at, init: lockHeld(initLock), lifecycle: lockHeld(lifecycleLock) });
+  };
+  ports.launch = {
+    dk: () => {
+      observe("status");
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          runner: { status: "not running", runnerLockHeld: false, identity: null },
+          projects: [],
+        }),
+        stderr: "",
+      };
+    },
+  };
+  const install = ports.install;
+  ports.install = () => {
+    observe("install");
+    install();
+  };
+  expect((await init()).code).toBe(EXIT_OK);
+  expect(observations).toEqual([
+    { at: "status", init: true, lifecycle: true },
+    { at: "install", init: true, lifecycle: true },
+  ]);
+  expect(lockHeld(initLock)).toBe(false);
+  expect(lockHeld(lifecycleLock)).toBe(false);
 });
 
 it("never downgrades the copy that the root names or has", async () => {
@@ -558,6 +703,186 @@ it("refuses a root with an invalid package.json", async () => {
   expect(readdirSync(root)).toEqual([".git", ".gitignore", "package.json"]);
 });
 
+it("refuses package symlinks before writing or calling npm", async () => {
+  for (const metadata of ["package.json", "package-lock.json"]) {
+    const fixture = repositories("games");
+    const target = fixture.file("target");
+    fixture.write("target", "target\n");
+    if (metadata === "package-lock.json") {
+      fixture.name(archive("33.1.0"));
+    }
+    symlinkSync(target, fixture.file(metadata));
+    const before = metadata === "package-lock.json" ? fixture.read("package.json") : null;
+    // eslint-disable-next-line no-await-in-loop
+    const result = await fixture.init();
+    expect(result.code).toBe(EXIT_REFUSED);
+    expect(result.refusal?.error).toBe("path-conflict");
+    expect(fixture.installs).toEqual([]);
+    expect(existsSync(fixture.file("coordination-kit.json"))).toBe(false);
+    expect(existsSync(fixture.file(".coordination-kit"))).toBe(false);
+    expect(lstatSync(fixture.file(metadata)).isSymbolicLink()).toBe(true);
+    expect(fixture.read("target")).toBe("target\n");
+    if (before !== null) {
+      expect(fixture.read("package.json")).toBe(before);
+    }
+  }
+});
+
+it("restores package files over symlinks without changing their targets", async () => {
+  const fixture = repositories("games");
+  fixture.name(archive("33.1.0"));
+  const path = fixture.file("package.json");
+  const lock = fixture.file("package-lock.json");
+  const target = fixture.file("target");
+  const before = fixture.read("package.json");
+  chmodSync(path, 0o600);
+  fixture.write("package-lock.json", "original\n");
+  chmodSync(lock, 0o640);
+  fixture.write("target", "target\n");
+  fixture.ports.install = () => {
+    rmSync(path);
+    symlinkSync(target, path);
+    writeFileSync(lock, "broken\n");
+    chmodSync(lock, 0o666);
+    throw new Error("npm failed");
+  };
+  const result = await fixture.init();
+  expect(result.code).toBe(EXIT_INVALID);
+  expect(result.err).toContain("package.json and package-lock.json are as they were");
+  expect(fixture.read("target")).toBe("target\n");
+  expect(lstatSync(path).isFile()).toBe(true);
+  expect(lstatSync(path).isSymbolicLink()).toBe(false);
+  expect(fixture.read("package.json")).toBe(before);
+  expect(lstatSync(path).mode & 0o777).toBe(0o600);
+  expect(fixture.read("package-lock.json")).toBe("original\n");
+  expect(lstatSync(lock).mode & 0o777).toBe(0o640);
+  expect(existsSync(fixture.file("coordination-kit.json"))).toBe(false);
+});
+
+it("reports restoration failure instead of claiming package files were restored", async () => {
+  const fixture = repositories("games");
+  fixture.name(archive("33.1.0"));
+  fixture.write("package-lock.json", "original\n");
+  const path = fixture.file("package.json");
+  const lock = fixture.file("package-lock.json");
+  const before = fixture.read("package.json");
+  chmodSync(path, 0o600);
+  chmodSync(lock, 0o640);
+  fixture.ports.install = () => {
+    rmSync(lock);
+    mkdirSync(lock);
+    throw new Error("npm failed");
+  };
+  const result = await fixture.init();
+  expect(result.code).toBe(EXIT_INVALID);
+  expect(result.err).toContain("package restoration failed");
+  expect(result.err).not.toContain("package.json and package-lock.json are as they were");
+  expect(fixture.read("package.json")).toBe(before);
+  expect(lstatSync(path).mode & 0o777).toBe(0o600);
+  expect(lstatSync(lock).isDirectory()).toBe(true);
+});
+
+it("preserves package ownership during an update", async () => {
+  const fixture = repositories("games");
+  fixture.name(archive("33.1.0"));
+  const path = fixture.file("package.json");
+  const owner = ownerToPreserve(path);
+  expect((await fixture.init()).code).toBe(EXIT_OK);
+  expect(fileOwner(path)).toEqual(owner);
+  const current = { uid: process.getuid?.(), gid: process.getgid?.() };
+  if (current.uid !== undefined && current.gid !== undefined) {
+    expect(fileOwner(fixture.file("package-lock.json"))).toEqual(current);
+  }
+});
+
+it("preserves package ownership during restoration", async () => {
+  const fixture = repositories("games");
+  fixture.name(archive("33.1.0"));
+  fixture.write("package-lock.json", "original\n");
+  const path = fixture.file("package.json");
+  const lock = fixture.file("package-lock.json");
+  const packageOwner = ownerToPreserve(path);
+  const lockOwner = ownerToPreserve(lock);
+  fixture.ports.install = () => {
+    writeFileSync(path, "broken\n");
+    writeFileSync(lock, "broken\n");
+    throw new Error("npm failed");
+  };
+  const result = await fixture.init();
+  expect(result.code).toBe(EXIT_INVALID);
+  expect(result.err).toContain("package.json and package-lock.json are as they were");
+  expect(fileOwner(path)).toEqual(packageOwner);
+  expect(fileOwner(lock)).toEqual(lockOwner);
+  expect(existsSync(fixture.file("coordination-kit.json"))).toBe(false);
+  expect(existsSync(fixture.file(".coordination-kit"))).toBe(true);
+});
+
+it("leaves package targets unchanged when ownership preservation fails", async () => {
+  const fixture = repositories("games");
+  fixture.name(archive("33.1.0"));
+  fixture.write("package-lock.json", "original\n");
+  const paths = [fixture.file("package.json"), fixture.file("package-lock.json")];
+  const before = paths.map((path) => ({
+    path,
+    content: readFileSync(path),
+    owner: fileOwner(path),
+    mode: lstatSync(path).mode & 0o777,
+  }));
+  onTestFinished(() => {
+    ownerFailure.error = null;
+  });
+  ownerFailure.error = new Error("ownership refused");
+  const result = await fixture.init();
+  expect(result.code).toBe(EXIT_INVALID);
+  expect(result.err).toContain("ownership refused");
+  expect(result.err).toContain("package restoration failed");
+  expect(result.err).not.toContain("package.json and package-lock.json are as they were");
+  expect(fixture.installs).toEqual([]);
+  for (const state of before) {
+    expect(readFileSync(state.path).equals(state.content)).toBe(true);
+    expect(fileOwner(state.path)).toEqual(state.owner);
+    expect(lstatSync(state.path).mode & 0o777).toBe(state.mode);
+  }
+  expect(existsSync(fixture.file("coordination-kit.json"))).toBe(false);
+  expect(existsSync(fixture.file(".coordination-kit"))).toBe(true);
+  expect(readdirSync(fixture.root).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+});
+
+it("distinguishes package read failures from invalid metadata", async () => {
+  const nonregular = repositories("games");
+  mkdirSync(nonregular.file("package.json"));
+  const conflict = await nonregular.init();
+  expect(conflict.code).toBe(EXIT_REFUSED);
+  expect(conflict.refusal?.error).toBe("path-conflict");
+  expect(nonregular.installs).toEqual([]);
+  expect(existsSync(nonregular.file("coordination-kit.json"))).toBe(false);
+  expect(existsSync(nonregular.file(".coordination-kit"))).toBe(false);
+
+  const invalid = repositories("games");
+  invalid.write("package.json", JSON.stringify({ dependencies: [] }));
+  expect((await invalid.init()).refusal?.error).toBe("config-invalid");
+  expect(invalid.installs).toEqual([]);
+
+  if (process.getuid?.() === 0) {
+    return;
+  }
+  const unreadable = repositories("games");
+  unreadable.name(archive(VERSION));
+  chmodSync(unreadable.file("package.json"), 0);
+  const result = await (async () => {
+    try {
+      return await unreadable.init();
+    } finally {
+      chmodSync(unreadable.file("package.json"), 0o600);
+    }
+  })();
+  expect(result.code).toBe(EXIT_INVALID);
+  expect(result.refusal).toBeNull();
+  expect(unreadable.installs).toEqual([]);
+  expect(existsSync(unreadable.file("coordination-kit.json"))).toBe(false);
+  expect(existsSync(unreadable.file(".coordination-kit"))).toBe(false);
+});
+
 it("leaves the files of the root as they were when npm fails", async () => {
   const { file, init, name, ports, read, root } = repositories("games");
   name(archive("33.1.0"));
@@ -570,7 +895,7 @@ it("leaves the files of the root as they were when npm fails", async () => {
     code: EXIT_INVALID,
     err: expect.stringContaining("package.json and package-lock.json are as they were"),
   });
-  expect(readdirSync(root)).toEqual([".git", ".gitignore", "package.json"]);
+  expect(readdirSync(root)).toEqual([".coordination-kit", ".git", ".gitignore", "package.json"]);
   expect(read("package.json")).toBe(before);
 });
 

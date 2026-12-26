@@ -1,7 +1,7 @@
 // `coordination-kit status [ADDRESS...]`: what waits for the user, which sessions run, and what is
 // live, in progress and next for each project. The report always prints, and what a source could
 // not tell is unknown in it. It exits 1 when a source could not be read, whatever the report found.
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 
 import { sessionArgs } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
@@ -53,10 +53,19 @@ const facts = ({ address, conversation, harness, name }: SessionRecord) => ({
 
 /**
  * Whether `problem` is only that no Codex app server runs, which is normal where nothing uses one.
- * A socket that exists and does not answer is a source that could not be read.
+ * A socket that exists and does not answer is a source that could not be read. Only a confirmed
+ * missing path is absent; a permission or other I/O error keeps the problem.
  */
-const noCodexServer = ({ code, subject = "" }: Problem): boolean =>
-  code === "codex-socket-unavailable" && !existsSync(subject);
+const noCodexServer = ({ code, subject = "" }: Problem): boolean => {
+  if (code !== "codex-socket-unavailable") {
+    return false;
+  }
+  try {
+    return lstatSync(subject, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * The commands that follow from the report. `lost` names the Codex sessions without a conversation,

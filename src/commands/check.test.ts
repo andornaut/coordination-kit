@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -78,13 +78,13 @@ function byProject(json: Printed) {
   );
 }
 
-async function check(cwd: string, ...args: string[]) {
+async function checkEnv(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
   let out = "";
   let err = "";
   const code = await main(
     {
       cwd,
-      env: { PATH: process.env.PATH },
+      env,
       err: (text) => {
         err += text;
       },
@@ -95,6 +95,10 @@ async function check(cwd: string, ...args: string[]) {
     ["check", "--format=json", ...args],
   );
   return { code, err, json: out === "" ? null : JSON.parse(out) };
+}
+
+async function check(cwd: string, ...args: string[]) {
+  return checkEnv(cwd, { PATH: process.env.PATH }, ...args);
 }
 
 it("checks every project in a shared checkout", async () => {
@@ -167,6 +171,46 @@ it("reports a checkout with several remotes without their URLs, and warns of one
       ],
     },
   });
+});
+
+it("reports a failed remote lookup as a project problem, not a missing remote", async () => {
+  const root = fixture();
+  const tools = mkdtempSync(join(tmpdir(), "ck-check-git-"));
+  scratches.push(tools);
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const wrapper = join(tools, "git");
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh
+for argument in "$@"; do
+  if [ "$argument" = "remote" ]; then
+    printf '%s\\n' 'fatal: synthetic remote failure' >&2
+    exit 128
+  fi
+done
+exec "$REAL_GIT" "$@"
+`,
+  );
+  chmodSync(wrapper, 0o755);
+  const result = await checkEnv(root, {
+    PATH: `${tools}:${process.env.PATH}`,
+    REAL_GIT: realGit,
+  });
+  expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
+  expect(result.json.problems).toEqual([
+    expect.objectContaining({
+      code: "project-unavailable",
+      message: expect.stringContaining("synthetic remote failure"),
+      subject: "alpha",
+    }),
+    expect.objectContaining({
+      code: "project-unavailable",
+      message: expect.stringContaining("synthetic remote failure"),
+      subject: "beta",
+    }),
+  ]);
+  expect(result.json.warnings).toEqual([]);
+  expect(JSON.stringify(result.json)).not.toContain("remote-missing");
 });
 
 it("reports each declared role without its instructions file in its instructions root", async () => {

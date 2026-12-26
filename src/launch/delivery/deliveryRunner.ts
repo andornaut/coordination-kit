@@ -269,10 +269,11 @@ export function workspaceDk(root: string, timeout = 300000): DkPort {
     runKit(installedCli(root, deliveryCli), ["--format", "json", ...args], env, timeout);
 }
 
-function parseDkResult(args: string[], result: ProcessResult): unknown {
-  if (result.error || result.status !== 0) {
-    throw new Error(`delivery-kit ${commandName(args)} failed: ${processFailure(result)}`);
-  }
+function dkFailure(args: string[], result: ProcessResult): Error {
+  return new Error(`delivery-kit ${commandName(args)} failed: ${processFailure(result)}`);
+}
+
+function parseDkJson(args: string[], result: ProcessResult): unknown {
   try {
     return JSON.parse(result.stdout ?? "");
   } catch {
@@ -280,15 +281,25 @@ function parseDkResult(args: string[], result: ProcessResult): unknown {
   }
 }
 
-/**
- * The report of `delivery-kit status`, which it prints also when it exits non-zero over a source.
- */
-const statusReport = (args: string[], result: ProcessResult): unknown =>
-  parseDkResult(args, !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result);
+function parseDkResult(args: string[], result: ProcessResult): unknown {
+  if (result.error || result.status !== 0) {
+    throw dkFailure(args, result);
+  }
+  return parseDkJson(args, result);
+}
+
+/** A read-only report, marked partial only for an exit 1 that printed a report. */
+function statusReport(args: string[], result: ProcessResult) {
+  const partial = !result.error && result.status === 1 && Boolean(result.stdout?.trim());
+  if (!partial && (result.error || result.status !== 0)) {
+    throw dkFailure(args, result);
+  }
+  return { partial, report: parseDkJson(args, result) };
+}
 
 function dkStatus(ports: { dk: DkPort }, root: string, env: Env): unknown {
   const args = dkCommand.status(root);
-  return statusReport(args, ports.dk(args, env));
+  return parseDkResult(args, ports.dk(args, env));
 }
 
 function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
@@ -491,6 +502,8 @@ export interface DeliveryRunner extends Partial<Omit<ReturnType<typeof observeRu
 interface DeliveryObservation {
   runner: DeliveryRunner;
   projects: ProjectDelivery[];
+  /** True when a fully validated exit-1 report supplied the projects. */
+  partial?: boolean;
 }
 
 /**
@@ -499,26 +512,27 @@ interface DeliveryObservation {
  */
 function describeDelivery(status: unknown): DeliveryObservation {
   const runner = observeRunner(rootRunner(status));
-  const projects: unknown[] =
-    isRecord(status) && Array.isArray(status.projects) ? (status.projects as unknown[]) : [];
+  if (!isRecord(status) || !Array.isArray(status.projects)) {
+    throw new Error("Delivery Kit status did not describe the projects");
+  }
   return {
     runner,
-    projects: projects
-      .filter((entry) => isRecord(entry) && typeof entry.projectId === "string")
-      .map((entry): ProjectDelivery => {
-        const { control, delivery, deliveryMode, nextDelivery, projectId } = entry as Json;
-        const desired =
-          isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
-        const outcome = deliveryOutcome(delivery);
-        return {
-          project: projectId as string,
-          deliveryMode:
-            deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
-          desiredState: desired === "enabled" || desired === "paused" ? desired : null,
-          nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
-          ...(outcome ? { outcome } : {}),
-        };
-      }),
+    projects: status.projects.map((entry): ProjectDelivery => {
+      if (!isRecord(entry) || typeof entry.projectId !== "string") {
+        throw new Error("Delivery Kit status did not describe a project");
+      }
+      const { control, delivery, deliveryMode, nextDelivery, projectId } = entry as Json;
+      const desired = isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
+      const outcome = deliveryOutcome(delivery);
+      return {
+        project: projectId as string,
+        deliveryMode:
+          deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
+        desiredState: desired === "enabled" || desired === "paused" ? desired : null,
+        nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
+        ...(outcome ? { outcome } : {}),
+      };
+    }),
   };
 }
 
@@ -549,7 +563,13 @@ export async function observeDelivery(
     const result = await (ports.dk
       ? ports.dk(args, env)
       : runKitAsync(installedCli(root, deliveryCli), ["--format", "json", ...args], env, ms));
-    return describeDelivery(statusReport(args, result));
+    const { partial, report } = statusReport(args, result);
+    const delivery = describeDelivery(report);
+    if (!partial) {
+      return delivery;
+    }
+    // Only a fully validated report contributes projects; its runner state remains unknown.
+    return { ...unavailable(dkFailure(args, result)), projects: delivery.projects, partial: true };
   } catch (error) {
     return unavailable(error);
   }

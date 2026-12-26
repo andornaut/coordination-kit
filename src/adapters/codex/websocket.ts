@@ -97,9 +97,10 @@ export function acceptKey(key: string): string {
   return createHash("sha1").update(`${key}${WEBSOCKET_GUID}`).digest("base64");
 }
 
-/** Reassembles text messages from frames and answers pings. */
+/** Reassembles text messages of at most 16 MiB from frames and answers pings. */
 export class MessageAssembler {
   private fragments: Buffer[] = [];
+  private fragmentBytes = 0;
   private readonly reply: (opcode: number, payload: Buffer) => void;
 
   constructor(reply: (opcode: number, payload: Buffer) => void) {
@@ -116,10 +117,16 @@ export class MessageAssembler {
       if (frame.opcode === OPCODE.ping) {
         this.reply(OPCODE.pong, frame.payload);
       } else if (frame.opcode !== OPCODE.pong) {
+        const total = this.fragmentBytes + frame.payload.length;
+        if (total > MAX_MESSAGE_BYTES) {
+          throw new Error("native message too large");
+        }
         this.fragments.push(frame.payload);
+        this.fragmentBytes = total;
         if (frame.fin) {
-          messages.push(Buffer.concat(this.fragments).toString("utf8"));
+          messages.push(Buffer.concat(this.fragments, this.fragmentBytes).toString("utf8"));
           this.fragments = [];
+          this.fragmentBytes = 0;
         }
       }
     }

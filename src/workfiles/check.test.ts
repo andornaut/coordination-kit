@@ -1,23 +1,26 @@
 import {
   appendFileSync,
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { collectInventory } from "../status/inventory.ts";
 import { workTake } from "../work/live.ts";
 import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { checkSummaries, checkWork, type FindingCode } from "./check.ts";
-import { parseFrontMatter } from "./files.ts";
+import { parseFrontMatter, readWorkFiles } from "./files.ts";
+import { renamedOwners } from "./owner.ts";
 
 /** delivery-kit 4.7.0's docs/work. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "delivery-kit");
@@ -334,5 +337,54 @@ describe("files below docs/work", () => {
       "work-file-missing",
     );
     expect((await workTake(context, itemOf(context, KIT, "sk-0001"))).id).toBe("sk-0001");
+  });
+});
+
+describe("work-file path types", () => {
+  it("rejects symbolic links for check and owner lookup", () => {
+    const root = copy();
+    const outside = join(root, "outside.md");
+    writeFileSync(outside, "Outside.\n");
+    rmSync(join(root, "docs/work/dk-0001.md"));
+    symlinkSync(outside, join(root, "docs/work/dk-0001.md"));
+    for (const read of [
+      () => checkWork(NO_HOST, root),
+      () => renamedOwners(root, ["delivery-kit"], null),
+    ]) {
+      expect(read).toThrow(/symbolic link/u);
+    }
+  });
+
+  it("rejects a linked or non-directory work directory", () => {
+    const root = copy();
+    const directory = join(root, "docs/work");
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    rmSync(directory, { recursive: true });
+    symlinkSync(outside, directory, "dir");
+    expect(() => readWorkFiles(root)).toThrow(/symbolic link/u);
+    rmSync(directory);
+    writeFileSync(directory, "Not a directory.\n");
+    expect(() => readWorkFiles(root)).toThrow(/not a directory/u);
+  });
+
+  it("allows real index directories and rejects other non-regular entries", () => {
+    const root = copy();
+    mkdirSync(join(root, "docs/work/index"));
+    writeFileSync(join(root, "docs/work/index/notes.md"), "Index.\n");
+    expect(readWorkFiles(root)).toHaveLength(18);
+    mkdirSync(join(root, "docs/work/dk-9999.md"));
+    expect(() => readWorkFiles(root)).toThrow(/not a regular file/u);
+    rmSync(join(root, "docs/work/dk-9999.md"), { recursive: true });
+    symlinkSync(join(root, "docs/work/index"), join(root, "docs/work/linked-index"), "dir");
+    expect(() => readWorkFiles(root)).toThrow(/symbolic link/u);
+  });
+
+  it("propagates work-directory permission failures", () => {
+    const root = copy();
+    const directory = join(root, "docs/work");
+    onTestFinished(() => chmodSync(directory, 0o700));
+    chmodSync(directory, 0o000);
+    expect(() => readWorkFiles(root)).toThrow(/EACCES|EPERM|permission denied/iu);
   });
 });

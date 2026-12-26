@@ -1,8 +1,8 @@
 // The dispatcher reads the global options anywhere before `--`, then matches the longest command
 // path first.
 
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
@@ -43,11 +43,13 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
-import { installedCopy } from "./core/cli/installed.ts";
+import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { commandRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 import { errorMessage } from "./core/errors.ts";
+import { readJsonIfExists } from "./core/files/durable.ts";
+import { isRecord } from "./core/validate.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -364,22 +366,71 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
  * hands over to it, except for the `init` of a newer one, which upgrades the root. Undefined
- * without one, and for bad options or an unreadable root, which `main` reports.
+ * without one, and for bad options or an unreadable root, which `main` reports. Broken package
+ * metadata and a missing pinned CLI throw a fixed error for the entry point to report.
  */
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
   argv: readonly string[],
 ): string | undefined {
+  const args = [...argv];
+  let root: string | undefined;
   try {
-    const args = [...argv];
-    const { root } = extractGlobals(args);
-    const { cli, version } = installedCopy(commandRoot({ cwd, env }, root))!;
-    const pinned = realpathSync(cli);
-    const upgrades = args[0] === "init" && olderVersion(version ?? "", VERSION);
-    return upgrades || pinned === realpathSync(entry) ? undefined : pinned;
+    ({ root } = extractGlobals(args));
   } catch {
     return undefined;
   }
+  let resolved: string;
+  try {
+    resolved = commandRoot({ cwd, env }, root);
+  } catch {
+    return undefined;
+  }
+  const directory = join(resolved, "node_modules", PACKAGE);
+  // Only an absent package directory may use the calling copy.
+  try {
+    if (lstatSync(directory, { throwIfNoEntry: false }) === undefined) {
+      return undefined;
+    }
+  } catch {
+    throw new Error("the pinned package is unreadable: reinstall the pinned package");
+  }
+  let metadata: unknown;
+  try {
+    metadata = readJsonIfExists(join(directory, "package.json"));
+  } catch {
+    throw new Error(
+      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
+    );
+  }
+  if (
+    metadata === undefined ||
+    !isRecord(metadata) ||
+    (metadata.version !== undefined && typeof metadata.version !== "string")
+  ) {
+    throw new Error(
+      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
+    );
+  }
+  const version = typeof metadata.version === "string" ? metadata.version : null;
+  let pinned: string;
+  try {
+    pinned = realpathSync(join(directory, "dist/cli.js"));
+  } catch {
+    throw new Error(
+      "the pinned dist/cli.js is missing or unreadable: reinstall the pinned package",
+    );
+  }
+  const upgrades = args[0] === "init" && olderVersion(version ?? "", VERSION);
+  let calling: string;
+  try {
+    calling = realpathSync(entry);
+  } catch {
+    throw new Error(
+      "the calling dist/cli.js is missing or unreadable: reinstall the calling package",
+    );
+  }
+  return upgrades || pinned === calling ? undefined : pinned;
 }
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {

@@ -223,10 +223,12 @@ test("status reports the workspace's delivery runner and each project's last out
   const lastDeployedSha = "b".repeat(40);
   const delivery = { pushSha, ci: "success", deployment: "pending", lastDeployedSha };
   let runner: object = RUNNER;
+  let projects: unknown = [{ projectId: "ada", delivery }];
+  let exit = 0;
+  let stderr = "";
   ports.dk = (args) => {
     calls.push(args);
-    const projects = [{ projectId: "ada", delivery }];
-    return { status: 0, stdout: JSON.stringify({ schema: 1, runner, projects }) };
+    return { status: exit, stdout: JSON.stringify({ schema: 1, runner, projects }), stderr };
   };
   const { report } = await run(readStatus);
   assert.deepEqual(report.problems, []);
@@ -248,6 +250,29 @@ test("status reports the workspace's delivery runner and each project's last out
     },
   ]);
 
+  exit = 1;
+  stderr = "project source unavailable";
+  const partial = (await run(readStatus)).report;
+  const partialReason = "delivery-kit status failed: project source unavailable";
+  assert.deepEqual(partial.runner, { status: "unavailable", reason: partialReason });
+  assert.deepEqual(partial.deliveries, report.deliveries);
+  assert.deepEqual(partial.problems, [
+    { code: "delivery-unavailable", message: partialReason, subject: "delivery-kit" },
+  ]);
+
+  // A validated empty report is not the same as no report.
+  projects = [];
+  const empty = (await run(readStatus)).report;
+  assert.deepEqual(empty.deliveries, []);
+  assert.equal(empty.problems[0]?.code, "delivery-unavailable");
+
+  projects = [{}];
+  const malformed = (await run(readStatus)).report;
+  assert.deepEqual(malformed.deliveries, null);
+  assert.equal(malformed.problems[0]?.code, "delivery-unavailable");
+
+  exit = 0;
+  stderr = "";
   runner = {};
   const reason = "Delivery Kit status did not describe the runner";
   const failed = (await run(readStatus)).report;

@@ -1,6 +1,6 @@
 // The projects that `init` and `project add` configure: their IDs, short names and roles.
-import { existsSync, realpathSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { lstatSync, realpathSync, type Stats } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 import {
   MAX_SHORT_LENGTH,
@@ -8,7 +8,7 @@ import {
   type WorkspaceConfig,
 } from "../../core/configuration/config.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
-import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
+import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import type { Json } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import { text, type Values } from "../args.ts";
@@ -127,6 +127,37 @@ export interface AddedProject {
   readonly path: string;
 }
 
+/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
+function lstatIfExists(path: string): Stats | null {
+  const at = resolve(path);
+  try {
+    return lstatSync(at);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    const parent = dirname(at);
+    if (parent === at || lstatIfExists(parent) === null) {
+      return null;
+    }
+    realpathSync(parent);
+    return null;
+  }
+}
+
+/** The real path of a configured project, or null only for a confirmed absence. */
+function configuredRealpath(root: string, path: string): string | null {
+  const at = resolve(root, path);
+  try {
+    return lstatIfExists(at) === null ? null : realpathSync(at);
+  } catch (error) {
+    throw new WorkspaceUnknown(
+      "the project checkout cannot be resolved; repair access or restore it, then retry",
+      error,
+    );
+  }
+}
+
 /**
  * The projects of the raw configuration `raw`, which reads as `config`, with one for each of the
  * checkouts `directories` that has no project yet. The options `values` are those of the only one.
@@ -147,10 +178,9 @@ export function planProjects(
         "the checkout belongs to another workspace: add --move to bring it over",
       );
     }
-    const found = Object.entries(config.projects).find(([, { path }]) => {
-      const at = resolve(root, path);
-      return existsSync(at) && realpathSync(at) === directory;
-    });
+    const found = Object.entries(config.projects).find(
+      ([, { path }]) => configuredRealpath(root, path) === directory,
+    );
     if (found !== undefined) {
       const conflicts = optionConflicts(...found, values);
       if (conflicts.length > 0) {

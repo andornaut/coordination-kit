@@ -5,6 +5,7 @@ import {
   closeSync,
   constants,
   fchmodSync,
+  fchownSync,
   fsyncSync,
   linkSync,
   openSync,
@@ -20,6 +21,8 @@ export type DurableStage = "synced" | "renamed";
 interface DurableOptions {
   /** File mode of the result, applied with fchmod so the umask does not narrow it. */
   readonly mode?: number;
+  /** Ownership of the result, applied with fchown before fchmod and publication. */
+  readonly owner?: { readonly uid: number; readonly gid: number };
   /** Publish only if the destination does not already exist. */
   readonly exclusive?: boolean;
   /** Test hook: called after the temp file is synced and after the rename. */
@@ -47,7 +50,7 @@ export function writeDurable(
   data: string | Uint8Array,
   options: DurableOptions = {},
 ): void {
-  const { exclusive = false, mode = DEFAULT_MODE, onStage } = options;
+  const { exclusive = false, mode = DEFAULT_MODE, onStage, owner } = options;
   const directory = dirname(path);
   const temp = join(
     directory,
@@ -58,6 +61,9 @@ export function writeDurable(
   let renamed = false;
   try {
     try {
+      if (owner !== undefined) {
+        fchownSync(fd, owner.uid, owner.gid);
+      }
       fchmodSync(fd, mode);
       let offset = 0;
       while (offset < bytes.length) {
@@ -94,11 +100,16 @@ export function writeJsonDurable(path: string, value: unknown, options: DurableO
 
 export class JsonFileError extends Error {
   readonly path: string;
+  /** The errno category, when the failure came from the filesystem. */
+  readonly code?: string;
 
-  constructor(path: string, message: string) {
+  constructor(path: string, message: string, code?: string) {
     super(`${path}: ${message}`);
     this.name = "JsonFileError";
     this.path = path;
+    if (code !== undefined) {
+      this.code = code;
+    }
   }
 }
 
@@ -126,7 +137,7 @@ function readText(path: string, missingOk: boolean): string | undefined {
     if (missingOk && code === "ENOENT") {
       return undefined;
     }
-    throw new JsonFileError(path, `cannot read (${code ?? "error"})`);
+    throw new JsonFileError(path, `cannot read (${code ?? "error"})`, code);
   }
 }
 

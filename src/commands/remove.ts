@@ -131,7 +131,7 @@ export async function leftOpen(
           {
             id,
             kind: "session-unknown",
-            settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
+            settle: "restore the session's running-state probe and run this again",
           },
         ];
       default:

@@ -47,6 +47,7 @@ import { OPEN_STATUSES } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import {
   committedCovers,
+  indexInvalid,
   isOpen,
   mainSuccessors,
   type MainWorkFile,
@@ -99,10 +100,14 @@ interface Target {
  * the summaries on that branch cover the item.
  */
 function workFileMissing(git: GitRunner, project: Project, id: string): ReasonedStoreError {
+  const covered = committedCovers(git, project);
+  if (covered === null) {
+    throw indexInvalid(`on ${project.branch}`);
+  }
   return new ReasonedStoreError(
     "work-file-missing",
     failureReason(
-      committedCovers(git, project)?.has(id)
+      covered.has(id)
         ? `docs/summaries of project ${project.id} covers this work; ` +
             `${workFilePath(project, id)} is in the Git history`
         : `${workFilePath(project, id)} is not committed on branch ${project.branch} of project ${project.id}; ` +

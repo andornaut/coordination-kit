@@ -1,9 +1,12 @@
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -617,5 +620,131 @@ describe("summary start and close", () => {
     expect(await codes()).toEqual([]);
     rmSync(join(fixture.kit, DOC("sk-0001")));
     expect(await codes()).toEqual(["summary-unlisted"]);
+  });
+
+  it("preflights local work paths before summary start and work new", async () => {
+    const fixture = closedFixture();
+    const outside = join(fixture.base, "outside.md");
+    writeFileSync(outside, "Keep me.\n");
+    const path = join(fixture.kit, DOC("sk-0003"));
+    rmSync(path);
+    symlinkSync(outside, path);
+
+    const started = await start(fixture, "--limit", "1");
+    expect(started.code).toBe(EXIT_INVALID);
+    expect(started.err).toContain("symbolic link");
+    expect(existsSync(join(fixture.kit, "docs/summaries/README.md"))).toBe(false);
+
+    const io = liveIo(fixture, fixture.kit);
+    expect(
+      await main(io, ["work", "new", "sk-9999", "--title", "Again", "--scope", "Reuse."]),
+    ).toBe(EXIT_INVALID);
+    expect(io.output().err).toContain("symbolic link");
+    expect(existsSync(join(fixture.kit, DOC("sk-9999")))).toBe(false);
+    expect(readFileSync(outside, "utf8")).toBe("Keep me.\n");
+  });
+
+  it("preflights local work paths before summary close writes or deletes", async () => {
+    const fixture = closedFixture();
+    summarized(fixture, "sk-0003");
+    const indexPath = join(fixture.kit, "docs/summaries/README.md");
+    const before = readFileSync(indexPath, "utf8");
+    const outside = join(fixture.base, "outside.md");
+    writeFileSync(outside, "Keep me.\n");
+    const path = join(fixture.kit, DOC("sk-0003"));
+    rmSync(path);
+    symlinkSync(outside, path);
+
+    const closed = await run(fixture, "close");
+    expect(closed.code).toBe(EXIT_INVALID);
+    expect(closed.err).toContain("symbolic link");
+    expect(readFileSync(indexPath, "utf8")).toBe(before);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(outside, "utf8")).toBe("Keep me.\n");
+    expect(existsSync(join(fixture.kit, DOC("sk-0001")))).toBe(true);
+  });
+
+  it("preflights summary file types before start writes", async () => {
+    const fixture = closedFixture();
+    const directory = join(fixture.kit, "docs/summaries");
+    const archive = join(directory, "archive");
+    mkdirSync(archive, { recursive: true });
+    const outside = join(fixture.base, "outside.md");
+    writeFileSync(outside, summary());
+    const target = join(directory, "rules.md");
+    symlinkSync(outside, target);
+
+    const linked = await run(fixture, "start", "--limit", "1");
+    expect(linked.code).toBe(EXIT_INVALID);
+    expect(linked.err).toContain("symbolic link");
+    expect(existsSync(join(directory, "README.md"))).toBe(false);
+    expect(lstatSync(archive).isDirectory()).toBe(true);
+    expect(readFileSync(outside, "utf8")).toBe(summary());
+
+    rmSync(target);
+    mkdirSync(target);
+    const nonRegular = await run(fixture, "start", "--limit", "1");
+    expect(nonRegular.code).toBe(EXIT_INVALID);
+    expect(nonRegular.err).toContain("not a regular file");
+    expect(existsSync(join(directory, "README.md"))).toBe(false);
+  });
+
+  it("preflights the summary index before close writes or deletes", async () => {
+    const fixture = closedFixture();
+    summarized(fixture, "sk-0003");
+    const indexPath = join(fixture.kit, "docs/summaries/README.md");
+    const outside = join(fixture.base, "outside.md");
+    const outsideText = "---\ncovers: sk-0003\n---\n\n# Outside\n";
+    writeFileSync(outside, outsideText);
+    rmSync(indexPath);
+    symlinkSync(outside, indexPath);
+
+    const closed = await run(fixture, "close");
+    expect(closed.code).toBe(EXIT_INVALID);
+    expect(closed.err).toContain("symbolic link");
+    expect(readFileSync(outside, "utf8")).toBe(outsideText);
+    expect(lstatSync(indexPath).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(fixture.kit, DOC("sk-0003")))).toBe(true);
+  });
+
+  it("preflights relink targets before close writes or deletes", async () => {
+    const fixture = closedFixture({
+      "docs/guide.md": "See [rule](work/sk-0003.md).\n",
+    });
+    summarized(fixture, "sk-0003");
+    const indexPath = join(fixture.kit, "docs/summaries/README.md");
+    const before = "---\ncovers: sk-0003\n---\n\n# Stale\n";
+    writeFileSync(indexPath, before);
+    const guide = join(fixture.kit, "docs/guide.md");
+    const outside = join(fixture.base, "outside.md");
+    const outsideText = "See [rule](work/sk-0003.md).\n";
+    writeFileSync(outside, outsideText);
+    rmSync(guide);
+    symlinkSync(outside, guide);
+
+    const closed = await run(fixture, "close");
+    expect(closed.code).toBe(EXIT_INVALID);
+    expect(closed.err).toContain("symbolic link");
+    expect(readFileSync(indexPath, "utf8")).toBe(before);
+    expect(readFileSync(outside, "utf8")).toBe(outsideText);
+    expect(lstatSync(guide).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(fixture.kit, DOC("sk-0003")))).toBe(true);
+  });
+
+  it("allows real summary directories in start and close", async () => {
+    const fixture = closedFixture();
+    const archive = join(fixture.kit, "docs/summaries/archive");
+    mkdirSync(archive, { recursive: true });
+    const notes = join(archive, "notes.md");
+    writeFileSync(notes, "Notes\n");
+
+    expect((await run(fixture, "start", "--limit", "1")).code).toBe(EXIT_OK);
+    writeFileSync(join(fixture.kit, "docs/summaries/rules.md"), summary("- A rule (sk-0003).\n"));
+    expect(await run(fixture, "close")).toMatchObject({
+      code: EXIT_OK,
+      json: { deleted: ["sk-0003"], problems: [] },
+    });
+    expect(lstatSync(archive).isDirectory()).toBe(true);
+    expect(readFileSync(notes, "utf8")).toBe("Notes\n");
   });
 });

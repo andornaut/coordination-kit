@@ -1,11 +1,36 @@
 // The root a command runs against. A folder in a linked worktree is never a root of its own: the
 // same folder of its repository's primary checkout is, so that one repository has one store.
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, type Stats } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { STATE_DIR_NAME } from "../configuration/layout.ts";
 import { workspaceOf } from "../configuration/workspaceLink.ts";
 import { systemGit } from "../git.ts";
+
+/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
+function lstatIfExists(path: string): Stats | null {
+  const at = resolve(path);
+  try {
+    return lstatSync(at);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    const parent = dirname(at);
+    if (parent === at || lstatIfExists(parent) === null) {
+      return null;
+    }
+    // A parent entry exists. Resolving it distinguishes a missing final entry from a dangling
+    // parent symlink, which also reports ENOENT for the full path.
+    realpathSync(parent);
+    return null;
+  }
+}
+
+/** The real path at `path`, or null only for a confirmed absence. */
+function realpathIfExists(path: string): string | null {
+  return lstatIfExists(path) === null ? null : realpathSync(path);
+}
 
 /** The nearest folder at or above `path` that holds a `.git` entry, when that entry is a file. */
 function linkedTop(path: string): string | null {
@@ -66,5 +91,5 @@ export function commandRoot(
     return rootAt(env, resolve(cwd, given));
   }
   const folder = rootAt(env, cwd);
-  return (existsSync(folder) ? workspaceOf(folder) : null) ?? folder;
+  return (realpathIfExists(folder) === null ? null : workspaceOf(folder)) ?? folder;
 }

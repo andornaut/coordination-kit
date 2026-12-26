@@ -23,7 +23,8 @@ import { resumeWakes } from "../wake.ts";
 
 /** The roles and sessions of `layout`, keyed for the launch layer. */
 function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
-  const all = { addresses: [], harness: undefined };
+  // Launch consumes roles, sessions and instructions, not branch, so it needs no Git read.
+  const all = { addresses: [], harness: undefined, resolveBranches: false };
   const { codexControlSocket, projects, revision, roles, root } = sessionList(
     layout,
     readRegistry(layout),

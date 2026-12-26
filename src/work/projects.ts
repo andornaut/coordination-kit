@@ -1,12 +1,18 @@
 // The configured projects as work sees them. A project is a directory inside some Git checkout, and
 // several projects may share one checkout. Each project keeps its work files in `<project
 // path>/docs/work/` on its checkout's default branch, and its store records under the project ID.
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { slugProblem } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
-import { type GitRunner, outsideRepository, type Worktree, worktreeAt } from "../core/git.ts";
+import {
+  GitError,
+  type GitRunner,
+  outsideRepository,
+  type Worktree,
+  worktreeAt,
+} from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import type { Renames } from "../store/renames.ts";
 import { projectUnknown, ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -22,13 +28,13 @@ export interface Project {
   readonly path: string;
   /** The main checkout holding the project, or null when it cannot be read. */
   readonly checkout: string | null;
-  /** The checkout's default branch, as `defaultBranch` describes. */
+  /** The checkout's default branch, or the fallback marked unavailable by `reason`. */
   readonly branch: string;
   /** Where `branch` came from. */
   readonly branchSource: BranchSource;
-  /** The checkout's Git remotes, in Git's order; empty when none or the checkout cannot be read. */
+  /** The checkout's Git remotes, in Git's order; empty when none or made unknown by a failure. */
   readonly remotes: readonly string[];
-  /** The checkout's only remote, which publishes the default branch; null with none or several. */
+  /** The checkout's only remote; null with none, several or a failure that leaves it unknown. */
   readonly remote: string | null;
   /** The project directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
@@ -39,16 +45,14 @@ export interface Project {
   readonly renames?: () => Renames | undefined;
   /** Why the project cannot be read, or null. */
   readonly reason: string | null;
-  /**
-   * Whether `reason` is a Git failure reading a project directory inside a repository, which a
-   * retry may clear.
-   */
+  /** Whether `reason` is an unexpected project read failure, which a retry may clear. */
   readonly gitFailed?: boolean;
 }
 
 /**
  * Where a project's default branch came from: the HEAD ref of the checkout's only remote, or `main`
- * when the checkout has no remote or several, the remote has no HEAD ref, or nothing can be read.
+ * when the checkout has no remote or several, or the remote has no HEAD ref. A failed resolution
+ * sets `Project.reason`.
  */
 type BranchSource = "remote" | "fallback";
 
@@ -58,30 +62,46 @@ interface CheckoutBranch {
   readonly remote: string | null;
   readonly branch: string;
   readonly source: BranchSource;
+  /** Why the checkout's remotes or default branch could not be read, or null. */
+  readonly reason: string | null;
 }
 
-/** The remotes of a checkout, in Git's order; none when they cannot be read. */
+/** The remotes of a checkout, in Git's order. */
 function checkoutRemotes(git: GitRunner, checkout: string): string[] {
-  const remotes = gitLine(git, checkout, ["remote"]);
-  return remotes === null || remotes === "" ? [] : remotes.split("\n");
+  const remotes = git(checkout, ["remote"]).trim();
+  return remotes === "" ? [] : remotes.split("\n");
 }
 
 /**
  * The default branch of the primary checkout `checkout`: the branch
  * `refs/remotes/<remote>/HEAD` points to, where `<remote>` is the checkout's only remote, else
- * `main`. A ref that cannot be read counts as unset.
+ * `main`. Only a ref Git confirms as unset counts as absent; any other failure is the reason.
  */
 function defaultBranch(git: GitRunner, checkout: string | null): CheckoutBranch {
-  const remotes = checkout === null ? [] : checkoutRemotes(git, checkout);
-  const remote = remotes.length === 1 ? remotes[0]! : null;
-  if (checkout !== null && remote !== null) {
-    const prefix = `refs/remotes/${remote}/`;
-    const target = gitLine(git, checkout, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
-    if (target?.startsWith(prefix) === true && target.length > prefix.length) {
-      return { branch: target.slice(prefix.length), remote, remotes, source: "remote" };
+  let remotes: readonly string[] = [];
+  let remote: string | null = null;
+  try {
+    if (checkout !== null) {
+      remotes = checkoutRemotes(git, checkout);
+      remote = remotes.length === 1 ? remotes[0]! : null;
+      if (remote !== null) {
+        const prefix = `refs/remotes/${remote}/`;
+        const target = gitLine(git, checkout, ["symbolic-ref", "--quiet", `${prefix}HEAD`]);
+        if (target?.startsWith(prefix) === true && target.length > prefix.length) {
+          return {
+            branch: target.slice(prefix.length),
+            reason: null,
+            remote,
+            remotes,
+            source: "remote",
+          };
+        }
+      }
     }
+    return { branch: "main", reason: null, remote, remotes, source: "fallback" };
+  } catch (error) {
+    return { branch: "main", reason: errorText(error), remote, remotes, source: "fallback" };
   }
-  return { branch: "main", remote, remotes, source: "fallback" };
 }
 
 /**
@@ -101,19 +121,22 @@ export function projectRemote(project: Pick<Project, "remote" | "remotes">): str
 function gitLine(git: GitRunner, checkout: string, args: readonly string[]): string | null {
   try {
     return git(checkout, args).trim();
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) {
+      return null;
+    }
+    throw error;
   }
 }
 
-/** A Git failure reading a project's checkout: the transient `project-git-failed`. */
+/** An unexpected failure reading a project's checkout: the transient `project-git-failed`. */
 export function projectGitFailed(error: unknown): ReasonedStoreError {
   return new ReasonedStoreError("project-git-failed", failureReason(errorText(error)));
 }
 
 /**
- * The project's checkout. A Git failure reading it is the transient `project-git-failed`; a project
- * directory that is missing, outside every repository or outside its checkout is
+ * The project's checkout. An unexpected failure reading it is the transient `project-git-failed`;
+ * a project directory that is missing, outside every repository or outside its checkout is
  * `project-unavailable`.
  */
 export function projectCheckout(project: Project): string {
@@ -129,8 +152,11 @@ export function projectCheckout(project: Project): string {
 function real(path: string): string | null {
   try {
     return realpathSync(path);
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw error;
   }
 }
 
@@ -186,7 +212,22 @@ export function listProjects(
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([id, entry]) => {
       const location = resolve(layout.root, entry.path);
-      const path = real(location) ?? location;
+      let path = location;
+      let checkout: string | null = null;
+      let top: string | null = null;
+      let reason: string | null = null;
+      let gitFailed = false;
+      try {
+        path = real(location) ?? location;
+        if (statSync(path, { throwIfNoEntry: false }) === undefined) {
+          reason = "project-path-missing";
+        } else {
+          ({ checkout, top } = worktreeAt(git, path));
+        }
+      } catch (error) {
+        reason = errorText(error);
+        gitFailed = !outsideRepository(error);
+      }
       const base = {
         defaultRole: entry.defaultRole,
         id,
@@ -195,35 +236,26 @@ export function listProjects(
         roles: entry.roles,
         ...(renames === undefined ? {} : { renames }),
       };
-      let checkout: string | null = null;
-      let top: string | null = null;
-      let reason: string | null = null;
-      let gitFailed = false;
-      if (!existsSync(path)) {
-        reason = "project-path-missing";
-      } else {
-        try {
-          ({ checkout, top } = worktreeAt(git, path));
-        } catch (error) {
-          reason = errorText(error);
-          gitFailed = !outsideRepository(error);
-        }
-      }
       const inside = checkout === null || top === null ? null : within(top, path);
       if (reason === null && (checkout === null || inside === null)) {
         reason = "project-checkout-unavailable";
       }
-      const { branch, remote, remotes, source } = branchOf(reason === null ? checkout : null);
+      const found = branchOf(reason === null ? checkout : null);
+      if (found.reason !== null) {
+        reason = found.reason;
+        gitFailed = true;
+      }
+      const available = reason === null;
       return {
         ...base,
-        branch,
-        branchSource: source,
-        checkout: reason === null ? checkout : null,
+        branch: found.branch,
+        branchSource: found.source,
+        checkout: available ? checkout : null,
         ...(gitFailed ? { gitFailed } : {}),
         reason,
-        remote,
-        remotes,
-        within: inside ?? "",
+        remote: found.remote,
+        remotes: found.remotes,
+        within: available ? (inside ?? "") : "",
       };
     });
 }
@@ -259,14 +291,22 @@ export function projectAt(
   projects: readonly Project[],
   cwd: string,
 ): Project | undefined {
-  const here = real(cwd);
+  let here: string | null;
+  try {
+    here = real(cwd);
+  } catch (error) {
+    throw projectGitFailed(error);
+  }
   if (here === null) {
     return undefined;
   }
   let worktree: Worktree | null = null;
   try {
     worktree = worktreeAt(git, here);
-  } catch {
+  } catch (error) {
+    if (!outsideRepository(error)) {
+      throw projectGitFailed(error);
+    }
     // Outside Git: only plain directory containment applies.
   }
   const inside = worktree === null ? null : within(worktree.top, here);

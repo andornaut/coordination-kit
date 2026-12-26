@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { ReasonedStoreError } from "../store/types.ts";
 import { type Entry, type Item, type Journal, validate, validItems } from "./journal.ts";
-import { combine, gitFailure, reconcile } from "./sync.ts";
+import { combine, gitFailure, reconcile, transport } from "./sync.ts";
 
 const PROJECT = "sample-kit";
 const OWNER = PROJECT;
@@ -188,6 +192,66 @@ describe("journal validation", () => {
         "such as ck-0001",
     );
     expect([...validItems(items, PROJECT).keys()]).toEqual(["sk-0001"]);
+  });
+});
+
+describe("Git query statuses", () => {
+  const tip = "a".repeat(40);
+
+  function withGit(
+    status: number | null,
+    body: (git: ReturnType<typeof transport>, root: string) => void,
+  ) {
+    const root = mkdtempSync(join(tmpdir(), "ck-sync-status-"));
+    try {
+      let path = join(root, "missing");
+      if (status !== null) {
+        const bin = join(root, "bin");
+        mkdirSync(bin);
+        writeFileSync(
+          join(bin, "git"),
+          `#!/bin/sh\necho "$@" > "$CK_SYNC_ARGS"\nexit ${status}\n`,
+          { mode: 0o755 },
+        );
+        path = bin;
+      }
+      body(
+        transport(
+          root,
+          { PATH: path, CK_SYNC_ARGS: join(root, "args") },
+          "origin",
+          "refs/heads/coordination-kit-work",
+        ),
+        root,
+      );
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  }
+
+  it("returns false only for the expected status 1", () => {
+    withGit(0, (git) => expect(git.has(tip)).toBe(true));
+    withGit(1, (git) => expect(git.has(tip)).toBe(false));
+    for (const status of [2, 128]) {
+      withGit(status, (git) =>
+        expect(reason(() => git.has(tip))).toBe("work-git-failed: git rev-parse"),
+      );
+    }
+  });
+
+  it("uses a quiet revision query that confirms a missing commit with status 1", () => {
+    withGit(1, (git, root) => {
+      expect(git.has(tip)).toBe(false);
+      expect(readFileSync(join(root, "args"), "utf8").trim()).toBe(
+        `rev-parse --verify --quiet ${tip}^{commit}`,
+      );
+    });
+  });
+
+  it("propagates a spawn failure", () => {
+    withGit(null, (git) =>
+      expect(reason(() => git.has(tip))).toBe("work-git-failed: git rev-parse"),
+    );
   });
 });
 

@@ -164,6 +164,47 @@ it("exits 1 while another sync holds the lock and reads a cursor with a retired 
   }
 });
 
+it("refuses malformed cursors with sanitized domain errors", async () => {
+  const { a, cleanup } = await fixture(true);
+  try {
+    const cursor = cursorPath(loadLayout(a.cwd).varDir, "sample");
+    const marker = "cursor-private-marker";
+    a.start("sample-0001");
+    writeFileSync(cursor, `{"repository":"sample","marker":"${marker}"`);
+    const transition = await a.invoke("work", "block", "sample-0001", "--reason", "Paused");
+    expect(transition).toMatchObject({ code: 1, err: "" });
+    expect(JSON.parse(transition.out).sync).toMatchObject({
+      code: "work-cursor-invalid",
+      status: "refused",
+    });
+    expect(transition.out).not.toContain(marker);
+    const explicit = await a.invoke("work", "sync");
+    expect(explicit.code).toBe(3);
+    expect(explicit.err).toContain('"error":"work-cursor-invalid"');
+    expect(explicit.err).not.toContain(marker);
+
+    const valid = { repository: "sample", schema: 1, tip: null };
+    const malformed: unknown[] = [
+      null,
+      [],
+      { repository: "sample", schema: 1 },
+      { ...valid, tip: "not-a-commit" },
+      { ...valid, conflicts: "sample-0001" },
+      { ...valid, conflicts: ["not a work ID"] },
+      { ...valid, conflicts: ["sample-0001", "sample-0001"] },
+    ];
+    for (const value of malformed) {
+      writeFileSync(cursor, JSON.stringify(value));
+      // eslint-disable-next-line no-await-in-loop
+      const result = await a.invoke("work", "sync");
+      expect(result).toMatchObject({ code: 3, out: "" });
+      expect(result.err).toContain('"error":"work-cursor-invalid"');
+    }
+  } finally {
+    cleanup();
+  }
+}, 30_000);
+
 it("keeps offline work, syncs two clones and holds a conflict until it is resolved", async () => {
   const { a, b, cleanup } = await fixture(true);
   const state = async (clone: typeof a, id: string) =>
@@ -738,6 +779,45 @@ describe("work sync against the work file on main", () => {
     }
   });
 });
+
+it("refuses malformed journal JSON with sanitized domain errors", async () => {
+  const { a, cleanup } = await fixture(true);
+  try {
+    a.start("sample-0001");
+    const { tip } = await a.ok("work", "sync");
+    const marker = "journal-private-marker";
+    let parent = tip;
+    for (const raw of ["null", "[]", `{"entries":${marker}}`]) {
+      const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+        cwd: a.cwd,
+        encoding: "utf8",
+        input: raw,
+      }).trim();
+      const tree = execFileSync("git", ["mktree"], {
+        cwd: a.cwd,
+        encoding: "utf8",
+        input: `100644 blob ${blob}\tsample-0001.json\n`,
+      }).trim();
+      const broken = a.git("commit-tree", tree, "-p", parent, "-m", "Malformed journal");
+      a.git("push", "origin", `${broken}:refs/heads/coordination-kit-work`);
+      parent = broken;
+      // eslint-disable-next-line no-await-in-loop
+      const result = await a.invoke("work", "sync");
+      expect(result).toMatchObject({ code: 3, out: "" });
+      expect(result.err).toContain('"error":"work-journal-item-invalid"');
+      expect(result.err).not.toContain(marker);
+    }
+    const transition = await a.invoke("work", "block", "sample-0001", "--reason", "Paused");
+    expect(transition).toMatchObject({ code: 1, err: "" });
+    expect(JSON.parse(transition.out).sync).toMatchObject({
+      code: "work-journal-item-invalid",
+      status: "refused",
+    });
+    expect(transition.out).not.toContain(marker);
+  } finally {
+    cleanup();
+  }
+}, 30_000);
 
 it("restarts from an old journal whose items break the current rules", async () => {
   const { a, cleanup } = await fixture(true);

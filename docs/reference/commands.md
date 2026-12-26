@@ -452,7 +452,7 @@ the registry keeps its sessions has those sessions removed.
   | Kind              | ID                | Blocks while                                                                                                                         |
   | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
   | `session`         | ADDRESS (HARNESS) | A session of the project is known to run.                                                                                            |
-  | `session-unknown` | ADDRESS (HARNESS) | The Codex control socket does not answer, so whether the session runs is unknown.                                                    |
+  | `session-unknown` | ADDRESS (HARNESS) | The running-state probe is unavailable, so whether the session runs is not known.                                                    |
   | `work`            | `PROJECT:WORK_ID` | A work item of the project, or owned by one of its roles, is started and unfinished, and no summary on the default branch covers it. |
 
   `work close` reads the item's work file through its configured project, so started work is settled
@@ -677,8 +677,9 @@ and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its
 (Vibe). A Claude session without a wake server file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
 go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
-keep a rename or `project remove` from proceeding. It is unknown whether a Codex session runs while the control
-socket does not answer. The kit checks this only when it is needed.
+keep a rename or `project remove` from proceeding. For Codex, the state is unknown while the control
+socket does not answer; for a wake server, it is unknown while its status or process cannot be read.
+The kit checks this only when it is needed.
 
 ### session join
 

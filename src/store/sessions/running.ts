@@ -1,7 +1,7 @@
 // Whether a session runs: its wake server's process lives (Claude, Pi and Pi Roam), the Codex
 // control socket lists its thread as loaded (Codex), or its live marker exists (Vibe). A Claude
 // session that never started a wake server runs while its conversation exists.
-import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
@@ -43,8 +43,8 @@ export function claudeExists(env: NodeJS.ProcessEnv, conversation: string): bool
 
 /**
  * Whether a session runs: true or false, null when unknown because the Codex control socket does
- * not answer, or "assumed" for a Claude session without a wake server file whose conversation
- * exists or cannot be looked up.
+ * not answer or a wake server's status or process cannot be read, or "assumed" for a Claude
+ * session without a wake server file whose conversation exists or cannot be looked up.
  */
 export type RunState = boolean | null | "assumed";
 
@@ -54,8 +54,8 @@ export function mayHold(state: RunState): boolean {
 }
 
 /**
- * A session messages are offered to and wakes go to: one known to run, or a Codex session whose
- * state is unknown. One only assumed to run is not.
+ * A session messages are offered to and wakes go to: one known to run or whose state is unknown.
+ * One only assumed to run is not.
  */
 export function reachable(state: RunState): boolean {
   return state === true || state === null;
@@ -86,10 +86,21 @@ export function offerTarget(
 }
 
 function claudeRunning(context: RunningContext, session: SessionRecord): RunState {
-  if (existsSync(wakeServerPath(context.layout, session.name))) {
-    return wakeServerLive(context.layout, session.name);
+  const state = wakeServerLive(context.layout, session.name);
+  if (state !== false) {
+    return state;
   }
-  // Transcripts that cannot be read prove nothing, so the session is not taken as stopped.
+  try {
+    // An existing entry, including a symlink, is not the absent status that permits this fallback.
+    lstatSync(wakeServerPath(context.layout, session.name));
+    return state;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      return null;
+    }
+  }
+  // Without a status file, transcripts that cannot be read prove nothing, so the session is not
+  // taken as stopped.
   return claudeExists(context.env, session.conversation) === false ? false : "assumed";
 }
 

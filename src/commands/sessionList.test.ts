@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, type Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   CLAUDE_COORDINATOR,
@@ -313,5 +313,41 @@ describe("session list default branch", () => {
     expect(await branch(root)).toBe("develop");
     git(root, "remote", "add", "origin", join(root, "unused-remote"));
     expect(await branch(root)).toBe("main");
+  });
+
+  it("refuses an unexpected resolution failure instead of printing fallback main", async () => {
+    const { base, root } = fixture();
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const tools = join(base, "tools");
+    mkdirSync(tools);
+    const wrapper = join(tools, "git");
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh
+for argument in "$@"; do
+  if [ "$argument" = "remote" ]; then
+    printf '%s\\n' 'fatal: synthetic remote failure' >&2
+    exit 128
+  fi
+done
+exec "$REAL_GIT" "$@"
+`,
+    );
+    chmodSync(wrapper, 0o755);
+    const result = await runWith(
+      {
+        CODEX_CONTROL_SOCKET: SOCKET,
+        PATH: `${tools}:${process.env.PATH}`,
+        REAL_GIT: realGit,
+      },
+      sessionListCommand,
+      root,
+    );
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.json).toBeNull();
+    // Exit 1 failures are text in both formats; only exit 3 refusals are JSON.
+    expect(result.err).toBe(
+      "coordination-kit: project-git-failed: git-failed: fatal: synthetic remote failure\n",
+    );
   });
 });

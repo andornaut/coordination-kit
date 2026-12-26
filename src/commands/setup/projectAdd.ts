@@ -82,7 +82,7 @@ function planFiles(
   config: WorkspaceConfig,
   added: readonly AddedProject[],
 ): () => { readonly commit: readonly string[]; readonly files: readonly File[] } {
-  const work = added.map(({ path }) => workFolder(path)).filter(({ missing }) => missing);
+  const work = added.map(({ path }) => workFolder(path)).filter(({ keepMissing }) => keepMissing);
   const roles = added.flatMap(({ project }) => config.projects[project]!.roles);
   const instructions = roleInstructionsPlan(realpathSync(context.layout.root), config, roles);
   const writeCheckouts = planCheckouts(context, config);

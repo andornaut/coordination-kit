@@ -6,10 +6,12 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
-import type { DkPort } from "../types.ts";
+import type { DkPort, ProcessResult } from "../types.ts";
 import {
   deliveryCheck,
   deliveryDiagnostics,
+  observeDelivery,
+  runnerVerified,
   startManagedRunner,
   stopManagedRunner,
   workspaceDk,
@@ -208,6 +210,88 @@ test("status distinguishes configured delivery from persisted runtime controls",
   ]);
 });
 
+test("status refuses a missing or malformed projects report", () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  const reports: unknown[] = [
+    { runner: status.runner },
+    { ...status, projects: null },
+    { ...status, projects: {} },
+    { ...status, projects: [null] },
+    { ...status, projects: [{}] },
+    { ...status, projects: [{ projectId: 7 }] },
+  ];
+  for (const report of reports) {
+    const observation = deliveryDiagnostics(
+      { dk: () => ({ status: 0, stdout: JSON.stringify(report) }), env },
+      root,
+    );
+    assert.equal(observation.runner.status, "unavailable");
+    assert.match(String(observation.runner.reason), /project/);
+    assert.deepEqual(observation.projects, []);
+  }
+  const empty = deliveryDiagnostics(
+    {
+      dk: () => ({ status: 0, stdout: JSON.stringify({ ...status, projects: [] }) }),
+      env,
+    },
+    root,
+  );
+  assert.equal(empty.runner.status, "running");
+  assert.deepEqual(empty.projects, []);
+});
+
+test("read-only status retains only a fully valid exit-1 partial report", async () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  status.projects = [
+    {
+      projectId: "partial",
+      deliveryMode: "future",
+      control: { desired: { state: "future" } },
+    },
+  ];
+  const report: ProcessResult = {
+    status: 1,
+    stdout: JSON.stringify(status),
+    stderr: "source unavailable",
+  };
+  const partial = await observeDelivery({ dk: () => report, env }, root, 300);
+  assert.deepEqual(partial.runner, {
+    status: "unavailable",
+    reason: "delivery-kit status failed: source unavailable",
+  });
+  assert.equal(partial.partial, true);
+  assert.deepEqual(partial.projects, [
+    { project: "partial", deliveryMode: null, desiredState: null, nextDelivery: null },
+  ]);
+
+  const invalid: ProcessResult[] = [
+    { status: 2, stdout: JSON.stringify(status), stderr: "" },
+    { status: 1, stdout: "", stderr: "no report" },
+    { status: 1, stdout: "{", stderr: "" },
+    { status: 1, stdout: JSON.stringify({ runner: status.runner }), stderr: "" },
+    { status: 1, stdout: JSON.stringify({ runner: {}, projects: [] }), stderr: "" },
+    {
+      status: 1,
+      stdout: JSON.stringify({ ...status, projects: [{ projectId: "valid" }, {}] }),
+      stderr: "",
+    },
+    {
+      status: 1,
+      stdout: JSON.stringify(status),
+      stderr: "",
+      error: new Error("spawn failed"),
+    },
+  ];
+  const observations = await Promise.all(
+    invalid.map((result) => observeDelivery({ dk: () => result, env }, root, 300)),
+  );
+  for (const observation of observations) {
+    assert.equal(observation.runner.status, "unavailable");
+    assert.equal(observation.partial, undefined);
+    assert.deepEqual(observation.projects, []);
+  }
+});
+
 test("start starts a stopped runner, keeps a running one and reports the refusals", () => {
   const ports = {
     ...replay("dk-status-stopped", "dk-runner-start", "dk-status-running"),
@@ -266,6 +350,52 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
       reason: `delivery-kit runner start failed: ${captured["dk-runner-start-check-problem"]!.stderr.trim()}`,
     },
   );
+});
+
+test("start and verification require exit 0 when status prints a report", () => {
+  const stopped = captured["dk-status-stopped"]!.stdout;
+  const running = captured["dk-status-running"]!.stdout;
+  for (const status of [1, 2]) {
+    const calls: string[][] = [];
+    const dk: DkPort = (args) => {
+      calls.push(args);
+      return { status, stdout: stopped, stderr: "partial status" };
+    };
+    const started = startManagedRunner({ dk, env }, root, ["ws"]);
+    assert.equal(started.action, "blocked");
+    assert.match(String(started.reason), /delivery-kit status failed: partial status/);
+    assert.equal(calls.length, 1);
+    assert.throws(
+      () =>
+        runnerVerified(
+          { dk: () => ({ status, stdout: running, stderr: "partial status" }), env },
+          root,
+          220,
+        ),
+      /delivery-kit status failed: partial status/,
+    );
+  }
+});
+
+test("startup verification requires exit 0 when status prints a report", () => {
+  const replies = [
+    captured["dk-status-stopped"]!,
+    captured["dk-runner-start"]!,
+    {
+      status: 1,
+      stdout: captured["dk-status-running"]!.stdout,
+      stderr: "partial status",
+    },
+  ];
+  const calls: string[][] = [];
+  const dk: DkPort = (args) => {
+    calls.push(args);
+    return replies.shift()!;
+  };
+  const result = startManagedRunner({ dk, env }, root, ["ws"]);
+  assert.equal(result.action, "blocked");
+  assert.match(String(result.reason), /delivery-kit status failed: partial status/);
+  assert.equal(calls.length, 3);
 });
 
 test("stop accepts the signal and none receipts and reports its problems", () => {

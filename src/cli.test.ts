@@ -1,15 +1,16 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { main } from "./cli.ts";
+import { main, pinnedCli } from "./cli.ts";
 import { parseOptions, Usage } from "./commands/args.ts";
 import { SPECS } from "./commands/spec.ts";
+import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
-import { coordinatorConfig, makeFixture } from "./core/testFixtures.ts";
+import { coordinatorConfig, makeFixture, scratchDirectory } from "./core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "./registry/testRegistry.ts";
 import { runCli } from "./testCli.ts";
 
@@ -301,5 +302,75 @@ describe("root", () => {
     expect(
       await list("/nonexistent", { COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root }),
     ).not.toBe(EXIT_OK);
+  });
+});
+
+describe("pinned CLI", () => {
+  const METADATA_ERROR =
+    "the pinned package.json is missing, broken or unreadable: reinstall the pinned package";
+  const DIST_ERROR =
+    "the pinned dist/cli.js is missing or unreadable: reinstall the pinned package";
+  const CALLING_ERROR =
+    "the calling dist/cli.js is missing or unreadable: reinstall the calling package";
+
+  const calling = (root: string): string => {
+    const entry = join(root, "calling/dist/cli.js");
+    mkdirSync(join(root, "calling/dist"), { recursive: true });
+    writeFileSync(entry, "");
+    return entry;
+  };
+  const install = (root: string, metadata: string | undefined, cli = true): string => {
+    const directory = join(root, "node_modules", PACKAGE);
+    mkdirSync(join(directory, "dist"), { recursive: true });
+    if (metadata !== undefined) {
+      writeFileSync(join(directory, "package.json"), metadata);
+    }
+    if (cli) {
+      writeFileSync(join(directory, "dist/cli.js"), "");
+    }
+    return join(directory, "dist/cli.js");
+  };
+  const select = (root: string, entry: string, argv: readonly string[] = ["status"]) =>
+    pinnedCli({ cwd: root, entry, env: {} }, argv);
+
+  it("falls back for package absence, not for missing metadata", () => {
+    const { root } = makeFixture();
+    expect(select(root, join(root, "absent-call.js"))).toBeUndefined();
+    install(root, undefined);
+    expect(() => select(root, calling(root))).toThrow(METADATA_ERROR);
+  });
+
+  it.each(["{", "null", '{"version":1}'])("refuses broken metadata %s", (metadata) => {
+    const { root } = makeFixture();
+    const entry = calling(root);
+    install(root, metadata);
+    expect(() => select(root, entry)).toThrow(METADATA_ERROR);
+  });
+
+  it("refuses a missing pinned or calling dist/cli.js", () => {
+    const { root } = makeFixture();
+    const entry = calling(root);
+    install(root, '{"type":"module"}', false);
+    expect(() => select(root, entry)).toThrow(DIST_ERROR);
+    install(root, '{"type":"module"}');
+    expect(() => select(root, join(root, "absent-call.js"))).toThrow(CALLING_ERROR);
+  });
+
+  it("hands over to another realpath and runs the same realpath itself", () => {
+    const { root } = makeFixture();
+    const pinned = install(root, '{"type":"module"}');
+    expect(select(root, calling(root))).toBe(realpathSync(pinned));
+    expect(select(root, pinned)).toBeUndefined();
+  });
+
+  it("leaves option and root errors to main", () => {
+    const { root } = makeFixture();
+    const entry = calling(root);
+    install(root, "{");
+    expect(select(root, entry, ["--format", "yaml", "status"])).toBeUndefined();
+    const linked = scratchDirectory("ck-pinned-root-");
+    mkdirSync(join(linked, ".coordination-kit"));
+    writeFileSync(join(linked, ".coordination-kit/workspace.json"), "{");
+    expect(select(linked, entry)).toBeUndefined();
   });
 });

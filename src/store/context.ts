@@ -121,23 +121,29 @@ export function clearedClaudeSession(
 
 /**
  * The renames the store's journal records, read once on first use. A store that cannot be read
- * records none.
+ * refuses the same error on every call; an absent store has no renames.
  */
 export function journalRenames(layout: Layout): () => Renames | undefined {
   let read = false;
   let renames: Renames | undefined;
+  let failure: { readonly error: unknown } | undefined;
   return () => {
     if (!read) {
       read = true;
-      let store: Store | null = null;
       try {
-        store = Store.readLayout(layout);
-        renames = store?.renames();
-      } catch {
-        renames = undefined;
-      } finally {
-        store?.close();
+        let store: Store | null = null;
+        try {
+          store = Store.readLayout(layout);
+          renames = store?.renames();
+        } finally {
+          store?.close();
+        }
+      } catch (error) {
+        failure = { error };
       }
+    }
+    if (failure !== undefined) {
+      throw failure.error;
     }
     return renames;
   };

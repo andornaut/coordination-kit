@@ -131,8 +131,15 @@ The state directory `.coordination-kit/` is ignored by Git, so back it up separa
 repository. `coordination-kit store verify` verifies the event hash chain and writes nothing.
 
 A journal that cannot be read refuses with `journal-corrupt` or `journal-chain-broken`, and
-`coordination-kit status` reports the store as unavailable with that code. To restore, replace
-`.coordination-kit/` with the backup copy, then run `coordination-kit store verify`.
+`coordination-kit status` reports the store as unavailable with that code. To restore:
+
+1. Stop every kit session and all Delivery Kit writers, and confirm they have stopped.
+2. Identify the known-good backup outside the checkout; do not overwrite it.
+3. If the current state must be preserved, move `.coordination-kit/` to a separate recovery directory
+   outside the checkout.
+4. Restore the known-good backup as `.coordination-kit/` with its original ownership and modes.
+5. Run `coordination-kit store verify` and check that ownership and modes match the known-good backup
+   before restarting any kit session or Delivery Kit writer.
 
 ## Remove a project
 

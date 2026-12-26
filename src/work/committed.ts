@@ -2,7 +2,7 @@
 // the working tree.
 import { basename, posix } from "node:path";
 
-import { blobAt, type GitRunner, readFilesAt, refTip } from "../core/git.ts";
+import { blobAt, GitError, type GitRunner, readFilesAt, refTip } from "../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import {
   CONVENTION_FILE,
@@ -19,6 +19,7 @@ import {
   type Project,
   projectCheckout,
   projectGitFailed,
+  projectRemote,
   workDirectory,
   workFilePath,
 } from "./projects.ts";
@@ -31,54 +32,73 @@ export interface MainWorkFile {
   readonly title: string | null;
 }
 
+function invalidMainWorkFile(project: Project, id: string, reason: string): ReasonedStoreError {
+  const path = workFilePath(project, id);
+  return new ReasonedStoreError(
+    "work-file-invalid",
+    failureReason(`${path} on ${defaultBranchRef(project)}: ${reason}`),
+  );
+}
+
+/** Validate committed work-file text; null names a path that is not a regular file. */
+export function parseMainWorkFile(project: Project, id: string, text: string | null): MainWorkFile {
+  if (text === null) {
+    throw invalidMainWorkFile(project, id, "not a regular file");
+  }
+  const parsed = parseFrontMatter(text);
+  if (parsed === null) {
+    throw invalidMainWorkFile(project, id, "no front matter");
+  }
+  if (parsed.problems.length > 0) {
+    throw invalidMainWorkFile(project, id, parsed.problems.join("; "));
+  }
+  const { fields } = parsed;
+  const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
+  if (value("id") !== id) {
+    throw invalidMainWorkFile(project, id, `id is ${value("id") ?? "missing"}, not ${id}`);
+  }
+  return {
+    fields,
+    path: workFilePath(project, id),
+    status: value("status"),
+    text,
+    title: value("title"),
+  };
+}
+
 /**
  * `<project path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when
- * the checkout cannot be read, the branch has no commit or it has no such path. A path that is not
- * a regular file, a file without valid front matter or naming another ID, and a Git failure reading
- * it are `work-file-invalid`, whose reason names the cause.
+ * the checkout is confirmed unavailable, the branch has no commit or it has no such path. An
+ * unexpected resolution failure refuses through `projectCheckout`. A path that is not a regular
+ * file, a file without valid front matter or naming another ID, and a Git failure reading it are
+ * `work-file-invalid`, whose reason names the cause.
  */
 export function readMainWorkFile(
   git: GitRunner,
   project: Project,
   id: string,
 ): MainWorkFile | null {
-  const path = workFilePath(project, id);
+  if (project.gitFailed === true) {
+    projectCheckout(project);
+  }
   if (project.checkout === null) {
     return null;
   }
+  const checkout = project.checkout;
+  const path = workFilePath(project, id);
   const ref = defaultBranchRef(project);
-  const invalid = (reason: string) =>
-    new ReasonedStoreError("work-file-invalid", failureReason(`${path} on ${ref}: ${reason}`));
   let text: string | undefined | null;
   try {
     // An unborn or absent default branch holds no work files.
-    const tip = refTip(git, project.checkout, ref);
-    text = tip === undefined ? undefined : blobAt(git, project.checkout, tip, path);
+    const tip = refTip(git, checkout, ref);
+    text = tip === undefined ? undefined : blobAt(git, checkout, tip, path);
   } catch (error) {
     if (error instanceof StoreError) {
       throw error;
     }
-    throw invalid(errorText(error));
+    throw invalidMainWorkFile(project, id, errorText(error));
   }
-  if (text === undefined) {
-    return null;
-  }
-  if (text === null) {
-    throw invalid("not a regular file");
-  }
-  const parsed = parseFrontMatter(text);
-  if (parsed === null) {
-    throw invalid("no front matter");
-  }
-  if (parsed.problems.length > 0) {
-    throw invalid(parsed.problems.join("; "));
-  }
-  const { fields } = parsed;
-  const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
-  if (value("id") !== id) {
-    throw invalid(`id is ${value("id") ?? "missing"}, not ${id}`);
-  }
-  return { fields, path, status: value("status"), text, title: value("title") };
+  return text === undefined ? null : parseMainWorkFile(project, id, text);
 }
 
 /** Whether a work file's status is one of an open item. */
@@ -97,17 +117,21 @@ export function isClosed(status: string | null): boolean {
  */
 export function committedWorkFiles(git: GitRunner, project: Project): Map<string, string> {
   const directory = workDirectory(project);
-  const files = readFilesAt(git, projectCheckout(project), defaultBranchRef(project), directory);
-  return new Map(
-    [...files]
-      .filter(
-        ([path]) =>
-          path === `${directory}/${basename(path)}` &&
-          path.endsWith(".md") &&
-          basename(path) !== CONVENTION_FILE,
-      )
-      .map(([path, text]) => [basename(path, ".md"), text]),
-  );
+  try {
+    const files = readFilesAt(git, projectCheckout(project), defaultBranchRef(project), directory);
+    return new Map(
+      [...files]
+        .filter(
+          ([path]) =>
+            path === `${directory}/${basename(path)}` &&
+            path.endsWith(".md") &&
+            basename(path) !== CONVENTION_FILE,
+        )
+        .map(([path, text]) => [basename(path, ".md"), text]),
+    );
+  } catch (error) {
+    throw error instanceof StoreError ? error : projectGitFailed(error);
+  }
 }
 
 /**
@@ -116,12 +140,13 @@ export function committedWorkFiles(git: GitRunner, project: Project): Map<string
  * item's own file always matches, so a failing grep is a checkout error.
  */
 export function mainSuccessors(git: GitRunner, project: Project, id: string): string[] {
+  const checkout = projectCheckout(project);
   const branch = defaultBranchRef(project);
   const prefix = `${branch}:`;
   const directory = `${workDirectory(project)}/`;
   let listing: string;
   try {
-    listing = git(project.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
+    listing = git(checkout, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
   } catch (error) {
     throw projectGitFailed(error);
   }
@@ -147,7 +172,7 @@ export function mainSuccessors(git: GitRunner, project: Project, id: string): st
  * of its work file at `path` to `done`. With a remote, the remote-tracking branch must contain it.
  */
 export function releasedCommit(git: GitRunner, project: Project, path: string): string {
-  const checkout = project.checkout!;
+  const checkout = projectCheckout(project);
   const branch = defaultBranchRef(project);
   let sha: string;
   try {
@@ -162,16 +187,23 @@ export function releasedCommit(git: GitRunner, project: Project, path: string): 
       "commit status: done in the work file on the default branch",
     );
   }
-  if (project.remote !== null) {
+  const remote = project.remote ?? (project.remotes.length === 0 ? null : projectRemote(project));
+  if (remote !== null) {
     try {
       git(checkout, [
         "merge-base",
         "--is-ancestor",
         sha,
-        `refs/remotes/${project.remote}/${project.branch}`,
+        `refs/remotes/${remote}/${project.branch}`,
       ]);
-    } catch {
-      throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
+    } catch (error) {
+      if (error instanceof StoreError) {
+        throw error;
+      }
+      if (error instanceof GitError && error.status === 1) {
+        throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
+      }
+      throw projectGitFailed(error);
     }
   }
   return sha;
@@ -194,23 +226,34 @@ export function committedCovers(git: GitRunner, project: Project): Set<string> |
   try {
     const tip = refTip(git, checkout, defaultBranchRef(project));
     const text = tip === undefined ? undefined : blobAt(git, checkout, tip, path);
-    return text == null ? new Set() : parseCovers(text);
+    return text === undefined ? new Set() : text === null ? null : parseCovers(text);
   } catch (error) {
     throw projectGitFailed(error);
   }
 }
 
 /**
- * Whether the summaries on a project's default branch cover an item, read once per project. A
- * project whose summaries cannot be read covers nothing, so its records stay listed.
+ * Whether the summaries on a project's default branch cover an item, read once per project.
+ * `onError` receives a read failure or invalid index once per project; coverage then reads as empty
+ * so the project's records stay listed.
  */
-export function summarizedItems(git: GitRunner): (project: Project, id: string) => boolean {
+export function summarizedItems(
+  git: GitRunner,
+  onError: (project: Project, error: unknown) => void = () => {},
+): (project: Project, id: string) => boolean {
   const read = (project: Project): ReadonlySet<string> => {
+    let covered: Set<string> | null;
     try {
-      return committedCovers(git, project) ?? new Set();
-    } catch {
+      covered = committedCovers(git, project);
+    } catch (error) {
+      onError(project, error);
       return new Set();
     }
+    if (covered === null) {
+      onError(project, indexInvalid(`on ${project.branch}`));
+      return new Set();
+    }
+    return covered;
   };
   const covers = new Map<string, ReadonlySet<string>>();
   return (project, id) => {

@@ -3,7 +3,7 @@
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
-import { deliveryCheck, notifyProblems } from "./delivery/deliveryRunner.ts";
+import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { type Problem, problem } from "./problems.ts";
 import type { SystemPorts } from "./types.ts";
@@ -18,8 +18,8 @@ export interface CheckedWorkspace {
 }
 
 /**
- * The problems and warnings of the `launch` settings of CONFIG: what the Claude sessions need to launch, and
- * with `delivery` set, the notify addresses, Delivery Kit's version and its own `check`.
+ * The problems and warnings of session launch and configured delivery: what the Claude sessions need,
+ * the notify addresses, Delivery Kit's version and its own `check`.
  */
 export function checkSessions(
   ports: Pick<SystemPorts, "dk" | "env">,
@@ -32,7 +32,7 @@ export function checkSessions(
     ...claudeLaunchProblems(settings, root, Object.values(sessions), ports.env ?? process.env),
     ...notifyProblems(sessionList, settings.deliveryNotify),
   ];
-  if (!settings.deliveryManaged && !settings.deliveryNotify.length) {
+  if (deliverySources(root, sessionList, settings).length === 0) {
     return { problems, warnings: [] };
   }
   const kit = deliveryKitProblem(root);

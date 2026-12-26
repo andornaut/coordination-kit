@@ -1,10 +1,16 @@
 // The Git worktrees of a project's checkout: the caller's, whose work files and summaries a command
 // reads or writes, and the one on an item's branch.
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 
 import { shellWord } from "../core/cli/command.ts";
-import { type GitRunner, type Worktree, worktreeAt } from "../core/git.ts";
-import type { Project } from "./projects.ts";
+import {
+  GitError,
+  type GitRunner,
+  outsideRepository,
+  type Worktree,
+  worktreeAt,
+} from "../core/git.ts";
+import { type Project, projectGitFailed } from "./projects.ts";
 
 /** The command's caller: its Git runner and working directory. */
 interface Caller {
@@ -15,9 +21,15 @@ interface Caller {
 /** The Git worktree holding the caller's working directory, or null outside any. */
 export function callerWorktree({ cwd, git }: Caller): Worktree | null {
   try {
+    if (statSync(cwd, { throwIfNoEntry: false }) === undefined) {
+      return null;
+    }
     return worktreeAt(git, cwd);
-  } catch {
-    return null;
+  } catch (error) {
+    if (outsideRepository(error)) {
+      return null;
+    }
+    throw projectGitFailed(error);
   }
 }
 
@@ -35,11 +47,15 @@ export function listedWorktree(
   checkout: string,
   branch: string,
 ): string | undefined {
-  return git(checkout, ["worktree", "list", "--porcelain"])
-    .split("\n\n")
-    .map((entry) => entry.split("\n"))
-    .find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0]
-    ?.slice("worktree ".length);
+  try {
+    return git(checkout, ["worktree", "list", "--porcelain"])
+      .split("\n\n")
+      .map((entry) => entry.split("\n"))
+      .find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0]
+      ?.slice("worktree ".length);
+  } catch (error) {
+    throw projectGitFailed(error);
+  }
 }
 
 /**
@@ -59,17 +75,27 @@ export function itemWorktree(
   }
   try {
     git(checkout, ["rev-parse", "--verify", "--quiet", `refs/heads/${id}`]);
-  } catch {
-    return { branch: null, worktree: null };
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) {
+      return { branch: null, worktree: null };
+    }
+    throw projectGitFailed(error);
   }
   const path = listedWorktree(git, checkout, id);
-  return {
-    branch: id,
-    worktree:
-      path === undefined || !existsSync(path)
-        ? null
-        : { dirty: git(path, ["status", "--porcelain"]).trim() !== "", path },
-  };
+  if (path === undefined) {
+    return { branch: id, worktree: null };
+  }
+  try {
+    if (statSync(path, { throwIfNoEntry: false }) === undefined) {
+      return { branch: id, worktree: null };
+    }
+    return {
+      branch: id,
+      worktree: { dirty: git(path, ["status", "--porcelain"]).trim() !== "", path },
+    };
+  } catch (error) {
+    throw projectGitFailed(error);
+  }
 }
 
 /**

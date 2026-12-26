@@ -10,7 +10,7 @@ import { main } from "../cli.ts";
 import { classify } from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import type { GitRunner } from "../core/git.ts";
+import { GitError, type GitRunner } from "../core/git.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
 import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
@@ -796,5 +796,111 @@ describe("work commands", () => {
     expect(await refusal(() => workHistoryOf(kit, itemOf(kit, KIT, "sk-0002")))).toBe(
       "work-file-missing",
     );
+  });
+});
+
+describe("work resolution failures", () => {
+  it("refuses unexpected ancestry failures instead of giving push advice", async () => {
+    const fixture = kitFixture();
+    commit(fixture.kit, "Finish sk-0001", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    });
+    nameDefaultBranch(fixture.kit, "main");
+    const kit = live(fixture);
+    const item = itemOf(kit, KIT, "sk-0001");
+    for (const failure of [
+      new GitError("git-failed: fatal: missing object", 128),
+      new Error("object unreadable"),
+    ]) {
+      const failing: GitRunner = (cwd, args) => {
+        if (args[0] === "merge-base") {
+          throw failure;
+        }
+        return kit.git(cwd, args);
+      };
+      // eslint-disable-next-line no-await-in-loop
+      await expect(workClose({ ...kit, git: failing }, item, NO_CI)).rejects.toMatchObject({
+        code: "project-git-failed",
+        reason: failure.message,
+      });
+    }
+    expect((await workShow(kit, item)).record).toBeNull();
+  });
+
+  it("propagates a CI failure without closing the item", async () => {
+    const fixture = kitFixture();
+    commit(fixture.kit, "Finish sk-0001", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    });
+    const kit = live(fixture);
+    const item = itemOf(kit, KIT, "sk-0001");
+    const failure = new Error("CI unavailable");
+    await expect(workClose(kit, item, () => Promise.reject(failure))).rejects.toBe(failure);
+    expect((await workShow(kit, item)).record).toBeNull();
+  });
+
+  it("does not turn an invalid summary index into missing-file advice", async () => {
+    const fixture = kitFixture();
+    commit(fixture.kit, "Invalid summary index", {
+      "docs/summaries/README.md": "---\ncovers: not-an-id\n---\n",
+    });
+    const kit = live(fixture);
+    expect(await refusal(() => workShow(kit, itemOf(kit, KIT, "sk-0099")))).toBe(
+      "summary-index-invalid",
+    );
+
+    const io = liveIo(fixture, fixture.kit);
+    expect(
+      await main(io, [
+        "--format=json",
+        "work",
+        "new",
+        "sk-0099",
+        "--title",
+        "Again",
+        "--scope",
+        "Check.",
+      ]),
+    ).toBe(EXIT_REFUSED);
+    expect(JSON.parse(io.output().err)).toMatchObject({ error: "summary-index-invalid" });
+    expect(existsSync(join(fixture.kit, "docs/work/sk-0099.md"))).toBe(false);
+  });
+
+  it("does not turn an unavailable parent checkout into parent-missing", async () => {
+    const fixture = liveFixture({
+      game: {
+        "sg-0001": workFile("sg-0001", "Parent", "approved", { role: "tech" }),
+      },
+      kit: { "sk-0002": workFile("sk-0002", "Child", "proposed") },
+    });
+    const kit = live(fixture, IDS.kit);
+    const projects = kit.projects.map((project) =>
+      project.id === GAME
+        ? {
+            ...project,
+            checkout: null,
+            gitFailed: true,
+            reason: "git-failed: fatal: bad remote",
+          }
+        : project,
+    );
+    const context = { ...kit, projects };
+    await expect(
+      workTake(context, itemOf(context, KIT, "sk-0002"), { parent: `${GAME}:sg-0001` }),
+    ).rejects.toMatchObject({
+      code: "project-git-failed",
+      reason: "git-failed: fatal: bad remote",
+    });
+
+    const confirmed = kit.projects.map((project) =>
+      project.id === GAME
+        ? { ...project, checkout: null, reason: "project-path-missing" }
+        : project,
+    );
+    await expect(
+      workTake({ ...kit, projects: confirmed }, itemOf(kit, KIT, "sk-0002"), {
+        parent: `${GAME}:sg-0001`,
+      }),
+    ).rejects.toMatchObject({ code: "parent-missing" });
   });
 });

@@ -1,13 +1,15 @@
-import { mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { readStoreWork } from "../status/sources.ts";
 import { Store } from "./db.ts";
 import { listQuestions } from "./decisions/questions.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
+import { storeVerify } from "./maintenance/verify.ts";
 import { closeMessage, messageStatus, sendMessage } from "./messages/messages.ts";
 import { takeAll } from "./messages/testMessages.ts";
 import { recordedEvent } from "./recorded.ts";
@@ -106,6 +108,29 @@ describe("Store", () => {
       expect(reader.events()).toHaveLength(1);
     } finally {
       reader.close();
+    }
+  });
+
+  it("distinguishes a missing store from a lock whose parent cannot be read", async () => {
+    const { layout } = storeFixture();
+    const context = { ...TEST_CONTEXT, layout };
+    expect(Store.readLayout(layout)).toBeNull();
+    expect(readStoreWork(layout).state).toEqual({ status: "absent" });
+    expect(await storeVerify(context)).toMatchObject({ events: 0, verified: true });
+
+    const path = join(layout.varDir, "coordination");
+    mkdirSync(path);
+    chmodSync(path, 0o000);
+    try {
+      expect(() => Store.readLayout(layout)).toThrow(expect.objectContaining({ code: "EACCES" }));
+      await expect(storeVerify(context)).rejects.toThrow(
+        expect.objectContaining({ code: "EACCES" }),
+      );
+      expect(readStoreWork(layout)).toMatchObject({
+        state: { reason: "store-unreadable", status: "unavailable" },
+      });
+    } finally {
+      chmodSync(path, 0o700);
     }
   });
 

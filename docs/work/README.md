@@ -20,7 +20,8 @@ including the [Verification plan](../reference/work-files.md#verification).
   is never rewritten.
 - Work files are public: no session IDs, hostnames, local home-directory paths or quoted
   conversation, only short approval references.
-- This repository has no `coordination-kit.json`, so neither `make lint` nor CI runs
-  [`check`](../reference/work-files.md) on these files.
+- This repository has no `coordination-kit.json`, so `coordination-kit check` is unavailable here.
+  `npm run lint:docs` runs `scripts/docs-check.ts`, which checks work files and summaries with the
+  kit's own work-file checks; `make lint` runs that script and CI runs `make lint`.
 - Docs-only changes run only the attribution and lint checks.
 - Work files are not part of the npm package.

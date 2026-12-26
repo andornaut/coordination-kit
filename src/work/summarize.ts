@@ -1,14 +1,14 @@
 // The `summary` verbs: `start` selects the closed work files that closed first for an agent to
 // consolidate into topic summaries, and `close` deletes the files the summaries cover.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, posix } from "node:path";
+import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, posix, relative, resolve, sep } from "node:path";
 
 import type { SummaryLimits } from "../core/configuration/config.ts";
 import { withStore } from "../store/context.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 import { checkSummaries } from "../workfiles/check.ts";
-import { fieldIds, parseFrontMatter, WORK_DIR } from "../workfiles/files.ts";
+import { fieldIds, parseFrontMatter, readWorkFiles, WORK_DIR } from "../workfiles/files.ts";
 import {
   citedIds,
   coveredIds,
@@ -149,6 +149,70 @@ const summaryLimits = (context: WorkContext, project: Project): SummaryLimits =>
 /** The work file of an item, relative to its project. */
 const docPath = (id: string) => join(WORK_DIR, `${id}.md`);
 
+type PreflightKind = "directory" | "entry" | "file";
+
+/** Refuse a link or wrong file type in each existing component of a repository-relative path. */
+function preflightPath(root: string, path: string, kind: PreflightKind): void {
+  const parts = relative(root, resolve(root, path)).split(sep).filter(Boolean);
+  let current = root;
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    // A missing component confirms that the rest is absent; creating the index may create it.
+    if (stat === undefined) {
+      return;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`${current} is a symbolic link`);
+    }
+    const last = index === parts.length - 1;
+    if (!last && !stat.isDirectory()) {
+      throw new Error(`${current} is not a directory`);
+    }
+    if (last && kind === "file" && !stat.isFile()) {
+      throw new Error(`${current} is not a regular file`);
+    }
+    if (last && kind === "directory" && !stat.isDirectory()) {
+      throw new Error(`${current} is not a directory`);
+    }
+    if (last && kind === "entry" && !stat.isFile() && !stat.isDirectory()) {
+      throw new Error(`${current} is not a regular file or directory`);
+    }
+  }
+}
+
+/** Check the summary paths that start and close read or write, while allowing real directories. */
+function preflightSummaries(root: string): void {
+  const directory = join(root, SUMMARY_DIR);
+  preflightPath(root, SUMMARY_DIR, "directory");
+  preflightPath(root, join(SUMMARY_DIR, SUMMARY_INDEX), "file");
+  preflightPath(root, join("docs", "README.md"), "file");
+  if (lstatSync(directory, { throwIfNoEntry: false }) === undefined) {
+    return;
+  }
+  for (const name of readdirSync(directory)) {
+    preflightPath(root, join(SUMMARY_DIR, name), name.endsWith(".md") ? "file" : "entry");
+  }
+}
+
+/** Check the Markdown listing that relink reads before close writes its index or calls relink. */
+function preflightRelinkTargets(context: WorkContext, top: string): void {
+  const listing = context.git(top, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "--",
+    "*.md",
+  ]);
+  for (const path of new Set(listing.split("\0"))) {
+    if (path !== "") {
+      preflightPath(top, path, "file");
+    }
+  }
+}
+
 /** The closed work files `ids`, first closed first, with the files that name or supersede each. */
 function closedDocs(
   files: ReadonlyMap<string, string>,
@@ -201,12 +265,14 @@ export async function startSummary(
 ) {
   const files = workFiles(context, project);
   const root = projectRoot(context, project);
+  preflightSummaries(root);
+  const local = new Map(readWorkFiles(root).map(({ stem, text }) => [stem, text] as const));
   const covered = coveredIds(root);
   if (covered === null) {
     throw indexInvalid(`in ${root}`);
   }
   const records = await projectRecords(context, project);
-  const present = (id: string) => existsSync(join(root, docPath(id)));
+  const present = (id: string) => local.has(id);
   const waits = (id: string) => files.has(id) && unfinished(records.get(id));
   const closedFiles = new Map([...files].filter(([, text]) => isClosed(statusOf(text))));
   const closed = [...closedFiles.keys()].filter((id) => !covered.has(id) || present(id));
@@ -300,13 +366,17 @@ export async function closeSummary(
   uncited: ReadonlySet<string>,
 ) {
   const root = projectRoot(context, project);
+  preflightSummaries(root);
+  const local = new Map(readWorkFiles(root).map(({ stem, text }) => [stem, text] as const));
   const files = workFiles(context, project);
   const covered = coveredIds(root) ?? new Set();
   const file = (id: string) => join(root, docPath(id));
-  const present = [...covered].filter((id) => existsSync(file(id)));
+  const present = [...covered].filter((id) => local.has(id));
   const records = await projectRecords(context, project);
   const limits = summaryLimits(context, project);
+  const top = worktreeFor(callerWorktree(context), projectCheckout(project));
   if (present.length > 0) {
+    preflightRelinkTargets(context, top);
     writeIndex(covered, root);
   }
   const problems: SummaryProblem[] = [...checkSummaries(hostname, limits, root)];
@@ -327,7 +397,7 @@ export async function closeSummary(
     const text = files.get(id);
     if (
       present.includes(id) &&
-      withoutLinks(gone, text ?? "") !== withoutLinks(gone, readFileSync(file(id), "utf8"))
+      withoutLinks(gone, text ?? "") !== withoutLinks(gone, local.get(id) ?? "")
     ) {
       problems.push({
         code: "summarized-uncommitted",
@@ -363,7 +433,6 @@ export async function closeSummary(
   if (problems.length > 0) {
     return { ...base, deleted: [], problems, relinked: [] };
   }
-  const top = worktreeFor(callerWorktree(context), projectCheckout(project));
   const deleting = new Map(present.map((id) => [workFilePath(project, id), id]));
   const index = posix.join(project.within, SUMMARY_DIR, SUMMARY_INDEX);
   const relinked =

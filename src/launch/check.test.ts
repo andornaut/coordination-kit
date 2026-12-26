@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
@@ -38,27 +38,35 @@ function workspace(t: TestContext) {
   return { calls, roles, delivery, ports, root, run };
 }
 
-test("Delivery Kit is needed and called only when the settings configure delivery", (t) => {
+test("Delivery Kit is needed and called only when delivery is configured", (t) => {
   const { calls, root, run } = workspace(t);
   const none = { problems: [], warnings: [] };
+  const missing = {
+    code: "kit-missing",
+    message:
+      "delivery configuration needs it installed at the root (accepted versions >=0.33.0 <0.34.0)",
+    subject: "delivery-kit",
+  };
   assert.deepEqual(run({ delivery: { managed: false, notify: [] } }), none);
-  assert.deepEqual(run({ delivery: { managed: true } }).problems, [
-    {
-      code: "kit-missing",
-      message:
-        "launch.delivery needs it installed at the root (accepted versions >=0.33.0 <0.34.0)",
-      subject: "delivery-kit",
-    },
-  ]);
-
-  // A project that uses Delivery Kit by itself has its own checks.
-  installKit(root, "delivery-kit", "1.0.0");
-  writeFileSync(join(root, "delivery-kit.json"), "{}");
-  assert.deepEqual(run(), none);
-  installKit(root, "delivery-kit");
   assert.deepEqual(calls, []);
-  assert.deepEqual(run({ delivery: { managed: true } }), none);
+  assert.deepEqual(run({ delivery: { managed: true } }).problems, [missing]);
+  assert.deepEqual(calls, []);
+
+  writeFileSync(join(root, "delivery-kit.json"), "{}");
+  assert.deepEqual(run().problems, [missing]);
+  assert.deepEqual(calls, []);
+  installKit(root, "delivery-kit");
+  assert.deepEqual(run(), none);
   assert.deepEqual(calls, [["check", "--root", root]]);
+
+  rmSync(join(root, "delivery-kit.json"));
+  assert.deepEqual(run(), none);
+  assert.deepEqual(calls, [["check", "--root", root]]);
+  assert.deepEqual(run({ delivery: { managed: true } }), none);
+  assert.deepEqual(calls, [
+    ["check", "--root", root],
+    ["check", "--root", root],
+  ]);
 });
 
 test("the problems of Delivery Kit keep their code and path, and its failure is one", (t) => {

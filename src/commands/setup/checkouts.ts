@@ -1,6 +1,6 @@
 // The checkouts of a workspace: the root's and those of its projects. `init`, `project add` and a
 // move give each its link to the workspace and the lines that Git should ignore.
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { type Layout, STATE_DIR_NAME } from "../../core/configuration/layout.ts";
@@ -12,6 +12,7 @@ import {
   writeLink,
 } from "../../core/configuration/workspaceLink.ts";
 import { type GitRunner, isIgnored, repositoryRoot } from "../../core/git.ts";
+import { ReasonedStoreError } from "../../store/types.ts";
 import type { File } from "./initText.ts";
 import { ensureDirectory, regularFile } from "./scaffold.ts";
 
@@ -19,6 +20,24 @@ import { ensureDirectory, regularFile } from "./scaffold.ts";
 interface Checkout {
   readonly folder: string;
   readonly projects: readonly string[];
+}
+
+/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
+function lstatIfExists(path: string): Stats | null {
+  const at = resolve(path);
+  try {
+    return lstatSync(at);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    const parent = dirname(at);
+    if (parent === at || lstatIfExists(parent) === null) {
+      return null;
+    }
+    realpathSync(parent);
+    return null;
+  }
 }
 
 /**
@@ -67,12 +86,12 @@ export function workspaceCheckouts(
   const unavailable: UnavailableProject[] = [];
   for (const id of Object.keys(layout.config.projects)) {
     const path = resolve(root, layout.config.projects[id]!.path);
-    if (!existsSync(path)) {
-      unavailable.push({ project: id, reason: "project-path-missing" });
-      continue;
-    }
     let checkout: string;
     try {
+      if (lstatIfExists(path) === null) {
+        unavailable.push({ project: id, reason: "project-path-missing" });
+        continue;
+      }
       checkout = realpathSync(repositoryRoot(git, realpathSync(path)));
     } catch {
       unavailable.push({ project: id, reason: "project-checkout-unavailable" });
@@ -98,9 +117,11 @@ const WORKTREES = ".worktrees/";
  * What the checkout `folder` of the workspace at `root` lacks. `excluded` are the lines for the
  * repository's exclude file `localExclude`: the folder of the worker worktrees, unless Git already
  * ignores it. A checkout other than the root also gets its link to the workspace, in a state folder
- * that Git is to ignore.
+ * that Git is to ignore. The plan carries the owner read now so the writer can refuse a different
+ * owner later.
  */
 export function checkoutPlan(git: GitRunner, folder: string, root: string) {
+  const owner = folder === root ? null : workspaceOf(folder);
   const linked = folder === root ? null : linkedWorkspace(folder);
   const link =
     folder === root
@@ -121,13 +142,29 @@ export function checkoutPlan(git: GitRunner, folder: string, root: string) {
           "--git-path",
           "info/exclude",
         ]).trimEnd();
-  return { excluded, folder, link, localExclude, root };
+  return { excluded, folder, link, localExclude, owner, root };
 }
 
 type CheckoutPlan = ReturnType<typeof checkoutPlan>;
 
-/** Write what `checkoutPlan` planned. */
-export function applyCheckout({ excluded, folder, link, localExclude, root }: CheckoutPlan): void {
+/** Write what `checkoutPlan` planned, provided ownership has not become unknown or conflicted. */
+export function applyCheckout({
+  excluded,
+  folder,
+  link,
+  localExclude,
+  owner,
+  root,
+}: CheckoutPlan): void {
+  if (link !== null) {
+    const current = workspaceOf(folder);
+    if (current !== null && current !== root && current !== owner) {
+      throw new ReasonedStoreError(
+        "project-root-conflict",
+        "the checkout belongs to another workspace: run project remove PROJECT there first",
+      );
+    }
+  }
   if (localExclude !== null) {
     ensureDirectory(dirname(localExclude));
     const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";

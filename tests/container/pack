@@ -11,6 +11,7 @@ commit=$(git rev-parse --verify "$1^{commit}")
 out=$2
 mkdir -- "${out}"
 volume=coordination-kit-npm-check
+cache=/var/tmp/npm-$(id -u)
 work=$(mktemp -d)
 container=
 finish() {
@@ -18,15 +19,14 @@ finish() {
     rm -rf -- "${work}"
 }
 trap finish EXIT
-chmod 0755 "${work}"
 git archive -o "${work}/source.tar" "${commit}"
-chmod 0644 "${work}/source.tar"
-limits=(--cpus 4 --memory 4g --user 19001:19001 --env HOME=/tmp --workdir /tmp)
+chmod 0600 "${work}/source.tar"
+limits=(--cpus 4 --memory 4g --user "$(id -u):$(id -g)" --env HOME=/tmp --env CACHE_DIR="${cache}" --workdir /tmp)
 source=(--mount "type=bind,src=${work}/source.tar,dst=/source.tar,readonly")
 docker run --rm "${limits[@]}" "${source[@]}" \
     --mount "type=volume,src=${volume},dst=/var/tmp" "${NODE_IMAGE}" sh -ec \
     'tar -x -f /source.tar package.json package-lock.json
-      npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+      npm ci --ignore-scripts --no-audit --no-fund --cache "${CACHE_DIR}"'
 container=$(docker create --network none "${limits[@]}" "${source[@]}" \
     --env npm_config_cache=/tmp/npm-cache \
     --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "${commit}")" \
@@ -37,7 +37,7 @@ container=$(docker create --network none "${limits[@]}" "${source[@]}" \
       tar -x -f /source.tar -C /tmp/package
       cd /tmp/package
       printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
-      cp -R /var/tmp/npm /tmp/npm-cache
+      cp -R "${CACHE_DIR}" /tmp/npm-cache
       npm ci --offline --ignore-scripts --no-audit --no-fund
       node scripts/build.mjs
       node scripts/release-package.mjs /tmp/release /tmp/out')

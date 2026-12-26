@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -352,7 +353,7 @@ describe("single-project init", () => {
     expect(await derived("___", "--project", "walks")).toEqual({ walks: { path: "." } });
   });
 
-  it("refuses the options of a new root in a workspace of several projects", async () => {
+  it("refuses blank options as usage and other options of a new root in a workspace", async () => {
     const root = fixture();
     const config = {
       projects: {
@@ -364,6 +365,18 @@ describe("single-project init", () => {
     const configPath = join(root, "coordination-kit.json");
     writeFileSync(configPath, JSON.stringify(config));
 
+    for (const args of [
+      ["--project", " "],
+      ["--name", "\t"],
+      ["--short", ""],
+      ["--role", " "],
+      ["--role", "dev", "--role", "\t"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const blank = await run(init, root, ...args);
+      expect(blank.code).toBe(EXIT_USAGE);
+      expect(blank.err).toContain("is blank");
+    }
     expect(await run(init, root, "--project", "sample")).toEqual({
       code: EXIT_REFUSED,
       err: refusalLine("init-options-unsupported"),
@@ -447,6 +460,62 @@ describe("single-project init", () => {
     expect(mode("docs")).toBe(0o777 & ~process.umask());
     expect(mode("docs/work")).toBe(0o777 & ~process.umask());
     expect(mode(".coordination-kit")).toBe(0o700);
+  });
+
+  it("tracks a missing keep file independently of an existing work directory", async () => {
+    const root = fixture();
+    const folder = join(root, "docs", "work");
+    const keep = join(folder, ".gitkeep");
+    mkdirSync(folder, { recursive: true });
+    const first = await run(init, root, "--project", "sample");
+    expect(first.code).toBe(EXIT_OK);
+    expect(first.json).toMatchObject({
+      commit: [join(root, "coordination-kit.json"), keep],
+      scaffold: { createWorkDirectory: false },
+    });
+    expect(readFileSync(keep, "utf8")).toBe("");
+    writeFileSync(keep, "mine\n");
+    expect((await run(init, root, "--project", "sample")).json).toMatchObject({
+      commit: [],
+      duplicate: true,
+    });
+    expect(readFileSync(keep, "utf8")).toBe("mine\n");
+  });
+
+  it("refuses work folder and keep entry conflicts before any write", async () => {
+    const conflicting = fixture();
+    mkdirSync(join(conflicting, "docs"));
+    writeFileSync(join(conflicting, "docs", "work"), "conflict\n");
+    const folder = await run(init, conflicting, "--project", "sample");
+    expect(folder.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(folder.err).error).toBe("path-conflict");
+    expect(existsSync(join(conflicting, "coordination-kit.json"))).toBe(false);
+    expect(existsSync(join(conflicting, ".coordination-kit"))).toBe(false);
+    expect(readFileSync(join(conflicting, "docs", "work"), "utf8")).toBe("conflict\n");
+
+    const directory = fixture();
+    const directoryKeep = join(directory, "docs", "work", ".gitkeep");
+    mkdirSync(directoryKeep, { recursive: true });
+    const kept = await run(init, directory, "--project", "sample");
+    expect(kept.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(kept.err).error).toBe("path-conflict");
+    expect(existsSync(join(directory, "coordination-kit.json"))).toBe(false);
+    expect(existsSync(join(directory, ".coordination-kit"))).toBe(false);
+    expect(lstatSync(directoryKeep).isDirectory()).toBe(true);
+
+    const linked = fixture();
+    const target = join(fixture(), "target");
+    const linkedKeep = join(linked, "docs", "work", ".gitkeep");
+    writeFileSync(target, "target\n");
+    mkdirSync(join(linked, "docs", "work"), { recursive: true });
+    symlinkSync(target, linkedKeep);
+    const symlink = await run(init, linked, "--project", "sample");
+    expect(symlink.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(symlink.err).error).toBe("path-conflict");
+    expect(existsSync(join(linked, "coordination-kit.json"))).toBe(false);
+    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
+    expect(lstatSync(linkedKeep).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("target\n");
   });
 
   it("refuses a state folder Git does not ignore and never writes .gitignore", async () => {

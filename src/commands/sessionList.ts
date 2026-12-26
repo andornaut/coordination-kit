@@ -21,7 +21,7 @@ import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { sessionBase, sessionsAt } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
-import { listProjects } from "../work/projects.ts";
+import { listProjects, projectCheckout } from "../work/projects.ts";
 import { HARNESS_OPTIONS, harnessName, text } from "./args.ts";
 import { sessionListText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
@@ -112,20 +112,35 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
 
 /**
  * Each configured role, or those `addresses` name, with its launch facts and its sessions. With
- * `harness`, only its sessions and the roles that have one.
+ * `harness`, only its sessions and the roles that have one. Internal callers that discard `branch`
+ * may set `resolveBranches: false` to report `main` without reading Git.
  */
 export function sessionList(
   layout: Layout,
   registry: Registry,
   env: NodeJS.ProcessEnv,
-  { addresses, harness }: { addresses: readonly string[]; harness: Harness | undefined },
+  {
+    addresses,
+    harness,
+    resolveBranches = true,
+  }: {
+    addresses: readonly string[];
+    harness: Harness | undefined;
+    resolveBranches?: boolean;
+  },
 ): SessionList {
   const root = realpathSync(layout.root);
   const { projects } = layout.config;
-  const git = systemGit(env);
-  const branches = new Map(
-    listProjects(git, layout).map((project) => [project.id, project.branch]),
-  );
+  const branches = resolveBranches
+    ? new Map(
+        listProjects(systemGit(env), layout).map((project) => {
+          if (project.gitFailed === true) {
+            projectCheckout(project);
+          }
+          return [project.id, project.branch] as const;
+        }),
+      )
+    : new Map<string, string>();
   const keys =
     addresses.length === 0
       ? roleAddresses(layout.config).sort()
@@ -172,7 +187,7 @@ export function sessionList(
       .filter((project) => (addresses.length === 0 && harness === undefined) || listed.has(project))
       .sort()
       .map((project) => ({
-        branch: branches.get(project)!,
+        branch: resolveBranches ? branches.get(project)! : "main",
         instructions: projectInstructions(root, layout.config, project),
         name: projects[project]!.name,
         path: resolve(root, projects[project]!.path),

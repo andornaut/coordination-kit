@@ -164,17 +164,21 @@ export async function defaultBranchCi(
   sha: string,
   timeoutSeconds = CI_TIMEOUT_SECONDS,
 ): Promise<ForgeCi | undefined> {
+  const checkout = projectCheckout(project);
   if (project.remotes.length === 0) {
     return undefined;
   }
   let found: RemoteForge;
   try {
-    found = remoteForge(context.git, projectCheckout(project), projectRemote(project));
+    found = remoteForge(context.git, checkout, projectRemote(project));
   } catch (error) {
-    if (error instanceof StoreError && error.code === "project-forge-unconfigured") {
-      return undefined;
+    if (error instanceof StoreError) {
+      if (error.code === "project-forge-unconfigured") {
+        return undefined;
+      }
+      throw error;
     }
-    throw error;
+    throw projectGitFailed(error);
   }
   const forge = createForge(found);
   const later = laterCommits(context, project, sha);

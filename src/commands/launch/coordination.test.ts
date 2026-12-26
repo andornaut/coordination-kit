@@ -1,10 +1,11 @@
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import { expect, it } from "vitest";
 
 import { OPERATOR } from "../../core/address.ts";
-import type { Io } from "../../core/cli/io.ts";
+import { EXIT_INVALID, type Io } from "../../core/cli/io.ts";
 import { workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { messageStatus } from "../../store/messages/messages.ts";
 import {
@@ -16,6 +17,7 @@ import {
   TECH_CODEX,
   withStore,
 } from "../../store/testStore.ts";
+import { sessionListCommand } from "../sessionList.ts";
 import { coordinationOf } from "./coordination.ts";
 
 const FRESH = "00000000-0000-4000-8000-0000000000ea";
@@ -112,4 +114,63 @@ it("checks the roles that it is given", async () => {
   const { coordination } = setup();
   const { sessions } = await coordination.sessionCheck(["game-coordinator"]);
   expect(sessions).toMatchObject([{ conversation: COORDINATOR, items: [], lost: [] }]);
+});
+
+it("keeps launch roles available when public branch resolution fails", async () => {
+  const { base, layout, root } = storeFixture();
+  for (const { path } of Object.values(layout.config.projects)) {
+    mkdirSync(resolve(root, path), { recursive: true });
+  }
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const tools = join(base, "tools");
+  mkdirSync(tools);
+  const wrapper = join(tools, "git");
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh
+for argument in "$@"; do
+  if [ "$argument" = "remote" ]; then
+    printf '%s\\n' 'fatal: synthetic remote failure' >&2
+    exit 128
+  fi
+done
+exec "$REAL_GIT" "$@"
+`,
+  );
+  chmodSync(wrapper, 0o755);
+  const io: Io = {
+    cwd: base,
+    env: { HOME: base, PATH: `${tools}:${process.env.PATH}`, REAL_GIT: realGit },
+    err: () => undefined,
+    out: () => undefined,
+  };
+
+  const listed = coordinationOf(io, root).sessionList();
+  expect(listed.roles[`${GAME}/tech`]).toMatchObject({
+    project: GAME,
+    sessions: ["archie-tech"],
+  });
+  expect(listed.sessions["archie-tech"]).toMatchObject({ conversation: TECH });
+
+  let err = "";
+  let out = "";
+  const code = await sessionListCommand(
+    {
+      ...io,
+      format: "json",
+      err: (text) => {
+        err += text;
+      },
+      out: (text) => {
+        out += text;
+      },
+    },
+    root,
+    [],
+  );
+  expect(code).toBe(EXIT_INVALID);
+  expect(out).toBe("");
+  expect(err).toBe(
+    "coordination-kit: project-git-failed: git-failed: fatal: synthetic remote failure\n",
+  );
 });

@@ -1,11 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it, onTestFinished } from "vitest";
 
 import { ReasonedStoreError } from "../../store/types.ts";
-import { ensureDirectory, regularFile } from "./scaffold.ts";
+import { ensureDirectory, ensureWorkFolder, regularFile, workFolder } from "./scaffold.ts";
 
 it("uses fixed labels and actions for path conflicts without echoing supplied paths", () => {
   const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
@@ -31,4 +39,36 @@ it("uses fixed labels and actions for path conflicts without echoing supplied pa
     "the managed directory is not a directory: replace it with a directory",
   );
   expect(directoryReason).not.toContain("DO_NOT_PRINT");
+});
+
+it("creates only a missing keep file in an existing work directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
+  onTestFinished(() => rmSync(root, { recursive: true }));
+  const folder = join(root, "docs", "work");
+  const keep = join(folder, ".gitkeep");
+  mkdirSync(folder, { recursive: true });
+  const plan = workFolder(root);
+  expect(plan.missing).toBe(false);
+  expect(plan.keepMissing).toBe(true);
+  ensureWorkFolder(plan);
+  expect(readFileSync(keep, "utf8")).toBe("");
+  writeFileSync(keep, "mine\n");
+  const repeat = workFolder(root);
+  expect(repeat.keepMissing).toBe(false);
+  ensureWorkFolder(repeat);
+  expect(readFileSync(keep, "utf8")).toBe("mine\n");
+});
+
+it("refuses a symlinked keep entry without changing its target", () => {
+  const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
+  onTestFinished(() => rmSync(root, { recursive: true }));
+  const folder = join(root, "docs", "work");
+  const keep = join(folder, ".gitkeep");
+  const target = join(root, "target");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(target, "target\n");
+  symlinkSync(target, keep);
+  expect(() => workFolder(root)).toThrow(ReasonedStoreError);
+  expect(lstatSync(keep).isSymbolicLink()).toBe(true);
+  expect(readFileSync(target, "utf8")).toBe("target\n");
 });

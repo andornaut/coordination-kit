@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import { GitError, type GitRunner } from "../core/git.ts";
 import { parseRemote, remoteForge } from "./forgeRemote.ts";
 
 it("names the GitHub repository from HTTPS, SSH and scp-style remote URLs", () => {
@@ -33,7 +34,7 @@ it("reads the configured remote URL and refuses a missing or unrecognized one", 
   const git = (_cwd: string, args: readonly string[]) => {
     const url = urls[args[2]!.split(".")[1]!];
     if (url === undefined) {
-      throw new Error("missing");
+      throw new GitError("git-failed: fatal: missing", 1);
     }
     return `${url}\n`;
   };
@@ -44,4 +45,16 @@ it("reads the configured remote URL and refuses a missing or unrecognized one", 
   expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("project-forge-unconfigured");
   urls.upstream = "/srv/git/product.git";
   expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("project-forge-unconfigured");
+});
+
+it("propagates remote URL lookup failures other than confirmed absence", () => {
+  for (const failure of [
+    new Error("missing"),
+    new GitError("git-failed: fatal: bad config", 128),
+  ]) {
+    const git: GitRunner = () => {
+      throw failure;
+    };
+    expect(() => remoteForge(git, "/checkout", "origin")).toThrow(failure);
+  }
 });

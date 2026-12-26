@@ -1,6 +1,6 @@
 // Work files as written by the work-file convention.
 // Reads only; nothing here writes the repository.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 export const WORK_DIR = join("docs", "work");
@@ -87,12 +87,31 @@ export function parseFrontMatter(text: string): FrontMatter | null {
 }
 
 function markdownFiles(directory: string): string[] {
-  if (!existsSync(directory) || !statSync(directory).isDirectory()) {
+  const stat = lstatSync(directory, { throwIfNoEntry: false });
+  if (stat === undefined) {
     return [];
   }
-  return readdirSync(directory)
-    .filter((name) => name.endsWith(".md") && statSync(join(directory, name)).isFile())
-    .sort();
+  if (stat.isSymbolicLink()) {
+    throw new Error(`${directory} is a symbolic link`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`${directory} is not a directory`);
+  }
+  const names = readdirSync(directory).sort();
+  for (const name of names) {
+    const path = join(directory, name);
+    const entry = lstatSync(path);
+    if (entry.isSymbolicLink()) {
+      throw new Error(`${path} is a symbolic link`);
+    }
+    if (name.endsWith(".md") && !entry.isFile()) {
+      throw new Error(`${path} is not a regular file`);
+    }
+    if (!entry.isFile() && !entry.isDirectory()) {
+      throw new Error(`${path} is not a regular file or directory`);
+    }
+  }
+  return names.filter((name) => name.endsWith(".md"));
 }
 
 /** Every docs/work/*.md file except the convention document, in name order. */

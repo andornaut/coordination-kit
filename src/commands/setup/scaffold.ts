@@ -112,21 +112,36 @@ export function assertIgnored(git: GitRunner, root: string, installs: boolean): 
   }
 }
 
-/** The work folder of the project at `path`, and the empty file that keeps a new one in Git. */
+/** The work folder of the project at `path`, and its independent Git keep file. */
 export function workFolder(path: string) {
   const folder = join(path, "docs", "work");
-  return {
-    folder,
-    keep: join(folder, ".gitkeep"),
-    missing: lstatSync(folder, { throwIfNoEntry: false }) === undefined,
-  };
+  const keep = join(folder, ".gitkeep");
+  const parent = lstatSync(dirname(folder), { throwIfNoEntry: false });
+  if (parent !== undefined && !parent.isDirectory()) {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      "the managed directory is not a directory: replace it with a directory",
+    );
+  }
+  const found = lstatSync(folder, { throwIfNoEntry: false });
+  if (found !== undefined && !found.isDirectory()) {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      "the managed directory is not a directory: replace it with a directory",
+    );
+  }
+  return { folder, keep, keepMissing: !regularFile(keep), missing: found === undefined };
 }
 
-export function ensureWorkFolder({ folder, keep, missing }: ReturnType<typeof workFolder>): void {
+export function ensureWorkFolder({
+  folder,
+  keep,
+  keepMissing,
+}: ReturnType<typeof workFolder>): void {
   ensureDirectory(dirname(folder));
   ensureDirectory(folder);
-  if (missing) {
-    writeDurable(keep, "", { mode: 0o644 });
+  if (keepMissing) {
+    writeDurable(keep, "", { exclusive: true, mode: 0o644 });
   }
 }
 

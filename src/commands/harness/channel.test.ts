@@ -565,6 +565,20 @@ describe("wake serve session", () => {
     }
   });
 
+  it("waits while another server's status is unknown", async () => {
+    const served = await launch(RECIPIENT);
+    try {
+      writeFileSync(wakeServerPath(served.layout, SESSION), "{");
+      queue(served.layout);
+      await served.poll();
+      await served.poll();
+      expect(served.lines).toEqual([]);
+      expect(readWakeServerStatus(served.layout, SESSION)).toBeNull();
+    } finally {
+      await served.stop();
+    }
+  });
+
   it("serves nothing until a session has the launch conversation, then finds it", async () => {
     const served = await launch(NEXT);
     try {

@@ -58,6 +58,82 @@ describe("the later commits of a released commit", () => {
   });
 });
 
+describe("resolving the CI forge", () => {
+  const project = (overrides: Partial<Project> = {}): Project =>
+    ({
+      branch: "main",
+      checkout: "/checkout",
+      reason: null,
+      remote: "origin",
+      remotes: ["origin"],
+      ...overrides,
+    }) as unknown as Project;
+  const context = (git: GitRunner): WorkContext => ({ git }) as unknown as WorkContext;
+
+  it("skips CI only for a confirmed absent remote or forge URL", async () => {
+    const unused = vi.fn();
+    await expect(
+      defaultBranchCi(context(unused), project({ remote: null, remotes: [] }), sha, 0),
+    ).resolves.toBeUndefined();
+    expect(unused).not.toHaveBeenCalled();
+    const missing: GitRunner = () => {
+      throw new GitError("git-failed: fatal: missing", 1);
+    };
+    await expect(defaultBranchCi(context(missing), project(), sha, 0)).resolves.toBeUndefined();
+  });
+
+  it("refuses an unavailable project even when its remotes are empty", async () => {
+    const git = vi.fn();
+    const failed = project({
+      checkout: null,
+      gitFailed: true,
+      reason: "git-failed: fatal: bad config",
+      remote: null,
+      remotes: [],
+    });
+    await expect(defaultBranchCi(context(git), failed, sha, 0)).rejects.toMatchObject({
+      code: "project-git-failed",
+      reason: "git-failed: fatal: bad config",
+    });
+    const missing = project({
+      checkout: null,
+      reason: "project-path-missing",
+      remote: null,
+      remotes: [],
+    });
+    await expect(defaultBranchCi(context(git), missing, sha, 0)).rejects.toMatchObject({
+      code: "project-unavailable",
+    });
+    expect(git).not.toHaveBeenCalled();
+  });
+
+  it("refuses unexpected remote URL lookup failures as project Git failures", async () => {
+    for (const failure of [
+      new Error("missing"),
+      new GitError("git-failed: fatal: bad config", 128),
+    ]) {
+      const git: GitRunner = () => {
+        throw failure;
+      };
+      // eslint-disable-next-line no-await-in-loop
+      await expect(defaultBranchCi(context(git), project(), sha, 0)).rejects.toMatchObject({
+        code: "project-git-failed",
+        reason: failure.message,
+      });
+    }
+  });
+
+  it("preserves an ambiguous remote refusal", async () => {
+    const git = vi.fn();
+    const ambiguous = project({ remote: null, remotes: ["origin", "upstream"] });
+    await expect(defaultBranchCi(context(git), ambiguous, sha, 0)).rejects.toMatchObject({
+      code: "remote-ambiguous",
+      reason: "origin, upstream",
+    });
+    expect(git).not.toHaveBeenCalled();
+  });
+});
+
 describe("waiting for CI", () => {
   it("reads the first later commit with runs when the commit itself has none", () => {
     const none = (commit: string): ForgeCi => ({ runs: [], sha: commit, state: "passed" });
