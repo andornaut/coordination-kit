@@ -17,7 +17,7 @@ test("an operation that replaces the kit runs only while no session and no runne
   const settings = { delivery: { managed: true } };
   const { frontend, ports, root, run } = workspace(
     t,
-    (dir) => [crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
+    (dir) => [crew("ada", { cwd: dir }, { conversation: id(1), harness: "claude" })],
     settings,
   );
   let runner: unknown = STOPPED;

@@ -28,6 +28,7 @@ import { initWith } from "./init.ts";
 
 const git = systemGit({});
 const VERSION = "34.0.0";
+const IGNORE = "/node_modules/\n/.*-kit/\n";
 const archive = (version: string) =>
   `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +
   `coordination-kit-${version}.tgz`;
@@ -42,6 +43,7 @@ function repositories(...names: string[]) {
     git(join(dir, name), ["init", "-q", "-b", "main"]);
   }
   const root = join(dir, names[0]!);
+  writeFileSync(join(root, ".gitignore"), IGNORE);
   const file = (name: string) => join(root, name);
   const read = (name: string) => readFileSync(file(name), "utf8");
   const write = (name: string, text: string) => {
@@ -105,7 +107,7 @@ it("sets up an empty repository as a workspace, and a repeat changes nothing", a
     launch: {},
     schema: 3,
   });
-  expect(read(".gitignore")).toBe("/node_modules/\n/.*-kit/\n");
+  expect(read(".gitignore")).toBe(IGNORE);
   expect(json("package.json")).toEqual({
     devDependencies: { [PACKAGE]: archive(VERSION) },
     private: true,
@@ -246,14 +248,39 @@ it("refuses before it writes anything", async () => {
     expect((await init("ada")).refusal?.error).toBe("config-invalid");
     rmSync(file(name));
   }
-  expect(readdirSync(root)).toEqual([".git"]);
+  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
   expect(installs).toEqual([]);
+});
+
+it("names every line that .gitignore lacks in one refusal, and never writes the file", async () => {
+  const { file, init, installed, installs, read, root, write } = repositories("games", "ada");
+  const refused = async (lines: string, ...args: string[]) =>
+    expect((await init(...args)).refusal).toEqual({
+      error: "state-not-ignored",
+      reason: `add ${lines} to .gitignore`,
+    });
+  rmSync(file(".gitignore"));
+  await refused("/.coordination-kit/ and /node_modules/", "ada");
+  expect(readdirSync(root)).toEqual([".git"]);
+  write(".gitignore", "/.*-kit/");
+  await refused("/node_modules/", "ada");
+  write(".gitignore", "/node_modules/");
+  await refused("/.coordination-kit/", "ada");
+  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
+  expect(read(".gitignore")).toBe("/node_modules/");
+
+  // Without an installation, node_modules is not init's concern; an upgrade makes it one.
+  write(".gitignore", "/.*-kit/");
+  expect((await init()).code).toBe(EXIT_OK);
+  installed("33.1.0");
+  await refused("/node_modules/");
+  expect(installs).toEqual([]);
+  expect(read(".gitignore")).toBe("/.*-kit/");
 });
 
 it("refuses a root that still has Workspace Kit", async () => {
   const { init, write } = repositories("games");
   write("package.json", '{"dependencies":{"@andornaut/workspace-kit":"12.2.0"}}');
-  write(".gitignore", "/.*-kit/\n");
   for (const paths of [[], ["games"]]) {
     // eslint-disable-next-line no-await-in-loop
     expect((await init(...paths)).refusal).toMatchObject({
@@ -264,8 +291,7 @@ it("refuses a root that still has Workspace Kit", async () => {
 });
 
 it("installs nothing in a project that starts no sessions, and upgrades its older copy", async () => {
-  const { init, installed, installs, json, write } = repositories("games");
-  write(".gitignore", "/node_modules/\n/.*-kit/\n");
+  const { init, installed, installs, json } = repositories("games");
   expect((await init()).json).toMatchObject({ kit: null });
   expect(installs).toEqual([]);
   installed("33.1.0");
@@ -332,7 +358,7 @@ it("leaves the files of the root as they were when npm fails", async () => {
     code: EXIT_INVALID,
     err: expect.stringContaining("package.json and package-lock.json are as they were"),
   });
-  expect(readdirSync(root)).toEqual([".git"]);
+  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
   write("package.json", '{"private":true, "name":"games"}');
   await init("ada");
   expect(readFileSync(file("package.json"), "utf8")).toBe('{"private":true, "name":"games"}');

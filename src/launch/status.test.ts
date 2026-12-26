@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-
 import { join } from "node:path";
 
 import { test } from "vitest";
@@ -9,9 +8,9 @@ import { runStatus } from "./status.ts";
 import { command } from "./testing/command.ts";
 import { crew } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
+import { writeSettings } from "./testing/settings.ts";
 import { codes, id, workspace } from "./testing/workspace.ts";
 import type { CkPort, Ports, ProcessInfo } from "./types.ts";
-import { writeSettings } from "./testing/settings.ts";
 
 const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");

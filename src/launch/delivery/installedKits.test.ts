@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { installKit } from "../testing/installedKit.ts";
+import { emptyRoot } from "../testing/workspace.ts";
 import {
   coordinationCli,
   deliveryCli,
@@ -13,8 +15,6 @@ import {
   installedMessaging,
   kitCommands,
 } from "./installedKits.ts";
-import { installKit } from "../testing/installedKit.ts";
-import { emptyRoot } from "../testing/workspace.ts";
 
 const codeOf = (found: InstalledCli) => ("code" in found ? found.code : null);
 

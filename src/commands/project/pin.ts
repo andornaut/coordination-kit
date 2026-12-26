@@ -19,7 +19,7 @@ import { ReasonedStoreError } from "../../store/types.ts";
 import { errorMessage } from "../args.ts";
 import { crewList } from "../crewList.ts";
 import type { File, Kit } from "./initText.ts";
-import { ignore } from "./scaffold.ts";
+import { assertIgnored } from "./scaffold.ts";
 
 /** What `init` takes from outside the process, which tests replace. */
 export interface InitPorts {
@@ -194,6 +194,7 @@ export function pinning(
 ): () => { readonly at: Io; readonly kit: Kit | null } {
   const options = { entry: io.entry, launch: launch !== undefined, running: ports.version };
   const plan = planPin(repo, options);
+  assertIgnored(git, repo, plan !== null);
   const own = (): Io => {
     const copy = installedCopy(repo);
     return copy === undefined ? io : { ...io, entry: copy.cli };
@@ -214,7 +215,7 @@ export function pinning(
       : install();
     const at = own();
     const kit = {
-      files: [...files, ...ignore(git, repo, "node_modules/", "/node_modules/")],
+      files,
       from: plan.from,
       next: upgrades ? command(at.entry, repo, "crew start") : null,
       to: installedCopy(repo)?.version ?? ports.version,

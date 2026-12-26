@@ -29,7 +29,6 @@ import { type InitPorts, npmInstall, pinning } from "./pin.ts";
 import {
   applyInstructions,
   assertNoRegistry,
-  assertStateIgnored,
   CONFIG_CHANGED,
   crewInstructionsPlan,
   ensureDirectory,
@@ -146,7 +145,6 @@ function initProject(
   ports: InitPorts,
 ): number {
   const configFile = join(repo, CONFIG_FILE_NAME);
-  assertStateIgnored(git, repo);
   const requested = proposedConfig(values, basename(repo), configured);
   checkInit(configured, requested);
   scaffoldPlan(git, io.entry, repo, configured ?? requested.config);

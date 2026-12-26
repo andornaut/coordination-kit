@@ -30,10 +30,8 @@ import {
   appCheckout,
   applyInstructions,
   assertNoRegistry,
-  assertStateIgnored,
   CONFIG_CHANGED,
   crewInstructionsPlan,
-  ignore,
   instructionsPlan,
   regularFile,
   withInitLock,
@@ -100,7 +98,6 @@ function finishWorkspace(
  * app checkout get the managed section under the rules of a standalone root's.
  */
 export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitPorts): number {
-  assertStateIgnored(git, repo);
   const planned = loadLayout(repo);
   workspacePlans(git, io.entry, planned);
   const { at, kit } = pinning(io, git, repo, planned.config.launch, ports)();
@@ -164,8 +161,7 @@ export async function initApps(
   }
   workspacePlans(git, io.entry, { config: complete, root: repo });
   const { at, kit } = pinning(io, git, repo, config?.launch ?? "wanted", ports)();
-  const files = ignore(git, repo, `${STATE_DIR_NAME}/`, "/.*-kit/");
-  assertStateIgnored(git, repo);
+  const files: File[] = [];
 
   const written = JSON.stringify(before) !== JSON.stringify(next);
   const duplicate = !written && crewsToAdd.length === 0;

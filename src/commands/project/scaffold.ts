@@ -21,7 +21,6 @@ import { writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, outsideRepository } from "../../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import type { File } from "./initText.ts";
 import {
   INSTRUCTIONS,
   managedSection,
@@ -96,28 +95,21 @@ export function ensureDirectory(path: string, mode?: number): void {
 }
 
 /**
- * The store refuses a state directory Git does not ignore. `init` never edits `.gitignore`, so it
- * refuses before writing anything rather than create state the store cannot use.
+ * Refuse a state folder that Git does not ignore, which the store refuses, and with `installs` such a
+ * node_modules too. `init` never edits `.gitignore`: this comes before the first write, and names every
+ * missing line at once.
  */
-export function assertStateIgnored(git: GitRunner, root: string): void {
+export function assertIgnored(git: GitRunner, root: string, installs: boolean): void {
   const state = lstatSync(join(root, STATE_DIR_NAME), { throwIfNoEntry: false });
   if (state !== undefined && !state.isDirectory()) {
     throw new ReasonedStoreError("path-conflict", `${STATE_DIR_NAME} is not a directory`);
   }
-  if (!isIgnored(git, root, `${STATE_DIR_NAME}/`)) {
-    throw new ReasonedStoreError("state-not-ignored", `add /${STATE_DIR_NAME}/ to .gitignore`);
+  const lines = [STATE_DIR_NAME, ...(installs ? ["node_modules"] : [])]
+    .filter((name) => !isIgnored(git, root, `${name}/`))
+    .map((name) => `/${name}/`);
+  if (lines.length > 0) {
+    throw new ReasonedStoreError("state-not-ignored", `add ${lines.join(" and ")} to .gitignore`);
   }
-}
-
-/** Add `line` to the root's .gitignore unless Git ignores the folder `path`, and return the change. */
-export function ignore(git: GitRunner, repo: string, path: string, line: string): File[] {
-  if (isIgnored(git, repo, path)) {
-    return [];
-  }
-  const file = join(repo, ".gitignore");
-  const before = regularFile(file) ? readFileSync(file, "utf8") : undefined;
-  appendFileSync(file, `${!before || before.endsWith("\n") ? "" : "\n"}${line}\n`);
-  return [{ action: before === undefined ? "create" : "update", path: file }];
 }
 
 /** Refuse a registry whose configuration is gone. */
@@ -151,8 +143,8 @@ function placeholderInstructions(crew: string): string {
 }
 
 /**
- * Each of `crews` that is declared, with its instructions under the configured instructions root, created when
- * missing and otherwise kept as they are. A single-crew project needs no crew instructions.
+ * Each of `crews` that is declared, with its instructions under the configured instructions root,
+ * created when missing and otherwise kept as they are. A single-crew project needs none.
  */
 export function crewInstructionsPlan(
   repo: string,

@@ -2,10 +2,10 @@
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
 
-import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
-import { type Problem, problem } from "../problems.ts";
+import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import { quote } from "../panes/shellQuote.ts";
+import { type Problem, problem } from "../problems.ts";
 
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
@@ -38,8 +38,8 @@ type InstalledRead =
 function readInstalledPackage(root: string, name: string): InstalledRead {
   const path = resolve(root, "node_modules", name, "package.json");
   const unreadable = (reason: string): InstalledRead => ({
-    status: "unreadable",
     reason: `${path}: ${reason}`,
+    status: "unreadable",
   });
   let text: string;
   try {
@@ -65,7 +65,7 @@ function readInstalledPackage(root: string, name: string): InstalledRead {
   ) {
     return unreadable(`not ${name} package metadata with a version`);
   }
-  return { status: "available", pkg: pkg as InstalledPackage };
+  return { pkg: pkg as InstalledPackage, status: "available" };
 }
 
 /** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` range. */
@@ -116,18 +116,18 @@ interface KitCli {
 }
 
 export const coordinationCli: KitCli = {
-  name: coordinationKit,
   bin: "coordination-kit",
-  label: "Coordination Kit",
-  range: coordinationPeer,
   interface: COORDINATION_INTERFACE,
+  label: "Coordination Kit",
+  name: coordinationKit,
+  range: coordinationPeer,
 };
 
 // `check` reports a Delivery Kit outside its peer range; runner calls do not enforce it.
 export const deliveryCli: KitCli = {
-  name: deliveryKit,
   bin: "delivery-kit",
   label: "Delivery Kit",
+  name: deliveryKit,
 };
 
 /** The CLI a kit installed at the workspace root declares in its package `bin`. */
@@ -177,9 +177,9 @@ export function installedMessaging(root: string): InstalledCli {
 }
 
 export const workspaceCli: KitCli = {
-  name: workspacePackage.name,
   bin: "workspace-kit",
   label: "Workspace Kit",
+  name: workspacePackage.name,
 };
 
 /** The CLI of the Workspace Kit installed at ROOT, for a command that runs later. */

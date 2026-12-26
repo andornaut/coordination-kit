@@ -9,23 +9,23 @@ import { writeSettings } from "./testing/settings.ts";
 import { emptyRoot } from "./testing/workspace.ts";
 import { readWorkspaceSettings, workspaceSettings } from "./workspaceSettings.ts";
 
-const app = { schema: 3, apps: { ada: { path: "." } } };
+const app = { apps: { ada: { path: "." } }, schema: 3 };
 
 test("the settings of a root are those of its launch key", (t) => {
   const root = emptyRoot(t);
   writeSettings(root, {
-    tmuxSessionSuffix: "games",
-    harnesses: { claude: { remoteControl: true } },
     delivery: { notify: ["ada"] },
+    harnesses: { claude: { remoteControl: true } },
+    tmuxSessionSuffix: "games",
   });
   assert.deepEqual(readWorkspaceSettings(root), {
-    tmuxSessionSuffix: "games",
-    mode: "auto",
     claude: { remoteControl: true },
-    "pi-roam": { server: "default" },
-    stopTimeoutSeconds: 60,
     deliveryManaged: false,
     deliveryNotify: ["ada"],
+    mode: "auto",
+    "pi-roam": { server: "default" },
+    stopTimeoutSeconds: 60,
+    tmuxSessionSuffix: "games",
   });
 });
 

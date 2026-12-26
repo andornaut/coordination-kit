@@ -11,8 +11,8 @@ import { runStart } from "../sessions/start.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
-import { id, workspace } from "../testing/workspace.ts";
 import { writeSettings } from "../testing/settings.ts";
+import { id, workspace } from "../testing/workspace.ts";
 
 const instruct = command(runInstruct, "instruct");
 const start = command(runStart, "start");

@@ -16,23 +16,23 @@ function workspace(t: TestContext) {
   const calls: string[][] = [];
   const delivery = { problems: [] as unknown[], warnings: [] as unknown[] };
   const ports: Ports = {
-    env: { HOME: root },
     dk: (args) => {
       calls.push(args);
       const ok = !delivery.problems.length;
       const apps = [{ appId: "example", config: root, ...delivery }];
-      const reply = { schema: 1, apps, ok, problems: [], warnings: [] };
+      const reply = { apps, ok, problems: [], schema: 1, warnings: [] };
       return { status: ok ? 0 : 1, stdout: JSON.stringify(reply) };
     },
+    env: { HOME: root },
   };
   const crews = {
-    root,
     apps: { example: {} },
     crews: { "example/ops": { cwd: root } },
+    root,
     sessions: {},
   };
   const run = (launch: object = {}, crewList = crews) => {
-    const config = validateConfig({ schema: 3, apps: { example: { path: "." } }, launch });
+    const config = validateConfig({ apps: { example: { path: "." } }, launch, schema: 3 });
     return checkSessions(ports, crewList, config.launch!);
   };
   return { calls, crews, delivery, ports, root, run };
@@ -77,7 +77,7 @@ test("the problems of Delivery Kit keep their code and path, and its failure is 
     problems: [{ ...invalid, subject: "example" }],
     warnings: [{ code: "gate-slow", message: "slow gate", subject: "example" }],
   });
-  ports.dk = () => ({ status: 2, stdout: "", stderr: "store locked" });
+  ports.dk = () => ({ status: 2, stderr: "store locked", stdout: "" });
   assert.deepEqual(run(managed).problems, [
     {
       code: "delivery-check-failed",
