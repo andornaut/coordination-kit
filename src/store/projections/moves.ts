@@ -1,12 +1,13 @@
-// A move ends the open items of an app in one store and opens them in that of the other workspace.
+// A move ends the open items of a project in one store and opens them in that of the other
+// workspace.
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import type { Projection, StoredEvent } from "../types.ts";
 
 /**
- * The event both stores record: `to` in the one the apps leave, `from` in the one they join, with
- * the IDs of the messages, questions and work items that moved.
+ * The event both stores record: `to` in the one the projects leave, `from` in the one they join,
+ * with the IDs of the messages, questions and work items that moved.
  */
-export const MOVE_KIND = "app.moved";
+export const MOVE_KIND = "project.moved";
 
 export type MovedList = "messages" | "questions" | "work";
 

@@ -13,20 +13,20 @@ import { sendMessage } from "../store/messages/messages.ts";
 import { COORDINATOR, storeFixture, withStore } from "../store/testStore.ts";
 import { cliAt } from "../testCli.ts";
 
-const TECH_CREW = "archies-dog-walks/tech";
+const TECH_ADDRESS = "archies-dog-walks/tech";
 
 function setup() {
   const { layout, root } = storeFixture();
   return { layout, operator: cliAt(root, root, {}) };
 }
 
-/** A message to the tech crew, stored without a wake. */
+/** A message to the tech role, stored without a wake. */
 function store(layout: Layout, id: string): void {
   withStore(layout, (opened) =>
     sendMessage(
       opened,
-      { conversation: COORDINATOR, crew: "game-coordinator" },
-      { body: "Waiting.", id, to: TECH_CREW },
+      { conversation: COORDINATOR, address: "game-coordinator" },
+      { body: "Waiting.", id, to: TECH_ADDRESS },
     ),
   );
 }
@@ -42,7 +42,7 @@ it("pauses and resumes workspace wakes, which status reports", async () => {
   expect(await operator("wake", "resume")).toMatchObject({
     code: EXIT_OK,
     err: "",
-    json: { paused: false, schema: 1, wakes: [] },
+    json: { paused: false, schema: 2, wakes: [] },
   });
   expect(await paused()).toEqual({ paused: false });
   expect((await operator("wake", "pause", "--extra")).code).toBe(EXIT_USAGE);
@@ -67,7 +67,7 @@ it("wakes the sessions that have messages waiting when wakes resume", async () =
   expect(await operator("wake", "resume")).toMatchObject({
     code: EXIT_OK,
     err: "",
-    json: { paused: false, schema: 1, wakes: [{ crew: TECH_CREW, status: "accepted" }] },
+    json: { paused: false, schema: 2, wakes: [{ address: TECH_ADDRESS, status: "accepted" }] },
   });
   expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(true);
 });

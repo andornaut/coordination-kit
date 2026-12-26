@@ -17,12 +17,12 @@ export function openText({ duplicate, question: { id } }: QuestionOutput): strin
 
 type Closed = Awaited<ReturnType<typeof storeQuestionCancel>>;
 
-/** The messages that still wait for the crew once its question no longer holds back their wakes. */
+/** The messages that still wait for the role once its question no longer holds back their wakes. */
 function waitingLine({ question, wake }: Closed): string[] {
   const count = wake.inboxPending?.count ?? 0;
   return count === 0
     ? []
-    : [`${counted(count, "message")} for ${question.crew} in its inbox: msg inbox`];
+    : [`${counted(count, "message")} for ${question.address} in its inbox: msg inbox`];
 }
 
 export function answerText(result: AnswerOutput): string {
@@ -46,9 +46,9 @@ export function cancelText(result: Closed): string {
 
 /** One listed question: its line, then its options, answer and reason. */
 export function questionLines(question: QuestionView): string[] {
-  const { answer, crew, id, options, reason, state, title, work } = question;
+  const { address, answer, id, options, reason, state, title, work } = question;
   return [
-    `- ${id} of ${crew}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(title)}`,
+    `- ${id} of ${address}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(title)}`,
     ...(options ?? []).map(({ label }, index) => `    Option ${index + 1}: ${oneLine(label)}`),
     ...(answer === undefined ? [] : [`    Answer by ${answer.by}: ${oneLine(answer.text)}`]),
     ...(reason === null ? [] : [`    Reason: ${oneLine(reason)}`]),

@@ -1,13 +1,12 @@
-// `check [APP]`: read-only validation of every configured app, or of one. For each app it checks
-// work-file front matter and the topic summaries in the working tree. From a linked worktree of an
-// app's checkout, it reads that worktree. An app other than the root with its own
-// coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
-// declares in `crews` without its instructions file, or whose file is also an app's instructions.
-// So is a checkout outside the root's whose link does not name this workspace.
-// So is a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout
-// without a remote is a warning. Without APP, it also checks what the sessions need to launch
-// and, with `launch.delivery` set, Delivery Kit.
-// Exits 0 when there is no problem, else 1 after its report.
+// `check [PROJECT]`: read-only validation of every configured project, or of one. For each project
+// it checks work-file front matter and the topic summaries in the working tree. From a linked
+// worktree of a project's checkout, it reads that worktree. A project other than the root with its
+// own coordination-kit.json is a finding: a project belongs to exactly one root. So is a role the
+// project declares in `roles` without its instructions file, or whose file is also a project's
+// instructions. So is a checkout outside the root's whose link does not name this workspace. So is
+// a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout without a
+// remote is a warning. Without PROJECT, it also checks what the sessions need to launch and, with
+// `launch.delivery` set, Delivery Kit. Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -15,11 +14,11 @@ import { join, relative, resolve, sep } from "node:path";
 import type { Handler, Problem } from "../core/cli/io.ts";
 import { counted, fileSubject, problemCount, problemLine, textOf } from "../core/cli/text.ts";
 import {
-  appInstructionsPath,
-  crewInstructionsPath,
-  declaredCrew,
+  namedRole,
+  projectInstructionsPath,
+  roleInstructionsPath,
 } from "../core/configuration/instructions.ts";
-import { CONFIG_FILE_NAME, crewKeys, type Layout } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import {
   linkedWorkspace,
   linkFile,
@@ -29,10 +28,10 @@ import {
 } from "../core/configuration/workspaceLink.ts";
 import { systemGit, type Worktree } from "../core/git.ts";
 import { checkSessions } from "../launch/index.ts";
-import { claudeLaunchDirectory, crewWorkingDirectory } from "../registry/crewDirectory.ts";
+import { claudeLaunchDirectory, workingDirectory } from "../registry/roleDirectory.ts";
 import { readRegistry } from "../registry/store.ts";
 import { journalRenames } from "../store/context.ts";
-import { type App, appNamed, listApps } from "../work/apps.ts";
+import { listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { callerWorktree, worktreeFor } from "../work/worktree.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
 import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
@@ -45,8 +44,8 @@ interface Finding {
   readonly message: string;
 }
 
-interface AppCheck {
-  readonly app: string;
+interface ProjectCheck {
+  readonly project: string;
   readonly path: string;
   /** The checkout whose files were read: the caller's linked worktree, else the primary one. */
   readonly checkout: string | null;
@@ -54,39 +53,41 @@ interface AppCheck {
 }
 
 /**
- * An app other than the root that is a root of its own: a coordination-kit.json in its directory or
- * at the top of its checkout, other than the root's own.
+ * A project other than the root that is a root of its own: a coordination-kit.json in its directory
+ * or at the top of its checkout, other than the root's own.
  */
-function rootConflicts(layout: Layout, app: App): Finding[] {
+function rootConflicts(layout: Layout, project: Project): Finding[] {
   const root = realpathSync(layout.root);
-  if (app.path === root) {
+  if (project.path === root) {
     return [];
   }
   const own = realpathSync(layout.configFile);
   const top =
-    app.within === "" ? app.path : resolve(app.path, ...app.within.split("/").map(() => ".."));
-  return [...new Set([app.path, top])]
+    project.within === ""
+      ? project.path
+      : resolve(project.path, ...project.within.split("/").map(() => ".."));
+  return [...new Set([project.path, top])]
     .map((directory) => join(directory, CONFIG_FILE_NAME))
     .filter((file) => existsSync(file) && realpathSync(file) !== own)
     .map((file) => ({
-      code: "app-root-conflict",
-      message: `app ${app.id} has its own ${CONFIG_FILE_NAME}; an app belongs to exactly one root`,
-      path: relative(app.path, file).split(sep).join("/"),
+      code: "project-root-conflict",
+      message: `project ${project.id} has its own ${CONFIG_FILE_NAME}; a project belongs to exactly one root`,
+      path: relative(project.path, file).split(sep).join("/"),
     }));
 }
 
 /** A checkout other than the root's whose link does not name this workspace. */
-function linkFindings(layout: Layout, app: App): Finding[] {
-  if (app.checkout === null) {
+function linkFindings(layout: Layout, project: Project): Finding[] {
+  if (project.checkout === null) {
     return [];
   }
   const root = realpathSync(layout.root);
-  const checkout = realpathSync(app.checkout);
+  const checkout = realpathSync(project.checkout);
   // One with its own configuration is a finding already.
   if (checkout === repositoryTop(root) || existsSync(join(checkout, CONFIG_FILE_NAME))) {
     return [];
   }
-  const path = relative(app.path, linkFile(checkout)).split(sep).join("/");
+  const path = relative(project.path, linkFile(checkout)).split(sep).join("/");
   try {
     const linked = linkedWorkspace(checkout);
     if (linked === root) {
@@ -94,8 +95,8 @@ function linkFindings(layout: Layout, app: App): Finding[] {
     }
     const owner = workspaceOf(checkout);
     if (owner !== null) {
-      const message = `the checkout is in the workspace ${owner} too: run app remove in one of them`;
-      return [{ code: "app-root-conflict", message, path }];
+      const message = `the checkout is in the workspace ${owner} too: run project remove in one of them`;
+      return [{ code: "project-root-conflict", message, path }];
     }
     const problem =
       linked === null
@@ -111,25 +112,28 @@ function linkFindings(layout: Layout, app: App): Finding[] {
 }
 
 /**
- * Each crew the app declares in `crews` without its own instructions: the file is missing from the
- * app's instructions root, or it is also the instructions of an app. An app without declared crews
- * needs no crew instructions.
+ * Each role the project declares in `roles` without its own instructions: the file is missing from
+ * the project's instructions root, or it is also the instructions of a project. A project without
+ * declared roles needs no role instructions.
  */
-function instructionsFindings(layout: Layout, app: App): Finding[] {
+function instructionsFindings(layout: Layout, project: Project): Finding[] {
   const root = realpathSync(layout.root);
-  const location = (path: string) => relative(app.path, path).split(sep).join("/");
-  const appFiles = new Map(
-    Object.keys(layout.config.apps).map((id) => [appInstructionsPath(root, layout.config, id), id]),
+  const location = (path: string) => relative(project.path, path).split(sep).join("/");
+  const projectFiles = new Map(
+    Object.keys(layout.config.projects).map((id) => [
+      projectInstructionsPath(root, layout.config, id),
+      id,
+    ]),
   );
-  return app.crews.filter(declaredCrew).flatMap((crew): Finding[] => {
-    const file = crewInstructionsPath(root, layout.config, crew)!;
-    const other = appFiles.get(file);
+  return project.roles.filter(namedRole).flatMap((address): Finding[] => {
+    const file = roleInstructionsPath(root, layout.config, address)!;
+    const other = projectFiles.get(file);
     if (other !== undefined) {
       return [
         {
           code: "instructions-name-conflict",
           message:
-            `crew ${crew} and app ${other} share the instructions ${file}: ` +
+            `role ${address} and project ${other} share the instructions ${file}: ` +
             "give one its own instructionsRoot",
           path: location(file),
         },
@@ -141,7 +145,7 @@ function instructionsFindings(layout: Layout, app: App): Finding[] {
     return [
       {
         code: "instructions-missing",
-        message: `crew ${crew} has no instructions: create ${file}`,
+        message: `role ${address} has no instructions: create ${file}`,
         path: location(file),
       },
     ];
@@ -149,8 +153,8 @@ function instructionsFindings(layout: Layout, app: App): Finding[] {
 }
 
 /** A checkout without a Git remote, as a project that is published nowhere has. */
-function localOnlyWarnings(app: App): Finding[] {
-  return app.checkout === null || app.remotes.length > 0
+function localOnlyWarnings(project: Project): Finding[] {
+  return project.checkout === null || project.remotes.length > 0
     ? []
     : [
         {
@@ -166,83 +170,83 @@ function localOnlyWarnings(app: App): Finding[] {
  * A checkout with several Git remotes, named without their URLs, and a default branch that the
  * remote's HEAD ref does not give.
  */
-function remoteFindings(app: App): Finding[] {
-  if (app.checkout === null || app.remotes.length === 0) {
+function remoteFindings(project: Project): Finding[] {
+  if (project.checkout === null || project.remotes.length === 0) {
     return [];
   }
-  if (app.remote === null) {
+  if (project.remote === null) {
     return [
       {
         code: "remote-ambiguous",
         message:
-          `the checkout has several Git remotes (${app.remotes.join(", ")}): ` +
+          `the checkout has several Git remotes (${project.remotes.join(", ")}): ` +
           "keep only the one that publishes the default branch",
         path: ".",
       },
     ];
   }
-  if (app.branchSource !== "fallback") {
+  if (project.branchSource !== "fallback") {
     return [];
   }
   return [
     {
       code: "branch-unresolved",
       message:
-        `remote ${app.remote} has no HEAD ref, so the default branch reads as main: ` +
-        `run git remote set-head ${app.remote} --auto`,
+        `remote ${project.remote} has no HEAD ref, so the default branch reads as main: ` +
+        `run git remote set-head ${project.remote} --auto`,
       path: ".",
     },
   ];
 }
 
-function checkApp(
+function checkProject(
   layout: Layout,
-  app: App,
+  project: Project,
   caller: Worktree | null,
 ): {
-  readonly report: AppCheck;
+  readonly report: ProjectCheck;
   readonly findings: readonly Finding[];
   readonly warnings: readonly (Finding | SummaryWarning)[];
 } {
   const layoutFindings = [
-    ...rootConflicts(layout, app),
-    ...linkFindings(layout, app),
-    ...instructionsFindings(layout, app),
-    ...remoteFindings(app),
+    ...rootConflicts(layout, project),
+    ...linkFindings(layout, project),
+    ...instructionsFindings(layout, project),
+    ...remoteFindings(project),
   ];
-  if (app.reason !== null || app.checkout === null) {
+  if (project.reason !== null || project.checkout === null) {
     const findings = [
-      { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
+      { code: "project-unavailable", message: project.reason ?? "no checkout", path: "." },
       ...layoutFindings,
     ];
     return {
       findings,
-      report: { app: app.id, checkout: null, path: app.path, workItems: 0 },
-      warnings: localOnlyWarnings(app),
+      report: { checkout: null, path: project.path, project: project.id, workItems: 0 },
+      warnings: localOnlyWarnings(project),
     };
   }
-  // From a linked worktree of the app's checkout, its work files are the worktree's; the
-  // configuration, crews and remote stay the primary checkout's.
-  const checkout = worktreeFor(caller, app.checkout);
-  const path = app.within === "" ? checkout : join(checkout, ...app.within.split("/"));
-  const work = checkWork(hostname(), path, app);
-  const limits = layout.config.apps[app.id]!.summaries;
+  // From a linked worktree of the project's checkout, its work files are the worktree's; the
+  // configuration, roles and remote stay the primary checkout's.
+  const checkout = worktreeFor(caller, project.checkout);
+  const path = project.within === "" ? checkout : join(checkout, ...project.within.split("/"));
+  const work = checkWork(hostname(), path, project);
+  const limits = layout.config.projects[project.id]!.summaries;
   return {
     findings: [...layoutFindings, ...work.findings, ...checkSummaries(hostname(), limits, path)],
-    report: { app: app.id, checkout, path: app.path, workItems: work.workItems },
-    warnings: [...localOnlyWarnings(app), ...summaryWarnings(limits, summarySizes(path))],
+    report: { checkout, path: project.path, project: project.id, workItems: work.workItems },
+    warnings: [...localOnlyWarnings(project), ...summaryWarnings(limits, summarySizes(path))],
   };
 }
 
 /** One line per problem and warning, then the count of them and of what was checked. */
 function checkText(result: {
-  readonly apps: readonly AppCheck[];
+  readonly projects: readonly ProjectCheck[];
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }): string {
-  const { apps, problems, warnings } = result;
-  const items = apps.reduce((sum, { workItems }) => sum + workItems, 0);
-  // A problem of the app's directory itself names the app alone.
+  const { problems, projects, warnings } = result;
+  const items = projects.reduce((sum, { workItems }) => sum + workItems, 0);
+  // A problem of the project's directory itself names the project alone.
   const lineOf = (severity: "error" | "warning", { code, line, message, path, subject }: Problem) =>
     problemLine(
       severity,
@@ -256,7 +260,7 @@ function checkText(result: {
     problemCount(
       problems.length,
       warnings.length,
-      `${counted(items, "work file").toLowerCase()} of ${apps.map(({ app }) => app).join(", ")}`,
+      `${counted(items, "work file").toLowerCase()} of ${projects.map(({ project }) => project).join(", ")}`,
     ),
   ]);
 }
@@ -265,21 +269,23 @@ function checkText(result: {
 function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   const { config } = layout;
   const root = realpathSync(layout.root);
-  const directories = (crew: string) => ({
-    claudeLaunchCwd: claudeLaunchDirectory(root, config, crew),
-    crew,
-    cwd: crewWorkingDirectory(root, config, crew),
+  const directories = (address: string) => ({
+    address,
+    claudeLaunchCwd: claudeLaunchDirectory(root, config, address),
+    cwd: workingDirectory(root, config, address),
   });
   const { sessions } = readRegistry(layout);
-  const crews = {
-    apps: config.apps,
-    crews: Object.fromEntries(crewKeys(config).map((crew) => [crew, directories(crew)])),
+  const roles = {
+    projects: config.projects,
+    roles: Object.fromEntries(
+      roleAddresses(config).map((address) => [address, directories(address)]),
+    ),
     root,
     sessions: Object.fromEntries(
-      sessions.map(({ crew, harness, name }) => [name, { ...directories(crew), harness }]),
+      sessions.map(({ address, harness, name }) => [name, { ...directories(address), harness }]),
     ),
   };
-  return checkSessions({ env }, crews, config.launch);
+  return checkSessions({ env }, roles, config.launch);
 }
 
 export const check: Handler = storeVerb(
@@ -287,22 +293,26 @@ export const check: Handler = storeVerb(
   {},
   ({ cwd, env, layout }, _values, names) => {
     const git = systemGit(env);
-    const all = listApps(git, layout, journalRenames(layout));
-    const apps = names.length === 0 ? all : [...new Set(names)].map((name) => appNamed(all, name));
+    const all = listProjects(git, layout, journalRenames(layout));
+    const projects =
+      names.length === 0 ? all : [...new Set(names)].map((name) => projectNamed(all, name));
     const caller = callerWorktree({ cwd, git });
-    const checked = apps.map((app) => ({ app: app.id, ...checkApp(layout, app, caller) }));
-    // Each problem names its app as `subject`, with `path` relative to the app's directory.
-    const problems: Problem[] = checked.flatMap(({ app, findings }) =>
+    const checked = projects.map((project) => ({
+      project: project.id,
+      ...checkProject(layout, project, caller),
+    }));
+    // Each problem names its project as `subject`, with `path` relative to the project's directory.
+    const problems: Problem[] = checked.flatMap(({ findings, project }) =>
       findings.map(({ code, line, message, path }) => ({
         code,
         ...(line === undefined ? {} : { line }),
         message,
         path,
-        subject: app,
+        subject: project,
       })),
     );
-    const warnings: Problem[] = checked.flatMap(({ app, warnings: found }) =>
-      found.map((warning) => ({ ...warning, subject: app })),
+    const warnings: Problem[] = checked.flatMap(({ project, warnings: found }) =>
+      found.map((warning) => ({ ...warning, subject: project })),
     );
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
@@ -310,9 +320,9 @@ export const check: Handler = storeVerb(
       warnings.push(...sessions.warnings);
     }
     const ok = problems.length === 0;
-    return { apps: checked.map(({ report }) => report), ok, problems, warnings };
+    return { ok, problems, projects: checked.map(({ report }) => report), schema: 2, warnings };
   },
   checkText,
-  ["[APP...]"],
+  ["[PROJECT...]"],
   ({ ok }) => (ok ? undefined : "problems"),
 );

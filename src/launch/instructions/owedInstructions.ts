@@ -1,6 +1,6 @@
-// The conversations that still have to get their startup instructions. The record is written before a
-// launch or a Codex reset and removed once the message is stored, so an interrupted command leaves it to
-// the next one.
+// The conversations that still have to get their startup instructions. The record is written before
+// a launch or a Codex reset and removed once the message is stored, so an interrupted command
+// leaves it to the next one.
 import { rmSync } from "node:fs";
 
 import { isRecord } from "../../core/validate.ts";

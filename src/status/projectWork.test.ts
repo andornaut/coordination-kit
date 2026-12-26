@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 
 import { localGit } from "../core/git.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
-import { type AppDelivery, readAppWork } from "./appWork.ts";
 import type { InventoryItem, WorkInventory } from "./inventory.ts";
+import { type ProjectDelivery, readProjectWork } from "./projectWork.ts";
 
 const item: InventoryItem = {
-  app: "ada",
+  project: "ada",
   assignee: "ada-tech",
   blocked: true,
   closedAt: null,
@@ -25,7 +25,7 @@ const NOTHING = { at: null, commit: null, tag: null };
 
 /** A repository whose main has a commit for each of `subjects`. */
 function repository(...subjects: string[]) {
-  const checkout = realpathSync(scratchDirectory("app-work-"));
+  const checkout = realpathSync(scratchDirectory("project-work-"));
   const git = (...args: string[]): string =>
     execFileSync(
       "git",
@@ -41,10 +41,15 @@ function repository(...subjects: string[]) {
   return { checkout, commit, git, shas };
 }
 
-const app = (id: string, checkout: string | null, main: string | null, reason: string | null) => ({
-  app: id,
+const project = (
+  id: string,
+  checkout: string | null,
+  main: string | null,
+  reason: string | null,
+) => ({
+  project: id,
   checkout,
-  crews: [id],
+  roles: [id],
   main,
   name: id,
   path: checkout ?? `/${id}`,
@@ -55,14 +60,14 @@ const app = (id: string, checkout: string | null, main: string | null, reason: s
 function read(
   checkout: string,
   main: string | null,
-  deliveries: AppDelivery[] | null = [],
+  deliveries: ProjectDelivery[] | null = [],
   inventory: Partial<WorkInventory> = {},
 ) {
-  const { unread, work } = readAppWork(
+  const { unread, work } = readProjectWork(
     localGit(process.env),
     {
-      apps: [app("ada", checkout, main, null)],
-      items: [item, { ...item, id: "ada-0001", milestone: "done" }, { ...item, app: "eve" }],
+      projects: [project("ada", checkout, main, null)],
+      items: [item, { ...item, id: "ada-0001", milestone: "done" }, { ...item, project: "eve" }],
       store: { status: "available" },
       ...inventory,
     },
@@ -71,15 +76,15 @@ function read(
   return { ada: work[0]!, unread, work };
 }
 
-const delivered = (lastDeployedSha: string | null): AppDelivery => ({
-  app: "ada",
+const delivered = (lastDeployedSha: string | null): ProjectDelivery => ({
+  project: "ada",
   deliveryMode: "scheduled",
   desiredState: "enabled",
   nextDelivery: "2026-12-26T00:00:00Z",
   outcome: { ci: "success", deployment: "success", lastDeployedSha, pushSha: "a".repeat(40) },
 });
 
-describe("the work of an app", () => {
+describe("the work of a project", () => {
   it("has the newest tag of main live, annotated or not, and later commits ship next", () => {
     const { checkout, commit, git, shas } = repository("One", "Two");
     git("tag", "-a", "-m", "First", "v1", shas[0]!);
@@ -123,7 +128,7 @@ describe("the work of an app", () => {
     expect(read(checkout, main, null).ada).toMatchObject({ live: null, shipsNext: null });
     // The deployed commit can be missing in the checkout.
     const missing = read(checkout, main, [delivered("b".repeat(40))]);
-    expect(missing.unread).toMatchObject([{ app: "ada" }]);
+    expect(missing.unread).toMatchObject([{ project: "ada" }]);
     expect(missing.ada).toMatchObject({ branches: null, live: null });
   });
 
@@ -147,16 +152,19 @@ describe("the work of an app", () => {
     ]);
   });
 
-  it("is unknown for an app that cannot be read, and empty for one without a commit", () => {
+  it("is unknown for a project that cannot be read, and empty for one without a commit", () => {
     const { checkout } = repository();
     const { unread, work } = read(checkout, null, [], {
-      apps: [app("ada", checkout, null, null), app("eve", null, null, "app-path-missing")],
+      projects: [
+        project("ada", checkout, null, null),
+        project("eve", null, null, "project-path-missing"),
+      ],
       items: [],
     });
-    expect(unread).toEqual([{ app: "eve", reason: "app-path-missing" }]);
+    expect(unread).toEqual([{ project: "eve", reason: "project-path-missing" }]);
     expect(work).toMatchObject([
-      { app: "ada", branches: [], items: [], live: NOTHING },
-      { app: "eve", branches: null, items: null, live: null },
+      { project: "ada", branches: [], items: [], live: NOTHING },
+      { project: "eve", branches: null, items: null, live: null },
     ]);
   });
 

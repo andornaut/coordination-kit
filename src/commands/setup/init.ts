@@ -1,5 +1,5 @@
-// `init`: make the repository a workspace with itself as the first app, or refresh a workspace. Every
-// refusal comes before the first write, and a repeat changes only what is missing.
+// `init`: make the repository a workspace with itself as the first project, or refresh a workspace.
+// Every refusal comes before the first write, and a repeat changes only what is missing.
 import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -9,9 +9,9 @@ import { VERSION } from "../../core/cli/version.ts";
 import {
   CONFIG_FILE_NAME,
   loadLayout,
-  type ProjectSettings,
-  projectSettings,
   readConfig,
+  type StandaloneSettings,
+  standaloneSettings,
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
@@ -22,75 +22,73 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
-import { directoryId, optionConflicts, optionProblem, shortName } from "./apps.ts";
 import { initText } from "./initText.ts";
 import { standaloneScope } from "./instructions.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
+import { directoryId, optionConflicts, optionProblem, shortName } from "./projects.ts";
 import {
   applyInstructions,
   assertNoRegistry,
   CONFIG_CHANGED,
-  crewInstructionsPlan,
   ensureDirectory,
   instructionsPlan,
   primaryCheckout,
   regularFile,
+  roleInstructionsPlan,
   withInitLock,
-  writeCrewInstructions,
+  writeRoleInstructions,
 } from "./scaffold.ts";
 import { initWorkspace } from "./workspace.ts";
 
 export const INIT_OPTIONS = {
-  app: { type: "string" },
-  crew: { multiple: true, type: "string" },
   name: { type: "string" },
+  project: { type: "string" },
+  role: { multiple: true, type: "string" },
   short: { type: "string" },
 } as const;
 
-function proposedConfig(values: Values, directory: string, existing?: ProjectSettings) {
-  const project = text(values, "app") ?? existing?.project.id ?? directoryId(directory);
+function proposedConfig(values: Values, directory: string, existing?: StandaloneSettings) {
+  const id = text(values, "project") ?? existing?.project.id ?? directoryId(directory);
   const name = text(values, "name");
-  const short = text(values, "short") ?? shortName(project, new Set(), []);
+  const short = text(values, "short") ?? shortName(id, new Set(), []);
   try {
-    // Several crews name the first as the default crew `msg send --to APP` and `crew join APP` use,
-    // and keep their instructions in the default instructions root `docs/crews`.
-    const crews = values.crew as string[] | undefined;
-    const app = {
+    // Several roles name the first as the default role `msg send --to PROJECT` and `session join
+    // PROJECT` use, and keep their instructions in the default instructions root `docs/roles`.
+    const roles = values.role as string[] | undefined;
+    const project = {
       path: ".",
       ...(name === undefined ? {} : { name }),
-      ...(short === project ? {} : { short }),
-      ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
+      ...(short === id ? {} : { short }),
+      ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
     };
     const source = {
-      apps: { [project]: app },
-      schema: 3,
+      projects: { [id]: project },
+      schema: 4,
     };
-    const config = projectSettings({ config: validateConfig(source) })!;
+    const config = standaloneSettings({ config: validateConfig(source) })!;
     return { config, source, values };
   } catch (error) {
     if (error instanceof ValidationError) {
-      throw new Usage(
-        error.issues.map((issue) => optionProblem(issue, project, values)).join("; "),
-      );
+      throw new Usage(error.issues.map((issue) => optionProblem(issue, id, values)).join("; "));
     }
     throw error;
   }
 }
 
-/** The existing configuration of a standalone root, or `workspace` for one of several apps. */
-function existingConfig(path: string): ProjectSettings | "workspace" | undefined {
+/** The existing configuration of a standalone root, or `workspace` for one of several projects. */
+function existingConfig(path: string): StandaloneSettings | "workspace" | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
-  return projectSettings({ config: readConfig(path) }) ?? "workspace";
+  return standaloneSettings({ config: readConfig(path) }) ?? "workspace";
 }
 
 function checkInit(
-  config: ProjectSettings | undefined,
+  config: StandaloneSettings | undefined,
   { values }: ReturnType<typeof proposedConfig>,
-): ProjectSettings | undefined {
+): StandaloneSettings | undefined {
   const id = config?.project.id;
-  const conflicts = id === undefined ? [] : optionConflicts(id, config!.apps[id]!, values);
+  const conflicts = id === undefined ? [] : optionConflicts(id, config!.projects[id]!, values);
   if (conflicts.length > 0) {
     throw new ReasonedStoreError("init-config-conflict", conflicts.join("; "));
   }
@@ -101,7 +99,7 @@ function scaffoldPlan(
   git: GitRunner,
   entry: string | undefined,
   repo: string,
-  config: ProjectSettings,
+  config: StandaloneSettings,
 ) {
   const plan = instructionsPlan(git, entry, repo, standaloneScope(repo, config));
   const workDirectory = join(repo, "docs", "work");
@@ -109,13 +107,13 @@ function scaffoldPlan(
     plan,
     report: {
       createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
-      crewInstructions: crewInstructionsPlan(repo, config, config.project.crews),
       instructions: plan.instructions,
       localExclude: plan.localExclude,
       next: [
-        ...config.project.crews.map((crew) => command(entry, repo, `crew join ${crew}`)),
+        ...config.project.roles.map((role) => command(entry, repo, `session join ${role}`)),
         command(entry, repo, "work list"),
       ],
+      roleInstructions: roleInstructionsPlan(repo, config, config.project.roles),
       workDirectory,
     },
   };
@@ -125,23 +123,23 @@ function applyScaffold(
   git: GitRunner,
   entry: string | undefined,
   repo: string,
-  config: ProjectSettings,
+  config: StandaloneSettings,
 ) {
   const { plan, report } = scaffoldPlan(git, entry, repo, config);
   ensureDirectory(dirname(report.workDirectory));
   ensureDirectory(report.workDirectory);
-  writeCrewInstructions(report.crewInstructions);
+  writeRoleInstructions(report.roleInstructions);
   applyInstructions(git, plan);
   return report;
 }
 
-/** `init` of the repository as the one app of its root. */
+/** `init` of the repository as the one project of its root. */
 function initProject(
   io: Io,
   git: GitRunner,
   repo: string,
   values: Values,
-  configured: ProjectSettings | undefined,
+  configured: StandaloneSettings | undefined,
   ports: InitPorts,
 ): number {
   const configFile = join(repo, CONFIG_FILE_NAME);
@@ -157,26 +155,27 @@ function initProject(
     const existing = checkInit(found, requested);
     regularFile(join(varDir, "registry.json"));
     regularFile(join(varDir, "registry.lock"));
-    const project = existing ?? requested.config;
+    const config = existing ?? requested.config;
     if (existing === undefined) {
       assertNoRegistry(varDir);
       writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);
-    const scaffold = applyScaffold(git, lastingEntry(repo, io.entry), repo, project);
+    const scaffold = applyScaffold(git, lastingEntry(repo, io.entry), repo, config);
     print(
       io,
       {
-        app: project.project.id,
         configFile,
-        crews: project.project.crews,
-        defaultCrew: project.apps[project.project.id]!.defaultCrew,
+        defaultRole: config.projects[config.project.id]!.defaultRole,
         duplicate: existing !== undefined,
         kit,
+        project: config.project.id,
         registryFile: layout.registryFile,
         revision: registry.revision,
+        roles: config.project.roles,
         scaffold,
+        schema: 2,
       },
       initText,
     );
@@ -199,14 +198,14 @@ export const initWith =
       const owner = workspaceOf(repo);
       if (owner !== null && owner !== repo) {
         throw new ReasonedStoreError(
-          "app-root-conflict",
-          `${repo} is in the workspace ${owner}: run app remove APP there first`,
+          "project-root-conflict",
+          `${repo} is in the workspace ${owner}: run project remove PROJECT there first`,
         );
       }
       if (configured !== "workspace") {
         return initProject(io, git, repo, values, configured, ports);
       }
-      // The options are those of the first app of a new workspace.
+      // The options are those of the first project of a new workspace.
       if (Object.keys(values).length > 0) {
         throw new StoreError("init-options-unsupported");
       }

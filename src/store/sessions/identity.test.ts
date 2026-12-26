@@ -17,22 +17,22 @@ import {
 describe("identifyCaller", () => {
   it("is the session whose harness and conversation are the calling session's", () => {
     const { layout } = storeFixture();
-    const crews = readRegistry(layout);
-    expect(identifyCaller(crews, { CLAUDE_CODE_SESSION_ID: TECH }, layout)).toEqual({
+    const roles = readRegistry(layout);
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout)).toEqual({
       conversation: TECH,
-      crew: "archies-dog-walks/tech",
+      address: "archies-dog-walks/tech",
       session: "archie-tech",
     });
-    expect(identifyCaller(crews, { CODEX_THREAD_ID: ART }, layout)).toEqual({
+    expect(identifyCaller(roles, { CODEX_THREAD_ID: ART }, layout)).toEqual({
       conversation: ART,
-      crew: "archies-dog-walks/art",
+      address: "archies-dog-walks/art",
       session: "archie-art",
     });
     // Both variables set is ambiguous, whether or not each names a session.
     for (const codex of [TECH_CODEX, ART]) {
       expect(() =>
         identifyCaller(
-          crews,
+          roles,
           { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex },
           layout,
         ),
@@ -42,16 +42,16 @@ describe("identifyCaller", () => {
 
   it("is the operator without a session and refuses an unbound session", () => {
     const { layout } = storeFixture();
-    const crews = readRegistry(layout);
-    expect(identifyCaller(crews, {}, layout)).toEqual(OPERATOR_ACTOR);
-    expect(identifyCaller(crews, { CLAUDE_CODE_SESSION_ID: "" }, layout)).toEqual(OPERATOR_ACTOR);
-    expect(isOperator(identifyCaller(crews, {}, layout))).toBe(true);
+    const roles = readRegistry(layout);
+    expect(identifyCaller(roles, {}, layout)).toEqual(OPERATOR_ACTOR);
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" }, layout)).toEqual(OPERATOR_ACTOR);
+    expect(isOperator(identifyCaller(roles, {}, layout))).toBe(true);
     // A conversation names a session only on its own harness: Art's is a Codex thread.
-    expect(() => identifyCaller(crews, { CLAUDE_CODE_SESSION_ID: ART }, layout)).toThrow(
+    expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART }, layout)).toThrow(
       "caller-unbound",
     );
-    expect(() => identifySession(crews, {}, layout)).toThrow("session-required");
-    expect(identifySession(crews, { CLAUDE_CODE_SESSION_ID: TECH }, layout).crew).toBe(
+    expect(() => identifySession(roles, {}, layout)).toThrow("session-required");
+    expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout).address).toBe(
       "archies-dog-walks/tech",
     );
   });
@@ -90,17 +90,17 @@ describe("identifyCaller for a Codex child thread", () => {
 
   it("acts as the session of its parent's Codex conversation", () => {
     const { layout } = storeFixture();
-    const crews = readRegistry(layout);
+    const roles = readRegistry(layout);
     expect(
-      identifyCaller(crews, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD }, layout),
+      identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD }, layout),
     ).toEqual({
       conversation: ART,
-      crew: "archies-dog-walks/art",
+      address: "archies-dog-walks/art",
       session: "archie-art",
     });
     // No Codex session has the coordinator's Claude conversation.
     expect(() =>
-      identifyCaller(crews, { CODEX_HOME: codexHome(COORDINATOR), CODEX_THREAD_ID: CHILD }, layout),
+      identifyCaller(roles, { CODEX_HOME: codexHome(COORDINATOR), CODEX_THREAD_ID: CHILD }, layout),
     ).toThrow("caller-unbound");
   });
 });

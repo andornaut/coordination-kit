@@ -1,5 +1,5 @@
-// What every form of `init` does at a checkout: file checks, the init lock, crew instructions and the
-// managed section of AGENTS.md.
+// What every form of `init` does at a checkout: file checks, the init lock, role instructions and
+// the managed section of AGENTS.md.
 import {
   appendFileSync,
   existsSync,
@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { crewInstructionsPath, declaredCrew } from "../../core/configuration/instructions.ts";
+import { namedRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
 import {
   CONFIG_FILE_NAME,
   STATE_DIR_NAME,
@@ -30,7 +30,10 @@ import {
   withSection,
 } from "./instructions.ts";
 
-/** The top of a primary checkout at `path`, never a linked worktree or a folder below; else `reason`. */
+/**
+ * The top of a primary checkout at `path`, never a linked worktree or a folder below; else
+ * `reason`.
+ */
 export function primaryCheckout(git: GitRunner, path: string, reason: string): string {
   const canonical = realpathSync(path);
   const [top, gitDir, common] = git(canonical, [
@@ -49,7 +52,7 @@ export function primaryCheckout(git: GitRunner, path: string, reason: string): s
 }
 
 /** The checkout that the argument PATH names. */
-export function appCheckout(git: GitRunner, path: string): string {
+export function projectCheckout(git: GitRunner, path: string): string {
   const reason = `${path} is not the top of a primary Git checkout`;
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     throw new ReasonedStoreError("checkout-not-primary", reason);
@@ -81,7 +84,9 @@ export function regularFile(path: string): boolean {
   }
 }
 
-/** Create `path` unless it exists: a tracked folder with the default mode, the state folder private. */
+/**
+ * Create `path` unless it exists: a tracked folder with the default mode, the state folder private.
+ */
 export function ensureDirectory(path: string, mode?: number): void {
   try {
     mkdirSync(path, mode === undefined ? {} : { mode });
@@ -96,9 +101,9 @@ export function ensureDirectory(path: string, mode?: number): void {
 }
 
 /**
- * Refuse a state folder that Git does not ignore, which the store refuses, and with `installs` such a
- * node_modules too. `init` never edits `.gitignore`: this comes before the first write, and names every
- * missing line at once.
+ * Refuse a state folder that Git does not ignore, which the store refuses, and with `installs` such
+ * a node_modules too. `init` never edits `.gitignore`: this comes before the first write, and names
+ * every missing line at once.
  */
 export function assertIgnored(git: GitRunner, root: string, installs: boolean): void {
   const state = lstatSync(join(root, STATE_DIR_NAME), { throwIfNoEntry: false });
@@ -130,52 +135,54 @@ export function withInitLock<T>(repo: string, action: (varDir: string) => T): T 
 }
 
 /**
- * The placeholder crew instructions `init` writes for a crew without them; Coordination Kit never
+ * The placeholder role instructions `init` writes for a role without them; Coordination Kit never
  * reads them.
  */
-function placeholderInstructions(crew: string): string {
+function placeholderInstructions(address: string): string {
   return [
-    `# ${crew}`,
+    `# ${address}`,
     "",
-    "This crew's instructions: its responsibilities, boundaries and how it works with the other " +
-      "crews.",
+    "This role's instructions: its responsibilities, boundaries and how it works with the other " +
+      "roles.",
     "",
   ].join("\n");
 }
 
 /**
- * Each of `crews` that is declared, with its instructions under the configured instructions root,
- * created when missing and otherwise kept as they are. A single-crew project needs none.
+ * Each of `roles` that is declared, with its instructions under the configured instructions root,
+ * created when missing and otherwise kept as they are. A single-role project needs none.
  */
-export function crewInstructionsPlan(
+export function roleInstructionsPlan(
   repo: string,
   config: WorkspaceConfig,
-  crews: readonly string[],
+  roles: readonly string[],
 ) {
-  return crews.filter(declaredCrew).flatMap((crew) => {
-    const path = crewInstructionsPath(repo, config, crew);
-    return path === null ? [] : [{ action: regularFile(path) ? "preserve" : "create", crew, path }];
+  return roles.filter(namedRole).flatMap((address) => {
+    const path = roleInstructionsPath(repo, config, address);
+    return path === null
+      ? []
+      : [{ action: regularFile(path) ? "preserve" : "create", address, path }];
   });
 }
 
-export function writeCrewInstructions(plan: ReturnType<typeof crewInstructionsPlan>): void {
-  for (const { action, crew, path } of plan) {
+export function writeRoleInstructions(plan: ReturnType<typeof roleInstructionsPlan>): void {
+  for (const { action, address, path } of plan) {
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
       ensureDirectory(dirname(path));
-      writeDurable(path, placeholderInstructions(crew), { exclusive: true, mode: 0o644 });
+      writeDurable(path, placeholderInstructions(address), { exclusive: true, mode: 0o644 });
     }
   }
 }
 
-/** The folder of an app checkout's worker worktrees, one per work item. */
+/** The folder of a project checkout's worker worktrees, one per work item. */
 const WORKTREES = ".worktrees/";
 
 /**
  * The managed section of the AGENTS.md in `folder`: unless Git tracks the file, its section is
  * created or updated. `excluded` are the lines for the repository's exclude file `localExclude`:
- * that file and the folder of the worker worktrees, unless Git already ignores them. A checkout other
- * than the root also gets its link to the workspace, in a state folder that Git is to ignore.
+ * that file and the folder of the worker worktrees, unless Git already ignores them. A checkout
+ * other than the root also gets its link to the workspace, in a state folder that Git is to ignore.
  */
 export function instructionsPlan(
   git: GitRunner,

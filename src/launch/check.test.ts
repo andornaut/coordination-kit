@@ -10,7 +10,7 @@ import { installKit } from "./testing/installedKit.ts";
 import { codes, emptyRoot } from "./testing/workspace.ts";
 import type { Ports } from "./types.ts";
 
-/** A root with the app example of the crew example/ops, and without Delivery Kit. */
+/** A root with the project example of the role example/ops, and without Delivery Kit. */
 function workspace(t: TestContext) {
   const root = emptyRoot(t);
   const calls: string[][] = [];
@@ -25,17 +25,17 @@ function workspace(t: TestContext) {
     },
     env: { HOME: root },
   };
-  const crews = {
-    apps: { example: {} },
-    crews: { "example/ops": { cwd: root } },
+  const roles = {
+    projects: { example: {} },
+    roles: { "example/ops": { cwd: root } },
     root,
     sessions: {},
   };
-  const run = (launch: object = {}, crewList = crews) => {
-    const config = validateConfig({ apps: { example: { path: "." } }, launch, schema: 3 });
-    return checkSessions(ports, crewList, config.launch);
+  const run = (launch: object = {}, sessionList = roles) => {
+    const config = validateConfig({ projects: { example: { path: "." } }, launch, schema: 4 });
+    return checkSessions(ports, sessionList, config.launch);
   };
-  return { calls, crews, delivery, ports, root, run };
+  return { calls, roles, delivery, ports, root, run };
 }
 
 test("Delivery Kit is needed and called only when the settings configure delivery", (t) => {
@@ -46,12 +46,12 @@ test("Delivery Kit is needed and called only when the settings configure deliver
     {
       code: "kit-missing",
       message:
-        "launch.delivery needs it installed at the root (accepted versions >=31.0.0 <33.0.0)",
+        "launch.delivery needs it installed at the root (accepted versions >=33.0.0 <34.0.0)",
       subject: "delivery-kit",
     },
   ]);
 
-  // An app that uses Delivery Kit by itself has its own checks.
+  // A project that uses Delivery Kit by itself has its own checks.
   installKit(root, "delivery-kit", "1.0.0");
   writeFileSync(join(root, "delivery-kit.json"), "{}");
   assert.deepEqual(run(), none);
@@ -82,26 +82,31 @@ test("the problems of Delivery Kit keep their code and path, and its failure is 
   ]);
 });
 
-test("a notify address that is no crew or app is a problem", (t) => {
+test("a notify address that is no role or project is a problem", (t) => {
   const { root, run } = workspace(t);
   installKit(root, "delivery-kit");
   const { problems } = run({ delivery: { notify: ["example", "example/ops", "nobody"] } });
   assert.deepEqual(problems, [
     {
       code: "notify-address-unknown",
-      message: "no crew or app nobody",
+      message: "no role or project nobody",
       subject: `${join(root, "coordination-kit.json")}/launch/delivery/notify`,
     },
   ]);
 });
 
 test("a Claude session that moves needs readable settings in its working directory", (t) => {
-  const { crews, root, run } = workspace(t);
-  const cwd = join(root, "app");
+  const { roles, root, run } = workspace(t);
+  const cwd = join(root, "project");
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
-  const session = { claudeLaunchCwd: root, crew: "example/ops", cwd, harness: "claude" as const };
-  assert.deepEqual(codes(run({}, { ...crews, sessions: { ops: session } })), [
+  const session = {
+    claudeLaunchCwd: root,
+    address: "example/ops",
+    cwd,
+    harness: "claude" as const,
+  };
+  assert.deepEqual(codes(run({}, { ...roles, sessions: { ops: session } })), [
     "claude-settings-invalid",
   ]);
 });

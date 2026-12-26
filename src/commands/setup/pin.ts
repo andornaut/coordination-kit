@@ -1,5 +1,5 @@
-// The copy of the kit that a root pins: `init` of a release installs itself where package.json names the
-// kit and has no copy as new. It adds itself to no other project.
+// The copy of the kit that a root pins: `init` of a release installs itself where package.json
+// names the kit and has no copy as new. It adds itself to no other project.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,7 +24,10 @@ export interface InitPorts {
   readonly launch: SystemPorts;
 }
 
-/** What `init` installs: the archive that package.json is to name, or null when it names the version. */
+/**
+ * What `init` installs: the archive that package.json is to name, or null when it names the
+ * version.
+ */
 interface PinPlan {
   readonly archive: string | null;
   /** The version it replaces, or null without one. */
@@ -53,8 +56,9 @@ function readPackage(root: string): Json {
 }
 
 /**
- * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always for
- * the root's own copy, a CLI run from source and a root whose package.json does not name the kit.
+ * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always
+ * for the root's own copy, a CLI run from source and a root whose package.json does not name the
+ * kit.
  */
 function planPin(
   root: string,
@@ -62,13 +66,6 @@ function planPin(
 ): PinPlan | null {
   const { dependencies, devDependencies } = readPackage(root);
   const named: Json = { ...(devDependencies as Json), ...(dependencies as Json) };
-  if (named["@andornaut/workspace-kit"] !== undefined) {
-    throw new ReasonedStoreError(
-      "workspace-kit-merged",
-      "Workspace Kit is part of Coordination Kit now: move its settings to the launch key of " +
-        "coordination-kit.json and remove @andornaut/workspace-kit from package.json",
-    );
-  }
   const copy = installedCopy(root);
   const own =
     copy !== undefined &&
@@ -136,13 +133,15 @@ function withArchive(text: string, archive: string): string {
   return `${JSON.stringify(metadata, null, indent)}\n`;
 }
 
-/** Install `plan` with `install`, and return the changed files. A failure leaves them as they were. */
+/**
+ * Install `plan` with `install`, and return the changed files. A failure leaves them as they were.
+ */
 function applyPin(root: string, { archive }: PinPlan, install: () => void): File[] {
   const paths = ["package.json", "package-lock.json"].map((name) => join(root, name));
   const before = paths.map((path) => (existsSync(path) ? readFileSync(path) : undefined));
   try {
-    // npm refuses a Delivery Kit that does not accept the kit only for what package.json names. Given
-    // the archive as an argument, it removes Delivery Kit and succeeds.
+    // npm refuses a Delivery Kit that does not accept the kit only for what package.json names.
+    // Given the archive as an argument, it removes Delivery Kit and succeeds.
     if (archive !== null) {
       writeFileSync(paths[0]!, withArchive(before[0]!.toString(), archive));
     }
@@ -169,13 +168,15 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
   });
 }
 
-/** The CLI that sections and commands of `root` name: its own copy, else `entry`, the one that runs. */
+/**
+ * The CLI that sections and commands of `root` name: its own copy, else `entry`, the one that runs.
+ */
 export const lastingEntry = (root: string, entry: string | undefined): string | undefined =>
   installedCopy(root)?.cli ?? entry;
 
 /**
- * Plan the installation of the running copy at `repo`, which refuses before anything is written. The
- * result installs, and returns what it did.
+ * Plan the installation of the running copy at `repo`, which refuses before anything is written.
+ * The result installs, and returns what it did.
  */
 export function pinning(
   { entry, env }: Io,

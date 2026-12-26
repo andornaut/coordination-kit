@@ -84,21 +84,21 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
   // The status names the session's conversation as last read; a failure never stops the server.
   let reported: string | undefined;
   const report = (layout: Layout, session: SessionRecord): void => {
-    const key = `${session.name}:${session.crew}:${session.conversation}`;
+    const key = `${session.name}:${session.address}:${session.conversation}`;
     if (key === reported) {
       return;
     }
     startedAt ??= new Date(now()).toISOString();
     if (
       writeWakeServerStatus(layout, {
+        address: session.address,
         argv: process.argv,
         conversation: session.conversation,
-        crew: session.crew,
         distSha256: identity.distSha256,
         ...(options.frontend === undefined ? {} : { frontend: options.frontend }),
         pid: process.pid,
         ...(replaceable === null ? {} : { replaces: true as const }),
-        schema: 3,
+        schema: 4,
         session: session.name,
         startedAt,
         version: identity.version,

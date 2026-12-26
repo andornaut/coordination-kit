@@ -3,5 +3,5 @@
   "name": "andornaut.coordination-kit",
   "version": "1.0.0",
   "title": "Coordination Kit",
-  "description": "Gives each session's shell commands its session ID for Coordination Kit and delivers Coordination Kit wakes to the sessions that joined a crew."
+  "description": "Gives each session's shell commands its session ID for Coordination Kit and delivers Coordination Kit wakes to the sessions that joined a role."
 }

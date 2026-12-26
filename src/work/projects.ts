@@ -1,6 +1,6 @@
-// The configured apps as work sees them. An app is a directory inside some Git checkout, and
-// several apps may share one checkout. Each app keeps its work files in `<app path>/docs/work/`
-// on its checkout's default branch, and its store records under the app ID.
+// The configured projects as work sees them. A project is a directory inside some Git checkout, and
+// several projects may share one checkout. Each project keeps its work files in `<project
+// path>/docs/work/` on its checkout's default branch, and its store records under the project ID.
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -13,12 +13,12 @@ import { errorText, failureReason } from "./failure.ts";
 /** The IDs a work file may carry; a store record needs a work ID. */
 export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-export interface App {
+export interface Project {
   readonly id: string;
   readonly name: string;
-  /** The absolute app directory, resolved through symbolic links when it exists. */
+  /** The absolute project directory, resolved through symbolic links when it exists. */
   readonly path: string;
-  /** The main checkout holding the app, or null when it cannot be read. */
+  /** The main checkout holding the project, or null when it cannot be read. */
   readonly checkout: string | null;
   /** The checkout's default branch, as `defaultBranch` describes. */
   readonly branch: string;
@@ -28,24 +28,24 @@ export interface App {
   readonly remotes: readonly string[];
   /** The checkout's only remote, which publishes the default branch; null with none or several. */
   readonly remote: string | null;
-  /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
+  /** The project directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
-  readonly crews: readonly string[];
-  /** The crew key a bare `APP` resolves to where one crew is needed. */
-  readonly defaultCrew: string;
+  readonly roles: readonly string[];
+  /** The address a bare `PROJECT` resolves to where one role is needed. */
+  readonly defaultRole: string;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => Renames | undefined;
-  /** Why the app cannot be read, or null. */
+  /** Why the project cannot be read, or null. */
   readonly reason: string | null;
   /**
-   * Whether `reason` is a Git failure reading an app directory inside a repository, which a retry
-   * may clear.
+   * Whether `reason` is a Git failure reading a project directory inside a repository, which a
+   * retry may clear.
    */
   readonly gitFailed?: boolean;
 }
 
 /**
- * Where an app's default branch came from: the HEAD ref of the checkout's only remote, or `main`
+ * Where a project's default branch came from: the HEAD ref of the checkout's only remote, or `main`
  * when the checkout has no remote or several, the remote has no HEAD ref, or nothing can be read.
  */
 type BranchSource = "remote" | "fallback";
@@ -83,17 +83,17 @@ function defaultBranch(git: GitRunner, checkout: string | null): CheckoutBranch 
 }
 
 /**
- * The app checkout's only remote. A checkout without a remote is `remote-missing`; one with several
- * is `remote-ambiguous`, naming them.
+ * The project checkout's only remote. A checkout without a remote is `remote-missing`; one with
+ * several is `remote-ambiguous`, naming them.
  */
-export function appRemote(app: Pick<App, "remote" | "remotes">): string {
-  if (app.remote !== null) {
-    return app.remote;
+export function projectRemote(project: Pick<Project, "remote" | "remotes">): string {
+  if (project.remote !== null) {
+    return project.remote;
   }
-  if (app.remotes.length === 0) {
+  if (project.remotes.length === 0) {
     throw new StoreError("remote-missing");
   }
-  throw new ReasonedStoreError("remote-ambiguous", app.remotes.join(", "));
+  throw new ReasonedStoreError("remote-ambiguous", project.remotes.join(", "));
 }
 
 function gitLine(git: GitRunner, checkout: string, args: readonly string[]): string | null {
@@ -104,23 +104,24 @@ function gitLine(git: GitRunner, checkout: string, args: readonly string[]): str
   }
 }
 
-/** A Git failure reading an app's checkout: the transient `app-git-failed`. */
-export function appGitFailed(error: unknown): ReasonedStoreError {
-  return new ReasonedStoreError("app-git-failed", failureReason(errorText(error)));
+/** A Git failure reading a project's checkout: the transient `project-git-failed`. */
+export function projectGitFailed(error: unknown): ReasonedStoreError {
+  return new ReasonedStoreError("project-git-failed", failureReason(errorText(error)));
 }
 
 /**
- * The app's checkout. A Git failure reading it is the transient `app-git-failed`; an app directory
- * that is missing, outside every repository or outside its checkout is `app-unavailable`.
+ * The project's checkout. A Git failure reading it is the transient `project-git-failed`; a project
+ * directory that is missing, outside every repository or outside its checkout is
+ * `project-unavailable`.
  */
-export function appCheckout(app: App): string {
-  if (app.reason === null && app.checkout !== null) {
-    return app.checkout;
+export function projectCheckout(project: Project): string {
+  if (project.reason === null && project.checkout !== null) {
+    return project.checkout;
   }
-  if (app.gitFailed === true) {
-    throw appGitFailed(app.reason);
+  if (project.gitFailed === true) {
+    throw projectGitFailed(project.reason);
   }
-  throw new StoreError("app-unavailable");
+  throw new StoreError("project-unavailable");
 }
 
 function real(path: string): string | null {
@@ -131,25 +132,25 @@ function real(path: string): string | null {
   }
 }
 
-/** The work directory of an app, relative to its checkout. */
-export function workDirectory(app: Pick<App, "within">): string {
-  return app.within === "" ? "docs/work" : `${app.within}/docs/work`;
+/** The work directory of a project, relative to its checkout. */
+export function workDirectory(project: Pick<Project, "within">): string {
+  return project.within === "" ? "docs/work" : `${project.within}/docs/work`;
 }
 
 /** The work file of an item, relative to its checkout. */
-export function workFilePath(app: Pick<App, "within">, id: string): string {
-  return `${workDirectory(app)}/${id}.md`;
+export function workFilePath(project: Pick<Project, "within">, id: string): string {
+  return `${workDirectory(project)}/${id}.md`;
 }
 
 /**
- * The local ref of the app's default branch. Work-file reads, AI review, `work ready` and
- * `work close` all read an app's work files, review policy and merges from this ref.
+ * The local ref of the project's default branch. Work-file reads, AI review, `work ready` and
+ * `work close` all read a project's work files, review policy and merges from this ref.
  */
-export function defaultBranchRef(app: Pick<App, "branch">): string {
-  return `refs/heads/${app.branch}`;
+export function defaultBranchRef(project: Pick<Project, "branch">): string {
+  return `refs/heads/${project.branch}`;
 }
 
-/** The app at `path` inside the checkout `checkout`, both real paths. */
+/** The project at `path` inside the checkout `checkout`, both real paths. */
 function within(checkout: string, path: string): string | null {
   const rel = relative(checkout, path);
   if (rel === "") {
@@ -159,14 +160,14 @@ function within(checkout: string, path: string): string | null {
 }
 
 /**
- * Every configured app, in ID order, with its checkout resolved through Git. `renames` reads the
- * store's recorded renames for a work file's owner or app that names a former identity.
+ * Every configured project, in ID order, with its checkout resolved through Git. `renames` reads
+ * the store's recorded renames for a work file's owner or project that names a former identity.
  */
-export function listApps(
+export function listProjects(
   git: GitRunner,
   layout: Layout,
   renames?: () => Renames | undefined,
-): App[] {
+): Project[] {
   const branches = new Map<string, CheckoutBranch>();
   const branchOf = (checkout: string | null) => {
     if (checkout === null) {
@@ -179,17 +180,17 @@ export function listApps(
     }
     return found;
   };
-  return Object.entries(layout.config.apps)
+  return Object.entries(layout.config.projects)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([id, entry]) => {
       const location = resolve(layout.root, entry.path);
       const path = real(location) ?? location;
       const base = {
-        crews: entry.crews,
-        defaultCrew: entry.defaultCrew,
+        defaultRole: entry.defaultRole,
         id,
         name: entry.name,
         path,
+        roles: entry.roles,
         ...(renames === undefined ? {} : { renames }),
       };
       let checkout: string | null = null;
@@ -197,7 +198,7 @@ export function listApps(
       let reason: string | null = null;
       let gitFailed = false;
       if (!existsSync(path)) {
-        reason = "app-path-missing";
+        reason = "project-path-missing";
       } else {
         try {
           ({ checkout, top } = worktreeAt(git, path));
@@ -208,7 +209,7 @@ export function listApps(
       }
       const inside = checkout === null || top === null ? null : within(top, path);
       if (reason === null && (checkout === null || inside === null)) {
-        reason = "app-checkout-unavailable";
+        reason = "project-checkout-unavailable";
       }
       const { branch, remote, remotes, source } = branchOf(reason === null ? checkout : null);
       return {
@@ -225,33 +226,37 @@ export function listApps(
     });
 }
 
-/** The app with this ID, or the app a former ID was renamed to. */
-export function appNamed<T extends Pick<App, "id" | "renames">>(
-  apps: readonly T[],
+/** The project with this ID, or the project a former ID was renamed to. */
+export function projectNamed<T extends Pick<Project, "id" | "renames">>(
+  projects: readonly T[],
   name: string,
 ): T {
   const found =
-    apps.find((app) => app.id === name) ??
-    apps.find((app) => app.renames?.()?.app(name) === app.id);
+    projects.find((project) => project.id === name) ??
+    projects.find((project) => project.renames?.()?.project(name) === project.id);
   if (found === undefined) {
-    throw new ReasonedStoreError("app-unknown", reasonLine(name));
+    throw new ReasonedStoreError("project-unknown", reasonLine(name));
   }
   return found;
 }
 
-/** The app owning a crew key. */
-export function appOfCrewKey<T extends Pick<App, "crews">>(
-  apps: readonly T[],
-  crew: string,
+/** The project owning an address. */
+export function projectOfRole<T extends Pick<Project, "roles">>(
+  projects: readonly T[],
+  address: string,
 ): T | undefined {
-  return apps.find((app) => app.crews.includes(crew));
+  return projects.find((project) => project.roles.includes(address));
 }
 
 /**
- * The app a working directory belongs to: the deepest app whose directory, in the same Git
+ * The project a working directory belongs to: the deepest project whose directory, in the same Git
  * checkout or one of its linked worktrees, contains `cwd`. Undefined when none does.
  */
-export function appAt(git: GitRunner, apps: readonly App[], cwd: string): App | undefined {
+export function projectAt(
+  git: GitRunner,
+  projects: readonly Project[],
+  cwd: string,
+): Project | undefined {
   const here = real(cwd);
   if (here === null) {
     return undefined;
@@ -263,58 +268,66 @@ export function appAt(git: GitRunner, apps: readonly App[], cwd: string): App | 
     // Outside Git: only plain directory containment applies.
   }
   const inside = worktree === null ? null : within(worktree.top, here);
-  const matches = apps.filter((app) => {
-    if (worktree !== null && inside !== null && app.checkout === worktree.checkout) {
-      return app.within === "" || inside === app.within || inside.startsWith(`${app.within}/`);
+  const matches = projects.filter((project) => {
+    if (worktree !== null && inside !== null && project.checkout === worktree.checkout) {
+      return (
+        project.within === "" ||
+        inside === project.within ||
+        inside.startsWith(`${project.within}/`)
+      );
     }
-    return within(app.path, here) !== null;
+    return within(project.path, here) !== null;
   });
   return matches.sort((left, right) => right.within.length - left.within.length)[0];
 }
 
 /**
- * The app `name` gives, else the one holding the working directory, else the only configured app.
- * Without a name outside every app, with several apps, it is `work-app-required`; an unknown name is
- * `app-unknown`.
+ * The project `name` gives, else the one holding the working directory, else the only configured
+ * project. Without a name outside every project, with several projects, it is
+ * `work-project-required`; an unknown name is `project-unknown`.
  */
-export function selectApp(
+export function selectProject(
   git: GitRunner,
-  apps: readonly App[],
+  projects: readonly Project[],
   cwd: string,
   name: string | undefined,
-): App {
+): Project {
   if (name !== undefined) {
-    return appNamed(apps, name);
+    return projectNamed(projects, name);
   }
-  const app = appAt(git, apps, cwd) ?? (apps.length === 1 ? apps[0] : undefined);
-  if (app === undefined) {
-    throw new StoreError("work-app-required");
+  const project =
+    projectAt(git, projects, cwd) ?? (projects.length === 1 ? projects[0] : undefined);
+  if (project === undefined) {
+    throw new StoreError("work-project-required");
   }
-  return app;
+  return project;
 }
 
-/** Whether `value` has the form of a work reference: `ID` or `APP:ID`. */
+/** Whether `value` has the form of a work reference: `ID` or `PROJECT:ID`. */
 export function isWorkRef(value: string): boolean {
   const at = value.indexOf(":");
   return at !== 0 && ITEM_ID.test(value.slice(at + 1));
 }
 
 export interface ItemRef {
-  readonly app: App;
+  readonly project: Project;
   readonly id: string;
 }
 
 /**
- * The one work reference: `APP:WORK_ID`, or a bare ID in the app `selectApp` gives without a name.
- * `value` is well formed: the commands refuse a malformed one as a usage error.
+ * The one work reference: `PROJECT:WORK_ID`, or a bare ID in the project `selectProject` gives
+ * without a name. `value` is well formed: the commands refuse a malformed one as a usage error.
  */
 export function resolveItem(
   git: GitRunner,
-  apps: readonly App[],
+  projects: readonly Project[],
   cwd: string,
   value: string,
 ): ItemRef {
   const at = value.indexOf(":");
   const id = at < 0 ? value : value.slice(at + 1);
-  return { app: selectApp(git, apps, cwd, at > 0 ? value.slice(0, at) : undefined), id };
+  return {
+    id,
+    project: selectProject(git, projects, cwd, at > 0 ? value.slice(0, at) : undefined),
+  };
 }

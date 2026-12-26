@@ -277,8 +277,8 @@ export class ClaudePane {
   }
 
   /**
-   * Accept the trust dialog for exactly DIRECTORY, when the user agrees, and wait until it is gone. Its
-   * first option declines, so Enter is sent only once the pane shows the other one highlighted.
+   * Accept the trust dialog for exactly DIRECTORY, when the user agrees, and wait until it is gone.
+   * Its first option declines, so Enter is sent only once the pane shows the other one highlighted.
    */
   async answerTrust(trust: Trust, directory: string): Promise<void> {
     if (this.trustSelection(directory) === null) {
@@ -287,8 +287,8 @@ export class ClaudePane {
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);
     }
-    // Claude draws the dialog again, and can lose a key, when another session saves its trust. A key
-    // that shows no effect may only be slow, and its repeat would reach the next dialog.
+    // Claude draws the dialog again, and can lose a key, when another session saves its trust. A
+    // key that shows no effect may only be slow, and its repeat would reach the next dialog.
     for (let keys = 0; keys < TRUST_KEYS; keys++) {
       const selected = this.trustSelection(directory);
       if (selected === null) {

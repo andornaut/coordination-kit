@@ -2,7 +2,7 @@
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
-import { RENAME_KIND } from "../renames.ts";
+import { RENAME_KIND } from "../recorded.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 function sent(index: ProjectionIndex, event: StoredEvent): void {
@@ -15,10 +15,10 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     body_sha256: text(p, "bodySha256"),
     closed_at: null,
     created_at: text(p, "createdAt"),
-    from_crew: text(p, "from"),
-    // A session of another workspace: its crew, name and root, beside the reserved sender.
+    from_address: text(p, "from"),
+    // A session of another workspace: its role, name and root, beside the reserved sender.
     from_root: text(p, "fromRoot"),
-    from_sender: text(p, "fromCrew"),
+    from_sender: text(p, "fromAddress"),
     from_session: text(p, "bySession") ?? text(p, "fromSession"),
     fyi: p.fyi === true ? 1 : 0,
     id,
@@ -30,21 +30,21 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
     taken_at: null,
     taken_by: null,
     taken_seq: null,
-    to_crew: to,
+    to_address: to,
   });
 }
 
 /** The session read its inbox or left: no wake to it is outstanding. */
-function settleWake(index: ProjectionIndex, crew: string, session: string): void {
-  index.remove("wake_state", [crew, session]);
+function settleWake(index: ProjectionIndex, address: string, session: string): void {
+  index.remove("wake_state", [address, session]);
 }
 
 function taken(index: ProjectionIndex, event: StoredEvent): void {
-  const crew = text(event.payload, "crew")!;
+  const address = text(event.payload, "address")!;
   const session = text(event.payload, "session")!;
   for (const id of (event.payload.messages as readonly string[] | undefined) ?? []) {
     const row = index.get("messages", [id]);
-    if (row?.to_crew === crew && isOpenMessageState(row.state)) {
+    if (row?.to_address === address && isOpenMessageState(row.state)) {
       updateRow(index, "messages", [id], {
         state: "taken",
         taken_at: event.at,
@@ -53,9 +53,9 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
       });
     }
   }
-  settleWake(index, crew, session);
+  settleWake(index, address, session);
   // The read's key names the epoch: `store prune` keeps keys and renumbers sequence numbers.
-  index.put("wake_failures", [crew], { count: 0, crew, read_key: event.key, wakes: "[]" });
+  index.put("wake_failures", [address], { address, count: 0, read_key: event.key, wakes: "[]" });
 }
 
 /**
@@ -68,20 +68,20 @@ function renamed(index: ProjectionIndex, event: StoredEvent): void {
   const names = new Set(steps.flatMap(({ from, to }) => [from, to]));
   for (const row of index.rows("wake_state")) {
     if (names.has(row.session as string)) {
-      index.remove("wake_state", [row.crew!, row.session!]);
+      index.remove("wake_state", [row.address!, row.session!]);
     }
   }
 }
 
 /**
- * A session left its crew: messages sent to it alone close, and what it had taken returns to
+ * A session left its role: messages sent to it alone close, and what it had taken returns to
  * `sent`.
  */
 function left(index: ProjectionIndex, event: StoredEvent): void {
-  const crew = text(event.payload, "crew")!;
+  const address = text(event.payload, "address")!;
   const session = text(event.payload, "session")!;
   for (const row of index.rows("messages")) {
-    if (row.to_crew !== crew || !isOpenMessageState(row.state)) {
+    if (row.to_address !== address || !isOpenMessageState(row.state)) {
       continue;
     }
     const id = row.id as string;
@@ -91,7 +91,7 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
       updateRow(index, "messages", [id], { state: "sent", taken_at: null, taken_by: null });
     }
   }
-  settleWake(index, crew, session);
+  settleWake(index, address, session);
 }
 
 const RECENT_FAILURES = 20;
@@ -107,21 +107,21 @@ const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   "workspace-wake-paused",
 ]);
 
-/** Count a failed wake, or one refused for an unexpected reason, toward the crew's streak. */
+/** Count a failed wake, or one refused for an unexpected reason, toward the role's streak. */
 function wakeFailed(
   index: ProjectionIndex,
-  crew: string,
+  address: string,
   wake: string,
   reason?: string | null,
 ): void {
   if (reason !== undefined && EXPECTED_GUARDS.has(reason)) {
     return;
   }
-  const row = index.get("wake_failures", [crew]);
+  const row = index.get("wake_failures", [address]);
   const wakes = JSON.parse((row?.wakes as string | undefined) ?? "[]") as string[];
-  index.put("wake_failures", [crew], {
+  index.put("wake_failures", [address], {
+    address,
     count: Number(row?.count ?? 0) + 1,
-    crew,
     read_key: row?.read_key ?? null,
     wakes: JSON.stringify([...wakes, wake].slice(-RECENT_FAILURES)),
   });
@@ -137,15 +137,15 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
 function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "wake")!;
-  const crew = text(p, "crew")!;
+  const address = text(p, "address")!;
   const refused = event.kind === "wake.refused";
   ensure(index.get("wakes", [id]) === undefined, "wake-id-conflict");
   index.put("wakes", [id], {
+    address,
     at: event.at,
     completed_at: refused ? event.at : null,
     conversation: refused ? null : text(p, "conversation"),
     count: Number(p.count),
-    crew,
     detail: refused ? text(p, "reason") : null,
     harness: text(p, "harness"),
     id,
@@ -154,10 +154,10 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
     session: refused ? null : text(p, "session"),
   });
   if (refused) {
-    wakeFailed(index, crew, id, text(p, "reason"));
+    wakeFailed(index, address, id, text(p, "reason"));
   } else {
     const session = text(p, "session")!;
-    index.put("wake_state", [crew, session], { crew, outstanding: id, session });
+    index.put("wake_state", [address, session], { address, outstanding: id, session });
   }
 }
 
@@ -173,12 +173,12 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
   // A refused or failed wake leaves nothing outstanding, so the next stored message retries
   // one wake. Accepted and ambiguous wakes coalesce later sends until the session reads.
   if (p.outcome === "refused" || p.outcome === "failed") {
-    const crew = text(p, "crew")!;
-    const key = [crew, (row?.session as string | null | undefined) ?? null];
+    const address = text(p, "address")!;
+    const key = [address, (row?.session as string | null | undefined) ?? null];
     if (index.get("wake_state", key)?.outstanding === id) {
       index.remove("wake_state", key);
     }
-    wakeFailed(index, crew, id, p.outcome === "refused" ? text(p, "detail") : undefined);
+    wakeFailed(index, address, id, p.outcome === "refused" ? text(p, "detail") : undefined);
   }
 }
 

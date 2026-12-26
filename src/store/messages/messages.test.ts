@@ -19,13 +19,16 @@ import { takeAll } from "./testInbox.ts";
 
 const COORDINATOR = {
   conversation: "00000000-0000-4000-8000-00000000000a",
-  crew: "game-coordinator",
+  address: "game-coordinator",
 };
 const TECH = {
   conversation: "00000000-0000-4000-8000-00000000000b",
-  crew: "archies-dog-walks/tech",
+  address: "archies-dog-walks/tech",
 };
-const ART = { conversation: "00000000-0000-4000-8000-00000000000c", crew: "archies-dog-walks/art" };
+const ART = {
+  conversation: "00000000-0000-4000-8000-00000000000c",
+  address: "archies-dog-walks/art",
+};
 const ID = "00000000-0000-4000-8000-000000000101";
 const OTHER = "00000000-0000-4000-8000-000000000102";
 
@@ -43,7 +46,7 @@ function send(store: Store, id = ID, body = "Please review.\n") {
     body,
     id,
     links: [{ kind: "work", ref: "ck-0017" }],
-    to: TECH.crew,
+    to: TECH.address,
   });
 }
 
@@ -76,34 +79,34 @@ describe("sendMessage", () => {
     expect(messageWithBody(store, ID).body).toBe("Please review.\n");
     expect(store.events()).toHaveLength(1);
     expect(() =>
-      sendMessage(store, COORDINATOR, { body: "Please review.\n", id: ID, to: ART.crew }),
+      sendMessage(store, COORDINATOR, { body: "Please review.\n", id: ID, to: ART.address }),
     ).toThrow("id-conflict");
     expect(() =>
       sendMessage(store, ART, {
         body: "Please review.\n",
         id: ID,
         links: [{ kind: "work", ref: "ck-0017" }],
-        to: TECH.crew,
+        to: TECH.address,
       }),
     ).toThrow("id-conflict");
   });
 
-  it("refuses invalid IDs, crews, links, empty and oversized bodies", () => {
+  it("refuses invalid IDs, roles, links, empty and oversized bodies", () => {
     const store = open();
     expect(() =>
-      sendMessage(store, COORDINATOR, { body: "x", id: "bad id", to: TECH.crew }),
+      sendMessage(store, COORDINATOR, { body: "x", id: "bad id", to: TECH.address }),
     ).toThrow("id-invalid");
-    expect(() => sendMessage(store, COORDINATOR, { body: "x", id: ID, to: "Bad Crew" })).toThrow(
-      "crew-invalid",
+    expect(() => sendMessage(store, COORDINATOR, { body: "x", id: ID, to: "Bad Role" })).toThrow(
+      "address-invalid",
     );
-    expect(() => sendMessage(store, COORDINATOR, { body: "", id: ID, to: TECH.crew })).toThrow(
+    expect(() => sendMessage(store, COORDINATOR, { body: "", id: ID, to: TECH.address })).toThrow(
       "empty-body",
     );
     expect(() =>
       sendMessage(store, COORDINATOR, {
         body: "x".repeat(1024 * 1024 + 1),
         id: ID,
-        to: TECH.crew,
+        to: TECH.address,
       }),
     ).toThrow("body-too-large");
     expect(() =>
@@ -111,7 +114,7 @@ describe("sendMessage", () => {
         body: "x",
         id: ID,
         links: [{ kind: "Work", ref: "x" }],
-        to: TECH.crew,
+        to: TECH.address,
       }),
     ).toThrow("link-invalid");
   });
@@ -165,9 +168,15 @@ describe("message lifecycle", () => {
       actor: COORDINATOR,
       key: "wake.claimed:fixture",
       kind: "wake.claimed",
-      payload: { count: 2, harness: "codex", crew: TECH.crew, session: "tech", wake: "fixture" },
+      payload: {
+        count: 2,
+        harness: "codex",
+        address: TECH.address,
+        session: "tech",
+        wake: "fixture",
+      },
     });
-    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toMatchObject({
+    expect(store.index.get("wake_state", [TECH.address, "tech"])).toMatchObject({
       outstanding: "fixture",
     });
     const first = takeAll(store, TECH, "tech");
@@ -179,10 +188,10 @@ describe("message lifecycle", () => {
     const events = store.events().length;
     expect(takeAll(store, TECH, "tech")).toEqual(first);
     expect(store.events()).toHaveLength(events);
-    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toBeUndefined();
+    expect(store.index.get("wake_state", [TECH.address, "tech"])).toBeUndefined();
   });
 
-  it("offers a crew's message to its lead, else to the longest-joined session known to run", () => {
+  it("offers a role's message to its lead, else to the longest-joined session known to run", () => {
     const store = open();
     send(store);
     const as = (session: string) => ({ ...TECH, session });
@@ -252,10 +261,10 @@ describe("message lifecycle", () => {
 
   it("offers a message to one session only to it", () => {
     const store = open();
-    const crew = { running: new Map([["tech", true]]), sessions: () => ["tech", "tech-2"] };
-    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.crew });
+    const address = { running: new Map([["tech", true]]), sessions: () => ["tech", "tech-2"] };
+    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.address });
     const take = (session: string) =>
-      takeInbox(store, { ...TECH, session }, crew).messages.map(({ id }) => id);
+      takeInbox(store, { ...TECH, session }, address).messages.map(({ id }) => id);
     expect(take("tech")).toEqual([]);
     expect(take("tech-2")).toEqual([ID]);
     expect(messageStatus(store, ID)).toMatchObject({ session: "tech-2", state: "taken" });
@@ -264,7 +273,7 @@ describe("message lifecycle", () => {
 
   it("closes, returns or passes on what a session that left had", () => {
     const store = open();
-    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.crew });
+    sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.address });
     send(store, OTHER);
     takeAll(store, TECH, "tech-2");
     openQuestion(store, { ...TECH, session: "tech-2" } as typeof TECH, {
@@ -276,7 +285,7 @@ describe("message lifecycle", () => {
         actor: COORDINATOR,
         key: `wake.claimed:${session}`,
         kind: "wake.claimed",
-        payload: { count: 1, harness: "codex", crew: TECH.crew, session, wake: session },
+        payload: { count: 1, harness: "codex", address: TECH.address, session, wake: session },
       });
     claim("tech");
     claim("tech-2");
@@ -284,20 +293,20 @@ describe("message lifecycle", () => {
       actor: TECH,
       key: "session.left:fixture",
       kind: "session.left",
-      payload: { lead: "tech", crew: TECH.crew, session: "tech-2" },
+      payload: { lead: "tech", address: TECH.address, session: "tech-2" },
     });
     expect(messageStatus(store, ID).state).toBe("closed");
     expect(messageStatus(store, OTHER)).toMatchObject({ state: "sent", takenBy: null });
     expect(store.index.get("questions", ["q-left"])?.session).toBe("tech");
     // The wake to the session that left is settled; another session's stays outstanding.
-    expect(store.index.get("wake_state", [TECH.crew, "tech-2"])).toBeUndefined();
-    expect(store.index.get("wake_state", [TECH.crew, "tech"])).toMatchObject({
+    expect(store.index.get("wake_state", [TECH.address, "tech-2"])).toBeUndefined();
+    expect(store.index.get("wake_state", [TECH.address, "tech"])).toMatchObject({
       outstanding: "tech",
     });
     store.close();
   });
 
-  it("lets any session of the crew close its messages, taken or not", () => {
+  it("lets any session of the role close its messages, taken or not", () => {
     const store = open();
     send(store);
     expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("recipient-mismatch");

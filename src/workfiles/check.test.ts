@@ -131,7 +131,7 @@ describe("checkWork", () => {
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>
-      text.replace(/^status: (.*)$/m, "status: $1\ncrew: delivery-kit"),
+      text.replace(/^status: (.*)$/m, "status: $1\nrole: delivery-kit"),
     );
     const decisions = [
       "",
@@ -147,7 +147,7 @@ describe("checkWork", () => {
     expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0004.md", (text) =>
       text
-        .replace(/^status: (.*)$/m, "status: $1\ncrew: Two Crews")
+        .replace(/^status: (.*)$/m, "status: $1\nrole: Two Roles")
         .concat(
           [
             "",
@@ -176,52 +176,44 @@ describe("checkWork", () => {
     );
   });
 
-  it("takes owner as an address of the app, with underscores in slugs", () => {
+  it("takes role as the name of a role of the project, with underscores in slugs", () => {
     const root = copy();
-    const app = {
-      defaultCrew: "dk/tech",
+    const project = {
+      defaultRole: "dk/tech",
       id: "dk",
-      crews: ["dk/play_test", "dk/tech"],
+      roles: ["dk/play_test", "dk/tech"],
     };
     const owners = (...values: string[]) => {
       values.forEach((owner, index) =>
         edit(root, `docs/work/dk-000${index + 2}.md`, (text) =>
-          text.replace(/^status: (.*)\n(?:crew: .*\n)?/m, `status: $1\ncrew: ${owner}\n`),
+          text.replace(/^status: (.*)\n(?:role: .*\n)?/m, `status: $1\nrole: ${owner}\n`),
         ),
       );
-      return checkWork(NO_HOST, root, app).findings.filter(
+      return checkWork(NO_HOST, root, project).findings.filter(
         (finding) => finding.code === "field-invalid",
       );
     };
-    expect(owners("dk/tech", "dk/play_test")).toEqual([]);
+    expect(owners("tech", "play_test")).toEqual([]);
     edit(root, "docs/work/dk-0003.md", (text) =>
       text.concat("\n## Decisions\n\n- D1 (dk/play_test, 2026-11-18): Keep it.\n"),
     );
     expect(
-      checkWork(NO_HOST, root, app).findings.filter(({ path }) => path === "docs/work/dk-0003.md"),
+      checkWork(NO_HOST, root, project).findings.filter(
+        ({ path }) => path === "docs/work/dk-0003.md",
+      ),
     ).toEqual([]);
-    expect(owners("tech", "dk/art", "other/tech", "dk")).toEqual([
-      {
-        code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
-        path: "docs/work/dk-0002.md",
-      },
-      {
-        code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
-        path: "docs/work/dk-0003.md",
-      },
-      {
-        code: "field-invalid",
-        message: "crew must name one crew of dk: dk/CREW, or dk for its default crew",
-        path: "docs/work/dk-0004.md",
-      },
+    expect(owners("dk/tech", "art", "Tech").map(({ message }) => message)).toEqual([
+      "role must be the name of a role, without its project",
+      "role must be a role of dk: play_test, tech",
+      "role must be the name of a role, without its project",
     ]);
-    expect(owners("Dk/Tech").map((finding) => finding.message)).toEqual([
-      "crew must be an address: APP or APP/CREW",
-      "crew must name one crew of dk: dk/CREW, or dk for its default crew",
-      "crew must name one crew of dk: dk/CREW, or dk for its default crew",
-    ]);
+    const only = { defaultRole: "dk", id: "dk", roles: ["dk"] };
+    edit(root, "docs/work/dk-0002.md", (text) => text.replace(/^role: .*$/m, "role: tech"));
+    expect(checkWork(NO_HOST, root, only).findings).toContainEqual({
+      code: "field-invalid",
+      message: "dk has one role: remove the role field",
+      path: "docs/work/dk-0002.md",
+    });
   });
 
   it("accepts an approved line on any item but never requires it", () => {
@@ -354,7 +346,9 @@ describe("files below docs/work", () => {
     });
     const context = live(fixture, IDS.kit);
     const status = collectInventory(context.git, fixture.root);
-    expect(status.items.filter(({ app }) => app === KIT).map(({ id }) => id)).toEqual(["sk-0001"]);
+    expect(status.items.filter(({ project }) => project === KIT).map(({ id }) => id)).toEqual([
+      "sk-0001",
+    ]);
     await expect(workTake(context, itemOf(context, KIT, decoy))).rejects.toThrow(
       "work-file-missing",
     );

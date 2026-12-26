@@ -1,6 +1,6 @@
-// `work new`: write a new item's work file. The item exists once its file is on the app's default
-// branch, where its status is the approval: `proposed` until someone approves it, or `approved`
-// with the approval reference.
+// `work new`: write a new item's work file. The item exists once its file is on the project's
+// default branch, where its status is the approval: `proposed` until someone approves it, or
+// `approved` with the approval reference.
 import { join } from "node:path";
 
 import { writeDurable } from "../core/files/durable.ts";
@@ -8,16 +8,16 @@ import { type PrivateText, privateText } from "../core/privateText.ts";
 import { withStore } from "../store/context.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { readWorkRecord, workText } from "../store/work-records/work.ts";
-import { appCheckout, type ItemRef } from "./apps.ts";
 import { committedCovers, indexInvalid, readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { type ItemRef, projectCheckout } from "./projects.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
 import { callerWorktree, worktreeFor } from "./worktree.ts";
 
 interface NewWork {
   readonly title: string;
   readonly scope: string;
-  /** The owning crew key. */
+  /** The owning address. */
   readonly owner: string;
   readonly aiReview?: "required" | "off";
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
@@ -42,10 +42,10 @@ function publicText(hostname: string, option: string, value: string): void {
 }
 
 /**
- * `work new`: write `docs/work/<id>.md` under the app's path without committing it. An ID with a
- * work file on the default branch or in the worktree is `work-file-exists`; one the store records
- * as work or the summaries on that branch cover is `work-exists`. Text that `check` rejects, such as
- * a UUID or `hostname`, is `text-not-public`.
+ * `work new`: write `docs/work/<id>.md` under the project's path without committing it. An ID with
+ * a work file on the default branch or in the worktree is `work-file-exists`; one the store records
+ * as work or the summaries on that branch cover is `work-exists`. Text that `check` rejects, such
+ * as a UUID or `hostname`, is `text-not-public`.
  */
 export async function workNew(
   hostname: string,
@@ -61,15 +61,15 @@ export async function workNew(
   }
   publicText(hostname, "--title", input.title);
   publicText(hostname, "--scope", input.scope);
-  if (readMainWorkFile(context.git, item.app, item.id) !== null) {
+  if (readMainWorkFile(context.git, item.project, item.id) !== null) {
     throw new ReasonedStoreError(
       "work-file-exists",
       "the item has a work file on the default branch",
     );
   }
-  const covered = committedCovers(context.git, item.app);
+  const covered = committedCovers(context.git, item.project);
   if (covered === null) {
-    throw indexInvalid(`on ${item.app.branch}`);
+    throw indexInvalid(`on ${item.project.branch}`);
   }
   if (covered.has(item.id)) {
     throw new ReasonedStoreError("work-exists", "docs/summaries covers work with this ID");
@@ -77,16 +77,19 @@ export async function workNew(
   await withStore(
     context,
     (store) => {
-      if (readWorkRecord(store, { id: item.id, repository: item.app.id }) !== null) {
+      if (readWorkRecord(store, { id: item.id, repository: item.project.id }) !== null) {
         throw new ReasonedStoreError("work-exists", "the store records work with this ID");
       }
     },
     { existingOnly: true },
   );
   const status = input.approved === undefined ? "proposed" : "approved";
-  const content = workFile(item.app, { ...input, id: item.id, status });
-  const appDir = join(worktreeFor(callerWorktree(context), appCheckout(item.app)), item.app.within);
-  let directory = appDir;
+  const content = workFile(item.project, { ...input, id: item.id, status });
+  const projectDir = join(
+    worktreeFor(callerWorktree(context), projectCheckout(item.project)),
+    item.project.within,
+  );
+  let directory = projectDir;
   for (const part of ["docs", "work"]) {
     directory = join(directory, part);
     ensureDirectory(directory);
@@ -101,12 +104,12 @@ export async function workNew(
     throw error;
   }
   return {
-    app: item.app.id,
     id: item.id,
     // The item exists once its work file is committed to the default branch.
-    next: `work take ${item.app.id}:${item.id}`,
+    next: `work take ${item.project.id}:${item.id}`,
     path,
-    schema: 1,
+    project: item.project.id,
+    schema: 2,
     status,
   };
 }

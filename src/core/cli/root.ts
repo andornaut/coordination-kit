@@ -53,9 +53,9 @@ export function rootAt(env: NodeJS.ProcessEnv, path: string): string {
 }
 
 /**
- * The root of a command: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory,
- * or the workspace that its link names. Only the folder itself counts, never one above it: neither a
- * coordination-kit.json nor a link is looked up from a folder below it.
+ * The root of a command: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working
+ * directory, or the workspace that its link names. Only the folder itself counts, never one above
+ * it: neither a coordination-kit.json nor a link is looked up from a folder below it.
  */
 export function commandRoot(
   { cwd, env }: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },

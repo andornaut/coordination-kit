@@ -1,10 +1,11 @@
-// `app remove APP`: remove an app from this root. It removes the wake files and registry entries of
-// its sessions, then the app from coordination-kit.json, so an interrupted run leaves a valid state
-// that a rerun finishes. It refuses while a session of the app runs or its state is unknown, and
-// while work of the app is started, which `work close` settles only for a configured app. It prints
-// the questions and messages the app leaves open with the command that settles each. The
-// link of its checkout goes with the last app there. Store history stays; work files, instructions
-// and the rest of the checkout are unchanged. The operator or a session of the app at `.` may remove.
+// `project remove PROJECT`: remove a project from this root. It removes the wake files and registry
+// entries of its sessions, then the project from coordination-kit.json, so an interrupted run
+// leaves a valid state that a rerun finishes. It refuses while a session of the project runs or its
+// state is unknown, and while work of the project is started, which `work close` settles only for a
+// configured project. It prints the questions and messages the project leaves open with the command
+// that settles each. The link of its checkout goes with the last project there. Store history
+// stays; work files, instructions and the rest of the checkout are unchanged. The operator or a
+// session of the project at `.` may remove.
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -12,10 +13,10 @@ import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
-import { appCrewKeys, rootApp } from "../core/configuration/layout.ts";
+import { projectAddresses, rootProject } from "../core/configuration/layout.ts";
 import { lastLink } from "../core/configuration/workspaceLink.ts";
 import { systemGit } from "../core/git.ts";
-import { appKey, removeFromRegistry, writtenRegistry } from "../registry/store.ts";
+import { projectKey, removeFromRegistry, writtenRegistry } from "../registry/store.ts";
 import { journalRenames, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
@@ -26,14 +27,14 @@ import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
-import { listApps } from "../work/apps.ts";
 import { summarizedItems } from "../work/committed.ts";
+import { listProjects } from "../work/projects.ts";
 import { Usage } from "./args.ts";
-import { exists, withoutApps, withUnchangedConfig, writeConfig } from "./configEdit.ts";
-import { removeText } from "./crewText.ts";
+import { exists, withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { removeText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
 
-/** One thing of the app, and the command that settles it. */
+/** One thing of the project, and the command that settles it. */
 interface Entry {
   readonly kind: string;
   readonly id: string;
@@ -41,23 +42,23 @@ interface Entry {
 }
 
 /**
- * What the app has open in the store: pending questions, open messages, started work.
- * `configured` names the apps whose work `work close` can settle, and `summarized` the work that is
- * over because summaries cover it.
+ * What the project has open in the store: pending questions, open messages, started work.
+ * `configured` names the projects whose work `work close` can settle, and `summarized` the work
+ * that is over because summaries cover it.
  */
 function openItems(
   store: Store,
-  app: string,
-  crews: readonly string[],
-  configured: (app: string) => boolean,
-  summarized: (app: string, id: string) => boolean,
+  project: string,
+  roles: readonly string[],
+  configured: (project: string) => boolean,
+  summarized: (project: string, id: string) => boolean,
 ): Entry[] {
   const open: Entry[] = [];
-  for (const { id } of listQuestions(store, { crews, states: ["pending"] })) {
+  for (const { id } of listQuestions(store, { roles, states: ["pending"] })) {
     open.push({ id, kind: "question", settle: `question answer ${id}, or question cancel ${id}` });
   }
-  for (const crew of crews) {
-    for (const row of messageRows(store, crew, OPEN_MESSAGE_STATES)) {
+  for (const address of roles) {
+    for (const row of messageRows(store, address, OPEN_MESSAGE_STATES)) {
       open.push({ id: row.id as string, kind: "message", settle: `msg close ${row.id as string}` });
     }
   }
@@ -66,7 +67,7 @@ function openItems(
     if (
       startedAt != null &&
       finishedAt == null &&
-      (repository === app || (owner !== null && crews.includes(owner))) &&
+      (repository === project || (owner !== null && roles.includes(owner))) &&
       !summarized(repository, id)
     ) {
       const close = `work close ${ref}`;
@@ -80,56 +81,59 @@ function openItems(
 }
 
 export interface RemoveOutput {
-  readonly schema: 1;
-  readonly app: string;
-  /** The crew keys the command removed. */
-  readonly crews: readonly string[];
+  readonly schema: 2;
+  readonly project: string;
+  /** The addresses the command removed. */
+  readonly roles: readonly string[];
   readonly config: string;
   /** The registry revision after it, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
   /** The wake files removed, and the link of the checkout. */
   readonly removed: readonly string[];
-  /** The questions and messages the app leaves open, and the command that settles each. */
+  /** The questions and messages the project leaves open, and the command that settles each. */
   readonly open: readonly Entry[];
 }
 
-/** Apply `app remove APP` under the registry lock. */
-export async function removeApp(context: StoreServiceContext, app: string): Promise<RemoveOutput> {
+/** Apply `project remove PROJECT` under the registry lock. */
+export async function removeProject(
+  context: StoreServiceContext,
+  project: string,
+): Promise<RemoveOutput> {
   const { layout } = context;
-  if (parseAddress(app).crew !== null) {
-    throw new Usage("remove takes an app, not APP/CREW");
+  if (parseAddress(project).role !== null) {
+    throw new Usage("project remove takes a project, not PROJECT/ROLE");
   }
   const configBytes = readFileSync(layout.configFile);
   const registry = writtenRegistry(layout);
-  const sessions = (registry?.sessions ?? []).filter(({ crew }) => appKey(app, crew));
-  const configured = Object.hasOwn(layout.config.apps, app);
-  if (configured && rootApp(layout) === app) {
-    throw new StoreError("root-app-protected");
+  const sessions = (registry?.sessions ?? []).filter(({ address }) => projectKey(project, address));
+  const configured = Object.hasOwn(layout.config.projects, project);
+  if (configured && rootProject(layout) === project) {
+    throw new StoreError("root-project-protected");
   }
-  // An app removed from the configuration by hand still loses the sessions the registry holds.
+  // A project removed from the configuration by hand still loses the sessions the registry holds.
   if (!configured && sessions.length === 0) {
-    throw new ReasonedStoreError("app-unknown", app);
+    throw new ReasonedStoreError("project-unknown", project);
   }
   rootCaller(layout, callerIn(registry, context.env, layout));
-  const crews = configured
-    ? appCrewKeys(layout.config, app)
-    : [...new Set(sessions.map(({ crew }) => crew))].sort();
-  const link = configured ? lastLink(realpathSync(layout.root), layout.config, app) : null;
+  const roles = configured
+    ? projectAddresses(layout.config, project)
+    : [...new Set(sessions.map(({ address }) => address))].sort();
+  const link = configured ? lastLink(realpathSync(layout.root), layout.config, project) : null;
   const states = await sessionStates(context, sessions);
   const git = systemGit(context.env);
-  const apps = listApps(git, layout, journalRenames(layout));
+  const projects = listProjects(git, layout, journalRenames(layout));
   const covers = summarizedItems(git);
   const summarized = (name: string, id: string) =>
-    apps.some((entry) => entry.id === name && covers(entry, id));
+    projects.some((entry) => entry.id === name && covers(entry, id));
   const found = await withStore(
     context,
     (store) => {
       refusePendingMove(layout, store);
       return openItems(
         store,
-        app,
-        crews,
-        (id) => Object.hasOwn(layout.config.apps, id),
+        project,
+        roles,
+        (id) => Object.hasOwn(layout.config.projects, id),
         summarized,
       );
     },
@@ -157,7 +161,7 @@ export async function removeApp(context: StoreServiceContext, app: string): Prom
     throw new DetailedStoreError(
       "remove-blocked",
       reasonLine(blockers.map(({ id, kind }) => `${kind} ${id}`).join("; ")),
-      { app, blockers: blockers.map(({ id, kind, settle }) => ({ id, kind, settle })) },
+      { blockers: blockers.map(({ id, kind, settle }) => ({ id, kind, settle })), project },
     );
   }
   const written = withUnchangedConfig(layout, configBytes, (raw, lock) => {
@@ -168,31 +172,31 @@ export async function removeApp(context: StoreServiceContext, app: string): Prom
     for (const path of removed) {
       rmSync(path, { force: true });
     }
-    const revised = removeFromRegistry(context.clock, layout, registry?.revision, app, {
+    const revised = removeFromRegistry(context.clock, layout, registry?.revision, project, {
       held: lock,
     });
     if (configured) {
-      const next = withoutApps(raw, [app]);
+      const next = withoutProjects(raw, [project]);
       validateConfig(next, layout.configFile);
       writeConfig(layout, next);
     }
     return { registry: revised, removed };
   });
   return {
-    app,
     config: resolve(layout.configFile),
-    crews,
     open,
+    project,
     registry: written.registry === undefined ? null : { revision: written.registry.revision },
     removed: written.removed,
-    schema: 1,
+    roles,
+    schema: 2,
   };
 }
 
-export const appRemove: Handler = storeVerb(
-  "app remove",
+export const projectRemove: Handler = storeVerb(
+  "project remove",
   {},
-  (context, _values, [app]) => removeApp(context, app!),
+  (context, _values, [project]) => removeProject(context, project!),
   removeText,
-  ["APP"],
+  ["PROJECT"],
 );

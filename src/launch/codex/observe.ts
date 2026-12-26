@@ -1,11 +1,11 @@
-// `session observe`: act on a changed title of a Codex pane, which can show that a reset replaced its
-// conversation.
-import type { CrewList, SessionEntry } from "../coordination.ts";
-import { workOf } from "../crewList.ts";
+// `session observe`: act on a changed title of a Codex pane, which can show that a reset replaced
+// its conversation.
+import type { SessionEntry, SessionList } from "../coordination.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { startupInstructions } from "../instructions/startupInstructions.ts";
 import { sendStartupMessage } from "../instructions/startupMessage.ts";
 import { runTmux } from "../panes/tmux.ts";
+import { workOf } from "../sessionList.ts";
 import { codexGroup } from "../sessions/grouping.ts";
 import { markPane } from "../sessions/launch.ts";
 import { inspectPanes, readProcesses } from "../sessions/observation.ts";
@@ -31,7 +31,7 @@ import { codexTitleMatches, unnamedCodexTitle } from "./title.ts";
 const LOCK_WAIT_SECONDS = 30;
 
 interface Observation {
-  crewList: CrewList;
+  sessionList: SessionList;
   entry: SessionEntry;
   pane: Pane;
   pid: number | undefined;
@@ -39,11 +39,11 @@ interface Observation {
 }
 
 function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Observation | null {
-  const crewList = ports.coordination.crewList();
-  const all = readProcesses(ports, crewList);
+  const sessionList = ports.coordination.sessionList();
+  const all = readProcesses(ports, sessionList);
   const panes = (ports.panes ?? inspectPanes)(all);
   const pane = panes.find((candidate) => candidate.pane === paneId);
-  const entry = pane?.name ? crewList.sessions[pane.name] : undefined;
+  const entry = pane?.name ? sessionList.sessions[pane.name] : undefined;
   if (
     !pane ||
     entry?.harness !== "codex" ||
@@ -71,7 +71,7 @@ function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Obs
     frontend.remoteRequested === true &&
     frontend.threadTitleConfigured === true &&
     frontend.mode === settings.mode;
-  return { crewList, entry, pane, pid: frontend?.pid, valid };
+  return { sessionList, entry, pane, pid: frontend?.pid, valid };
 }
 
 function samePane(
@@ -94,16 +94,16 @@ function samePane(
 async function sendInstructions(
   ports: Ports,
   settings: WorkspaceSettings,
-  { crewList, entry }: Observation,
+  { entry, sessionList }: Observation,
 ): Promise<StartupMessage> {
-  const work = workOf(await ports.coordination.crewCheck([entry.crew]), entry.name);
-  const instructions = startupInstructions({ crewList, ports, settings }, entry, work);
-  return sendStartupMessage(ports, crewList, entry, instructions, "clear");
+  const work = workOf(await ports.coordination.sessionCheck([entry.address]), entry.name);
+  const instructions = startupInstructions({ sessionList, ports, settings }, entry, work);
+  return sendStartupMessage(ports, sessionList, entry, instructions, "clear");
 }
 
 async function verifiedCurrent({ coordination }: Ports, { entry }: Observation): Promise<boolean> {
-  const { conversation, crew, name } = entry;
-  const { sessions } = await coordination.crewCheck([crew]);
+  const { address, conversation, name } = entry;
+  const { sessions } = await coordination.sessionCheck([address]);
   return sessions.some(
     (session) =>
       session.name === name &&
@@ -114,8 +114,8 @@ async function verifiedCurrent({ coordination }: Ports, { entry }: Observation):
 }
 
 /**
- * Bind the session of ORIGINAL to the unnamed thread that its pane title shows. Returns the thread's
- * ID, or null when the title shows none that is free.
+ * Bind the session of ORIGINAL to the unnamed thread that its pane title shows. Returns the
+ * thread's ID, or null when the title shows none that is free.
  */
 async function rebindToTitle(
   { coordination }: Ports,
@@ -124,10 +124,12 @@ async function rebindToTitle(
 ): Promise<string | null> {
   const { conversation, name } = original.entry;
   const candidate = unnamedCodexTitle(original.pane.title);
-  // Another session of the crew can show its conversation in the same directory.
+  // Another session of the role can show its conversation in the same directory.
   if (
     !candidate ||
-    Object.values(original.crewList.sessions).some((entry) => conversationsOf(entry).has(candidate))
+    Object.values(original.sessionList.sessions).some((entry) =>
+      conversationsOf(entry).has(candidate),
+    )
   ) {
     return null;
   }
@@ -190,7 +192,7 @@ async function groupThread(
   let startupMessage;
   try {
     const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-      verified.crewList.codexControlSocket,
+      verified.sessionList.codexControlSocket,
       { threadId: id, cwd: verified.entry.cwd, nativeCwd, root },
       verifyBinding,
     );
@@ -206,12 +208,15 @@ async function groupThread(
 
 /** The session of a pane, or why nothing was done with it. */
 export interface PaneReport {
-  readonly schema: 4;
+  readonly schema: 5;
   readonly pane: string;
-  /** `unmanaged` is a pane without a session of this root, and `rebound` one whose reset was recorded. */
+  /**
+   * `unmanaged` is a pane without a session of this root, and `rebound` one whose reset was
+   * recorded.
+   */
   readonly state: "rebound" | "unmanaged" | "unverified" | "verified";
   readonly session?: string;
-  readonly crew?: string;
+  readonly address?: string;
   readonly conversation?: string;
   readonly group?: Group;
   readonly startupMessage?: StartupMessage;
@@ -237,7 +242,7 @@ export async function runObserve(
   const finish = (
     state: PaneReport["state"],
     details: Omit<PaneReport, "pane" | "schema" | "state"> = {},
-  ): PaneReport => ({ schema: 4, pane: paneId, state, ...details });
+  ): PaneReport => ({ schema: 5, pane: paneId, state, ...details });
   const unverified = () => {
     hide();
     return finish("unverified");
@@ -259,7 +264,7 @@ export async function runObserve(
         if (!original.valid) {
           return unverified();
         }
-        const { conversation, crew, name } = original.entry;
+        const { address, conversation, name } = original.entry;
         let id = conversation;
         if (!codexTitleMatches(original.pane.title, id)) {
           hide();
@@ -274,7 +279,7 @@ export async function runObserve(
           return unverified();
         }
         const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
-          current.crewList.codexControlSocket,
+          current.sessionList.codexControlSocket,
           id,
           name,
           true,
@@ -302,7 +307,7 @@ export async function runObserve(
         );
         return finish(id === conversation ? "verified" : "rebound", {
           session: name,
-          crew,
+          address,
           conversation: id,
           group,
           ...(startupMessage ? { startupMessage } : {}),

@@ -1,9 +1,8 @@
-// Claude's start: answer the dialogs of the launched sessions, verify each one's group, move it to its
-// working directory and send it its startup instructions.
+// Claude's start: answer the dialogs of the launched sessions, verify each one's group, move it to
+// its working directory and send it its startup instructions.
 import { errorMessage } from "../../core/errors.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Work } from "../coordination.ts";
-import { sessionEntry } from "../crewList.ts";
 import { owedInstructions } from "../instructions/owedInstructions.ts";
 import {
   classifyPane,
@@ -14,6 +13,7 @@ import {
   unfinishedReason,
 } from "../panes/prompt.ts";
 import { type ProblemCode, problemCodeOf, startCommand } from "../problems.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import { instructMoved } from "../sessions/launch.ts";
 import { isStopped } from "../sessions/plan.ts";
@@ -28,7 +28,9 @@ const CONFIRMED = "channel prompt confirmed";
 interface PromptItem {
   name: string;
   pane: string;
-  /** Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session. */
+  /**
+   * Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session.
+   */
   answerTrust?: () => Promise<void>;
   confirmed?: boolean;
   done?: boolean;
@@ -106,16 +108,16 @@ export async function confirmChannelPrompts(
 }
 
 /**
- * The running Claude session NAME that an earlier start did not finish: it waits at the channels or a
- * trust dialog, is not in its working directory, or did not get its instructions. It goes on from
+ * The running Claude session NAME that an earlier start did not finish: it waits at the channels or
+ * a trust dialog, is not in its working directory, or did not get its instructions. It goes on from
  * there like a launched one.
  */
 export function unfinishedClaude(
-  { crewList, observe, ports, stateDir }: SessionContext,
+  { observe, ports, sessionList, stateDir }: SessionContext,
   work: Work,
   name: string,
 ): Partial<StartResult> | null {
-  const { conversation, cwd, harness } = sessionEntry(crewList, name);
+  const { conversation, cwd, harness } = sessionEntry(sessionList, name);
   const session = harness === "claude" ? observe(name) : undefined;
   // Only a session whose frontend is verified has a directory.
   if (!session?.pane || session.frontendCwd === undefined) {
@@ -162,10 +164,10 @@ function mergePrompts(results: StartResult[], prompts: PromptItem[]): StartResul
 const READY_TIMEOUT_MS = 30000;
 
 /**
- * Verify the group of a launched session, move it to its working directory, and then send it its startup
- * instructions. The group is the repository of the directory in which the session registers, so it
- * comes before the move. A session that does not arrive is blocked and preserved. One whose group is
- * not verified still moves.
+ * Verify the group of a launched session, move it to its working directory, and then send it its
+ * startup instructions. The group is the repository of the directory in which the session
+ * registers, so it comes before the move. A session that does not arrive is blocked and preserved.
+ * One whose group is not verified still moves.
  */
 async function reachWorkingDirectory(
   context: SessionContext,
@@ -173,7 +175,7 @@ async function reachWorkingDirectory(
   trust: Trust,
 ): Promise<StartResult> {
   const { launchCwd, name, work } = result;
-  const { cwd } = sessionEntry(context.crewList, name);
+  const { cwd } = sessionEntry(context.sessionList, name);
   const pane = openPane(context, result);
   let established: Regrouped | undefined;
   try {
@@ -231,7 +233,7 @@ export async function settleClaude(
   launched: StartResult[],
   trusts: Map<Harness, Trust>,
 ): Promise<StartResult[]> {
-  const { crewList, settings } = context;
+  const { sessionList, settings } = context;
   const prompts = await confirmChannelPrompts(
     context.ports,
     60000,
@@ -245,7 +247,7 @@ export async function settleClaude(
         // It ended right after its launch, so it shows no prompt.
         return [];
       }
-      const directory = launchCwd ?? sessionEntry(crewList, name).cwd;
+      const directory = launchCwd ?? sessionEntry(sessionList, name).cwd;
       const claude = openPane(context, { name, pane });
       const answerTrust = () => claude.answerTrust(trusts.get(harness)!, directory);
       return [{ name, pane, answerTrust }];

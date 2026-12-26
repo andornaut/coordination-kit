@@ -15,8 +15,8 @@ import { cliAt, refusalLine } from "../../testCli.ts";
 import { git } from "../../work/testLive.ts";
 import { REASONS } from "../refusals.ts";
 
-const TECH_CREW = "archies-dog-walks/tech";
-const ART_CREW = "archies-dog-walks/art";
+const TECH_ADDRESS = "archies-dog-walks/tech";
+const ART_ADDRESS = "archies-dog-walks/art";
 const OTHER = "00000000-0000-4000-8000-0000000000e9";
 const ROTATED = "00000000-0000-4000-8000-0000000000f1";
 
@@ -25,7 +25,7 @@ id: ag-0001
 title: "Pick the palette"
 status: approved
 approved: user, 2026-11-18
-crew: archies-dog-walks/art
+role: archies-dog-walks/art
 ---
 
 ## Scope
@@ -41,7 +41,7 @@ None yet.
 Pending.
 `;
 
-/** The game repository on `main` with one work file, and the tech crew's worktree on `tech`. */
+/** The game repository on `main` with one work file, and the tech role's worktree on `tech`. */
 function gameRepository(base: string): string {
   const repo = join(base, "archies-dog-walks");
   mkdirSync(join(repo, "docs", "work"), { recursive: true });
@@ -54,16 +54,16 @@ function gameRepository(base: string): string {
   return repo;
 }
 
-function pendingHint(id: string, crew = TECH_CREW): string {
+function pendingHint(id: string, address = TECH_ADDRESS): string {
   return (
     `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes to ` +
-    `${crew} until it is answered or cancelled.\n`
+    `${address} until it is answered or cancelled.\n`
   );
 }
 
 /** A refusal line of `question answer` on a question that stays pending. */
-function pendingRefusal(error: string, id: string, crew = TECH_CREW): string {
-  return `${JSON.stringify({ error, reason: REASONS[error], pending: { question: id, wakeGuard: crew } })}\n`;
+function pendingRefusal(error: string, id: string, address = TECH_ADDRESS): string {
+  return `${JSON.stringify({ error, reason: REASONS[error], pending: { question: id, wakeGuard: address } })}\n`;
 }
 
 const TECH_SESSION = "archie-tech";
@@ -82,7 +82,7 @@ function setup() {
 }
 
 describe("question commands", () => {
-  it("opens a question as the session's crew and lets the operator answer it", async () => {
+  it("opens a question as the session's role and lets the operator answer it", async () => {
     const { art, reader, root } = setup();
     const layout = loadLayout(root);
     const id = "q-workspace";
@@ -101,35 +101,35 @@ describe("question commands", () => {
       code: EXIT_REFUSED,
       err: refusalLine("session-required"),
     });
-    expect((await reader(...open, "--crew", ART_CREW)).code).toBe(EXIT_USAGE);
+    expect((await reader(...open, "--role", ART_ADDRESS)).code).toBe(EXIT_USAGE);
     const opened = await art(...open);
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       question: {
         codex: { thread: ART },
-        crew: ART_CREW,
+        address: ART_ADDRESS,
         state: "pending",
       },
     });
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
-      question: { crew: ART_CREW, state: "answered" },
+      question: { address: ART_ADDRESS, state: "answered" },
     });
     const store = Store.readLayout(layout)!;
     try {
       expect(store.event(`question.opened:${id}`)?.actor).toEqual({
         conversation: ART,
-        crew: ART_CREW,
+        address: ART_ADDRESS,
       });
       expect(store.event(`question.answer-recorded:${id}`)?.actor).toEqual({
         conversation: null,
-        crew: OPERATOR,
+        address: OPERATOR,
       });
     } finally {
       store.close();
     }
   });
 
-  it("fences open, answer and cancel to the owning crew's sessions", async () => {
+  it("fences open, answer and cancel to the owning role's sessions", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await reader("question", "open", "--title", "Ship it?")).err).toContain(
       "session-required",
@@ -148,8 +148,8 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       duplicate: false,
-      question: { crew: TECH_CREW, id: "q-archies-dog-walks-tech-1", state: "pending" },
-      schema: 1,
+      question: { address: TECH_ADDRESS, id: "q-archies-dog-walks-tech-1", state: "pending" },
+      schema: 2,
     });
     const id = "q-archies-dog-walks-tech-1";
     const refusals = await Promise.all([
@@ -195,8 +195,8 @@ describe("question commands", () => {
         title,
       },
     });
-    await coordinator("msg", "send", "--to", ART_CREW, "--body", "Independent work.");
-    expect((await art("crew", "join")).json).toMatchObject({
+    await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Independent work.");
+    expect((await art("session", "join")).json).toMatchObject({
       counts: { inbox: 1, questions: 1 },
       next: "msg inbox",
     });
@@ -205,12 +205,12 @@ describe("question commands", () => {
     });
   });
 
-  it("lets another session of the crew answer or cancel its Codex questions", async () => {
+  it("lets another session of the role answer or cancel its Codex questions", async () => {
     const { art, base, coordinator, layout, root } = setup();
     const open = (id: string) => art("question", "open", id, "--title", `${id}?`);
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
-    registerSessions(layout, [{ conversation: ROTATED, crew: ART_CREW }]);
+    registerSessions(layout, [{ conversation: ROTATED, address: ART_ADDRESS }]);
     const moved = cliAt(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", `${GAME}:ag-0001`, "--text", "Yes."],
@@ -218,7 +218,7 @@ describe("question commands", () => {
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
-      pendingRefusal("owner-mismatch", "q-answer", ART_CREW),
+      pendingRefusal("owner-mismatch", "q-answer", ART_ADDRESS),
       refusalLine("owner-mismatch"),
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
@@ -239,7 +239,7 @@ describe("question commands", () => {
     await tech("question", "open", "q-palette", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
     const answer = (id: string, text: string, ...rest: string[]) =>
       tech("question", "answer", id, "--text", text, ...rest);
-    // Without the app's checkout the line has no number.
+    // Without the project's checkout the line has no number.
     const early = await answer("q-early", "Large.");
     expect(early.code, early.err).toBe(EXIT_OK);
     const at = (early.json!.question as { answer: { at: string } }).answer.at.slice(0, 10);
@@ -256,7 +256,7 @@ describe("question commands", () => {
       pendingRefusal("work-mismatch", "q-palette"),
     );
     expect(
-      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Queued work.")).json,
+      (await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Queued work.")).json,
     ).toMatchObject({ wake: { status: "refused" } });
     const answered = await answer("q-palette", "Use the warm palette.");
     expect(answered.code, answered.err).toBe(EXIT_OK);
@@ -294,7 +294,7 @@ describe("question commands", () => {
       question: { answer: { work: "ag-0002" } },
     });
     expect(
-      (await reader("question", "list", ART_CREW, TECH_CREW, "--state", "answered")).json,
+      (await reader("question", "list", ART_ADDRESS, TECH_ADDRESS, "--state", "answered")).json,
     ).toMatchObject({
       questions: [
         { id: "q-early" },

@@ -1,4 +1,4 @@
-// The topic summaries of an app's closed work, `docs/summaries/*.md`, and their index README.md,
+// The topic summaries of a project's closed work, `docs/summaries/*.md`, and their index README.md,
 // whose `covers` names every work item they replaced.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -103,7 +103,10 @@ export function formatCovers(ids: Iterable<string>): string {
     .join(", ");
 }
 
-/** The work IDs covered by the summaries under `root`; empty without an index, null if it is invalid. */
+/**
+ * The work IDs covered by the summaries under `root`; empty without an index, null if it is
+ * invalid.
+ */
 export function coveredIds(root: string): Set<string> | null {
   const index = join(root, SUMMARY_DIR, SUMMARY_INDEX);
   return existsSync(index) ? parseCovers(readFileSync(index, "utf8")) : new Set();

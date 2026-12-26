@@ -35,12 +35,14 @@ interface ReviewInput {
   git: GitRunner;
   root: string;
   id: string;
-  /** The ref holding the review policy and the item's scope: the app's default branch. */
+  /** The ref holding the review policy and the item's scope: the project's default branch. */
   target: string;
   env: NodeJS.ProcessEnv;
-  /** The item's work file, relative to the repository root: its content on `target` is the scope. */
+  /**
+   * The item's work file, relative to the repository root: its content on `target` is the scope.
+   */
   workFile: string;
-  /** The harness of the crew's lead, for an operator without a session; undefined without one. */
+  /** The harness of the role's lead, for an operator without a session; undefined without one. */
   leadHarness?: () => Harness | undefined;
   layout?: Layout;
 }
@@ -311,7 +313,9 @@ function validFinding(value: unknown): value is Finding {
   );
 }
 
-/** The candidate's diff against its base, the text a reviewer reads; empty or too long is refused. */
+/**
+ * The candidate's diff against its base, the text a reviewer reads; empty or too long is refused.
+ */
 function candidateDiff(input: ReviewInput, base: string, sha: string): string {
   const diff = input.git(input.root, [
     "diff",

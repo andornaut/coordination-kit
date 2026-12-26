@@ -2,35 +2,35 @@
 // store.
 import type { LaunchConfig } from "../core/configuration/launch.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
-import type { CrewEntry, SessionEntry } from "./coordination.ts";
+import type { RoleEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { type Problem, problem } from "./problems.ts";
 import type { SystemPorts } from "./types.ts";
 import { workspaceSettings } from "./workspaceSettings.ts";
 
-/** What `check` knows of a root: its apps by ID, crews by address and sessions by name. */
-export interface CheckedCrews {
+/** What `check` knows of a root: its projects by ID, roles by address and sessions by name. */
+export interface CheckedWorkspace {
   root: string;
-  apps: object;
-  crews: Record<string, Pick<CrewEntry, "cwd">>;
-  sessions: Record<string, Pick<SessionEntry, "claudeLaunchCwd" | "crew" | "cwd" | "harness">>;
+  projects: object;
+  roles: Record<string, Pick<RoleEntry, "cwd">>;
+  sessions: Record<string, Pick<SessionEntry, "claudeLaunchCwd" | "address" | "cwd" | "harness">>;
 }
 
 /**
- * The problems and warnings of the settings LAUNCH: what the Claude sessions need to launch, and with
- * `delivery` set, the notify addresses, Delivery Kit's version and its own `check`.
+ * The problems and warnings of the settings LAUNCH: what the Claude sessions need to launch, and
+ * with `delivery` set, the notify addresses, Delivery Kit's version and its own `check`.
  */
 export function checkSessions(
   ports: Pick<SystemPorts, "dk" | "env">,
-  crewList: CheckedCrews,
+  sessionList: CheckedWorkspace,
   launch: LaunchConfig,
 ): { problems: Problem[]; warnings: Problem[] } {
-  const { root, sessions } = crewList;
+  const { root, sessions } = sessionList;
   const settings = workspaceSettings(root, launch);
   const problems = [
     ...claudeLaunchProblems(settings, root, Object.values(sessions), ports.env ?? process.env),
-    ...notifyProblems(crewList, settings.deliveryNotify),
+    ...notifyProblems(sessionList, settings.deliveryNotify),
   ];
   if (!settings.deliveryManaged && !settings.deliveryNotify.length) {
     return { problems, warnings: [] };

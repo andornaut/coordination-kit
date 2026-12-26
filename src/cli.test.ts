@@ -32,16 +32,16 @@ describe("dispatcher", () => {
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("coordination-kit msg inbox --peek");
-    expect(help.out).toContain("coordination-kit crew join CREW");
+    expect(help.out).toContain("coordination-kit session join ADDRESS");
     expect(help.out).toContain("coordination-kit help work list");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
-    // The commands a harness or launcher runs are listed apart from the topics.
+    // The commands that a harness runs are listed apart from the topics.
     expect(help.out).toContain(
-      "Run by harnesses and launchers, not by hand:\n  session, harness, wake serve, wake stream\n",
+      "Run by harnesses, not by hand:\n  session rebind, session observe, session end, wake serve,",
     );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
-    expect([...listed, "session", "harness"].sort()).toEqual([...new Set(expected)].sort());
+    expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());
   });
 
   it("preserves global help and version output with a trailing root", async () => {
@@ -66,7 +66,7 @@ describe("dispatcher", () => {
 
   it.each([
     [["work", "review"], /^# Work review\n/u],
-    [["crew", "join"], /^- Act within the scope the user approved/u],
+    [["session", "join"], /^- Act within the scope the user approved/u],
   ])(
     "prints the instructions of %j in both formats, without a configuration",
     async (words, start) => {
@@ -162,7 +162,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
-    expect(help.out).not.toContain("crew check");
+    expect(help.out).not.toContain("session check");
     for (const rest of [
       ["--help", "--help"],
       ["--help", "--unknown"],
@@ -191,9 +191,9 @@ describe("dispatcher", () => {
       err: expect.stringContaining("--root needs a value"),
       out: "",
     });
-    expect(await dispatch("crew", "leave", "--", "--root", root)).toMatchObject({
+    expect(await dispatch("session", "leave", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("\nHint: run coordination-kit crew leave --help\n"),
+      err: expect.stringContaining("\nHint: run coordination-kit session leave --help\n"),
       out: "",
     });
   });
@@ -215,26 +215,26 @@ describe("dispatcher", () => {
   });
 });
 
-describe("crew check", () => {
-  it("refuses an unknown app or crew with exit 3 and a malformed address as usage", async () => {
+describe("session check", () => {
+  it("refuses an unknown project or role with exit 3 and a malformed address as usage", async () => {
     const { root } = makeFixture();
-    expect((await run(root, "crew", "check", "--harness", "emacs")).code).toBe(EXIT_USAGE);
-    expect((await run(root, "crew", "check", "Bad App")).code).toBe(EXIT_USAGE);
-    const unknown = await run(root, "crew", "check", "nobody");
+    expect((await run(root, "session", "check", "--harness", "emacs")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "session", "check", "Bad Project")).code).toBe(EXIT_USAGE);
+    const unknown = await run(root, "session", "check", "nobody");
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
       err: "coordination-kit: nobody (address-unknown)\n",
       out: "",
     });
-    const crew = await run(root, "crew", "check", "archies-dog-walks/nobody");
-    expect(crew).toEqual({
+    const address = await run(root, "session", "check", "archies-dog-walks/nobody");
+    expect(address).toEqual({
       code: EXIT_REFUSED,
       err: "coordination-kit: archies-dog-walks/nobody (address-unknown)\n",
       out: "",
     });
-    const malformed = await run(root, "crew", "check", "a/b/c");
+    const malformed = await run(root, "session", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(malformed.err).toContain("must be APP or APP/CREW");
+    expect(malformed.err).toContain("must be PROJECT or PROJECT/ROLE");
   });
 });
 
@@ -243,7 +243,7 @@ describe("configuration and registry refusals", () => {
     const { root } = makeFixture();
     const configFile = join(root, "coordination-kit.json");
     writeFileSync(configFile, "{");
-    expect(await run(root, "crew", "list")).toEqual({
+    expect(await run(root, "session", "list")).toEqual({
       code: EXIT_REFUSED,
       err: "coordination-kit: /: invalid JSON (config-invalid)\n",
       out: "",
@@ -268,7 +268,7 @@ describe("configuration and registry refusals", () => {
       out: "",
     });
     writeFileSync(registryFile, "{}");
-    const invalid = await run(root, "crew", "list");
+    const invalid = await run(root, "session", "list");
     expect(invalid).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(invalid.err).toMatch(/^coordination-kit: \/schema: [^\n]+ \(registry-invalid\)\n$/u);
   });

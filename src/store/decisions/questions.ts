@@ -1,4 +1,4 @@
-// Questions over the store. A question is a pending prompt owned by one crew; answering it closes
+// Questions over the store. A question is a pending prompt owned by one role; answering it closes
 // it and records the exact answer. Every writer trusts its `actor`: the CLI resolves it from the
 // session first, and these functions refuse any other owner's record unless the caller is the
 // operator.
@@ -10,8 +10,8 @@ import { secretShape } from "../secrets.ts";
 import { isOperator, type SessionActor } from "../sessions/identity.ts";
 import {
   type Actor,
+  ADDRESS,
   type CodexQuestionInput,
-  CREW,
   ensure,
   type Json,
   ReasonedStoreError,
@@ -19,7 +19,7 @@ import {
 } from "../types.ts";
 
 /**
- * Question IDs: crew-scoped `q-<crew>-<n>` when generated, else lower-case letters, digits
+ * Question IDs: role-scoped `q-<role>-<n>` when generated, else lower-case letters, digits
  * and `-`, so a decision line's `answers` names any question.
  */
 export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
@@ -34,7 +34,7 @@ export interface QuestionOption {
 
 export interface QuestionView {
   readonly id: string;
-  readonly crew: string;
+  readonly address: string;
   /** The session that asked, or the lead it passed to when that session left; else null. */
   readonly session: string | null;
   readonly title: string;
@@ -61,16 +61,16 @@ type Row = ProjectionRow;
 type Reader = Pick<Store, "index">;
 
 function ownerOf(actor: Actor): string {
-  ensure(actor.crew !== null && CREW.test(actor.crew), "actor-invalid");
-  return actor.crew;
+  ensure(actor.address !== null && ADDRESS.test(actor.address), "actor-invalid");
+  return actor.address;
 }
 
 /**
- * The next free crew-scoped ID, `q-<crew>-<n>`, with `/` and `_` in the crew key written as `-`,
+ * The next free role-scoped ID, `q-<role>-<n>`, with `/` and `_` in the address written as `-`,
  * skipping `reservedId`.
  */
-function nextQuestionId(store: Reader, crew: string, reservedId?: string): string {
-  const prefix = `q-${crew.replaceAll(/[/_]/g, "-")}-`;
+function nextQuestionId(store: Reader, address: string, reservedId?: string): string {
+  const prefix = `q-${address.replaceAll(/[/_]/g, "-")}-`;
   let max = 0;
   for (const row of store.index.rows("questions")) {
     const id = row.id as string;
@@ -135,7 +135,7 @@ function questionView(row: Row): QuestionView {
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
     ...(thread === null ? {} : { codex: { thread } }),
-    crew: row.crew as string,
+    address: row.address as string,
     id: row.id as string,
     openedAt: row.opened_at as string,
     options: parseOptions(row.options),
@@ -174,7 +174,7 @@ interface QuestionResult {
 }
 
 /**
- * Record a pending prompt owned by the caller's crew. Without `id` it gets the next crew-scoped
+ * Record a pending prompt owned by the caller's role. Without `id` it gets the next role-scoped
  * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
@@ -184,7 +184,7 @@ export function openQuestion(
   input: OpenInput,
   reservedId?: string,
 ): QuestionResult {
-  const crew = ownerOf(actor);
+  const address = ownerOf(actor);
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   const { title } = input;
   ensure(
@@ -197,11 +197,11 @@ export function openQuestion(
   ensure(secretShape(title) === null, "body-secret");
   const options = input.options === undefined ? null : questionOptions(input.options);
   return store.transaction(() => {
-    const id = input.id ?? nextQuestionId(store, crew, reservedId);
+    const id = input.id ?? nextQuestionId(store, address, reservedId);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
       ensure(
-        existing.crew === crew &&
+        existing.address === address &&
           existing.title === title &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
           optionsKey(parseOptions(existing.options)) === optionsKey(options),
@@ -216,7 +216,7 @@ export function openQuestion(
       payload: {
         ...(input.harness === "codex" ? { codex: { thread: actor.conversation } } : {}),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
-        crew,
+        address,
         id,
         options: options as unknown as Json,
         ...("session" in actor ? { session: (actor as SessionActor).session } : {}),
@@ -228,20 +228,23 @@ export function openQuestion(
   });
 }
 
-/** The crew that owns a question, or null when there is none. */
+/** The role that owns a question, or null when there is none. */
 export function questionOwner(store: Reader, id: string): string | null {
   const row = questionRow(store, id);
-  return typeof row?.crew === "string" ? row.crew : null;
+  return typeof row?.address === "string" ? row.address : null;
 }
 
-/** The caller's own question, or any question for the operator; else `question-unknown` or `owner-mismatch`. */
+/**
+ * The caller's own question, or any question for the operator; else `question-unknown` or
+ * `owner-mismatch`.
+ */
 function ownQuestion(store: Store, actor: Actor, id: string): Row {
-  const crew = ownerOf(actor);
+  const address = ownerOf(actor);
   const row = questionRow(store, id);
   if (row === undefined) {
     throw new ReasonedStoreError("question-unknown", id);
   }
-  ensure(row.crew === crew || isOperator(actor), "owner-mismatch");
+  ensure(row.address === address || isOperator(actor), "owner-mismatch");
   return row;
 }
 
@@ -252,8 +255,8 @@ interface AnswerRequest {
 }
 
 /**
- * Record the user's exact answer, which closes the question. The owning crew answers from any of its
- * sessions; native evidence never gates it. Repeating the recorded answer is a no-op
+ * Record the user's exact answer, which closes the question. The owning role answers from any of
+ * its sessions; native evidence never gates it. Repeating the recorded answer is a no-op
  * (`duplicate: true`); any other answer to a closed question is `question-closed`.
  */
 export function recordQuestionAnswer(
@@ -287,7 +290,7 @@ export function recordQuestionAnswer(
 }
 
 /**
- * Cancel the caller's own pending question with a reason. The owning crew cancels from any of
+ * Cancel the caller's own pending question with a reason. The owning role cancels from any of
  * its sessions.
  */
 export function cancelQuestion(
@@ -313,21 +316,21 @@ export function cancelQuestion(
   });
 }
 
-/** Questions in opening order, optionally of one owner or of `crews`, in the given states. */
+/** Questions in opening order, optionally of one owner or of `roles`, in the given states. */
 export function listQuestions(
   store: Reader,
   filter: {
-    readonly crews?: readonly string[];
+    readonly roles?: readonly string[];
     readonly states?: readonly QuestionState[];
   } = {},
 ): QuestionView[] {
   const states = filter.states ?? QUESTION_STATES;
-  const { crews } = filter;
+  const { roles } = filter;
   return store.index
     .rows("questions")
     .filter(
       (row) =>
-        (crews === undefined || crews.includes(row.crew as string)) &&
+        (roles === undefined || roles.includes(row.address as string)) &&
         states.includes(row.state as QuestionState),
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
@@ -338,15 +341,15 @@ export function listQuestions(
  * The store wake guard for send-time wakes: a pending question withholds the wakes to the session
  * that asked it. A wake never answers or clears it.
  */
-export function questionGuard(store: Store, crew: string, session: string | null): WakeGuard {
+export function questionGuard(store: Store, address: string, session: string | null): WakeGuard {
   const pending = store.index
     .rows("questions")
-    .filter((row) => row.crew === crew && row.session === session && row.state === "pending")
+    .filter((row) => row.address === address && row.session === session && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
   return pending === undefined
     ? { status: "clear" }
     : {
-        blocker: { id: pending.id as string, kind: "question", owner: crew },
+        blocker: { id: pending.id as string, kind: "question", owner: address },
         reason: "recipient-question-pending",
         status: "blocked",
       };

@@ -5,7 +5,7 @@ import type { Store } from "../db.ts";
 import { payloadText } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import { WORK_KINDS } from "../projections/work.ts";
-import type { StoredEvent } from "../types.ts";
+import type { RecordedEvent } from "../recorded.ts";
 
 const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
 
@@ -20,7 +20,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
  * item by its finish, a wake by its attempt and an earlier session by its start. A later inbox read
  * stays, since it settles the wakes before it.
  */
-function liveEvent(store: Store, before: string | null): (event: StoredEvent) => boolean {
+function liveEvent(store: Store, before: string | null): (event: RecordedEvent) => boolean {
   const { index } = store;
   const recent = (at: unknown) => before !== null && typeof at === "string" && at >= before;
   const kept = (id: unknown) => {

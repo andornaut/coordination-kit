@@ -1,19 +1,19 @@
-// The message that carries a session's startup instructions. The first copy in a conversation is whole.
-// Later ones hold only what changed, because a resumed conversation has the earlier copy.
+// The message that carries a session's startup instructions. The first copy in a conversation is
+// whole. Later ones hold only what changed, because a resumed conversation has the earlier copy.
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { sha256Hex } from "../../core/ids.ts";
-import type { CrewList } from "../coordination.ts";
+import type { SessionList } from "../coordination.ts";
 import { writePrivate } from "../sessions/privateFile.ts";
 import type { Ports, Session, StartupInstructions, StartupMessage } from "../types.ts";
 import { workspaceLayout } from "../workspace.ts";
-import { CREW_LINE, crewLine, queueStartupMessage } from "./startupInstructions.ts";
+import { queueStartupMessage, SESSIONS_LINE, sessionsLine } from "./startupInstructions.ts";
 
 const REASONS = {
   start: "This session was started or resumed.",
-  restart: "This session was restarted with crew restart.",
-  crew: "The sessions of your crew changed.",
+  restart: "This session was restarted with session restart.",
+  roster: "The sessions of your role changed.",
   move: "This session was moved to its working directory.",
   clear: "This conversation replaced the session's earlier one.",
   request: "Sent on request to a running session. It was not restarted.",
@@ -23,10 +23,12 @@ export type MessageReason = keyof typeof REASONS;
 /** The last line, without which a crash cut the file short. */
 const END = "End of the startup instructions.\n";
 
-/** The start of an app or crew instructions file in the startup instructions. */
-const SECTION = /^(?=## (?:App|Crew) instructions: )/m;
+/** The start of a project or role instructions file in the startup instructions. */
+const SECTION = /^(?=## (?:Project|Role) instructions: )/m;
 
-/** What changed from the text BEFORE to NOW: single facts and rules, and whole instructions files. */
+/**
+ * What changed from the text BEFORE to NOW: single facts and rules, and whole instructions files.
+ */
 function changes(before: string, now: string): string {
   const [oldFacts = "", ...oldSections] = before.split(SECTION);
   const [newFacts = "", ...newSections] = now.split(SECTION);
@@ -54,30 +56,33 @@ function changes(before: string, now: string): string {
 const sentCopy = (stateDir: string, conversation: string) =>
   resolve(stateDir, "startup-instructions", `${conversation}-sent.md`);
 
-/** Whether the crew of a session has other sessions now than the last message of its conversation named. */
-export function crewChanged(
-  crewList: CrewList,
+/**
+ * Whether the role of a session has other sessions now than the last message of its conversation
+ * named.
+ */
+export function sessionsChanged(
+  sessionList: SessionList,
   { conversation, name }: Pick<Session, "conversation" | "name">,
 ): boolean {
-  const sent = sentCopy(workspaceLayout(crewList).stateDir, conversation);
+  const sent = sentCopy(workspaceLayout(sessionList).stateDir, conversation);
   if (!existsSync(sent)) {
     return false;
   }
   const known = readFileSync(sent, "utf8")
     .split("\n")
-    .find((line) => line.startsWith(CREW_LINE));
-  return (known ?? null) !== crewLine(crewList, name);
+    .find((line) => line.startsWith(SESSIONS_LINE));
+  return (known ?? null) !== sessionsLine(sessionList, name);
 }
 
 /** Send SESSION its startup instructions, or the message that already carried this text. */
 export async function sendStartupMessage(
   ports: Ports,
-  crewList: CrewList,
+  sessionList: SessionList,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
   reason: MessageReason,
 ): Promise<StartupMessage> {
-  const { root, stateDir } = workspaceLayout(crewList);
+  const { root, stateDir } = workspaceLayout(sessionList);
   const directory = resolve(stateDir, "startup-instructions");
   const { conversation } = session;
   const sent = sentCopy(stateDir, conversation);

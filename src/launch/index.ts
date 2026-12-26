@@ -1,7 +1,7 @@
 // The one entry of the launch layer: other folders import nothing else from it.
-export { type CheckedCrews, checkSessions } from "./check.ts";
+export { type CheckedWorkspace, checkSessions } from "./check.ts";
 export { runObserve } from "./codex/observe.ts";
-export type { Coordination, CrewEntry, CrewList, SessionEntry } from "./coordination.ts";
+export type { Coordination, RoleEntry, SessionEntry, SessionList } from "./coordination.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
 export { causeText, type Report as LaunchReport } from "./report.ts";
 export { runInstruct } from "./sessions/instruct.ts";

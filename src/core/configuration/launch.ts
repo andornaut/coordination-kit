@@ -28,7 +28,9 @@ export interface LaunchConfig {
 export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 
-/** The object at `at` with only the keys `optional`, or an empty one when it is absent or invalid. */
+/**
+ * The object at `at` with only the keys `optional`, or an empty one when it is absent or invalid.
+ */
 function section(issues: Issues, at: string, optional: readonly string[], value: unknown): Json {
   return value !== undefined && checkObject(issues, at, { optional, required: [] }, value)
     ? value

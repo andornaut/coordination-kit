@@ -1,6 +1,6 @@
-// The output fields that interface 4 covers, as docs/reference/commands.md lists them, on the built
-// CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json. COVERAGE.md
-// names the tests of the covered fields this case leaves out.
+// The output fields that interface 5 covers, as docs/reference/commands.md lists them, on the built
+// CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json.
+// COVERAGE.md names the tests of the covered fields this case leaves out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -36,12 +36,12 @@ function missing(value: unknown, fields: readonly string[]): string[] {
   return fields.filter((field) => !has(value, field.split(".")));
 }
 
-it("prints every field that interface 4 covers", async () => {
+it("prints every field that interface 5 covers", async () => {
   const ws = workspace();
   const [tech, art] = [`${ws.game}/tech`, `${ws.game}/art`];
   ws.writeSessions([
-    { conversation: ART, crew: art, harness: "codex" },
-    { conversation: TECH, crew: tech, harness: "claude" },
+    { conversation: ART, address: art, harness: "codex" },
+    { conversation: TECH, address: tech, harness: "claude" },
   ]);
   const socket = await new CodexSocket(ws).listen();
   const thread = { cwd: ws.repo, name: null, parentThreadId: null, projectId: null };
@@ -70,21 +70,21 @@ it("prints every field that interface 4 covers", async () => {
     expect(await covers(["--version"], ["version"])).toMatchObject({
       interface: manifest.coordinationKitInterface,
     });
-    expect(manifest.coordinationKitInterface).toBe(4);
+    expect(manifest.coordinationKitInterface).toBe(5);
 
-    // The apps of the fixture are no Git repositories, so what is live is unknown.
+    // The projects of the fixture are no Git repositories, so what is live is unknown.
     const partial = { code: 1 };
     expect(await covers(["status"], [], partial)).toMatchObject({ store: { status: "absent" } });
     const session = ["name", "harness", "conversation"];
     const inSession = (names: string[], prefix = "") => names.map((name) => `${prefix}.${name}`);
     await covers(
-      ["crew", "join", art, "--harness", "pi", "--conversation", JOINED],
-      ["crew", "items", "lost", ...inSession(session, "session")],
+      ["session", "join", art, "--harness", "pi", "--conversation", JOINED],
+      ["address", "items", "lost", ...inSession(session, "session")],
     );
     await covers(
       ["session", "rebind", "fixture-art", "--from", ART, "--to", RESET],
       [
-        ...["harness", "session", "crew", "conversation", "bound", "duplicate"],
+        ...["harness", "session", "address", "conversation", "bound", "duplicate"],
         ...["registry.revision", "replaced.from", "replaced.revision"],
       ],
     );
@@ -99,51 +99,58 @@ it("prints every field that interface 4 covers", async () => {
     await covers(["question", "open", "--title", "Proceed?"], [], asker);
 
     const list = await covers(
-      ["crew", "list"],
+      ["session", "list"],
       [
         ...["revision", "root", "stateDir", "codexControlSocket"],
-        ...inSession(["app", "name", "path", "instructions"], "apps[]"),
-        ...["address", "app", "base", "cwd", "codexNativeCwd", "claudeLaunchCwd"].map(
-          (name) => `crews[].${name}`,
+        ...inSession(["project", "name", "path", "instructions"], "projects[]"),
+        ...["address", "project", "role", "base", "cwd", "codexNativeCwd", "claudeLaunchCwd"].map(
+          (name) => `roles[].${name}`,
         ),
-        "crews[].instructions",
+        "roles[].instructions",
       ],
     );
-    const [crew] = (list.crews as { address: string }[]).filter(({ address }) => address === art);
+    const [listed] = (list.roles as { address: string }[]).filter(({ address }) => address === art);
     expect(
       missing(
-        crew,
+        listed,
         inSession([...session, "lead", "clearedFrom", "codexResetFrom", "frontend"], "sessions[]"),
       ),
     ).toEqual([]);
     const checked = ["ok", "revision", "problems"];
     const finding = ["code", "message", "subject"];
     await covers(
-      ["crew", "check"],
+      ["session", "check"],
       [
         ...checked,
         ...inSession(finding, "warnings[]"),
         ...inSession(
-          [...session, "crew", "exists", "running", "socket", "items", "lost"],
+          [...session, "address", "exists", "running", "socket", "items", "lost"],
           "sessions[]",
         ),
       ],
     );
     await covers(
       ["question", "list", "--state", "pending"],
-      [...inSession(["id", "crew", "session", "state"], "questions[]")],
+      [...inSession(["id", "address", "session", "state"], "questions[]")],
     );
     const report = [
       ...["root", "addresses", "store.status", "complete", "wakes.paused", "runner.status"],
-      ...["pendingQuestions[].crew", "unread[].to", "work[].app", "problems", "warnings", "next"],
-      ...inSession([...session, "crew", "lead", "state"], "sessions[]"),
+      ...[
+        "pendingQuestions[].address",
+        "unread[].to",
+        "work[].project",
+        "problems",
+        "warnings",
+        "next",
+      ],
+      ...inSession([...session, "address", "lead", "state"], "sessions[]"),
     ];
     expect(await covers(["status"], report, partial)).toMatchObject({
       store: { status: "available" },
     });
     await covers(["wake", "pause"], ["paused"]);
     await covers(["wake", "resume"], ["paused"]);
-    // The fixture's other apps have no checkouts, and this work file has a malformed decision.
+    // The fixture's other projects have no checkouts, and this work file has a malformed decision.
     const work = join(ws.coordinator, "docs", "work");
     mkdirSync(work, { recursive: true });
     writeFileSync(

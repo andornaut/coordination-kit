@@ -1,5 +1,6 @@
 // What the text forms of the commands share. Text a person or an agent wrote, such as a title, a
-// body or a reason, prints through `oneLine` or `indented`, so it cannot imitate the output's lines.
+// body or a reason, prints through `oneLine` or `indented`, so it cannot imitate the output's
+// lines.
 
 import type { Rendered } from "./io.ts";
 
@@ -28,7 +29,7 @@ export function indented(text: string): string[] {
 
 /**
  * One problem or warning, the same line on stdout and stderr: `error: SUBJECT: MESSAGE (CODE)`.
- * SUBJECT is the most specific thing to fix: a file, else the session, crew or app.
+ * SUBJECT is the most specific thing to fix: a file, else the session, role or project.
  */
 export function problemLine(
   kind: "error" | "warning",
@@ -39,9 +40,9 @@ export function problemLine(
   return `${kind}: ${oneLine(subject)}: ${oneLine(message)}${code === undefined ? "" : ` (${code})`}`;
 }
 
-/** The subject of a problem in a file of an app: `APP:PATH` or `APP:PATH:LINE`. */
-export function fileSubject(app: string, path: string, line?: number): string {
-  return `${app}:${path}${line === undefined ? "" : `:${line}`}`;
+/** The subject of a problem in a file of a project: `PROJECT:PATH` or `PROJECT:PATH:LINE`. */
+export function fileSubject(project: string, path: string, line?: number): string {
+  return `${project}:${path}${line === undefined ? "" : `:${line}`}`;
 }
 
 /** The closing line of a check: `2 problems, 1 warning` or `No problems`, then what was checked. */

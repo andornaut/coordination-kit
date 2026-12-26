@@ -1,16 +1,16 @@
-// `crew check [CREW...]`: read-only facts per session, for operators and launchers. It needs no
-// session and sends nothing: whether each session's harness has its conversation, whether the
+// `session check [ADDRESS...]`: read-only facts per session, for operators and launchers. It needs
+// no session and sends nothing: whether each session's harness has its conversation, whether the
 // session runs and which items it has. A session that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { parseAddress, resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, print } from "../core/cli/io.ts";
-import { crewKeys } from "../core/configuration/config.ts";
+import { roleAddresses } from "../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
-import { crewSessions } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
+import { sessionsAt } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import {
@@ -22,19 +22,19 @@ import {
 } from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
 import { fail, HARNESS_OPTIONS, harnessName, parseOptions, usage } from "./args.ts";
-import { crewCheckText } from "./crewText.ts";
+import { sessionCheckText } from "./sessionText.ts";
 
-interface CrewProblem {
+interface SessionProblem {
   readonly code: string;
-  /** What `subject` names: a crew, a session or the Codex control socket. */
-  readonly kind: "crew" | "session" | "socket";
+  /** What `subject` names: a role, a session or the Codex control socket. */
+  readonly kind: "role" | "session" | "socket";
   readonly subject: string;
   readonly message: string;
 }
 
-interface CrewCheckSession {
+interface ReportedSession {
   readonly name: string;
-  readonly crew: string;
+  readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
   /** The harness has the conversation: a Claude transcript, a Codex thread. Null when unknown. */
@@ -47,13 +47,13 @@ interface CrewCheckSession {
   readonly lost: readonly { readonly item: string; readonly session: string }[];
 }
 
-export interface CrewCheck {
-  readonly schema: 1;
+export interface SessionCheck {
+  readonly schema: 2;
   readonly ok: boolean;
   readonly revision: number;
-  readonly problems: readonly CrewProblem[];
-  readonly warnings: readonly CrewProblem[];
-  readonly sessions: readonly CrewCheckSession[];
+  readonly problems: readonly SessionProblem[];
+  readonly warnings: readonly SessionProblem[];
+  readonly sessions: readonly ReportedSession[];
 }
 
 async function codexExists(client: RpcClient, conversation: string): Promise<boolean | null> {
@@ -84,14 +84,15 @@ async function conversationExists(
     return client === null ? null : codexExists(client, conversation);
   }
   if (harness !== "vibe") {
-    // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
+    // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not
+    // read.
     return null;
   }
   if (session.hookedAt === undefined) {
     // A Vibe conversation exists once its start hook has run.
     return false;
   }
-  return vibeSessionView(layout, session.crew, conversation) === null ? null : true;
+  return vibeSessionView(layout, session.address, conversation) === null ? null : true;
 }
 
 /** The Codex control socket's path, or a description of the setting when it is invalid. */
@@ -117,22 +118,22 @@ interface CheckedSession {
 
 /** What the harnesses say about some sessions. */
 interface SessionChecks {
-  readonly problems: readonly CrewProblem[];
-  readonly warnings: readonly CrewProblem[];
+  readonly problems: readonly SessionProblem[];
+  readonly warnings: readonly SessionProblem[];
   readonly sessions: readonly CheckedSession[];
 }
 
 /**
- * Check `sessions`: does the harness have the conversation, and does it run. The Codex control socket
- * is contacted only for a Codex session.
+ * Check `sessions`: does the harness have the conversation, and does it run. The Codex control
+ * socket is contacted only for a Codex session.
  */
 export async function sessionChecks(
   env: NodeJS.ProcessEnv,
   layout: Layout,
   sessions: readonly SessionRecord[],
 ): Promise<SessionChecks> {
-  const problems: CrewProblem[] = [];
-  const warnings: CrewProblem[] = [];
+  const problems: SessionProblem[] = [];
+  const warnings: SessionProblem[] = [];
   const context = { env, layout };
   const client = sessions.some(({ harness }) => harness === "codex")
     ? await codexClient(context)
@@ -188,30 +189,30 @@ export async function sessionChecks(
 }
 
 /**
- * Check every session of the selected crews, or of every crew, on `harness` alone when given, with
+ * Check every session of the selected roles, or of every role, on `harness` alone when given, with
  * its work items.
  */
-export async function crewCheck(
+export async function sessionCheck(
   env: NodeJS.ProcessEnv,
   layout: Layout,
   registry: Registry,
   addresses: readonly string[],
   harness?: Harness,
-): Promise<CrewCheck> {
-  const crews =
+): Promise<SessionCheck> {
+  const roles =
     addresses.length === 0
-      ? crewKeys(layout.config).sort()
-      : resolveTargetList(layout.config.apps, addresses);
-  const empty: CrewProblem[] = [];
+      ? roleAddresses(layout.config).sort()
+      : resolveTargetList(layout.config.projects, addresses);
+  const empty: SessionProblem[] = [];
   const members: SessionRecord[] = [];
-  for (const crew of crews) {
-    const all = crewSessions(registry, crew);
+  for (const address of roles) {
+    const all = sessionsAt(registry, address);
     if (all.length === 0 && harness === undefined) {
       empty.push({
-        code: "crew-empty",
-        kind: "crew",
-        message: "the crew has no sessions",
-        subject: crew,
+        code: "role-empty",
+        kind: "role",
+        message: "the role has no sessions",
+        subject: address,
       });
     }
     members.push(...all.filter((session) => harness === undefined || session.harness === harness));
@@ -223,10 +224,10 @@ export async function crewCheck(
       ok: problems.length === 0,
       problems,
       revision: registry.revision,
-      schema: 1,
+      schema: 2,
       sessions: sessions.map(({ exists, record, run, socket }) => ({
+        address: record.address,
         conversation: record.conversation,
-        crew: record.crew,
         exists,
         harness: record.harness,
         ...(store === null ? { items: [], lost: [] } : sessionWork(store, record.name)),
@@ -242,11 +243,11 @@ export async function crewCheck(
 }
 
 /**
- * The `CREW...` positionals and `--harness` of `crew check`: a malformed one is a usage error,
- * reported before the workspace is read.
+ * The `ADDRESS...` positionals and `--harness` of `session check`: a malformed one is a usage
+ * error, reported before the workspace is read.
  */
 function selection(args: readonly string[]): { addresses: string[]; harness?: Harness } {
-  const { positionals, values } = parseOptions(HARNESS_OPTIONS, args, ["[CREW...]"]);
+  const { positionals, values } = parseOptions(HARNESS_OPTIONS, args, ["[ADDRESS...]"]);
   for (const address of positionals) {
     parseAddress(address);
   }
@@ -257,20 +258,20 @@ function selection(args: readonly string[]): { addresses: string[]; harness?: Ha
 }
 
 /**
- * Exit 0 when nothing is a problem, else 1 after the report. An unknown app or crew refuses with
- * `address-unknown`; a malformed address is usage.
+ * Exit 0 when nothing is a problem, else 1 after the report. An unknown project or role refuses
+ * with `address-unknown`; a malformed address is usage.
  */
-export const crewCheckCommand: Handler = async (io, root, args) => {
+export const sessionCheckCommand: Handler = async (io, root, args) => {
   let selected: ReturnType<typeof selection>;
   try {
     selected = selection(args);
   } catch (error) {
-    return usage(io, "crew check", error);
+    return usage(io, "session check", error);
   }
-  let result: CrewCheck;
+  let result: SessionCheck;
   try {
     const layout = loadLayout(root);
-    result = await crewCheck(
+    result = await sessionCheck(
       io.env,
       layout,
       readRegistry(layout),
@@ -278,8 +279,8 @@ export const crewCheckCommand: Handler = async (io, root, args) => {
       selected.harness,
     );
   } catch (error) {
-    return fail(io, error, "crew check");
+    return fail(io, error, "session check");
   }
-  print(io, result, crewCheckText);
+  print(io, result, sessionCheckText);
   return result.ok ? EXIT_OK : EXIT_INVALID;
 };

@@ -1,10 +1,10 @@
-// The apps that `init` and `app add` configure: their IDs, short names and crews.
+// The projects that `init` and `project add` configure: their IDs, short names and roles.
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
 import {
-  type AppEntry,
   MAX_SHORT_LENGTH,
+  type ProjectEntry,
   type WorkspaceConfig,
 } from "../../core/configuration/config.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
@@ -17,7 +17,7 @@ const MAX_ID_LENGTH = 64;
 
 /**
  * A short name for `id` that is not in `taken`. It leaves out the first words that `id` shares with
- * one of the other app `ids`, which would not tell the apps apart.
+ * one of the other project `ids`, which would not tell the projects apart.
  */
 export function shortName(id: string, taken: ReadonlySet<string>, ids: readonly string[]): string {
   if (id.length <= MAX_SHORT_LENGTH) {
@@ -45,7 +45,7 @@ export function shortName(id: string, taken: ReadonlySet<string>, ids: readonly 
   return short;
 }
 
-/** The app ID that the name of `directory` gives. */
+/** The project ID that the name of `directory` gives. */
 export const directoryId = (directory: string): string =>
   basename(directory)
     .toLowerCase()
@@ -53,102 +53,102 @@ export const directoryId = (directory: string): string =>
     .replace(/^[-_]+/, "")
     .slice(0, MAX_ID_LENGTH);
 
-/** The options whose value differs from the existing app `id`, each with what changes it. */
-export function optionConflicts(id: string, app: AppEntry, values: Values): string[] {
-  const crews = values.crew as string[] | undefined;
+/** The options whose value differs from the existing project `id`, each with what changes it. */
+export function optionConflicts(id: string, project: ProjectEntry, values: Values): string[] {
+  const roles = values.role as string[] | undefined;
   const differs = {
-    app: values.app !== id,
-    crew: crews?.map((crew) => `${id}/${crew}`).join() !== app.crews.join(),
-    name: values.name !== app.name,
-    short: values.short !== app.short,
+    name: values.name !== project.name,
+    project: values.project !== id,
+    role: roles?.map((role) => `${id}/${role}`).join() !== project.roles.join(),
+    short: values.short !== project.short,
   };
   const change = {
-    app: `--app differs from app ${id} of ${CONFIG_FILE_NAME}: omit it, or run app rename ${id} NEW`,
-    crew: `--crew differs from the crews of ${id} in ${CONFIG_FILE_NAME}: omit it`,
     name: `--name differs from the name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
+    project: `--project differs from project ${id} of ${CONFIG_FILE_NAME}: omit it, or run project rename ${id} NEW`,
+    role: `--role differs from the roles of ${id} in ${CONFIG_FILE_NAME}: omit it`,
     short: `--short differs from the short name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
   };
-  return (["app", "crew", "name", "short"] as const)
+  return (["project", "role", "name", "short"] as const)
     .filter((option) => values[option] !== undefined && differs[option])
     .map((option) => change[option]);
 }
 
 /**
- * The `instructionsRoot` that puts the crew instructions of an app at `path` into its own checkout. An app
- * at the root needs none, and a setting stays.
+ * The `instructionsRoot` that puts the role instructions of a project at `path` into its own
+ * checkout. A project at the root needs none, and a setting stays.
  */
 export function checkoutInstructionsRoot(
   root: string,
   config: { readonly instructionsRoot?: unknown },
-  app: { readonly instructionsRoot?: string; readonly path: string },
+  project: { readonly instructionsRoot?: string; readonly path: string },
 ): { readonly instructionsRoot?: string } {
-  return resolve(root, app.path) === resolve(root) ||
-    (app.instructionsRoot ?? config.instructionsRoot) !== undefined
+  return resolve(root, project.path) === resolve(root) ||
+    (project.instructionsRoot ?? config.instructionsRoot) !== undefined
     ? {}
-    : { instructionsRoot: join(app.path, "docs/crews") };
+    : { instructionsRoot: join(project.path, "docs/roles") };
 }
 
 const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
 
 /**
- * A configuration issue of an app that is not configured yet, worded as a problem with the option that
- * supplies the value.
+ * A configuration issue of a project that is not configured yet, worded as a problem with the
+ * option that supplies the value.
  */
-export function optionProblem(issue: string, app: string, values: Values): string {
-  const at = `/apps/${app}`;
+export function optionProblem(issue: string, project: string, values: Values): string {
+  const at = `/projects/${project}`;
   const separator = issue.startsWith(at) ? issue.indexOf(": ", at.length) : -1;
   if (separator === -1) {
     return issue;
   }
   const field = issue.slice(at.length, separator);
   const message = issue.slice(separator + 2);
-  const quoted = JSON.stringify(app);
+  const quoted = JSON.stringify(project);
   if (field === "") {
-    return values.app === undefined
-      ? `--app ID: the app ID comes from the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
-      : `--app ID: ${message}; use ${SLUG_FORM}`;
+    return values.project === undefined
+      ? `--project ID: the ID comes from the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
+      : `--project ID: ${message}; use ${SLUG_FORM}`;
   }
   if (field === "/short") {
-    return `--short SHORT: ${message}; pass a short name of ${SLUG_FORM} for app ${quoted}`;
+    return `--short SHORT: ${message}; pass a short name of ${SLUG_FORM} for project ${quoted}`;
   }
   if (field === "/name") {
-    return `--name NAME: ${message}; pass a display name for app ${quoted}`;
+    return `--name NAME: ${message}; pass a display name for project ${quoted}`;
   }
-  if (/^\/(crews|defaultCrew)(\/|$)/.test(field)) {
-    return `--crew CREW: ${message}; a crew name is ${SLUG_FORM}`;
+  if (/^\/(roles|defaultRole)(\/|$)/.test(field)) {
+    return `--role ROLE: ${message}; a role name is ${SLUG_FORM}`;
   }
   return issue;
 }
 
-/** An app of `app add`, and the real path of its checkout. */
-export interface AddedApp {
-  readonly app: string;
-  /** The workspace had the app already. */
+/** A project of `project add`, and the real path of its checkout. */
+export interface AddedProject {
+  readonly project: string;
+  /** The workspace had the project already. */
   readonly duplicate: boolean;
   readonly path: string;
 }
 
 /**
- * The apps of the raw configuration `raw`, which reads as `config`, with one for each of the checkouts
- * `directories` that has no app yet. The options `values` are those of the only one.
+ * The projects of the raw configuration `raw`, which reads as `config`, with one for each of the
+ * checkouts `directories` that has no project yet. The options `values` are those of the only one.
  */
-export function planApps(
+export function planProjects(
   root: string,
   { config, raw }: { config: WorkspaceConfig; raw: Json },
   directories: readonly string[],
   values: Values,
-): { readonly apps: Record<string, Json>; readonly results: readonly AddedApp[] } {
-  const apps = { ...(raw.apps as Record<string, Json>) };
-  const crews = values.crew as string[] | undefined;
-  const results = directories.map((directory): AddedApp => {
+): { readonly projects: Record<string, Json>; readonly results: readonly AddedProject[] } {
+  const projects = { ...(raw.projects as Record<string, Json>) };
+  const roles = values.role as string[] | undefined;
+  const results = directories.map((directory): AddedProject => {
     const owner = workspaceOf(directory);
     if (owner !== null && owner !== root) {
       throw new ReasonedStoreError(
-        "app-root-conflict",
+        "project-root-conflict",
         `${directory} is in the workspace ${owner}: add --move to bring it over`,
       );
     }
-    const found = Object.entries(config.apps).find(([, { path }]) => {
+    const found = Object.entries(config.projects).find(([, { path }]) => {
       const at = resolve(root, path);
       return existsSync(at) && realpathSync(at) === directory;
     });
@@ -157,31 +157,31 @@ export function planApps(
       if (conflicts.length > 0) {
         throw new ReasonedStoreError("init-config-conflict", conflicts.join("; "));
       }
-      return { app: found[0], duplicate: true, path: directory };
+      return { duplicate: true, path: directory, project: found[0] };
     }
-    const id = text(values, "app") ?? directoryId(directory);
+    const id = text(values, "project") ?? directoryId(directory);
     const taken = new Set(
-      Object.entries(apps).flatMap(([other, { short }]) => [other, String(short ?? other)]),
+      Object.entries(projects).flatMap(([other, { short }]) => [other, String(short ?? other)]),
     );
     if (id === "" || taken.has(id)) {
-      const reason = id === "" ? "its name gives no app ID" : `app ID ${id} is taken`;
+      const reason = id === "" ? "its name gives no project ID" : `project ID ${id} is taken`;
       throw new ReasonedStoreError(
-        "app-id-unavailable",
-        `${directory}: ${reason}; add it alone with --app ID`,
+        "project-id-unavailable",
+        `${directory}: ${reason}; add it alone with --project ID`,
       );
     }
-    const ids = [...Object.keys(apps), ...directories.map(directoryId)];
+    const ids = [...Object.keys(projects), ...directories.map(directoryId)];
     const others = ids.filter((other) => other !== id);
     const short = text(values, "short") ?? shortName(id, taken, others);
     const path = relative(root, directory) || ".";
-    apps[id] = {
+    projects[id] = {
       ...(values.name === undefined ? {} : { name: values.name }),
       ...(short === id ? {} : { short }),
       path,
-      ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
-      ...(crews === undefined ? {} : checkoutInstructionsRoot(root, raw, { path })),
+      ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
+      ...(roles === undefined ? {} : checkoutInstructionsRoot(root, raw, { path })),
     };
-    return { app: id, duplicate: false, path: directory };
+    return { duplicate: false, path: directory, project: id };
   });
-  return { apps, results };
+  return { projects, results };
 }

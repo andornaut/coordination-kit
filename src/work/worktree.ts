@@ -1,9 +1,9 @@
-// The Git worktrees of an app's checkout: the caller's, whose work files and summaries a command
+// The Git worktrees of a project's checkout: the caller's, whose work files and summaries a command
 // reads or writes, and the one on an item's branch.
 import { existsSync } from "node:fs";
 
 import { type GitRunner, type Worktree, worktreeAt } from "../core/git.ts";
-import type { App } from "./apps.ts";
+import type { Project } from "./projects.ts";
 
 /** The command's caller: its Git runner and working directory. */
 interface Caller {
@@ -20,7 +20,10 @@ export function callerWorktree({ cwd, git }: Caller): Worktree | null {
   }
 }
 
-/** The top of the caller's worktree when it belongs to the app's checkout, else the checkout itself. */
+/**
+ * The top of the caller's worktree when it belongs to the project's checkout, else the checkout
+ * itself.
+ */
 export function worktreeFor(caller: Worktree | null, checkout: string): string {
   return caller?.checkout === checkout ? caller.top : checkout;
 }
@@ -39,12 +42,12 @@ export function listedWorktree(
 }
 
 /**
- * The branch of item `id`, named after its ID in the app's checkout, and that branch's worktree. A
- * worktree Git still lists whose folder is gone counts as none.
+ * The branch of item `id`, named after its ID in the project's checkout, and that branch's
+ * worktree. A worktree Git still lists whose folder is gone counts as none.
  */
 export function itemWorktree(
   git: GitRunner,
-  { checkout }: Pick<App, "checkout">,
+  { checkout }: Pick<Project, "checkout">,
   id: string,
 ): {
   readonly branch: string | null;

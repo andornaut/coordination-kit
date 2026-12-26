@@ -27,8 +27,8 @@ export function missingTmuxServer(error: unknown): boolean {
 }
 
 /**
- * Send KEYS while HARNESS runs in the foreground of PANE outside copy mode. Returns whether they were
- * sent.
+ * Send KEYS while HARNESS runs in the foreground of PANE outside copy mode. Returns whether they
+ * were sent.
  */
 export function sendKeys(tmux: Tmux, pane: string, harness: Harness, keys: string): boolean {
   const running =

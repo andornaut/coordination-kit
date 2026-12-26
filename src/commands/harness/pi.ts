@@ -9,7 +9,7 @@ import { VERSION } from "../../core/cli/version.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { sessionWithConversation } from "../../registry/crews.ts";
+import { sessionWithConversation } from "../../registry/sessions.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { StoreError } from "../../store/types.ts";
 import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";

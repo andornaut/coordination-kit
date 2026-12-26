@@ -6,17 +6,17 @@ import { resolve } from "node:path";
 
 import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { crewAdd } from "./commands/crewAdd.ts";
-import { crewCheckCommand } from "./commands/crewCheck.ts";
-import { crewListCommand } from "./commands/crewList.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
 import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
-import { appAdd } from "./commands/project/appAdd.ts";
-import { init } from "./commands/project/init.ts";
-import { appRemove } from "./commands/remove.ts";
-import { appRename, crewRename } from "./commands/rename.ts";
+import { projectRemove } from "./commands/remove.ts";
+import { projectRename, roleRename } from "./commands/rename.ts";
+import { roleAdd } from "./commands/roleAdd.ts";
+import { sessionCheckCommand } from "./commands/sessionCheck.ts";
+import { sessionListCommand } from "./commands/sessionList.ts";
+import { init } from "./commands/setup/init.ts";
+import { projectAdd } from "./commands/setup/projectAdd.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
@@ -27,7 +27,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
+import { sessionEnd, sessionJoin, sessionLeave, sessionRebind } from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -60,7 +60,7 @@ function describeCommand(command: Command): string[] {
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
   "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory, or in the",
-  "                      top folder of an app's checkout its workspace. A folder in a linked",
+  "                      top folder of a project's checkout its workspace. A folder in a linked",
   "                      worktree means the same folder of the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake serve, wake stream",
   "                      and harness extension, which print one format.",
@@ -107,25 +107,27 @@ const USAGE = [
   "Examples:",
   "  coordination-kit init               Make this repository a workspace, or refresh and",
   "                                      upgrade it",
-  "  coordination-kit crew join CREW     Join this agent session to a crew",
-  "  coordination-kit crew start         Start the crews' agent sessions in tmux",
+  "  coordination-kit session join ADDRESS",
+  "                                      Join this agent session to a role",
+  "  coordination-kit session start      Start the roles' agent sessions in tmux",
   "  coordination-kit work list          List work items and their milestones",
-  "  coordination-kit check              Validate work files, crew instructions and remotes",
+  "  coordination-kit check              Validate work files, role instructions and remotes",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention, runs and is in progress",
   "",
   "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
-  "noun, such as crew start or app add, acts on something in it.",
+  "noun, such as session start or project add, acts on something in it.",
   "",
   "Topics:",
-  "  Setup               init",
-  "  Work                work, summary, check, status",
+  "  Workspace           init, status, check",
+  "  Structure           project, role",
+  "  Sessions            session, wake",
   "  Coordination        msg, question",
-  "  Crews               crew, app, wake",
+  "  Work                work, summary",
   "  Maintenance         store",
   "",
-  "Run by harnesses and launchers, not by hand:",
-  "  session, harness, wake serve, wake stream",
+  "Run by harnesses, not by hand:",
+  "  session rebind, session observe, session end, wake serve, wake stream, harness extension",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -134,31 +136,16 @@ const USAGE = [
   "",
 ].join("\n");
 const {
-  crewInstruct,
-  crewRegroup,
-  crewRestart,
-  crewStart,
-  crewStop,
-  crewTransfer,
+  projectTransfer,
+  sessionInstruct,
   sessionObserve,
+  sessionRegroup,
+  sessionRestart,
+  sessionStart,
+  sessionStop,
 } = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
-  "app add": appAdd,
-  "app remove": appRemove,
-  "app rename": appRename,
   check,
-  "crew add": crewAdd,
-  "crew check": crewCheckCommand,
-  "crew instruct": crewInstruct,
-  "crew join": crewJoin,
-  "crew leave": crewLeave,
-  "crew list": crewListCommand,
-  "crew regroup": crewRegroup,
-  "crew rename": crewRename,
-  "crew restart": crewRestart,
-  "crew start": crewStart,
-  "crew stop": crewStop,
-  "crew transfer": crewTransfer,
   "harness extension": harnessExtension,
   init,
   "msg close": msgClose,
@@ -166,13 +153,28 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "msg inbox": inbox,
   "msg send": msgSend,
   "msg show": msgShow,
+  "project add": projectAdd,
+  "project remove": projectRemove,
+  "project rename": projectRename,
+  "project transfer": projectTransfer,
   "question answer": questionAnswer,
   "question cancel": questionCancel,
   "question list": questionList,
   "question open": questionOpen,
+  "role add": roleAdd,
+  "role rename": roleRename,
+  "session check": sessionCheckCommand,
   "session end": sessionEnd,
+  "session instruct": sessionInstruct,
+  "session join": sessionJoin,
+  "session leave": sessionLeave,
+  "session list": sessionListCommand,
   "session observe": sessionObserve,
   "session rebind": sessionRebind,
+  "session regroup": sessionRegroup,
+  "session restart": sessionRestart,
+  "session start": sessionStart,
+  "session stop": sessionStop,
   status: statusCommand(),
   "store prune": storePruneCommand,
   "store verify": storeVerifyCommand,
@@ -254,7 +256,10 @@ function extractGlobals(args: string[]): Globals {
   return { format, root, version: extractFlag(args, "version") };
 }
 
-/** The root of `command`. `init` takes the folder as given, and refuses a linked worktree or an app's checkout. */
+/**
+ * The root of `command`. `init` takes the folder as given, and refuses a linked worktree or a
+ * project's checkout.
+ */
 function resolveRoot(io: Io, root: string | undefined, command: string): string {
   return command === "init"
     ? resolve(io.cwd, root ?? (io.env.COORDINATION_KIT_ROOT || "."))
@@ -302,7 +307,9 @@ function unknownCommand(io: Io, words: readonly string[]): number | undefined {
   return usage(io, topic, new Usage(`unknown command ${JSON.stringify(word)}${verbs}`));
 }
 
-/** Help for the command or topic the words before `--` name, when `--help` or `-h` is among them. */
+/**
+ * Help for the command or topic the words before `--` name, when `--help` or `-h` is among them.
+ */
 function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
   const end = args.indexOf("--");
   const scanned = end < 0 ? args : args.slice(0, end);
@@ -359,8 +366,8 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
- * hands over to it, except for the `init` of a newer one, which upgrades the root. Undefined without
- * one, and for bad options or an unreadable root, which `main` reports.
+ * hands over to it, except for the `init` of a newer one, which upgrades the root. Undefined
+ * without one, and for bad options or an unreadable root, which `main` reports.
  */
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },

@@ -22,7 +22,7 @@ import {
   type SessionInput,
   sessionRecords,
 } from "../registry/testRegistry.ts";
-import { type CrewCheck, crewCheck, crewCheckCommand } from "./crewCheck.ts";
+import { type SessionCheck, sessionCheck, sessionCheckCommand } from "./sessionCheck.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => ({
   ...(await original<typeof import("../adapters/codex/rpc.ts")>()),
@@ -40,7 +40,7 @@ const LAYOUT = loadLayout(makeFixture().root);
 function registry(sessions: readonly SessionInput[]): Registry {
   return {
     revision: 7,
-    schema: 2,
+    schema: 3,
     sessions: sessionRecords(LAYOUT.config, sessions),
     updatedAt: TEST_NOW,
   };
@@ -48,7 +48,7 @@ function registry(sessions: readonly SessionInput[]): Registry {
 
 /** A home whose Claude projects hold a transcript for each given conversation. */
 function home(...conversations: string[]): string {
-  const directory = scratchDirectory("crew-check-home-");
+  const directory = scratchDirectory("session-check-home-");
   for (const conversation of conversations) {
     writeTranscript(join(directory, ".claude", "projects", "fixture"), conversation);
   }
@@ -57,7 +57,7 @@ function home(...conversations: string[]): string {
 
 /** A listening Unix socket the Codex probe can stat; the connection itself is mocked. */
 async function socket(): Promise<string> {
-  const path = join(scratchDirectory("crew-check-socket-"), "control.sock");
+  const path = join(scratchDirectory("session-check-socket-"), "control.sock");
   const server: Server = createServer();
   await new Promise<void>((resolve) => {
     server.listen(path, resolve);
@@ -89,7 +89,7 @@ function client(
 }
 
 /** Each session's name and the code of its warning, or null. */
-function sessionWarnings(result: CrewCheck) {
+function sessionWarnings(result: SessionCheck) {
   return result.sessions.map(({ name }) => [
     name,
     result.warnings.find(({ kind, subject }) => kind === "session" && subject === name)?.code ??
@@ -97,20 +97,20 @@ function sessionWarnings(result: CrewCheck) {
   ]);
 }
 
-describe("crew check", () => {
-  it("reports Claude sessions from their transcripts, warns on an empty crew, never contacts Codex", async () => {
-    const input = registry([{ conversation: CLAUDE_TECH, crew: `${GAME}/tech` }]);
+describe("session check", () => {
+  it("reports Claude sessions from their transcripts, warns on an empty role, never contacts Codex", async () => {
+    const input = registry([{ conversation: CLAUDE_TECH, address: `${GAME}/tech` }]);
     const env = { CODEX_CONTROL_SOCKET: await socket(), HOME: home(CLAUDE_TECH) };
 
-    expect(await crewCheck(env, LAYOUT, input, [GAME])).toEqual({
+    expect(await sessionCheck(env, LAYOUT, input, [GAME])).toEqual({
       ok: true,
       problems: [],
       revision: 7,
-      schema: 1,
+      schema: 2,
       sessions: [
         {
           conversation: CLAUDE_TECH,
-          crew: `${GAME}/tech`,
+          address: `${GAME}/tech`,
           exists: true,
           harness: "claude",
           items: [],
@@ -121,11 +121,11 @@ describe("crew check", () => {
           socket: null,
         },
       ],
-      warnings: [`${GAME}/art`, `${GAME}/gameplay`].map((crew) => ({
-        code: "crew-empty",
-        kind: "crew",
-        message: "the crew has no sessions",
-        subject: crew,
+      warnings: [`${GAME}/art`, `${GAME}/gameplay`].map((address) => ({
+        code: "role-empty",
+        kind: "role",
+        message: "the role has no sessions",
+        subject: address,
       })),
     });
     expect(connectControl).not.toHaveBeenCalled();
@@ -133,12 +133,12 @@ describe("crew check", () => {
 
   it("warns of a missing transcript apart from an unknown one", async () => {
     const input = registry([
-      { conversation: CLAUDE_TECH, crew: `${GAME}/tech` },
-      { conversation: CLAUDE_COORDINATOR, crew: "game-coordinator" },
+      { conversation: CLAUDE_TECH, address: `${GAME}/tech` },
+      { conversation: CLAUDE_COORDINATOR, address: "game-coordinator" },
     ]);
-    const crews = [`${GAME}/tech`, "game-coordinator"];
+    const roles = [`${GAME}/tech`, "game-coordinator"];
     const problems = async (env: NodeJS.ProcessEnv) => {
-      const result = await crewCheck(env, LAYOUT, input, crews);
+      const result = await sessionCheck(env, LAYOUT, input, roles);
       // A session recorded before its first launch does not fail the check.
       expect(result.ok).toBe(true);
       return sessionWarnings(result);
@@ -164,9 +164,9 @@ describe("crew check", () => {
 
   it("reads every Codex thread over one connection and classifies each answer", async () => {
     const input = registry([
-      { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "codex" },
-      { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "codex" },
-      { conversation: CODEX_TECH, crew: `${GAME}/tech`, harness: "codex" },
+      { conversation: ART_CODEX, address: `${GAME}/art`, harness: "codex" },
+      { conversation: GAMEPLAY_CODEX, address: `${GAME}/gameplay`, harness: "codex" },
+      { conversation: CODEX_TECH, address: `${GAME}/tech`, harness: "codex" },
     ]);
     const path = await socket();
     const native = client(
@@ -179,7 +179,7 @@ describe("crew check", () => {
     );
     vi.mocked(connectControl).mockResolvedValueOnce(native);
 
-    const result = await crewCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [GAME]);
+    const result = await sessionCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [GAME]);
 
     expect(result.ok).toBe(true);
     expect(
@@ -203,12 +203,14 @@ describe("crew check", () => {
   });
 
   it("reports an unavailable socket for a missing path, a regular file or a refused connection", async () => {
-    const input = registry([{ conversation: CODEX_TECH, crew: `${GAME}/tech`, harness: "codex" }]);
-    const scratch = scratchDirectory("crew-check-file-");
+    const input = registry([
+      { conversation: CODEX_TECH, address: `${GAME}/tech`, harness: "codex" },
+    ]);
+    const scratch = scratchDirectory("session-check-file-");
     const file = join(scratch, "control.sock");
     writeFileSync(file, "");
     const tech = async (path: string) =>
-      await crewCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [`${GAME}/tech`]);
+      await sessionCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [`${GAME}/tech`]);
     const unavailable = (path: string) => ({
       ok: false,
       problems: [{ code: "codex-socket-unavailable", kind: "socket", subject: path }],
@@ -227,16 +229,16 @@ describe("crew check", () => {
 
   it("reports a Vibe conversation as missing until its start hook ran, else unknown without a marker", async () => {
     const input = registry([
-      { conversation: ART_CODEX, crew: `${GAME}/art`, harness: "vibe" },
-      { conversation: GAMEPLAY_CODEX, crew: `${GAME}/gameplay`, harness: "vibe" },
+      { conversation: ART_CODEX, address: `${GAME}/art`, harness: "vibe" },
+      { conversation: GAMEPLAY_CODEX, address: `${GAME}/gameplay`, harness: "vibe" },
     ]);
     const hooked: Registry = {
       ...input,
       sessions: input.sessions.map((session) =>
-        session.crew === `${GAME}/gameplay` ? { ...session, hookedAt: TEST_NOW } : session,
+        session.address === `${GAME}/gameplay` ? { ...session, hookedAt: TEST_NOW } : session,
       ),
     };
-    const result = await crewCheck({}, LAYOUT, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
+    const result = await sessionCheck({}, LAYOUT, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
     expect(result.ok).toBe(true);
     expect(result.sessions.map(({ exists, name }) => [name, exists])).toEqual([
       ["archie-art", false],
@@ -265,7 +267,7 @@ describe("crew check", () => {
           out += text;
         },
       };
-      const code = await crewCheckCommand(io, root, args);
+      const code = await sessionCheckCommand(io, root, args);
       const printed = JSON.parse(out) as { ok: boolean };
       return { code, err, keys: Object.keys(printed).slice(0, 2), ok: printed.ok };
     };

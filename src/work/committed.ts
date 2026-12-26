@@ -1,5 +1,5 @@
-// An app's work files and summaries as committed on its default branch, read without touching the
-// working tree.
+// A project's work files and summaries as committed on its default branch, read without touching
+// the working tree.
 import { basename, posix } from "node:path";
 
 import { blobAt, type GitRunner, readFilesAt, refTip } from "../core/git.ts";
@@ -13,15 +13,15 @@ import {
   STATUSES,
 } from "../workfiles/files.ts";
 import { parseCovers, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
+import { errorText, failureReason } from "./failure.ts";
 import {
-  type App,
-  appCheckout,
-  appGitFailed,
   defaultBranchRef,
+  type Project,
+  projectCheckout,
+  projectGitFailed,
   workDirectory,
   workFilePath,
-} from "./apps.ts";
-import { errorText, failureReason } from "./failure.ts";
+} from "./projects.ts";
 
 export interface MainWorkFile {
   readonly path: string;
@@ -32,24 +32,28 @@ export interface MainWorkFile {
 }
 
 /**
- * `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when the
- * checkout cannot be read, the branch has no commit or it has no such path. A path that is not a
- * regular file, a file without valid front matter or naming another ID, and a Git failure reading
+ * `<project path>/docs/work/<id>.md` as committed on the checkout's default branch, or null when
+ * the checkout cannot be read, the branch has no commit or it has no such path. A path that is not
+ * a regular file, a file without valid front matter or naming another ID, and a Git failure reading
  * it are `work-file-invalid`, whose reason names the cause.
  */
-export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWorkFile | null {
-  const path = workFilePath(app, id);
-  if (app.checkout === null) {
+export function readMainWorkFile(
+  git: GitRunner,
+  project: Project,
+  id: string,
+): MainWorkFile | null {
+  const path = workFilePath(project, id);
+  if (project.checkout === null) {
     return null;
   }
-  const ref = defaultBranchRef(app);
+  const ref = defaultBranchRef(project);
   const invalid = (reason: string) =>
     new ReasonedStoreError("work-file-invalid", failureReason(`${path} on ${ref}: ${reason}`));
   let text: string | undefined | null;
   try {
     // An unborn or absent default branch holds no work files.
-    const tip = refTip(git, app.checkout, ref);
-    text = tip === undefined ? undefined : blobAt(git, app.checkout, tip, path);
+    const tip = refTip(git, project.checkout, ref);
+    text = tip === undefined ? undefined : blobAt(git, project.checkout, tip, path);
   } catch (error) {
     if (error instanceof StoreError) {
       throw error;
@@ -88,12 +92,12 @@ export function isClosed(status: string | null): boolean {
 }
 
 /**
- * The text of each work file on the app's default branch, by file name without `.md`, from one Git
- * call. Subdirectories hold index pages, not work files.
+ * The text of each work file on the project's default branch, by file name without `.md`, from one
+ * Git call. Subdirectories hold index pages, not work files.
  */
-export function committedWorkFiles(git: GitRunner, app: App): Map<string, string> {
-  const directory = workDirectory(app);
-  const files = readFilesAt(git, appCheckout(app), defaultBranchRef(app), directory);
+export function committedWorkFiles(git: GitRunner, project: Project): Map<string, string> {
+  const directory = workDirectory(project);
+  const files = readFilesAt(git, projectCheckout(project), defaultBranchRef(project), directory);
   return new Map(
     [...files]
       .filter(
@@ -107,19 +111,19 @@ export function committedWorkFiles(git: GitRunner, app: App): Map<string, string
 }
 
 /**
- * The work files on the app's local default branch whose `supersedes` (one ID or a list) names `id`, in ID
- * order. One `git grep` for the ID narrows the candidates, which are then parsed. The item's own
- * file always matches, so a failing grep is a checkout error.
+ * The work files on the project's local default branch whose `supersedes` (one ID or a list) names
+ * `id`, in ID order. One `git grep` for the ID narrows the candidates, which are then parsed. The
+ * item's own file always matches, so a failing grep is a checkout error.
  */
-export function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
-  const branch = defaultBranchRef(app);
+export function mainSuccessors(git: GitRunner, project: Project, id: string): string[] {
+  const branch = defaultBranchRef(project);
   const prefix = `${branch}:`;
-  const directory = `${workDirectory(app)}/`;
+  const directory = `${workDirectory(project)}/`;
   let listing: string;
   try {
-    listing = git(app.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
+    listing = git(project.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
   } catch (error) {
-    throw appGitFailed(error);
+    throw projectGitFailed(error);
   }
   const stems = listing
     .split("\0")
@@ -132,24 +136,24 @@ export function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
     .filter((stem) => stem !== id);
   return stems
     .filter((stem) => {
-      const file = readMainWorkFile(git, app, stem);
+      const file = readMainWorkFile(git, project, stem);
       return file !== null && fieldIds(file.fields.supersedes).includes(id);
     })
     .sort();
 }
 
 /**
- * The released commit of a done item: the newest commit on the default branch that set the status of
- * its work file at `path` to `done`. With a remote, the remote-tracking branch must contain it.
+ * The released commit of a done item: the newest commit on the default branch that set the status
+ * of its work file at `path` to `done`. With a remote, the remote-tracking branch must contain it.
  */
-export function releasedCommit(git: GitRunner, app: App, path: string): string {
-  const checkout = app.checkout!;
-  const branch = defaultBranchRef(app);
+export function releasedCommit(git: GitRunner, project: Project, path: string): string {
+  const checkout = project.checkout!;
+  const branch = defaultBranchRef(project);
   let sha: string;
   try {
     sha = git(checkout, ["log", "-1", "--format=%H", "-G", "^status: *done", branch, "--", path]);
   } catch (error) {
-    throw appGitFailed(error);
+    throw projectGitFailed(error);
   }
   sha = sha.trim();
   if (sha === "") {
@@ -158,13 +162,13 @@ export function releasedCommit(git: GitRunner, app: App, path: string): string {
       "commit status: done in the work file on the default branch",
     );
   }
-  if (app.remote !== null) {
+  if (project.remote !== null) {
     try {
       git(checkout, [
         "merge-base",
         "--is-ancestor",
         sha,
-        `refs/remotes/${app.remote}/${app.branch}`,
+        `refs/remotes/${project.remote}/${project.branch}`,
       ]);
     } catch {
       throw new ReasonedStoreError("work-not-pushed", "push the default branch, then retry");
@@ -181,35 +185,37 @@ export function indexInvalid(where: string): ReasonedStoreError {
   );
 }
 
-/** The work IDs the summaries on the app's default branch cover; null if their index is invalid. */
-export function committedCovers(git: GitRunner, app: App): Set<string> | null {
-  const checkout = appCheckout(app);
-  const path = posix.join(app.within, SUMMARY_DIR, SUMMARY_INDEX);
+/**
+ * The work IDs the summaries on the project's default branch cover; null if their index is invalid.
+ */
+export function committedCovers(git: GitRunner, project: Project): Set<string> | null {
+  const checkout = projectCheckout(project);
+  const path = posix.join(project.within, SUMMARY_DIR, SUMMARY_INDEX);
   try {
-    const tip = refTip(git, checkout, defaultBranchRef(app));
+    const tip = refTip(git, checkout, defaultBranchRef(project));
     const text = tip === undefined ? undefined : blobAt(git, checkout, tip, path);
     return text == null ? new Set() : parseCovers(text);
   } catch (error) {
-    throw appGitFailed(error);
+    throw projectGitFailed(error);
   }
 }
 
 /**
- * Whether the summaries on an app's default branch cover an item, read once per app. An app whose
- * summaries cannot be read covers nothing, so its records stay listed.
+ * Whether the summaries on a project's default branch cover an item, read once per project. A
+ * project whose summaries cannot be read covers nothing, so its records stay listed.
  */
-export function summarizedItems(git: GitRunner): (app: App, id: string) => boolean {
-  const read = (app: App): ReadonlySet<string> => {
+export function summarizedItems(git: GitRunner): (project: Project, id: string) => boolean {
+  const read = (project: Project): ReadonlySet<string> => {
     try {
-      return committedCovers(git, app) ?? new Set();
+      return committedCovers(git, project) ?? new Set();
     } catch {
       return new Set();
     }
   };
   const covers = new Map<string, ReadonlySet<string>>();
-  return (app, id) => {
-    const covered = covers.get(app.id) ?? read(app);
-    covers.set(app.id, covered);
+  return (project, id) => {
+    const covered = covers.get(project.id) ?? read(project);
+    covers.set(project.id, covered);
     return covered.has(id);
   };
 }

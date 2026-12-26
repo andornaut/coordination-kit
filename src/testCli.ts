@@ -56,9 +56,9 @@ export function textAt(
   };
 }
 
-/** The refusal of a session that joined no crew. */
+/** The refusal of a session that joined no role. */
 export const CALLER_UNBOUND =
-  '{"error":"caller-unbound","reason":"join a crew first: crew join CREW, a name that crew list prints"}\n';
+  '{"error":"caller-unbound","reason":"join a role first: session join ADDRESS, a name that session list prints"}\n';
 
 /** The JSON refusal line of a code whose reason is the one `REASONS` gives. */
 export function refusalLine(code: string): string {

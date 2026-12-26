@@ -1,12 +1,12 @@
-// Work-file items: the work file on the app's local default branch (`main` unless configured)
-// names the owner crew and status, and the store records live progress and the session each item
-// is assigned to. Each write is the caller's: a session of the item's owner crew, or from a plain
+// Work-file items: the work file on the project's local default branch (`main` unless configured)
+// names the owner role and status, and the store records live progress and the session each item
+// is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
 import type { ForgeCi } from "../adapters/forge/index.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
-import { crewLead, sessionNamed } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
+import { leadAt, sessionNamed } from "../registry/sessions.ts";
 import { registeredRecipient } from "../store/addresses.ts";
 import { openStore, registry, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
@@ -47,16 +47,6 @@ import { OPEN_STATUSES } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { aiReviewOverride, needsAiReview, requireAiReview } from "./aiReview.ts";
 import {
-  type App,
-  appCheckout,
-  appNamed,
-  defaultBranchRef,
-  type ItemRef,
-  listApps,
-  resolveItem,
-  workFilePath,
-} from "./apps.ts";
-import {
   committedCovers,
   isOpen,
   mainSuccessors,
@@ -66,77 +56,87 @@ import {
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
+import {
+  defaultBranchRef,
+  type ItemRef,
+  listProjects,
+  type Project,
+  projectCheckout,
+  projectNamed,
+  resolveItem,
+  workFilePath,
+} from "./projects.ts";
 import { callerWorktree, itemWorktree, listedWorktree } from "./worktree.ts";
 
-/** The crew that owns an open work item; a missing or closed item is `work-not-open`. */
+/** The role that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
   git: GitRunner,
   layout: Layout,
   ref: WorkRef,
 ): { owner: string; ref: WorkRef } {
-  let app: App;
+  let project: Project;
   try {
-    app = appNamed(listApps(git, layout), ref.repository);
+    project = projectNamed(listProjects(git, layout), ref.repository);
   } catch {
-    throw new ReasonedStoreError("app-unknown", reasonLine(ref.repository));
+    throw new ReasonedStoreError("project-unknown", reasonLine(ref.repository));
   }
-  appCheckout(app);
-  const file = readMainWorkFile(git, app, ref.id);
+  projectCheckout(project);
+  const file = readMainWorkFile(git, project, ref.id);
   if (file === null || !isOpen(file.status)) {
     throw new StoreError("work-not-open");
   }
-  const owner = workOwner(app, file.fields);
+  const owner = workOwner(project, file.fields);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
-  return { owner, ref: { id: ref.id, repository: app.id } };
+  return { owner, ref: { id: ref.id, repository: project.id } };
 }
 
 interface Target {
   readonly registry: Registry;
-  readonly app: App;
+  readonly project: Project;
   readonly file: MainWorkFile;
   readonly ref: WorkRef;
   readonly owner: string;
 }
 
 /**
- * `work-file-missing`: the item has no work file committed on the app's default branch. A file
+ * `work-file-missing`: the item has no work file committed on the project's default branch. A file
  * that is only in a working tree or on another branch does not count. The reason says when
  * the summaries on that branch cover the item.
  */
-function workFileMissing(git: GitRunner, app: App, id: string): ReasonedStoreError {
+function workFileMissing(git: GitRunner, project: Project, id: string): ReasonedStoreError {
   return new ReasonedStoreError(
     "work-file-missing",
     failureReason(
-      committedCovers(git, app)?.has(id)
-        ? `docs/summaries of app ${app.id} covers this work; ` +
-            `${workFilePath(app, id)} is in the Git history`
-        : `${workFilePath(app, id)} is not committed on branch ${app.branch} of app ${app.id}; ` +
+      committedCovers(git, project)?.has(id)
+        ? `docs/summaries of project ${project.id} covers this work; ` +
+            `${workFilePath(project, id)} is in the Git history`
+        : `${workFilePath(project, id)} is not committed on branch ${project.branch} of project ${project.id}; ` +
             "a work file counts once it is committed there",
     ),
   );
 }
 
 function target(context: WorkContext, item: ItemRef): Target {
-  const crews = registry(context);
-  appCheckout(item.app);
-  const ref = checkRef({ id: item.id, repository: item.app.id });
-  const file = readMainWorkFile(context.git, item.app, item.id);
+  const registered = registry(context);
+  projectCheckout(item.project);
+  const ref = checkRef({ id: item.id, repository: item.project.id });
+  const file = readMainWorkFile(context.git, item.project, item.id);
   if (file === null) {
-    throw workFileMissing(context.git, item.app, item.id);
+    throw workFileMissing(context.git, item.project, item.id);
   }
-  const owner = workOwner(item.app, file.fields);
+  const owner = workOwner(item.project, file.fields);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
-  return { app: item.app, file, owner, ref, registry: crews };
+  return { file, owner, project: item.project, ref, registry: registered };
 }
 
 /** The caller, who must be the item's owner unless the caller is the operator. */
 function callerFor(context: WorkContext, at: Target): Actor {
   const caller = identifyCaller(at.registry, context.env, context.layout);
-  if (!isOperator(caller) && caller.crew !== at.owner) {
+  if (!isOperator(caller) && caller.address !== at.owner) {
     throw new StoreError("owner-mismatch");
   }
   return caller;
@@ -152,14 +152,14 @@ function withWorkWrite<T>(context: WorkContext, write: (store: Store) => T): T {
 }
 
 interface WorkOutput {
-  readonly schema: 1;
-  readonly app: string;
+  readonly schema: 2;
+  readonly project: string;
   readonly id: string;
   readonly owner: string;
   readonly workFile: { readonly path: string; readonly status: string | null };
   readonly duplicate: boolean;
   readonly record: RecordView;
-  /** The message the change sent: to a crew, or to one session of it. */
+  /** The message the change sent: to a role, or to one session of it. */
   readonly notice?: {
     readonly id: string;
     readonly recipient: string;
@@ -179,20 +179,20 @@ function recordView(record: WorkRecord): RecordView {
   return view as RecordView;
 }
 
-/** `APP:WORK_ID`, as commands name an item. */
-function itemName(at: { readonly app: App; readonly ref: WorkRef }): string {
-  return `${at.app.id}:${at.ref.id}`;
+/** `PROJECT:WORK_ID`, as commands name an item. */
+function itemName(at: { readonly project: Project; readonly ref: WorkRef }): string {
+  return `${at.project.id}:${at.ref.id}`;
 }
 
 function output(at: Target, written: WorkWrite, next: string | null = null): WorkOutput {
   return {
-    app: at.app.id,
     duplicate: written.duplicate,
     id: at.ref.id,
     next,
     owner: at.owner,
+    project: at.project.id,
     record: recordView(written.record),
-    schema: 1,
+    schema: 2,
     workFile: { path: at.file.path, status: at.file.status },
   };
 }
@@ -212,7 +212,7 @@ async function sessionRunning(
  */
 async function placement(
   context: WorkContext,
-  at: { readonly app: App; readonly ref: WorkRef; readonly registry: Registry },
+  at: { readonly project: Project; readonly ref: WorkRef; readonly registry: Registry },
   record: WorkRecord | null,
   self: string | null = null,
 ) {
@@ -228,7 +228,7 @@ async function placement(
               shownRunning(await sessionRunning(context, at.registry, holder.session)),
           },
     previous: record?.previous ?? [],
-    ...itemWorktree(context.git, at.app, at.ref.id),
+    ...itemWorktree(context.git, at.project, at.ref.id),
   };
 }
 
@@ -245,8 +245,8 @@ function workActionNotice(
   if (
     written.duplicate ||
     recipient === null ||
-    recipient === actor.crew ||
-    crewLead(at.registry, recipient) === undefined
+    recipient === actor.address ||
+    leadAt(at.registry, recipient) === undefined
   ) {
     return result;
   }
@@ -271,8 +271,8 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
 }
 
 /**
- * The session a take assigns the item to: the caller, or the one `--session` names for the operator,
- * a session of the app at `.` or one of the owner crew.
+ * The session a take assigns the item to: the caller, or the one `--session` names for the
+ * operator, a session of the project at `.` or one of the owner role.
  */
 function taker(
   context: WorkContext,
@@ -294,14 +294,14 @@ function taker(
     return { actor, session: sessionNamed(at.registry, session)! };
   }
   const actor = identifyCaller(at.registry, context.env, context.layout);
-  if (actor.crew !== at.owner) {
+  if (actor.address !== at.owner) {
     rootCaller(context.layout, actor);
   }
   const session = sessionNamed(at.registry, name);
   if (session === undefined) {
     throw new ReasonedStoreError("session-unknown", reasonLine(name));
   }
-  if (session.crew !== at.owner) {
+  if (session.address !== at.owner) {
     throw new StoreError("owner-mismatch");
   }
   return { actor, session };
@@ -321,10 +321,10 @@ export async function workTake(
   const at = target(context, item);
   const { actor, session } = taker(context, at, input.session);
   requireStatus(at, OPEN_STATUSES, "work-not-open");
-  let parent: { id: string; app: App } | null = null;
+  let parent: { id: string; project: Project } | null = null;
   if (input.parent !== undefined) {
-    parent = resolveItem(context.git, context.apps, context.cwd, input.parent);
-    if (readMainWorkFile(context.git, parent.app, parent.id) === null) {
+    parent = resolveItem(context.git, context.projects, context.cwd, input.parent);
+    if (readMainWorkFile(context.git, parent.project, parent.id) === null) {
       throw new StoreError("parent-missing");
     }
   }
@@ -351,7 +351,7 @@ export async function workTake(
     const taken = takeWork(store, actor, {
       holder: holder?.session ?? null,
       owner: at.owner,
-      parent: parent === null ? null : { id: parent.id, repository: parent.app.id },
+      parent: parent === null ? null : { id: parent.id, repository: parent.project.id },
       ref: at.ref,
       session,
     });
@@ -366,7 +366,7 @@ export async function workTake(
     };
   });
   const placed = await placement(context, at, written.record, self);
-  const checkout = at.app.checkout!;
+  const checkout = at.project.checkout!;
   // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
   const stale =
     placed.branch !== null &&
@@ -377,7 +377,7 @@ export async function workTake(
     placed.worktree !== null
       ? afterChange(context, at)
       : placed.branch === null
-        ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.app.branch}`
+        ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
   const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
   return { ...result, ...placed };
@@ -400,7 +400,7 @@ export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
   });
 }
 
-/** `work block`: record the block and wake the crew `owner` names to clear it. */
+/** `work block`: record the block and wake the role `owner` names to clear it. */
 export async function workBlock(
   context: WorkContext,
   item: ItemRef,
@@ -440,15 +440,15 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
 
 /**
  * The checkout an item's AI review reads: the caller's Git worktree, which must belong to the
- * checkout holding the item's app.
+ * checkout holding the item's project.
  */
 function reviewCheckout(context: WorkContext, item: ItemRef): string {
-  const { app } = item;
+  const { project } = item;
   const caller = callerWorktree(context);
   if (caller === null) {
     throw new StoreError("work-checkout-unavailable");
   }
-  if (caller.checkout !== app.checkout) {
+  if (caller.checkout !== project.checkout) {
     let branch = "a detached HEAD";
     try {
       branch = `branch ${context.git(context.cwd, ["symbolic-ref", "--short", "HEAD"]).trim()}`;
@@ -458,7 +458,7 @@ function reviewCheckout(context: WorkContext, item: ItemRef): string {
     throw new ReasonedStoreError(
       "work-checkout-mismatch",
       failureReason(
-        `expected a worktree of ${app.checkout ?? "the app's checkout"}, such as ` +
+        `expected a worktree of ${project.checkout ?? "the project's checkout"}, such as ` +
           `.worktrees/${item.id} on branch ${item.id}; found ${caller.top} on ${branch}`,
       ),
     );
@@ -467,27 +467,29 @@ function reviewCheckout(context: WorkContext, item: ItemRef): string {
 }
 
 /**
- * The AI review of a work-file item: the policy and the item's work file on the app's default
+ * The AI review of a work-file item: the policy and the item's work file on the project's default
  * branch, and the candidate in the caller's checkout.
  */
 function reviewInput(context: WorkContext, at: Target, root: string) {
   const override = aiReviewOverride(at.file.fields["ai-review"]);
   return {
     layout: context.layout,
-    leadHarness: () => crewLead(at.registry, at.owner)?.harness,
+    leadHarness: () => leadAt(at.registry, at.owner)?.harness,
     ...(override === undefined ? {} : { override }),
     env: context.env,
     git: context.git,
     id: at.ref.id,
     root,
-    target: defaultBranchRef(at.app),
+    target: defaultBranchRef(at.project),
     workFile: at.file.path,
   };
 }
 
-/** The command that follows the change itself: the AI review where one is due, else `work ready`. */
+/**
+ * The command that follows the change itself: the AI review where one is due, else `work ready`.
+ */
 function afterChange(context: WorkContext, at: Target): string {
-  return needsAiReview(reviewInput(context, at, at.app.checkout!))
+  return needsAiReview(reviewInput(context, at, at.project.checkout!))
     ? `work review ${itemName(at)}`
     : `work ready ${itemName(at)} --summary TEXT --evidence REF`;
 }
@@ -497,15 +499,15 @@ export function workReviewSettings(context: WorkContext, item: ItemRef) {
 }
 
 /**
- * The crew that owns the parent of a ready item, or null when the parent is closed. The parent's
- * notice is best effort: a parent whose app or work file cannot be read has no owner.
+ * The role that owns the parent of a ready item, or null when the parent is closed. The parent's
+ * notice is best effort: a parent whose project or work file cannot be read has no owner.
  */
 function openParentOwner(context: WorkContext, store: Store, parent: WorkRef): string | null {
-  let app: App;
+  let project: Project;
   let file: MainWorkFile | null;
   try {
-    app = appNamed(context.apps, parent.repository);
-    file = app.reason === null ? readMainWorkFile(context.git, app, parent.id) : null;
+    project = projectNamed(context.projects, parent.repository);
+    file = project.reason === null ? readMainWorkFile(context.git, project, parent.id) : null;
   } catch (error) {
     if (error instanceof StoreError) {
       return null;
@@ -514,8 +516,8 @@ function openParentOwner(context: WorkContext, store: Store, parent: WorkRef): s
   }
   return file !== null &&
     isOpen(file.status) &&
-    readWorkRecord(store, { id: parent.id, repository: app.id })?.finishedAt == null
-    ? workOwner(app, file.fields)
+    readWorkRecord(store, { id: parent.id, repository: project.id })?.finishedAt == null
+    ? workOwner(project, file.fields)
     : null;
 }
 
@@ -545,10 +547,12 @@ export async function workReady(
   return wakeWorkNotice(context, ready);
 }
 
-/** CI runs on the released commit that failed or still run: problems a later `work close` may clear. */
+/**
+ * CI runs on the released commit that failed or still run: problems a later `work close` may clear.
+ */
 interface UnverifiedOutput extends Pick<
   WorkOutput,
-  "app" | "id" | "owner" | "schema" | "workFile"
+  "project" | "id" | "owner" | "schema" | "workFile"
 > {
   /** The runs, on the released commit or on the later commit whose CI covers it. */
   readonly ci: ForgeCi;
@@ -558,10 +562,10 @@ interface UnverifiedOutput extends Pick<
 }
 
 /**
- * `work close`: close an item as its work file on the default branch says. A done item is
- * released: its commit is pushed and every CI run that `ci` reports on it after its wait passed,
- * else the item stays open and the result reports the runs under `ci`; `ci` reports nothing for an
- * app without a forge. The finish records the released commit. A superseded item needs a successor
+ * `work close`: close an item as its work file on the default branch says. A done item is released:
+ * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
+ * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
+ * without a forge. The finish records the released commit. A superseded item needs a successor
  * there; a cancelled one closes.
  */
 export async function workClose(
@@ -588,22 +592,23 @@ export async function workClose(
     );
   }
   const status = at.file.status as FinishStatus;
-  const successors = status === "superseded" ? mainSuccessors(context.git, at.app, at.ref.id) : [];
+  const successors =
+    status === "superseded" ? mainSuccessors(context.git, at.project, at.ref.id) : [];
   if (status === "superseded" && successors.length === 0) {
     throw new StoreError("successor-missing");
   }
-  const released = status === "done" ? releasedCommit(context.git, at.app, at.file.path) : null;
+  const released = status === "done" ? releasedCommit(context.git, at.project, at.file.path) : null;
   if (released !== null) {
     const reading = await ci(released);
     if (reading !== undefined && reading.state !== "passed") {
       return {
-        app: at.app.id,
         ci: reading,
         commit: released,
         id: at.ref.id,
         next: `work close ${itemName(at)}`,
         owner: at.owner,
-        schema: 1,
+        project: at.project.id,
+        schema: 2,
         workFile: { path: at.file.path, status: at.file.status },
       };
     }
@@ -623,8 +628,8 @@ export async function workClose(
 }
 
 interface ShowOutput {
-  readonly schema: 1;
-  readonly app: string;
+  readonly schema: 2;
+  readonly project: string;
   readonly id: string;
   /** Null for a store record without a work file that records no owner. */
   readonly owner: string | null;
@@ -660,7 +665,7 @@ function targetIfPresent(
  */
 export async function workShow(context: WorkContext, item: ItemRef) {
   const { at, missing } = targetIfPresent(context, item);
-  const ref = at?.ref ?? checkRef({ id: item.id, repository: item.app.id });
+  const ref = at?.ref ?? checkRef({ id: item.id, repository: item.project.id });
   const { record, shown } = await withStore(
     context,
     (store) => {
@@ -670,11 +675,11 @@ export async function workShow(context: WorkContext, item: ItemRef) {
       }
       const owner = at?.owner ?? record!.owner;
       const shown: ShowOutput = {
-        app: item.app.id,
         id: ref.id,
         owner,
+        project: item.project.id,
         record: record === null ? null : recordView(record),
-        schema: 1 as const,
+        schema: 2 as const,
         workFile:
           at === undefined
             ? null
@@ -684,7 +689,7 @@ export async function workShow(context: WorkContext, item: ItemRef) {
     },
     { existingOnly: true },
   );
-  const placed = at ?? { app: item.app, ref, registry: registry(context) };
+  const placed = at ?? { project: item.project, ref, registry: registry(context) };
   return { ...shown, ...(await placement(context, placed, record)) };
 }
 
@@ -693,20 +698,25 @@ export async function workHistoryOf(
   context: WorkContext,
   item: ItemRef,
 ): Promise<{
-  readonly schema: 1;
-  readonly app: string;
+  readonly schema: 2;
+  readonly project: string;
   readonly id: string;
   readonly events: readonly WorkHistoryEntry[];
 }> {
   const { at, missing } = targetIfPresent(context, item);
-  const ref = at?.ref ?? checkRef({ id: item.id, repository: item.app.id });
+  const ref = at?.ref ?? checkRef({ id: item.id, repository: item.project.id });
   return withStore(
     context,
     (store) => {
       if (missing !== undefined && readWorkRecord(store, ref) === null) {
         throw missing;
       }
-      return { app: item.app.id, events: workHistory(store, ref), id: ref.id, schema: 1 as const };
+      return {
+        events: workHistory(store, ref),
+        id: ref.id,
+        project: item.project.id,
+        schema: 2 as const,
+      };
     },
     { existingOnly: true },
   );

@@ -10,7 +10,7 @@ import { keyedMessageId } from "../../core/ids.ts";
 import type { StoredMessage } from "../coordination.ts";
 import { runInstruct } from "../sessions/instruct.ts";
 import { command } from "../testing/command.ts";
-import { crew } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
@@ -22,7 +22,7 @@ const ID = "12345678-1234-1234-1234-123456789abc";
 
 const session = (): Session => ({
   name: "ada",
-  crew: "ada",
+  address: "ada",
   lead: true,
   harness: "codex",
   mode: "auto",
@@ -33,20 +33,23 @@ const session = (): Session => ({
   marker: "fixture-marker",
 });
 
-/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
-const crews = (root: string) => [
-  crew(
+/**
+ * The role ada/tech with a Codex and a Claude session in one working directory, and ops without
+ * any.
+ */
+const roles = (root: string) => [
+  role(
     "ada/tech",
     { cwd: join(root, "ada") },
     { conversation: id(1) },
     { harness: "claude", conversation: id(2) },
   ),
-  crew("ops", { cwd: root }),
+  role("ops", { cwd: root }),
 ];
 
-/** A crew list, an instructions file at its root and what sends it. */
+/** A session list, an instructions file at its root and what sends it. */
 function sending(t: TestContext) {
-  const { ck, root, sent, state } = workspace(t, crews);
+  const { ck, root, sent, state } = workspace(t, roles);
   const instructions = { hash: "instructions-hash", path: join(root, "instructions.md") };
   writeFileSync(instructions.path, "Now:\n");
   const send = (to: Parameters<typeof queueStartupMessage>[2] = session()) =>
@@ -93,7 +96,7 @@ test("the startup message reuses its key and reports an ambiguous send with its 
   assert.equal(first.state, "sent");
   assert.equal((await send()).id, first.id);
   assert.deepEqual(sent[0], sent[1]);
-  // Another session of the crew has its own message.
+  // Another session of the role has its own message.
   const other = { ...session(), name: "ada-2", conversation: id(2) };
   assert.notEqual((await send(other)).id, first.id);
   ck.sendMessage = async () => {
@@ -106,21 +109,22 @@ test("the startup message reuses its key and reports an ambiguous send with its 
   });
 });
 
-test("instructions state the facts, the command of the kit, and the app and crew instructions", async (t) => {
-  const { launches, root, run, sent, state } = workspace(t, crews);
-  const documents = join(root, "docs/crews");
+test("instructions state the facts, the command of the kit, and the project and role instructions", async (t) => {
+  const { launches, root, run, sent, state } = workspace(t, roles);
+  const documents = join(root, "docs/roles");
   mkdirSync(documents, { recursive: true });
-  const app = "# Ada\n\nShare each fixture report.\n";
+  const project = "# Ada\n\nShare each fixture report.\n";
   const own = "# Tech\n\nReview each fixture release.\n";
-  writeFileSync(join(documents, "ada.md"), app);
+  writeFileSync(join(documents, "ada.md"), project);
   writeFileSync(join(documents, "tech.md"), own);
-  state.appInstructions = { ada: join(documents, "ada.md") };
-  state.crews[0]!.instructions = join(documents, "tech.md");
-  state.crews[0]!.codexNativeCwd = root;
+  state.projectInstructions = { ada: join(documents, "ada.md") };
+  state.roles[0]!.instructions = join(documents, "tech.md");
+  state.roles[0]!.codexNativeCwd = root;
   const { code, report } = await run(instruct, "ada/tech");
-  // It writes the instructions also of a session that is not live, and sends them only to a live one.
+  // It writes the instructions also of a session that is not live, and sends them only to a live
+  // one.
   assert.equal(code, 1);
-  assert.equal(report.schema, 6);
+  assert.equal(report.schema, 7);
   assert.deepEqual([launches(), sent], [[], []]);
   const [codex, claude] = report.sessions.map(({ instructions }: Session) =>
     readFileSync(instructions!.path, "utf8"),
@@ -130,17 +134,17 @@ test("instructions state the facts, the command of the kit, and the app and crew
     "Your work items: none.",
     "",
     `Coordination Kit, for messages, questions, work items and sessions: ${kit} help`,
-    `For the rules of your work, run ${kit} crew join --instructions, ` +
+    `For the rules of your work, run ${kit} session join --instructions, ` +
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
       `${kit} status ada, and for how to report it, ${kit} status --instructions.`,
     "",
-    `## App instructions: ${join(documents, "ada.md")}`,
+    `## Project instructions: ${join(documents, "ada.md")}`,
     "",
     `Relative links in this section start from ${documents}.`,
     "",
-    app,
-    `## Crew instructions: ${join(documents, "tech.md")}`,
+    project,
+    `## Role instructions: ${join(documents, "tech.md")}`,
     "",
     `Relative links in this section start from ${documents}.`,
     "",
@@ -149,9 +153,9 @@ test("instructions state the facts, the command of the kit, and the app and crew
   assert.equal(
     codex,
     [
-      "Session ada-tech of crew ada/tech, on codex. It has joined the crew: do not run crew join.",
-      "You lead the crew: its messages come to you, unless they name another session or its item.",
-      "Other sessions of the crew: ada-tech-2 (claude).",
+      "Session ada-tech of role ada/tech, on codex. It has joined the role: do not run session join.",
+      "You lead the role: its messages come to you, unless they name another session or its item.",
+      "Other sessions of the role: ada-tech-2 (claude).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       `The Codex app lists this conversation under ${root}. Work only in the working directory.`,
@@ -161,9 +165,9 @@ test("instructions state the facts, the command of the kit, and the app and crew
   assert.equal(
     claude,
     [
-      "Session ada-tech-2 of crew ada/tech, on claude. It has joined the crew: do not run crew join.",
-      "ada-tech leads the crew, and the crew's messages go there.",
-      "Other sessions of the crew: ada-tech (codex, lead).",
+      "Session ada-tech-2 of role ada/tech, on claude. It has joined the role: do not run session join.",
+      "ada-tech leads the role, and the role's messages go there.",
+      "Other sessions of the role: ada-tech (codex, lead).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       ...shared,

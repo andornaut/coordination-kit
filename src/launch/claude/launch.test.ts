@@ -21,7 +21,7 @@ function checkout(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "claude-launch-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const home = join(dir, "home");
-  const repository = join(dir, "my_app.x");
+  const repository = join(dir, "my_project.x");
   const cwd = join(repository, "nested");
   for (const path of [join(home, ".claude"), join(repository, ".git"), join(cwd, ".claude")]) {
     mkdirSync(path, { recursive: true });
@@ -56,7 +56,8 @@ test("auto memory is the working directory's choice, else the user's, else the r
   // A named project directory is the same for every launch directory.
   const named = { ...configured, CLAUDE_CODE_PROJECT_DIR_NAME: "x" };
   assert.deepEqual(launchSettings(cwd, named), {});
-  // Claude applies the user's choice in every launch directory, but /cd skips the working directory's.
+  // Claude applies the user's choice in every launch directory, but /cd skips the working
+  // directory's.
   user({ autoMemoryDirectory: "/user" });
   assert.deepEqual(launchSettings(cwd, env), {});
   project({ autoMemoryDirectory: "~/project" });
@@ -85,7 +86,8 @@ test("SessionStart hooks pass only for the launch sources that their matcher sel
   ] as [string | undefined, string[]][]) {
     assert.deepEqual(matched(matcher), expected, String(matcher));
   }
-  // Both files of the working directory contribute, and types that Claude skips at launch are left out.
+  // Both files of the working directory contribute, and types that Claude skips at launch are left
+  // out.
   project(sessionStart({ hooks: [command("a"), { type: "mcp_tool", server: "s", tool: "t" }] }));
   local(sessionStart({ hooks: [command("b")] }));
   assert.deepEqual(
@@ -125,7 +127,7 @@ test("invalid Claude settings are reported by file without their contents", (t) 
   const secret = "SECRET";
   for (const write of [user, project, local]) {
     write(`{"${secret}": ${secret}`);
-    const found = moveProblem("app", cwd, env);
+    const found = moveProblem("project", cwd, env);
     assert.equal(found?.code, "claude-settings-invalid");
     assert.match(found.message, /^\/.*settings(?:\.local)?\.json: /);
     assert.doesNotMatch(found.message, /SECRET/);
@@ -143,15 +145,15 @@ test("invalid Claude settings are reported by file without their contents", (t) 
     sessionStart({ hooks: [{ type: "command", [secret]: secret }] }),
   ]) {
     project(value);
-    const found = moveProblem("app", cwd, env);
+    const found = moveProblem("project", cwd, env);
     assert.equal(found?.code, "claude-settings-invalid", JSON.stringify(value));
     assert.doesNotMatch(found.message, /SECRET/);
   }
   project({});
-  assert.equal(moveProblem("app", cwd, env), null);
+  assert.equal(moveProblem("project", cwd, env), null);
   rmSync(join(cwd, ".claude/settings.json"));
   mkdirSync(join(cwd, ".claude/settings.json"));
-  assert.match(String(moveProblem("app", cwd, env)?.message), /unreadable.*EISDIR/);
+  assert.match(String(moveProblem("project", cwd, env)?.message), /unreadable.*EISDIR/);
 });
 
 test("a working directory that /cd could misread is refused", (t) => {
@@ -168,9 +170,9 @@ test("a working directory that /cd could misread is refused", (t) => {
     "/é",
     "a",
   ]) {
-    assert.equal(moveProblem("app", path, env)?.code, "working-directory-unsupported", path);
+    assert.equal(moveProblem("project", path, env)?.code, "working-directory-unsupported", path);
   }
-  assert.equal(moveProblem("app", "/srv/my_app-2.x+y", env), null);
+  assert.equal(moveProblem("project", "/srv/my_project-2.x+y", env), null);
 });
 
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {
@@ -201,10 +203,19 @@ test("the launch settings file is private, replaced on change and never a follow
 });
 
 test("only a whole .git path segment of an origin URL counts", () => {
-  for (const url of ["/srv/app/.git", "host:app/.git", "ssh://host/.git/app", "file:///a/.git/"]) {
+  for (const url of [
+    "/srv/project/.git",
+    "host:project/.git",
+    "ssh://host/.git/project",
+    "file:///a/.git/",
+  ]) {
     assert.equal(hasGitSegment(url), true, url);
   }
-  for (const url of ["git@host:owner/app.git", "https://host/owner/app.git", "/srv/.github/app"]) {
+  for (const url of [
+    "git@host:owner/project.git",
+    "https://host/owner/project.git",
+    "/srv/.github/project",
+  ]) {
     assert.equal(hasGitSegment(url), false, url);
   }
 });

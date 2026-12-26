@@ -8,7 +8,7 @@ import { test, type TestContext } from "vitest";
 
 import { oweInstructions } from "../instructions/owedInstructions.ts";
 import { marker, plan } from "../sessions/plan.ts";
-import { coordinationKit, crew, type FixtureSession } from "../testing/coordinationKit.ts";
+import { coordinationKit, type FixtureSession, role } from "../testing/coordinationKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
@@ -76,19 +76,21 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
   );
 });
 
-/** A verified Codex pane of the session kit, with switches for what fails and counts of what ran. */
+/**
+ * A verified Codex pane of the session kit, with switches for what fails and counts of what ran.
+ */
 function codexPane(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "observe-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeSettings(root, { tmuxSessionSuffix: "fixture" });
-  const entry = crew(
+  const entry = role(
     "kit",
     { cwd: join(root, "kit"), codexNativeCwd: root },
     { conversation: oldId },
     { conversation: otherId },
   );
   const [member] = entry.sessions as [FixtureSession];
-  const state = { revision: 7, root, crews: [entry], codexControlSocket: "/fixture/socket" };
+  const state = { revision: 7, root, roles: [entry], codexControlSocket: "/fixture/socket" };
   const fixture = coordinationKit(state);
   const frontend: ProcessInfo = {
     pid: 123,
@@ -117,11 +119,11 @@ function codexPane(t: TestContext) {
   const ports: Ports = {
     coordination: {
       ...fixture,
-      crewCheck: async (crews) => {
+      sessionCheck: async (roles) => {
         if (fail.check) {
           throw new Error("fixture check failed");
         }
-        return fixture.crewCheck(crews);
+        return fixture.sessionCheck(roles);
       },
       rebindSession: async (reset) => {
         if (fail.rebind) {
@@ -216,8 +218,8 @@ test("a verified pane shows its thread ID, and a repeat writes nothing", async (
   fail.busy = true;
   const { group: busy, ...report } = await observe();
   assert.deepEqual(report, {
-    ...{ schema: 4, pane: "%7", state: "verified" },
-    ...{ session: "kit", crew: "kit", conversation: oldId },
+    ...{ schema: 5, pane: "%7", state: "verified" },
+    ...{ session: "kit", address: "kit", conversation: oldId },
   });
   assert.deepEqual([busy.state, busy.directory], ["unverified", null]);
   fail.busy = false;
@@ -292,14 +294,14 @@ test("a reset rebinds the session once, also after a failure, and sends the inst
 test("a title with another name or another session's conversation stays unverified", async (t) => {
   const { fixture, frontend, observe, pane, root, seen } = codexPane(t);
   assert.notEqual((await observe()).state, "unverified");
-  const list = fixture.crewList();
+  const list = fixture.sessionList();
   const settings = readWorkspaceSettings(root);
   assert.equal(plan(list, { names: ["kit"], settings }, [pane], [frontend])[0]?.state, "live");
   pane.title = title(clearId, "unrelated name");
   assert.equal(plan(list, { names: ["kit"], settings }, [pane], [frontend])[0]?.state, "blocked");
   assert.equal((await observe()).state, "unverified");
   assert.equal(seen.short, "");
-  // Another session of the crew shows its conversation in the same directory.
+  // Another session of the role shows its conversation in the same directory.
   pane.title = title(otherId);
   assert.equal((await observe()).state, "unverified");
   assert.equal(seen.transitions, 0);
@@ -308,7 +310,7 @@ test("a title with another name or another session's conversation stays unverifi
   assert.equal(seen.short, oldId.slice(-12));
 });
 
-test("a failed crew check or a session that left clears the thread ID, only in an owned pane", async (t) => {
+test("a failed session check or a session that left clears the thread ID, only in an owned pane", async (t) => {
   const { fail, observe, root, seen, state } = codexPane(t);
   assert.notEqual((await observe()).state, "unverified");
   installCodexPaneHook(
@@ -327,7 +329,7 @@ test("a failed crew check or a session that left clears the thread ID, only in a
   fail.check = false;
   assert.notEqual((await observe()).state, "unverified");
   assert.equal(seen.short, oldId.slice(-12));
-  state.crews.splice(0);
+  state.roles.splice(0);
   assert.notEqual((await observe()).state, "unverified");
   assert.equal(seen.short, "");
   // An unrelated pane without the exact installed hook is outside the mutation scope.

@@ -288,9 +288,9 @@ describe("review policy and scope", () => {
   it("reads the policy and the work file on the given default branch and work file path", () => {
     const { input } = setup(undefined, ["first"]);
     git(input.root, "checkout", "main");
-    mkdirSync(join(input.root, "app"));
-    git(input.root, "mv", "docs", "app/docs");
-    git(input.root, "commit", "-m", "Move the app");
+    mkdirSync(join(input.root, "project"));
+    git(input.root, "mv", "docs", "project/docs");
+    git(input.root, "commit", "-m", "Move the project");
     git(input.root, "branch", "-m", "main", "trunk");
     git(input.root, "checkout", "candidate");
     git(input.root, "rebase", "-q", "trunk");
@@ -300,7 +300,11 @@ describe("review policy and scope", () => {
     });
     // The old fixed ref reads no policy, so the review would be off.
     expect(runAiReview(input, review)).toEqual({ status: "off" });
-    const trunk = { ...input, target: "refs/heads/trunk", workFile: "app/docs/work/ck-0001.md" };
+    const trunk = {
+      ...input,
+      target: "refs/heads/trunk",
+      workFile: "project/docs/work/ck-0001.md",
+    };
     expect(() => requireAiReview(trunk)).toThrow("ai-review-required");
     expect(runAiReview(trunk, review)).toMatchObject({ status: "passed" });
     expect(() => requireAiReview(trunk)).not.toThrow();
@@ -344,7 +348,7 @@ describe("review policy and scope", () => {
       const { input } = setup(undefined, ["first"], path);
       expect(() => runAiReview(input)).toThrow(
         "ai-review-policy-invalid: coordination-kit.json on refs/heads/main: " +
-          "/review/0/reviewers/0/instructions: must be a relative path inside the app's checkout",
+          "/review/0/reviewers/0/instructions: must be a relative path inside the project's checkout",
       );
     },
   );

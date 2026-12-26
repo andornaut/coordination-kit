@@ -1,9 +1,9 @@
-// `check` validates one app's docs/work front matter and topic summaries.
+// `check` validates one project's docs/work front matter and topic summaries.
 // Findings name the file, line and rule without echoing matched private text.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CREW_KEY_PATTERN } from "../core/address.ts";
+import { slugProblem, splitAddress } from "../core/address.ts";
 import type { SummaryLimits } from "../core/configuration/config.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
@@ -20,7 +20,7 @@ import {
   WORK_DIR,
   type WorkFile,
 } from "./files.ts";
-import { ownerAddress, type OwnerApp } from "./owner.ts";
+import { type OwnerProject, roleAddress } from "./owner.ts";
 import {
   coveredIds,
   SUMMARY_DIR,
@@ -69,20 +69,23 @@ const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 
 /**
- * Why a work file's `crew` is invalid, or null: it must be an address, `APP` or `APP/CREW`, and
- * with the app known, name one of its crews.
+ * Why a work file's `role` is invalid, or null: it is a role's name, of the project when that is
+ * known.
  */
-function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): string | null {
-  if (typeof owner !== "string" || !CREW_KEY_PATTERN.test(owner)) {
-    return "crew must be an address: APP or APP/CREW";
+function ownerProblem(owner: FrontMatterValue, project: OwnerProject | undefined): string | null {
+  if (typeof owner !== "string" || slugProblem(owner) !== null) {
+    return "role must be the name of a role, without its project";
   }
-  if (app !== undefined && ownerAddress(app, owner) === null) {
-    return `crew must name one crew of ${app.id}: ${app.id}/CREW, or ${app.id} for its default crew`;
+  if (project !== undefined && roleAddress(project, owner) === null) {
+    const names = project.roles.flatMap((address) => splitAddress(address).role ?? []);
+    return names.length === 0
+      ? `${project.id} has one role: remove the role field`
+      : `role must be a role of ${project.id}: ${names.join(", ")}`;
   }
   return null;
 }
 
-function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding[] {
+function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined): Finding[] {
   const { path } = file;
   if (file.frontMatter === null) {
     return [{ code: "front-matter-missing", message: "does not open with ---", path }];
@@ -134,7 +137,7 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
       path,
     });
   }
-  const owner = fields.crew === undefined ? null : ownerProblem(fields.crew, app);
+  const owner = fields.role === undefined ? null : ownerProblem(fields.role, project);
   if (owner !== null) {
     findings.push({ code: "field-invalid", message: owner, path });
   }
@@ -167,10 +170,12 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
 
 /**
  * The front-matter and field findings of one work file, the rules `work sync` applies before it
- * shares an item: front matter, required and known fields, `crew`, `id` and `status`.
+ * shares an item: front matter, required and known fields, `role`, `id` and `status`.
  */
-export function workFileFieldFindings(file: WorkFile, app: OwnerApp): Finding[] {
-  return frontMatterFindings(file, app).filter((finding) => finding.code !== "decision-invalid");
+export function workFileFieldFindings(file: WorkFile, project: OwnerProject): Finding[] {
+  return frontMatterFindings(file, project).filter(
+    (finding) => finding.code !== "decision-invalid",
+  );
 }
 
 function privacyFindings(hostname: string, path: string, text: string): Finding[] {
@@ -188,8 +193,11 @@ function privacyFindings(hostname: string, path: string, text: string): Finding[
  * The findings `check` reports for one work file on its own: front matter, fields, decision lines
  * and private text. Cross-file rules need the whole checkout.
  */
-function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Finding[] {
-  return [...frontMatterFindings(file, app), ...privacyFindings(hostname, file.path, file.text)];
+function workFileFindings(hostname: string, file: WorkFile, project?: OwnerProject): Finding[] {
+  return [
+    ...frontMatterFindings(file, project),
+    ...privacyFindings(hostname, file.path, file.text),
+  ];
 }
 
 function idFindings(files: readonly WorkFile[], covered: ReadonlySet<string>): Finding[] {
@@ -255,11 +263,11 @@ export function checkSummaries(hostname: string, limits: SummaryLimits, root: st
 }
 
 /**
- * Check the work files and convention document under `root`. With `app`, each `crew` must also
- * name one of its crews. `hostname`, this machine's host name, is private text like a
+ * Check the work files and convention document under `root`. With `project`, each `role` must also
+ * name one of its roles. `hostname`, this machine's host name, is private text like a
  * home-directory path or a UUID.
  */
-export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
+export function checkWork(hostname: string, root: string, project?: OwnerProject): WorkCheck {
   const findings: Finding[] = [];
   const covered = coveredIds(root) ?? new Set();
   // Git keeps no empty directory, so a clone lacks it once every work file is summarized.
@@ -268,7 +276,7 @@ export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkC
   }
   const files = readWorkFiles(root);
   for (const file of files) {
-    findings.push(...workFileFindings(hostname, file, app));
+    findings.push(...workFileFindings(hostname, file, project));
   }
   const convention = join(WORK_DIR, CONVENTION_FILE);
   if (existsSync(join(root, convention))) {

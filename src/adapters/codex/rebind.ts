@@ -1,5 +1,5 @@
-// A reset thread must be explicitly loaded, unnamed and in the crew's checkout or the workspace
-// root, where the conversations of an app are grouped while it has one crew.
+// A reset thread must be explicitly loaded, unnamed and in the role's checkout or the workspace
+// root, where the conversations of a project are grouped while it has one role.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient } from "./queue.ts";
@@ -20,7 +20,7 @@ export async function verifyResetThread(
     (predecessor.cwd !== input.cwd && predecessor.cwd !== input.root) ||
     (predecessor.projectId != null && !isCanonicalUuid(predecessor.projectId))
   ) {
-    return "predecessor does not match the crew's exact checkout and root";
+    return "predecessor does not match the role's exact checkout and root";
   }
   const thread = await readRecipient(client, input.thread);
   if (
@@ -36,7 +36,7 @@ export async function verifyResetThread(
     (thread.cwd !== input.cwd && thread.cwd !== input.root) ||
     (thread.projectId != null && thread.projectId !== predecessor.projectId)
   ) {
-    return "thread does not match the crew's checkout and project";
+    return "thread does not match the role's checkout and project";
   }
   if (
     !isRecord(thread.status) ||

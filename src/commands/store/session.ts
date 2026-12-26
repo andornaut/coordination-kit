@@ -1,6 +1,5 @@
-// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one stderr line
-// and exits 3, a transient failure exits 1 and a usage error
-// exits 2.
+// `session join`, `session leave`, `session rebind` and `session end`. A refusal prints one stderr
+// line and exits 3, a transient failure exits 1 and a usage error exits 2.
 import { readFileSync } from "node:fs";
 
 import type { Handler } from "../../core/cli/io.ts";
@@ -15,8 +14,8 @@ import {
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, harnessName, required, text, Usage, verbFamily } from "../args.ts";
-import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
+import { endText, joinText, leaveText, rebindText } from "../sessionText.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -28,12 +27,12 @@ export const JOIN_OPTIONS = {
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
 /**
- * `crew join [CREW]` adds the calling session to a crew or resumes its membership; a plain shell is
- * `session-required`. The joining session gets the rules for its work. `crew join CREW --harness
- * HARNESS --conversation ID` joins another session, which gets them when it asks.
+ * `session join [ADDRESS]` adds the calling session to a role or resumes its membership; a plain
+ * shell is `session-required`. The joining session gets the rules for its work. `session join
+ * ADDRESS --harness HARNESS --conversation ID` joins another session, which gets them when it asks.
  */
-const joinCrew = storeVerb(
-  "crew join",
+const joinSession = storeVerb(
+  "session join",
   JOIN_OPTIONS,
   async (context, values, [address]): Promise<JoinOutput & { instructions?: string }> => {
     const vibeHook = values["vibe-hook"] === true;
@@ -43,11 +42,11 @@ const joinCrew = storeVerb(
       throw new Usage("--harness and --conversation go together");
     }
     if (vibeHook && (address === undefined || harness !== undefined)) {
-      throw new Usage("--vibe-hook needs CREW without other options");
+      throw new Usage("--vibe-hook needs ADDRESS without other options");
     }
     if (harness !== undefined) {
       if (address === undefined) {
-        throw new Usage("CREW is required with --harness");
+        throw new Usage("ADDRESS is required with --harness");
       }
       return storeRecordJoin(context, {
         address,
@@ -63,23 +62,23 @@ const joinCrew = storeVerb(
     return { ...joined, instructions: JOIN_INSTRUCTIONS };
   },
   joinText,
-  ["[CREW]"],
+  ["[ADDRESS]"],
 );
 
-/** `crew join --instructions` reads nothing else, so any session can read the rules again. */
+/** `session join --instructions` reads nothing else, so any session can read the rules again. */
 const joinInstructions = verbFamily(() => null)(
-  "crew join",
+  "session join",
   { instructions: JOIN_OPTIONS.instructions },
   () => ({ instructions: JOIN_INSTRUCTIONS, schema: 1 }),
   ({ instructions }) => instructions,
 );
 
-export const crewJoin: Handler = (io, root, args) =>
-  (args.includes("--instructions") ? joinInstructions : joinCrew)(io, root, args);
+export const sessionJoin: Handler = (io, root, args) =>
+  (args.includes("--instructions") ? joinInstructions : joinSession)(io, root, args);
 
-/** `crew leave [SESSION]`: remove the calling session or the named one from its crew. */
-export const crewLeave: Handler = storeVerb(
-  "crew leave",
+/** `session leave [SESSION]`: remove the calling session or the named one from its role. */
+export const sessionLeave: Handler = storeVerb(
+  "session leave",
   {},
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   leaveText,
@@ -95,13 +94,13 @@ function hookInput(): unknown {
   }
 }
 
-/** `session end CREW`: the Vibe end hook. */
+/** `session end ADDRESS`: the Vibe end hook. */
 export const sessionEnd: Handler = storeVerb(
   "session end",
   {},
   (context, _values, [address]) => storeVibeEnd(context, address!, hookInput()),
   endText,
-  ["CREW"],
+  ["ADDRESS"],
 );
 
 /** `session rebind SESSION`: the exact Codex reset transition, observed by a launcher. */

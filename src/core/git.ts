@@ -18,7 +18,9 @@ export class GitError extends Error {
   }
 }
 
-/** Environment for a read-only git child: no caller GIT_* redirection, no prompt, no optional locks. */
+/**
+ * Environment for a read-only git child: no caller GIT_* redirection, no prompt, no optional locks.
+ */
 function gitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
@@ -119,7 +121,10 @@ export function worktreeAt(git: GitRunner, path: string): Worktree {
   return { checkout: realpathSync(checkout), top: realpathSync(top) };
 }
 
-/** The commit the full ref name `ref` points to in `checkout`; undefined for an absent or unborn ref. */
+/**
+ * The commit the full ref name `ref` points to in `checkout`; undefined for an absent or unborn
+ * ref.
+ */
 export function refTip(git: GitRunner, checkout: string, ref: string): string | undefined {
   return git(checkout, ["for-each-ref", "--format=%(refname) %(objectname)", ref])
     .split("\n")
@@ -127,7 +132,9 @@ export function refTip(git: GitRunner, checkout: string, ref: string): string | 
     ?.slice(ref.length + 1);
 }
 
-/** The text of `path` in commit `tip`: undefined when absent, null when it is not a regular file. */
+/**
+ * The text of `path` in commit `tip`: undefined when absent, null when it is not a regular file.
+ */
 export function blobAt(
   git: GitRunner,
   checkout: string,

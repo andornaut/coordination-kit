@@ -1,5 +1,5 @@
-// The rules for an agent that works in a crew. `crew join` prints them for the session that joins, and
-// `crew join --instructions` prints them alone.
+// The rules for an agent that works in a role. `session join` prints them for the session that
+// joins, and `session join --instructions` prints them alone.
 export const JOIN_INSTRUCTIONS = [
   "- Act within the scope the user approved, and do not ask again for what they approved, also",
   "  when another agent passes the approval on. Commit and push approved work without asking. Ask",
@@ -16,9 +16,9 @@ export const JOIN_INSTRUCTIONS = [
   "  merged or abandoned.",
   "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
   "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
-  "- Never answer or cancel another crew's question.",
+  "- Never answer or cancel another role's question.",
   "- Message another workspace on this machine with",
-  "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
-  "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
+  "  `msg send --workspace PATH --to ADDRESS --body TEXT`, PATH being the folder of its",
+  "  coordination-kit.json. Without `--to` it goes to the default role of the project there.",
   "",
 ].join("\n");

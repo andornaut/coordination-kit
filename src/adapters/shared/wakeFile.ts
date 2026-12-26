@@ -188,8 +188,8 @@ export class WakeWatcher {
   #pending: { readonly senders: readonly string[]; readonly seq: number } | undefined;
 
   /**
-   * `seen` is the last seq a replaced server announced for the same session record. The file is read
-   * at once, so a wake written after the start is announced.
+   * `seen` is the last seq a replaced server announced for the same session record. The file is
+   * read at once, so a wake written after the start is announced.
    */
   constructor(
     locate: () => string,
@@ -265,7 +265,8 @@ export class WakeWatcher {
       )
       .then((pending) => {
         if (start === this.#start) {
-          // One below the seq read: the next poll announces it, or checks a higher one written since.
+          // One below the seq read: the next poll announces it, or checks a higher one written
+          // since.
           this.#seen = pending === undefined ? seq : seq - 1;
           this.#pending = pending === undefined ? undefined : { senders: pending, seq };
         }

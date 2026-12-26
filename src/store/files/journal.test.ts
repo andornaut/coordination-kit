@@ -16,7 +16,8 @@ import { promisify } from "node:util";
 import { expect, it } from "vitest";
 
 import { canonicalJson, eventHash } from "../eventCodec.ts";
-import { GENESIS, type StoredEvent } from "../types.ts";
+import type { RecordedEvent } from "../recorded.ts";
+import { GENESIS } from "../types.ts";
 import { openFileJournal } from "./journal.ts";
 
 const exec = promisify(execFile);
@@ -27,7 +28,7 @@ function scratch(): string {
   return join(mkdtempSync(join(tmpdir(), "coordination-journal-")), "coordination");
 }
 
-function event(key: string, previous?: StoredEvent): StoredEvent {
+function event(key: string, previous?: RecordedEvent): RecordedEvent {
   const draft = {
     actor: { conversation: null, crew: "game-coordinator" },
     at: "2026-11-22T00:00:00.000Z",
@@ -40,8 +41,8 @@ function event(key: string, previous?: StoredEvent): StoredEvent {
   return { ...draft, hash: eventHash(draft) };
 }
 
-function chain(...keys: string[]): StoredEvent[] {
-  const events: StoredEvent[] = [];
+function chain(...keys: string[]): RecordedEvent[] {
+  const events: RecordedEvent[] = [];
   for (const key of keys) {
     events.push(event(key, events.at(-1)));
   }
@@ -105,7 +106,7 @@ it("refuses a commit that does not continue the journal and a tampered batch", (
   );
   journal.withWriter((writer) => writer.commit([second!]));
   const file = join(root, "journal", "batches", "0000000000000002.json");
-  const batch = JSON.parse(readFileSync(file, "utf8")) as { events: StoredEvent[] };
+  const batch = JSON.parse(readFileSync(file, "utf8")) as { events: RecordedEvent[] };
   writeFileSync(file, `${canonicalJson({ ...batch, events: [{ ...second!, key: "edited" }] })}\n`);
   expect(() => journal.events()).toThrow("journal-chain-broken: at seq 2");
   writeFileSync(file, "{}\n");

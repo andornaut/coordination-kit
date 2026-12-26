@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { codexTitleMatches } from "../codex/title.ts";
-import type { CrewList, SessionEntry } from "../coordination.ts";
-import { sessionEntry } from "../crewList.ts";
+import type { SessionEntry, SessionList } from "../coordination.ts";
 import { CHANNEL_SERVER } from "../panes/prompt.ts";
 import { restartCommand, startCommand } from "../problems.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type {
   Pane,
   PermissionMode,
@@ -47,17 +47,17 @@ export function managedPane(
 }
 
 /**
- * The directory through which `regroup` moves a Claude session that launches in LAUNCH-CWD. It is in
- * the same repository, so it gives the same group. The launch directory itself does not serve: `/cd`
- * adds its instruction files to the conversation, where they stay after the move back. The settings
- * in this directory exclude them.
+ * The directory through which `regroup` moves a Claude session that launches in LAUNCH-CWD. It is
+ * in the same repository, so it gives the same group. The launch directory itself does not serve:
+ * `/cd` adds its instruction files to the conversation, where they stay after the move back. The
+ * settings in this directory exclude them.
  */
 export const groupDirectory = (launchCwd: string): string =>
   `${workspaceLayout({ root: launchCwd }).stateDir}/group`;
 
 /**
- * Why `/cd CWD` cannot name a working directory, or null. Claude documents no quoting for `/cd`, so only
- * characters that no parser treats specially are accepted.
+ * Why `/cd CWD` cannot name a working directory, or null. Claude documents no quoting for `/cd`, so
+ * only characters that no parser treats specially are accepted.
  */
 export function movePathReason(cwd: string): string | null {
   return cwd.length <= 200 && /^(?:\/[A-Za-z0-9._+-]+)+$/.test(cwd)
@@ -154,7 +154,8 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
 }
 
 /**
- * The permission mode of HARNESS. Pi and Pi Roam have no permission prompts, so they always bypass them.
+ * The permission mode of HARNESS. Pi and Pi Roam have no permission prompts, so they always bypass
+ * them.
  */
 export const harnessMode = (
   { mode }: Pick<SessionSettings, "mode">,
@@ -162,8 +163,8 @@ export const harnessMode = (
 ): PermissionMode => (harness === "pi" || harness === "pi-roam" ? "bypass" : mode);
 
 /**
- * The setting that the live SESSION runs without, with the command that applies it, or null. Its command
- * line shows the permission mode, Claude's Remote Control and Codex's control socket.
+ * The setting that the live SESSION runs without, with the command that applies it, or null. Its
+ * command line shows the permission mode, Claude's Remote Control and Codex's control socket.
  */
 export function unappliedSetting(
   settings: SessionSettings,
@@ -187,7 +188,9 @@ export function unappliedSetting(
     : `does not run in the configured ${mode} mode. To apply it, ${restart}`;
 }
 
-/** Whether SESSION does not run. A dead pane can be left of it, which the next launch uses again. */
+/**
+ * Whether SESSION does not run. A dead pane can be left of it, which the next launch uses again.
+ */
 export const isStopped = ({ state }: Pick<Session, "state">): boolean =>
   state === "dead" || state === "missing";
 
@@ -211,8 +214,8 @@ const INTERNAL_FIELDS = new Set([
 ]);
 
 /**
- * A session as reports show it: without the internal fields, and `stopped` when it does not run. Its
- * `pane` shows whether one is left.
+ * A session as reports show it: without the internal fields, and `stopped` when it does not run.
+ * Its `pane` shows whether one is left.
  */
 export const reportedSession = <S extends { state?: string }>(session: S): S => ({
   ...(Object.fromEntries(
@@ -246,8 +249,8 @@ function requestedMode(bypass: boolean, auto: boolean): PermissionMode | null {
 }
 
 /**
- * The frontend that the command line ARGV runs, or null. Only the exact options that open a conversation
- * identify it.
+ * The frontend that the command line ARGV runs, or null. Only the exact options that open a
+ * conversation identify it.
  */
 export function identity(socket: string, argv: string[]): FrontendIdentity | null {
   const binary = argv[0]?.split("/").at(-1);
@@ -318,8 +321,8 @@ export function identity(socket: string, argv: string[]): FrontendIdentity | nul
 }
 
 /**
- * The conversations that name ENTRY's session in a command line, a pane marker or a Codex title: the
- * current one and those it was cleared or reset from, which a running frontend keeps showing.
+ * The conversations that name ENTRY's session in a command line, a pane marker or a Codex title:
+ * the current one and those it was cleared or reset from, which a running frontend keeps showing.
  */
 export const conversationsOf = ({
   clearedFrom,
@@ -334,15 +337,17 @@ interface PlanOptions {
 
 /**
  * Plan each of the sessions NAMES from PANES and PROCESSES. A session is identified by its
- * conversation and its name, never by its directory, which it shares with the others of its crew.
+ * conversation and its name, never by its directory, which it shares with the others of its role.
  */
 export function plan(
-  crewList: CrewList,
+  sessionList: SessionList,
   { names, settings }: PlanOptions,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session[] {
-  return names.map((name) => planSession(sessionEntry(crewList, name), settings, panes, processes));
+  return names.map((name) =>
+    planSession(sessionEntry(sessionList, name), settings, panes, processes),
+  );
 }
 
 /** Which panes and processes belong to the session ENTRY, whose window is in TMUX-SESSION. */
@@ -419,7 +424,9 @@ interface Outcome {
   problemCode?: "working-directory-not-reached";
 }
 
-/** The state of the session ENTRY by its CANDIDATES, the panes that can be its own, and its OWNERS. */
+/**
+ * The state of the session ENTRY by its CANDIDATES, the panes that can be its own, and its OWNERS.
+ */
 function sessionOutcome(
   entry: SessionEntry,
   matcher: SessionMatcher,
@@ -434,8 +441,8 @@ function sessionOutcome(
   // The frontend of this pane has exited, so the pane can launch the session again.
   const reusable = (exited: Pane): boolean =>
     (exited.name === name && exited.harness === harness && own(exited.conversation)) ||
-    // A dead pane in the session's window, or with its conversation under an earlier name, has nothing
-    // left to preserve.
+    // A dead pane in the session's window, or with its conversation under an earlier name, has
+    // nothing left to preserve.
     (exited.dead === true && (inWindow(exited) || own(exited.conversation)));
   if (unreadable) {
     return blocked(`Cannot read ${unreadable.unreadable} for possible owner PID ${unreadable.pid}`);
@@ -490,7 +497,8 @@ function sessionOwner(
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session["owner"] {
-  // Without its proof, as at the trust question, the Pi in the session's own pane is still its frontend.
+  // Without its proof, as at the trust question, the Pi in the session's own pane is still its
+  // frontend.
   const piOwner = (found: ProcessInfo): boolean =>
     harness === "pi" &&
     (proves(found) ||
@@ -518,7 +526,7 @@ function planSession(
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session {
-  const { claudeLaunchCwd, conversation, crew, cwd, harness, lead, name } = entry;
+  const { address, claudeLaunchCwd, conversation, cwd, harness, lead, name } = entry;
   const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
   const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
   const matcher = sessionMatcher(entry, tmuxSession, panes);
@@ -549,7 +557,7 @@ function planSession(
   const verified = result.state === "live" || result.problemCode !== undefined;
   return {
     name,
-    crew,
+    address,
     lead,
     harness,
     conversation,

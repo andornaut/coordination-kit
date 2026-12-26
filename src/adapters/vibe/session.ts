@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
-import { crewKeys, type Layout } from "../../core/configuration/layout.ts";
+import { type Layout, roleAddresses } from "../../core/configuration/layout.ts";
 import { writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
-import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
+import { workingDirectory } from "../../registry/roleDirectory.ts";
 import { type Frontend, type ProcessIdentity, processIdentity } from "../shared/process.ts";
 
 export class VibeHookError extends Error {
@@ -50,8 +50,8 @@ export function vibeAncestor(): ProcessIdentity | null {
 }
 
 interface VibeMarker extends Frontend {
-  readonly schema: 1;
-  readonly crew: string;
+  readonly schema: 2;
+  readonly address: string;
   readonly active: boolean;
 }
 
@@ -59,10 +59,10 @@ function markerDirectory(layout: Layout): string {
   return join(layout.varDir, "vibe-sessions");
 }
 
-function checkout(layout: Layout, crew: string): string | null {
+function checkout(layout: Layout, address: string): string | null {
   try {
-    return crewKeys(layout.config).includes(crew)
-      ? realpathSync(crewWorkingDirectory(realpathSync(layout.root), layout.config, crew))
+    return roleAddresses(layout.config).includes(address)
+      ? realpathSync(workingDirectory(realpathSync(layout.root), layout.config, address))
       : null;
   } catch {
     return null;
@@ -115,25 +115,25 @@ function readMarker(layout: Layout, identity: ProcessIdentity): VibeMarker | nul
     const value = markerJson(layout, `${identity.pid}.json`);
     if (
       !isRecord(value) ||
-      value.schema !== 1 ||
+      value.schema !== 2 ||
       value.pid !== identity.pid ||
       value.startTime !== identity.startTime ||
       !isCanonicalUuid(value.conversation) ||
-      typeof value.crew !== "string" ||
+      typeof value.address !== "string" ||
       typeof value.cwd !== "string" ||
       typeof value.active !== "boolean" ||
       !isAbsolute(value.cwd) ||
-      checkout(layout, value.crew) !== value.cwd
+      checkout(layout, value.address) !== value.cwd
     ) {
       return null;
     }
     return {
       active: value.active,
+      address: value.address,
       conversation: value.conversation,
-      crew: value.crew,
       cwd: value.cwd,
       pid: identity.pid,
-      schema: 1,
+      schema: 2,
       startTime: identity.startTime,
     };
   } catch {
@@ -188,22 +188,22 @@ function liveMarkers(layout: Layout, conversation: string): VibeMarker[] | null 
   }
 }
 
-/** Exactly one live active marker for the crew's registered conversation. */
+/** Exactly one live active marker for the role's registered conversation. */
 export function vibeSessionView(
   layout: Layout,
-  crew: string,
+  address: string,
   conversation: string,
 ): Frontend | null {
   const matches = liveMarkers(layout, conversation);
   const match = matches?.[0];
-  return matches?.length === 1 && match?.crew === crew
+  return matches?.length === 1 && match?.address === address
     ? { conversation, cwd: match.cwd, pid: match.pid, startTime: match.startTime }
     : null;
 }
 
 /** Match the same process generation through the shared uniqueness check. */
 function uniqueLiveMarker(layout: Layout, marker: VibeMarker): boolean {
-  const view = vibeSessionView(layout, marker.crew, marker.conversation);
+  const view = vibeSessionView(layout, marker.address, marker.conversation);
   return view?.pid === marker.pid && view.startTime === marker.startTime;
 }
 
@@ -214,8 +214,8 @@ function writeMarker(layout: Layout, marker: VibeMarker): void {
 const MARKER_LOCK = "vibe-sessions.lock";
 
 /**
- * Run `body` under the lock of the hooks, with a function that gives each marker of the crew
- * `from` the crew `to`, each file replaced whole. Without a marker directory there is nothing to
+ * Run `body` under the lock of the hooks, with a function that gives each marker of the role
+ * `from` the role `to`, each file replaced whole. Without a marker directory there is nothing to
  * lock or to rename.
  */
 export function withVibeMarkers<T>(
@@ -237,8 +237,8 @@ export function withVibeMarkers<T>(
         } catch {
           continue;
         }
-        if (isRecord(value) && value.crew === from) {
-          writeJsonDurable(join(markerDirectory(layout), name), { ...value, crew: to });
+        if (isRecord(value) && value.address === from) {
+          writeJsonDurable(join(markerDirectory(layout), name), { ...value, address: to });
         }
       }
     }),
@@ -269,9 +269,9 @@ function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
 /** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */
 export function withVibeStart<T>(
   layout: Layout,
-  crew: string,
+  address: string,
   raw: unknown,
-  joinCrew: (marker: VibeMarker, previous: VibeMarker | null, source: string) => Promise<T>,
+  joinSession: (marker: VibeMarker, previous: VibeMarker | null, source: string) => Promise<T>,
 ): Promise<T> {
   return withHook(layout, async (identity) => {
     // Child session hooks carry a parent ID and cannot retire the main session marker.
@@ -279,13 +279,13 @@ export function withVibeStart<T>(
       throw new VibeHookError("caller-unbound");
     }
     const previous = readMarker(layout, identity);
-    if (previous !== null && previous.crew !== crew) {
+    if (previous !== null && previous.address !== address) {
       throw new VibeHookError("caller-bound");
     }
     if (previous !== null) {
       writeMarker(layout, { ...previous, active: false });
     }
-    const cwd = checkout(layout, crew);
+    const cwd = checkout(layout, address);
     if (
       cwd === null ||
       !isRecord(raw) ||
@@ -301,11 +301,11 @@ export function withVibeStart<T>(
     }
     const marker: VibeMarker = {
       active: true,
+      address,
       conversation: raw.session_id,
-      crew,
       cwd,
       pid: identity.pid,
-      schema: 1,
+      schema: 2,
       startTime: identity.startTime,
     };
     if (liveMarkers(layout, marker.conversation)?.length !== 0) {
@@ -316,14 +316,14 @@ export function withVibeStart<T>(
         ? previous
         : null;
     // Only a successful join can publish a marker or become a clear predecessor.
-    const result = await joinCrew(marker, predecessor, raw.source);
+    const result = await joinSession(marker, predecessor, raw.source);
     writeMarker(layout, marker);
     return result;
   });
 }
 
 /** A delayed end hook only retires the matching conversation in this process generation. */
-export function vibeSessionEnd(layout: Layout, crew: string, raw: unknown) {
+export function vibeSessionEnd(layout: Layout, address: string, raw: unknown) {
   return withHook(layout, (identity) => {
     if (
       !isRecord(raw) ||
@@ -334,13 +334,13 @@ export function vibeSessionEnd(layout: Layout, crew: string, raw: unknown) {
       throw new VibeHookError("caller-unbound");
     }
     const marker = readMarker(layout, identity);
-    if (marker !== null && marker.crew !== crew) {
+    if (marker !== null && marker.address !== address) {
       throw new VibeHookError("caller-bound");
     }
     const retired = marker?.active === true && marker.conversation === raw.session_id;
     if (retired) {
       writeMarker(layout, { ...marker, active: false });
     }
-    return { conversation: raw.session_id, crew, retired, schema: 1 as const };
+    return { address, conversation: raw.session_id, retired, schema: 2 as const };
   });
 }

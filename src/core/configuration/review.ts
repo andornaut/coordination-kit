@@ -19,7 +19,7 @@ export interface ReviewStage {
     readonly name: string;
     /** The model for each harness the reviewer runs on. */
     readonly model: { readonly codex?: string; readonly claude?: string };
-    /** A file tracked in the app's checkout that replaces the kit's review instructions. */
+    /** A file tracked in the project's checkout that replaces the kit's review instructions. */
     readonly instructions?: string;
   }[];
 }
@@ -27,14 +27,14 @@ export interface ReviewStage {
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 const PATH_SEGMENT = /^[a-zA-Z0-9_.-]{1,128}$/u;
 
-/** `value` must be a path relative to the root of the app's checkout, inside it. */
+/** `value` must be a path relative to the root of the project's checkout, inside it. */
 function checkInstructions(issues: Issues, at: string, value: unknown): void {
   if (!checkString(issues, at, null, value)) {
     return;
   }
   const inside = (part: string) => PATH_SEGMENT.test(part) && part !== "." && part !== "..";
   if (!value.split("/").every(inside)) {
-    issues.add(at, "must be a relative path inside the app's checkout");
+    issues.add(at, "must be a relative path inside the project's checkout");
   }
 }
 

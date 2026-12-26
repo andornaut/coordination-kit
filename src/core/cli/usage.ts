@@ -22,8 +22,8 @@ function flag(
   spec: CommandSpec,
   token: string,
 ): string {
-  // An upper-case token such as `ID`, `APP/OLD`, `ADDRESS...` or `[ADDRESS...]` names a positional
-  // argument and prints as written.
+  // An upper-case token such as `ID`, `PROJECT/OLD`, `ADDRESS...` or `[ADDRESS...]` names a
+  // positional argument and prints as written.
   if (/^(?:[A-Z][A-Z_/]*(?:\.\.\.)?|\[[A-Z][A-Z_/]*(?:\.\.\.)?\])$/.test(token)) {
     return token;
   }

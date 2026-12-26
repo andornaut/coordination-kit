@@ -1,9 +1,9 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
-import type { CrewList } from "../coordination.ts";
-import { sessionEntry } from "../crewList.ts";
+import type { SessionList } from "../coordination.ts";
 import { missingTmuxServer, runTmux, unquoteField } from "../panes/tmux.ts";
 import { observePiRoam } from "../pi/roam.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { Pane, ProcessInfo, Session, SessionSettings, SystemPorts, Tmux } from "../types.ts";
 import { identity, plan } from "./plan.ts";
 
@@ -75,7 +75,7 @@ export function processes(proc: string, socket: string): ProcessInfo[] {
 /** The process table now. */
 export const readProcesses = (
   ports: Pick<SystemPorts, "processes">,
-  { codexControlSocket }: Pick<CrewList, "codexControlSocket">,
+  { codexControlSocket }: Pick<SessionList, "codexControlSocket">,
 ): ProcessInfo[] => (ports.processes ?? (() => processes("/proc", codexControlSocket)))();
 
 const SHELLS = new Set(["bash", "dash", "fish", "sh", "zsh"]);
@@ -95,8 +95,8 @@ const PANE_FIELDS = [
 const PANE_SEPARATOR = " | ";
 
 /**
- * The outermost harness processes from PID down. A harness that one of them started, such as in a test
- * that its agent runs, is not a frontend of the pane.
+ * The outermost harness processes from PID down. A harness that one of them started, such as in a
+ * test that its agent runs, is not a frontend of the pane.
  */
 function frontendsOf(all: ProcessInfo[], pid: number): ProcessInfo[] {
   const process = all.find((p) => p.pid === pid);
@@ -164,9 +164,9 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
     });
 }
 
-/** The sessions NAMES of CREW-LIST as the process table, tmux and Pi Roam show them now. */
+/** The sessions NAMES of SESSION-LIST as the process table, tmux and Pi Roam show them now. */
 export function observeSessions(
-  crewList: CrewList,
+  sessionList: SessionList,
   settings: SessionSettings,
   ports: SystemPorts,
   names: string[],
@@ -174,15 +174,15 @@ export function observeSessions(
   if (!names.length) {
     return [];
   }
-  const inServer = (name: string) => crewList.sessions[name]?.harness === "pi-roam";
-  const entries = names.filter(inServer).map((name) => sessionEntry(crewList, name));
-  const served = entries.length ? observePiRoam(ports, crewList, settings, entries) : [];
+  const inServer = (name: string) => sessionList.sessions[name]?.harness === "pi-roam";
+  const entries = names.filter(inServer).map((name) => sessionEntry(sessionList, name));
+  const served = entries.length ? observePiRoam(ports, sessionList, settings, entries) : [];
   if (served.length === names.length) {
     return served;
   }
-  const all = readProcesses(ports, crewList);
+  const all = readProcesses(ports, sessionList);
   const panes = (ports.panes ?? inspectPanes)(all);
   const inPanes = names.filter((name) => !inServer(name));
-  const found = [...served, ...plan(crewList, { names: inPanes, settings }, panes, all)];
+  const found = [...served, ...plan(sessionList, { names: inPanes, settings }, panes, all)];
   return names.map((name) => found.find((session) => session.name === name)!);
 }

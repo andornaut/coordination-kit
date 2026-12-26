@@ -5,7 +5,9 @@ export const EXIT_OK = 0;
 export const EXIT_INVALID = 1;
 /** Bad arguments. */
 export const EXIT_USAGE = 2;
-/** Refused: one stderr line, `coordination-kit: REASON (CODE)` or a JSON object `{"error":CODE}`. */
+/**
+ * Refused: one stderr line, `coordination-kit: REASON (CODE)` or a JSON object `{"error":CODE}`.
+ */
 export const EXIT_REFUSED = 3;
 
 export interface Io {
@@ -20,9 +22,9 @@ export interface Io {
 }
 
 /**
- * One problem or warning of a validation result. `subject` is the app or address it concerns;
- * `path` is relative to that app's directory, or to the root without a subject, and `line` is its
- * 1-based line when known.
+ * One problem or warning of a validation result. `subject` is the project or address it concerns;
+ * `path` is relative to that project's directory, or to the root without a subject, and `line` is
+ * its 1-based line when known.
  */
 export interface Problem {
   readonly code: string;

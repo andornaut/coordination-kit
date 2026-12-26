@@ -1,5 +1,5 @@
-// What `summary start` tells the agent that writes the summaries. A new rule needs the same problem in
-// two projects or a blind comparison: see docs/guides/development.md.
+// What `summary start` tells the agent that writes the summaries. A new rule needs the same problem
+// in two projects or a blind comparison: see docs/guides/development.md.
 import type { SummaryLimits } from "../core/configuration/config.ts";
 
 export function summaryInstructions(limits: SummaryLimits): string {
@@ -16,7 +16,7 @@ closed. Write in the directory named above, and commit nothing before step 8.
 2. Choose the topics from the material. Rename, split or merge summaries when the topics change. One
    may have ${limits.maxFileKB} KB and all of them ${limits.maxTotalKB} KB, of 1024 bytes, without
    the index. When summary start warns about a limit, or a rule that holds does not fit, ask the
-   user whether to raise it, and suggest a value for "summaries" of the app in
+   user whether to raise it, and suggest a value for "summaries" of the project in
    coordination-kit.json.
 3. Go through each line of the existing summaries and keep, change or remove it.
    - A component, command or rule that was replaced takes every statement about it along, in all

@@ -13,11 +13,11 @@ type StoreSourceState =
 
 export interface StoreWorkSnapshot {
   readonly state: StoreSourceState;
-  /** Work records keyed by their stored app name and ID: `app\nid`. */
+  /** Work records keyed by their stored project name and ID: `project\nid`. */
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly questions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
-  /** Crews whose latest wake was refused because their wake server is stale. */
+  /** Roles whose latest wake was refused because their wake server is stale. */
   readonly staleServers: readonly StaleServer[];
   /** The error that made the store unavailable. */
   readonly failure?: unknown;

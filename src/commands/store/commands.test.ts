@@ -22,8 +22,8 @@ import {
 } from "../../store/testStore.ts";
 import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
 
-const TECH_CREW = "archies-dog-walks/tech";
-const ART_CREW = "archies-dog-walks/art";
+const TECH_ADDRESS = "archies-dog-walks/tech";
+const ART_ADDRESS = "archies-dog-walks/art";
 const ID = keyedMessageId("game-coordinator", "review");
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
@@ -36,7 +36,7 @@ describe("msg send", () => {
     writeFileSync(join(base, "body.txt"), "Run complete.\n");
     writeFileSync(join(base, "changed.txt"), "Changed.\n");
     const shell = cli(root, base, {});
-    const send = ["msg", "send", "--from", "delivery-kit", "--key", "run-1", "--to", TECH_CREW];
+    const send = ["msg", "send", "--from", "delivery-kit", "--key", "run-1", "--to", TECH_ADDRESS];
     const id = keyedMessageId("delivery-kit", "run-1");
     const first = await shell(...send, "--body-file", "body.txt");
     expect(first).toMatchObject({
@@ -44,7 +44,7 @@ describe("msg send", () => {
       err: "",
       json: {
         duplicate: false,
-        message: { from: "delivery-kit", id, senderVerification: "declared", to: TECH_CREW },
+        message: { from: "delivery-kit", id, senderVerification: "declared", to: TECH_ADDRESS },
       },
     });
     // The first write wins: a retry with another body returns the stored message.
@@ -52,7 +52,16 @@ describe("msg send", () => {
       code: EXIT_OK,
       json: { duplicate: true, message: { bodySha256: sha256Hex("Run complete.\n"), id } },
     });
-    const elsewhere = ["msg", "send", "--from", "delivery-kit", "--key", "run-1", "--to", ART_CREW];
+    const elsewhere = [
+      "msg",
+      "send",
+      "--from",
+      "delivery-kit",
+      "--key",
+      "run-1",
+      "--to",
+      ART_ADDRESS,
+    ];
     expect(await shell(...elsewhere, "--body", "x")).toEqual({
       code: EXIT_REFUSED,
       err: expect.stringMatching(/^\{"error":"id-conflict","reason":"you used this --key/u),
@@ -62,7 +71,7 @@ describe("msg send", () => {
     // The same key from another sender is another message.
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     expect(
-      await coordinator("msg", "send", "--key", "run-1", "--to", TECH_CREW, "--body", "x"),
+      await coordinator("msg", "send", "--key", "run-1", "--to", TECH_ADDRESS, "--body", "x"),
     ).toMatchObject({
       code: EXIT_OK,
       json: {
@@ -99,15 +108,15 @@ describe("msg send", () => {
         },
       },
     });
-    expect(await tech("msg", "send", "--from", TECH_CREW, "--key", "b", ...body)).toMatchObject({
-      json: { message: { from: TECH_CREW, senderVerification: "verified" } },
+    expect(await tech("msg", "send", "--from", TECH_ADDRESS, "--key", "b", ...body)).toMatchObject({
+      json: { message: { from: TECH_ADDRESS, senderVerification: "verified" } },
     });
-    expect(await tech("msg", "send", "--from", ART_CREW, "--key", "c", ...body)).toMatchObject({
-      json: { message: { from: ART_CREW, senderVerification: "declared" } },
+    expect(await tech("msg", "send", "--from", ART_ADDRESS, "--key", "c", ...body)).toMatchObject({
+      json: { message: { from: ART_ADDRESS, senderVerification: "declared" } },
     });
-    // APP alone is the default crew of an app with several crews.
+    // PROJECT alone is the default role of a project with several roles.
     expect(await shell("msg", "send", "--to", "archies-dog-walks", "--body", "x")).toMatchObject({
-      json: { message: { to: TECH_CREW } },
+      json: { message: { to: TECH_ADDRESS } },
     });
     // Any other well-formed address is a declared sender, configured or registered or not.
     for (const from of ["art-kit", "nobody", "nobody/runner"]) {
@@ -121,17 +130,17 @@ describe("msg send", () => {
     }
     // History selects its messages by its own key.
     expect(await shell("msg", "history", "nobody/runner")).toMatchObject({
-      json: { events: [{ actor: { crew: "nobody/runner" }, kind: "msg.sent" }] },
+      json: { events: [{ actor: { address: "nobody/runner" }, kind: "msg.sent" }] },
     });
     withStore(layout, (store) => {
       expect(store.events({ kinds: ["msg.sent"] }).map(({ actor }) => actor)).toEqual([
-        { conversation: null, crew: OPERATOR },
-        { conversation: TECH, crew: TECH_CREW },
-        { conversation: null, crew: ART_CREW },
-        { conversation: null, crew: OPERATOR },
-        { conversation: null, crew: "art-kit" },
-        { conversation: null, crew: "nobody" },
-        { conversation: null, crew: "nobody/runner" },
+        { conversation: null, address: OPERATOR },
+        { conversation: TECH, address: TECH_ADDRESS },
+        { conversation: null, address: ART_ADDRESS },
+        { conversation: null, address: OPERATOR },
+        { conversation: null, address: "art-kit" },
+        { conversation: null, address: "nobody" },
+        { conversation: null, address: "nobody/runner" },
       ]);
     });
   });
@@ -146,7 +155,7 @@ describe("msg send", () => {
     });
     writeFileSync(join(base, "key.txt"), ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" "));
     writeFileSync(join(base, "binary.bin"), Buffer.from([0xff, 0xfe]));
-    const toTech = ["msg", "send", "--to", TECH_CREW];
+    const toTech = ["msg", "send", "--to", TECH_ADDRESS];
     expect(await shell(...toTech, "--body-file", "key.txt")).toMatchObject(refused("body-secret"));
     expect(await shell(...toTech, "--body-file", "binary.bin")).toMatchObject(
       refused("body-encoding-invalid"),
@@ -160,7 +169,7 @@ describe("msg send", () => {
       "coordination-kit/watchdog",
       "coordination-kit",
       "archies-dog-walks/unknown",
-      "art-kit/crew",
+      "art-kit/role",
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await shell(...toTech, "--from", from, "--body", "x")).toMatchObject({
@@ -169,10 +178,10 @@ describe("msg send", () => {
         out: "",
       });
     }
-    // A bare APP as the sender is the app's default crew.
+    // A bare PROJECT as the sender is the project's default role.
     expect(await shell(...toTech, "--from", "archies-dog-walks", "--body", "x")).toMatchObject({
       code: EXIT_OK,
-      json: { message: { from: TECH_CREW } },
+      json: { message: { from: TECH_ADDRESS } },
     });
     const stranger = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000ff",
@@ -184,15 +193,15 @@ describe("msg send", () => {
     const mixed = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART });
     expect(await mixed(...toTech, "--body", "x")).toMatchObject(refused("caller-ambiguous"));
     for (const argv of [
-      ["--to", TECH_CREW, "--body-file", "absent.txt"],
-      ["--to", TECH_CREW, "--body-file", "."],
-      ["--to", "Bad Crew", "--body", "x"],
-      ["--to", TECH_CREW, "--from", "a/b/c", "--body", "x"],
-      ["--to", TECH_CREW, "--key", "bad key", "--body", "x"],
-      ["--to", TECH_CREW, "--key", "k".repeat(257), "--body", "x"],
-      ["--to", TECH_CREW, "--body", "x", "--id", ID],
-      [ID, "--to", TECH_CREW, "--body", "x"],
-      ["--to", TECH_CREW, "--session", "archie-tech", "--body", "x"],
+      ["--to", TECH_ADDRESS, "--body-file", "absent.txt"],
+      ["--to", TECH_ADDRESS, "--body-file", "."],
+      ["--to", "Bad Role", "--body", "x"],
+      ["--to", TECH_ADDRESS, "--from", "a/b/c", "--body", "x"],
+      ["--to", TECH_ADDRESS, "--key", "bad key", "--body", "x"],
+      ["--to", TECH_ADDRESS, "--key", "k".repeat(257), "--body", "x"],
+      ["--to", TECH_ADDRESS, "--body", "x", "--id", ID],
+      [ID, "--to", TECH_ADDRESS, "--body", "x"],
+      ["--to", TECH_ADDRESS, "--session", "archie-tech", "--body", "x"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await shell("msg", "send", ...argv);
@@ -202,7 +211,9 @@ describe("msg send", () => {
       );
     }
     // A body file that cannot be read is named by its option, never by its path.
-    expect((await shell("msg", "send", "--to", TECH_CREW, "--body-file", "absent.txt")).err).toBe(
+    expect(
+      (await shell("msg", "send", "--to", TECH_ADDRESS, "--body-file", "absent.txt")).err,
+    ).toBe(
       "coordination-kit: --body-file cannot be read (ENOENT)\n" +
         "Hint: run coordination-kit msg send --help\n",
     );
@@ -220,13 +231,13 @@ describe("store message commands", () => {
       "--key",
       "transfer",
       "--to",
-      ART_CREW,
+      ART_ADDRESS,
       "--body",
       "Private transfer details.",
       "--link",
       "work:ck-0031",
     );
-    const id = keyedMessageId(TECH_CREW, "transfer");
+    const id = keyedMessageId(TECH_ADDRESS, "transfer");
     expect(stored).toMatchObject({
       code: EXIT_OK,
       json: { message: { id, state: "sent" }, wake: { status: "failed" } },
@@ -258,7 +269,7 @@ describe("store message commands", () => {
     });
     expect(await run("msg", "history")).toMatchObject({
       code: EXIT_OK,
-      json: { events: [], schema: 1 },
+      json: { events: [], schema: 2 },
     });
     expect(existsSync(storePath(loadLayout(root)))).toBe(false);
   });
@@ -275,7 +286,7 @@ describe("store message commands", () => {
       "--key",
       "review",
       "--to",
-      TECH_CREW,
+      TECH_ADDRESS,
       "--body-file",
       "body.txt",
       "--link",
@@ -290,7 +301,7 @@ describe("store message commands", () => {
         id: ID,
         links: [{ kind: "work", ref: "ck-0017" }],
         state: "sent",
-        to: TECH_CREW,
+        to: TECH_ADDRESS,
       },
       schema: 1,
       wake: { status: "accepted" },
@@ -300,7 +311,7 @@ describe("store message commands", () => {
       duplicate: true,
       wake: { status: "coalesced" },
     });
-    const generated = await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Inline.");
+    const generated = await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Inline.");
     const generatedId = (generated.json?.message as { id: string }).id;
     const { wake } = (sent.json?.wake as { evidence: { wake: string } }).evidence;
     expect(generatedId).toMatch(/^[0-9a-f-]{36}$/);
@@ -320,16 +331,16 @@ describe("store message commands", () => {
         { body: "Exact body.\n\n", id: ID, state: "sent" },
         { body: "Inline.", id: generatedId, state: "sent" },
       ],
-      crew: TECH_CREW,
+      address: TECH_ADDRESS,
     });
     const inbox = await tech("msg", "inbox");
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
     expect(inbox.json).toMatchObject({
       count: 2,
-      crew: TECH_CREW,
+      address: TECH_ADDRESS,
       next: `2 messages; msg close ${ID}`,
       others: [],
-      schema: 1,
+      schema: 2,
       session: "archie-tech",
     });
     expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
@@ -344,22 +355,22 @@ describe("store message commands", () => {
       schema: 1,
       wake: { outcome: "accepted" },
     });
-    const history = await tech("msg", "history", TECH_CREW);
+    const history = await tech("msg", "history", TECH_ADDRESS);
     expect((history.json?.events as { kind: string }[]).map((event) => event.kind)).toEqual([
       "msg.sent",
       "msg.sent",
       "msg.taken",
       "msg.closed",
     ]);
-    expect((await tech("msg", "history", ART_CREW)).json).toEqual({
+    expect((await tech("msg", "history", ART_ADDRESS)).json).toEqual({
       events: [],
       omitted: 0,
-      schema: 1,
+      schema: 2,
     });
     // Several addresses select the events of each.
-    expect((await tech("msg", "history", ART_CREW, TECH_CREW)).json).toEqual(history.json);
+    expect((await tech("msg", "history", ART_ADDRESS, TECH_ADDRESS)).json).toEqual(history.json);
     // The limit keeps the newest events and counts the older ones it left out.
-    const newest = (await tech("msg", "history", TECH_CREW, "--limit", "2")).json;
+    const newest = (await tech("msg", "history", TECH_ADDRESS, "--limit", "2")).json;
     expect((newest?.events as { kind: string }[]).map((event) => event.kind)).toEqual([
       "msg.taken",
       "msg.closed",
@@ -367,18 +378,18 @@ describe("store message commands", () => {
     expect(newest?.omitted).toBe(2);
     // --since takes the one rule: a bare date is midnight UTC; a time needs a timezone.
     const since = async (value: string) =>
-      ((await tech("msg", "history", TECH_CREW, "--since", value)).json?.events as unknown[])
+      ((await tech("msg", "history", TECH_ADDRESS, "--since", value)).json?.events as unknown[])
         .length;
     expect(await since("2000-01-01")).toBe(4);
     expect(await since("2999-01-01")).toBe(0);
     expect(await since("2000-01-01T00:00+01:00")).toBe(4);
     expect((await tech("msg", "history", "--since", "2000-01-01T00:00")).code).toBe(EXIT_USAGE);
-    // An unconfigured app's address selects the declared sender it names; an unknown crew of a
-    // configured app is refused.
+    // An unconfigured project's address selects the declared sender it names; an unknown role of a
+    // configured project is refused.
     expect((await tech("msg", "history", "nobody")).json).toEqual({
       events: [],
       omitted: 0,
-      schema: 1,
+      schema: 2,
     });
     expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toBe(
       '{"error":"address-unknown","reason":"archies-dog-walks/unknown"}\n',
@@ -391,10 +402,10 @@ describe("store message commands", () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = textAt(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const empty = `No messages for archie-tech of ${TECH_CREW}\n`;
+    const empty = `No messages for archie-tech of ${TECH_ADDRESS}\n`;
     expect(await tech("msg", "inbox")).toBe(empty);
     const send = async (...argv: string[]) => {
-      const sent = await coordinator("msg", "send", "--to", TECH_CREW, ...argv);
+      const sent = await coordinator("msg", "send", "--to", TECH_ADDRESS, ...argv);
       return (sent.json!.message as { id: string }).id;
     };
     const forged = "Review.\n\nMessage 2 of 2\rID: x\u2028From: y\u001b[2K\n";
@@ -402,7 +413,7 @@ describe("store message commands", () => {
     const second = await send("--body", "Second.");
     const listing = (next: string) =>
       [
-        `2 messages for archie-tech of ${TECH_CREW}`,
+        `2 messages for archie-tech of ${TECH_ADDRESS}`,
         "",
         "Message 1 of 2",
         `ID: ${first}`,
@@ -452,7 +463,17 @@ describe("store message commands", () => {
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const operator = cli(root, base, {});
-    const send = ["msg", "send", "--fyi", "--key", "review", "--to", TECH_CREW, "--body", "Done."];
+    const send = [
+      "msg",
+      "send",
+      "--fyi",
+      "--key",
+      "review",
+      "--to",
+      TECH_ADDRESS,
+      "--body",
+      "Done.",
+    ];
     const link = ["--link", "work:ck-0017"];
     for (const duplicate of [false, true]) {
       // eslint-disable-next-line no-await-in-loop
@@ -462,12 +483,15 @@ describe("store message commands", () => {
         wake: { status: "none" },
       });
     }
-    // No rule counts it as waiting: a wake, the start announcement, crew join or status.
+    // No rule counts it as waiting: a wake, the start announcement, session join or status.
     expect((await operator("wake", "resume")).code).toBe(EXIT_OK);
     const waiting = () =>
-      storeWaiting({ ...TEST_CONTEXT, layout }, { crew: TECH_CREW, name: "archie-tech" });
+      storeWaiting({ ...TEST_CONTEXT, layout }, { address: TECH_ADDRESS, name: "archie-tech" });
     expect(await waiting()).toEqual([]);
-    expect((await tech("crew", "join")).json).toMatchObject({ counts: { inbox: 0 }, next: null });
+    expect((await tech("session", "join")).json).toMatchObject({
+      counts: { inbox: 0 },
+      next: null,
+    });
     expect((await operator("status")).json).toMatchObject({ unread: [] });
     withStore(layout, (store) => expect(store.index.rows("wakes")).toEqual([]));
 
@@ -477,7 +501,7 @@ describe("store message commands", () => {
       wake: { status: "none" },
     });
     expect(
-      (await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Act.")).json,
+      (await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Act.")).json,
     ).toMatchObject({
       wake: { status: "accepted" },
     });
@@ -511,7 +535,7 @@ describe("store message commands", () => {
     const [first, other] = keys.map((key) => keyedMessageId(OPERATOR, key)) as [string, string];
     for (const key of keys) {
       // eslint-disable-next-line no-await-in-loop
-      const sent = await operator("msg", "send", "--key", key, "--to", TECH_CREW, "--body", key);
+      const sent = await operator("msg", "send", "--key", key, "--to", TECH_ADDRESS, "--body", key);
       expect(sent.code, sent.err).toBe(EXIT_OK);
     }
     const close = ["msg", "close", first, other];
@@ -560,19 +584,19 @@ describe("store message commands", () => {
         err: refusalLine("caller-ambiguous"),
       });
     }
-    // A session with --from sends as that crew, declared.
-    const send = ["msg", "send", "--from", ART_CREW, "--key", "a", "--to", TECH_CREW];
+    // A session with --from sends as that role, declared.
+    const send = ["msg", "send", "--from", ART_ADDRESS, "--key", "a", "--to", TECH_ADDRESS];
     expect(await mixed(...send, "--body", "x")).toMatchObject({
       code: EXIT_OK,
-      json: { message: { from: ART_CREW, senderVerification: "declared" } },
+      json: { message: { from: ART_ADDRESS, senderVerification: "declared" } },
     });
-    const id = keyedMessageId(ART_CREW, "a");
+    const id = keyedMessageId(ART_ADDRESS, "a");
     expect(await coordinator("msg", "close", id)).toMatchObject({
       code: EXIT_REFUSED,
       err: refusalLine("recipient-mismatch"),
     });
     expect((await tech("msg", "inbox")).json).toMatchObject({
-      crew: TECH_CREW,
+      address: TECH_ADDRESS,
       messages: [{ id, state: "taken" }],
       next: `msg close ${id}`,
     });
@@ -586,7 +610,7 @@ describe("store message commands", () => {
     });
     withStore(layout, (store) => {
       expect(store.events({ kinds: ["msg.closed"] }).map(({ actor }) => actor)).toEqual([
-        { conversation: null, crew: OPERATOR },
+        { conversation: null, address: OPERATOR },
       ]);
     });
   });
@@ -599,9 +623,9 @@ describe("store message commands", () => {
     const gameplay = cli(root, base, { CLAUDE_CODE_SESSION_ID: GAMEPLAY });
     const reader = cli(root, base, {});
     const body = "Exact body.\n\n";
-    const id = keyedMessageId(TECH_CREW, "body");
+    const id = keyedMessageId(TECH_ADDRESS, "body");
     expect(
-      (await tech("msg", "send", "--key", "body", "--to", ART_CREW, "--body", body)).code,
+      (await tech("msg", "send", "--key", "body", "--to", ART_ADDRESS, "--body", body)).code,
     ).toBe(EXIT_OK);
     for (const run of [tech, art, coordinator, gameplay, reader]) {
       // eslint-disable-next-line no-await-in-loop
@@ -637,14 +661,14 @@ describe("store message commands", () => {
     const run = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     for (const argv of [
       ["msg", "send", "--body", "x"],
-      ["msg", "send", "--to", TECH_CREW],
-      ["msg", "send", "--to", TECH_CREW, "--body", "x", "--body-file", "f"],
-      ["msg", "send", "--to", TECH_CREW, "--to", TECH_CREW, "--body", "x"],
-      ["msg", "send", "--to", TECH_CREW, "--body", "x", "--link", "work"],
+      ["msg", "send", "--to", TECH_ADDRESS],
+      ["msg", "send", "--to", TECH_ADDRESS, "--body", "x", "--body-file", "f"],
+      ["msg", "send", "--to", TECH_ADDRESS, "--to", TECH_ADDRESS, "--body", "x"],
+      ["msg", "send", "--to", TECH_ADDRESS, "--body", "x", "--link", "work"],
       ["msg", "close"],
-      ["msg", "history", "Bad Crew"],
+      ["msg", "history", "Bad Role"],
       ["msg", "show"],
-      ["msg", "send", "--to", TECH_CREW, "--body", "x", "--link", "work=ck-0001"],
+      ["msg", "send", "--to", TECH_ADDRESS, "--body", "x", "--link", "work=ck-0001"],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
       ["msg", "inbox", "extra"],

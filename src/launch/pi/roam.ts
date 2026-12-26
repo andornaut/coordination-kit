@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
-import type { CrewEntry, CrewList, SessionEntry } from "../coordination.ts";
+import type { RoleEntry, SessionEntry, SessionList } from "../coordination.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import { harnessMode } from "../sessions/plan.ts";
 import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
@@ -34,8 +34,8 @@ export class MissingPiRoam extends Error {
 const sockets = new Map<string, string>();
 
 /**
- * Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously. Each
- * child process has MS to answer.
+ * Send REQUEST to the Pi Roam server NAME, and return its reply. The planning reads synchronously.
+ * Each child process has MS to answer.
  */
 export function askPiRoam(name: string, request: RoamRequest, ms = REQUEST_MS): unknown {
   const options = { encoding: "utf8", timeout: ms } as const;
@@ -91,7 +91,7 @@ export function startPiRoam(name: string, env: Env): void {
 /** The reply of the workspace's Pi Roam server to REQUEST, or an error that says what to do. */
 export function piRoam(
   ports: SystemPorts,
-  { root }: Pick<CrewList, "root">,
+  { root }: Pick<SessionList, "root">,
   settings: SessionSettings,
   request: RoamRequest,
 ): Record<string, unknown> {
@@ -126,13 +126,13 @@ export function piRoam(
 /** The sessions ENTRIES as their server reports them. An archived one is stopped. */
 export function observePiRoam(
   ports: SystemPorts,
-  crewList: CrewList,
+  sessionList: SessionList,
   settings: SessionSettings,
   entries: SessionEntry[],
 ): Session[] {
-  const sessions = entries.map(({ conversation, crew, cwd, lead, name }) => ({
+  const sessions = entries.map(({ address, conversation, cwd, lead, name }) => ({
     name,
-    crew,
+    address,
     lead,
     harness: "pi-roam" as const,
     conversation,
@@ -142,7 +142,7 @@ export function observePiRoam(
   let found: unknown;
   try {
     const ids = sessions.map(({ conversation }) => conversation);
-    found = piRoam(ports, crewList, settings, { op: "list", sessions: ids }).sessions;
+    found = piRoam(ports, sessionList, settings, { op: "list", sessions: ids }).sessions;
     if (!Array.isArray(found) || !found.every(isRecord)) {
       throw new Error("Unexpected reply of the Pi Roam server");
     }
@@ -177,7 +177,7 @@ export function observePiRoam(
           state: "blocked",
           reason:
             `Pi Roam has no session ${session.conversation}. ` +
-            `Run crew leave ${session.name}, then crew start to create another session`,
+            `Run session leave ${session.name}, then session start to create another session`,
         };
       default:
         return {
@@ -193,37 +193,37 @@ export function observePiRoam(
 }
 
 /**
- * Restore the archived SESSION, or keep the live one, and give it its name. IS-NEW is whether `start`
- * just created it.
+ * Restore the archived SESSION, or keep the live one, and give it its name. IS-NEW is whether
+ * `start` just created it.
  */
 export function launchPiRoam(
   ports: SystemPorts,
-  crewList: CrewList,
+  sessionList: SessionList,
   settings: SessionSettings,
   session: Session,
   isNew: boolean,
 ): Session {
   const { conversation, name, state } = session;
   if (state === "dead") {
-    piRoam(ports, crewList, settings, { op: "restore", session: conversation });
+    piRoam(ports, sessionList, settings, { op: "restore", session: conversation });
   }
   if (state === "dead" || session.missingMarkers) {
-    piRoam(ports, crewList, settings, { op: "name", session: conversation, name });
+    piRoam(ports, sessionList, settings, { op: "name", session: conversation, name });
   }
   const launched = state === "dead" || isNew;
   return { ...session, action: launched ? "started" : "kept" };
 }
 
 /**
- * The Pi Roam project of CREW's sessions: its app, or for the crew of a single-crew app the one project of
- * the workspace, named after the root's own app or else the root.
+ * The Pi Roam project of ADDRESS's sessions: its project, or for the role of a single-role project
+ * the one project of the workspace, named after the root's own project or else the root.
  */
-export function roamProject({ crews, root }: CrewList, crew: CrewEntry): string {
-  if (crew.codexNativeCwd !== root) {
-    return crew.app;
+export function roamProject({ roles, root }: SessionList, role: RoleEntry): string {
+  if (role.codexNativeCwd !== root) {
+    return role.project;
   }
   return (
-    Object.values(crews).find(({ cwd }) => cwd === root)?.app ??
+    Object.values(roles).find(({ cwd }) => cwd === root)?.project ??
     basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
   );
 }

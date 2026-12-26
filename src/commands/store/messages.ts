@@ -18,8 +18,8 @@ import {
 } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { RegistryCrewUnconfigured, RegistryInvalid } from "../../registry/store.ts";
-import { historyCrews, rootRecipient } from "../../store/addresses.ts";
+import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
+import { historyAddresses, rootRecipient } from "../../store/addresses.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { RECORD_ID } from "../../store/decisions/questions.ts";
 import type { Origin } from "../../store/messages/messages.ts";
@@ -131,7 +131,7 @@ function sendRequest(args: readonly string[]) {
   }
   const harness = text(values, "harness");
   if (harness !== undefined && (to === undefined || to.includes(":"))) {
-    throw new Usage("--harness needs --to with an app or crew");
+    throw new Usage("--harness needs --to with a project or role");
   }
   const linked = links(values);
   // A work item lives in the sender's root, which the other workspace's commands do not read.
@@ -140,7 +140,7 @@ function sendRequest(args: readonly string[]) {
     (from !== undefined || to?.includes(":") === true || linked.some(isWork))
   ) {
     throw new Usage(
-      "--workspace takes an optional --to ADDRESS or --session, and no --from, APP:WORK_ID or work link",
+      "--workspace takes an optional --to ADDRESS or --session, and no --from, PROJECT:WORK_ID or work link",
     );
   }
   const target: Addressee | undefined =
@@ -178,8 +178,8 @@ function fromWorkspace(path: string, error: unknown): unknown {
   if (error instanceof ConfigInvalid || error instanceof RegistryInvalid) {
     return named(error.issues.join("; "));
   }
-  if (error instanceof RegistryCrewUnconfigured) {
-    return named(`a session of the unconfigured crew ${error.key}`);
+  if (error instanceof RegistryRoleUnconfigured) {
+    return named(`a session of the unconfigured role ${error.key}`);
   }
   if (error instanceof StoreError && UNREADABLE_CODES.has(error.code)) {
     return named(error.code);
@@ -228,12 +228,12 @@ function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
 
 /**
  * The sender of a message to another workspace, never refused: the operator without a session
- * variable, else the session's crew in its own root, or an unknown session when its crew cannot be
+ * variable, else the session's role in its own root, or an unknown session when its role cannot be
  * found, so that the message never reads as the user's.
  */
 function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
   const layout = own?.layout ?? undefined;
-  const unknown = { crew: null, root: own?.root ?? null, session: null };
+  const unknown = { address: null, root: own?.root ?? null, session: null };
   try {
     if (sessionOf(io.env, layout) === null) {
       return "operator";
@@ -247,7 +247,7 @@ function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "oper
       layout,
     );
     return {
-      crew: actor.crew!,
+      address: actor.address!,
       root: layout.root,
       session: (actor as SessionActor).session,
     };
@@ -278,7 +278,7 @@ function workspaceContext(io: Parameters<Handler>[0], layout: Layout): StoreServ
   };
 }
 
-/** `--to APP:WORK_ID` addresses the open item's crew. */
+/** `--to PROJECT:WORK_ID` addresses the open item's role. */
 function addressee(context: ReturnType<typeof storeContext>, send: Addressee): Addressee {
   if (!("to" in send) || !send.to.includes(":")) {
     return send;
@@ -286,7 +286,7 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
   const item = workReference(context, "--to", send.to);
   const [repository, id] = item.split(":") as [string, string];
   const { owner } = openWorkTarget(systemGit(context.env), context.layout, { id, repository });
-  return { crew: owner, item };
+  return { address: owner, item };
 }
 
 /** The descriptor that `--body-file -` reads. */
@@ -329,7 +329,7 @@ export const msgSend: Handler = async (io, root, args) => {
       if (
         own === null ||
         own.root !== layout.root ||
-        (elsewhere !== "operator" && elsewhere.crew === null)
+        (elsewhere !== "operator" && elsewhere.address === null)
       ) {
         const context = workspaceContext(io, layout);
         try {
@@ -387,10 +387,10 @@ export const msgHistory: Handler = storeVerb(
       ...(addresses.length === 0
         ? {}
         : {
-            crews: [
+            roles: [
               ...new Set(
                 addresses.flatMap((address) =>
-                  historyCrews(context.layout, wellFormedAddress(address), "address-unknown"),
+                  historyAddresses(context.layout, wellFormedAddress(address), "address-unknown"),
                 ),
               ),
             ],

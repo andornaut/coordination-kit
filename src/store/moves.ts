@@ -1,9 +1,10 @@
-// The store side of a move of apps between workspaces. A journal is append-only, so the store that the apps leave ends
-// their open items and the other one records copies of the events that opened them. The plan of a
-// move in progress is a private file: from the event that ends the items on, a rerun finishes it.
+// The store side of a move of projects between workspaces. A journal is append-only, so the store
+// that the projects leave ends their open items and the other one records copies of the events that
+// opened them. The plan of a move in progress is a private file: from the event that ends the items
+// on, a rerun finishes it.
 import { join, resolve } from "node:path";
 
-import { ELSEWHERE, RESERVED_CREWS, splitCrewKey } from "../core/address.ts";
+import { ELSEWHERE, RESERVED_ADDRESSES, splitAddress } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
@@ -22,19 +23,22 @@ import {
   type StoredEvent,
 } from "./types.ts";
 
-/** The open items of the moved apps: their IDs, work as `APP:WORK_ID`, and the events that open them. */
+/**
+ * The open items of the moved projects: their IDs, work as `PROJECT:WORK_ID`, and the events that
+ * open them.
+ */
 export type MovedItems = Readonly<Record<MovedList, readonly string[]>> & {
   readonly events: readonly EventInput[];
 };
 
 export interface MovePlan extends MovedItems {
   readonly id: string;
-  readonly apps: readonly string[];
+  readonly projects: readonly string[];
   /** The absolute roots. */
   readonly from: string;
   readonly to: string;
   readonly sessions: readonly SessionRecord[];
-  /** Each app's raw entry for the configuration of `to`. */
+  /** Each project's raw entry for the configuration of `to`. */
   readonly entries: Readonly<Record<string, Record<string, unknown>>>;
   /** The instruction files to copy. */
   readonly copies: readonly { readonly from: string; readonly to: string }[];
@@ -44,7 +48,8 @@ export interface MovePlan extends MovedItems {
 
 const moveKey = ({ id }: Pick<MovePlan, "id">) => `${MOVE_KIND}:${id}`;
 
-export const moveFile = (layout: Pick<Layout, "varDir">) => join(layout.varDir, "app-move.json");
+export const moveFile = (layout: Pick<Layout, "varDir">) =>
+  join(layout.varDir, "project-move.json");
 
 export function hasMove(store: Store, plan: MovePlan): boolean {
   return store.event(moveKey(plan)) !== undefined;
@@ -65,11 +70,11 @@ export function movePending({ entries, to }: MovePlan): ReasonedStoreError {
   );
   return new ReasonedStoreError(
     "move-pending",
-    reasonLine(`finish it first in ${to}: app add ${[...paths].join(" ")} --move`),
+    reasonLine(`finish it first in ${to}: project add ${[...paths].join(" ")} --move`),
   );
 }
 
-/** The roots that apps moved from into this store. */
+/** The roots that projects moved from into this store. */
 export function arrivalRoots(store: Store): string[] {
   const roots = store.events({ kinds: [MOVE_KIND] }).map(({ payload }) => payload.from);
   return [...new Set(roots)].filter((root) => typeof root === "string");
@@ -84,15 +89,16 @@ export function refusePendingMove(layout: Layout, store: Store): void {
 }
 
 /**
- * The open items of `apps`, whose events the move `id` out of the root `from` copies to `target`.
+ * The open items of `projects`, whose events the move `id` out of the root `from` copies to
+ * `target`.
  */
 export function openMovedItems(
   store: Store,
   target: Store,
-  { apps, from, id }: Pick<MovePlan, "apps" | "from" | "id">,
+  { from, id, projects }: Pick<MovePlan, "projects" | "from" | "id">,
   sessions: readonly SessionRecord[],
 ): MovedItems {
-  const moves = (crew: unknown) => apps.includes(splitCrewKey(crew as string).app);
+  const moves = (address: unknown) => projects.includes(splitAddress(address as string).project);
   const copies: { readonly event: EventInput; readonly seq: number }[] = [];
   const copy = (
     { actor, at, key, kind, payload, seq }: StoredEvent,
@@ -104,22 +110,22 @@ export function openMovedItems(
     copies.push({ event: used ? { ...event, key: `${event.key}:${id}` } : event, seq });
   };
 
-  /** A sender that stays reads as a crew of the other workspace `from`. */
+  /** A sender that stays reads as a role of the other workspace `from`. */
   const sender = ({ payload }: StoredEvent): Partial<EventInput> => {
-    const crew = payload.from as string;
-    if (RESERVED_CREWS.includes(crew) || moves(crew)) {
+    const address = payload.from as string;
+    if (RESERVED_ADDRESSES.includes(address) || moves(address)) {
       return {};
     }
     const { bySession, ...rest } = payload;
     const session = bySession === undefined ? {} : { fromSession: bySession };
     return {
-      actor: { conversation: null, crew: ELSEWHERE },
-      payload: { ...rest, from: ELSEWHERE, fromCrew: crew, fromRoot: from, ...session },
+      actor: { address: ELSEWHERE, conversation: null },
+      payload: { ...rest, from: ELSEWHERE, fromAddress: address, fromRoot: from, ...session },
     };
   };
 
   const messages = messageRows(store, null, OPEN_MESSAGE_STATES).filter((row) =>
-    moves(row.to_crew),
+    moves(row.to_address),
   );
   for (const row of messages) {
     const sent = store.eventAt(Number(row.sent_seq))!;
@@ -135,7 +141,7 @@ export function openMovedItems(
 
   const questions = store.index
     .rows("questions")
-    .filter(({ crew, state }) => state === "pending" && moves(crew));
+    .filter(({ address, state }) => state === "pending" && moves(address));
   for (const row of questions) {
     const opened = store.eventAt(Number(row.opened_seq))!;
     copy(opened, { payload: { ...opened.payload, session: row.session ?? null } });
@@ -145,7 +151,7 @@ export function openMovedItems(
     .rows("work")
     .filter(
       ({ finished_at, repository, started_at }) =>
-        apps.includes(repository as string) && started_at !== null && finished_at === null,
+        projects.includes(repository as string) && started_at !== null && finished_at === null,
     );
   for (const row of work) {
     const events = store
@@ -192,32 +198,32 @@ export function takenItem(store: Store, items: MovedItems): string | undefined {
 }
 
 function movePayload(plan: MovePlan): JsonObject {
-  const { apps, messages, questions, work } = plan;
-  // Objects with `app`, which a later rename maps.
-  return { apps: apps.map((app) => ({ app })), messages, questions, work };
+  const { messages, projects, questions, work } = plan;
+  // Objects with `project`, which a later rename maps.
+  return { messages, projects: projects.map((project) => ({ project })), questions, work };
 }
 
-/** End the items and sessions of the moved apps in the store they leave, once per move. */
-export function departApps(store: Store, actor: Actor, plan: MovePlan): void {
+/** End the items and sessions of the moved projects in the store they leave, once per move. */
+export function departProjects(store: Store, actor: Actor, plan: MovePlan): void {
   store.transaction(() => {
     if (hasMove(store, plan)) {
       return;
     }
     const payload = { ...movePayload(plan), to: plan.to };
     store.record({ actor, key: moveKey(plan), kind: MOVE_KIND, payload });
-    for (const { crew, name } of plan.sessions) {
+    for (const { address, name } of plan.sessions) {
       store.record({
         actor,
         key: `session.left:${name}:${plan.id}`,
         kind: "session.left",
-        payload: { crew, lead: null, session: name },
+        payload: { address, lead: null, session: name },
       });
     }
   });
 }
 
-/** Open the items in the store the apps join, once per move. */
-export function arriveApps(store: Store, actor: Actor, plan: MovePlan): void {
+/** Open the items in the store the projects join, once per move. */
+export function arriveProjects(store: Store, actor: Actor, plan: MovePlan): void {
   store.transaction(() => {
     if (hasMove(store, plan)) {
       return;

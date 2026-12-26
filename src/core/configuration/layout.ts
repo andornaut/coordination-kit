@@ -1,5 +1,5 @@
-// The configuration and ignored state paths of a Coordination Kit root. A single project and a
-// workspace of many apps share one layout.
+// The configuration and ignored state paths of a Coordination Kit root. A standalone root and a
+// workspace of many projects share one layout.
 import { lstatSync } from "node:fs";
 import { normalize, resolve } from "node:path";
 
@@ -13,11 +13,11 @@ import {
 } from "./config.ts";
 
 export {
-  appCrewKeys,
-  type AppEntry,
-  appOfCrew,
   CONFIG_FILE_NAME,
-  crewKeys,
+  projectAddresses,
+  type ProjectEntry,
+  projectOfAddress,
+  roleAddresses,
   STATE_DIR_NAME,
   validateConfig,
   type WorkspaceConfig,
@@ -41,7 +41,10 @@ export class ConfigInvalid extends ValidationError {
   }
 }
 
-/** The validated configuration in `configFile`, else ConfigInvalid. A read failure is a JsonFileError. */
+/**
+ * The validated configuration in `configFile`, else ConfigInvalid. A read failure is a
+ * JsonFileError.
+ */
 export function readConfig(configFile: string): WorkspaceConfig {
   let value: unknown;
   try {
@@ -81,34 +84,43 @@ export function loadLayout(workspaceRoot: string): Layout {
   };
 }
 
-/** Whether a relative app path such as `.`, `./` or `app/..` normalizes to the root itself. */
+/**
+ * Whether a relative project path such as `.`, `./` or `project/..` normalizes to the root itself.
+ */
 function atRoot(path: string): boolean {
   return normalize(path).replace(/\/+$/u, "") === ".";
 }
 
-/** The app whose path resolves to the root, such as `.` or `./`, or null when none or several do. */
-export function rootApp(layout: { readonly config: Pick<WorkspaceConfig, "apps"> }): string | null {
-  const apps = Object.entries(layout.config.apps).filter(([, app]) => atRoot(app.path));
-  return apps.length === 1 ? apps[0]![0] : null;
-}
-
-/** The app of a single project: the only configured app, at the root. */
-export function projectApp(layout: {
-  readonly config: Pick<WorkspaceConfig, "apps">;
+/**
+ * The project whose path resolves to the root, such as `.` or `./`, or null when none or several
+ * do.
+ */
+export function rootProject(layout: {
+  readonly config: Pick<WorkspaceConfig, "projects">;
 }): string | null {
-  const apps = Object.entries(layout.config.apps);
-  return apps.length === 1 && atRoot(apps[0]![1].path) ? apps[0]![0] : null;
+  const projects = Object.entries(layout.config.projects).filter(([, project]) =>
+    atRoot(project.path),
+  );
+  return projects.length === 1 ? projects[0]![0] : null;
 }
 
-/** A single project's configuration with its app and crew keys. */
-export interface ProjectSettings extends WorkspaceConfig {
-  readonly project: { readonly id: string; readonly crews: readonly string[] };
+/** The project of a standalone root: the only configured project, at the root. */
+export function standaloneProject(layout: {
+  readonly config: Pick<WorkspaceConfig, "projects">;
+}): string | null {
+  const projects = Object.entries(layout.config.projects);
+  return projects.length === 1 && atRoot(projects[0]![1].path) ? projects[0]![0] : null;
 }
 
-/** The settings of a single project, or undefined for a workspace of several apps. */
-export function projectSettings(layout: Pick<Layout, "config">): ProjectSettings | undefined {
-  const id = projectApp(layout);
+/** A standalone root's configuration with its project and addresses. */
+export interface StandaloneSettings extends WorkspaceConfig {
+  readonly project: { readonly id: string; readonly roles: readonly string[] };
+}
+
+/** The settings of a standalone root, or undefined for a workspace of several projects. */
+export function standaloneSettings(layout: Pick<Layout, "config">): StandaloneSettings | undefined {
+  const id = standaloneProject(layout);
   return id === null
     ? undefined
-    : { ...layout.config, project: { crews: layout.config.apps[id]!.crews, id } };
+    : { ...layout.config, project: { id, roles: layout.config.projects[id]!.roles } };
 }

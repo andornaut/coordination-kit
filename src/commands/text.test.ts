@@ -9,17 +9,17 @@ import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.t
 import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
 import { JOIN_INSTRUCTIONS } from "./joinInstructions.ts";
-import { initWorkspaceText } from "./project/initText.ts";
-import { closeText, listText, otherApps } from "./workText.ts";
+import { initWorkspaceText } from "./setup/initText.ts";
+import { closeText, listText, otherProjects } from "./workText.ts";
 
-const TECH_CREW = `${GAME}/tech`;
-const ART_CREW = `${GAME}/art`;
+const TECH_ADDRESS = `${GAME}/tech`;
+const ART_ADDRESS = `${GAME}/art`;
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const UUID = /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/u;
 
 function setup() {
   const { base, layout, root } = storeFixture();
-  for (const { path } of Object.values(layout.config.apps)) {
+  for (const { path } of Object.values(layout.config.projects)) {
     execFileSync("git", ["init", "-q", resolve(root, path)]);
   }
   const as = (env: NodeJS.ProcessEnv) =>
@@ -37,25 +37,27 @@ function setup() {
 describe("text output", () => {
   it("says who gets a message, whether it woke them and what became of it", async () => {
     const { coordinator, tech } = setup();
-    const send = ["msg", "send", "--to", TECH_CREW, "--key", "k", "--body", "Go."];
+    const send = ["msg", "send", "--to", TECH_ADDRESS, "--key", "k", "--body", "Go."];
     const sent = await coordinator(...send);
     const id = UUID.exec(sent)![0];
-    const delivery = `Delivery: ${TECH_CREW} sees it at its next inbox check\n`;
-    expect(sent).toBe(`Sent message ${id} to ${TECH_CREW}\n${delivery}`);
+    const delivery = `Delivery: ${TECH_ADDRESS} sees it at its next inbox check\n`;
+    expect(sent).toBe(`Sent message ${id} to ${TECH_ADDRESS}\n${delivery}`);
     expect(await coordinator(...send)).toBe(
-      `Already sent message ${id} to ${TECH_CREW}\n${delivery}`,
+      `Already sent message ${id} to ${TECH_ADDRESS}\n${delivery}`,
     );
-    expect(await coordinator("msg", "send", "--to", TECH_CREW, "--fyi", "--body", "News.")).toMatch(
+    expect(
+      await coordinator("msg", "send", "--to", TECH_ADDRESS, "--fyi", "--body", "News."),
+    ).toMatch(
       new RegExp(
-        `\\nDelivery: for information only; ${TECH_CREW} sees it at its next inbox check\\n$`,
+        `\\nDelivery: for information only; ${TECH_ADDRESS} sees it at its next inbox check\\n$`,
       ),
     );
     await tech("msg", "inbox");
     expect(await coordinator("msg", "show", id)).toContain("\nState: taken by archie-tech\n");
     await tech("msg", "close", id);
-    const history = await tech("msg", "history", TECH_CREW);
+    const history = await tech("msg", "history", TECH_ADDRESS);
     expect(history).toMatch(/^5 events\n/u);
-    expect(history).toContain(` game-coordinator sent ${id} to ${TECH_CREW}\n`);
+    expect(history).toContain(` game-coordinator sent ${id} to ${TECH_ADDRESS}\n`);
     expect(history).toContain(` archie-tech took ${id}, `);
     expect(history).toContain(` archie-tech closed ${id}\n`);
   });
@@ -67,9 +69,9 @@ describe("text output", () => {
     ).toBe(
       "Opened question q-1\nNext: question answer q-1 --text TEXT, with the user's exact reply\n",
     );
-    await coordinator("msg", "send", "--to", ART_CREW, "--body", "Hi.");
+    await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Hi.");
     expect(await operator("question", "list")).toBe(
-      `1 question\n- q-1 of ${ART_CREW}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
+      `1 question\n- q-1 of ${ART_ADDRESS}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
     );
     const status = await operator("status");
     expect(status).toContain("Pick one?\\x1b[2K\n");
@@ -78,7 +80,7 @@ describe("text output", () => {
     expect(answered).toMatch(
       /^Recorded the answer to question q-1\nDecision line for a work file:\n {4}- D<n> .*: A\n/u,
     );
-    expect(answered).toContain(`\n1 message for ${ART_CREW} in its inbox: msg inbox\n`);
+    expect(answered).toContain(`\n1 message for ${ART_ADDRESS} in its inbox: msg inbox\n`);
     expect(await operator("question", "answer", "q-1", "--text", "A")).toMatch(
       /^Already recorded the answer to question q-1\n/u,
     );
@@ -91,52 +93,52 @@ describe("text output", () => {
     );
   });
 
-  it("prints memberships, crews, renames, wakes and the store without registry internals", async () => {
+  it("prints memberships, roles, renames, wakes and the store without registry internals", async () => {
     const { coordinator, operator, root, stranger, tech } = setup();
     const rules = `\nFor agents:\n${JOIN_INSTRUCTIONS}`;
-    expect(await tech("crew", "join")).toBe(
-      `Already a member of ${TECH_CREW} as archie-tech, its lead\n${rules}`,
+    expect(await tech("session", "join")).toBe(
+      `Already a member of ${TECH_ADDRESS} as archie-tech, its lead\n${rules}`,
     );
-    await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
-    expect(await tech("crew", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
-    expect(await stranger("crew", "join", TECH_CREW)).toBe(
-      `Joined ${TECH_CREW} as archie-tech-pi\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
+    await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Go.");
+    expect(await tech("session", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
+    expect(await stranger("session", "join", TECH_ADDRESS)).toBe(
+      `Joined ${TECH_ADDRESS} as archie-tech-pi\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
     );
-    // Sessions of one crew write to each other, and the reply names the session.
+    // Sessions of one role write to each other, and the reply names the session.
     await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");
     expect(await tech("msg", "inbox", "--peek")).toContain(
-      `\nFrom: archie-tech-pi of ${TECH_CREW} (verified)\n` +
+      `\nFrom: archie-tech-pi of ${TECH_ADDRESS} (verified)\n` +
         "Reply: msg send --session archie-tech-pi --body TEXT\n",
     );
-    const crews = await operator("crew", "list");
-    expect(crews).toContain(
-      `- ${TECH_CREW}, default: archie-tech (claude, lead), archie-tech-pi (pi)\n`,
+    const roles = await operator("session", "list");
+    expect(roles).toContain(
+      `- ${TECH_ADDRESS}, default: archie-tech (claude, lead), archie-tech-pi (pi)\n`,
     );
-    expect(crews).not.toMatch(UUID);
-    // The Codex crew's control socket is down, so only the Claude crews pass.
-    const checked = await operator("crew", "check", TECH_CREW);
+    expect(roles).not.toMatch(UUID);
+    // The Codex role's control socket is down, so only the Claude roles pass.
+    const checked = await operator("session", "check", TECH_ADDRESS);
     // A warning prints in the shape of a problem of `check`, with its code, before the count.
     expect(checked).toMatch(
       /\nwarning: archie-tech: [^\n]+ \(conversation-[a-z]+\)\n(?:warning: [^\n]+\n)*\d warnings? in 2 sessions\n$/u,
     );
-    expect(checked).toContain(`- archie-tech of ${TECH_CREW}, claude, stopped\n`);
+    expect(checked).toContain(`- archie-tech of ${TECH_ADDRESS}, claude, stopped\n`);
     expect(await operator("wake", "pause")).toBe(
       "Wakes are paused; messages are still stored\nNext: wake resume\n",
     );
     expect(await operator("status")).toMatch(/paused/u);
     expect(await operator("wake", "resume")).toBe(
-      `Wakes are on\n${TECH_CREW} sees its messages at its next inbox check\n`,
+      `Wakes are on\n${TECH_ADDRESS} sees its messages at its next inbox check\n`,
     );
     const config = join(root, "coordination-kit.json");
-    expect(await operator("crew", "rename", TECH_CREW, `${GAME}/eng`)).toBe(
-      `Renamed crew ${TECH_CREW} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
+    expect(await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`)).toBe(
+      `Renamed role ${TECH_ADDRESS} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
         `Session archie-tech-pi is now archie-eng-pi\nNext: commit ${config}\n`,
     );
-    expect(await tech("crew", "leave")).toBe(
-      `archie-eng left ${GAME}/eng\nThe crew's lead is archie-eng-pi\n`,
+    expect(await tech("session", "leave")).toBe(
+      `archie-eng left ${GAME}/eng\nThe role's lead is archie-eng-pi\n`,
     );
-    expect(await operator("app", "remove", "art-kit")).toBe(
-      `Removed app art-kit\nNext: commit ${config}\n`,
+    expect(await operator("project", "remove", "art-kit")).toBe(
+      `Removed project art-kit\nNext: commit ${config}\n`,
     );
     expect(await operator("store", "verify")).toMatch(
       /^Verified \d+ events; the head is sequence \d+\n$/u,
@@ -160,11 +162,11 @@ describe("text output", () => {
     expect(created).toContain(`Kept ${join(fixture.root, "coordination-kit.json")}\n`);
     expect(created).toContain(`Created ${join(fixture.kit, "AGENTS.md")}\n`);
     expect(created).toContain(`Updated ${join(fixture.kit, ".git/info/exclude")}\n`);
-    expect(created).not.toContain("crew join");
+    expect(created).not.toContain("session join");
     expect(await text("init")).toContain(`Kept ${join(fixture.kit, "AGENTS.md")}\n`);
     const checked = await runCli(fixture.kit, env, ["--root", fixture.root, "check", KIT]);
     expect(checked).toMatchObject({ code: 1, err: "" });
-    // Each problem names its file as APP:PATH; the count closes the report.
+    // Each problem names its file as PROJECT:PATH; the count closes the report.
     expect(checked.out).toMatch(
       /(?:^|\n)error: sample-kit:docs\/work\/sk-0001\.md: status must be .* \(status-invalid\)\n/u,
     );
@@ -173,30 +175,30 @@ describe("text output", () => {
     );
   });
 
-  it("names each app and the store an incomplete work list could not read", () => {
-    const app = (name: string, reason: string | null) => ({
-      app: name,
+  it("names each project and the store an incomplete work list could not read", () => {
+    const project = (name: string, reason: string | null) => ({
+      project: name,
       reason,
       status: reason === null ? "available" : "unavailable",
     });
     expect(
       listText({
-        apps: [app("sample-game", null), app("sample-kit", "app-path-missing")],
+        projects: [project("sample-game", null), project("sample-kit", "project-path-missing")],
         complete: false,
         items: [],
-        [otherApps]: false,
+        [otherProjects]: false,
         store: { reason: "journal-corrupt", status: "unavailable" },
       }),
     ).toBe(
       "No work items\n" +
-        "Incomplete: could not read sample-kit (app-path-missing), the store (journal-corrupt)\n",
+        "Incomplete: could not read sample-kit (project-path-missing), the store (journal-corrupt)\n",
     );
   });
 
   it("prints each change of a work item and the next command", async () => {
     const parent = "sample-game/tech";
     const fixture = liveFixture({
-      game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { owner: parent }) },
+      game: { "sg-0001": workFile("sg-0001", "Parent", "approved", { role: "tech" }) },
       kit: { "sk-0001": workFile("sk-0001", "An item", "approved") },
     });
     const work = (...argv: string[]) =>
@@ -206,11 +208,11 @@ describe("text output", () => {
         PATH: process.env.PATH,
       })("work", ...argv);
     const item = `${KIT}:sk-0001`;
-    const hint = "Only this app's items; --all lists every app's\n";
+    const hint = "Only this project's items; --all lists every project's\n";
     expect(await work("list")).toBe(`1 work item\n- ${item} approved: An item\n${hint}`);
     const all = await work("list", "--all");
     expect(all).toMatch(/^2 work items\n- sample-game:sg-0001 approved: Parent\n/u);
-    expect(all).not.toContain("Only this app's");
+    expect(all).not.toContain("Only this project's");
     // A search says what it searched for, so no match does not read as no open work.
     expect(await work("list", "Absent")).toBe(`No work items matching "Absent"\n${hint}`);
     expect(await work("list", "An item")).toBe(
@@ -224,7 +226,7 @@ describe("text output", () => {
       `${item} is blocked: Waits\nSent ${parent} a message about it\nNext: work unblock ${item}\n`,
     );
     expect(await work("show", "sk-0001")).toBe(
-      `${item}: An item\nWork file: docs/work/sk-0001.md, approved\nCrew: ${KIT}\n` +
+      `${item}: An item\nWork file: docs/work/sk-0001.md, approved\nOwner: ${KIT}\n` +
         `State: blocked\nBlocked: Waits\nFor ${parent} to clear\nParent: sample-game:sg-0001\n` +
         `Session: ${KIT}, which is stopped\n`,
     );
@@ -272,7 +274,7 @@ describe("text output", () => {
     ],
   ])("names the commit whose CI keeps an item open: %s", (sha, where) => {
     const result = {
-      app: "sample",
+      project: "sample",
       ci: {
         runs: [
           { name: "build\nall", state: "failed" as const },
@@ -285,7 +287,7 @@ describe("text output", () => {
       id: "s-0001",
       next: "work close sample:s-0001",
       owner: "sample",
-      schema: 1 as const,
+      schema: 2 as const,
       sync: { code: "work-remote-unreachable", status: "pending" as const },
       workFile: { path: "docs/work/s-0001.md", status: "done" },
     };
@@ -295,10 +297,10 @@ describe("text output", () => {
         configFile: "/w/coordination-kit.json",
         instructions: [],
         kit: null,
-        unavailable: [{ app: "gone", reason: "app-path-missing" }],
+        unavailable: [{ project: "gone", reason: "project-path-missing" }],
       }),
     ).toEqual({
-      err: "warning: gone: skipped: its checkout is unavailable (app-path-missing)\n",
+      err: "warning: gone: skipped: its checkout is unavailable (project-path-missing)\n",
       out: "Kept /w/coordination-kit.json\n",
     });
     // Nothing was closed: the causes go to stderr, and stdout keeps what was recorded.

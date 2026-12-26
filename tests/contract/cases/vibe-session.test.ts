@@ -16,7 +16,7 @@ const fixture = String.raw`
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const [cli, root, cwd, crew, first, second, third, childScript] = process.argv.slice(1);
+const [cli, root, cwd, role, first, second, third, childScript] = process.argv.slice(1);
 process.title = "vibe-rs";
 const markerPath = path.join(root, ".coordination-kit", "vibe-sessions", process.pid + ".json");
 const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
@@ -25,22 +25,22 @@ const run = (args, input, shell = false, where = cwd) => {
   const result = spawnSync(process.execPath, [cli, "--root", root, "--format=json", ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
-const start = (id, source, nativeCwd = cwd) => run(["crew", "join", crew, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
-const end = id => run(["session", "end", crew], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
+const start = (id, source, nativeCwd = cwd) => run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
+const end = id => run(["session", "end", role], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
 const inbox = where => run(["msg", "inbox"], undefined, true, where);
 const report = {};
 report.before = inbox();
 report.start = start(first, "startup");
 report.marker = marker();
-report.child = run(["crew", "join", crew, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
+report.child = run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
-report.list = run(["crew", "list"]);
-report.check = run(["crew", "check", crew]);
+report.list = run(["session", "list"]);
+report.check = run(["session", "check", role]);
 const subdir = path.join(cwd, "subdir");
 fs.mkdirSync(subdir);
 report.inbox = inbox(subdir);
 report.outside = inbox(root);
-report.cross = run(["crew", "join", crew.replace("/tech", "/art")], undefined, true);
+report.cross = run(["session", "join", role.replace("/tech", "/art")], undefined, true);
 fs.writeFileSync(markerPath, JSON.stringify({ ...marker(), startTime: "0" }));
 report.reused = inbox();
 fs.writeFileSync(markerPath, JSON.stringify(report.marker));
@@ -70,7 +70,7 @@ process.on("message", action => {
     // Simulate two active markers from an older writer before the uniqueness fence.
     const stat = fs.readFileSync("/proc/self/stat", "utf8");
     const startTime = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
-    fs.writeFileSync(markerPath, JSON.stringify({ schema: 1, crew, cwd, conversation: first, pid: process.pid, startTime, active: true }));
+    fs.writeFileSync(markerPath, JSON.stringify({ schema: 2, address: role, cwd, conversation: first, pid: process.pid, startTime, active: true }));
     process.send({ reply: inbox() });
   }
   if (action === "end") process.send({ reply: end(first) });
@@ -84,7 +84,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 (async () => {
   const report = { first: start(first, "startup") };
-  const child = spawn(process.execPath, ["-e", childScript, cli, root, cwd, crew, first, second, third], { cwd, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const child = spawn(process.execPath, ["-e", childScript, cli, root, cwd, role, first, second, third], { cwd, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
   const ask = async action => {
     const reply = once(child, "message");
     child.send(action);
@@ -94,11 +94,11 @@ const { once } = require("node:events");
     report.duplicate = await ask("start");
     report.duplicateInbox = await ask("inbox");
     report.rejectedClear = await ask("clear");
-    report.afterRejectedClear = run(["crew", "list"]);
+    report.afterRejectedClear = run(["session", "list"]);
     report.firstInbox = inbox();
     report.ambiguousChild = await ask("activate");
     report.ambiguousParent = inbox();
-    report.ambiguousList = run(["crew", "list"]);
+    report.ambiguousList = run(["session", "list"]);
     report.childEnd = await ask("end");
     report.restoredParent = inbox();
     report.parentEnd = end(first);
@@ -112,7 +112,7 @@ const { once } = require("node:events");
 `;
 
 /**
- * Run `script` with the CLI, the workspace's root and checkout, its tech crew, the three hook IDs
+ * Run `script` with the CLI, the workspace's root and checkout, its tech role, the three hook IDs
  * and `extra`; returns the report it prints.
  */
 function runFixture(ws: Workspace, script: string, ...extra: string[]) {
@@ -141,9 +141,9 @@ function runFixture(ws: Workspace, script: string, ...extra: string[]) {
   return JSON.parse(result.stdout);
 }
 
-/** The Vibe live session of the crew's first session in a `crew list` result. */
-function frontend(list: { json: { crews: Record<string, unknown>[] } }, crew: string) {
-  const found = list.json.crews.find(({ address }) => address === crew) as {
+/** The Vibe live session of the role's first session in a `session list` result. */
+function frontend(list: { json: { roles: Record<string, unknown>[] } }, address: string) {
+  const found = list.json.roles.find((role) => role.address === address) as {
     sessions: { frontend: Record<string, unknown> | null }[];
   };
   return found.sessions[0]!.frontend;
@@ -153,20 +153,20 @@ describe("Vibe native hook wire", () => {
   const workspace = workspaces();
   it("joins on startup, fences inactive and stale evidence, and moves on an exact same-process clear", () => {
     const ws = workspace();
-    const crew = `${ws.game}/tech`;
+    const address = `${ws.game}/tech`;
     const report = runFixture(ws, fixture);
     expect(report.before.err).toContain("caller-unbound");
     expect(report.start).toMatchObject({
       code: 0,
       json: {
-        crew: crew,
+        address: address,
         joined: true,
         session: { conversation: FIRST, harness: "vibe", name: "fixture-tech" },
       },
     });
     expect(report.marker).toMatchObject({
-      schema: 1,
-      crew,
+      schema: 2,
+      address,
       conversation: FIRST,
       cwd: ws.repo,
       active: true,
@@ -175,7 +175,7 @@ describe("Vibe native hook wire", () => {
     });
     expect(report.child.err).toContain("caller-unbound");
     expect(report.afterChild).toEqual(report.marker);
-    expect(frontend(report.list, crew)).toEqual({
+    expect(frontend(report.list, address)).toEqual({
       conversation: FIRST,
       cwd: ws.repo,
       pid: report.marker.pid,
@@ -185,15 +185,15 @@ describe("Vibe native hook wire", () => {
       ok: true,
       sessions: [{ exists: true, running: true, socket: null }],
     });
-    expect(report.inbox).toMatchObject({ code: 0, json: { crew: crew } });
+    expect(report.inbox).toMatchObject({ code: 0, json: { address: address } });
     expect(report.outside.err).toContain("caller-unbound");
-    expect(report.cross.err).toContain("session-in-crew");
+    expect(report.cross.err).toContain("session-in-role");
     expect(report.reused.err).toContain("caller-unbound");
     expect(report.end.json).toMatchObject({
       conversation: FIRST,
-      crew: crew,
+      address: address,
       retired: true,
-      schema: 1,
+      schema: 2,
     });
     expect(report.inactive.active).toBe(false);
     expect(report.inactiveInbox.err).toContain("caller-unbound");
@@ -219,7 +219,7 @@ describe("Vibe native hook wire", () => {
   });
   it("refuses duplicate live UUIDs for both callers and permits retry after the ambiguity clears", () => {
     const ws = workspace();
-    const crew = `${ws.game}/tech`;
+    const address = `${ws.game}/tech`;
     const report = runFixture(ws, duplicateFixture, duplicateChild);
     expect(report.first.code).toBe(0);
     expect(report.duplicate.reply.err).toContain("caller-unbound");
@@ -227,11 +227,11 @@ describe("Vibe native hook wire", () => {
     expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.marker).toBeNull();
-    expect(frontend(report.afterRejectedClear, crew)!.conversation).toBe(FIRST);
+    expect(frontend(report.afterRejectedClear, address)!.conversation).toBe(FIRST);
     expect(report.firstInbox.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
-    expect(frontend(report.ambiguousList, crew)).toBeNull();
+    expect(frontend(report.ambiguousList, address)).toBeNull();
     expect(report.childEnd.reply.json.retired).toBe(true);
     expect(report.restoredParent.code).toBe(0);
     expect(report.parentEnd.json.retired).toBe(true);

@@ -10,14 +10,16 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
   sessions: S[];
   runner: RunnerResult | null;
   wakes: Json | null;
-  /** The output file of the detached process that does the command or a regroup; see runDetached. */
+  /**
+   * The output file of the detached process that does the command or a regroup; see runDetached.
+   */
   detachedOutput?: string;
   problems: Problem[];
 }
 
 /**
- * What start, stop and restart print. `runner` is null when the command left the root's Delivery Kit
- * runner alone, and `wakes` when it left the wake pause alone.
+ * What start, stop and restart print. `runner` is null when the command left the root's Delivery
+ * Kit runner alone, and `wakes` when it left the wake pause alone.
  */
 export function lifecycleReport({
   detachedOutput,
@@ -26,7 +28,7 @@ export function lifecycleReport({
   sessions,
   wakes,
 }: LifecycleReport): Report {
-  return reported(5, {
+  return reported(6, {
     sessions: sessions.map((session) => reportedSession(session)),
     runner,
     wakes,

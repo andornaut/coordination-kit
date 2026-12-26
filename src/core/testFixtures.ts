@@ -27,27 +27,27 @@ export const CLAUDE_COORDINATOR = "00000000-0000-4000-8000-000000000003";
 
 export function coordinatorConfig(): Record<string, unknown> {
   return {
-    apps: {
+    projects: {
       "archies-dog-walks": {
-        crews: ["art", "gameplay", "tech"],
-        defaultCrew: "tech",
+        defaultRole: "tech",
         name: "Archie",
         path: "../archies-dog-walks",
+        roles: ["art", "gameplay", "tech"],
         short: "archie",
       },
       "art-kit": { path: "../art-kit", short: "art-kit" },
       "chibis-way-home": {
-        crews: ["art", "gameplay", "tech"],
-        defaultCrew: "tech",
+        defaultRole: "tech",
         name: "Chibi",
         path: "../chibis-way-home",
+        roles: ["art", "gameplay", "tech"],
         short: "chibi",
       },
       "delivery-kit": { path: "../delivery-kit", short: "delivery" },
       "game-coordinator": { path: ".", short: "coord" },
       "game-kit": { path: "../game-kit" },
     },
-    schema: 3,
+    schema: 4,
   };
 }
 

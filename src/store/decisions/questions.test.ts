@@ -11,9 +11,9 @@ import {
   questionGuard,
 } from "./questions.ts";
 
-const TECH_CREW = "archies-dog-walks/tech";
-const TECH_ACTOR = { conversation: TECH, crew: TECH_CREW };
-const COORDINATOR_ACTOR = { conversation: COORDINATOR, crew: "game-coordinator" };
+const TECH_ADDRESS = "archies-dog-walks/tech";
+const TECH_ACTOR = { conversation: TECH, address: TECH_ADDRESS };
+const COORDINATOR_ACTOR = { conversation: COORDINATOR, address: "game-coordinator" };
 
 function memory(): Store {
   return Store.open(clockAt("2026-11-19T15:00:00.000Z"), ":memory:");
@@ -29,14 +29,14 @@ function codeOf(body: () => unknown): string | undefined {
 }
 
 describe("questions", () => {
-  it("allocates crew-scoped IDs per crew and keeps explicit IDs", () => {
+  it("allocates role-scoped IDs per role and keeps explicit IDs", () => {
     const store = memory();
     const first = openQuestion(store, TECH_ACTOR, { title: "Pick a palette" });
     const second = openQuestion(store, TECH_ACTOR, { title: "Pick a font", work: "ag-0001" });
     const own = openQuestion(store, COORDINATOR_ACTOR, { title: "Policy wording" });
     const explicit = openQuestion(store, TECH_ACTOR, { id: "q-custom-1", title: "Explicit" });
     expect(first.question).toMatchObject({
-      crew: TECH_CREW,
+      address: TECH_ADDRESS,
       id: "q-archies-dog-walks-tech-1",
       state: "pending",
     });
@@ -88,7 +88,7 @@ describe("questions", () => {
       reason: null,
       status: "applied",
     });
-    const numbered = { ...recorded, crew: TECH_CREW, n: 1, work: "ag-0001" };
+    const numbered = { ...recorded, address: TECH_ADDRESS, n: 1, work: "ag-0001" };
     old("question.answered:q-a", "question.answered", { ...numbered, id: "q-a" });
     old("question.answer-recorded:q-b", "question.answer-recorded", { ...recorded, id: "q-b" });
     old("question.answered:q-b", "question.projection", {
@@ -142,13 +142,13 @@ describe("wake guard", () => {
     const store = memory();
     const asker = { ...TECH_ACTOR, session: "tech-2" };
     openQuestion(store, asker, { id: "q-a", title: "Ship it?" });
-    expect(questionGuard(store, TECH_CREW, "tech-2")).toEqual({
-      blocker: { id: "q-a", kind: "question", owner: TECH_CREW },
+    expect(questionGuard(store, TECH_ADDRESS, "tech-2")).toEqual({
+      blocker: { id: "q-a", kind: "question", owner: TECH_ADDRESS },
       reason: "recipient-question-pending",
       status: "blocked",
     });
-    expect(questionGuard(store, TECH_CREW, "tech")).toEqual({ status: "clear" });
+    expect(questionGuard(store, TECH_ADDRESS, "tech")).toEqual({ status: "clear" });
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
-    expect(questionGuard(store, TECH_CREW, "tech-2")).toEqual({ status: "clear" });
+    expect(questionGuard(store, TECH_ADDRESS, "tech-2")).toEqual({ status: "clear" });
   });
 });

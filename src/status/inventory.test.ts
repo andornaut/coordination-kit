@@ -10,8 +10,8 @@ import { type GitRunner, systemGit } from "../core/git.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { workBlock, workClose, workReady, workTake } from "../work/live.ts";
 import {
+  ADDRESSES,
   commit,
-  CREWS,
   GAME,
   IDS,
   itemOf,
@@ -60,8 +60,8 @@ describe("work inventory", () => {
   it("joins each work file on the default branch with its store record", async () => {
     const fixture = liveFixture({
       game: {
-        "sg-0001": workFile("sg-0001", "Assigned to Tech", "approved", { owner: CREWS.tech }),
-        "sg-0002": workFile("sg-0002", "Assigned to Art", "approved", { owner: CREWS.art }),
+        "sg-0001": workFile("sg-0001", "Assigned to Tech", "approved", { role: "tech" }),
+        "sg-0002": workFile("sg-0002", "Assigned to Art", "approved", { role: "art" }),
       },
       kit: {
         "sk-0001": workFile("sk-0001", "Proposed", "proposed"),
@@ -120,9 +120,12 @@ describe("work inventory", () => {
       },
     );
     expect(items["sk-0005"]!.blocked).toBe(true);
-    expect([items["sg-0001"]!.owner, items["sg-0002"]!.owner]).toEqual([CREWS.tech, CREWS.art]);
+    expect([items["sg-0001"]!.owner, items["sg-0002"]!.owner]).toEqual([
+      ADDRESSES.tech,
+      ADDRESSES.art,
+    ]);
     expect(items["sk-0011"]).toEqual({
-      app: KIT,
+      project: KIT,
       assignee: null,
       blocked: false,
       closedAt: TEST_CLOCK().toISOString(),
@@ -141,13 +144,13 @@ describe("work inventory", () => {
       started: true,
       title: null,
     });
-    expect(inventory(fixture.root).apps.find(({ app }) => app === GAME)).toMatchObject({
+    expect(inventory(fixture.root).projects.find(({ project }) => project === GAME)).toMatchObject({
       path: fixture.game,
       status: "available",
     });
   });
 
-  it("reads each app in two Git calls and writes nothing", async () => {
+  it("reads each project in two Git calls and writes nothing", async () => {
     const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "approved") } });
     const calls: string[] = [];
     const real = systemGit({ PATH: process.env.PATH });
@@ -171,8 +174,8 @@ describe("work inventory", () => {
     expect(await main(io, ["--format=json", "work", "list", "--all"])).toBe(EXIT_INVALID);
     expect(io.output().err).toBe("coordination-kit: status-incomplete\n");
     const listed = JSON.parse(io.output().out);
-    expect(listed.apps).toContainEqual(
-      expect.objectContaining({ app: GAME, path: fixture.game, status: "unavailable" }),
+    expect(listed.projects).toContainEqual(
+      expect.objectContaining({ project: GAME, path: fixture.game, status: "unavailable" }),
     );
     expect(listed.items.map(({ id }: { id: string }) => id)).toEqual(["sk-0001"]);
   });

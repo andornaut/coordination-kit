@@ -1,5 +1,5 @@
-// A Claude session that launches in the workspace root and moves to its working directory, through the real
-// commands with a simulated tmux and process table.
+// A Claude session that launches in the workspace root and moves to its working directory, through
+// the real commands with a simulated tmux and process table.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { trustSelection } from "../panes/prompt.ts";
 import { reported } from "../report.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
-import { coordinationKit, crew, type FixtureState } from "../testing/coordinationKit.ts";
+import { coordinationKit, type FixtureState, role } from "../testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { writeSettings } from "../testing/settings.ts";
@@ -25,12 +25,15 @@ import { runStart } from "./start.ts";
 
 /** What `check` reports about the sessions. */
 const check = command(async (ports, { root }) =>
-  reported(1, checkSessions(ports, ports.coordination.crewList(), loadLayout(root).config.launch)),
+  reported(
+    1,
+    checkSessions(ports, ports.coordination.sessionList(), loadLayout(root).config.launch),
+  ),
 );
 const regroup = command(runRegroup);
 const instruct = command(runInstruct);
 const readStatus = command(observeStatus);
-/** start for the Claude sessions of the crews in ARGV. */
+/** start for the Claude sessions of the roles in ARGV. */
 const start = command(runStart, "--harness", "claude");
 
 /** The literal text that a guarded send types, or the name of its key. */
@@ -41,7 +44,10 @@ const typedKeys = (args: string[]): string => {
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
-/** The captured trust dialog NAME for DIRECTORY, with the option that accepts it highlighted for YES. */
+/**
+ * The captured trust dialog NAME for DIRECTORY, with the option that accepts it highlighted for
+ * YES.
+ */
 const trustDialog = (name: "move" | "trust", directory: string, yes = false): string => {
   const text = readFileSync(
     new URL(`../testing/dialogs/claude-${name}.txt`, import.meta.url),
@@ -54,14 +60,14 @@ const trustDialog = (name: "move" | "trust", directory: string, yes = false): st
 const promptOf = (text = "") => `────\n\u001b[39m❯\u00a0${text}\n────\n  ? for shortcuts`;
 
 /**
- * `moves` is whether a submitted `/cd` works, and `exits` whether the frontend exits once the channel
- * dialog is confirmed.
+ * `moves` is whether a submitted `/cd` works, and `exits` whether the frontend exits once the
+ * channel dialog is confirmed.
  */
 function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "working-directory-move-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, "workspace");
-  const cwd = join(dir, "app");
+  const cwd = join(dir, "project");
   mkdirSync(root);
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   installKit(root);
@@ -71,7 +77,9 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const state: FixtureState = {
     root,
     revision: 1,
-    crews: [crew("app", { cwd, claudeLaunchCwd: root }, { harness: "claude", conversation: id })],
+    roles: [
+      role("project", { cwd, claudeLaunchCwd: root }, { harness: "claude", conversation: id }),
+    ],
   };
   const world = {
     moves,
@@ -111,8 +119,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const pane: Pane = {
     pane: "%1",
     tmuxSession: "claude-fixture",
-    window: "app",
-    name: "app",
+    window: "project",
+    name: "project",
     harness: "claude",
     conversation: id,
     frontends: [process],
@@ -237,7 +245,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
 
 test("start launches in the root, and instructs the session only in its working directory", async (t) => {
   const { cwd, launches, root, run, sent, typed } = workspace(t, { moves: true });
-  const { code, report } = await run(start, "app");
+  const { code, report } = await run(start, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], root);
@@ -246,7 +254,7 @@ test("start launches in the root, and instructs the session only in its working 
   assert.ok(launch!.at(-1)!.includes(`--settings ${settings} --mcp-config`));
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
   assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
-  assert.match(JSON.parse(readFileSync(settings, "utf8")).autoMemoryDirectory, /-app\/memory$/);
+  assert.match(JSON.parse(readFileSync(settings, "utf8")).autoMemoryDirectory, /-project\/memory$/);
   assert.deepEqual(
     sent.map((message) => message.cwd),
     [cwd],
@@ -255,66 +263,66 @@ test("start launches in the root, and instructs the session only in its working 
   assert.equal(session.state, "live");
   assert.equal(session.launchCwd, root);
   assert.equal(session.startupMessage.state, "sent");
-  // The moved session is the crew's live session, and a second start keeps it.
-  const status = await run(readStatus, "--session", "app");
+  // The moved session is the role's live session, and a second start keeps it.
+  const status = await run(readStatus, "--session", "project");
   assert.equal(status.report.sessions[0].state, "live");
-  assert.ok(!status.report.problems.some((found: any) => found.subject === "app"));
-  assert.equal((await run(start, "app")).report.sessions[0].action, "kept");
+  assert.ok(!status.report.problems.some((found: any) => found.subject === "project"));
+  assert.equal((await run(start, "project")).report.sessions[0].action, "kept");
   assert.equal(launches().length, 1);
   assert.equal(sent.length, 1);
 });
 
 test("a session that stays in its launch directory is reported, preserved and not instructed", async (t) => {
   const { cwd, launches, process, root, run, sent, world } = workspace(t);
-  const first = await run(start, "app");
+  const first = await run(start, "project");
   assert.equal(first.code, 1);
   assert.ok(world.now >= 60000 && world.now < 70000, `bounded wait, not ${world.now}`);
   const blocked = (report: any) => {
-    const [found] = report.problems.filter((entry: any) => entry.subject === "app");
+    const [found] = report.problems.filter((entry: any) => entry.subject === "project");
     assert.equal(found.code, "working-directory-not-reached");
     assert.equal(
       found.message.split(". ")[0],
       `The session runs in ${root}, not in its working directory ${cwd}`,
     );
-    assert.match(found.message, /\. Run crew start --session app(?:\. |$)/);
+    assert.match(found.message, /\. Run session start --session project(?:\. |$)/);
     assert.equal(report.sessions[0].state, "blocked");
     assert.equal(Object.hasOwn(report.sessions[0], "problemCode"), false);
   };
   blocked(first.report);
-  blocked((await run(readStatus, "--session", "app")).report);
-  const again = await run(start, "app");
+  blocked((await run(readStatus, "--session", "project")).report);
+  const again = await run(start, "project");
   assert.equal(again.code, 1);
   blocked(again.report);
   assert.equal(launches().length, 1, "a second start launches no duplicate");
-  const unsent = await run(instruct, "--session", "app");
+  const unsent = await run(instruct, "--session", "project");
   assert.equal(unsent.code, 1);
   blocked({ ...unsent.report });
   assert.equal(unsent.report.sessions[0].startupMessage.state, "not-sent");
   assert.deepEqual(sent, []);
   // Only the launch directory has this code: any other directory is an unverified identity.
   process.cwd = "/elsewhere";
-  const elsewhere = (await run(readStatus, "--session", "app")).report.problems;
+  const elsewhere = (await run(readStatus, "--session", "project")).report.problems;
   assert.ok(elsewhere.some((found: any) => found.code === "session-blocked"));
   assert.ok(!elsewhere.some((found: any) => found.code === "working-directory-not-reached"));
   // Once the user moves it, the existing command delivers the instructions.
   process.cwd = cwd;
-  assert.equal((await run(instruct, "--session", "app")).code, 0);
+  assert.equal((await run(instruct, "--session", "project")).code, 0);
   assert.equal(sent.length, 1);
 });
 
 test("a frontend that exits before it moves is blocked without waiting for the timeout", async (t) => {
   const { launches, run, sent, world } = workspace(t, { exits: true });
-  const { code, report } = await run(start, "app");
+  const { code, report } = await run(start, "project");
   assert.equal(code, 1);
   assert.equal(report.problems[0].code, "working-directory-not-reached");
   assert.match(
     report.problems[0].message,
-    /^The session ended before it reached its working directory\. Run crew start --session app$/,
+    /^The session ended before it reached its working directory\. Run session start --session project$/,
   );
   assert.ok(world.now < 10000);
   assert.deepEqual(sent, []);
   // The exited pane is relaunched from the root.
-  await run(start, "app");
+  await run(start, "project");
   assert.equal(launches().at(-1)![0], "respawn-pane");
 });
 
@@ -323,7 +331,7 @@ test("a live session without its instructions is a problem that does not block i
   ports.coordination.sendMessage = async () => {
     throw new Error("store locked");
   };
-  const { code, report } = await run(start, "app");
+  const { code, report } = await run(start, "project");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].state, "live");
   assert.deepEqual(
@@ -334,8 +342,8 @@ test("a live session without its instructions is a problem that does not block i
 
 test("a session whose launch directory is its working directory launches there without a move", async (t) => {
   const { cwd, launches, run, sent, state, typed } = workspace(t);
-  state.crews[0]!.claudeLaunchCwd = cwd;
-  assert.equal((await run(start, "app")).code, 0);
+  state.roles[0]!.claudeLaunchCwd = cwd;
+  assert.equal((await run(start, "project")).code, 0);
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
@@ -346,9 +354,12 @@ test("a session whose launch directory is its working directory launches there w
 test("an unusable working directory or settings file refuses the launch with its own code", async (t) => {
   const { cwd, dir, launches, run, state } = workspace(t);
   const refused = async (code: string) => {
-    for (const { report } of [await run(start, "app"), await run(readStatus, "--session", "app")]) {
+    for (const { report } of [
+      await run(start, "project"),
+      await run(readStatus, "--session", "project"),
+    ]) {
       assert.ok(
-        report.problems.some((found: any) => found.code === code && found.subject === "app"),
+        report.problems.some((found: any) => found.code === code && found.subject === "project"),
       );
     }
     assert.equal((await run(check)).code, 1);
@@ -356,8 +367,8 @@ test("an unusable working directory or settings file refuses the launch with its
   };
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
   await refused("claude-settings-invalid");
-  const unsupported = join(dir, "my app");
-  Object.assign(state.crews[0]!, { cwd: unsupported, codexNativeCwd: unsupported });
+  const unsupported = join(dir, "my project");
+  Object.assign(state.roles[0]!, { cwd: unsupported, codexNativeCwd: unsupported });
   mkdirSync(unsupported);
   await refused("working-directory-unsupported");
 });
@@ -365,7 +376,7 @@ test("an unusable working directory or settings file refuses the launch with its
 test("a rejected root origin is reported only for Remote Control launches from the root", async (t) => {
   const { configure, cwd, root, run, state } = workspace(t);
   const codes = async () => {
-    const status = await run(readStatus, "--session", "app");
+    const status = await run(readStatus, "--session", "project");
     const checked = await run(check);
     return [status, checked].map(({ report }) =>
       report.problems
@@ -375,17 +386,17 @@ test("a rejected root origin is reported only for Remote Control launches from t
   };
   execFileSync("git", ["init", "--quiet", root]);
   const origin = (...args: string[]) => execFileSync("git", ["-C", root, "remote", ...args]);
-  origin("add", "origin", "https://user:SECRET@host/app/.git");
+  origin("add", "origin", "https://user:SECRET@host/project/.git");
   assert.deepEqual(await codes(), [[], []], "Remote Control is off");
   configure(true);
   for (const messages of await codes()) {
     assert.equal(messages.length, 1);
     assert.doesNotMatch(messages[0], /SECRET/);
   }
-  state.crews[0]!.claudeLaunchCwd = cwd;
+  state.roles[0]!.claudeLaunchCwd = cwd;
   assert.deepEqual(await codes(), [[], []], "no session launches from the root");
-  state.crews[0]!.claudeLaunchCwd = root;
-  origin("set-url", "origin", "git@host:owner/app.git");
+  state.roles[0]!.claudeLaunchCwd = root;
+  origin("set-url", "origin", "git@host:owner/project.git");
   assert.deepEqual(await codes(), [[], []], "an accepted origin");
 });
 
@@ -408,7 +419,7 @@ test("the move is typed at an empty prompt or over a suggestion, whatever draws 
       return tmux!(args);
     };
     // eslint-disable-next-line no-await-in-loop
-    assert.equal((await run(start, "app")).code, 0, JSON.stringify(prompt));
+    assert.equal((await run(start, "project")).code, 0, JSON.stringify(prompt));
     assert.equal(typed().length, 2);
   }
 });
@@ -421,14 +432,14 @@ test("a pane that is not ready is never typed in, and the reason names only the 
     [{ copyMode: true }, /in copy mode/],
     [
       { screen: "Do you trust the files in this folder?" },
-      /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run crew start /,
+      /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run session start /,
     ],
     [{ screen: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
   ] as [Partial<ReturnType<typeof workspace>["world"]>, RegExp][]) {
     const { cwd, run, sent, typed, world } = workspace(t, { moves: true });
     Object.assign(world, change);
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(start, "app");
+    const { code, report } = await run(start, "project");
     assert.equal(code, 1);
     assert.equal(report.problems[0].code, "working-directory-not-reached");
     assert.match(report.problems[0].message, reason);
@@ -449,7 +460,7 @@ test("a draft that the user finishes delays the move and does not prevent it", a
       world.prompt = "";
     }
   };
-  assert.equal((await run(start, "app")).code, 0);
+  assert.equal((await run(start, "project")).code, 0);
   assert.equal(typed().length, 2);
   assert.ok(world.submitted >= 20000);
 });
@@ -464,7 +475,7 @@ test("Enter needs exactly the typed command, which is typed once", async (t) => 
     }
     return result;
   };
-  const { report } = await run(start, "app");
+  const { report } = await run(start, "project");
   assert.equal(typed().length, 1);
   assert.equal(report.problems[0].code, "working-directory-not-reached");
   assert.match(report.problems[0].message, /does not hold exactly/);
@@ -481,7 +492,7 @@ test("a command that wraps in a narrow pane is still recognised", async (t) => {
     }
     return result;
   };
-  assert.equal((await run(start, "app")).code, 0);
+  assert.equal((await run(start, "project")).code, 0);
   assert.equal(typed().length, 2);
 });
 
@@ -489,7 +500,7 @@ test("keys that the guard refuses are not counted as typed", async (t) => {
   const { ports, run, typed, world } = workspace(t, { moves: true });
   const { tmux } = ports;
   ports.tmux = (args) => (args[0] === "if-shell" && world.now < 10000 ? "" : tmux!(args));
-  assert.equal((await run(start, "app")).code, 0);
+  assert.equal((await run(start, "project")).code, 0);
   assert.equal(typed().length, 2);
   assert.ok(world.submitted >= 10000);
 });
@@ -505,12 +516,12 @@ test("a start interrupted before the move leaves a session that every command re
       throw new Error("interrupted");
     }
   };
-  await run(start, "app");
+  await run(start, "project");
   ports.sleep = sleep!;
   for (const [command, ...args] of [
-    [readStatus, "--session", "app"],
-    [instruct, "--session", "app"],
-    [start, "app"],
+    [readStatus, "--session", "project"],
+    [instruct, "--session", "project"],
+    [start, "project"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(command, ...args);
@@ -526,23 +537,23 @@ test("the user's yes on the command line answers both trust dialogs, and nothing
   world.untrusted = [root, cwd];
   const command =
     `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
-    `crew start app --harness claude --trust ${root} --trust ${cwd}`;
+    `session start project --harness claude --trust ${root} --trust ${cwd}`;
   const refused = ({ report }: { report: any }, directory: string) => {
     const [found] = report.problems;
     assert.equal(found.code, "directory-not-trusted");
     assert.ok(found.message.startsWith(`claude does not trust ${directory}. Ask the user`));
     assert.ok(found.message.endsWith(command), found.message);
   };
-  refused(await run(start, "app"), root);
+  refused(await run(start, "project"), root);
   // Agreement to another directory is none to this one.
-  refused(await run(start, "app", "--trust", cwd), root);
+  refused(await run(start, "project", "--trust", cwd), root);
   assert.deepEqual(typed(), []);
-  await assert.rejects(run(start, "app", "--trust", "/elsewhere"), /no selected session uses/);
+  await assert.rejects(run(start, "project", "--trust", "/elsewhere"), /no selected session uses/);
   // Each start goes on from the dialog that the one before it left.
-  refused(await run(start, "app", "--trust", root), cwd);
+  refused(await run(start, "project", "--trust", root), cwd);
   assert.deepEqual(typed(), ["Down", "Enter", `/cd ${cwd}`, "Enter"]);
   assert.deepEqual(sent, []);
-  const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+  const { code, report } = await run(start, "project", "--trust", root, "--trust", cwd);
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(typed().slice(4), ["Down", "Enter"]);
   assert.equal(report.sessions[0].action, "continued");
@@ -567,7 +578,7 @@ test("a terminal asks one question for every directory, and only a yes answers t
       return reply;
     };
     // eslint-disable-next-line no-await-in-loop
-    const { code } = await run(start, "app");
+    const { code } = await run(start, "project");
     assert.deepEqual(questions, [
       `Trust ${root}, ${cwd}, with any skills and plugins in there, for claude? [y/N] `,
     ]);
@@ -584,7 +595,7 @@ test("a trust dialog that loses a key gets it again", async (t) => {
     world.world.untrusted = [{ cwd, root }[untrusted]];
     world.world.lost = ["Down", "Enter"];
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+    const { code, report } = await run(start, "project", "--trust", root, "--trust", cwd);
     assert.equal(code, 0, JSON.stringify(report.problems));
     const first = typed().indexOf("Down");
     const keys = typed().slice(first, first + 5);
@@ -594,7 +605,7 @@ test("a trust dialog that loses a key gets it again", async (t) => {
 
 test("no Enter goes to a trust dialog for another directory, or with the other option highlighted", async (t) => {
   const { cwd, root, run, typed, world } = workspace(t, { moves: true });
-  const agreed = ["app", "--trust", root, "--trust", cwd];
+  const agreed = ["project", "--trust", root, "--trust", cwd];
   world.untrusted = [root];
   world.selects = false;
   const stuck = await run(start, ...agreed);
@@ -605,7 +616,7 @@ test("no Enter goes to a trust dialog for another directory, or with the other o
   const other = await run(start, ...agreed);
   assert.match(
     other.report.problems[0].message,
-    /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run crew start /,
+    /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run session start /,
   );
   assert.deepEqual(typed(), keys);
 });
@@ -613,19 +624,19 @@ test("no Enter goes to a trust dialog for another directory, or with the other o
 test("only start answers a trust dialog, and the others name it", async (t) => {
   const { cwd, root, run, typed, world } = workspace(t, { moves: true });
   world.untrusted = [cwd];
-  await run(start, "app");
+  await run(start, "project");
   const before = typed().length;
   for (const [command, ...args] of [
-    [regroup, "--session", "app"],
-    [readStatus, "--session", "app"],
-    [instruct, "--session", "app"],
+    [regroup, "--session", "project"],
+    [readStatus, "--session", "project"],
+    [instruct, "--session", "project"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(command, ...args);
     assert.match(JSON.stringify(report.problems), /Directory-trust prompt is waiting/);
   }
   assert.equal(typed().length, before);
-  assert.equal((await run(start, "app", "--trust", root, "--trust", cwd)).code, 0);
+  assert.equal((await run(start, "project", "--trust", root, "--trust", cwd)).code, 0);
 });
 
 test("start continues a session at the channels dialog or in its launch directory", async (t) => {
@@ -635,7 +646,7 @@ test("start continues a session at the channels dialog or in its launch director
     ports.sleep = async () => {
       throw new Error("interrupted");
     };
-    await run(start, "app").catch(() => {});
+    await run(start, "project").catch(() => {});
     ports.sleep = sleep!;
   };
   await interrupted();
@@ -643,7 +654,7 @@ test("start continues a session at the channels dialog or in its launch director
   await interrupted();
   assert.deepEqual([typed(), sent, world.confirmed], [[], [], true]);
   world.confirmed = false;
-  assert.equal((await run(start, "app")).code, 0);
+  assert.equal((await run(start, "project")).code, 0);
   assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
   assert.equal(sent.length, 1);
   assert.equal(launches().length, 1);
@@ -652,40 +663,40 @@ test("start continues a session at the channels dialog or in its launch director
 test("start submits the move that an interrupted one typed, and no other text", async (t) => {
   const { cwd, run, typed, world } = workspace(t, { moves: true });
   world.prompt = "a question";
-  assert.equal((await run(start, "app")).code, 1);
+  assert.equal((await run(start, "project")).code, 1);
   world.prompt = `/cd ${cwd}x`;
-  assert.equal((await run(start, "app")).code, 1);
+  assert.equal((await run(start, "project")).code, 1);
   assert.deepEqual(typed(), []);
   world.prompt = `/cd ${cwd}`;
-  const { code, report } = await run(start, "app");
+  const { code, report } = await run(start, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(typed(), ["Enter"]);
 });
 
 test("a stranded session that is busy is not typed in", async (t) => {
   const { run, sent, typed, world } = workspace(t);
-  await run(start, "app");
+  await run(start, "project");
   const before = typed().length;
   world.moves = true;
   world.submitted = 0;
   world.screen = "✻ Working (esc to interrupt)";
-  const busy = await run(start, "app");
+  const busy = await run(start, "project");
   assert.match(
     busy.report.problems[0].message,
-    /The session is busy\. Run crew start --session app$/,
+    /The session is busy\. Run session start --session project$/,
   );
   assert.equal(typed().length, before);
   world.screen = "Welcome back";
-  assert.equal((await run(start, "app")).code, 0);
+  assert.equal((await run(start, "project")).code, 0);
   assert.equal(sent.length, 1);
 });
 
 test("a live session whose conversation quotes a trust dialog is kept", async (t) => {
   const { cwd, root, run, typed, world } = workspace(t, { moves: true });
-  await run(start, "app");
+  await run(start, "project");
   const before = typed().length;
   world.screen = trustDialog("trust", root);
-  const { code, report } = await run(start, "app", "--trust", root, "--trust", cwd);
+  const { code, report } = await run(start, "project", "--trust", root, "--trust", cwd);
   assert.equal(code, 0);
   assert.equal(report.sessions[0].action, "kept");
   assert.equal(typed().length, before);

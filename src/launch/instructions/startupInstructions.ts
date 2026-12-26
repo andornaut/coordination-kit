@@ -5,10 +5,10 @@ import { OPERATOR } from "../../core/address.ts";
 import { command } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
-import type { CrewList, Work } from "../coordination.ts";
-import { crewEntry, sessionEntry } from "../crewList.ts";
+import type { SessionList, Work } from "../coordination.ts";
 import { deliverySources } from "../delivery/deliveryRunner.ts";
 import { deliveryCli, installedCli } from "../delivery/installedKits.ts";
+import { roleEntry, sessionEntry } from "../sessionList.ts";
 import { harnessMode } from "../sessions/plan.ts";
 import { writePrivate } from "../sessions/privateFile.ts";
 import type {
@@ -22,11 +22,11 @@ import type {
 import { kitCommand, workspaceLayout } from "../workspace.ts";
 import { settleInstructions } from "./owedInstructions.ts";
 
-/** How the line of crewLine starts. */
-export const CREW_LINE = "Other sessions of the crew: ";
+/** How the line of sessionsLine starts. */
+export const SESSIONS_LINE = "Other sessions of the role: ";
 
 /** An instructions file, verbatim under a heading that names its kind and path, or nothing. */
-function instructionsSection(kind: "App" | "Crew", path: string | null): string {
+function instructionsSection(kind: "Project" | "Role", path: string | null): string {
   if (path === null) {
     return "";
   }
@@ -44,50 +44,52 @@ function instructionsSection(kind: "App" | "Crew", path: string | null): string 
   );
 }
 
-/** The line that names the other sessions of the crew of the session NAME, or null when it has none. */
-export function crewLine(crewList: CrewList, name: string): string | null {
-  const others = crewEntry(crewList, sessionEntry(crewList, name).crew)
+/**
+ * The line that names the other sessions of the role of the session NAME, or null when it has none.
+ */
+export function sessionsLine(sessionList: SessionList, name: string): string | null {
+  const others = roleEntry(sessionList, sessionEntry(sessionList, name).address)
     .sessions.filter((other) => other !== name)
     .map((other) => {
-      const { harness, lead } = sessionEntry(crewList, other);
+      const { harness, lead } = sessionEntry(sessionList, other);
       return `${other} (${harness}${lead ? ", lead" : ""})`;
     });
-  return others.length ? `${CREW_LINE}${others.join(", ")}.` : null;
+  return others.length ? `${SESSIONS_LINE}${others.join(", ")}.` : null;
 }
 
 /**
- * Write a session's startup instructions: facts and commands, and then the app and the crew instructions
- * verbatim, each when it exists. A command of the kit prints the general rules.
+ * Write a session's startup instructions: facts and commands, and then the project and the role
+ * instructions verbatim, each when it exists. A command of the kit prints the general rules.
  */
 export function startupInstructions(
   {
-    crewList,
     ports,
+    sessionList,
     settings,
-  }: { crewList: CrewList; ports: SystemPorts; settings: WorkspaceSettings },
-  session: Pick<Session, "conversation" | "crew" | "cwd" | "harness" | "lead" | "name">,
+  }: { sessionList: SessionList; ports: SystemPorts; settings: WorkspaceSettings },
+  session: Pick<Session, "conversation" | "address" | "cwd" | "harness" | "lead" | "name">,
   { items, lost }: Work,
 ): StartupInstructions {
-  const { root, stateDir } = workspaceLayout(crewList);
+  const { root, stateDir } = workspaceLayout(sessionList);
   const { conversation, cwd, harness, lead, name } = session;
-  const crew = crewEntry(crewList, session.crew);
+  const role = roleEntry(sessionList, session.address);
   const kit = (args: string) => kitCommand(root, ports, args);
-  const delivery = deliverySources(root, crewList, settings).length
+  const delivery = deliverySources(root, sessionList, settings).length
     ? installedCli(root, deliveryCli)
     : null;
-  const others = crewLine(crewList, name);
+  const others = sessionsLine(sessionList, name);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
-    `Session ${name} of crew ${crew.address}, on ${harness}. It has joined the crew: do not run crew join.`,
+    `Session ${name} of role ${role.address}, on ${harness}. It has joined the role: do not run session join.`,
     lead
-      ? "You lead the crew: its messages come to you, unless they name another session or its item."
-      : `${crew.sessions[0]} leads the crew, and the crew's messages go there.`,
+      ? "You lead the role: its messages come to you, unless they name another session or its item."
+      : `${role.sessions[0]} leads the role, and the role's messages go there.`,
     ...(others === null ? [] : [others]),
     `Working directory: ${cwd}`,
     `Permission mode: ${harnessMode(settings, harness)}.`,
-    ...(harness === "codex" && crew.codexNativeCwd !== cwd
+    ...(harness === "codex" && role.codexNativeCwd !== cwd
       ? [
-          `The Codex app lists this conversation under ${crew.codexNativeCwd}. ` +
+          `The Codex app lists this conversation under ${role.codexNativeCwd}. ` +
             "Work only in the working directory.",
         ]
       : []),
@@ -100,17 +102,17 @@ export function startupInstructions(
     ...(delivery !== null && "cli" in delivery
       ? [`Delivery Kit, for delivery: ${command(delivery.cli, root, "help")}`]
       : []),
-    `For the rules of your work, run ${kit("crew join --instructions")}, ` +
+    `For the rules of your work, run ${kit("session join --instructions")}, ` +
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
-      `${kit(`status ${crew.app}`)}, and for how to report it, ${kit("status --instructions")}.`,
+      `${kit(`status ${role.project}`)}, and for how to report it, ${kit("status --instructions")}.`,
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");
   const text =
     facts +
-    instructionsSection("App", crewList.apps[crew.app]?.instructions ?? null) +
-    instructionsSection("Crew", crew.instructions);
+    instructionsSection("Project", sessionList.projects[role.project]?.instructions ?? null) +
+    instructionsSection("Role", role.instructions);
   const hash = sha256Hex(text);
   const instructionsDir = resolve(stateDir, "startup-instructions");
   // A stable name, because the /clear hook of a running session reads it; see writeLaunchSettings.

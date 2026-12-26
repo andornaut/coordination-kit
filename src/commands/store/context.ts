@@ -3,7 +3,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import type { WorkItem } from "../../store/types.ts";
-import { isWorkRef, listApps, resolveItem } from "../../work/apps.ts";
+import { isWorkRef, listProjects, resolveItem } from "../../work/projects.ts";
 import { systemClock, verbFamily, wellFormed } from "../args.ts";
 
 /** Service context with the coordinator layout and the caller's working directory. */
@@ -26,9 +26,9 @@ export function storeContext(
 export const storeVerb = verbFamily(storeContext);
 
 /**
- * The work reference given as `what`, resolved with the one work resolver: `APP:WORK_ID`, or a
- * bare ID in the app holding the working directory, else in the only app. A malformed one is a
- * usage error.
+ * The work reference given as `what`, resolved with the one work resolver: `PROJECT:WORK_ID`, or a
+ * bare ID in the project holding the working directory, else in the only project. A malformed one
+ * is a usage error.
  */
 export function workItem(
   context: StoreServiceContext & { readonly cwd: string },
@@ -36,21 +36,21 @@ export function workItem(
   value: string,
 ): WorkItem {
   const git = systemGit(context.env);
-  const { app, id } = resolveItem(
+  const { id, project } = resolveItem(
     git,
-    listApps(git, context.layout),
+    listProjects(git, context.layout),
     context.cwd,
-    wellFormed(what, value, isWorkRef, "[APP:]ID, such as ck-0001"),
+    wellFormed(what, value, isWorkRef, "[PROJECT:]ID, such as ck-0001"),
   );
-  return { app: app.id, id };
+  return { id, project: project.id };
 }
 
-/** A work reference in its stored form, `APP:WORK_ID`, as messages to an item record it. */
+/** A work reference in its stored form, `PROJECT:WORK_ID`, as messages to an item record it. */
 export function workReference(
   context: StoreServiceContext & { readonly cwd: string },
   what: string,
   value: string,
 ): string {
-  const { app, id } = workItem(context, what, value);
-  return `${app}:${id}`;
+  const { id, project } = workItem(context, what, value);
+  return `${project}:${id}`;
 }

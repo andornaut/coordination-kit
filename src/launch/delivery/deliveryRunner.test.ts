@@ -16,9 +16,9 @@ import {
 } from "./deliveryRunner.ts";
 
 // Real Delivery Kit 31.0.0 output, with Coordination Kit 32.2.0, for one throwaway root at
-// /workspace whose app qual at /workspace/app delivers. dk-check-problem and
-// dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
-// and dk-check-kit-missing at a root without Coordination Kit.
+// /workspace whose project qual at /workspace/project delivers. dk-check-problem and
+// dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without
+// delivery-kit.json and dk-check-kit-missing at a root without Coordination Kit.
 const captured = JSON.parse(
   readFileSync(new URL("../testing/delivery-kit.json", import.meta.url), "utf8"),
 ) as Record<string, { status: number; stdout: string; stderr: string }>;
@@ -38,7 +38,7 @@ function replay(...names: string[]): { calls: string[][]; dk: DkPort } {
   };
 }
 
-test("check carries Delivery Kit's problems with each app as subject, and a runtime error", () => {
+test("check carries Delivery Kit's problems with each project as subject, and a runtime error", () => {
   const passed = deliveryCheck({ ...replay("dk-check"), env }, root);
   assert.deepEqual(passed, {
     report: JSON.parse(captured["dk-check"]!.stdout),
@@ -74,7 +74,10 @@ test("check carries Delivery Kit's problems with each app as subject, and a runt
     { status: 0, stdout: captured["dk-check-problem"]!.stdout },
     { status: 0, stdout: JSON.stringify({ ...report, ok: false }) },
     { status: 0, stdout: JSON.stringify({ ...report, warnings: undefined }) },
-    { status: 0, stdout: JSON.stringify({ ...report, apps: [{ appId: "qual", problems: [] }] }) },
+    {
+      status: 0,
+      stdout: JSON.stringify({ ...report, apps: [{ appId: "qual", problems: [] }] }),
+    },
     { status: 0, stdout: JSON.stringify({ ...report, schema: 2 }) },
     { status: 0, stdout: "" },
   ]) {
@@ -92,9 +95,9 @@ test("status reads the runner with idle, notify and the version it runs", () => 
       identityStatus: "current",
       deliveryKitVersion: "31.0.0",
     },
-    apps: [
+    projects: [
       {
-        app: "qual",
+        project: "qual",
         deliveryMode: "scheduled",
         desiredState: "enabled",
         nextDelivery: "2027-01-01T00:00:00Z",
@@ -130,11 +133,11 @@ test("status reports the last push's CI and deployment, and only known states", 
   const outcome = (delivery: unknown) => {
     status.apps[0].delivery = delivery;
     const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
-    return deliveryDiagnostics({ dk: () => result, env }, root).apps;
+    return deliveryDiagnostics({ dk: () => result, env }, root).projects;
   };
   assert.deepEqual(outcome({ pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha }), [
     {
-      app: "qual",
+      project: "qual",
       deliveryMode: "scheduled",
       desiredState: "enabled",
       nextDelivery: "2027-01-01T00:00:00Z",
@@ -143,7 +146,7 @@ test("status reports the last push's CI and deployment, and only known states", 
   ]);
   assert.deepEqual(outcome({ pushSha, ci: "success", deployment: "disabled" }), [
     {
-      app: "qual",
+      project: "qual",
       deliveryMode: "scheduled",
       desiredState: "enabled",
       nextDelivery: "2027-01-01T00:00:00Z",
@@ -177,27 +180,27 @@ test("status distinguishes configured delivery from persisted runtime controls",
     },
   ];
   const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
-  assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).apps, [
+  assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).projects, [
     {
-      app: "scheduled",
+      project: "scheduled",
       deliveryMode: "scheduled",
       desiredState: "paused",
       nextDelivery: null,
     },
     {
-      app: "resumed",
+      project: "resumed",
       deliveryMode: "one-off",
       desiredState: "enabled",
       nextDelivery: null,
     },
     {
-      app: "unclaimed",
+      project: "unclaimed",
       deliveryMode: "one-off",
       desiredState: null,
       nextDelivery: null,
     },
     {
-      app: "invalid",
+      project: "invalid",
       deliveryMode: null,
       desiredState: null,
       nextDelivery: null,
@@ -280,7 +283,7 @@ test("stop accepts the signal and none receipts and reports its problems", () =>
       {
         code: "deploy-receipt-invalid",
         message: "deploy/prepared.json is invalid",
-        path: "/workspace/.delivery-kit/apps/qual/bus/deploy/prepared.json",
+        path: "/workspace/.delivery-kit/projects/qual/bus/deploy/prepared.json",
         subject: "qual",
       },
     ],
@@ -316,7 +319,7 @@ test("startup requires an exact receipt and the same running PID with its lock",
   const scenarios: [unknown, unknown, RegExp][] = [
     [{ ...START_RECEIPT, started: false }, RUNNING, /exact startup receipt/],
     [{ ...START_RECEIPT, method: "other" }, RUNNING, /exact startup receipt/],
-    [START_RECEIPT, { apps: [] }, /did not describe the runner/],
+    [START_RECEIPT, { projects: [] }, /did not describe the runner/],
     [START_RECEIPT, { runner: { ...RUNNER, identity: { pid: 5152 } } }, /PID differs/],
     [START_RECEIPT, { runner: { ...RUNNER, runnerLockHeld: false } }, /runner lock/],
     [

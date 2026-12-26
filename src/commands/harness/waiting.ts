@@ -17,13 +17,13 @@ export const WAITING_SENDERS = "waiting-senders";
 const TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
-export type WaitingSession = Pick<SessionRecord, "crew" | "name">;
+export type WaitingSession = Pick<SessionRecord, "address" | "name">;
 
-/** The child's side: print the sender of each message that waits for SESSION of CREW. */
+/** The child's side: print the sender of each message that waits for SESSION of ADDRESS. */
 export async function waitingSenders(io: Io, root: string, args: string[]): Promise<number> {
-  const { positionals } = parseOptions({}, args, ["CREW", "SESSION"]);
-  const [crew, name] = positionals as [string, string];
-  io.out(`${JSON.stringify(await storeWaiting(storeContext(io, root), { crew, name }))}\n`);
+  const { positionals } = parseOptions({}, args, ["ADDRESS", "SESSION"]);
+  const [address, name] = positionals as [string, string];
+  io.out(`${JSON.stringify(await storeWaiting(storeContext(io, root), { address, name }))}\n`);
   return EXIT_OK;
 }
 
@@ -31,7 +31,7 @@ export async function waitingSenders(io: Io, root: string, args: string[]): Prom
 export async function askWaitingSenders(
   io: Io,
   root: string,
-  { crew, name }: WaitingSession,
+  { address, name }: WaitingSession,
   signal: AbortSignal,
 ): Promise<readonly string[]> {
   if (io.entry === undefined) {
@@ -39,7 +39,7 @@ export async function askWaitingSenders(
   }
   const asked = promisify(execFile)(
     process.execPath,
-    [io.entry, "--root", root, WAITING_SENDERS, crew, name],
+    [io.entry, "--root", root, WAITING_SENDERS, address, name],
     {
       cwd: root,
       env: withoutServerState(io.env),

@@ -1,13 +1,13 @@
 // Shared store types and errors.
-import { CREW_KEY_PATTERN } from "../core/address.ts";
+import { ADDRESS_PATTERN } from "../core/address.ts";
 import type { Actor } from "../registry/schema.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 
 export type { Actor } from "../registry/schema.ts";
 
 export const STORE_SCHEMA = 1;
-/** A stored crew key: `APP` or `APP/CREW`. */
-export const CREW = CREW_KEY_PATTERN;
+/** A stored address: `PROJECT` or `PROJECT/ROLE`. */
+export const ADDRESS = ADDRESS_PATTERN;
 /** The `prev_hash` of the first event. */
 export const GENESIS = "0".repeat(64);
 /** A dotted lower-case event kind such as `msg.sent`. */
@@ -107,8 +107,8 @@ export interface MessageView {
   readonly id: string;
   readonly from: string;
   /**
-   * The root of the other workspace whose crew `from` is; else null. `from` is
-   * `coordination-kit/workspace` for a session elsewhere whose crew is unknown.
+   * The root of the other workspace whose role `from` is; else null. `from` is
+   * `coordination-kit/workspace` for a session elsewhere whose role is unknown.
    */
   readonly fromRoot: string | null;
   /** The session that sent it, of the root it was sent from; null when none is known. */
@@ -118,11 +118,11 @@ export interface MessageView {
    * `declared` sender and for Coordination Kit itself.
    */
   readonly fromConversation: string | null;
-  /** The crew's address. */
+  /** The role's address. */
   readonly to: string;
   /** The one session it was sent to, else null. */
   readonly session: string | null;
-  /** The `APP:WORK_ID` item it was sent to, else null. */
+  /** The `PROJECT:WORK_ID` item it was sent to, else null. */
   readonly item: string | null;
   /** For information only: it never waits, and the session that reads it closes it. */
   readonly fyi: boolean;
@@ -149,9 +149,9 @@ export interface WorkRef {
   readonly id: string;
 }
 
-/** A work item resolved from a command's work reference: its app ID and work ID. */
+/** A work item resolved from a command's work reference: its project ID and work ID. */
 export interface WorkItem {
-  readonly app: string;
+  readonly project: string;
   readonly id: string;
 }
 

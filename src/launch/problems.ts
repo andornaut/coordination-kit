@@ -1,8 +1,8 @@
-// The problems and warnings that every report lists. Those of the crew check and of Delivery Kit's check
-// keep their own codes, and the file path and line that they give.
+// The problems and warnings that every report lists. Those of the session check and of Delivery
+// Kit's check keep their own codes, and the file path and line that they give.
 import { isRecord, isText } from "../core/validate.ts";
 
-/** The stable problem codes of this layer. docs/reference/launch-commands.md describes each. */
+/** The stable problem codes of this layer. docs/reference/commands.md describes each. */
 export type ProblemCode =
   | "config-invalid"
   | "kit-missing"
@@ -35,11 +35,11 @@ export type ProblemCode =
   | "wakes-not-resumed";
 
 export interface Problem {
-  /** A ProblemCode, or the code of a problem that the crew check or Delivery Kit reports. */
+  /** A ProblemCode, or the code of a problem that the session check or Delivery Kit reports. */
   code: string;
   message: string;
   /**
-   * The most specific thing to fix: a session name, crew address, app, kit or file. The
+   * The most specific thing to fix: a session name, address, project, kit or file. The
    * problems of this layer always have it.
    */
   subject?: string;
@@ -72,10 +72,10 @@ export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
   error instanceof ProblemError ? error.problemCode : undefined;
 
 /** The command that applies the settings and installed kits to the session NAME. */
-export const restartCommand = (name: string): string => `crew restart --session ${name}`;
+export const restartCommand = (name: string): string => `session restart --session ${name}`;
 
 /** The command that starts the session NAME, or goes on with its start. */
-export const startCommand = (name: string): string => `crew start --session ${name}`;
+export const startCommand = (name: string): string => `session start --session ${name}`;
 
 /**
  * Normalise a kit's `problems` or `warnings`: a list of `{code, message, subject?, path?, line?}`.

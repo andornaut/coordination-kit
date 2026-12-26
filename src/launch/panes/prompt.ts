@@ -47,8 +47,8 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
 };
 
 /**
- * Why the session NAME waits at the prompt KIND, with the command that goes on. `start` answers the trust
- * and channels prompts itself, unless it is STARTING, the command that could not.
+ * Why the session NAME waits at the prompt KIND, with the command that goes on. `start` answers the
+ * trust and channels prompts itself, unless it is STARTING, the command that could not.
  */
 export function promptReason(
   kind: Exclude<PaneKind, "none">,
@@ -80,9 +80,9 @@ export function unfinishedReason(reason: string, name: string): string {
 const RULE = /^─{8,}/;
 
 /**
- * Whether LINES end with the dialog in which Claude 2.1.356 asks the user a question: a header such as
- * `Ask · Colour` or `Ask  Fruits   Size   Submit` under a rule, and the keys as the last line. Permission
- * and trust dialogs have no such header.
+ * Whether LINES end with the dialog in which Claude 2.1.356 asks the user a question: a header such
+ * as `Ask · Colour` or `Ask  Fruits   Size   Submit` under a rule, and the keys as the last line.
+ * Permission and trust dialogs have no such header.
  */
 function asksQuestion(lines: string[]): boolean {
   const shown = lines.filter(Boolean);
@@ -119,8 +119,8 @@ export function classifyPane(text: string): PaneKind {
   ) {
     return "trust";
   }
-  // Codex 0.179.0 asks with the first line when it resumes an archived conversation, and shows the second
-  // when a conversation is archived while open.
+  // Codex 0.179.0 asks with the first line when it resumes an archived conversation, and shows the
+  // second when a conversation is archived while open.
   if (
     lines.includes("This conversation is archived") ||
     lines.some((line) => line.startsWith("This thread was archived"))
@@ -134,9 +134,9 @@ export function classifyPane(text: string): PaneKind {
 }
 
 /**
- * The option that Claude's trust dialog for exactly DIRECTORY highlights, or null when TEXT does not end
- * with that dialog. A dialog that also lists what the directory's settings run, or that trusts more,
- * differs. So does one whose path is wrapped or cut short.
+ * The option that Claude's trust dialog for exactly DIRECTORY highlights, or null when TEXT does
+ * not end with that dialog. A dialog that also lists what the directory's settings run, or that
+ * trusts more, differs. So does one whose path is wrapped or cut short.
  */
 export function trustSelection(text: string, directory: string): "no" | "yes" | null {
   const lines = text
@@ -162,16 +162,16 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
 }
 
 /**
- * Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can quote
- * one.
+ * Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can
+ * quote one.
  */
 export const showsDialog = (text: string): boolean =>
   classifyPane(text) !== "none" && !text.split("\n").some((line) => line.startsWith(PROMPT));
 
 /**
- * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live Claude
- * session that waits at a dialog is blocked by it, except at a question, which only the user can answer.
- * See promptReason for STARTING.
+ * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live
+ * Claude session that waits at a dialog is blocked by it, except at a question, which only the user
+ * can answer. See promptReason for STARTING.
  */
 export function namePrompt<
   S extends Pick<Session, "harness" | "name" | "pane" | "reason" | "state" | "waitsForAnswer">,

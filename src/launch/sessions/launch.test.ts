@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import type { Harness } from "../../registry/schema.ts";
-import { crew } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
@@ -30,20 +30,23 @@ function emptyWorkspace(test: TestContext) {
   return { root, coordinationDir, stateDir: join(root, ".coordination-kit/launch") };
 }
 
-/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
-const crews = (root: string) => [
-  crew(
+/**
+ * The role ada/tech with a Codex and a Claude session in one working directory, and ops without
+ * any.
+ */
+const roles = (root: string) => [
+  role(
     "ada/tech",
     { cwd: join(root, "ada") },
     { conversation: id(1) },
     { harness: "claude", conversation: id(2) },
   ),
-  crew("ops", { cwd: root }),
+  role("ops", { cwd: root }),
 ];
 
 const session = (): Session => ({
   name: "ada",
-  crew: "ada",
+  address: "ada",
   lead: true,
   harness: "codex",
   mode: "auto",
@@ -123,7 +126,7 @@ test("without an installed copy the wake server runs the CLI that runs now", (t)
 });
 
 test("the wake server configuration never follows a link", (t) => {
-  const { root } = workspace(t, crews);
+  const { root } = workspace(t, roles);
   const stateDir = join(root, ".coordination-kit/launch");
   mkdirSync(join(stateDir, "session-frontends"), { recursive: true });
   const original = join(root, "original.json");

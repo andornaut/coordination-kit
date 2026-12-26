@@ -1,12 +1,12 @@
-// Store the message before attempting a wake. The sender is the calling session's crew, the
+// Store the message before attempting a wake. The sender is the calling session's role, the
 // operator at a plain shell, an explicitly named `--from` sender, which need not be configured
 // or registered, or a sender in another workspace; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
-import { sessionNamed } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
+import { sessionNamed } from "../../registry/sessions.ts";
 import { harnessSession, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
@@ -23,8 +23,8 @@ import {
 } from "../types.ts";
 import {
   closeMessage,
-  crewState,
   type HistoryEntry,
+  membersAt,
   messageHistory,
   messageStatus,
   messageWithBody,
@@ -45,35 +45,37 @@ export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
 /**
  * The sending actor. Without `from` it is the caller: the session or the operator. With
  * `from` it is the sender that address names (see `senderAddress`), carrying the session's native
- * ID only when the session is that crew.
+ * ID only when the session is that role.
  */
-function senderActor(context: StoreServiceContext, crews: Registry, from?: string): Actor {
+function senderActor(context: StoreServiceContext, registered: Registry, from?: string): Actor {
   if (from === undefined) {
-    return identifyCaller(crews, context.env, context.layout);
+    return identifyCaller(registered, context.env, context.layout);
   }
-  const crew = senderAddress(context.layout, from, "sender-invalid");
+  const address = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
-    caller = identifyCaller(crews, context.env, context.layout);
+    caller = identifyCaller(registered, context.env, context.layout);
   } catch (error) {
     if (!(error instanceof StoreError)) {
       throw error;
     }
   }
-  return caller?.crew === crew && caller.conversation !== null
+  return caller?.address === address && caller.conversation !== null
     ? caller
-    : { conversation: null, crew };
+    : { address, conversation: null };
 }
 
-/** Exactly one addressee: a crew, an item of a crew or one session, by name or by crew and harness. */
+/**
+ * Exactly one addressee: a role, an item of a role or one session, by name or by role and harness.
+ */
 export type Addressee =
   | { readonly to: string; readonly harness?: Harness }
-  | { readonly crew: string; readonly item: string }
+  | { readonly address: string; readonly item: string }
   | { readonly session: string };
 
 type SendRequest = Addressee & {
   readonly from?: string;
-  /** A sender in another workspace: a session's crew and root, or the operator, who has no root. */
+  /** A sender in another workspace: a session's role and root, or the operator, who has no root. */
   readonly elsewhere?: Origin | "operator";
   readonly key?: string;
   readonly body: string;
@@ -94,38 +96,42 @@ interface Addressed {
   readonly item?: string;
 }
 
-/** The crew and the stored addressee fields of a send. */
-function addressed(context: StoreServiceContext, crews: Registry, request: Addressee): Addressed {
+/** The role and the stored addressee fields of a send. */
+function addressed(
+  context: StoreServiceContext,
+  registered: Registry,
+  request: Addressee,
+): Addressed {
   const { layout } = context;
   if ("session" in request) {
-    const record = sessionNamed(crews, request.session);
+    const record = sessionNamed(registered, request.session);
     if (record === undefined) {
       throw new ReasonedStoreError("session-unknown", request.session);
     }
-    return { session: record.name, to: record.crew };
+    return { session: record.name, to: record.address };
   }
   if ("item" in request) {
-    return { item: request.item, to: request.crew };
+    return { item: request.item, to: request.address };
   }
   const to = registeredRecipient(layout, request.to, "recipient-unknown");
   return request.harness === undefined
     ? { to }
-    : { session: harnessSession(crews, to, request.harness).name, to };
+    : { session: harnessSession(registered, to, request.harness).name, to };
 }
 
 /**
  * Commit the message, then attempt its wakes. A repeated key from the same sender to the
  * same addressee returns the stored message without storing it again; it attempts a wake only
- * while the message is untaken and no wake covers it for the crew's current sessions. A message
+ * while the message is untaken and no wake covers it for the role's current sessions. A message
  * for information only attempts none.
  */
 export async function storeSend(
   context: StoreServiceContext,
   request: SendRequest,
 ): Promise<SendOutput> {
-  const crews = registry(context);
+  const registered = registry(context);
   const { elsewhere } = request;
-  const target = addressed(context, crews, request);
+  const target = addressed(context, registered, request);
   if (request.from !== undefined) {
     ensure(elsewhere === undefined, "sender-invalid");
     senderAddress(context.layout, request.from, "sender-invalid");
@@ -134,15 +140,17 @@ export async function storeSend(
     const origin = typeof elsewhere === "object" ? elsewhere : undefined;
     const actor: Actor =
       elsewhere === undefined
-        ? senderActor(context, crews, request.from)
+        ? senderActor(context, registered, request.from)
         : origin === undefined
           ? OPERATOR_ACTOR
-          : { conversation: null, crew: ELSEWHERE };
+          : { address: ELSEWHERE, conversation: null };
     // A key is the sender's own: elsewhere it is keyed by the sender's root, none for the operator.
     const sender =
       elsewhere === undefined
-        ? actor.crew!
-        : JSON.stringify(origin === undefined ? [null, actor.crew] : [origin.root, origin.crew]);
+        ? actor.address!
+        : JSON.stringify(
+            origin === undefined ? [null, actor.address] : [origin.root, origin.address],
+          );
     const id = request.key === undefined ? randomUUID() : keyedMessageId(sender, request.key);
     const sent = sendMessage(store, actor, {
       body: request.body,
@@ -182,15 +190,15 @@ export interface OwnerWake {
   readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
 }
 
-/** Wake each session of `crew` that has messages offered to it, as `wakeRecipient` does. */
+/** Wake each session of `address` that has messages offered to it, as `wakeRecipient` does. */
 export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
-  crew: string,
+  address: string,
 ): Promise<OwnerWake> {
-  const wake = await wakeRecipient({ ...context, store }, crew);
+  const wake = await wakeRecipient({ ...context, store }, address);
   const deferred = wake.status !== "accepted" && wake.status !== "none";
-  const count = deferred ? waitingRows(store, crew, ["sent"]).length : 0;
+  const count = deferred ? waitingRows(store, address, ["sent"]).length : 0;
   return {
     ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
     status: wake.status,
@@ -198,8 +206,8 @@ export async function wakeOwner(
 }
 
 export interface InboxOutput {
-  readonly schema: 1;
-  readonly crew: string;
+  readonly schema: 2;
+  readonly address: string;
   readonly session: string;
   readonly count: number;
   readonly messages: readonly MessageView[];
@@ -209,17 +217,17 @@ export interface InboxOutput {
 
 /**
  * Take the messages offered to the calling session, closing those for information only, and list
- * them beside the crew's other open messages. With `peek` nothing is recorded.
+ * them beside the role's other open messages. With `peek` nothing is recorded.
  */
 export async function storeInbox(
   context: StoreServiceContext,
   options: { readonly peek?: boolean } = {},
 ): Promise<InboxOutput> {
-  const crews = registry(context);
-  const actor = identifySession(crews, context.env, context.layout);
-  const crew = await crewState(context, crews, actor.crew, actor.session);
+  const registered = registry(context);
+  const actor = identifySession(registered, context.env, context.layout);
+  const address = await membersAt(context, registered, actor.address, actor.session);
   return withStore(context, (store) => {
-    const inbox = takeInbox(store, actor, crew, options.peek === true);
+    const inbox = takeInbox(store, actor, address, options.peek === true);
     const handle = inbox.messages.filter(({ fyi }) => !fyi);
     const [first] = handle;
     return {
@@ -231,20 +239,22 @@ export async function storeInbox(
           : handle.length === 1
             ? `msg close ${first.id}`
             : `${handle.length} messages; msg close ${first.id}`,
-      schema: 1 as const,
+      schema: 2 as const,
     };
   });
 }
 
-/** The sender of each message offered to `session` of `crew` that waits for its next inbox read. */
+/**
+ * The sender of each message offered to `session` of `address` that waits for its next inbox read.
+ */
 export async function storeWaiting(
   context: StoreServiceContext,
-  session: { readonly crew: string; readonly name: string },
+  session: { readonly address: string; readonly name: string },
 ): Promise<string[]> {
-  const members = await crewState(context, registry(context), session.crew, session.name);
+  const members = await membersAt(context, registry(context), session.address, session.name);
   return withStore(
     context,
-    (store) => sendersOf(store, offeredIds(store, session.crew, session.name, members)),
+    (store) => sendersOf(store, offeredIds(store, session.address, session.name, members)),
     { existingOnly: true },
   );
 }
@@ -312,23 +322,23 @@ export async function storeClose(
 
 /**
  * The newest message events within the limit, in seq order, metadata only, optionally touching one
- * of `crews`. `omitted` counts the older ones the limit left out.
+ * of `roles`. `omitted` counts the older ones the limit left out.
  */
 export async function storeHistory(
   context: StoreServiceContext,
   selection: {
-    readonly crews?: readonly string[];
+    readonly roles?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   },
 ): Promise<{
-  readonly schema: 1;
+  readonly schema: 2;
   readonly events: readonly HistoryEntry[];
   readonly omitted: number;
 }> {
   return withStore(
     context,
-    (store) => ({ ...messageHistory(store, selection), schema: 1 as const }),
+    (store) => ({ ...messageHistory(store, selection), schema: 2 as const }),
     { existingOnly: true },
   );
 }

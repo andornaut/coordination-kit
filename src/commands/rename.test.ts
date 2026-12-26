@@ -24,9 +24,9 @@ function cli(root: string, env: NodeJS.ProcessEnv) {
   return cliAt(root, root, env);
 }
 
-/** `app rename`, or `crew rename` when the first name is APP/CREW. */
+/** `project rename`, or `role rename` when the first name is PROJECT/ROLE. */
 function rename(...names: string[]): string[] {
-  return [names[0]?.includes("/") === true ? "crew" : "app", "rename", ...names];
+  return [names[0]?.includes("/") === true ? "role" : "project", "rename", ...names];
 }
 
 function setup() {
@@ -56,13 +56,13 @@ function setup() {
   };
 }
 
-describe("app rename and crew rename", () => {
-  it("renames an app in the configuration and registry, and its history follows", async () => {
+describe("project rename and role rename", () => {
+  it("renames a project in the configuration and registry, and its history follows", async () => {
     const fixture = setup();
     const { append, coordinator, operator, read, root, tech } = fixture;
     expect((await tech("msg", "send", "--to", OLD, "--body", "Ready.")).code).toBe(EXIT_OK);
     expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
-    append({ conversation: COORDINATOR, crew: OLD }, [
+    append({ conversation: COORDINATOR, address: OLD }, [
       {
         key: `work.started:${OLD}:gc-0001`,
         kind: "work.started",
@@ -73,37 +73,37 @@ describe("app rename and crew rename", () => {
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
       from: OLD,
-      kind: "app",
+      kind: "project",
       registry: { revision: 2 },
       resumed: false,
-      crews: [{ from: OLD, to: NEW }],
+      roles: [{ from: OLD, to: NEW }],
       sessions: [{ from: OLD, to: NEW }],
       to: NEW,
     });
     const config = JSON.parse(readFileSync(fixture.configFile, "utf8"));
-    expect(Object.keys(config.apps)).toContain(NEW);
-    expect(Object.keys(config.apps)).not.toContain(OLD);
+    expect(Object.keys(config.projects)).toContain(NEW);
+    expect(Object.keys(config.projects)).not.toContain(OLD);
     expect(config).not.toHaveProperty("renamed");
     const registry = readRegistry(loadLayout(root));
-    expect(registry.sessions.filter(({ crew }) => crew === NEW)).toMatchObject([
+    expect(registry.sessions.filter(({ address }) => address === NEW)).toMatchObject([
       { conversation: COORDINATOR, name: NEW },
     ]);
-    expect(registry.sessions.filter(({ crew }) => crew === OLD)).toEqual([]);
+    expect(registry.sessions.filter(({ address }) => address === OLD)).toEqual([]);
 
-    // The session, renamed with its crew's base, keeps its membership and finds its history there.
-    const joined = await coordinator("crew", "join");
+    // The session, renamed with its role's base, keeps its membership and finds its history there.
+    const joined = await coordinator("session", "join");
     expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({ counts: { inbox: 1, questions: 1 }, crew: NEW });
+    expect(joined.json).toMatchObject({ counts: { inbox: 1, questions: 1 }, address: NEW });
     read((store) => {
-      expect(store.index.rows("messages").map((row) => row.to_crew)).toEqual([NEW]);
-      expect(store.index.rows("questions").map(({ crew, session }) => [crew, session])).toEqual([
-        [NEW, NEW],
-      ]);
+      expect(store.index.rows("messages").map((row) => row.to_address)).toEqual([NEW]);
+      expect(
+        store.index.rows("questions").map(({ address, session }) => [address, session]),
+      ).toEqual([[NEW, NEW]]);
       expect(store.index.get("work", [NEW, "gc-0001"])).toMatchObject({ owner: NEW });
       expect(store.index.get("work", [OLD, "gc-0001"])).toBeUndefined();
       expect(store.event(`work.started:${NEW}:gc-0001`)?.payload.repository).toBe(NEW);
       expect(store.renameSteps()).toEqual([
-        { from: OLD, kind: "app", sessions: [{ from: OLD, to: NEW }], to: NEW },
+        { from: OLD, kind: "project", sessions: [{ from: OLD, to: NEW }], to: NEW },
       ]);
     });
     // The former name addresses nothing and cannot be reused.
@@ -119,19 +119,19 @@ describe("app rename and crew rename", () => {
     });
   });
 
-  it("renames a crew of an app and maps its crew-scoped history", async () => {
+  it("renames a role of a project and maps its role-scoped history", async () => {
     const { append, base, layout, operator, read, root, tech } = setup();
     const work = join(base, GAME, "docs", "work");
     mkdirSync(work, { recursive: true });
     const owned = (owner: string) =>
-      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\ncrew: ${owner}\n---\n\n` +
+      `---\nid: adw-0001\ntitle: Walk\nstatus: approved\nrole: ${owner}\n---\n\n` +
       `owner: ${owner} stays in the body.\n`;
-    writeFileSync(join(work, "adw-0001.md"), owned(OLD_TECH));
-    writeFileSync(join(work, "adw-0002.md"), owned(`${GAME}/art`));
+    writeFileSync(join(work, "adw-0001.md"), owned("tech"));
+    writeFileSync(join(work, "adw-0002.md"), owned("art"));
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
     const alone = await operator("msg", "send", "--session", "archie-tech", "--body", "Only you.");
     expect(alone.code, alone.err).toBe(EXIT_OK);
-    append({ conversation: TECH, crew: OLD_TECH }, [
+    append({ conversation: TECH, address: OLD_TECH }, [
       {
         key: `work.taken:${GAME}:adw-0001:0`,
         kind: "work.taken",
@@ -153,38 +153,38 @@ describe("app rename and crew rename", () => {
     const renamed = await operator(...rename(OLD_TECH, NEW_TECH));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(renamed.json).toMatchObject({
-      kind: "crew",
-      crews: [{ from: OLD_TECH, to: NEW_TECH }],
+      kind: "role",
+      roles: [{ from: OLD_TECH, to: NEW_TECH }],
       sessions: [{ from: "archie-tech", to: "archie-eng" }],
-      workFiles: [{ from: OLD_TECH, path: join(work, "adw-0001.md"), to: NEW_TECH }],
+      workFiles: [join(work, "adw-0001.md")],
     });
     const config = JSON.parse(readFileSync(join(root, "coordination-kit.json"), "utf8"));
-    expect(config.apps[GAME].crews).toEqual(["art", "gameplay", "eng"]);
-    expect(config.apps[GAME].defaultCrew).toBe("eng");
+    expect(config.projects[GAME].roles).toEqual(["art", "gameplay", "eng"]);
+    expect(config.projects[GAME].defaultRole).toBe("eng");
     expect(config).not.toHaveProperty("renamed");
     expect(readFileSync(join(work, "adw-0001.md"), "utf8")).toBe(
-      owned(OLD_TECH).replace(`crew: ${OLD_TECH}\n---`, `crew: ${NEW_TECH}\n---`),
+      owned("tech").replace("role: tech\n---", "role: eng\n---"),
     );
-    expect(readFileSync(join(work, "adw-0002.md"), "utf8")).toBe(owned(`${GAME}/art`));
+    expect(readFileSync(join(work, "adw-0002.md"), "utf8")).toBe(owned("art"));
     expect(
-      readRegistry(loadLayout(root)).sessions.find(({ crew }) => crew === NEW_TECH),
+      readRegistry(loadLayout(root)).sessions.find(({ address }) => address === NEW_TECH),
     ).toMatchObject({ conversation: TECH, name: "archie-eng" });
     expect(files.filter((path) => existsSync(path))).toEqual([]);
 
-    const joined = await tech("crew", "join");
+    const joined = await tech("session", "join");
     expect(joined.json).toMatchObject({
       counts: { inbox: 2 },
-      crew: NEW_TECH,
+      address: NEW_TECH,
       items: [`${GAME}:adw-0001`],
     });
     read((store) => {
-      expect(store.index.rows("messages").map((row) => [row.to_crew, row.session])).toEqual([
+      expect(store.index.rows("messages").map((row) => [row.to_address, row.session])).toEqual([
         [NEW_TECH, null],
         [NEW_TECH, "archie-eng"],
       ]);
       expect(store.index.get("work", [GAME, "adw-0001"])?.assignee).toBe("archie-eng");
     });
-    // The former crew address resolves to nothing.
+    // The former address resolves to nothing.
     const sent = await operator("msg", "send", "--to", OLD_TECH, "--body", "Hello.");
     expect([sent.code, sent.err]).toEqual([
       EXIT_REFUSED,
@@ -195,13 +195,13 @@ describe("app rename and crew rename", () => {
   it("finishes the registry of a rename the configuration already names", async () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
-    const { [OLD]: entry, ...apps } = config.apps;
-    const recorded = { apps: { ...apps, [NEW]: entry } };
+    const { [OLD]: entry, ...projects } = config.projects;
+    const recorded = { projects: { ...projects, [NEW]: entry } };
     writeFileSync(configFile, `${JSON.stringify({ ...config, ...recorded }, null, 2)}\n`);
     const resumed = await operator(...rename(OLD, NEW));
     expect(resumed.code, resumed.err).toBe(EXIT_OK);
     expect(resumed.json).toMatchObject({ registry: { revision: 2 }, resumed: true });
-    expect(readRegistry(loadLayout(root)).sessions.map(({ crew }) => crew)).toContain(NEW);
+    expect(readRegistry(loadLayout(root)).sessions.map(({ address }) => address)).toContain(NEW);
     expect((await operator(...rename(OLD, NEW))).json).toMatchObject({
       registry: { revision: 2 },
     });
@@ -220,8 +220,8 @@ describe("app rename and crew rename", () => {
 
   it.each([
     [["coordination-kit/operator", "coordination-kit/human"], "name-reserved"],
-    [["nope", "other"], "app-unknown"],
-    [[`${GAME}/nope`, `${GAME}/other`], "crew-unknown"],
+    [["nope", "other"], "project-unknown"],
+    [[`${GAME}/nope`, `${GAME}/other`], "address-unknown"],
     [["art-kit", "game-kit"], "name-taken"],
     [[OLD_TECH, `${GAME}/art`], "name-taken"],
   ])("refuses %j with %s", async (argv, code) => {
@@ -235,7 +235,7 @@ describe("app rename and crew rename", () => {
     const { append, operator } = setup();
     const sent = await operator("msg", "send", "--from", "paint-kit", "--to", OLD, "--body", "Hi.");
     expect(sent.code, sent.err).toBe(EXIT_OK);
-    append({ conversation: null, crew: OLD }, [
+    append({ conversation: null, address: OLD }, [
       {
         key: "work.started:brush-kit:bk-0001",
         kind: "work.started",
@@ -249,11 +249,15 @@ describe("app rename and crew rename", () => {
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
   });
 
-  it("refuses a new session name another crew has, or a renamed session that runs", async () => {
+  it("refuses a new session name another role has, or a renamed session that runs", async () => {
     const { configFile, layout, operator } = setup();
     const config = readFileSync(configFile, "utf8");
     registerSessions(layout, [
-      { conversation: "00000000-0000-4000-8000-0000000000f7", crew: "art-kit", name: "archie-eng" },
+      {
+        conversation: "00000000-0000-4000-8000-0000000000f7",
+        address: "art-kit",
+        name: "archie-eng",
+      },
     ]);
     expect((await operator(...rename(OLD_TECH, NEW_TECH))).err).toBe(
       '{"error":"session-name-taken","reason":"archie-eng"}\n',
@@ -279,12 +283,12 @@ describe("app rename and crew rename", () => {
     expect(existsSync(wakeFilePath(layout, "archie-eng"))).toBe(true);
   });
 
-  it("lets a session of the app rename any crew of it, and refuses a session of another app", async () => {
+  it("lets a session of the project rename any role of it, and refuses a session of another project", async () => {
     const { tech } = setup();
     const sibling = await tech(...rename(`${GAME}/gameplay`, `${GAME}/play`));
     expect(sibling.code, sibling.err).toBe(EXIT_OK);
     expect(sibling.json).toMatchObject({
-      crews: [{ from: `${GAME}/gameplay`, to: `${GAME}/play` }],
+      roles: [{ from: `${GAME}/gameplay`, to: `${GAME}/play` }],
     });
     const foreign = await tech(...rename("art-kit", "paint-kit"));
     expect(foreign).toMatchObject({
@@ -295,9 +299,9 @@ describe("app rename and crew rename", () => {
 });
 
 describe("rename sequences and races", () => {
-  it("points every former name of a renamed app at its latest name", async () => {
+  it("points every former name of a renamed project at its latest name", async () => {
     const { append, configFile, operator, read } = setup();
-    append({ conversation: null, crew: "art-kit" }, [
+    append({ conversation: null, address: "art-kit" }, [
       {
         key: "work.started:art-kit:ak-0001",
         kind: "work.started",
@@ -309,7 +313,7 @@ describe("rename sequences and races", () => {
     expect(second.code, second.err).toBe(EXIT_OK);
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     expect(config).not.toHaveProperty("renamed");
-    expect(Object.keys(config.apps)).toContain("brush-kit");
+    expect(Object.keys(config.projects)).toContain("brush-kit");
     read((store) => {
       expect(store.index.get("work", ["brush-kit", "ak-0001"])).toMatchObject({
         owner: "brush-kit",
@@ -323,7 +327,7 @@ describe("rename sequences and races", () => {
 
   it("finishes a rename interrupted after the configuration was written", async () => {
     const { append, configFile, operator, read } = setup();
-    append({ conversation: null, crew: "art-kit" }, [
+    append({ conversation: null, address: "art-kit" }, [
       {
         key: "work.started:art-kit:ak-0001",
         kind: "work.started",
@@ -331,10 +335,10 @@ describe("rename sequences and races", () => {
       },
     ]);
     const config = JSON.parse(readFileSync(configFile, "utf8"));
-    const { "art-kit": entry, ...apps } = config.apps;
+    const { "art-kit": entry, ...projects } = config.projects;
     writeFileSync(
       configFile,
-      `${JSON.stringify({ ...config, apps: { ...apps, "paint-kit": entry } }, null, 2)}\n`,
+      `${JSON.stringify({ ...config, projects: { ...projects, "paint-kit": entry } }, null, 2)}\n`,
     );
     const resumed = await operator(...rename("art-kit", "paint-kit"));
     expect(resumed.code, resumed.err).toBe(EXIT_OK);
@@ -345,7 +349,7 @@ describe("rename sequences and races", () => {
       });
     });
     expect((await operator(...rename("art-kit", "brush-kit"))).err).toBe(
-      '{"error":"app-unknown","reason":"art-kit"}\n',
+      '{"error":"project-unknown","reason":"art-kit"}\n',
     );
   });
 

@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { GIT_OBJECT_ID, sha256Hex } from "../core/ids.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, reasonLine } from "../store/types.ts";
-import { ITEM_ID } from "./apps.ts";
 import { type Entry, entryKey, type Item, type Journal } from "./journal.ts";
+import { ITEM_ID } from "./projects.ts";
 
 /**
- * The work journal branch of an app: `coordination-kit-work` for the app at its checkout root,
- * `coordination-kit-work-<app>` for an app in a subdirectory, so apps sharing a checkout keep
- * separate journals.
+ * The work journal branch of a project: `coordination-kit-work` for the project at its checkout
+ * root, `coordination-kit-work-<project>` for a project in a subdirectory, so projects sharing a
+ * checkout keep separate journals.
  */
-export function journalBranch(app: { readonly id: string; readonly within: string }): string {
-  return app.within === ""
+export function journalBranch(project: { readonly id: string; readonly within: string }): string {
+  return project.within === ""
     ? "refs/heads/coordination-kit-work"
-    : `refs/heads/coordination-kit-work-${app.id}`;
+    : `refs/heads/coordination-kit-work-${project.id}`;
 }
 /** The trailer of a restarted journal's root commit that names the previous journal's tip. */
 const PREVIOUS_TIP = "Coordination-Kit-Previous-Tip";
@@ -85,7 +85,7 @@ function requireHistory(base: Journal, remote: Journal): void {
   }
 }
 
-/** The IDs of the items that name each item of their own app as their parent. */
+/** The IDs of the items that name each item of their own project as their parent. */
 function childrenByParent(items: readonly Item[]): Map<string, Set<string>> {
   const children = new Map<string, Set<string>>();
   for (const item of items) {
@@ -106,7 +106,7 @@ function childrenByParent(items: readonly Item[]): Map<string, Set<string>> {
 export type Resolution = "local" | "published";
 
 /**
- * Three-way reconcile of an app's journal: the last tip this clone saw (`base`), the local items
+ * Three-way reconcile of a project's journal: the last tip this clone saw (`base`), the local items
  * and the remote tip. Returns the merged journal to publish, the entries each open local item lacks
  * (`incoming`), the `diverged` IDs, where both sides changed the item, and the `conflicts`: the
  * diverged items, items `admit` refuses and every item that depends on one. A conflicting item
@@ -487,6 +487,6 @@ export function transport(
   return { fetch, has, pin, publish, read };
 }
 
-export function cursorPath(directory: string, app: string) {
-  return join(directory, `work-sync-${sha256Hex(app)}.json`);
+export function cursorPath(directory: string, project: string) {
+  return join(directory, `work-sync-${sha256Hex(project)}.json`);
 }

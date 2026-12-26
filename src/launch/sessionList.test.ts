@@ -2,38 +2,40 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import type { CrewCheckEntry } from "./coordination.ts";
+import type { SessionCheckEntry } from "./coordination.ts";
 import {
   launchDecision,
   sameSession,
-  selectedCrews,
+  selectedRoles,
   selectedSessions,
   sessionEntry,
-} from "./crewList.ts";
-import { coordinationKit, crew, type FixtureCrew } from "./testing/coordinationKit.ts";
+} from "./sessionList.ts";
+import { coordinationKit, type FixtureRole, role } from "./testing/coordinationKit.ts";
 import { id } from "./testing/workspace.ts";
 
-/** Three sessions of ada/tech share one directory, and games is the crew of the root's own app. */
+/**
+ * Three sessions of ada/tech share one directory, and games is the role of the root's own project.
+ */
 const fixture = () => ({
   revision: 7,
   root: "/games",
   codexControlSocket: "/run/codex.sock",
-  appInstructions: { ada: "/ada/docs/crews/ada.md" },
-  crews: [
-    crew("games", { cwd: "/games" }, { harness: "claude", conversation: id(1) }),
-    crew(
+  projectInstructions: { ada: "/ada/docs/roles/ada.md" },
+  roles: [
+    role("games", { cwd: "/games" }, { harness: "claude", conversation: id(1) }),
+    role(
       "ada/tech",
-      { cwd: "/ada", instructions: "/ada/docs/crews/tech.md" },
+      { cwd: "/ada", instructions: "/ada/docs/roles/tech.md" },
       { harness: "claude", conversation: id(2), clearedFrom: [id(8)] },
       { harness: "claude", conversation: id(3) },
       { harness: "codex", conversation: id(4), codexResetFrom: [id(9)] },
     ),
-    crew("ada/art", { cwd: "/ada" }),
+    role("ada/art", { cwd: "/ada" }),
   ],
 });
-const list = () => coordinationKit(fixture()).crewList();
+const list = () => coordinationKit(fixture()).sessionList();
 
-test("sessions are selected by crew, app, session name and harness, by default all of them", () => {
+test("sessions are selected by role, project, session name and harness, by default all of them", () => {
   const found = list();
   const select = (selection: Partial<Parameters<typeof selectedSessions>[1]>) =>
     selectedSessions(found, { addresses: [], names: [], ...selection });
@@ -51,20 +53,20 @@ test("sessions are selected by crew, app, session name and harness, by default a
     code: "address-unknown",
     message: /--session ada-tech-2$/,
   });
-  const crews = (selection: Partial<Parameters<typeof selectedCrews>[1]>) =>
-    selectedCrews(found, { addresses: [], names: [], ...selection }).map(({ address }) => address);
-  assert.deepEqual(crews({}), ["games", "ada/tech", "ada/art"]);
-  assert.deepEqual(crews({ names: ["ada-tech", "ada-tech-2"] }), ["ada/tech"]);
-  assert.deepEqual(crews({ addresses: ["ada/art"] }), ["ada/art"]);
-  assert.deepEqual(crews({ addresses: ["ada"] }), ["ada/tech", "ada/art"]);
-  assert.deepEqual(crews({ addresses: ["ada"], harness: "codex" }), ["ada/tech"]);
+  const roles = (selection: Partial<Parameters<typeof selectedRoles>[1]>) =>
+    selectedRoles(found, { addresses: [], names: [], ...selection }).map(({ address }) => address);
+  assert.deepEqual(roles({}), ["games", "ada/tech", "ada/art"]);
+  assert.deepEqual(roles({ names: ["ada-tech", "ada-tech-2"] }), ["ada/tech"]);
+  assert.deepEqual(roles({ addresses: ["ada/art"] }), ["ada/art"]);
+  assert.deepEqual(roles({ addresses: ["ada"] }), ["ada/tech", "ada/art"]);
+  assert.deepEqual(roles({ addresses: ["ada"], harness: "codex" }), ["ada/tech"]);
 });
 
 test("a planned session is unaffected by other sessions, its lead or its Vibe evidence", () => {
-  const changed = (change: (tech: FixtureCrew) => unknown) => {
+  const changed = (change: (tech: FixtureRole) => unknown) => {
     const state = fixture();
-    change(state.crews[1]!);
-    return sameSession(list(), coordinationKit(state).crewList(), "ada-tech-2");
+    change(state.roles[1]!);
+    return sameSession(list(), coordinationKit(state).sessionList(), "ada-tech-2");
   };
   assert.equal(
     changed((tech) => tech.sessions.pop()),
@@ -89,12 +91,12 @@ test("a planned session is unaffected by other sessions, its lead or its Vibe ev
   );
 });
 
-test("a session launches only when the crew check knows its conversation", () => {
+test("a session launches only when the session check knows its conversation", () => {
   const entry = (name: string) => sessionEntry(list(), name);
   const { conversation, harness } = entry("ada-tech");
-  const facts = (fields: Partial<CrewCheckEntry> = {}): CrewCheckEntry => ({
+  const facts = (fields: Partial<SessionCheckEntry> = {}): SessionCheckEntry => ({
     name: "ada-tech",
-    crew: "ada/tech",
+    address: "ada/tech",
     harness,
     conversation,
     exists: true,
@@ -104,7 +106,7 @@ test("a session launches only when the crew check knows its conversation", () =>
     lost: [],
     ...fields,
   });
-  const decide = (fields: Partial<CrewCheckEntry>, fresh = false) =>
+  const decide = (fields: Partial<SessionCheckEntry>, fresh = false) =>
     launchDecision(facts(fields), entry("ada-tech"), fresh);
   assert.deepEqual(decide({}), { create: false });
   assert.deepEqual(decide({ exists: false }), { create: true });
@@ -116,11 +118,11 @@ test("a session launches only when the crew check knows its conversation", () =>
   refused(launchDecision(undefined, entry("ada-tech"), false), /does not list the session/);
   const codex = entry("ada-tech-3");
   const codexFacts = { harness: codex.harness, conversation: codex.conversation };
-  const decideCodex = (fields: Partial<CrewCheckEntry>) =>
+  const decideCodex = (fields: Partial<SessionCheckEntry>) =>
     launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true);
   assert.deepEqual(decideCodex({}), { create: false });
   refused(decideCodex({ socket: false }), /control socket does not answer/);
-  refused(decideCodex({ exists: false }), /crew leave ada-tech-3, then crew start/);
+  refused(decideCodex({ exists: false }), /session leave ada-tech-3, then session start/);
   // Vibe proves a conversation only while its frontend runs.
   const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(

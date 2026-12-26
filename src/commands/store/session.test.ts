@@ -7,7 +7,7 @@ import { runningServer, writeTranscript } from "../../adapters/claude/testFixtur
 import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
-import { sessionNamed } from "../../registry/crews.ts";
+import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
@@ -29,22 +29,24 @@ import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
 const KIT_CODEX = "00000000-0000-4000-8000-0000000000d7";
-const TECH_CREW = "archies-dog-walks/tech";
+const TECH_ADDRESS = "archies-dog-walks/tech";
 const CHIBI = "chibis-way-home/tech";
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
 const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
 const CLEARED_AGAIN = "00000000-0000-4000-8000-0000000000f2";
 
-/** The store fixture plus the kit crew's sessions: art-kit on Claude, then art-kit-codex on Codex. */
+/**
+ * The store fixture plus the kit role's sessions: art-kit on Claude, then art-kit-codex on Codex.
+ */
 function setup() {
   const fixture = storeFixture((sessions) => {
     sessions.push(
-      { conversation: KIT_CLAUDE, crew: KIT },
-      { conversation: KIT_CODEX, crew: KIT, harness: "codex" },
+      { conversation: KIT_CLAUDE, address: KIT },
+      { conversation: KIT_CODEX, address: KIT, harness: "codex" },
     );
   });
-  for (const { path } of Object.values(fixture.layout.config.apps)) {
+  for (const { path } of Object.values(fixture.layout.config.projects)) {
     mkdirSync(resolve(fixture.root, path), { recursive: true });
   }
   const claude = (id: string) =>
@@ -73,12 +75,12 @@ function setup() {
   };
 }
 
-describe("crew join", () => {
+describe("session join", () => {
   it("registers no session while Git does not ignore the state", async () => {
     const { layout, root, stranger } = setup();
     writeFileSync(join(root, ".gitignore"), "");
     const before = readRegistry(layout);
-    expect(await stranger("crew", "join", KIT)).toMatchObject({
+    expect(await stranger("session", "join", KIT)).toMatchObject({
       code: EXIT_REFUSED,
       err: refusalLine("state-not-ignored"),
     });
@@ -97,18 +99,18 @@ describe("crew join", () => {
       "",
     ].join("\n");
     writeFileSync(join(root, "AGENTS.md"), managed);
-    const first = await kit("crew", "join");
+    const first = await kit("session", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
     expect(first.json).toEqual({
       counts: { inbox: 1, questions: 1 },
-      crew: KIT,
+      address: KIT,
       instructions: JOIN_INSTRUCTIONS,
       items: [],
       joined: false,
       lost: [],
       next: "msg inbox",
-      schema: 1,
+      schema: 2,
       session: {
         conversation: KIT_CLAUDE,
         harness: "claude",
@@ -122,11 +124,11 @@ describe("crew join", () => {
     expect(starts().at(-1)?.payload).toEqual({
       harness: "claude",
       conversation: KIT_CLAUDE,
-      crew: KIT,
+      address: KIT,
       session: KIT,
       version: expect.any(String),
     });
-    const second = await kit("crew", "join", KIT);
+    const second = await kit("session", "join", KIT);
     expect(second.code, second.err).toBe(EXIT_OK);
     expect(starts()).toHaveLength(2);
   });
@@ -134,9 +136,9 @@ describe("crew join", () => {
   it("counts only the messages the joining session would take", async () => {
     const { codex, coordinator, layout } = setup();
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // The lead runs, so the crew's message is not the second session's.
+    // The lead runs, so the role's message is not the second session's.
     await runningServer(layout, KIT);
-    expect((await codex(KIT_CODEX)("crew", "join")).json).toMatchObject({
+    expect((await codex(KIT_CODEX)("session", "join")).json).toMatchObject({
       counts: { inbox: 0 },
       next: null,
     });
@@ -149,18 +151,18 @@ describe("crew join", () => {
       kind: "work.taken",
       payload: { conversation, harness: "claude", id, repository: KIT, session },
     });
-    append({ conversation: KIT_CLAUDE, crew: KIT }, [
+    append({ conversation: KIT_CLAUDE, address: KIT }, [
       taken("ak-0001", KIT, KIT_CLAUDE),
       taken("ak-0001", "art-kit-codex", KIT_CODEX),
       taken("ak-0002", KIT, KIT_CLAUDE),
     ]);
-    expect((await kit("crew", "join")).json).toMatchObject({
+    expect((await kit("session", "join")).json).toMatchObject({
       items: [`${KIT}:ak-0002`],
       lost: [{ item: `${KIT}:ak-0001`, session: "art-kit-codex" }],
       next: `work show ${KIT}:ak-0002`,
     });
-    expect((await kit("crew", "join")).json).toMatchObject({ lost: [] });
-    expect((await operator("crew", "check", KIT)).json).toMatchObject({
+    expect((await kit("session", "join")).json).toMatchObject({ lost: [] });
+    expect((await operator("session", "check", KIT)).json).toMatchObject({
       sessions: [
         { items: [`${KIT}:ak-0002`], lost: [], name: KIT },
         { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-codex" },
@@ -171,14 +173,14 @@ describe("crew join", () => {
   it("adds a session named after its harness beside another; the longest-joined is the lead", async () => {
     const { codex, layout, stranger } = setup();
     const before = readRegistry(layout);
-    const first = await stranger("crew", "join", CHIBI);
+    const first = await stranger("session", "join", CHIBI);
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
-      crew: CHIBI,
+      address: CHIBI,
       joined: true,
       session: { conversation: STRANGER, harness: "claude", lead: true, name: "chibi-tech" },
     });
-    const second = await codex(FRESH_CODEX)("crew", "join", CHIBI);
+    const second = await codex(FRESH_CODEX)("session", "join", CHIBI);
     expect(second.json).toMatchObject({
       joined: true,
       session: { harness: "codex", lead: false, name: "chibi-tech-codex" },
@@ -187,22 +189,22 @@ describe("crew join", () => {
       revision: before.revision + 2,
       sessions: [
         ...before.sessions,
-        { conversation: STRANGER, crew: CHIBI, harness: "claude", name: "chibi-tech" },
-        { conversation: FRESH_CODEX, crew: CHIBI, harness: "codex", name: "chibi-tech-codex" },
+        { conversation: STRANGER, address: CHIBI, harness: "claude", name: "chibi-tech" },
+        { conversation: FRESH_CODEX, address: CHIBI, harness: "codex", name: "chibi-tech-codex" },
       ],
     });
-    expect((await stranger("crew", "join")).json).toMatchObject({ joined: false });
-    expect((await stranger("crew", "join", "chibis-way-home/art")).err).toBe(
-      `{"error":"session-in-crew","reason":"${CHIBI}"}\n`,
+    expect((await stranger("session", "join")).json).toMatchObject({ joined: false });
+    expect((await stranger("session", "join", "chibis-way-home/art")).err).toBe(
+      `{"error":"session-in-role","reason":"${CHIBI}"}\n`,
     );
   });
 
-  it("refuses a name that a session of another crew has", async () => {
+  it("refuses a name that a session of another role has", async () => {
     const { codex, layout, stranger } = setup();
-    const taken = { crew: "game-coordinator", harness: "pi", name: "chibi-tech-codex" } as const;
+    const taken = { address: "game-coordinator", harness: "pi", name: "chibi-tech-codex" } as const;
     registerSessions(layout, [{ ...taken, conversation: FRESH_CODEX }]);
-    await stranger("crew", "join", CHIBI);
-    expect((await codex(FRESH_CODEX)("crew", "join", CHIBI)).err).toBe(
+    await stranger("session", "join", CHIBI);
+    expect((await codex(FRESH_CODEX)("session", "join", CHIBI)).err).toBe(
       '{"error":"session-name-taken","reason":"chibi-tech-codex"}\n',
     );
   });
@@ -221,7 +223,7 @@ describe("crew join", () => {
           updateRegistry(TEST_CLOCK, layout, null, ({ sessions }) => {
             sessions.push({
               conversation: FRESH_CODEX,
-              crew: CHIBI,
+              address: CHIBI,
               harness: "codex",
               joinedAt: TEST_CLOCK().toISOString(),
               name: "chibi-tech",
@@ -245,66 +247,66 @@ describe("crew join", () => {
     ]);
   });
 
-  it("names the unconfigured crew after a single-crew app gains crews", async () => {
+  it("names the unconfigured role after a single-role project gains roles", async () => {
     const { kit, layout, operator, root } = setup();
     const configPath = join(root, "coordination-kit.json");
     const config = JSON.parse(readFileSync(configPath, "utf8")) as {
-      apps: Record<string, Record<string, unknown>>;
+      projects: Record<string, Record<string, unknown>>;
     };
-    config.apps[KIT] = {
-      ...config.apps[KIT],
-      defaultCrew: "coordinator",
-      crews: ["coordinator", "review"],
+    config.projects[KIT] = {
+      ...config.projects[KIT],
+      defaultRole: "coordinator",
+      roles: ["coordinator", "review"],
     };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
-    const refusal = `{"error":"registry-crew-unconfigured","reason":"${KIT}"}\n`;
-    expect(await kit("crew", "join", `${KIT}/coordinator`)).toMatchObject({
+    const refusal = `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`;
+    expect(await kit("session", "join", `${KIT}/coordinator`)).toMatchObject({
       code: EXIT_REFUSED,
       err: refusal,
     });
-    expect(await operator("crew", "list")).toMatchObject({ code: EXIT_REFUSED, err: refusal });
+    expect(await operator("session", "list")).toMatchObject({ code: EXIT_REFUSED, err: refusal });
     const registry = JSON.parse(readFileSync(layout.registryFile, "utf8")) as {
-      sessions: { crew: string }[];
+      sessions: { address: string }[];
     };
-    for (const session of registry.sessions.filter(({ crew }) => crew === KIT)) {
-      session.crew = `${KIT}/coordinator`;
+    for (const session of registry.sessions.filter(({ address }) => address === KIT)) {
+      session.address = `${KIT}/coordinator`;
     }
     writeFileSync(layout.registryFile, `${JSON.stringify(registry)}\n`);
-    const joined = await kit("crew", "join", `${KIT}/coordinator`);
+    const joined = await kit("session", "join", `${KIT}/coordinator`);
     expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({ crew: `${KIT}/coordinator`, joined: false });
+    expect(joined.json).toMatchObject({ address: `${KIT}/coordinator`, joined: false });
   });
 
   it("refuses a plain shell, an unknown caller and a wrong target", async () => {
     const { base, kit, layout, operator, root, stranger } = setup();
     const before = readRegistry(layout);
-    expect((await operator("crew", "join", KIT)).err).toBe(refusalLine("session-required"));
-    expect((await stranger("crew", "join")).err).toBe(CALLER_UNBOUND);
-    expect((await stranger("crew", "join", "unknown-app")).err).toBe(
-      '{"error":"crew-unknown","reason":"unknown-app"}\n',
+    expect((await operator("session", "join", KIT)).err).toBe(refusalLine("session-required"));
+    expect((await stranger("session", "join")).err).toBe(CALLER_UNBOUND);
+    expect((await stranger("session", "join", "unknown-project")).err).toBe(
+      '{"error":"address-unknown","reason":"unknown-project"}\n',
     );
-    expect((await stranger("crew", "join", `${KIT}/tech`)).err).toBe(
-      `{"error":"crew-unknown","reason":"${KIT}/tech"}\n`,
+    expect((await stranger("session", "join", `${KIT}/tech`)).err).toBe(
+      `{"error":"address-unknown","reason":"${KIT}/tech"}\n`,
     );
-    expect((await kit("crew", "join", TECH_CREW)).err).toBe(
-      `{"error":"session-in-crew","reason":"${KIT}"}\n`,
+    expect((await kit("session", "join", TECH_ADDRESS)).err).toBe(
+      `{"error":"session-in-role","reason":"${KIT}"}\n`,
     );
-    expect((await stranger("crew", "join", "Bad App")).code).toBe(EXIT_USAGE);
-    expect((await stranger("crew", "join", KIT, TECH_CREW)).code).toBe(EXIT_USAGE);
-    const hooked = ["crew", "join", KIT, "--vibe-hook", "--harness", "codex"];
+    expect((await stranger("session", "join", "Bad Project")).code).toBe(EXIT_USAGE);
+    expect((await stranger("session", "join", KIT, TECH_ADDRESS)).code).toBe(EXIT_USAGE);
+    const hooked = ["session", "join", KIT, "--vibe-hook", "--harness", "codex"];
     expect((await stranger(...hooked, "--conversation", TECH_CODEX)).code).toBe(EXIT_USAGE);
     const both = cliAt(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
     });
-    expect((await both("crew", "join")).err).toBe(refusalLine("caller-ambiguous"));
+    expect((await both("session", "join")).err).toBe(refusalLine("caller-ambiguous"));
     expect(readRegistry(layout)).toEqual(before);
   });
 });
 
-describe("crew join for another session", () => {
+describe("session join for another session", () => {
   const record = (...extra: string[]) => [
-    "crew",
+    "session",
     "join",
     CHIBI,
     "--harness",
@@ -314,19 +316,19 @@ describe("crew join for another session", () => {
     ...extra,
   ];
 
-  it("adds or resumes the session and records its start, as the operator or the root app", async () => {
+  it("adds or resumes the session and records its start, as the operator or the root project", async () => {
     const { coordinator, layout, operator, read } = setup();
     const added = await operator(...record());
     expect(added.code, added.err).toBe(EXIT_OK);
     expect(added.json).toMatchObject({
-      crew: CHIBI,
+      address: CHIBI,
       items: [],
       joined: true,
       lost: [],
       session: { conversation: FRESH_CODEX, harness: "codex", lead: true, name: "chibi-tech" },
     });
     expect(added.json).not.toHaveProperty("instructions");
-    expect(sessionNamed(readRegistry(layout), "chibi-tech")).toMatchObject({ crew: CHIBI });
+    expect(sessionNamed(readRegistry(layout), "chibi-tech")).toMatchObject({ address: CHIBI });
     expect((await coordinator(...record())).json).toMatchObject({ joined: false });
     const starts = read((store) =>
       store
@@ -338,13 +340,13 @@ describe("crew join for another session", () => {
     expect(starts.map(({ payload }) => payload.conversation)).toEqual([FRESH_CODEX, FRESH_CODEX]);
   });
 
-  it("refuses another app's session, an unknown harness, a bad ID and a session of another crew", async () => {
+  it("refuses another project's session, an unknown harness, a bad ID and a session of another role", async () => {
     const { layout, operator, tech } = setup();
     const before = readRegistry(layout);
     expect((await tech(...record())).err).toBe(
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
-    const bad = ["crew", "join", CHIBI, "--harness", "gemini", "--conversation", FRESH_CODEX];
+    const bad = ["session", "join", CHIBI, "--harness", "gemini", "--conversation", FRESH_CODEX];
     // A malformed harness or conversation ID is a usage error naming the option and its form.
     expect(await operator(...bad)).toMatchObject({
       code: EXIT_USAGE,
@@ -353,22 +355,22 @@ describe("crew join for another session", () => {
       ),
     });
     expect(
-      await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", "bad"),
+      await operator("session", "join", CHIBI, "--harness", "codex", "--conversation", "bad"),
     ).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
         "coordination-kit: --conversation must be a conversation ID, a lowercase UUID\n",
       ),
     });
-    expect((await operator("crew", "join", CHIBI, "--harness", "codex")).code).toBe(EXIT_USAGE);
+    expect((await operator("session", "join", CHIBI, "--harness", "codex")).code).toBe(EXIT_USAGE);
     expect(
-      (await operator("crew", "join", CHIBI, "--harness", "codex", "--conversation", ART)).err,
-    ).toBe(`{"error":"session-in-crew","reason":"${GAME}/art"}\n`);
+      (await operator("session", "join", CHIBI, "--harness", "codex", "--conversation", ART)).err,
+    ).toBe(`{"error":"session-in-role","reason":"${GAME}/art"}\n`);
     expect(readRegistry(layout)).toEqual(before);
   });
 });
 
-describe("crew leave", () => {
+describe("session leave", () => {
   it("removes the session and its wake files, and the next session leads", async () => {
     const { claude, kit, layout } = setup();
     const files = sessionWakeFiles(layout, KIT);
@@ -381,21 +383,21 @@ describe("crew leave", () => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "{}\n");
     }
-    expect(await kit("crew", "leave")).toMatchObject({
+    expect(await kit("session", "leave")).toMatchObject({
       code: EXIT_OK,
-      json: { crew: KIT, lead: "art-kit-codex", schema: 1, session: KIT },
+      json: { address: KIT, lead: "art-kit-codex", schema: 2, session: KIT },
     });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(files.filter((path) => existsSync(path))).toEqual([]);
-    expect((await kit("crew", "join")).err).toBe(CALLER_UNBOUND);
+    expect((await kit("session", "join")).err).toBe(CALLER_UNBOUND);
     // Joining again takes the freed name behind the new lead.
-    expect((await claude(KIT_CLAUDE)("crew", "join", KIT)).json).toMatchObject({
+    expect((await claude(KIT_CLAUDE)("session", "join", KIT)).json).toMatchObject({
       joined: true,
       session: { lead: false, name: KIT },
     });
   });
 
-  it("returns what the session had taken and wakes the crew for it", async () => {
+  it("returns what the session had taken and wakes the role for it", async () => {
     const { kit, operator, read } = setup();
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Review.");
     const { id } = (sent.json as { message: { id: string } }).message;
@@ -405,7 +407,7 @@ describe("crew leave", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("crew", "leave", KIT);
+    await operator("session", "leave", KIT);
     expect(read((store) => messageStatus(store, id))).toMatchObject({
       state: "sent",
       takenBy: null,
@@ -416,14 +418,14 @@ describe("crew leave", () => {
   it("finishes a leave that stopped after recording it", async () => {
     const { append, layout, operator, read } = setup();
     const { joinedAt } = sessionNamed(readRegistry(layout), KIT)!;
-    append({ conversation: null, crew: null }, [
+    append({ conversation: null, address: null }, [
       {
         key: `session.left:${KIT}:${joinedAt}`,
         kind: "session.left",
-        payload: { crew: KIT, lead: "art-kit-codex", session: KIT },
+        payload: { address: KIT, lead: "art-kit-codex", session: KIT },
       },
     ]);
-    expect((await operator("crew", "leave", KIT)).json).toMatchObject({ session: KIT });
+    expect((await operator("session", "leave", KIT)).json).toMatchObject({ session: KIT });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(read((store) => store.events({ kinds: ["session.left"] }).length)).toBe(1);
   });
@@ -431,9 +433,9 @@ describe("crew leave", () => {
   it("removes sessions from the registry as it is when concurrent leaves write it", async () => {
     const { layout, operator } = setup();
     const results = await Promise.all([
-      operator("crew", "leave", KIT),
-      operator("crew", "leave", KIT),
-      operator("crew", "leave", "art-kit-codex"),
+      operator("session", "leave", KIT),
+      operator("session", "leave", KIT),
+      operator("session", "leave", "art-kit-codex"),
     ]);
     expect(results.map(({ code, err }) => [code, err])).toEqual([
       [EXIT_OK, ""],
@@ -448,41 +450,41 @@ describe("crew leave", () => {
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
     const { base, kit, layout, operator, root } = setup();
     await runningServer(layout, KIT);
-    expect((await operator("crew", "leave", KIT)).err).toBe(
+    expect((await operator("session", "leave", KIT)).err).toBe(
       '{"error":"session-running","reason":"art-kit"}\n',
     );
-    expect((await kit("crew", "leave")).code).toBe(EXIT_OK);
+    expect((await kit("session", "leave")).code).toBe(EXIT_OK);
     // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
     const config = join(base, "claude");
     writeTranscript(join(config, "projects", "fixture"), TECH);
     const assumed = cliAt(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
-    expect((await assumed("crew", "leave", "archie-tech")).code).toBe(EXIT_OK);
+    expect((await assumed("session", "leave", "archie-tech")).code).toBe(EXIT_OK);
   });
 
-  it("lets the operator or the root app remove another session", async () => {
+  it("lets the operator or the root project remove another session", async () => {
     const { coordinator, layout, operator, tech } = setup();
-    expect((await operator("crew", "leave")).err).toMatch(
-      /"session-required","reason":"name the session.*crew leave SESSION"/u,
+    expect((await operator("session", "leave")).err).toMatch(
+      /"session-required","reason":"name the session.*session leave SESSION"/u,
     );
-    expect((await tech("crew", "leave", KIT)).err).toBe(
+    expect((await tech("session", "leave", KIT)).err).toBe(
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
-    expect((await operator("crew", "leave", "nobody")).err).toBe(
+    expect((await operator("session", "leave", "nobody")).err).toBe(
       '{"error":"session-unknown","reason":"nobody"}\n',
     );
-    expect((await operator("crew", "leave", "art-kit-codex")).json).toEqual({
-      crew: KIT,
+    expect((await operator("session", "leave", "art-kit-codex")).json).toEqual({
+      address: KIT,
       lead: KIT,
-      schema: 1,
+      schema: 2,
       session: "art-kit-codex",
     });
-    expect((await coordinator("crew", "leave", KIT)).json).toMatchObject({ lead: null });
-    expect(readRegistry(layout).sessions.filter(({ crew }) => crew === KIT)).toEqual([]);
+    expect((await coordinator("session", "leave", KIT)).json).toMatchObject({ lead: null });
+    expect(readRegistry(layout).sessions.filter(({ address }) => address === KIT)).toEqual([]);
   });
 });
 
 describe("msg send --harness", () => {
-  it("sends to the crew's session on the harness, whichever leads", async () => {
+  it("sends to the role's session on the harness, whichever leads", async () => {
     const { codex, kit, operator } = setup();
     const send = (...to: string[]) => operator("msg", "send", ...to, "--body", "Hello.");
     expect((await send("--to", KIT, "--harness", "codex")).json).toMatchObject({
@@ -492,9 +494,9 @@ describe("msg send --harness", () => {
     expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
       messages: [{ body: "Hello." }],
     });
-    // APP is its default crew.
+    // PROJECT is its default role.
     expect((await send("--to", GAME, "--harness", "claude")).json).toMatchObject({
-      message: { session: "archie-tech", to: TECH_CREW },
+      message: { session: "archie-tech", to: TECH_ADDRESS },
     });
     expect(await send("--to", KIT, "--harness", "vibe")).toMatchObject({
       code: EXIT_REFUSED,
@@ -520,7 +522,7 @@ describe("one session per harness", () => {
     await kit("question", "open", "--title", "Ship it?");
     const before = readRegistry(layout).sessions.map(({ name }) => name);
     const next = claude(STRANGER);
-    expect((await next("crew", "join", KIT)).json).toMatchObject({
+    expect((await next("session", "join", KIT)).json).toMatchObject({
       counts: { inbox: 2, questions: 1 },
       joined: true,
       replaced: { from: KIT_CLAUDE },
@@ -537,30 +539,30 @@ describe("one session per harness", () => {
     const { layout, stranger } = setup();
     await runningServer(layout, KIT);
     const before = readRegistry(layout);
-    expect((await stranger("crew", "join", KIT)).err).toMatch(
+    expect((await stranger("session", "join", KIT)).err).toMatch(
       /"session-running","reason":"art-kit is the claude session of art-kit, /u,
     );
     expect(readRegistry(layout)).toEqual(before);
   });
 });
 
-describe("crew transfer", () => {
-  const leads = (layout: ReturnType<typeof setup>["layout"], crew: string) =>
+describe("project transfer", () => {
+  const leads = (layout: ReturnType<typeof setup>["layout"], address: string) =>
     readRegistry(layout)
-      .sessions.filter((session) => session.crew === crew)
+      .sessions.filter((session) => session.address === address)
       .map(({ name }) => name);
 
-  it("moves the lead to a harness and offers its session the crew's untaken messages", async () => {
+  it("moves the lead to a harness and offers its session the role's untaken messages", async () => {
     const { codex, kit, layout, operator, tech } = setup();
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
     await kit("msg", "inbox");
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
     const { id } = (sent.json as { message: { id: string } }).message;
-    expect(await tech("crew", "transfer", KIT, "--harness", "codex")).toMatchObject({
+    expect(await tech("project", "transfer", KIT, "--harness", "codex")).toMatchObject({
       code: EXIT_OK,
       json: {
-        crews: [{ crew: KIT, harness: "codex", lead: "art-kit-codex", previous: KIT }],
-        schema: 1,
+        roles: [{ address: KIT, harness: "codex", lead: "art-kit-codex", previous: KIT }],
+        schema: 2,
       },
     });
     expect(leads(layout, KIT)).toEqual(["art-kit-codex", KIT]);
@@ -576,14 +578,15 @@ describe("crew transfer", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("crew", "transfer", KIT, "--harness", "codex");
+    await operator("project", "transfer", KIT, "--harness", "codex");
     expect(wakes()).toBe(before + 1);
   });
 
-  it("moves the lead in each crew named and repeats without a write", async () => {
+  it("moves the lead in each role named and repeats without a write", async () => {
     const { base, layout, root } = setup();
     const operator = textAt(root, base, { PATH: process.env.PATH });
-    const transfer = () => operator("crew", "transfer", KIT, `${GAME}/art`, "--harness", "codex");
+    const transfer = () =>
+      operator("project", "transfer", KIT, `${GAME}/art`, "--harness", "codex");
     expect(await transfer()).toBe(
       "art-kit-codex (codex) now leads art-kit instead of art-kit\n" +
         "archie-art (codex) already leads archies-dog-walks/art\n",
@@ -600,7 +603,7 @@ describe("crew transfer", () => {
     [[KIT, "--harness", "emacs"]],
     [[KIT, "--session", KIT]],
   ])("refuses the arguments %j as usage", async (args) => {
-    expect((await setup().operator("crew", "transfer", ...args)).code).toBe(EXIT_USAGE);
+    expect((await setup().operator("project", "transfer", ...args)).code).toBe(EXIT_USAGE);
   });
 });
 
@@ -630,17 +633,17 @@ function clearSetup() {
 type ClearSetup = ReturnType<typeof clearSetup>;
 
 describe("the first command after /clear", () => {
-  it.each([[["crew", "join"]], [["crew", "join", KIT]], [["msg", "inbox"]]])(
+  it.each([[["session", "join"]], [["session", "join", KIT]], [["msg", "inbox"]]])(
     "%j moves the cleared Claude session to the new conversation",
     async (argv) => {
       const { cleared, kit, layout, transcript } = clearSetup();
       transcript(KIT_CLAUDE);
       const first = await cleared(...argv);
       expect(first.code, first.err).toBe(EXIT_OK);
-      if (argv[0] === "crew") {
+      if (argv[0] === "role") {
         expect(first.json).toMatchObject({
           cleared: { from: KIT_CLAUDE },
-          crew: KIT,
+          address: KIT,
           joined: false,
           session: { conversation: CLEARED, name: KIT },
         });
@@ -649,8 +652,8 @@ describe("the first command after /clear", () => {
         clearedFrom: [KIT_CLAUDE],
         conversation: CLEARED,
       });
-      expect((await kit("crew", "join")).err).toBe(CALLER_UNBOUND);
-      const again = await cleared("crew", "join");
+      expect((await kit("session", "join")).err).toBe(CALLER_UNBOUND);
+      const again = await cleared("session", "join");
       expect(again.code, again.err).toBe(EXIT_OK);
       expect(again.json).not.toHaveProperty("cleared");
     },
@@ -660,7 +663,7 @@ describe("the first command after /clear", () => {
     const MIDDLE = "00000000-0000-4000-8000-0000000000d9";
     const { cleared, layout, transcript } = clearSetup();
     transcript([MIDDLE, KIT_CLAUDE]);
-    const first = await cleared("crew", "join");
+    const first = await cleared("session", "join");
     expect(first.json).toMatchObject({ cleared: { from: KIT_CLAUDE }, session: { name: KIT } });
     expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({
       clearedFrom: [KIT_CLAUDE, MIDDLE],
@@ -693,7 +696,7 @@ describe("the first command after /clear", () => {
     const fixture = clearSetup();
     prepare(fixture);
     const before = readRegistry(fixture.layout);
-    expect((await fixture.cleared("crew", "join")).err).toBe(CALLER_UNBOUND);
+    expect((await fixture.cleared("session", "join")).err).toBe(CALLER_UNBOUND);
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 
@@ -704,17 +707,17 @@ describe("the first command after /clear", () => {
       PATH: process.env.PATH,
     });
     const listed = async () => {
-      const result = await operator("crew", "list");
+      const result = await operator("session", "list");
       expect(result.err).toBe("");
-      const crews = result.json!.crews as {
+      const roles = result.json!.roles as {
         address: string;
         sessions: { clearedFrom: string[] }[];
       }[];
-      return crews.find(({ address }) => address === KIT)!.sessions[0]!.clearedFrom;
+      return roles.find(({ address }) => address === KIT)!.sessions[0]!.clearedFrom;
     };
     expect(await listed()).toEqual([]);
     transcript(KIT_CLAUDE);
-    expect((await cleared("crew", "join")).code).toBe(EXIT_OK);
+    expect((await cleared("session", "join")).code).toBe(EXIT_OK);
     transcript(CLEARED, "project-a", "clear", CLEARED_AGAIN);
     expect((await claudeAt(CLEARED_AGAIN)("msg", "inbox")).code).toBe(EXIT_OK);
     expect(await listed()).toEqual([KIT_CLAUDE, CLEARED]);
@@ -730,32 +733,35 @@ describe("Claude sessions launched at the root", () => {
       PATH: process.env.PATH,
     });
 
-  it("identifies each session by its conversation, through /clear and crew check", async () => {
+  it("identifies each session by its conversation, through /clear and session check", async () => {
     const fixture = clearSetup();
     const { base, layout, transcript } = fixture;
-    for (const [id, crew] of [
+    for (const [id, address] of [
       [COORDINATOR, "game-coordinator"],
       [KIT_CLAUDE, KIT],
     ] as const) {
       // Each join reads the registry the one before wrote.
       // eslint-disable-next-line no-await-in-loop
-      const joined = await atRoot(fixture, id)("crew", "join");
-      expect(joined.json).toMatchObject({ crew, session: { conversation: id } });
+      const joined = await atRoot(fixture, id)("session", "join");
+      expect(joined.json).toMatchObject({ address, session: { conversation: id } });
     }
-    // The directory names no crew: an unknown session there must give an address.
-    expect((await atRoot(fixture, STRANGER)("crew", "join")).code).toBe(EXIT_REFUSED);
+    // The directory names no role: an unknown session there must give an address.
+    expect((await atRoot(fixture, STRANGER)("session", "join")).code).toBe(EXIT_REFUSED);
 
     transcript(KIT_CLAUDE, "root");
     const cleared = atRoot(fixture, CLEARED);
-    expect((await cleared("crew", "join")).json).toMatchObject({
+    expect((await cleared("session", "join")).json).toMatchObject({
       cleared: { from: KIT_CLAUDE },
-      crew: KIT,
+      address: KIT,
     });
     expect(sessionNamed(readRegistry(layout), "game-coordinator")?.conversation).toBe(COORDINATOR);
     // The kit's Claude session finds its cleared transcript.
     const exists = async () =>
       (
-        (await cleared("crew", "check", KIT)).json!.sessions as { exists: boolean; name: string }[]
+        (await cleared("session", "check", KIT)).json!.sessions as {
+          exists: boolean;
+          name: string;
+        }[]
       ).find(({ name }) => name === KIT)!.exists;
     expect(await exists()).toBe(true);
     // `/cd` moves the transcript to the checkout's project directory.
@@ -804,16 +810,16 @@ describe("Codex child threads", () => {
         PATH: process.env.PATH,
       });
       // eslint-disable-next-line no-await-in-loop
-      const joined = await child("crew", "join");
+      const joined = await child("session", "join");
       expect(joined.code, joined.err).toBe(EXIT_OK);
       expect(joined.json).toMatchObject({
-        crew: `${GAME}/art`,
+        address: `${GAME}/art`,
         joined: false,
         session: { conversation: ART, name: "archie-art" },
       });
       // eslint-disable-next-line no-await-in-loop
-      expect((await child("crew", "join", KIT)).err).toBe(
-        `{"error":"session-in-crew","reason":"${GAME}/art"}\n`,
+      expect((await child("session", "join", KIT)).err).toBe(
+        `{"error":"session-in-role","reason":"${GAME}/art"}\n`,
       );
     }
     expect(readRegistry(layout)).toEqual(before);
@@ -822,6 +828,6 @@ describe("Codex child threads", () => {
       CODEX_THREAD_ID: CHILD,
       PATH: process.env.PATH,
     });
-    expect((await orphan("crew", "join")).err).toBe(CALLER_UNBOUND);
+    expect((await orphan("session", "join")).err).toBe(CALLER_UNBOUND);
   });
 });

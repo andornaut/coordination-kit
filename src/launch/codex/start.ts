@@ -1,23 +1,27 @@
-// Codex's start: the directories that it must trust before a launch, and the name of a session's thread.
+// Codex's start: the directories that it must trust before a launch, and the name of a session's
+// thread.
 import { errorMessage } from "../../core/errors.ts";
-import type { CrewList } from "../coordination.ts";
-import { crewEntry } from "../crewList.ts";
+import type { SessionList } from "../coordination.ts";
+import { roleEntry } from "../sessionList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Ports, Session, StartResult } from "../types.ts";
 import { codexTrust } from "./thread.ts";
 import { codexThreadName } from "./threadName.ts";
 
-/** The directories of CREW that Codex must trust: that of its conversations' group, and where they work. */
-export const codexDirectories = (crewList: CrewList, crew: string): string[] => {
-  const { codexNativeCwd, cwd } = crewEntry(crewList, crew);
+/**
+ * The directories of ADDRESS that Codex must trust: that of its conversations' group, and where
+ * they work.
+ */
+export const codexDirectories = (sessionList: SessionList, address: string): string[] => {
+  const { codexNativeCwd, cwd } = roleEntry(sessionList, address);
   return [...new Set([codexNativeCwd, cwd])];
 };
 
 /** Those of DIRECTORIES that Codex does not trust, or cannot say so of. */
 export async function untrustedByCodex(
   ports: Ports,
-  { codexControlSocket: socket }: CrewList,
+  { codexControlSocket: socket }: SessionList,
   directories: string[],
 ): Promise<string[]> {
   const read = ports.codexTrust ?? codexTrust;
@@ -28,19 +32,19 @@ export async function untrustedByCodex(
 }
 
 /**
- * Make sure that Codex trusts the directories of CREW, or throw. Without the trust its frontend asks at the
- * launch, and `thread/start` trusts without asking.
+ * Make sure that Codex trusts the directories of ADDRESS, or throw. Without the trust its frontend
+ * asks at the launch, and `thread/start` trusts without asking.
  */
 export async function trustCodex(
   ports: Ports,
-  crewList: CrewList,
-  crew: string,
+  sessionList: SessionList,
+  address: string,
   trust: Trust,
 ): Promise<void> {
-  const { codexControlSocket: socket } = crewList;
+  const { codexControlSocket: socket } = sessionList;
   const call = ports.codexTrust ?? codexTrust;
   const untrusted: string[] = [];
-  for (const directory of codexDirectories(crewList, crew)) {
+  for (const directory of codexDirectories(sessionList, address)) {
     // eslint-disable-next-line no-await-in-loop
     if (!(await call(socket, directory, false))) {
       untrusted.push(directory);
@@ -65,7 +69,7 @@ export async function trustCodex(
  * result and as a problem.
  */
 export async function nameCodexSession(
-  { crewList, ports }: SessionContext,
+  { ports, sessionList }: SessionContext,
   { conversation, harness, name }: Session,
 ): Promise<Pick<StartResult, "nameStatus" | "nameReason">> {
   if (harness !== "codex") {
@@ -73,7 +77,7 @@ export async function nameCodexSession(
   }
   try {
     const nameThread = ports.codexThreadName ?? codexThreadName;
-    return { nameStatus: await nameThread(crewList.codexControlSocket, conversation, name) };
+    return { nameStatus: await nameThread(sessionList.codexControlSocket, conversation, name) };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }

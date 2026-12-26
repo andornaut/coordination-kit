@@ -21,8 +21,8 @@ import type {
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
 
-/** Whether `work list` left out items of other apps; kept out of the JSON report. */
-export const otherApps = Symbol("otherApps");
+/** Whether `work list` left out items of other projects; kept out of the JSON report. */
+export const otherProjects = Symbol("otherProjects");
 
 /** The start of a commit ID, enough to name it to Git. */
 const short = (commit: string) => commit.slice(0, 12);
@@ -35,28 +35,28 @@ function finish(record: {
   return `${record.finishedStatus}${record.commit === null ? "" : `, released by commit ${short(record.commit)}`}`;
 }
 
-type Item = { readonly app: string; readonly id: string };
+type Item = { readonly project: string; readonly id: string };
 type Synced = { readonly sync: SyncNote | null };
 type Written = ReturnType<typeof workDrop> & Synced;
 
-const name = ({ app, id }: Item) => `${app}:${id}`;
+const name = ({ id, project }: Item) => `${project}:${id}`;
 
 /** The items a sync left out, each with what settles it, as the causes of an incomplete sync. */
 function unsyncedCauses(
-  app: string,
+  project: string,
   { conflicts, invalid }: Pick<SyncResult, "conflicts" | "invalid">,
 ) {
   return [
     ...conflicts.map((id) =>
       problemLine(
         "error",
-        `${app}:${id}`,
-        `the local and the published item differ: work sync ${app} --resolve ${id}=local, or ${id}=published`,
+        `${project}:${id}`,
+        `the local and the published item differ: work sync ${project} --resolve ${id}=local, or ${id}=published`,
         "work-journal-conflict",
       ),
     ),
     ...invalid.map(({ code, id, message }) =>
-      problemLine("error", `${app}:${id}`, `not synced: ${message}`, code),
+      problemLine("error", `${project}:${id}`, `not synced: ${message}`, code),
     ),
   ];
 }
@@ -71,7 +71,7 @@ function syncLines(sync: SyncNote | null): string[] {
 }
 
 /** Why the sync after a change did not share it; nothing when it synced, waits or is off. */
-function syncCauses(app: string, sync: SyncNote | null): string[] {
+function syncCauses(project: string, sync: SyncNote | null): string[] {
   if (sync === null || sync.status === "synced" || sync.status === "pending") {
     return [];
   }
@@ -79,12 +79,12 @@ function syncCauses(app: string, sync: SyncNote | null): string[] {
     ? [
         problemLine(
           "error",
-          app,
+          project,
           `recorded here but not shared: ${sync.reason ?? sync.code}`,
           sync.code,
         ),
       ]
-    : unsyncedCauses(app, sync);
+    : unsyncedCauses(project, sync);
 }
 
 const noticeLine = ({ recipient, session }: NonNullable<Written["notice"]>) =>
@@ -92,7 +92,7 @@ const noticeLine = ({ recipient, session }: NonNullable<Written["notice"]>) =>
 
 /** The text of a change: its line, then the notice, the sync and the next command. */
 function changed(result: Written, line: string): Rendered {
-  const { app, next, notice, sync } = result;
+  const { next, notice, project, sync } = result;
   return withCauses(
     [
       line,
@@ -100,19 +100,19 @@ function changed(result: Written, line: string): Rendered {
       ...syncLines(sync),
       ...nextLine(next),
     ],
-    syncCauses(app, sync),
+    syncCauses(project, sync),
   );
 }
 
 export function newText(result: Awaited<ReturnType<typeof workNew>> & Synced): Rendered {
-  const { app, next, path, status, sync } = result;
+  const { next, path, project, status, sync } = result;
   return withCauses(
     [
       `Wrote ${name(result)}, ${status}, to ${path}`,
       ...syncLines(sync),
       ...nextLine(`commit the file on the default branch, then ${next}`),
     ],
-    syncCauses(app, sync),
+    syncCauses(project, sync),
   );
 }
 
@@ -127,7 +127,7 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
 }
 
 export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): Rendered {
-  const { app, assignee, duplicate, next, notice, sync } = result;
+  const { assignee, duplicate, next, notice, project, sync } = result;
   return withCauses(
     [
       `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
@@ -136,7 +136,7 @@ export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced):
       ...syncLines(sync),
       ...nextLine(next),
     ],
-    syncCauses(app, sync),
+    syncCauses(project, sync),
   );
 }
 
@@ -189,7 +189,7 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
       duplicate ? `${item} is already closed` : `Closed ${item} as ${finish(record)}`,
     );
   }
-  const { app, ci, commit, next, sync } = result;
+  const { ci, commit, next, project, sync } = result;
   const released = short(commit);
   const where =
     ci.sha === commit
@@ -203,7 +203,7 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
       ...ci.runs
         .filter(({ state }) => state !== "passed")
         .map((run) => problemLine("error", item, `CI run ${run.name}: ${run.state}`)),
-      ...syncCauses(app, sync),
+      ...syncCauses(project, sync),
     ],
   );
 }
@@ -263,7 +263,7 @@ export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
     workFile === null
       ? "Work file: none on the default branch"
       : `Work file: ${workFile.path}, ${oneLine(workFile.status ?? "without a status")}`,
-    `Crew: ${owner ?? "unknown"}`,
+    `Owner: ${owner ?? "unknown"}`,
     `State: ${
       record === null || record.state === "recorded"
         ? "not started"
@@ -321,20 +321,20 @@ interface ListedItem extends Item {
   readonly title: string | null;
 }
 
-/** Each app and the store that could not be read, with its reason. */
-function unread({ apps, store }: Pick<Listing, "apps" | "store">): string[] {
+/** Each project and the store that could not be read, with its reason. */
+function unread({ projects, store }: Pick<Listing, "projects" | "store">): string[] {
   const because = (reason?: string | null) => (reason == null ? "" : ` (${oneLine(reason)})`);
   return [
-    ...apps
+    ...projects
       .filter(({ status }) => status === "unavailable")
-      .map(({ app, reason }) => `${app}${because(reason)}`),
+      .map(({ project, reason }) => `${project}${because(reason)}`),
     ...(store.status === "unavailable" ? [`the store${because(store.reason)}`] : []),
   ];
 }
 
 interface Listing {
-  readonly apps: readonly {
-    readonly app: string;
+  readonly projects: readonly {
+    readonly project: string;
     readonly status: string;
     readonly reason: string | null;
   }[];
@@ -343,12 +343,12 @@ interface Listing {
   /** The TEXT the items match; absent or null for a list by state. */
   readonly query?: string | null;
   readonly store: { readonly status: string; readonly reason?: string };
-  readonly [otherApps]: boolean;
+  readonly [otherProjects]: boolean;
 }
 
 /**
  * The count, with the TEXT the items match, one line per item, then what could not be read and
- * whether other apps are left out.
+ * whether other projects are left out.
  */
 export function listText(result: Listing): string {
   const matching = result.query == null ? "" : ` matching ${JSON.stringify(result.query)}`;
@@ -367,6 +367,6 @@ export function listText(result: Listing): string {
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),
     ...(result.complete ? [] : [`Incomplete: could not read ${unread(result).join(", ")}`]),
-    ...(result[otherApps] ? ["Only this app's items; --all lists every app's"] : []),
+    ...(result[otherProjects] ? ["Only this project's items; --all lists every project's"] : []),
   ]);
 }

@@ -1,6 +1,6 @@
-// Wake server: a stdio MCP server started by the recipient Claude session itself. It answers
-// the MCP handshake and, after `notifications/initialized`, emits one notification per increase of
-// the conversation's wake file seq. A wake names the senders only: the recipient pulls its messages.
+// Wake server: a stdio MCP server started by the recipient Claude session itself. It answers the
+// MCP handshake and, after `notifications/initialized`, emits one notification per increase of the
+// conversation's wake file seq. A wake names the senders only: the recipient pulls its messages.
 import { isRecord } from "../../core/validate.ts";
 import { wakeText, type WakeWatcher } from "../shared/wakeFile.ts";
 import { initializeResult, wakeNotification } from "./protocol.ts";

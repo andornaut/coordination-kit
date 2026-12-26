@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  type AppCrews,
   isMalformedAddress,
   parseAddress,
+  type ProjectRoles,
   resolveRecipient,
   resolveTargetList,
   resolveTargets,
   slugProblem,
 } from "./address.ts";
 
-const APPS: Record<string, AppCrews> = {
-  "delivery-kit": { defaultCrew: "delivery-kit", crews: ["delivery-kit"] },
-  dogs: { defaultCrew: "dogs/tech", crews: ["dogs/art", "dogs/tech"] },
+const PROJECTS: Record<string, ProjectRoles> = {
+  "delivery-kit": { defaultRole: "delivery-kit", roles: ["delivery-kit"] },
+  dogs: { defaultRole: "dogs/tech", roles: ["dogs/art", "dogs/tech"] },
 };
 
 describe("slugs", () => {
@@ -37,49 +37,49 @@ describe("slugs", () => {
 });
 
 describe("addresses", () => {
-  it("parses APP and APP/CREW only", () => {
-    expect(parseAddress("dogs")).toEqual({ app: "dogs", crew: null });
-    expect(parseAddress("dogs/tech")).toEqual({ app: "dogs", crew: "tech" });
-    expect(() => parseAddress("dogs/*")).toThrow('crew "*" in address dogs/*');
-    expect(() => parseAddress("a/b/c")).toThrow("must be APP or APP/CREW");
-    expect(() => parseAddress("Dogs/tech")).toThrow('app ID "Dogs" in address Dogs/tech');
+  it("parses PROJECT and PROJECT/ROLE only", () => {
+    expect(parseAddress("dogs")).toEqual({ project: "dogs", role: null });
+    expect(parseAddress("dogs/tech")).toEqual({ project: "dogs", role: "tech" });
+    expect(() => parseAddress("dogs/*")).toThrow('role "*" in address dogs/*');
+    expect(() => parseAddress("a/b/c")).toThrow("must be PROJECT or PROJECT/ROLE");
+    expect(() => parseAddress("Dogs/tech")).toThrow('project ID "Dogs" in address Dogs/tech');
     expect(() => parseAddress("dogs/te ch")).toThrow("contains whitespace");
   });
 
-  it("targets every crew of an app for APP and one crew for APP/CREW", () => {
-    expect(resolveTargets(APPS, "dogs")).toEqual(["dogs/art", "dogs/tech"]);
-    expect(resolveTargets(APPS, "dogs/art")).toEqual(["dogs/art"]);
-    expect(resolveTargets(APPS, "delivery-kit")).toEqual(["delivery-kit"]);
-    expect(resolveTargetList(APPS, ["dogs/tech", "dogs", "delivery-kit"])).toEqual([
+  it("targets every role of a project for PROJECT and one role for PROJECT/ROLE", () => {
+    expect(resolveTargets(PROJECTS, "dogs")).toEqual(["dogs/art", "dogs/tech"]);
+    expect(resolveTargets(PROJECTS, "dogs/art")).toEqual(["dogs/art"]);
+    expect(resolveTargets(PROJECTS, "delivery-kit")).toEqual(["delivery-kit"]);
+    expect(resolveTargetList(PROJECTS, ["dogs/tech", "dogs", "delivery-kit"])).toEqual([
       "dogs/tech",
       "dogs/art",
       "delivery-kit",
     ]);
   });
 
-  it("resolves one recipient, APP as the default crew of its app", () => {
-    expect(resolveRecipient(APPS, "dogs/art")).toBe("dogs/art");
-    expect(resolveRecipient(APPS, "delivery-kit")).toBe("delivery-kit");
-    expect(resolveRecipient(APPS, "dogs")).toBe("dogs/tech");
-    expect(() => resolveRecipient(APPS, "cats")).toThrow(
+  it("resolves one recipient, PROJECT as the default role of its project", () => {
+    expect(resolveRecipient(PROJECTS, "dogs/art")).toBe("dogs/art");
+    expect(resolveRecipient(PROJECTS, "delivery-kit")).toBe("delivery-kit");
+    expect(resolveRecipient(PROJECTS, "dogs")).toBe("dogs/tech");
+    expect(() => resolveRecipient(PROJECTS, "cats")).toThrow(
       expect.objectContaining({ kind: "unknown" }),
     );
   });
 
-  it("refuses unknown apps and crews", () => {
+  it("refuses unknown projects and roles", () => {
     for (const resolve of [resolveTargets, resolveRecipient]) {
-      expect(() => resolve(APPS, "nope")).toThrow("unknown app: nope");
-      expect(() => resolve(APPS, "dogs/gameplay")).toThrow("app dogs has no crew gameplay");
-      expect(() => resolve(APPS, "delivery-kit/tech")).toThrow(
-        "app delivery-kit has a single crew; address it as delivery-kit",
+      expect(() => resolve(PROJECTS, "nope")).toThrow("unknown project: nope");
+      expect(() => resolve(PROJECTS, "dogs/gameplay")).toThrow("project dogs has no role gameplay");
+      expect(() => resolve(PROJECTS, "delivery-kit/tech")).toThrow(
+        "project delivery-kit has a single role; address it as delivery-kit",
       );
     }
   });
 
-  it("marks a malformed address apart from a well-formed one that names no crew", () => {
+  it("marks a malformed address apart from a well-formed one that names no role", () => {
     const thrown = (value: string) => {
       try {
-        resolveRecipient(APPS, value);
+        resolveRecipient(PROJECTS, value);
       } catch (error) {
         return error;
       }

@@ -42,9 +42,9 @@ export function claudeExists(env: NodeJS.ProcessEnv, conversation: string): bool
 }
 
 /**
- * Whether a session runs: true or false, null when unknown because the Codex control socket does not
- * answer, or "assumed" for a Claude session without a wake server file whose conversation exists
- * or cannot be looked up.
+ * Whether a session runs: true or false, null when unknown because the Codex control socket does
+ * not answer, or "assumed" for a Claude session without a wake server file whose conversation
+ * exists or cannot be looked up.
  */
 export type RunState = boolean | null | "assumed";
 
@@ -157,7 +157,7 @@ export async function sessionStates(
         case "vibe":
           return [
             session.name,
-            vibeSessionView(layout, session.crew, session.conversation) !== null,
+            vibeSessionView(layout, session.address, session.conversation) !== null,
           ];
         default:
           return [session.name, threads === null ? null : threads.has(session.conversation)];

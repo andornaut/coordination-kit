@@ -10,13 +10,17 @@ import { listQuestions } from "./decisions/questions.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
 import { closeMessage, messageStatus, sendMessage } from "./messages/messages.ts";
 import { takeAll } from "./messages/testInbox.ts";
+import { recordedEvent } from "./recorded.ts";
 import { replayed, storeFixture } from "./testStore.ts";
 import { GENESIS, type JsonObject } from "./types.ts";
 
-const SENDER = { conversation: "00000000-0000-4000-8000-00000000000a", crew: "game-coordinator" };
+const SENDER = {
+  conversation: "00000000-0000-4000-8000-00000000000a",
+  address: "game-coordinator",
+};
 const RECIPIENT = {
   conversation: "00000000-0000-4000-8000-00000000000b",
-  crew: "archies-dog-walks/tech",
+  address: "archies-dog-walks/tech",
 };
 
 function scratch(): string {
@@ -32,7 +36,7 @@ function populate(store: Store): void {
     sendMessage(store, SENDER, {
       body: `body ${n}\n`,
       id: uuid(n),
-      to: RECIPIENT.crew,
+      to: RECIPIENT.address,
     });
   }
   takeAll(store, RECIPIENT);
@@ -52,11 +56,11 @@ describe("canonicalJson", () => {
 describe("Store", () => {
   it("replays events that carry fields nothing reads any more", () => {
     const store = Store.open(TEST_CLOCK, ":memory:");
-    sendMessage(store, SENDER, { body: "Old.", id: uuid(1), to: RECIPIENT.crew });
+    sendMessage(store, SENDER, { body: "Old.", id: uuid(1), to: RECIPIENT.address });
     const append = (kind: string, id: string, payload: JsonObject) =>
       store.append({ actor: RECIPIENT, key: `${kind}:${id}`, kind, payload: { id, ...payload } });
     append("question.opened", "q-old", {
-      crew: RECIPIENT.crew,
+      address: RECIPIENT.address,
       dependsOn: [{ id: "ck-0017", repository: "coordination-kit" }],
       message: { bodySha256: "0", id: uuid(1) },
       options: null,
@@ -86,7 +90,7 @@ describe("Store", () => {
       sendMessage(writer, SENDER, {
         body: "Timed.",
         id: uuid(1),
-        to: RECIPIENT.crew,
+        to: RECIPIENT.address,
       });
       expect(writer.events().map(({ at, kind }) => [kind, at])).toEqual([
         ["msg.sent", "2026-01-02T03:04:05.000Z"],
@@ -128,7 +132,7 @@ describe("Store", () => {
 
   it("refuses an existing key for an event recorded as new, and writes nothing", () => {
     const store = Store.open(TEST_CLOCK, scratch());
-    const input = { actor: { conversation: null, crew: null }, key: "k", kind: "test.noted" };
+    const input = { actor: { conversation: null, address: null }, key: "k", kind: "test.noted" };
     expect(store.record({ ...input, payload: { n: 1 } }).seq).toBe(1);
     expect(() => store.record({ ...input, payload: { n: 2 } })).toThrow("event-key-conflict: k");
     expect(store.head().seq).toBe(1);
@@ -137,7 +141,7 @@ describe("Store", () => {
 
   it("makes a repeated idempotency key a no-op that returns the stored event", () => {
     const store = Store.open(TEST_CLOCK, scratch());
-    const actor = { conversation: null, crew: null };
+    const actor = { conversation: null, address: null };
     const first = store.append({ actor, key: "k-1", kind: "test.noted", payload: { n: 1 } });
     const again = store.append({ actor, key: "k-1", kind: "test.noted", payload: { n: 2 } });
     expect(first.duplicate).toBe(false);
@@ -156,7 +160,7 @@ describe("Store", () => {
         sendMessage(store, SENDER, {
           body: "Discard this message",
           id: uuid(1),
-          to: RECIPIENT.crew,
+          to: RECIPIENT.address,
         });
         throw new Error("abort");
       }),
@@ -170,9 +174,10 @@ describe("Store", () => {
     const path = scratch();
     const store = Store.open(TEST_CLOCK, path);
     const { event } = store.append({ actor: SENDER, key: "k", kind: "test.noted", payload: {} });
-    const repeated = { ...event, prevHash: event.hash, seq: 2 };
+    const recorded = recordedEvent(event);
+    const repeated = { ...recorded, prevHash: event.hash, seq: 2 };
     expect(() =>
-      Store.fromEvents(TEST_CLOCK, [event, { ...repeated, hash: eventHash(repeated) }]),
+      Store.fromEvents(TEST_CLOCK, [recorded, { ...repeated, hash: eventHash(repeated) }]),
     ).toThrow("event-key-duplicate");
     store.close();
   });

@@ -4,7 +4,7 @@ import { test } from "vitest";
 
 import type { Harness } from "../../registry/schema.ts";
 import type { FrontendProof } from "../coordination.ts";
-import { coordinationKit, crew, type FixtureCrew } from "../testing/coordinationKit.ts";
+import { coordinationKit, type FixtureRole, role } from "../testing/coordinationKit.ts";
 import { id } from "../testing/workspace.ts";
 import type { Pane, ProcessInfo, Session, SessionSettings } from "../types.ts";
 import { launchSession, markPane } from "./launch.ts";
@@ -29,11 +29,14 @@ const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   "pi-roam": { server: "default" },
   stopTimeoutSeconds: 60,
 };
-const read = (...crews: FixtureCrew[]) =>
-  coordinationKit({ revision: 3, root, codexControlSocket: socket, crews }).crewList();
-/** Two Claude sessions and one Codex session of the crew ada/tech, which share one working directory. */
+const read = (...roles: FixtureRole[]) =>
+  coordinationKit({ revision: 3, root, codexControlSocket: socket, roles }).sessionList();
+/**
+ * Two Claude sessions and one Codex session of the role ada/tech, which share one working
+ * directory.
+ */
 const shared = () =>
-  crew(
+  role(
     "ada/tech",
     { cwd },
     { harness: "claude", conversation: id(1) },
@@ -112,7 +115,8 @@ test("two Claude sessions and a Codex session of one working directory are each 
     ["live", "%2"],
     ["live", "%3"],
   ]);
-  // A frontend that the user started in the working directory for another conversation is no session.
+  // A frontend that the user started in the working directory for another conversation is no
+  // session.
   const other = run("notes", "claude", id(9), 9);
   assert.deepEqual(states(observe([first, other])).slice(0, 2), [
     ["live", "%1"],
@@ -405,7 +409,7 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
   const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
   const { pane, process } = run("ada", "vibe", id(1), 42);
   const observeVibe = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
-    observe(runs, read(crew("ada", { cwd }, { harness: "vibe", conversation: id(1), frontend })), [
+    observe(runs, read(role("ada", { cwd }, { harness: "vibe", conversation: id(1), frontend })), [
       "ada",
     ])[0]?.state;
   assert.equal(observeVibe(null), "blocked");
@@ -446,7 +450,7 @@ test("a Pi session is identified only by the proof of its process", () => {
   Object.assign(process, identity(socket, ["pi"]));
   assert.equal(process.conversation, undefined);
   const observePi = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
-    observe(runs, read(crew("ada", { cwd }, { harness: "pi", conversation: id(1), frontend })), [
+    observe(runs, read(role("ada", { cwd }, { harness: "pi", conversation: id(1), frontend })), [
       "ada",
     ])[0]!;
   assert.equal(observePi(proof).state, "live");

@@ -1,4 +1,4 @@
-// The text forms of the crew, session and app commands.
+// The text forms of the role, session and project commands.
 import { counted, nextLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
 import type { storeSessionRebind } from "../store/sessions/rebind.ts";
 import type {
@@ -7,23 +7,23 @@ import type {
   storeVibeEnd,
   TransferOutput,
 } from "../store/sessions/service.ts";
-import type { CrewAddOutput } from "./crewAdd.ts";
-import type { CrewCheck } from "./crewCheck.ts";
-import type { CrewList } from "./crewList.ts";
 import type { MoveOutput } from "./move.ts";
-import { fileLine } from "./project/initText.ts";
 import type { RemoveOutput } from "./remove.ts";
 import type { RenameOutput } from "./rename.ts";
+import type { RoleAddOutput } from "./roleAdd.ts";
+import type { SessionCheck } from "./sessionCheck.ts";
+import type { SessionList } from "./sessionList.ts";
+import { fileLine } from "./setup/initText.ts";
 
 export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
-  const { cleared, counts, crew, instructions, items, joined, lost, next, replaced, session } =
+  const { address, cleared, counts, instructions, items, joined, lost, next, replaced, session } =
     result;
   const open = [
     ...(counts.inbox === 0 ? [] : [counted(counts.inbox, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
   ];
   return textOf([
-    `${joined ? "Joined" : "Already a member of"} ${crew} as ${session.name}${session.lead ? ", its lead" : ""}`,
+    `${joined ? "Joined" : "Already a member of"} ${address} as ${session.name}${session.lead ? ", its lead" : ""}`,
     ...(cleared === undefined ? [] : ["The session continues after /clear"]),
     ...(replaced === undefined
       ? []
@@ -40,19 +40,19 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
   ]);
 }
 
-export function leaveText({ crew, lead, session }: LeaveOutput): string {
+export function leaveText({ address, lead, session }: LeaveOutput): string {
   return textOf([
-    `${session} left ${crew}`,
-    lead === null ? "The crew has no sessions now" : `The crew's lead is ${lead}`,
+    `${session} left ${address}`,
+    lead === null ? "The role has no sessions now" : `The role's lead is ${lead}`,
   ]);
 }
 
-export function transferText({ crews }: TransferOutput): string {
+export function transferText({ roles }: TransferOutput): string {
   return textOf(
-    crews.map(({ crew, harness, lead, previous }) =>
+    roles.map(({ address, harness, lead, previous }) =>
       lead === previous
-        ? `${lead} (${harness}) already leads ${crew}`
-        : `${lead} (${harness}) now leads ${crew} instead of ${previous}`,
+        ? `${lead} (${harness}) already leads ${address}`
+        : `${lead} (${harness}) now leads ${address} instead of ${previous}`,
     ),
   );
 }
@@ -64,16 +64,16 @@ export function rebindText({
   return `${session} ${duplicate ? "already has" : "moved to"} the conversation of the reset\n`;
 }
 
-export function endText({ crew, retired }: ReturnType<typeof storeVibeEnd>): string {
+export function endText({ address, retired }: ReturnType<typeof storeVibeEnd>): string {
   return retired
-    ? `Ended the Vibe session of ${crew}\n`
-    : `Nothing to end: the conversation is not the active Vibe session of ${crew}\n`;
+    ? `Ended the Vibe session of ${address}\n`
+    : `Nothing to end: the conversation is not the active Vibe session of ${address}\n`;
 }
 
-export function crewListText({ crews }: CrewList): string {
+export function sessionListText({ roles }: SessionList): string {
   return textOf([
-    counted(crews.length, "crew"),
-    ...crews.map(({ address, default: isDefault, sessions }) => {
+    counted(roles.length, "role"),
+    ...roles.map(({ address, default: isDefault, sessions }) => {
       const members = sessions.map(
         ({ harness, lead, name }) => `${name} (${harness}${lead ? ", lead" : ""})`,
       );
@@ -84,12 +84,12 @@ export function crewListText({ crews }: CrewList): string {
   ]);
 }
 
-export function crewCheckText({ problems, sessions, warnings }: CrewCheck): string {
+export function sessionCheckText({ problems, sessions, warnings }: SessionCheck): string {
   return textOf([
-    ...sessions.map(({ crew, harness, items, lost, name, running }) => {
+    ...sessions.map(({ address, harness, items, lost, name, running }) => {
       const state = running === null ? "may be running" : running ? "running" : "stopped";
       return [
-        `- ${name} of ${crew}, ${harness}, ${state}`,
+        `- ${name} of ${address}, ${harness}, ${state}`,
         ...(items.length === 0 ? [] : [`has ${items.join(", ")}`]),
         ...lost.map(({ item, session }) => `${session} took over ${item}`),
       ].join("; ");
@@ -109,29 +109,28 @@ export function renameText(result: RenameOutput): string {
   return textOf([
     `${resumed ? "Finished renaming" : "Renamed"} ${kind} ${from} to ${to}`,
     ...sessions.map((session) => `Session ${session.from} is now ${session.to}`),
-    ...workFiles.map(({ path }) => `Updated ${path}`),
+    ...workFiles.map((path) => `Updated ${path}`),
     `Next: commit ${config}${workFiles.length === 0 ? "" : " and the work files"}`,
   ]);
 }
 
-export function crewAddText(result: CrewAddOutput): string {
-  const { config, crew, files, renamed, resumed, workFiles } = result;
+export function roleAddText(result: RoleAddOutput): string {
+  const { address, config, files, renamed, resumed } = result;
   return textOf([
-    `${resumed ? "Finished adding" : "Added"} crew ${crew}`,
+    `${resumed ? "Finished adding" : "Added"} role ${address}`,
     ...(renamed === null
       ? []
-      : [`Crew ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
-    ...workFiles.map(({ path }) => `Updated ${path}`),
+      : [`Role ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
     ...files.map(fileLine),
     "Next: init, for AGENTS.md",
-    `Next: commit ${config}${workFiles.length === 0 ? "" : " and the work files"}`,
+    `Next: commit ${config}`,
   ]);
 }
 
 export function moveText(result: MoveOutput): string {
-  const { apps, config, copied, from, history, instructions, sessions, to } = result;
+  const { config, copied, from, history, instructions, projects, sessions, to } = result;
   const { messages, next, questions, removedConfig, resumed, unavailable, work } = result;
-  const names = apps.map(({ app }) => app).join(", ");
+  const names = projects.map(({ project }) => project).join(", ");
   return textOf([
     `${resumed ? "Finished moving" : "Moved"} ${names} from ${from} to ${to}`,
     ...(sessions.length === 0 ? [] : [`Sessions: ${sessions.join(", ")}`]),
@@ -142,7 +141,7 @@ export function moveText(result: MoveOutput): string {
     ...instructions
       .filter(({ action }) => action === "create" || action === "update")
       .map(({ path }) => `Updated ${path}`),
-    ...unavailable.map((app) => `No instructions for ${app}: its checkout cannot be read`),
+    ...unavailable.map((project) => `No instructions for ${project}: its checkout cannot be read`),
     `Older history stays in ${from}: ${history}`,
     ...next.map((command) => `Next: ${command}`),
     removedConfig === null
@@ -151,9 +150,9 @@ export function moveText(result: MoveOutput): string {
   ]);
 }
 
-export function removeText({ app, config, open }: RemoveOutput): string {
+export function removeText({ config, open, project }: RemoveOutput): string {
   return textOf([
-    `Removed app ${app}`,
+    `Removed project ${project}`,
     ...(open.length === 0 ? [] : ["Still open, with the command that settles each:"]),
     ...open.map(({ id, kind, settle }) => `- ${kind} ${id}: ${settle}`),
     `Next: commit ${config}`,

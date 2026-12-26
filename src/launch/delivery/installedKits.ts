@@ -6,7 +6,7 @@ import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import { type Problem, problem } from "../problems.ts";
 
 const deliveryKit = "@andornaut/delivery-kit";
-const deliveryRange = ">=31.0.0 <33.0.0";
+const deliveryRange = ">=33.0.0 <34.0.0";
 
 interface InstalledPackage {
   name: string;
@@ -84,7 +84,9 @@ export function deliveryKitProblem(root: string): Problem | null {
     : problem("kit-unsupported", message, "delivery-kit");
 }
 
-/** The path of a kit's CLI at the workspace root, or why there is none, with the code of a refusal. */
+/**
+ * The path of a kit's CLI at the workspace root, or why there is none, with the code of a refusal.
+ */
 export type InstalledCli =
   { cli: string } | { code: "kit-missing" | "kit-unreadable" | "kit-unsupported"; reason: string };
 

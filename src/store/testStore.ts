@@ -4,6 +4,7 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { Store } from "./db.ts";
+import { recordedEvent } from "./recorded.ts";
 
 export const COORDINATOR = "00000000-0000-4000-8000-0000000000c1";
 export const TECH = "00000000-0000-4000-8000-0000000000c2";
@@ -23,10 +24,10 @@ export function storeFixture(change?: (sessions: SessionInput[]) => void): Store
   const { base, root } = makeFixture();
   const layout = loadLayout(root);
   const sessions: SessionInput[] = [
-    { conversation: COORDINATOR, crew: "game-coordinator" },
-    { conversation: TECH, crew: `${GAME}/tech` },
-    { conversation: ART, crew: `${GAME}/art`, harness: "codex" },
-    { conversation: GAMEPLAY, crew: `${GAME}/gameplay` },
+    { address: "game-coordinator", conversation: COORDINATOR },
+    { address: `${GAME}/tech`, conversation: TECH },
+    { address: `${GAME}/art`, conversation: ART, harness: "codex" },
+    { address: `${GAME}/gameplay`, conversation: GAMEPLAY },
   ];
   change?.(sessions);
   registerSessions(layout, sessions);
@@ -35,7 +36,7 @@ export function storeFixture(change?: (sessions: SessionInput[]) => void): Store
 
 /** A new store that projects the events of `store` again. */
 export function replayed(store: Store): Store {
-  return Store.fromEvents(TEST_CLOCK, store.events());
+  return Store.fromEvents(TEST_CLOCK, store.events().map(recordedEvent));
 }
 
 interface FakeCodex {

@@ -1,81 +1,56 @@
 import { join } from "node:path";
 
-import { AddressError, type AppCrews, resolveRecipient } from "../core/address.ts";
+import type { ProjectRoles } from "../core/address.ts";
 import { type FrontMatterValue, readWorkFiles } from "./files.ts";
 
-/** An app as owner resolution reads it. */
-export interface OwnerApp extends AppCrews {
+/** A project as owner resolution reads it. */
+export interface OwnerProject extends ProjectRoles {
   readonly id: string;
   /** The renames the store's journal records, read only when a name does not resolve. */
-  readonly renames?: () => { readonly crew: (name: string) => string } | undefined;
+  readonly renames?: () => { readonly address: (name: string) => string } | undefined;
 }
 
 /**
- * The crew key an owner address names within its app: `APP/CREW`, or `APP` for the app's default
- * crew, resolved with `resolveRecipient`. A former app ID or crew key reads as its current name.
- * Null when the address is malformed or names no crew of this app.
+ * The address of the role NAME of a project. A former name reads as its current one. Null when the
+ * project has no such role.
  */
-export function ownerAddress(app: OwnerApp, value: string): string | null {
-  const resolved = (name: string) => {
-    try {
-      return resolveRecipient({ [app.id]: app }, name);
-    } catch (error) {
-      if (error instanceof AddressError) {
-        return null;
-      }
-      throw error;
-    }
-  };
-  const found = resolved(value);
-  if (found !== null) {
-    return found;
+export function roleAddress(project: OwnerProject, name: string): string | null {
+  const address = `${project.id}/${name}`;
+  if (project.roles.includes(address)) {
+    return address;
   }
-  const renamed = app.renames?.()?.crew(value) ?? value;
-  return renamed === value ? null : resolved(renamed);
+  const renamed = project.renames?.()?.address(address) ?? address;
+  return project.roles.includes(renamed) ? renamed : null;
 }
 
 /**
- * Resolve the work-file owner to a crew of its app: an explicit `crew` address (null unless it
- * names one crew), else the app's default crew, as `crew: APP` reads.
+ * Resolve the work-file owner to a role of its project: the one that `role` names, null unless the
+ * project has it, else the project's default role.
  */
 export function workOwner(
-  app: OwnerApp,
+  project: OwnerProject,
   fields: Readonly<Record<string, FrontMatterValue>>,
 ): string | null {
-  // A present crew is explicit: one that names no crew of the app resolves to none.
-  if (Object.hasOwn(fields, "crew")) {
-    const crew = fields.crew;
-    return typeof crew === "string" ? ownerAddress(app, crew) : null;
+  // A present role is explicit: one that names no role of the project resolves to none.
+  if (Object.hasOwn(fields, "role")) {
+    const { role } = fields;
+    return typeof role === "string" ? roleAddress(project, role) : null;
   }
-  return app.defaultCrew;
+  return project.defaultRole;
 }
 
-/** A work file whose `crew` a rename changes, with its new text. */
-interface OwnerEdit {
-  /** Absolute path of the work file. */
-  readonly path: string;
-  readonly from: string;
-  readonly to: string;
-  readonly text: string;
-}
-
-/**
- * The work files under `root` whose `crew` names a renamed app or crew, each with its crew line
- * rewritten under `crew rename`. Other lines stay byte for byte.
- */
-export function renamedOwners(root: string, rename: (key: string) => string): OwnerEdit[] {
+/** The work files under `root` whose `role` is `from`, with that line naming `to`. */
+export function renamedOwners(
+  root: string,
+  from: string,
+  to: string,
+): { readonly path: string; readonly text: string }[] {
   return readWorkFiles(root).flatMap(({ frontMatter, path, text }) => {
-    const owner = frontMatter?.fields.crew;
-    if (typeof owner !== "string" || rename(owner) === owner) {
+    if (frontMatter?.fields.role !== from) {
       return [];
     }
     const lines = text.split("\n");
-    const end = lines.indexOf("---", 1);
-    const at = lines.findIndex((line, index) => index < end && /^crew:/u.test(line));
-    if (at < 0) {
-      return [];
-    }
-    lines[at] = `crew: ${rename(owner)}`;
-    return [{ from: owner, path: join(root, path), text: lines.join("\n"), to: rename(owner) }];
+    lines[lines.findIndex((line) => line.startsWith("role:"))] = `role: ${to}`;
+    return [{ path: join(root, path), text: lines.join("\n") }];
   });
 }

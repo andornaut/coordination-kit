@@ -1,10 +1,10 @@
 // The managed `coordination-kit: standalone` section of AGENTS.md, in a standalone root or in the
-// root and each app checkout of a workspace of several apps. Only `init` writes it.
+// root and each project checkout of a workspace of several projects. Only `init` writes it.
 import { existsSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
-import type { Layout, ProjectSettings } from "../../core/configuration/layout.ts";
+import type { Layout, StandaloneSettings } from "../../core/configuration/layout.ts";
 import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { type GitRunner, repositoryRoot } from "../../core/git.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
@@ -14,17 +14,17 @@ const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 const FARAMIR_MARKER = /^<!-- (?:BEGIN|END) faramir:/;
 
-/** What one managed section names: its title, the crews that join there and the root. */
+/** What one managed section names: its title, the roles that join there and the root. */
 export interface SectionScope {
   readonly title: string;
-  readonly crews: readonly string[];
+  readonly roles: readonly string[];
   /** The root that the command names. */
   readonly root: string;
 }
 
 /** The scope of a standalone root's section. */
-export function standaloneScope(root: string, config: ProjectSettings): SectionScope {
-  return { crews: config.project.crews, root, title: config.project.id };
+export function standaloneScope(root: string, config: StandaloneSettings): SectionScope {
+  return { roles: config.project.roles, root, title: config.project.id };
 }
 
 /**
@@ -32,11 +32,11 @@ export function standaloneScope(root: string, config: ProjectSettings): SectionS
  * rules are. The rules themselves come from the command, so they match the version that runs.
  */
 function projectInstructions(entry: string | undefined, scope: SectionScope): string {
-  const { crews } = scope;
+  const { roles } = scope;
   const joining =
-    crews.length === 1
-      ? `\`crew join ${crews[0]!}\``
-      : `\`crew join CREW\` with your crew${crews.length === 0 ? "" : ` (${crews.join(", ")})`}`;
+    roles.length === 1
+      ? `\`session join ${roles[0]!}\``
+      : `\`session join ADDRESS\` with your role${roles.length === 0 ? "" : ` (${roles.join(", ")})`}`;
   return [
     `## Coordination Kit for ${scope.title}`,
     "",
@@ -46,7 +46,7 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     `- In each new session, run ${joining} once. It prints the rules for working here. A session that`,
     "  restarts, resumes or compacts its context stays joined.",
     "- If you are already joined, or your context was compacted, read the rules with",
-    "  `crew join --instructions`.",
+    "  `session join --instructions`.",
     "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
     "",
   ].join("\n");
@@ -128,29 +128,37 @@ export function withSection(existing: string | undefined, section: string): stri
   );
 }
 
-/** A folder whose AGENTS.md holds a workspace's section, and the apps checked out there. */
+/** A folder whose AGENTS.md holds a workspace's section, and the projects checked out there. */
 interface InstructionsFolder {
   readonly folder: string;
-  readonly apps: readonly string[];
+  readonly projects: readonly string[];
   readonly scope: SectionScope;
 }
 
-/** A configured app whose checkout is missing, cannot be read or is not known to be this workspace's. */
-interface UnavailableApp {
-  readonly app: string;
+/**
+ * A configured project whose checkout is missing, cannot be read or is not known to be this
+ * workspace's.
+ */
+interface UnavailableProject {
+  readonly project: string;
   readonly reason:
-    "app-checkout-unavailable" | "app-path-missing" | "app-root-conflict" | "workspace-unknown";
+    | "project-checkout-unavailable"
+    | "project-path-missing"
+    | "project-root-conflict"
+    | "workspace-unknown";
 }
 
-/** Why the workspace at `root` must leave the checkout `folder` alone, or null; `from` gives it up. */
+/**
+ * Why the workspace at `root` must leave the checkout `folder` alone, or null; `from` gives it up.
+ */
 function foreign(
   root: string,
   folder: string,
   from: string | undefined,
-): UnavailableApp["reason"] | null {
+): UnavailableProject["reason"] | null {
   try {
     const owner = folder === root ? null : workspaceOf(folder);
-    return owner === null || owner === root || owner === from ? null : "app-root-conflict";
+    return owner === null || owner === root || owner === from ? null : "project-root-conflict";
   } catch (error) {
     if (error instanceof WorkspaceUnknown) {
       return "workspace-unknown";
@@ -160,45 +168,46 @@ function foreign(
 }
 
 /**
- * The folders of a workspace's sections: the root, then each other app checkout in configuration
- * order. Apps that share a checkout share its section, and an app inside the root's checkout is
- * named in the root's. `from` is the root of a workspace whose checkouts move to this one.
+ * The folders of a workspace's sections: the root, then each other project checkout in
+ * configuration order. Projects that share a checkout share its section, and a project inside the
+ * root's checkout is named in the root's. `from` is the root of a workspace whose checkouts move to
+ * this one.
  */
 export function workspaceFolders(
   git: GitRunner,
   layout: Pick<Layout, "config" | "root">,
   from?: string,
-): { folders: InstructionsFolder[]; unavailable: UnavailableApp[] } {
+): { folders: InstructionsFolder[]; unavailable: UnavailableProject[] } {
   const root = realpathSync(layout.root);
-  const apps = new Map<string, string[]>([[root, []]]);
-  const unavailable: UnavailableApp[] = [];
-  for (const id of Object.keys(layout.config.apps)) {
-    const path = resolve(root, layout.config.apps[id]!.path);
+  const projects = new Map<string, string[]>([[root, []]]);
+  const unavailable: UnavailableProject[] = [];
+  for (const id of Object.keys(layout.config.projects)) {
+    const path = resolve(root, layout.config.projects[id]!.path);
     if (!existsSync(path)) {
-      unavailable.push({ app: id, reason: "app-path-missing" });
+      unavailable.push({ project: id, reason: "project-path-missing" });
       continue;
     }
     let checkout: string;
     try {
       checkout = realpathSync(repositoryRoot(git, realpathSync(path)));
     } catch {
-      unavailable.push({ app: id, reason: "app-checkout-unavailable" });
+      unavailable.push({ project: id, reason: "project-checkout-unavailable" });
       continue;
     }
-    apps.set(checkout, [...(apps.get(checkout) ?? []), id]);
+    projects.set(checkout, [...(projects.get(checkout) ?? []), id]);
   }
-  const folders = [...apps].flatMap(([folder, ids]) => {
+  const folders = [...projects].flatMap(([folder, ids]) => {
     const reason = foreign(root, folder, from);
     if (reason !== null) {
-      unavailable.push(...ids.map((app) => ({ app, reason })));
+      unavailable.push(...ids.map((project) => ({ project, reason })));
       return [];
     }
     const scope = {
-      crews: ids.flatMap((id) => layout.config.apps[id]!.crews),
+      roles: ids.flatMap((id) => layout.config.projects[id]!.roles),
       root,
       title: ids.length === 0 ? basename(root) : ids.join(", "),
     };
-    return [{ apps: ids, folder, scope }];
+    return [{ folder, projects: ids, scope }];
   });
   return { folders, unavailable };
 }

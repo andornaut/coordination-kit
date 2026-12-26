@@ -9,9 +9,9 @@ import { canonicalJson, eventHash, freezeJson } from "./eventCodec.ts";
 import { type FileJournal, journalVerified, openFileJournal } from "./files/journal.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
 import { PROJECTIONS } from "./projections.ts";
+import { readForm, type RecordedEvent, recordedForm, RENAME_KIND } from "./recorded.ts";
 import { NameHistory, renameEvent, type Renames, type RenameStep, renameStep } from "./renames.ts";
 import {
-  type Actor,
   ensure,
   EVENT_KIND,
   type EventInput,
@@ -49,7 +49,7 @@ export const READ_ONLY_CLOCK: Clock = () => {
 };
 
 /** `events` renumbered from seq 1 into a new hash chain. */
-function rechain(events: readonly StoredEvent[]): StoredEvent[] {
+function rechain(events: readonly RecordedEvent[]): RecordedEvent[] {
   let prevHash = GENESIS;
   return events.map(({ actor, at, key, kind, payload }, offset) => {
     const draft = { actor, at, key, kind, payload, prevHash, seq: offset + 1 };
@@ -80,15 +80,15 @@ export class Store {
   readonly path: string;
   readonly #clock: Clock;
   readonly #files: FileJournal | undefined;
-  #events: StoredEvent[] = [];
-  /** Each event as it reads under current names; the same object when no name changed. */
+  #events: RecordedEvent[] = [];
+  /** Each event as it reads under current names. */
   #views: StoredEvent[] = [];
   /** The renames recorded in the journal. */
   #names = new NameHistory();
-  #keys = new Map<string, StoredEvent>();
-  /** Renamed keys of views whose key embeds a renamed app or crew. */
+  #keys = new Map<string, RecordedEvent>();
+  /** Renamed keys of views whose key embeds a renamed project or role. */
   #viewKeys = new Map<string, StoredEvent>();
-  #kinds = new Map<string, StoredEvent[]>();
+  #kinds = new Map<string, RecordedEvent[]>();
   #index = new ProjectionIndex();
   #writing = false;
   #closed = false;
@@ -111,7 +111,7 @@ export class Store {
   }
 
   /** Independently validate and replay detached events, without writing a local journal. */
-  static fromEvents(clock: Clock, events: readonly StoredEvent[]): Store {
+  static fromEvents(clock: Clock, events: readonly RecordedEvent[]): Store {
     const store = new Store(clock, MEMORY);
     store.#replay(events);
     return store;
@@ -208,7 +208,7 @@ export class Store {
    * Replace the journal with the recorded events `keep` selects, in order and renumbered from seq
    * 1, under the writer lock, and read the new journal.
    */
-  rewrite(keep: (events: readonly StoredEvent[]) => readonly StoredEvent[]): VerifyResult {
+  rewrite(keep: (events: readonly RecordedEvent[]) => readonly RecordedEvent[]): VerifyResult {
     this.#ensureOpen();
     ensure(this.#clock !== READ_ONLY_CLOCK, "store-read-only");
     const files = this.#files;
@@ -255,7 +255,7 @@ export class Store {
     }
   }
 
-  #replay(events: readonly StoredEvent[]): void {
+  #replay(events: readonly RecordedEvent[]): void {
     if (events.length === 0) {
       return;
     }
@@ -263,7 +263,7 @@ export class Store {
       // Renames in the batch apply to the events before them, so they are known first.
       let renamed = false;
       for (const event of events) {
-        const step = renameStep(event);
+        const step = event.kind === RENAME_KIND ? renameStep(readForm(event)) : undefined;
         if (step !== undefined && !this.#names.has(event.seq)) {
           this.#names.add(event.seq, step);
           renamed = true;
@@ -317,24 +317,21 @@ export class Store {
         return { duplicate: true, event: existing };
       }
       const head = this.head();
-      const payload = JSON.parse(canonicalJson(input.payload)) as JsonObject;
-      const actor: Actor = {
-        conversation: input.actor.conversation,
-        crew: input.actor.crew,
-        ...(input.actor.worker === undefined ? {} : { worker: input.actor.worker }),
-      };
+      const { actor, payload } = recordedForm(input);
       const draft = {
-        actor,
+        actor: {
+          conversation: actor.conversation,
+          crew: actor.crew,
+          ...(actor.worker === undefined ? {} : { worker: actor.worker }),
+        },
         at: input.at ?? this.now(),
         key: input.key,
         kind: input.kind,
-        payload,
+        payload: JSON.parse(canonicalJson(payload)) as JsonObject,
         prevHash: head.hash,
         seq: head.seq + 1,
       };
-      const event: StoredEvent = { ...draft, hash: eventHash(draft) };
-      this.#insert(event);
-      return { duplicate: false, event };
+      return { duplicate: false, event: this.#insert({ ...draft, hash: eventHash(draft) }) };
     });
   }
 
@@ -352,14 +349,14 @@ export class Store {
     });
   }
 
-  #insert(event: StoredEvent): void {
+  #insert(event: RecordedEvent): StoredEvent {
     if (this.#keys.has(event.key)) {
       throw new StoreError("event-key-duplicate", `at seq ${event.seq}`);
     }
     freezeJson(event.payload);
     Object.freeze(event.actor);
     Object.freeze(event);
-    const step = renameStep(event);
+    const step = event.kind === RENAME_KIND ? renameStep(readForm(event)) : undefined;
     if (step !== undefined && !this.#names.has(event.seq)) {
       this.#names.add(event.seq, step);
       this.#reread();
@@ -378,18 +375,17 @@ export class Store {
       kind.push(event);
     }
     this.#project(this.#index, view);
+    return view;
   }
 
   /** The event as it reads under the renames recorded after it. */
-  #viewOf(event: StoredEvent): StoredEvent {
+  #viewOf(event: RecordedEvent): StoredEvent {
     const renames = this.#names.at(event.seq);
-    const view = renames === undefined ? event : renameEvent(renames, event);
-    if (view !== event) {
-      freezeJson(view.payload);
-      Object.freeze(view.actor);
-      Object.freeze(view);
-    }
-    return view;
+    const read = readForm(event);
+    const view = renames === undefined ? read : renameEvent(renames, read);
+    freezeJson(view.payload);
+    Object.freeze(view.actor);
+    return Object.freeze(view);
   }
 
   /** Read every event again under the current renames, into new views and a new index. */
@@ -414,7 +410,7 @@ export class Store {
     return this.#names.steps();
   }
 
-  /** The current name of every app ID and crew key the journal renamed. */
+  /** The current name of every project ID and address the journal renamed. */
   renames(): Renames | undefined {
     this.#ensureOpen();
     return this.#names.at(0);

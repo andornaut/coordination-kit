@@ -1,4 +1,4 @@
-// The wake relay: while the server is live it reads `crew list` from the Coordination Kit root
+// The wake relay: while the server is live it reads `session list` from the Coordination Kit root
 // every few seconds, keeps one `wake stream --harness pi-roam` child per pi-roam session there
 // that exists on this server and is not archived, and puts each wake in front of the session. The
 // plugin's folder gives the CLI, and `resolveRoot` the root; the children end with their closed
@@ -40,7 +40,7 @@ export const packageFolder = (): string => resolve(dirname(pluginFile("plugin.js
 
 /**
  * The root's pi-roam sessions by conversation, each with its name and join time, which change when
- * it is renamed or leaves and joins again; null when `crew list` fails.
+ * it is renamed or leaves and joins again; null when `session list` fails.
  */
 function piRoamSessions(
   cli: string,
@@ -50,7 +50,7 @@ function piRoamSessions(
   return new Promise((done) => {
     execFile(
       process.execPath,
-      [cli, "--root", root, "crew", "list", "--format", "json"],
+      [cli, "--root", root, "session", "list", "--format", "json"],
       { cwd: root, signal: ctx.abortSignal, timeout: 30_000 },
       (error, stdout) => {
         if (error !== null) {
@@ -59,14 +59,14 @@ function piRoamSessions(
         }
         try {
           const list = JSON.parse(stdout) as {
-            crews: {
+            roles: {
               sessions: { conversation: string; harness: string; joinedAt: string; name: string }[];
             }[];
           };
           done(
             new Map(
-              list.crews.flatMap((crew) =>
-                crew.sessions
+              list.roles.flatMap((role) =>
+                role.sessions
                   .filter(({ harness }) => harness === "pi-roam")
                   .map(({ conversation, joinedAt, name }) => [conversation, `${name} ${joinedAt}`]),
               ),
@@ -238,7 +238,7 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
       };
       try {
         for (;;) {
-          // One `crew list` at a time: the next starts after this one ended.
+          // One `session list` at a time: the next starts after this one ended.
           const registered = await piRoamSessions(cli, root, ctx);
           // Only a session that exists and is not archived runs; an idle worker does not matter.
           const sessions = registered === null ? null : await present(registered.keys());

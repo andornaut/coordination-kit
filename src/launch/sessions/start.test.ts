@@ -9,7 +9,7 @@ import { test } from "vitest";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
-import { callsOf, crew } from "../testing/coordinationKit.ts";
+import { callsOf, role } from "../testing/coordinationKit.ts";
 import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { writeSettings } from "../testing/settings.ts";
@@ -29,7 +29,7 @@ const work = (report: any) =>
 const CLAUDE = ["--harness", "claude"];
 const CODEX = ["--harness", "codex"];
 
-test("start creates the first session of each crew, and repeating it changes nothing", async (t) => {
+test("start creates the first session of each role, and repeating it changes nothing", async (t) => {
   for (const [harness, option] of [
     ["claude", "--session-id"],
     ["codex", "resume"],
@@ -37,8 +37,8 @@ test("start creates the first session of each crew, and repeating it changes not
     ["pi", "--session-id"],
   ]) {
     const { ck, frontends, launches, root, run, sent, state } = workspace(t, (dir) => [
-      crew("ada/tech", { cwd: join(dir, "ada") }),
-      crew("ops", { cwd: dir }),
+      role("ada/tech", { cwd: join(dir, "ada") }),
+      role("ops", { cwd: dir }),
     ]);
     // eslint-disable-next-line no-await-in-loop
     const first = await run(start, "--harness", harness!);
@@ -57,7 +57,7 @@ test("start creates the first session of each crew, and repeating it changes not
       ["ops", root],
     ]);
     for (const [index, { process }] of frontends.entries()) {
-      const [member] = state.crews[index]!.sessions;
+      const [member] = state.roles[index]!.sessions;
       if (harness !== "pi") {
         assert.equal(member!.conversation, process.conversation);
       }
@@ -65,7 +65,7 @@ test("start creates the first session of each crew, and repeating it changes not
       assert.ok(launches()[index]!.at(-1)!.includes(` ${option} `));
     }
     assert.equal(sent.length, 2);
-    const joins = callsOf(ck, "joinCrew").length;
+    const joins = callsOf(ck, "joinSession").length;
     // eslint-disable-next-line no-await-in-loop
     const again = await run(start, "--harness", harness!);
     assert.equal(again.code, 0);
@@ -74,19 +74,23 @@ test("start creates the first session of each crew, and repeating it changes not
       ["ops", "live", "kept"],
     ]);
     assert.deepEqual([launches().length, sent.length], [2, 2]);
-    assert.equal(callsOf(ck, "joinCrew").length, joins, "a running session does not start again");
+    assert.equal(
+      callsOf(ck, "joinSession").length,
+      joins,
+      "a running session does not start again",
+    );
   }
 });
 
-test("start resumes the harness's session of a crew and leaves other harnesses alone", async (t) => {
+test("start resumes the harness's session of a role and leaves other harnesses alone", async (t) => {
   const { frontend, frontends, launches, run, state } = workspace(t, (dir) => [
-    crew(
+    role(
       "ada/tech",
       { cwd: join(dir, "ada") },
       { harness: "claude", conversation: id(1) },
       { harness: "codex", conversation: id(2) },
     ),
-    crew("ops", { cwd: dir }),
+    role("ops", { cwd: dir }),
   ]);
   const { code, report } = await run(start, "ada/tech", ...CLAUDE);
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -96,8 +100,9 @@ test("start resumes the harness's session of a crew and leaves other harnesses a
       .at(-1)!
       .includes(` --resume ${id(1)} `),
   );
-  assert.deepEqual(state.crews[1]!.sessions, []);
-  // A second harness joins the same crew in the same working directory, beside the running sessions.
+  assert.deepEqual(state.roles[1]!.sessions, []);
+  // A second harness joins the same role in the same working directory, beside the running
+  // sessions.
   const codex = await run(start, "ada/tech", ...CODEX);
   assert.equal(codex.code, 0, JSON.stringify(codex.report.problems));
   assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "started"]]);
@@ -112,13 +117,13 @@ test("start resumes the harness's session of a crew and leaves other harnesses a
   );
 });
 
-test("a transfer makes the session that it starts the lead once it is live, and tells the crew", async (t) => {
+test("a transfer makes the session that it starts the lead once it is live, and tells the role", async (t) => {
   const { ck, frontend, launches, ports, root, run, sent, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: join(dir, "ada") }),
-    crew("ops", { cwd: dir }),
+    role("ada", { cwd: join(dir, "ada") }),
+    role("ops", { cwd: dir }),
   ]);
   await run(start, ...CLAUDE);
-  const leads = () => state.crews.map(({ sessions }) => sessions[0]!.name);
+  const leads = () => state.roles.map(({ sessions }) => sessions[0]!.name);
   const createThread = ports.codexThreadStart;
   ports.codexThreadStart = async () => {
     throw new Error("Codex is out");
@@ -133,7 +138,7 @@ test("a transfer makes the session that it starts the lead once it is live, and 
   const before = sent.length;
   const done = await transfer();
   assert.ok(done.report.ok, JSON.stringify(done.report.problems));
-  const change = { crew: "ada", harness: "codex", lead: "ada-2" };
+  const change = { address: "ada", harness: "codex", lead: "ada-2" };
   assert.deepEqual(done.leads, [{ ...change, previous: "ada" }]);
   assert.deepEqual(leads(), ["ada-2", "ops"]);
   assert.ok(frontend("ada").running);
@@ -145,14 +150,14 @@ test("a transfer makes the session that it starts the lead once it is live, and 
   assert.deepEqual([launches().length, sent.length], [count, before + 3]);
 });
 
-test("a session that cannot be created is a problem of its crew only", async (t) => {
+test("a session that cannot be created is a problem of its role only", async (t) => {
   const { frontends, ports, run, state } = workspace(t, (dir) => [
-    crew("ada/art", { cwd: join(dir, "ada") }),
-    crew("ada/tech", { cwd: join(dir, "ada") }),
+    role("ada/art", { cwd: join(dir, "ada") }),
+    role("ada/tech", { cwd: join(dir, "ada") }),
   ]);
   let calls = 0;
   ports.codexThreadStart = async (socket, cwd, name) => {
-    assert.deepEqual([socket, cwd], [SOCKET, state.crews[0]!.cwd]);
+    assert.deepEqual([socket, cwd], [SOCKET, state.roles[0]!.cwd]);
     if (++calls === 1) {
       throw new Error(`Codex did not save ${name}`);
     }
@@ -167,7 +172,7 @@ test("a session that cannot be created is a problem of its crew only", async (t)
       subject: "ada/art",
     },
   ]);
-  assert.deepEqual(state.crews[0]!.sessions, []);
+  assert.deepEqual(state.roles[0]!.sessions, []);
   assert.deepEqual(
     frontends.map(({ process }) => process.conversation),
     [id(7)],
@@ -176,7 +181,7 @@ test("a session that cannot be created is a problem of its crew only", async (t)
 
 test("a session that Coordination Kit cannot vouch for is blocked, and the others start", async (t) => {
   const { ck, frontends, run, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
+    role("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
   state.failures = { ada: "conversation-missing" };
   const { code, report } = await run(start, ...CODEX);
@@ -189,14 +194,14 @@ test("a session that Coordination Kit cannot vouch for is blocked, and the other
     ],
   );
   assert.deepEqual(codes(report), ["session-blocked"]);
-  assert.match(report.problems[0].message, /crew leave ada, then crew start/);
+  assert.match(report.problems[0].message, /session leave ada, then session start/);
   assert.equal(frontends.length, 1);
-  assert.equal(callsOf(ck, "crewCheck").length, 1, "one crew check for all");
+  assert.equal(callsOf(ck, "sessionCheck").length, 1, "one session check for all");
 });
 
-test("a launch joins the crew first, and tells the session its place, items and losses", async (t) => {
+test("a launch joins the role first, and tells the session its place, items and losses", async (t) => {
   const { ck, ports, root, run, sent, state } = workspace(t, (dir) => [
-    crew(
+    role(
       "ada",
       { cwd: dir },
       { harness: "claude", conversation: id(1) },
@@ -209,10 +214,10 @@ test("a launch joins the crew first, and tells the session its place, items and 
   };
   const order: string[] = [];
   const { tmux } = ports;
-  const { joinCrew } = ck;
-  ck.joinCrew = async (joining) => {
-    order.push(`join ${joining.crew} ${joining.conversation}`);
-    return joinCrew(joining);
+  const { joinSession } = ck;
+  ck.joinSession = async (joining) => {
+    order.push(`join ${joining.address} ${joining.conversation}`);
+    return joinSession(joining);
   };
   ports.tmux = (args) => {
     if (["new-session", "new-window"].includes(args[0]!)) {
@@ -227,9 +232,9 @@ test("a launch joins the crew first, and tells the session its place, items and 
     sent.map((args) => args.session),
     ["ada", "ada-2"],
   );
-  assert.match(lead!, /\nSession ada of crew ada, on claude\. .*\nYou lead the crew: /);
+  assert.match(lead!, /\nSession ada of role ada, on claude\. .*\nYou lead the role: /);
   assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
-  assert.match(second!, /\nada leads the crew, /);
+  assert.match(second!, /\nada leads the role, /);
   assert.match(
     second!,
     /\nYour work items: none\.\nTaken by other sessions .*: ada:ada-0002 \(ada\)/,
@@ -241,8 +246,8 @@ test("only a start of the whole workspace manages the runner, and each one resum
   const { ports, root, run, state } = workspace(
     t,
     (dir) => [
-      crew("sample", { cwd: dir }, { conversation: id(1) }),
-      crew("other", { cwd: join(dir, "other") }, { conversation: id(2) }),
+      role("sample", { cwd: dir }, { conversation: id(1) }),
+      role("other", { cwd: join(dir, "other") }, { conversation: id(2) }),
     ],
     { delivery: { managed: true, notify: ["sample"] } },
   );
@@ -275,7 +280,7 @@ test("only a start of the whole workspace manages the runner, and each one resum
 test("wakes stay paused when a session is blocked or ends during start", async (t) => {
   const { frontend, ports, run, state } = workspace(
     t,
-    (dir) => [crew("ada", { cwd: dir }, { conversation: id(1) })],
+    (dir) => [role("ada", { cwd: dir }, { conversation: id(1) })],
     { delivery: { managed: true } },
   );
   state.paused = true;
@@ -286,7 +291,7 @@ test("wakes stay paused when a session is blocked or ends during start", async (
   const { code, report } = await run(start, ...CODEX);
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["wakes-not-resumed"]);
-  assert.match(report.problems[0].message, /\. Run crew start again$/);
+  assert.match(report.problems[0].message, /\. Run session start again$/);
   assert.equal(state.paused, true);
   state.failures = { ada: "codex-socket-unavailable" };
   assert.deepEqual((await run(start, ...CODEX)).report.wakes, { paused: true, resumed: false });
@@ -296,7 +301,7 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {
       const { clock, frontends, onLaunch, run, state } = workspace(t, (dir) => [
-        crew("ada", { cwd: dir }, { harness, conversation: id(1) }),
+        role("ada", { cwd: dir }, { harness, conversation: id(1) }),
       ]);
       state.paused = true;
       onLaunch((launched) => {
@@ -320,14 +325,14 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
           code: "session-blocked",
           message:
             `The session ended right after its launch. ${paneLeft ? "Read its pane, then run" : "Run"} ` +
-            "crew start --session ada",
+            "session start --session ada",
           subject: "ada",
         },
         {
           code: "wakes-not-resumed",
           message:
             "still paused, so messages wake no session. Fix the other problems, then run " +
-            "crew start again",
+            "session start again",
           subject: "wakes",
         },
       ]);
@@ -338,7 +343,7 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
 
 test("a Claude session that ends right after its launch is blocked without a wait for its prompt", async (t) => {
   const { clock, onLaunch, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   onLaunch((launched) => {
     launched.dialog = null;
@@ -354,7 +359,7 @@ test("a Claude session that ends right after its launch is blocked without a wai
 test("start refuses a managed runner without Delivery Kit and keeps the wakes paused", async (t) => {
   const { ports, run, state } = workspace(
     t,
-    (dir) => [crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
+    (dir) => [role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
     {
       delivery: { managed: true },
     },
@@ -370,24 +375,24 @@ test("start refuses a managed runner without Delivery Kit and keeps the wakes pa
   assert.equal(state.paused, true);
 });
 
-test("start rejects invalid settings, crews and notify addresses before it changes anything", async (t) => {
-  const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+test("start rejects invalid settings, roles and notify addresses before it changes anything", async (t) => {
+  const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   const configure = (value: object) => writeSettings(root, value);
-  await assert.rejects(run(start, "nobody", ...CLAUDE), /no crew or app nobody/);
+  await assert.rejects(run(start, "nobody", ...CLAUDE), /no role or project nobody/);
   configure({ mode: "full-auto" });
   await assert.rejects(run(start, ...CLAUDE), /launch\/mode: must be one of auto, bypass/);
   configure({ delivery: { notify: ["nobody"] } });
   await assert.rejects(
     run(start, ...CLAUDE),
-    /\.json\/launch\/delivery\/notify: no crew or app nobody/,
+    /\.json\/launch\/delivery\/notify: no role or project nobody/,
   );
   assert.deepEqual(tmuxCalls, []);
-  assert.deepEqual(callsOf(ck, "joinCrew"), []);
+  assert.deepEqual(callsOf(ck, "joinSession"), []);
 });
 
 test("start names each Codex thread it launches or keeps, and a failure only adds a problem", async (t) => {
   const { ports, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
+    role("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
   const named: string[][] = [];
   ports.codexThreadName = async (...args) => {
@@ -416,7 +421,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
 
 test("an occupied title hook reports a problem and keeps the live frontend", async (t) => {
   const { frontend, ports, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
+    role("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
   ]);
   const { tmux } = ports;
   ports.tmux = (args) =>
@@ -434,7 +439,7 @@ test("an occupied title hook reports a problem and keeps the live frontend", asy
 
 test("a launch that is refused or cannot be verified is blocked and not instructed", async (t) => {
   const { launches, onLaunch, root, run, sent, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: join(dir, "ada") }, { conversation: id(1) }),
+    role("ada", { cwd: join(dir, "ada") }, { conversation: id(1) }),
   ]);
   const cwd = join(root, "ada");
   rmSync(cwd, { recursive: true });
@@ -449,8 +454,8 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   assert.match(report.problems[0].message, /identity is ambiguous/);
   assert.equal(report.sessions[0].startupMessage.state, "not-sent");
   // Vibe needs the evidence of its hook.
-  state.crews[0]!.sessions[0]!.harness = "vibe";
-  onLaunch(() => (state.crews[0]!.sessions[0]!.frontend = null));
+  state.roles[0]!.sessions[0]!.harness = "vibe";
+  onLaunch(() => (state.roles[0]!.sessions[0]!.frontend = null));
   const vibe = await run(start, "--harness", "vibe");
   assert.match(
     vibe.report.problems[0].message,
@@ -477,12 +482,12 @@ const piQuestion = (directory: string): string =>
 
 test("Pi's trust question is answered only when the user agrees, and holds back its identity", async (t) => {
   const { frontend, launches, onLaunch, ports, root, run, sent, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }),
+    role("ada", { cwd: dir }),
   ]);
   // Pi loads the extension, which proves the session, only after the answer.
   let asked = root;
   onLaunch((launched) => {
-    const [member] = state.crews[0]!.sessions;
+    const [member] = state.roles[0]!.sessions;
     const proof = member!.frontend;
     member!.frontend = null;
     launched.dialog = piQuestion(asked);
@@ -522,7 +527,7 @@ test("Pi's trust question is answered only when the user agrees, and holds back 
 
 test("a frontend that shows only after a moment is still verified and instructed", async (t) => {
   const { clock, onLaunch, run, sent } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { conversation: id(1) }),
+    role("ada", { cwd: dir }, { conversation: id(1) }),
   ]);
   onLaunch((frontend) => {
     frontend.pane.frontends = [];
@@ -535,7 +540,7 @@ test("a frontend that shows only after a moment is still verified and instructed
 
 test("a start that is cut off leaves nothing that blocks the next one", async (t) => {
   const { frontend, frontends, launches, root, run, sent, state } = workspace(t, (dir) => [
-    crew(
+    role(
       "ada",
       { cwd: dir },
       { harness: "claude", conversation: id(1) },
@@ -589,7 +594,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
 
 test("a live session that is owed its instructions gets them from the next start", async (t) => {
   const { launches, root, run, sent } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }, { conversation: id(2) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }, { conversation: id(2) }),
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
   assert.equal((await run(start, ...CODEX)).code, 0);
@@ -621,7 +626,7 @@ test("a live session that is owed its instructions gets them from the next start
 
 test("a live Claude session that waits at an unknown dialog blocks start and status", async (t) => {
   const { frontend, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
   frontend("ada").dialog =
@@ -637,7 +642,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
 
 test("a Claude session that asks the user a question is live and no problem", async (t) => {
   const { frontend, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   assert.equal((await run(start, ...CLAUDE)).code, 0);
   const review = QUESTION_DIALOG.replace("Ask · Colour", "Ask  Fruits   Size   Submit")
@@ -661,7 +666,7 @@ test("a Claude session that asks the user a question is live and no problem", as
 });
 
 test("no launch inherits the identity of the session that started the tmux server", async (t) => {
-  const { launches, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { launches, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   for (const harness of [CLAUDE, CODEX]) {
     // eslint-disable-next-line no-await-in-loop
     await run(start, ...harness);
@@ -672,7 +677,7 @@ test("no launch inherits the identity of the session that started the tmux serve
 });
 
 test("start, stop and regroup wait for a command that holds the lifecycle lock", async (t) => {
-  const { ports, root, run } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { ports, root, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   const lock = join(root, ".coordination-kit/launch/lifecycle.lock");
   const released = join(root, "released");
   mkdirSync(join(root, ".coordination-kit/launch"), { recursive: true });
@@ -701,10 +706,10 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
 
 test("Codex launches only where it trusts both directories or the user agrees", async (t) => {
   const { frontends, ports, root, run, state } = workspace(t, (dir) => [
-    // One crew needs a new conversation, and the other resumes one.
-    crew("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
-    crew("eve", { cwd: join(dir, "eve"), codexNativeCwd: dir }, { conversation: id(1) }),
-    crew("ops", { cwd: join(dir, "ops") }),
+    // One role needs a new conversation, and the other resumes one.
+    role("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
+    role("eve", { cwd: join(dir, "eve"), codexNativeCwd: dir }, { conversation: id(1) }),
+    role("ops", { cwd: join(dir, "ops") }),
   ]);
   const [ada, eve, ops] = [join(root, "ada"), join(root, "eve"), join(root, "ops")];
   const trusted = new Set([ops]);
@@ -724,7 +729,8 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   };
   ports.ask = undefined;
   const command = [
-    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} crew start --harness codex`,
+    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
+      "session start --harness codex",
     ...[root, ada, eve].map((path) => `--trust ${path}`),
   ].join(" ");
   const first = await run(start, ...CODEX);
@@ -736,7 +742,7 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   assert.deepEqual(
     frontends.map(({ process }) => process.cwd),
     [ops],
-    "only the trusted crew starts",
+    "only the trusted role starts",
   );
   // The working directory needs its own agreement, and nothing is recorded without all of them.
   const partial = await run(start, "ada", ...CODEX, "--trust", root);
@@ -768,16 +774,16 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   };
   assert.match((await run(start, "eve", ...CODEX)).report.problems[0].message, /no answer/);
   assert.equal(frontends.filter(({ running: runs }) => runs).length, 2);
-  assert.equal(state.crews[0]!.sessions.length, 1);
+  assert.equal(state.roles[0]!.sessions.length, 1);
 });
 
 test("a Codex start needs the app server first, and one that does not start creates nothing", async (t) => {
-  const { frontends, ports, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { frontends, ports, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   ports.codexServerStart = () => {
     throw new Error("The Codex app server did not start: no binary");
   };
   await assert.rejects(run(start, "ada", ...CODEX), /app server did not start: no binary$/);
-  assert.deepEqual([frontends.length, state.crews[0]!.sessions.length], [0, 0]);
+  assert.deepEqual([frontends.length, state.roles[0]!.sessions.length], [0, 0]);
   let started = false;
   ports.codexServerStart = () => {
     started = true;
@@ -792,8 +798,8 @@ test("a Codex start needs the app server first, and one that does not start crea
 
 test("sessions renamed while they were stopped start in their panes, under their new names", async (t) => {
   const { frontend, frontends, launches, ports, run, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { conversation: id(1) }),
-    crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
+    role("ada", { cwd: dir }, { conversation: id(1) }),
+    role("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
   ]);
   const threads: string[][] = [];
   ports.codexThreadName = async (_socket, conversation, name) => {
@@ -809,10 +815,10 @@ test("sessions renamed while they were stopped start in their panes, under their
   }
   const panes = frontends.map(({ pane }) => pane.pane);
   frontends.forEach((found) => found.exit());
-  const { cwd } = state.crews[0]!;
-  state.crews = [
-    crew("eve", { cwd }, { conversation: id(1) }),
-    crew("eve/ops", { cwd }, { harness: "claude", conversation: id(2) }),
+  const { cwd } = state.roles[0]!;
+  state.roles = [
+    role("eve", { cwd }, { conversation: id(1) }),
+    role("eve/ops", { cwd }, { harness: "claude", conversation: id(2) }),
   ];
   const stopping = await run(stop, "--all");
   assert.equal(stopping.code, 0, JSON.stringify(stopping.report.problems));
@@ -847,14 +853,14 @@ test("sessions renamed while they were stopped start in their panes, under their
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {
-  const [found] = blockedProblems([{ name: "app", state: "blocked" }], null);
+  const [found] = blockedProblems([{ name: "project", state: "blocked" }], null);
   assert.equal(found!.message, "The session could not be verified. Inspect its pane");
 });
 
 test("a wake server configuration that cannot be written blocks only its session, before the join", async (t) => {
   const { ck, root, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: join(dir, "ada") }, { harness: "claude", conversation: id(1) }),
-    crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
+    role("ada", { cwd: join(dir, "ada") }, { harness: "claude", conversation: id(1) }),
+    role("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
   ]);
   mkdirSync(join(root, `.coordination-kit/launch/session-frontends/${id(1)}.mcp.json`), {
     recursive: true,
@@ -870,7 +876,7 @@ test("a wake server configuration that cannot be written blocks only its session
   );
   assert.match(report.sessions[0].reason, /mcp\.json is not an owned file/);
   assert.deepEqual(
-    callsOf(ck, "joinCrew").map(([joined]) => (joined as Session).conversation),
+    callsOf(ck, "joinSession").map(([joined]) => (joined as Session).conversation),
     [id(2)],
   );
 });

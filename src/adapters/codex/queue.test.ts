@@ -132,7 +132,9 @@ describe("recipientInput", () => {
   const active = { activeFlags: [], type: "active" };
   const root = { canAcceptDirectInput: true, id: recipient, parentThreadId: null, source: "cli" };
 
-  /** The input state of a thread read as `thread` whose turns, newest first, have `turns` statuses. */
+  /**
+   * The input state of a thread read as `thread` whose turns, newest first, have `turns` statuses.
+   */
   function input(thread: object, turns: readonly string[] = []) {
     const rpc: RpcClient = {
       call: (method) =>

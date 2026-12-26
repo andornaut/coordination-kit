@@ -9,7 +9,7 @@ import { runStart } from "../sessions/start.ts";
 import { runStop } from "../sessions/stop.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
-import { callsOf, crew } from "../testing/coordinationKit.ts";
+import { callsOf, role } from "../testing/coordinationKit.ts";
 import { codes, workspace } from "../testing/workspace.ts";
 import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
 
@@ -19,7 +19,7 @@ const stop = command(runStop);
 const ROAM = ["--harness", "pi-roam"];
 
 const world = (t: TestContext, settings = {}) =>
-  workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })], settings);
+  workspace(t, (dir) => [role("ada", { cwd: join(dir, "ada") })], settings);
 
 test("start creates a Pi Roam session without tmux, and keeps it", async (t) => {
   const { frontends, roam, root, run, sent, state } = world(t);
@@ -29,7 +29,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   assert.deepEqual([name, shown, action], ["ada", "live", "created"]);
   const [[conversation, session]] = [...roam.sessions] as [[string, object]];
   assert.deepEqual(session, { name: "ada", folder: join(root, "ada"), state: "idle" });
-  assert.equal(state.crews[0]!.sessions[0]!.conversation, conversation);
+  assert.equal(state.roles[0]!.sessions[0]!.conversation, conversation);
   assert.deepEqual(roam.asked[0], {
     op: "create",
     project: "ada",
@@ -53,12 +53,12 @@ test("the server does not inherit the identity of the session that starts it", (
   assert.doesNotMatch(seen, /CLAUDE_CODE_SESSION_ID/);
 });
 
-test("the sessions of single-crew apps share the workspace's project", async (t) => {
+test("the sessions of single-role projects share the workspace's project", async (t) => {
   const { roam, root, run } = workspace(t, (dir) => [
-    crew("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
-    crew("bob/art", { cwd: join(dir, "bob") }),
-    crew("bob/tech", { cwd: join(dir, "bob") }),
-    crew("hub", { cwd: dir }),
+    role("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
+    role("bob/art", { cwd: join(dir, "bob") }),
+    role("bob/tech", { cwd: join(dir, "bob") }),
+    role("hub", { cwd: dir }),
   ]);
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 0, JSON.stringify(report.problems));
@@ -87,7 +87,7 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   assert.equal(stopped.code, 0, JSON.stringify(stopped.report.problems));
   assert.ok(clock.now() - began >= 5000);
   assert.deepEqual(stopped.report.sessions, [
-    { name: "ada", crew: "ada", harness: "pi-roam", state: "stopped", endedBy: "archive" },
+    { name: "ada", address: "ada", harness: "pi-roam", state: "stopped", endedBy: "archive" },
   ]);
   assert.equal(session!.state, "archived");
   assert.equal((await run(stop, "--session", "ada")).report.sessions[0].action, "already-stopped");
@@ -124,12 +124,12 @@ test("a server that is down, serves another workspace or lost the session blocks
 
   roam.failure = undefined;
   roam.root = "/other";
-  state.crews[0]!.sessions = [];
-  const joins = callsOf(ck, "joinCrew").length;
+  state.roles[0]!.sessions = [];
+  const joins = callsOf(ck, "joinSession").length;
   const other = await run(start, "ada", ...ROAM);
   assert.deepEqual(codes(other.report), ["session-not-created"]);
   assert.match(other.report.problems[0].message, /serves the workspace \/other/);
-  assert.equal(callsOf(ck, "joinCrew").length, joins);
+  assert.equal(callsOf(ck, "joinSession").length, joins);
 });
 
 test("a session that Pi Roam no longer has is not created again", async (t) => {
@@ -138,7 +138,7 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   roam.sessions.clear();
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 1);
-  assert.match(report.problems[0].message, /Pi Roam has no session .* crew leave ada/);
+  assert.match(report.problems[0].message, /Pi Roam has no session .* session leave ada/);
   assert.equal(roam.sessions.size, 0);
 });
 
@@ -149,12 +149,12 @@ test("a state that Pi Roam reports and the kit does not know blocks the session"
   const { report } = await run(readStatus);
   assert.deepEqual(codes(report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(report.problems[0].message, /does not know: starting$/);
-  assert.doesNotMatch(report.problems[0].message, /crew leave/);
+  assert.doesNotMatch(report.problems[0].message, /session leave/);
 });
 
-test("a created session that cannot join its crew is archived", async (t) => {
+test("a created session that cannot join its role is archived", async (t) => {
   const { ck, roam, run } = world(t);
-  ck.joinCrew = async () => {
+  ck.joinSession = async () => {
     throw new Error("refused");
   };
   const { code, report } = await run(start, ...ROAM);

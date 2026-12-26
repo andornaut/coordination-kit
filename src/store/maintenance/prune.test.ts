@@ -21,23 +21,23 @@ import { storePrune } from "./prune.ts";
 
 const COORDINATOR = {
   conversation: "00000000-0000-4000-8000-0000000000c1",
-  crew: "game-coordinator",
+  address: "game-coordinator",
 };
-const TECH_ACTOR = { conversation: TECH, crew: `${GAME}/tech` };
+const TECH_ACTOR = { conversation: TECH, address: `${GAME}/tech` };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ref = (work: string) => ({ id: work, repository: GAME });
 
 function populate(store: Store): void {
   for (const n of [1, 2, 3]) {
-    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.crew });
+    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.address });
   }
   takeAll(store, TECH_ACTOR);
   closeMessage(store, TECH_ACTOR, id(1));
-  sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.crew });
+  sendMessage(store, COORDINATOR, { body: "Unread.", id: id(4), to: TECH_ACTOR.address });
   for (const work of ["adw-0001", "adw-0002"]) {
-    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, parent: null, ref: ref(work) });
+    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.address, parent: null, ref: ref(work) });
   }
-  finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, ref: ref("adw-0001") });
+  finishWork(store, TECH_ACTOR, { owner: TECH_ACTOR.address, ref: ref("adw-0001") });
   for (const key of ["first", "second"]) {
     recordSession(store, TECH_ACTOR, {
       harness: "claude",
@@ -52,7 +52,7 @@ function populate(store: Store): void {
     actor: TECH_ACTOR,
     key: "hold.set:h-1",
     kind: "hold.set",
-    payload: { crew: TECH_ACTOR.crew, id: "h-1", reason: "Paused", scope: "crew" },
+    payload: { address: TECH_ACTOR.address, id: "h-1", reason: "Paused", scope: "address" },
   });
 }
 
@@ -112,9 +112,9 @@ describe("store prune", () => {
       body(store);
       store.close();
     };
-    const crew = TECH_ACTOR.crew;
+    const address = TECH_ACTOR.address;
     const message = (store: Store, n: number) =>
-      sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: crew });
+      sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: address });
     const wake = (store: Store, name: string) =>
       store.append({
         actor: TECH_ACTOR,
@@ -123,7 +123,7 @@ describe("store prune", () => {
         payload: {
           conversation: TECH,
           count: 1,
-          crew,
+          address,
           harness: "claude",
           session: "archie-tech",
           wake: name,
@@ -144,15 +144,15 @@ describe("store prune", () => {
       takeAll(store, TECH_ACTOR, "archie-tech");
       closeMessage(store, TECH_ACTOR, id(1));
       for (const work of ["adw-0001", "adw-0002"]) {
-        takeAs(store, TECH_ACTOR, { owner: crew, parent: null, ref: ref(work) });
+        takeAs(store, TECH_ACTOR, { owner: address, parent: null, ref: ref(work) });
       }
-      finishWork(store, TECH_ACTOR, { owner: crew, ref: ref("adw-0001") });
+      finishWork(store, TECH_ACTOR, { owner: address, ref: ref("adw-0001") });
       started(store, "first");
     });
     during("2026-11-10", (store) => {
       // Both ended after the cutoff, so the events before it stay too.
       closeMessage(store, TECH_ACTOR, id(2));
-      finishWork(store, TECH_ACTOR, { owner: crew, ref: ref("adw-0002") });
+      finishWork(store, TECH_ACTOR, { owner: address, ref: ref("adw-0002") });
       message(store, 3);
       wake(store, "new");
       takeAll(store, TECH_ACTOR, "archie-tech");
@@ -190,7 +190,7 @@ describe("store prune", () => {
 
   // Prune renumbers the events it keeps, so nothing recorded may be named by a sequence number.
   const send = (store: Store, n: number) =>
-    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.crew });
+    sendMessage(store, COORDINATOR, { body: `Message ${n}.`, id: id(n), to: TECH_ACTOR.address });
 
   it("records a take once the journal grows back to the length it had at a kept take", async () => {
     const { layout } = storeFixture();
@@ -199,17 +199,17 @@ describe("store prune", () => {
       send(store, n);
     }
     takeAll(store, TECH_ACTOR);
-    const epoch = store.index.get("wake_failures", [TECH_ACTOR.crew])!.read_key as string;
+    const epoch = store.index.get("wake_failures", [TECH_ACTOR.address])!.read_key as string;
     for (const n of [1, 2, 3, 4]) {
       closeMessage(store, TECH_ACTOR, id(n));
     }
     await storePrune({ ...TEST_CONTEXT, layout });
     store.refresh();
     expect(store.head().seq).toBe(2);
-    // The crew's pull epoch, which names its wake failure report, is the same after the prune.
-    const after = store.index.get("wake_failures", [TECH_ACTOR.crew])!.read_key as string;
-    expect(wakeFailureReportId(TECH_ACTOR.crew, after)).toBe(
-      wakeFailureReportId(TECH_ACTOR.crew, epoch),
+    // The role's pull epoch, which names its wake failure report, is the same after the prune.
+    const after = store.index.get("wake_failures", [TECH_ACTOR.address])!.read_key as string;
+    expect(wakeFailureReportId(TECH_ACTOR.address, after)).toBe(
+      wakeFailureReportId(TECH_ACTOR.address, epoch),
     );
     for (const n of [6, 7, 8]) {
       send(store, n);
@@ -225,15 +225,15 @@ describe("store prune", () => {
     const { layout } = storeFixture();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const work = ref("adw-0001");
-    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.crew, parent: null, ref: work });
+    takeAs(store, TECH_ACTOR, { owner: TECH_ACTOR.address, parent: null, ref: work });
     for (const n of [1, 2, 3]) {
       send(store, n);
       closeMessage(store, TECH_ACTOR, id(n));
     }
     const block = (reason: string) =>
       store.transaction(() => {
-        blockWork(store, TECH_ACTOR, { owner: COORDINATOR.crew, reason, ref: work });
-        return sendWorkAction(store, TECH_ACTOR, work, "blocked", COORDINATOR.crew);
+        blockWork(store, TECH_ACTOR, { owner: COORDINATOR.address, reason, ref: work });
+        return sendWorkAction(store, TECH_ACTOR, work, "blocked", COORDINATOR.address);
       });
     const current = (notice: string) =>
       isCurrentWorkAction(store, store.index.get("messages", [notice])!);

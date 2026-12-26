@@ -1,8 +1,8 @@
-// The registry, schema 2: the sessions of every crew of the root; a crew's first is its lead. A session is a
-// harness and a conversation ID with a name unique in the root. The first session of a crew is its
-// lead. A record never proves that a session runs.
-import { CREW_KEY_PATTERN, RESERVED_CREWS, SLUG } from "../core/address.ts";
-import { crewKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
+// The registry, schema 3: the sessions of every role of the root; a role's first is its lead. A
+// session is a harness and a conversation ID with a name unique in the root. The first session of a
+// role is its lead. A record never proves that a session runs.
+import { ADDRESS_PATTERN, RESERVED_ADDRESSES, SLUG } from "../core/address.ts";
+import { roleAddresses, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   checkArray,
   checkEnum,
@@ -22,23 +22,23 @@ export type Harness = (typeof HARNESSES)[number];
  */
 export const LINEAGE_DEPTH = 16;
 
-/** A session name: a crew's base, then `-N` for the second and later sessions of that base. */
+/** A session name: a role's base, then `-N` for the second and later sessions of that base. */
 export const SESSION_NAME_PATTERN = new RegExp(`^${SLUG}$`);
 
 /**
- * Who wrote an event. `crew` and `conversation` come from the registry fence for CLI writers, or are
- * null for import and maintenance. `worker` is the caller's unverified attribution.
+ * Who wrote an event. `address` and `conversation` come from the registry fence for CLI writers, or
+ * are null for import and maintenance. `worker` is the caller's unverified attribution.
  */
 export interface Actor {
-  readonly crew: string | null;
+  readonly address: string | null;
   readonly conversation: string | null;
   readonly worker?: string;
 }
 
 export interface SessionRecord {
   readonly name: string;
-  /** The crew address: `APP` for an app's only crew, else `APP/CREW`. */
-  readonly crew: string;
+  /** The address: `PROJECT` for a project's only role, else `PROJECT/ROLE`. */
+  readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
   readonly joinedAt: string;
@@ -54,10 +54,10 @@ export interface SessionRecord {
 }
 
 export interface Registry {
-  readonly schema: 2;
+  readonly schema: 3;
   readonly revision: number;
   readonly updatedAt: string;
-  /** Every session of the root, in joining order, except that a crew's lead comes first in it. */
+  /** Every session of the root, in joining order, except that a role's lead comes first in it. */
   readonly sessions: readonly SessionRecord[];
 }
 
@@ -76,15 +76,15 @@ function checkTimestamp(issues: Issues, at: string, value: unknown): void {
 function checkSession(issues: Issues, at: string, value: unknown): value is SessionRecord {
   const shape = {
     optional: ["clearedFrom", "codexResetFrom", "hookedAt"],
-    required: ["name", "crew", "harness", "conversation", "joinedAt"],
+    required: ["name", "address", "harness", "conversation", "joinedAt"],
   };
   if (!checkObject(issues, at, shape, value)) {
     return false;
   }
   checkString(issues, `${at}/name`, SESSION_NAME_PATTERN, value.name);
-  if (checkString(issues, `${at}/crew`, CREW_KEY_PATTERN, value.crew)) {
-    if (RESERVED_CREWS.includes(value.crew)) {
-      issues.add(`${at}/crew`, "is reserved for Coordination Kit");
+  if (checkString(issues, `${at}/address`, ADDRESS_PATTERN, value.address)) {
+    if (RESERVED_ADDRESSES.includes(value.address)) {
+      issues.add(`${at}/address`, "is reserved for Coordination Kit");
     }
   }
   checkEnum(issues, `${at}/harness`, HARNESSES, value.harness);
@@ -115,8 +115,8 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
-  if (value.schema !== 2) {
-    issues.add("/schema", "must be 2");
+  if (value.schema !== 3) {
+    issues.add("/schema", "must be 3");
   }
   checkInteger(issues, "/revision", { min: 0 }, value.revision);
   checkTimestamp(issues, "/updatedAt", value.updatedAt);
@@ -138,9 +138,9 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
         issues.add(`${at}/conversation`, "is the conversation of another session");
       }
       conversations.add(key);
-      const place = `${session.crew} ${session.harness}`;
+      const place = `${session.address} ${session.harness}`;
       if (places.has(place)) {
-        issues.add(`${at}/harness`, `${session.crew} has another ${session.harness} session`);
+        issues.add(`${at}/harness`, `${session.address} has another ${session.harness} session`);
       }
       places.add(place);
     });
@@ -148,17 +148,17 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
   return issues.list.length === 0;
 }
 
-/** Check each session's crew against the workspace configuration. */
+/** Check each session's role against the workspace configuration. */
 function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: Registry): void {
-  const keys = new Set(crewKeys(config));
+  const keys = new Set(roleAddresses(config));
   registry.sessions.forEach((session, index) => {
-    if (!keys.has(session.crew)) {
-      issues.add(`/sessions/${index}/crew`, "is not a configured crew");
+    if (!keys.has(session.address)) {
+      issues.add(`/sessions/${index}/address`, "is not a configured role");
     }
   });
 }
 
-/** Validate a schema 2 registry and check its crews against `config` when supplied. */
+/** Validate a schema 3 registry and check its roles against `config` when supplied. */
 export function validateRegistry(config: WorkspaceConfig | undefined, value: unknown): Registry {
   const issues = new Issues();
   if (checkStructure(issues, value) && config !== undefined) {

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Clock } from "../core/clock.ts";
-import { crewKeys } from "../core/configuration/config.ts";
+import { roleAddresses } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
@@ -15,8 +15,8 @@ import {
 } from "../core/files/durable.ts";
 import { LockError, type LockHandle, withLock } from "../core/files/lock.ts";
 import { INVALID_JSON, ValidationError } from "../core/validate.ts";
-import { crewSessions } from "./crews.ts";
 import { type Registry, type RegistryDraft, validateRegistry } from "./schema.ts";
+import { sessionsAt } from "./sessions.ts";
 
 interface UpdateOptions {
   /** Seconds to wait for the workspace registry lock before failing with LockBusy. Default 30. */
@@ -30,13 +30,13 @@ interface UpdateOptions {
   readonly held?: LockHandle;
 }
 
-/** A session of a crew the configuration no longer declares. */
-export class RegistryCrewUnconfigured extends Error {
+/** A session of a role the configuration no longer declares. */
+export class RegistryRoleUnconfigured extends Error {
   readonly key: string;
 
   constructor(path: string, key: string) {
-    super(`${path}: crew ${key} is not a configured crew`);
-    this.name = "RegistryCrewUnconfigured";
+    super(`${path}: role ${key} is not a configured role`);
+    this.name = "RegistryRoleUnconfigured";
     this.key = key;
   }
 }
@@ -66,22 +66,22 @@ const DEFAULT_TIMEOUT_SECONDS = 30;
 /** The registry of a root without a registry file: no sessions, at revision 0. */
 const EMPTY_REGISTRY: Registry = {
   revision: 0,
-  schema: 2,
+  schema: 3,
   sessions: [],
   updatedAt: "1970-01-01T00:00:00Z",
 };
 
 /**
- * `value` as a registry under `layout.config`: RegistryCrewUnconfigured for a session of a crew the
+ * `value` as a registry under `layout.config`: RegistryRoleUnconfigured for a session of a role the
  * configuration does not declare, RegistryInvalid for any other problem.
  */
 function validateConfigured(layout: Layout, value: unknown): Registry {
   try {
     const registry = validateRegistry(undefined, value);
-    const keys = new Set(crewKeys(layout.config));
-    const stale = registry.sessions.find(({ crew }) => !keys.has(crew));
+    const keys = new Set(roleAddresses(layout.config));
+    const stale = registry.sessions.find(({ address }) => !keys.has(address));
     if (stale !== undefined) {
-      throw new RegistryCrewUnconfigured(layout.registryFile, stale.crew);
+      throw new RegistryRoleUnconfigured(layout.registryFile, stale.address);
     }
     return registry;
   } catch (error) {
@@ -94,7 +94,7 @@ function validateConfigured(layout: Layout, value: unknown): Registry {
 /**
  * A validated snapshot, EMPTY_REGISTRY without a registry file. Its `revision` is the expected
  * revision for a later update. Throws RegistryInvalid when it does not parse or validate,
- * RegistryCrewUnconfigured for a session of an unconfigured crew and JsonFileError when it cannot
+ * RegistryRoleUnconfigured for a session of an unconfigured role and JsonFileError when it cannot
  * be read.
  */
 export function readRegistry(layout: Layout): Registry {
@@ -118,9 +118,9 @@ export function writtenRegistry(layout: Layout): Registry | undefined {
   return value === undefined ? undefined : validateRegistry(undefined, value);
 }
 
-/** The names of the crew's sessions, the lead first, as the registry has them now. */
-export function crewNames(layout: Layout, crew: string): string[] {
-  return crewSessions(readRegistry(layout), crew).map(({ name }) => name);
+/** The names of the role's sessions, the lead first, as the registry has them now. */
+export function sessionNamesAt(layout: Layout, address: string): string[] {
+  return sessionsAt(readRegistry(layout), address).map(({ name }) => name);
 }
 
 // Temp files from a writer that died before its rename. Removed only under the registry lock.
@@ -190,9 +190,9 @@ export function updateRegistry(
   });
 }
 
-/** Current names for the crews a registry records. */
+/** Current names for the roles a registry records. */
 interface RegistryRenames {
-  readonly crew: (name: string) => string;
+  readonly address: (name: string) => string;
   readonly session: (name: string) => string;
 }
 
@@ -227,7 +227,7 @@ function rewriteRegistry(
   });
 }
 
-/** Rename the crews of sessions under the registry lock, once `layout.config` names them. */
+/** Rename the roles of sessions under the registry lock, once `layout.config` names them. */
 export function renameRegistry(
   clock: Clock,
   layout: Layout,
@@ -241,7 +241,7 @@ export function renameRegistry(
     expectedRevision,
     (draft) => {
       for (const session of draft.sessions) {
-        session.crew = renames.crew(session.crew);
+        session.address = renames.address(session.address);
         session.name = renames.session(session.name);
       }
     },
@@ -249,17 +249,17 @@ export function renameRegistry(
   );
 }
 
-/** Whether a crew address belongs to `app`: the app itself or `APP/CREW`. */
-export function appKey(app: string, key: string): boolean {
-  return key === app || key.startsWith(`${app}/`);
+/** Whether an address belongs to `project`: the project itself or `PROJECT/ROLE`. */
+export function projectKey(project: string, key: string): boolean {
+  return key === project || key.startsWith(`${project}/`);
 }
 
-/** Remove the sessions of an app's crews under the registry lock; see `rewriteRegistry`. */
+/** Remove the sessions of a project's roles under the registry lock; see `rewriteRegistry`. */
 export function removeFromRegistry(
   clock: Clock,
   layout: Layout,
   expectedRevision: number | undefined,
-  app: string,
+  project: string,
   options: UpdateOptions = {},
 ): Registry | undefined {
   return rewriteRegistry(
@@ -267,7 +267,7 @@ export function removeFromRegistry(
     layout,
     expectedRevision,
     (draft) => {
-      draft.sessions = draft.sessions.filter(({ crew }) => !appKey(app, crew));
+      draft.sessions = draft.sessions.filter(({ address }) => !projectKey(project, address));
     },
     options,
   );

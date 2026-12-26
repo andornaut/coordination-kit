@@ -6,13 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
-import {
-  NameHistory,
-  RENAME_KIND,
-  renameEvent,
-  renameEventKey,
-  type RenameStep,
-} from "./renames.ts";
+import { RENAME_KIND } from "./recorded.ts";
+import { NameHistory, renameEvent, renameEventKey, type RenameStep } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 
 /** The renames events recorded before `steps` read under. */
@@ -25,10 +20,10 @@ function recorded(...steps: RenameStep[]) {
 }
 
 const renames = recorded(
-  { from: "game-coordinator", kind: "app", to: "games-workspace" },
+  { from: "game-coordinator", kind: "project", to: "games-workspace" },
   {
     from: "dogs/tech",
-    kind: "crew",
+    kind: "role",
     sessions: [
       { from: "dog-tech", to: "dog-eng" },
       { from: "dog-tech-2", to: "dog-eng-2" },
@@ -37,9 +32,9 @@ const renames = recorded(
   },
 );
 
-function event(kind: string, key: string, payload: StoredEvent["payload"], crew = "dogs/tech") {
+function event(kind: string, key: string, payload: StoredEvent["payload"], address = "dogs/tech") {
   return {
-    actor: { conversation: null, crew },
+    actor: { conversation: null, address },
     at: "2026-12-01T00:00:00.000Z",
     hash: "h",
     key,
@@ -51,7 +46,7 @@ function event(kind: string, key: string, payload: StoredEvent["payload"], crew 
 }
 
 describe("renameEvent", () => {
-  it("maps crew, app and work fields and keeps text and harnesses", () => {
+  it("maps role, project and work fields and keeps text and harnesses", () => {
     const sent = renameEvent(
       renames,
       event("msg.sent", "msg.sent:m-1", {
@@ -61,7 +56,7 @@ describe("renameEvent", () => {
         to: "game-coordinator",
       }),
     );
-    expect(sent.actor.crew).toBe("dogs/eng");
+    expect(sent.actor.address).toBe("dogs/eng");
     expect(sent.payload).toEqual({
       body: "game-coordinator: dogs/tech",
       from: "dogs/eng",
@@ -70,9 +65,9 @@ describe("renameEvent", () => {
     });
     const answer = renameEvent(
       renames,
-      event("question.answered", "k2", { by: "user", crew: "game-coordinator" }),
+      event("question.answered", "k2", { by: "user", address: "game-coordinator" }),
     );
-    expect(answer.payload).toEqual({ by: "user", crew: "games-workspace" });
+    expect(answer.payload).toEqual({ by: "user", address: "games-workspace" });
     const toSession = { session: "dog-tech-2", to: "dogs/tech" };
     expect(renameEvent(renames, event("msg.sent", "m-3", toSession)).payload).toEqual({
       session: "dog-eng-2",
@@ -104,28 +99,28 @@ describe("renameEvent", () => {
     expect(renameEvent(renames, plain)).toBe(plain);
   });
 
-  it("maps a crew of a renamed app", () => {
-    const appRenames = recorded({ from: "dogs", kind: "app", to: "hounds" });
-    expect(appRenames.crew("dogs/art")).toBe("hounds/art");
-    expect(appRenames.app("dogs")).toBe("hounds");
-    expect(appRenames.app("dogs/art")).toBe("dogs/art");
+  it("maps a role of a renamed project", () => {
+    const projectRenames = recorded({ from: "dogs", kind: "project", to: "hounds" });
+    expect(projectRenames.address("dogs/art")).toBe("hounds/art");
+    expect(projectRenames.project("dogs")).toBe("hounds");
+    expect(projectRenames.project("dogs/art")).toBe("dogs/art");
   });
 });
 
 describe("recorded renames", () => {
-  const actor = { conversation: null, crew: "coordination-kit/operator" };
+  const actor = { conversation: null, address: "coordination-kit/operator" };
   // Events of holds, which an older release recorded: read under renames, they project nothing.
-  const hold = (id: string, crew: string) => ({
+  const hold = (id: string, address: string) => ({
     actor,
     key: `hold.set:${id}`,
     kind: "hold.set",
-    payload: { id, reason: "Paused", crew, scope: `crew:${crew}` },
+    payload: { id, reason: "Paused", address, scope: `role:${address}` },
   });
   const renamed = (from: string, to: string) => ({
     actor,
-    key: renameEventKey({ from, kind: "app", to }),
+    key: renameEventKey({ from, kind: "project", to }),
     kind: RENAME_KIND,
-    payload: { from, kind: "app", to },
+    payload: { from, kind: "project", to },
   });
 
   function journal() {
@@ -141,19 +136,19 @@ describe("recorded renames", () => {
       store.append(renamed("dogs", "cats"));
       store.append(renamed("cats", "birds"));
       store.append(hold("h-2", "dogs/tech"));
-      expect(store.event("hold.set:h-1")?.payload.crew).toBe("birds/tech");
-      expect(store.event("hold.set:h-2")?.payload.crew).toBe("dogs/tech");
-      expect(store.renames()?.crew("dogs/art")).toBe("birds/art");
+      expect(store.event("hold.set:h-1")?.payload.address).toBe("birds/tech");
+      expect(store.event("hold.set:h-2")?.payload.address).toBe("dogs/tech");
+      expect(store.renames()?.address("dogs/art")).toBe("birds/art");
     } finally {
       store.close();
     }
     const reopened = open();
     try {
-      expect(reopened.event("hold.set:h-1")?.payload.crew).toBe("birds/tech");
-      expect(reopened.event("hold.set:h-2")?.payload.crew).toBe("dogs/tech");
+      expect(reopened.event("hold.set:h-1")?.payload.address).toBe("birds/tech");
+      expect(reopened.event("hold.set:h-2")?.payload.address).toBe("dogs/tech");
       expect(reopened.renameSteps()).toEqual([
-        { from: "dogs", kind: "app", to: "cats" },
-        { from: "cats", kind: "app", to: "birds" },
+        { from: "dogs", kind: "project", to: "cats" },
+        { from: "cats", kind: "project", to: "birds" },
       ]);
     } finally {
       reopened.close();
@@ -169,13 +164,13 @@ describe("recorded renames", () => {
         actor,
         key: "question.opened:q-1",
         kind: "question.opened",
-        payload: { crew: "dogs/tech", id: "q-1", session: null, title: "Ship it?" },
+        payload: { address: "dogs/tech", id: "q-1", session: null, title: "Ship it?" },
       });
       reader.refresh();
-      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ crew: "dogs/tech" });
+      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ address: "dogs/tech" });
       writer.append(renamed("dogs", "cats"));
       reader.refresh();
-      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ crew: "cats/tech" });
+      expect(reader.index.get("questions", ["q-1"])).toMatchObject({ address: "cats/tech" });
     } finally {
       reader.close();
       writer.close();
@@ -190,14 +185,14 @@ describe("recorded renames", () => {
       expect(() =>
         store.transaction(() => {
           store.append(renamed("dogs", "cats"));
-          expect(store.event("hold.set:h-1")?.payload.crew).toBe("cats/tech");
+          expect(store.event("hold.set:h-1")?.payload.address).toBe("cats/tech");
           throw new Error("stop");
         }),
       ).toThrow("stop");
-      expect(store.event("hold.set:h-1")?.payload.crew).toBe("dogs/tech");
+      expect(store.event("hold.set:h-1")?.payload.address).toBe("dogs/tech");
       expect(store.renameSteps()).toEqual([]);
       expect(store.events().map(({ seq }) => seq)).toEqual([1]);
-      expect(store.eventAt(1)?.payload.crew).toBe("dogs/tech");
+      expect(store.eventAt(1)?.payload.address).toBe("dogs/tech");
     } finally {
       store.close();
     }

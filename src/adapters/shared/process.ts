@@ -53,7 +53,7 @@ export function parentDirectory(): () => string | null {
   };
 }
 
-/** The process that shows a session to the user, as `crew list` reports it. */
+/** The process that shows a session to the user, as `session list` reports it. */
 export interface Frontend {
   readonly conversation: string;
   readonly cwd: string;

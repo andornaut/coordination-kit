@@ -1,15 +1,15 @@
-// The text form of `status`: what waits, the sessions, the runner, the work of each app, the next
-// commands and the problems.
+// The text form of `status`: what waits, the sessions, the runner, the work of each project, the
+// next commands and the problems.
 import { senderName } from "../core/address.ts";
 import { counted, oneLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
-import type { AppWork } from "../status/appWork.ts";
 import type { StatusReport } from "../status/collect.ts";
+import type { ProjectWork } from "../status/projectWork.ts";
 import type { StatusSession } from "../status/sessions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import type { Status } from "./status.ts";
 import { questionLines } from "./store/questionText.ts";
 
-/** The most commits or branches of an app that the text shows. */
+/** The most commits or branches of a project that the text shows. */
 const SHOWN = 10;
 
 const words = (...parts: (string | false | null | undefined)[]) =>
@@ -51,10 +51,10 @@ function storeLines({ pendingQuestions, unread }: StatusReport): string[] {
 }
 
 function sessionLine(session: StatusSession): string {
-  const { crew, harness, lead, name, pane, reason, state, waitsForAnswer } = session;
+  const { address, harness, lead, name, pane, reason, state, waitsForAnswer } = session;
   const place = words(
     harness,
-    crew !== name && crew,
+    address !== name && address,
     lead && "lead",
     pane !== undefined && `pane ${pane}`,
   );
@@ -63,7 +63,7 @@ function sessionLine(session: StatusSession): string {
   return `- ${name} (${place}): ${state}${why || ""}${waitsForAnswer === true ? ", waits for the user's answer" : ""}`;
 }
 
-function liveText({ live }: AppWork): string {
+function liveText({ live }: ProjectWork): string {
   if (live === null) {
     return "what is live is unknown";
   }
@@ -72,11 +72,11 @@ function liveText({ live }: AppWork): string {
     : `live ${words(live.tag ?? live.commit.slice(0, 12), live.at)}`;
 }
 
-/** The work of an app, which says so when there is nothing or when it is unknown. */
-function workLines(work: AppWork): string[] {
-  const { app, branches, delivery, items, shipsNext } = work;
+/** The work of a project, which says so when there is nothing or when it is unknown. */
+function workLines(work: ProjectWork): string[] {
+  const { branches, delivery, items, project, shipsNext } = work;
   return [
-    `- ${app}: ${liveText(work)}`,
+    `- ${project}: ${liveText(work)}`,
     ...(shipsNext === null
       ? []
       : [
@@ -106,7 +106,7 @@ export function statusText(report: Status): string {
   const { addresses, instructions, next, problems, runner, sessions, wakes, warnings, work } =
     report;
   return textOf([
-    `Status of ${addresses.join(", ") || "every app"}`,
+    `Status of ${addresses.join(", ") || "every project"}`,
     ...(wakes.paused ? ["Wakes are paused"] : []),
     ...storeLines(report),
     ...section("Sessions:", sessions.map(sessionLine)),

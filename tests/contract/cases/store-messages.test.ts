@@ -17,9 +17,9 @@ const BODY = "Store contract body.\n";
 
 function configure(ws: Workspace): void {
   ws.writeSessions([
-    { conversation: ART, crew: `${ws.game}/art`, harness: "codex" },
-    { conversation: TECH, crew: `${ws.game}/tech`, harness: "claude" },
-    { conversation: COORDINATOR, crew: "game-coordinator", harness: "claude" },
+    { conversation: ART, address: `${ws.game}/art`, harness: "codex" },
+    { conversation: TECH, address: `${ws.game}/tech`, harness: "claude" },
+    { conversation: COORDINATOR, address: "game-coordinator", harness: "claude" },
   ]);
   writeFileSync(join(ws.coordinator, "body.txt"), BODY);
 }
@@ -36,23 +36,23 @@ async function run(ws: Workspace, env: Record<string, string>, words: string[]) 
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-/** The lifecycle as one recipient sees it, with crew, session, IDs and times as placeholders. */
+/** The lifecycle as one recipient sees it, with role, session, IDs and times as placeholders. */
 async function lifecycle(
   ws: Workspace,
-  crew: string,
+  address: string,
   session: string,
   recipient: Record<string, string>,
   woken: () => Promise<void> = async () => undefined,
 ) {
   const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
-  const key = `review-${crew.replace("/", "-")}`;
+  const key = `review-${address.replace("/", "-")}`;
   const send = [
     "msg",
     "send",
     "--key",
     key,
     "--to",
-    crew,
+    address,
     "--body-file",
     "body.txt",
     "--link",
@@ -72,11 +72,11 @@ async function lifecycle(
     await run(ws, recipient, close),
     await run(ws, recipient, close),
     await run(ws, sender, ["msg", "show", id]),
-    await run(ws, sender, ["msg", "history", crew]),
+    await run(ws, sender, ["msg", "history", address]),
   ];
   return JSON.parse(
     JSON.stringify(outputs)
-      .replaceAll(crew, "CREW")
+      .replaceAll(address, "ADDRESS")
       .replaceAll(`"${session}"`, '"SESSION"')
       .replaceAll(id, "ID")
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "AT")

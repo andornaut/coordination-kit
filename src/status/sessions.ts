@@ -5,7 +5,7 @@ import type { RunState } from "../store/sessions/running.ts";
 
 interface SessionFacts {
   readonly name: string;
-  readonly crew: string;
+  readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
   readonly lead: boolean;
@@ -57,14 +57,14 @@ export function statusSessions(
 ): StatusSession[] {
   return sessions.map((facts): StatusSession => {
     const seen = observed.find(({ name }) => name === facts.name);
-    const { conversation, crew, harness, lead, name } = facts;
+    const { address, conversation, harness, lead, name } = facts;
     if (
       seen !== undefined &&
       (harness === "pi-roam" || seen.state === "live" || seen.state === "blocked")
     ) {
       return seen;
     }
-    const { reason, ...known } = seen ?? { conversation, crew, harness, lead, name };
+    const { reason, ...known } = seen ?? { address, conversation, harness, lead, name };
     const unseen = unseenState(harness, states.get(name));
     // Why the pane is unknown says more than what is missing besides.
     const why = unseen.state === "unknown" && reason !== undefined ? { reason } : {};

@@ -23,13 +23,13 @@ const FRESH = "00000000-0000-4000-8000-0000000000ea";
 const CALLER = {
   CLAUDE_CODE_SESSION_ID: TECH,
   CODEX_THREAD_ID: ART,
-  COORDINATION_KIT_VIBE_CREW: "game-coordinator",
+  COORDINATION_KIT_VIBE_ADDRESS: "game-coordinator",
   VIBE_SESSION: "1",
 };
 
 function setup(env: NodeJS.ProcessEnv = CALLER) {
   const { base, layout, root } = storeFixture();
-  for (const { path } of Object.values(layout.config.apps)) {
+  for (const { path } of Object.values(layout.config.projects)) {
     mkdirSync(resolve(root, path), { recursive: true });
   }
   const io: Io = {
@@ -63,30 +63,30 @@ it("sends the same message without a session around it", async () => {
   expect(await setup({}).coordination.sendMessage(message)).toMatchObject({ id: inside.id });
 });
 
-it("lists the crews by address and the sessions by name, read anew on each call", async () => {
+it("lists the roles by address and the sessions by name, read anew on each call", async () => {
   const { coordination, root } = setup();
-  const before = coordination.crewList();
+  const before = coordination.sessionList();
   expect(before.root).toBe(root);
-  expect(before.crews[`${GAME}/tech`]).toMatchObject({ app: GAME, sessions: ["archie-tech"] });
+  expect(before.roles[`${GAME}/tech`]).toMatchObject({ project: GAME, sessions: ["archie-tech"] });
   expect(before.sessions["archie-tech"]).toMatchObject({
     conversation: TECH,
-    crew: `${GAME}/tech`,
+    address: `${GAME}/tech`,
     harness: "claude",
     lead: true,
   });
-  const joined = await coordination.joinCrew({
+  const joined = await coordination.joinSession({
     conversation: TECH_CODEX,
-    crew: `${GAME}/tech`,
+    address: `${GAME}/tech`,
     harness: "codex",
   });
   expect(joined).toEqual({ items: [], lost: [], name: "archie-tech-codex" });
-  const after = coordination.crewList();
+  const after = coordination.sessionList();
   expect(after.revision).toBe(before.revision + 1);
-  expect(after.crews[`${GAME}/tech`]!.sessions).toEqual(["archie-tech", "archie-tech-codex"]);
+  expect(after.roles[`${GAME}/tech`]!.sessions).toEqual(["archie-tech", "archie-tech-codex"]);
 
   expect(await coordination.transferLead([`${GAME}/tech`], "codex")).toEqual([
     {
-      crew: `${GAME}/tech`,
+      address: `${GAME}/tech`,
       harness: "codex",
       lead: "archie-tech-codex",
       previous: "archie-tech",
@@ -107,8 +107,8 @@ it("pauses and resumes the wakes, and reports the pending questions", async () =
   expect(coordination.wakesPaused()).toBe(false);
 });
 
-it("checks the crews that it is given", async () => {
+it("checks the roles that it is given", async () => {
   const { coordination } = setup();
-  const { sessions } = await coordination.crewCheck(["game-coordinator"]);
+  const { sessions } = await coordination.sessionCheck(["game-coordinator"]);
   expect(sessions).toMatchObject([{ conversation: COORDINATOR, items: [], lost: [] }]);
 });

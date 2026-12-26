@@ -4,7 +4,7 @@ import { isRecord } from "../../core/validate.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
 import {
-  CREW,
+  ADDRESS,
   type JsonObject,
   type Projection,
   type StoredEvent,
@@ -29,7 +29,7 @@ export function safeWakeBlocker(value: unknown, owner: string): WakeBlocker | nu
   if (
     !isRecord(value) ||
     value.owner !== owner ||
-    !CREW.test(owner) ||
+    !ADDRESS.test(owner) ||
     typeof value.kind !== "string" ||
     !BLOCKER_KINDS.includes(value.kind) ||
     !safeId(value.id)
@@ -40,13 +40,13 @@ export function safeWakeBlocker(value: unknown, owner: string): WakeBlocker | nu
 }
 
 function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
-  const { blocker, crew, messages, wake } = event.payload;
-  if (!Array.isArray(messages) || typeof crew !== "string" || typeof wake !== "string") {
+  const { address, blocker, messages, wake } = event.payload;
+  if (!Array.isArray(messages) || typeof address !== "string" || typeof wake !== "string") {
     return;
   }
-  const safe = safeWakeBlocker(blocker, crew);
+  const safe = safeWakeBlocker(blocker, address);
   for (const id of messages) {
-    if (typeof id !== "string" || index.get("messages", [id])?.to_crew !== crew) {
+    if (typeof id !== "string" || index.get("messages", [id])?.to_address !== address) {
       continue;
     }
     const key = [id, wake];
@@ -75,9 +75,9 @@ export const MESSAGE_WAKE_PROJECTION: Projection = {
     "wake.claimed": exactMessages,
     "wake.coalesced": exactMessages,
     "wake.completed": (index, event) => {
-      const { blocker, crew, wake } = event.payload;
-      if (typeof crew === "string" && typeof wake === "string") {
-        const safe = encode(safeWakeBlocker(blocker, crew));
+      const { address, blocker, wake } = event.payload;
+      if (typeof address === "string" && typeof wake === "string") {
+        const safe = encode(safeWakeBlocker(blocker, address));
         for (const row of index.rows("message_wakes")) {
           if (row.wake_id === wake && row.coalesced === 0) {
             index.put("message_wakes", [row.message_id!, wake], { ...row, blocker: safe });

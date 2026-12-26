@@ -1,4 +1,4 @@
-// `crew list`: read-only crew and session launch facts. It needs no session.
+// `session list`: read-only role and session launch facts. It needs no session.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -6,27 +6,27 @@ import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/s
 import type { Frontend } from "../adapters/shared/process.ts";
 import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
-import { resolveTargetList, splitCrewKey } from "../core/address.ts";
+import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { crewKeys } from "../core/configuration/config.ts";
-import { appInstructions, crewInstructions } from "../core/configuration/instructions.ts";
+import { roleAddresses } from "../core/configuration/config.ts";
+import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import {
   claudeLaunchDirectory,
   codexNativeDirectory,
-  crewWorkingDirectory,
-} from "../registry/crewDirectory.ts";
-import { crewSessions, sessionBase } from "../registry/crews.ts";
+  workingDirectory,
+} from "../registry/roleDirectory.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
+import { sessionBase, sessionsAt } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
-import { listApps } from "../work/apps.ts";
+import { listProjects } from "../work/projects.ts";
 import { HARNESS_OPTIONS, harnessName, text } from "./args.ts";
-import { crewListText } from "./crewText.ts";
+import { sessionListText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
 
-interface CrewListSession {
+interface ListedSession {
   readonly name: string;
   readonly harness: Harness;
   readonly conversation: string;
@@ -40,10 +40,10 @@ interface CrewListSession {
   readonly frontend: Frontend | null;
 }
 
-function frontendOf(layout: Layout, crew: string, session: SessionRecord): Frontend | null {
+function frontendOf(layout: Layout, address: string, session: SessionRecord): Frontend | null {
   switch (session.harness) {
     case "vibe":
-      return vibeSessionView(layout, crew, session.conversation);
+      return vibeSessionView(layout, address, session.conversation);
     case "pi":
       return liveFrontend(layout, session.name, session.conversation);
     default:
@@ -51,48 +51,51 @@ function frontendOf(layout: Layout, crew: string, session: SessionRecord): Front
   }
 }
 
-export interface CrewListEntry {
+export interface RoleEntry {
   readonly address: string;
-  readonly app: string;
-  /** The app's short name. */
+  readonly project: string;
+  /** The project's short name. */
   readonly short: string;
-  /** The crew's name, or null for an app's only crew. */
-  readonly crew: string | null;
+  /** The role's name, or null for a project's only role. */
+  readonly role: string | null;
   readonly default: boolean;
-  /** The base of the crew's session names. */
+  /** The base of the role's session names. */
   readonly base: string;
-  /** Where the crew works: its app's directory in the app's primary checkout. */
+  /** Where the role works: its project's directory in the project's primary checkout. */
   readonly cwd: string;
   /** The saved Codex conversation directory used by the client to group conversations. */
   readonly codexNativeCwd: string;
-  /** Where a launcher starts a Claude session of the crew, which the Claude app groups it by. */
+  /** Where a launcher starts a Claude session of the role, which the Claude app groups it by. */
   readonly claudeLaunchCwd: string;
   /**
-   * The declared crew's own instructions file, or null when it is missing or the crew is an app's
-   * only one. A session's instructions are its app's followed by this file.
+   * The declared role's own instructions file, or null when it is missing or the role is a
+   * project's only one. A session's instructions are its project's followed by this file.
    */
   readonly instructions: string | null;
   /** The lead first. */
-  readonly sessions: readonly CrewListSession[];
+  readonly sessions: readonly ListedSession[];
 }
 
-export interface CrewList {
-  readonly schema: 1;
+export interface SessionList {
+  readonly schema: 2;
   readonly revision: number;
   readonly root: string;
   readonly stateDir: string;
   readonly codexControlSocket: string;
-  readonly apps: readonly {
-    readonly app: string;
-    /** The app checkout's default branch, derived as the `work` verbs derive it. */
+  readonly projects: readonly {
+    readonly project: string;
+    /** The project checkout's default branch, derived as the `work` verbs derive it. */
     readonly branch: string;
     readonly path: string | null;
     readonly short: string;
     readonly name: string;
-    /** The app instructions file, which applies to every crew of the app, or null when missing. */
+    /**
+     * The project instructions file, which applies to every role of the project, or null when
+     * missing.
+     */
     readonly instructions: string | null;
   }[];
-  readonly crews: readonly CrewListEntry[];
+  readonly roles: readonly RoleEntry[];
 }
 
 /** The Codex control socket path; an invalid setting refuses `codex-control-socket-invalid`. */
@@ -108,35 +111,39 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Each configured crew, or those `addresses` name, with its launch facts and its sessions. With
- * `harness`, only its sessions and the crews that have one.
+ * Each configured role, or those `addresses` name, with its launch facts and its sessions. With
+ * `harness`, only its sessions and the roles that have one.
  */
-export function crewList(
+export function sessionList(
   layout: Layout,
   registry: Registry,
   env: NodeJS.ProcessEnv,
   { addresses, harness }: { addresses: readonly string[]; harness: Harness | undefined },
-): CrewList {
+): SessionList {
   const root = realpathSync(layout.root);
-  const { apps } = layout.config;
+  const { projects } = layout.config;
   const git = systemGit(env);
-  const branches = new Map(listApps(git, layout).map((app) => [app.id, app.branch]));
+  const branches = new Map(
+    listProjects(git, layout).map((project) => [project.id, project.branch]),
+  );
   const keys =
-    addresses.length === 0 ? crewKeys(layout.config).sort() : resolveTargetList(apps, addresses);
-  const all = keys.map((key): CrewListEntry => {
-    const { app, crew } = splitCrewKey(key);
-    const entry = apps[app]!;
+    addresses.length === 0
+      ? roleAddresses(layout.config).sort()
+      : resolveTargetList(projects, addresses);
+  const all = keys.map((key): RoleEntry => {
+    const { project, role } = splitAddress(key);
+    const entry = projects[project]!;
     return {
       address: key,
-      app,
       base: sessionBase(layout.config, key),
       claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
       codexNativeCwd: codexNativeDirectory(root, layout.config, key),
-      crew,
-      cwd: crewWorkingDirectory(root, layout.config, key),
-      default: entry.defaultCrew === key,
-      instructions: crewInstructions(root, layout.config, key),
-      sessions: crewSessions(registry, key).map((session, index) => ({
+      cwd: workingDirectory(root, layout.config, key),
+      default: entry.defaultRole === key,
+      instructions: roleInstructions(root, layout.config, key),
+      project,
+      role,
+      sessions: sessionsAt(registry, key).map((session, index) => ({
         clearedFrom: session.clearedFrom ?? [],
         codexResetFrom: session.codexResetFrom ?? [],
         conversation: session.conversation,
@@ -149,33 +156,33 @@ export function crewList(
       short: entry.short,
     };
   });
-  const crews =
+  const roles =
     harness === undefined
       ? all
       : all
-          .map((crew) => ({
-            ...crew,
-            sessions: crew.sessions.filter((session) => session.harness === harness),
+          .map((role) => ({
+            ...role,
+            sessions: role.sessions.filter((session) => session.harness === harness),
           }))
           .filter(({ sessions }) => sessions.length > 0);
-  const listed = new Set(crews.map(({ app }) => app));
+  const listed = new Set(roles.map(({ project }) => project));
   return {
-    apps: Object.keys(apps)
-      .filter((app) => (addresses.length === 0 && harness === undefined) || listed.has(app))
-      .sort()
-      .map((app) => ({
-        app,
-        branch: branches.get(app)!,
-        instructions: appInstructions(root, layout.config, app),
-        name: apps[app]!.name,
-        path: resolve(root, apps[app]!.path),
-        short: apps[app]!.short,
-      })),
     codexControlSocket: controlSocket(env),
-    crews,
+    projects: Object.keys(projects)
+      .filter((project) => (addresses.length === 0 && harness === undefined) || listed.has(project))
+      .sort()
+      .map((project) => ({
+        branch: branches.get(project)!,
+        instructions: projectInstructions(root, layout.config, project),
+        name: projects[project]!.name,
+        path: resolve(root, projects[project]!.path),
+        project,
+        short: projects[project]!.short,
+      })),
     revision: registry.revision,
+    roles,
     root,
-    schema: 1,
+    schema: 2,
     // Both directories resolve links the same way, so they agree on one path form. The state
     // directory does not exist before the first write.
     stateDir: existsSync(layout.varDir)
@@ -184,16 +191,16 @@ export function crewList(
   };
 }
 
-export const crewListCommand: Handler = storeVerb(
-  "crew list",
+export const sessionListCommand: Handler = storeVerb(
+  "session list",
   HARNESS_OPTIONS,
   ({ env, layout }, values, addresses) => {
     const harness = text(values, "harness");
-    return crewList(layout, readRegistry(layout), env, {
+    return sessionList(layout, readRegistry(layout), env, {
       addresses,
       harness: harness === undefined ? undefined : harnessName(harness),
     });
   },
-  crewListText,
+  sessionListText,
   ["[ADDRESS...]"],
 );

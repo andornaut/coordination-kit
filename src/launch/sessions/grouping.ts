@@ -9,9 +9,9 @@ import { isRecord } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { applyClaude, inspectClaude, obstacleClaude } from "../claude/grouping.ts";
 import { codexThreadGroup, codexThreadGrouping } from "../codex/grouping.ts";
-import { sessionEntry } from "../crewList.ts";
 import { missingTmuxServer } from "../panes/tmux.ts";
 import { type Problem, problem } from "../problems.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { Group, LastRegroup, ProcessInfo, Regrouped, Session } from "../types.ts";
 import { laterCli, workspaceLayout } from "../workspace.ts";
 import type { SessionContext } from "./context.ts";
@@ -41,9 +41,9 @@ const claude: HarnessGrouping = {
 };
 
 /** The control socket and target of a Codex session. */
-function codexTarget({ crewList }: SessionContext, { conversation, cwd, name }: Session) {
-  const { codexControlSocket: socket, root } = crewList;
-  const nativeCwd = sessionEntry(crewList, name).codexNativeCwd;
+function codexTarget({ sessionList }: SessionContext, { conversation, cwd, name }: Session) {
+  const { codexControlSocket: socket, root } = sessionList;
+  const nativeCwd = sessionEntry(sessionList, name).codexNativeCwd;
   return { socket, target: { threadId: conversation, cwd, nativeCwd, root } };
 }
 
@@ -51,7 +51,9 @@ function codexTarget({ crewList }: SessionContext, { conversation, cwd, name }: 
 export const CODEX_NOT_IDLE =
   "Codex does not report the conversation as idle: it runs a turn or is not loaded";
 
-/** The group of a Codex thread that NATIVE-CWD groups, after codexThreadGrouping returned STATUS. */
+/**
+ * The group of a Codex thread that NATIVE-CWD groups, after codexThreadGrouping returned STATUS.
+ */
 export const codexGroup = (
   status: Awaited<ReturnType<typeof codexThreadGrouping>>,
   nativeCwd: string,
@@ -158,10 +160,10 @@ export function unverifiedGroupProblems(
     .map(({ group, name, regroup }) =>
       problem(
         "group-unverified",
-        `the session's group in its app is not verified: ${String(group?.reason)}. ${
+        `the session's group in its project is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run crew regroup --session ${name}`
+            : `Run session regroup --session ${name}`
         }`,
         name,
       ),
@@ -191,8 +193,8 @@ function runsUnder(all: ProcessInfo[], pid: number, session: Session): boolean {
 }
 
 /** Whether one of SESSIONS runs the present command. */
-export function ownsCaller({ crewList, ports }: SessionContext, sessions: Session[]): boolean {
-  const all = readProcesses(ports, crewList);
+export function ownsCaller({ ports, sessionList }: SessionContext, sessions: Session[]): boolean {
+  const all = readProcesses(ports, sessionList);
   return sessions.some(
     (session) =>
       runsUnder(all, ports.pid ?? process.pid, session) ||
@@ -213,9 +215,9 @@ export const detachedOutput = (root: string): string =>
   resolve(workspaceLayout({ root }).stateDir, "detached-output.log");
 
 /**
- * Have the tmux server run the command ARGS, so that it outlives the caller's turn, and return the file
- * that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached shell
- * runs it. Throws when the CLI that the command runs is missing.
+ * Have the tmux server run the command ARGS, so that it outlives the caller's turn, and return the
+ * file that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached
+ * shell runs it. Throws when the CLI that the command runs is missing.
  */
 export function runDetached(ports: SessionContext["ports"], root: string, args: string[]): string {
   let cli: string;
@@ -255,10 +257,12 @@ export function runDetached(ports: SessionContext["ports"], root: string, args: 
 }
 
 /** Regroup the session NAME once it is idle. */
-export const scheduleRegroup = ({ crewList, ports }: SessionContext, name: string): string =>
-  runDetached(ports, crewList.root, ["crew", "regroup", "--when-idle", "--session", name]);
+export const scheduleRegroup = ({ ports, sessionList }: SessionContext, name: string): string =>
+  runDetached(ports, sessionList.root, ["session", "regroup", "--when-idle", "--session", name]);
 
-/** Whether SESSION is verified outside its working directory, where an interrupted command left it. */
+/**
+ * Whether SESSION is verified outside its working directory, where an interrupted command left it.
+ */
 export const isStranded = (session: Session): boolean =>
   session.state === "blocked" && session.problemCode === "working-directory-not-reached";
 

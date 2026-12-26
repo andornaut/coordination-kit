@@ -28,9 +28,9 @@ const outcomeReason = (action: unknown, reason: unknown): string =>
     ? reason.replace(/^Th(?=e |is )/, "th")
     : "";
 
-/** SESSION as one line. CROWDED, when the report has others of its crew, makes it name the crew. */
+/** SESSION as one line. CROWDED, when the report has others of its role, makes it name the role. */
 function sessionLine(session: Row, crowded: boolean): string {
-  const { action, busy, crew, draftLost, endedBy, harness, instructions, interrupted, name } =
+  const { action, address, busy, draftLost, endedBy, harness, instructions, interrupted, name } =
     session;
 
   const startupMessage = isRow(session.startupMessage) ? session.startupMessage : {};
@@ -50,7 +50,7 @@ function sessionLine(session: Row, crowded: boolean): string {
   const place = words(
     harness,
     session.lead === true ? "lead" : "",
-    crew === name && !crowded ? "" : crew,
+    address === name && !crowded ? "" : address,
     typeof session.pane === "string" ? `pane ${session.pane}` : "",
   );
   return `  ${String(name)} (${place}): ${facts}`;
@@ -60,7 +60,10 @@ function sessionLine(session: Row, crowded: boolean): string {
 export const attachLine = (name: string): string =>
   `tmux attach -t ${name} (inside tmux: tmux switch-client -t ${name})`;
 
-/** How to open the live SESSIONS of a start or restart. No other report has live entries with an action. */
+/**
+ * How to open the live SESSIONS of a start or restart. No other report has live entries with an
+ * action.
+ */
 function openLines(sessions: Row[]): string[] {
   const live = sessions.filter(({ action, state }) => action && state === "live");
   const tmuxSessions = [...new Set(live.flatMap(({ tmuxSession }) => tmuxSession ?? []))];
@@ -77,9 +80,9 @@ const section = (title: string, lines: string[]) => (lines.length ? [title, ...l
 const problems = (value: unknown) => rows(value) as unknown as Problem[];
 
 /**
- * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`, as the kit's `check` prints it. The subject is
- * the most specific thing to fix: the file, as APP:PATH when it is relative to an app, with the JSON
- * pointer that leads the message of a `config-invalid` problem.
+ * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`, as the kit's `check` prints it. The
+ * subject is the most specific thing to fix: the file, as PROJECT:PATH when it is relative to a
+ * project, with the JSON pointer that leads the message of a `config-invalid` problem.
  */
 function problemLine(
   kind: "error" | "warning",
@@ -101,7 +104,9 @@ const problemLines = (report: Row): string[] => [
   ...problems(report.problems).map((found) => problemLine("error", found)),
 ];
 
-/** The text of REPORT without its problems. Its sections depend on which fields the command reports. */
+/**
+ * The text of REPORT without its problems. Its sections depend on which fields the command reports.
+ */
 function reportText(report: Row): string {
   const { runner, wakes } = report;
   const sessions = rows(report.sessions);
@@ -110,7 +115,10 @@ function reportText(report: Row): string {
     ...section(
       "Sessions:",
       sessions.map((session) =>
-        sessionLine(session, sessions.filter(({ crew }) => crew === session.crew).length > 1),
+        sessionLine(
+          session,
+          sessions.filter(({ address }) => address === session.address).length > 1,
+        ),
       ),
     ),
     ...(typeof report.detachedOutput === "string"
@@ -132,7 +140,10 @@ const lines = (...parts: string[]): string => {
   return text && `${text}\n`;
 };
 
-/** The text of a command that did something: its problems, why it did not do all of it, go to stderr. */
+/**
+ * The text of a command that did something: its problems, why it did not do all of it, go to
+ * stderr.
+ */
 export const causeText = (report: Report): Rendered => ({
   err: lines(...problemLines(report)),
   out: lines(reportText(report)),

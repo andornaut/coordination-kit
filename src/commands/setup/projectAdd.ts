@@ -1,7 +1,7 @@
-// `app add PATH...`: add the app of each checkout to this root. It writes the files of the new apps
-// first and coordination-kit.json last, so a rerun finishes an interrupted add. The operator or a
-// session of the app at `.` may add. With `--move` it brings over the apps that another workspace has;
-// see move.ts.
+// `project add PATH...`: add the project of each checkout to this root. It writes the files of the
+// new projects first and coordination-kit.json last, so a rerun finishes an interrupted add. The
+// operator or a session of the project at `.` may add. With `--move` it brings over the projects
+// that another workspace has; see move.ts.
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -19,34 +19,34 @@ import type { StoreServiceContext } from "../../store/context.ts";
 import { callerIn, rootCaller } from "../../store/sessions/identity.ts";
 import { Usage, type Values } from "../args.ts";
 import { withUnchangedConfig, writeConfig } from "../configEdit.ts";
-import { moveText } from "../crewText.ts";
-import { appsAt, interruptedMove, moveApps, type MoveOutput } from "../move.ts";
+import { interruptedMove, type MoveOutput, moveProjects, projectsAt } from "../move.ts";
+import { moveText } from "../sessionText.ts";
 import { storeVerb } from "../store/context.ts";
 import { workspaceLayout } from "../store/messages.ts";
-import { type AddedApp, optionProblem, planApps } from "./apps.ts";
 import { INIT_OPTIONS } from "./init.ts";
 import { type File, fileLine, nextLines } from "./initText.ts";
 import { lastingEntry } from "./pin.ts";
+import { type AddedProject, optionProblem, planProjects } from "./projects.ts";
 import {
-  appCheckout,
   applyInstructions,
   assertIgnored,
-  crewInstructionsPlan,
-  writeCrewInstructions,
+  projectCheckout,
+  roleInstructionsPlan,
+  writeRoleInstructions,
 } from "./scaffold.ts";
 import { workspacePlans } from "./workspace.ts";
 
-export const APP_ADD_OPTIONS = {
+export const PROJECT_ADD_OPTIONS = {
   ...INIT_OPTIONS,
   move: { type: "boolean" },
   workspace: { type: "string" },
 } as const;
 
-interface AppAddOutput {
+interface ProjectAddOutput {
   readonly schema: 1;
-  readonly apps: readonly AddedApp[];
+  readonly projects: readonly AddedProject[];
   readonly config: string;
-  /** Whether the workspace had every app already, so that nothing changed. */
+  /** Whether the workspace had every project already, so that nothing changed. */
   readonly duplicate: boolean;
   /** What it did with each file outside the configuration that it wrote or that Git tracks. */
   readonly files: readonly File[];
@@ -56,36 +56,41 @@ interface AppAddOutput {
 }
 
 /** The configuration `next` as it reads, or the usage error of the option behind an issue. */
-function validated(next: Json, app: string, values: Values): WorkspaceConfig {
+function validated(next: Json, project: string, values: Values): WorkspaceConfig {
   try {
     return validateConfig(next);
   } catch (error) {
     if (error instanceof ValidationError) {
-      throw new Usage(error.issues.map((issue) => optionProblem(issue, app, values)).join("; "));
+      throw new Usage(
+        error.issues.map((issue) => optionProblem(issue, project, values)).join("; "),
+      );
     }
     throw error;
   }
 }
 
-/** Plan the files of the apps `added` to the root `root`, which refuses, and return their writer. */
+/**
+ * Plan the files of the projects `added` to the root `root`, which refuses, and return their
+ * writer.
+ */
 function planFiles(
   git: GitRunner,
   entry: string | undefined,
   { config, root }: { config: WorkspaceConfig; root: string },
-  added: readonly AddedApp[],
+  added: readonly AddedProject[],
 ): () => File[] {
   const work = added
     .map(({ path }) => join(path, "docs", "work"))
     .filter((path) => !existsSync(path));
-  const crews = added.flatMap(({ app }) => config.apps[app]!.crews);
-  const instructions = crewInstructionsPlan(root, config, crews);
+  const roles = added.flatMap(({ project }) => config.projects[project]!.roles);
+  const instructions = roleInstructionsPlan(root, config, roles);
   const { plans } = workspacePlans(git, entry, { config, root });
   return () => {
     for (const path of work) {
       mkdirSync(path, { recursive: true });
       writeDurable(join(path, ".gitkeep"), "", { mode: 0o644 });
     }
-    writeCrewInstructions(instructions);
+    writeRoleInstructions(instructions);
     for (const { plan } of plans) {
       applyInstructions(git, plan);
     }
@@ -106,31 +111,36 @@ function planFiles(
   };
 }
 
-/** Apply `app add PATH...`. */
-function addApps(
+/** Apply `project add PATH...`. */
+function addProjects(
   context: StoreServiceContext & { readonly cwd: string },
   values: Values,
   paths: readonly string[],
-): AppAddOutput {
+): ProjectAddOutput {
   const { cwd, env, layout } = context;
   const git = systemGit(env);
   const root = realpathSync(layout.root);
   rootCaller(layout, callerIn(writtenRegistry(layout), env, layout));
-  const directories = [...new Set(paths.map((path) => appCheckout(git, resolve(cwd, path))))];
+  const directories = [...new Set(paths.map((path) => projectCheckout(git, resolve(cwd, path))))];
   if (directories.length > 1 && Object.keys(values).length > 0) {
-    throw new Usage("--app, --crew, --name and --short need a single PATH");
+    throw new Usage("--project, --role, --name and --short need a single PATH");
   }
   assertIgnored(git, root, false);
   const before = readFileSync(layout.configFile);
   const raw = JSON.parse(before.toString("utf8")) as Json;
-  const { apps, results } = planApps(root, { config: layout.config, raw }, directories, values);
+  const { projects, results } = planProjects(
+    root,
+    { config: layout.config, raw },
+    directories,
+    values,
+  );
   const added = results.filter(({ duplicate }) => !duplicate);
-  const report = { apps: results, config: resolve(layout.configFile), schema: 1 as const };
+  const report = { config: resolve(layout.configFile), projects: results, schema: 1 as const };
   if (added.length === 0) {
     return { ...report, duplicate: true, files: [], moved: null, next: [] };
   }
-  const next = { ...raw, apps };
-  const config = validated(next, added[0]!.app, values);
+  const next = { ...raw, projects };
+  const config = validated(next, added[0]!.project, values);
   const entry = lastingEntry(root, context.entry);
   const write = planFiles(git, entry, { config, root }, added);
   const files = withUnchangedConfig(layout, before, () => {
@@ -138,7 +148,7 @@ function addApps(
     writeConfig(layout, next);
     return written;
   });
-  const names = added.map(({ app }) => app).join(" ");
+  const names = added.map(({ project }) => project).join(" ");
   return {
     ...report,
     duplicate: false,
@@ -146,7 +156,7 @@ function addApps(
     moved: null,
     next: [
       command(entry, root, "check"),
-      command(entry, root, `crew start ${names} --harness HARNESS`),
+      command(entry, root, `session start ${names} --harness HARNESS`),
     ],
   };
 }
@@ -162,14 +172,14 @@ function otherWorkspace(root: string, checkouts: readonly string[]): string | nu
 }
 
 /**
- * Apply `app add PATH... --move`, which also adds the checkouts that no workspace has, or
- * `app add --move --workspace PATH`, which brings over every app of that workspace.
+ * Apply `project add PATH... --move`, which also adds the checkouts that no workspace has, or
+ * `project add --move --workspace PATH`, which brings over every project of that workspace.
  */
-async function bringApps(
+async function bringProjects(
   context: StoreServiceContext & { readonly cwd: string },
   { move, workspace, ...options }: Values,
   paths: readonly string[],
-): Promise<AppAddOutput> {
+): Promise<ProjectAddOutput> {
   const { cwd, env, layout } = context;
   if (move !== true) {
     throw new Usage("--workspace needs --move");
@@ -179,7 +189,7 @@ async function bringApps(
   }
   if (Object.keys(options).length > 0) {
     throw new Usage(
-      "an app moves with its ID, names and crews: omit --app, --crew, --name and --short",
+      "a project moves with its ID, names and roles: omit --project, --role, --name and --short",
     );
   }
   const git = systemGit(env);
@@ -187,84 +197,100 @@ async function bringApps(
   assertIgnored(git, root, false);
   const entry = lastingEntry(root, context.entry);
   const target = { ...context, ...(entry === undefined ? {} : { entry }) };
-  const moving = (source: Layout, apps: readonly string[]) => moveApps(target, source, apps);
-  const report = (moved: MoveOutput): AppAddOutput => ({
-    apps: moved.apps.map((app) => ({ ...app, duplicate: false })),
+  const moving = (source: Layout, projects: readonly string[]) =>
+    moveProjects(target, source, projects);
+  const report = (moved: MoveOutput): ProjectAddOutput => ({
     config: resolve(layout.configFile),
     duplicate: false,
     files: [],
     moved,
     next: moved.next,
+    projects: moved.projects.map((project) => ({ ...project, duplicate: false })),
     schema: 1,
   });
   if (workspace !== undefined) {
     return report(await moving(workspaceLayout(env, resolve(cwd, workspace as string)), []));
   }
-  const checkouts = [...new Set(paths.map((path) => appCheckout(git, resolve(cwd, path))))];
+  const checkouts = [...new Set(paths.map((path) => projectCheckout(git, resolve(cwd, path))))];
   const interrupted = await interruptedMove(target, checkouts);
   const other = interrupted === undefined ? otherWorkspace(root, checkouts) : null;
   let moved: MoveOutput | null = null;
   if (interrupted !== undefined) {
-    moved = await moving(interrupted.source, interrupted.apps);
+    moved = await moving(interrupted.source, interrupted.projects);
   } else if (other !== null) {
     const source = loadLayout(other);
-    moved = await moving(source, appsAt(other, source.config.apps, checkouts));
+    moved = await moving(source, projectsAt(other, source.config.projects, checkouts));
   }
   if (moved === null) {
-    return addApps(context, {}, paths);
+    return addProjects(context, {}, paths);
   }
   const brought = report(moved);
   const rest = checkouts.filter(
-    (path) => !moved.apps.some(({ path: app }) => repositoryTop(realpathSync(app)) === path),
+    (path) =>
+      !moved.projects.some(({ path: project }) => repositoryTop(realpathSync(project)) === path),
   );
   if (rest.length === 0) {
     return brought;
   }
-  const added = addApps({ ...context, layout: loadLayout(root) }, {}, rest);
+  const added = addProjects({ ...context, layout: loadLayout(root) }, {}, rest);
   return {
     ...added,
-    apps: [...brought.apps, ...added.apps],
     duplicate: false,
     moved,
     next: [...moved.next, ...added.next],
+    projects: [...brought.projects, ...added.projects],
   };
 }
 
-function appAddText(result: AppAddOutput): string {
-  const { apps, moved } = result;
+function projectAddText(result: ProjectAddOutput): string {
+  const { moved, projects } = result;
   if (moved === null) {
     return addedText(result);
   }
-  const rest = apps.filter(({ app }) => !moved.apps.some((other) => other.app === app));
+  const rest = projects.filter(
+    ({ project }) => !moved.projects.some((other) => other.project === project),
+  );
   return (
     moveText(moved) +
     (rest.length === 0
       ? ""
-      : addedText({ ...result, apps: rest, duplicate: rest.every(({ duplicate }) => duplicate) }))
+      : addedText({
+          ...result,
+          duplicate: rest.every(({ duplicate }) => duplicate),
+          projects: rest,
+        }))
   );
 }
 
-const addedText = ({ apps, config, duplicate: unchanged, files, next }: AppAddOutput): string =>
+const addedText = ({
+  config,
+  duplicate: unchanged,
+  files,
+  next,
+  projects,
+}: ProjectAddOutput): string =>
   textOf([
-    ...apps.map(({ app, duplicate, path }) =>
-      duplicate ? `App ${app}, ${path}, is in this workspace already` : `Added app ${app}, ${path}`,
+    ...projects.map(({ duplicate, path, project }) =>
+      duplicate
+        ? `Project ${project}, ${path}, is in this workspace already`
+        : `Added project ${project}, ${path}`,
     ),
     ...files.map(fileLine),
     ...(unchanged ? [] : [`Next: commit ${config}, then run:`, ...nextLines(next)]),
   ]);
 
-export const appAdd: Handler = storeVerb(
-  "app add",
-  APP_ADD_OPTIONS,
+export const projectAdd: Handler = storeVerb(
+  "project add",
+  PROJECT_ADD_OPTIONS,
   (context, values, paths) => {
     if (values.move !== undefined || values.workspace !== undefined) {
-      return bringApps(context, values, paths);
+      return bringProjects(context, values, paths);
     }
     if (paths.length === 0) {
       throw new Usage("PATH is required");
     }
-    return addApps(context, values, paths);
+    return addProjects(context, values, paths);
   },
-  appAddText,
+  projectAddText,
   ["[PATH...]"],
 );

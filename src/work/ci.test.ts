@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { GitError, type GitRunner } from "../core/git.ts";
-import type { App } from "./apps.ts";
 import {
   CI_NO_RUNS_SETTLE_SECONDS,
   CI_POLL_SECONDS,
@@ -12,6 +11,7 @@ import {
   waitForCi,
 } from "./ci.ts";
 import type { WorkContext } from "./context.ts";
+import type { Project } from "./projects.ts";
 
 const sha = "a".repeat(40);
 
@@ -35,23 +35,26 @@ function fakeClock(): CiClock & { slept: number[] } {
 }
 
 describe("the later commits of a released commit", () => {
-  it("refuses with app-git-failed when Git cannot list them", async () => {
+  it("refuses with project-git-failed when Git cannot list them", async () => {
     const git: GitRunner = (_cwd, args) => {
       if (args[0] === "config") {
         return "https://github.com/example/sample.git\n";
       }
       throw new GitError("git-failed: fatal: bad revision", 128);
     };
-    const app = {
+    const project = {
       branch: "main",
       checkout: "/nowhere",
       reason: null,
       remote: "origin",
       remotes: ["origin"],
-    } as unknown as App;
+    } as unknown as Project;
     await expect(
-      defaultBranchCi({ git } as unknown as WorkContext, app, sha, 0),
-    ).rejects.toMatchObject({ code: "app-git-failed", reason: "git-failed: fatal: bad revision" });
+      defaultBranchCi({ git } as unknown as WorkContext, project, sha, 0),
+    ).rejects.toMatchObject({
+      code: "project-git-failed",
+      reason: "git-failed: fatal: bad revision",
+    });
   });
 });
 

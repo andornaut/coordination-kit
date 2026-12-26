@@ -1,5 +1,5 @@
-// Whether a harness may trust a directory. Only the user decides that: with --trust on the command line,
-// or at the terminal that start runs in.
+// Whether a harness may trust a directory. Only the user decides that: with --trust on the command
+// line, or at the terminal that start runs in.
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
@@ -75,7 +75,9 @@ export class Trust {
     this.#needed = [...new Set(directories.map(realPath))];
   }
 
-  /** Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name. */
+  /**
+   * Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name.
+   */
   async allows(directory: string): Promise<boolean> {
     const path = realPath(directory);
     if (this.#named.has(path)) {
@@ -95,7 +97,7 @@ export class Trust {
   refusal(directory: string): ProblemError {
     const { addresses, harness, names, root } = this.#request;
     const args = [
-      "crew start",
+      "session start",
       ...addresses,
       ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),

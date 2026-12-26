@@ -1,9 +1,9 @@
 // Work records over the store: take, drop, block, ready and finish for each work-file item, keyed
-// by (app, work ID); the key's field is `repository`, as events have always recorded it. The first
-// take records the start. A done finish records the released commit. Approval, owner and scope stay
-// in the work file on the app's default branch; the store holds only live progress and assignment. Every
-// function trusts its `actor`: the CLI identifies the caller and applies the owner and running
-// checks first (src/work/live.ts).
+// by (project, work ID); the key's field is `repository`, as events have always recorded it. The
+// first take records the start. A done finish records the released commit. Approval, owner and
+// scope stay in the work file on the project's default branch; the store holds only live progress
+// and assignment. Every function trusts its `actor`: the CLI identifies the caller and applies the
+// owner and running checks first (src/work/live.ts).
 
 import { randomUUID } from "node:crypto";
 
@@ -78,12 +78,12 @@ export function workText(value: string, code: string): string {
   return value;
 }
 
-/** `ref` when it names a work item; an invalid app or ID is refused with a reason naming it. */
+/** `ref` when it names a work item; an invalid project or ID is refused with a reason naming it. */
 export function checkRef(ref: WorkRef): WorkRef {
   if (typeof ref.repository !== "string" || !REPOSITORY_NAME.test(ref.repository)) {
     throw new ReasonedStoreError(
       "repository-invalid",
-      reasonLine(`${String(ref.repository)} is not an app ID`),
+      reasonLine(`${String(ref.repository)} is not a project ID`),
     );
   }
   if (typeof ref.id !== "string" || !WORK_ID.test(ref.id)) {
@@ -215,8 +215,8 @@ export function readWorkRecords(store: Reader): Map<string, WorkRecord> {
 }
 
 /**
- * The open items `session` has, as `APP:WORK_ID`, and those another session took from it after its
- * last start and still has.
+ * The open items `session` has, as `PROJECT:WORK_ID`, and those another session took from it after
+ * its last start and still has.
  */
 export function sessionWork(
   store: Pick<Store, "index">,
@@ -266,9 +266,9 @@ export interface Taker {
 
 /**
  * `work.taken`: assign the item to `session`, displacing `holder`, the assignee the caller checked;
- * another assignee by now is `work-taken`. The first take also records `work.started` with the owner
- * and parent. Taking it again by its assignee is a duplicate; a parent other than the recorded one
- * is `parent-conflict`.
+ * another assignee by now is `work-taken`. The first take also records `work.started` with the
+ * owner and parent. Taking it again by its assignee is a duplicate; a parent other than the
+ * recorded one is `parent-conflict`.
  */
 export function takeWork(
   store: Store,
@@ -513,7 +513,7 @@ export function workHistory(store: Store, ref: WorkRef): WorkHistoryEntry[] {
     .events({ kinds: WORK_KINDS })
     .filter(({ payload }) => payload.repository === ref.repository && payload.id === ref.id)
     .map((event) => ({
-      actor: event.actor.crew,
+      actor: event.actor.address,
       at: event.at,
       kind: event.kind,
       payload: event.payload,

@@ -1,27 +1,27 @@
-// `app rename OLD NEW` and `crew rename APP/OLD APP/NEW`, and the rename `crew add` applies to the
-// only crew of an app. A rename edits coordination-kit.json, records the rename in the store's
-// journal, renames the registry's crew keys and the sessions of each crew whose session base
-// changes, and rewrites the work files whose `crew` names it. Store history recorded under a former
-// name, session names included, reads under the new one. The operator or a session of the app that
-// has the crew may rename, while none of the renamed sessions runs.
+// `project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`, and the rename `role add`
+// applies to the only role of a project. A rename edits coordination-kit.json, records the rename
+// in the store's journal, renames the registry's addresses and the sessions of each role whose
+// session base changes, and for a role rewrites the `role` of its project's work files. Store history
+// recorded under a former name, session names included, reads under the new one. The operator or a
+// session of the project may rename, while none of the renamed sessions runs.
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
-import { parseAddress, RESERVED_CREWS } from "../core/address.ts";
+import { parseAddress, RESERVED_ADDRESSES, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
-import { sessionBase } from "../registry/crews.ts";
 import type { Registry } from "../registry/schema.ts";
+import { sessionBase } from "../registry/sessions.ts";
 import { renameRegistry, writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { refusePendingMove } from "../store/moves.ts";
+import { RENAME_KIND } from "../store/recorded.ts";
 import {
   ownsProjectionRows,
-  RENAME_KIND,
   renamedKey,
   renameEventKey,
   type RenameStep,
@@ -33,17 +33,17 @@ import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
-import { renameText } from "./crewText.ts";
+import { renameText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Plan extends RenameStep {
-  /** The app the rename changes: FROM's app, which TO keeps for a crew. */
-  readonly app: string;
-  /** Each configured crew key and its new key. */
-  readonly crews: readonly { readonly from: string; readonly to: string }[];
+  /** The project the rename changes: FROM's project, which TO keeps for a role. */
+  readonly project: string;
+  /** Each configured address and its new key. */
+  readonly roles: readonly { readonly from: string; readonly to: string }[];
   /** True when the configuration already names TO and only the rest remains. */
   readonly resumed: boolean;
-  /** True when the sessions of the renamed crews keep their names, so they may run. */
+  /** True when the sessions of the renamed roles keep their names, so they may run. */
   readonly keepSessions?: boolean;
 }
 
@@ -53,15 +53,15 @@ interface NameChange {
   readonly plan: (store: Store) => Plan;
   /** The raw configuration that names the result. */
   readonly config: (raw: Record<string, unknown>, step: Plan) => Record<string, unknown>;
-  /** Work files to rewrite besides those whose `crew` names a renamed key. */
-  readonly workFiles?: () => ReturnType<typeof renamedOwners>;
-  /** Further state to rename under the locks, once the configuration and registry name the result. */
+  /**
+   * Further state to rename under the locks, once the configuration and registry name the result.
+   */
   readonly applied?: () => void;
   /** The command an unauthorized caller's refusal names, when it is not a rename. */
   readonly command?: string;
 }
 
-/** A former name: one the journal records, or its app. */
+/** A former name: one the journal records, or its project. */
 function former(steps: readonly RenameStep[], name: string): boolean {
   return steps.some(
     ({ from: key }) => key === name || (!name.includes("/") && key.startsWith(`${name}/`)),
@@ -73,56 +73,58 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
   const steps = store.renameSteps();
   const source = parseAddress(from);
   const target = parseAddress(to);
-  if ((source.crew === null) !== (target.crew === null)) {
-    throw new Usage("rename an app to an app, or APP/CREW to APP/CREW");
+  if ((source.role === null) !== (target.role === null)) {
+    throw new Usage("rename a project to a project, or PROJECT/ROLE to PROJECT/ROLE");
   }
   if (from === to) {
     throw new Usage("FROM and TO are the same");
   }
-  if (source.crew !== null && source.app !== target.app) {
-    throw new Usage("a crew keeps its app; rename the app separately");
+  if (source.role !== null && source.project !== target.project) {
+    throw new Usage("a role keeps its project; rename the project separately");
   }
-  if (RESERVED_CREWS.includes(from) || RESERVED_CREWS.includes(to)) {
+  if (RESERVED_ADDRESSES.includes(from) || RESERVED_ADDRESSES.includes(to)) {
     throw new StoreError("name-reserved");
   }
-  const kind = source.crew === null ? "app" : "crew";
-  const app = source.app;
+  const kind = source.role === null ? "project" : "role";
+  const project = source.project;
   const configured = (name: string) =>
-    kind === "app" ? Object.hasOwn(config.apps, name) : config.apps[app]?.crews.includes(name);
+    kind === "project"
+      ? Object.hasOwn(config.projects, name)
+      : config.projects[project]?.roles.includes(name);
   if (!configured(from)) {
     // An interrupted rename leaves the configuration naming TO; FROM is renamed to nothing else.
     const elsewhere = steps.some((step) => step.from === from && step.to !== to);
     if (configured(to) && !elsewhere) {
-      const crews =
-        kind === "app"
-          ? config.apps[to]!.crews.map((key) => ({
+      const roles =
+        kind === "project"
+          ? config.projects[to]!.roles.map((key) => ({
               from: `${from}${key.slice(to.length)}`,
               to: key,
             }))
           : [{ from, to }];
-      return { app: kind === "app" ? to : app, crews, from, kind, resumed: true, to };
+      return { from, kind, project: kind === "project" ? to : project, resumed: true, roles, to };
     }
-    throw new ReasonedStoreError(`${kind}-unknown`, from);
+    throw new ReasonedStoreError(kind === "role" ? "address-unknown" : "project-unknown", from);
   }
-  // History under a name stays its own: an app or crew removed from the configuration keeps it.
+  // History under a name stays its own: a project or role removed from the configuration keeps it.
   if (configured(to) || former(steps, to) || ownsProjectionRows(store.index, kind, to)) {
     throw new ReasonedStoreError("name-taken", to);
   }
-  const crews = config.apps[app]!.crews.filter(
+  const roles = config.projects[project]!.roles.filter(
     (key) => renamedKey({ from, kind, to }, key) !== key,
   );
   return {
-    app,
-    crews: crews.map((key) => ({ from: key, to: renamedKey({ from, kind, to }, key) })),
     from,
     kind,
+    project,
     resumed: false,
+    roles: roles.map((key) => ({ from: key, to: renamedKey({ from, kind, to }, key) })),
     to,
   };
 }
 
 /**
- * The sessions the rename gives new names: each session of a renamed crew whose name is the crew's
+ * The sessions the rename gives new names: each session of a renamed role whose name is the role's
  * former base or `BASE-HARNESS`, under the new base with the same ending. A resumed rename may find
  * either name in the registry.
  */
@@ -134,17 +136,18 @@ function sessionMoves(
   if (step.keepSessions === true) {
     return [];
   }
-  // A rename keeps the app's `short`, which a crew's base uses in an app with several crews.
-  const entry = config.apps[step.kind === "app" && !step.resumed ? step.from : step.app];
-  const app = (key: string) => parseAddress(key).app;
-  const base = (key: string) => sessionBase({ apps: { [app(key)]: entry! } }, key);
-  return step.crews.flatMap((move) => {
+  // A rename keeps the project's `short`, which a role's base uses in a project with several roles.
+  const entry =
+    config.projects[step.kind === "project" && !step.resumed ? step.from : step.project];
+  const project = (key: string) => parseAddress(key).project;
+  const base = (key: string) => sessionBase({ projects: { [project(key)]: entry! } }, key);
+  return step.roles.flatMap((move) => {
     const [from, to] = [base(move.from), base(move.to)];
     if (from === to) {
       return [];
     }
-    return (registry?.sessions ?? []).flatMap(({ crew, harness, name }) => {
-      if (crew !== move.from && crew !== move.to) {
+    return (registry?.sessions ?? []).flatMap(({ address, harness, name }) => {
+      if (address !== move.from && address !== move.to) {
         return [];
       }
       const ending = [from, to]
@@ -156,7 +159,7 @@ function sessionMoves(
 }
 
 /**
- * Refuse a rename whose new session name another crew's session has (`session-name-taken`), or
+ * Refuse a rename whose new session name another role's session has (`session-name-taken`), or
  * while a renamed session runs or may run (`session-running`).
  */
 async function checkSessions(
@@ -165,10 +168,10 @@ async function checkSessions(
   step: Plan,
   moves: readonly SessionMove[],
 ): Promise<void> {
-  const crews = new Set(step.crews.flatMap(({ from, to }) => [from, to]));
-  const sessions = (registry?.sessions ?? []).filter(({ crew }) => crews.has(crew));
+  const roles = new Set(step.roles.flatMap(({ from, to }) => [from, to]));
+  const sessions = (registry?.sessions ?? []).filter(({ address }) => roles.has(address));
   const others = new Set(
-    (registry?.sessions ?? []).filter(({ crew }) => !crews.has(crew)).map(({ name }) => name),
+    (registry?.sessions ?? []).filter(({ address }) => !roles.has(address)).map(({ name }) => name),
   );
   const taken = moves.find(({ to }) => others.has(to));
   if (taken !== undefined) {
@@ -189,35 +192,27 @@ async function checkSessions(
 /** The raw configuration with the rename applied: keys and order otherwise as written. */
 function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<string, unknown> {
   const { from, kind, to } = step;
-  const apps = raw.apps as Record<string, unknown>;
+  const projects = raw.projects as Record<string, unknown>;
   const next: Record<string, unknown> = { ...raw };
-  if (kind === "app") {
-    next.apps = Object.fromEntries(
-      Object.entries(apps).map(([id, entry]) => [id === from ? to : id, entry]),
+  if (kind === "project") {
+    next.projects = Object.fromEntries(
+      Object.entries(projects).map(([id, entry]) => [id === from ? to : id, entry]),
     );
   } else {
-    const [app, crew] = [from.slice(0, from.indexOf("/")), from.slice(from.indexOf("/") + 1)];
-    const newCrew = to.slice(to.indexOf("/") + 1);
-    const entry = { ...(apps[app] as Record<string, unknown>) };
-    entry.crews = (entry.crews as string[]).map((name) => (name === crew ? newCrew : name));
-    if (entry.defaultCrew === crew) {
-      entry.defaultCrew = newCrew;
+    const { project, role } = splitAddress(from);
+    const newRole = splitAddress(to).role;
+    const entry = { ...(projects[project] as Record<string, unknown>) };
+    entry.roles = (entry.roles as string[]).map((name) => (name === role ? newRole : name));
+    if (entry.defaultRole === role) {
+      entry.defaultRole = newRole;
     }
-    next.apps = { ...apps, [app]: entry };
+    next.projects = { ...projects, [project]: entry };
   }
   return next;
 }
 
-/** Every app directory once, for the work files whose owner a rename changes. */
-function ownerEdits(layout: Layout, rename: (key: string) => string) {
-  const roots = new Set(
-    Object.values(layout.config.apps).map((entry) => resolve(layout.root, entry.path)),
-  );
-  return [...roots].flatMap((root) => renamedOwners(root, rename));
-}
-
 /** Write each rewritten work file, keeping its mode. */
-function writeOwnerEdits(edits: ReturnType<typeof ownerEdits>): void {
+function writeOwnerEdits(edits: ReturnType<typeof renamedOwners>): void {
   for (const { path, text } of edits) {
     writeDurable(path, text, { mode: lstatSync(path).mode & 0o777 });
   }
@@ -242,39 +237,40 @@ function recordRename(store: Store, actor: Actor, step: RenameStep): void {
 }
 
 /**
- * Only the operator or a session of the app that has the crew may rename, for an app and a crew
- * alike: a session of the app under its former or its new name.
+ * Only the operator or a session of the project that has the role may rename, for a project and a
+ * role alike: a session of the project under its former or its new name.
  */
 export function authorize(
   context: StoreServiceContext,
   registry: Registry | undefined,
-  app: string,
-  crews: readonly string[],
+  project: string,
+  roles: readonly string[],
   command?: string,
 ): Actor {
   const actor = callerIn(registry, context.env, context.layout);
-  const apps = new Set(crews.map((key) => parseAddress(key).app));
-  authorizeCaller(actor, (crew) => apps.has(parseAddress(crew).app), app, command);
+  const projects = new Set(roles.map((key) => parseAddress(key).project));
+  authorizeCaller(
+    actor,
+    (address) => projects.has(parseAddress(address).project),
+    project,
+    command,
+  );
   return actor;
 }
 
 export interface RenameOutput {
-  readonly schema: 1;
-  readonly kind: "app" | "crew";
+  readonly schema: 2;
+  readonly kind: "project" | "role";
   readonly from: string;
   readonly to: string;
-  readonly crews: readonly { readonly from: string; readonly to: string }[];
-  /** The sessions renamed with their crew's base. */
+  readonly roles: readonly { readonly from: string; readonly to: string }[];
+  /** The sessions renamed with their role's base. */
   readonly sessions: readonly SessionMove[];
   readonly config: string;
   /** The registry revision after the rename, or null without a registry. */
   readonly registry: { readonly revision: number } | null;
-  /** The work files whose `crew` the rename rewrote. */
-  readonly workFiles: readonly {
-    readonly path: string;
-    readonly from: string;
-    readonly to: string;
-  }[];
+  /** The absolute paths of the work files whose `role` the rename rewrote. */
+  readonly workFiles: readonly string[];
   readonly resumed: boolean;
 }
 
@@ -299,8 +295,8 @@ export async function renameNames(
     const actor = authorize(
       context,
       registry,
-      planned.app,
-      planned.crews.flatMap((move) => [move.from, move.to]),
+      planned.project,
+      planned.roles.flatMap((move) => [move.from, move.to]),
       change.command,
     );
     const sessions = sessionMoves(layout.config, registry, planned);
@@ -308,10 +304,16 @@ export async function renameNames(
     const step = { ...planned, sessions };
     recorded = { actor, step };
     return store.transaction(() => {
-      const edits = [
-        ...ownerEdits(layout, (key) => renamedKey(step, key)),
-        ...(change.workFiles?.() ?? []),
-      ];
+      // A work file names the role without its project, so a rename of a project changes none.
+      const [oldRole, newRole] = [splitAddress(from).role, splitAddress(to).role];
+      const edits =
+        oldRole === null || newRole === null
+          ? []
+          : renamedOwners(
+              resolve(layout.root, layout.config.projects[step.project]!.path),
+              oldRole,
+              newRole,
+            );
       return withUnchangedConfig(layout, configBytes, (raw, lock) => {
         let config = layout.config;
         if (!step.resumed) {
@@ -324,8 +326,8 @@ export async function renameNames(
           { ...layout, config },
           step.resumed ? undefined : registry?.revision,
           {
-            crew: (name) => renamedKey(step, name),
-            session: (name) => sessions.find(({ from: former }) => former === name)?.to ?? name,
+            address: (name) => renamedKey(step, name),
+            session: (name) => sessions.find((move) => move.from === name)?.to ?? name,
           },
           { held: lock },
         );
@@ -338,19 +340,15 @@ export async function renameNames(
         }
         return {
           config: resolve(layout.configFile),
-          crews: step.crews,
           from,
           kind: step.kind,
           registry: written === undefined ? null : { revision: written.revision },
           resumed: step.resumed,
-          schema: 1 as const,
+          roles: step.roles,
+          schema: 2 as const,
           sessions,
           to,
-          workFiles: edits.map(({ from: owner, path, to: renamed }) => ({
-            from: owner,
-            path,
-            to: renamed,
-          })),
+          workFiles: edits.map(({ path }) => path),
         };
       });
     });
@@ -370,30 +368,34 @@ function renameIdentity(context: StoreServiceContext, from: string, to: string) 
   });
 }
 
-/** `app rename OLD NEW`: rename an app. */
-export const appRename: Handler = storeVerb(
-  "app rename",
+/** `project rename OLD NEW`: rename a project. */
+export const projectRename: Handler = storeVerb(
+  "project rename",
   {},
   (context, _values, [from, to]) => {
     if (from!.includes("/") || to!.includes("/")) {
-      throw new Usage("app rename takes app IDs; rename a crew with crew rename APP/OLD APP/NEW");
+      throw new Usage(
+        "project rename takes project IDs; rename a role with role rename PROJECT/OLD PROJECT/NEW",
+      );
     }
     return renameIdentity(context, from!, to!);
   },
   renameText,
-  ["APP", "NEW"],
+  ["PROJECT", "NEW"],
 );
 
-/** `crew rename APP/OLD APP/NEW`: rename one crew of an app. */
-export const crewRename: Handler = storeVerb(
-  "crew rename",
+/** `role rename PROJECT/OLD PROJECT/NEW`: rename one role of a project. */
+export const roleRename: Handler = storeVerb(
+  "role rename",
   {},
   (context, _values, [from, to]) => {
     if (!from!.includes("/") || !to!.includes("/")) {
-      throw new Usage("crew rename takes APP/OLD APP/NEW; rename an app with app rename");
+      throw new Usage(
+        "role rename takes PROJECT/OLD PROJECT/NEW; rename a project with project rename",
+      );
     }
     return renameIdentity(context, from!, to!);
   },
   renameText,
-  ["APP/OLD", "APP/NEW"],
+  ["PROJECT/OLD", "PROJECT/NEW"],
 );

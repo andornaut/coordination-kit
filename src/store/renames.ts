@@ -1,14 +1,12 @@
-// History under a renamed app or crew reads under its current name. The journal keeps the names it
-// recorded, and `app rename` and `crew rename` record each rename as a `name.renamed` event, with
-// the sessions whose names it changed. Each read maps the structured fields that name an app, a
-// crew, a session or a work item through the renames recorded after the event. Free text, bodies
-// and evidence stay as recorded.
-import { appKey } from "../registry/store.ts";
+// History under a renamed project or role reads under its current name. The journal keeps the names
+// it recorded, and `project rename` and `role rename` record each rename as a `name.renamed` event,
+// with the sessions whose names it changed. Each read maps the structured fields that name a
+// project, a role, a session or a work item through the renames recorded after the event. Free
+// text, bodies and evidence stay as recorded.
+import { projectKey } from "../registry/store.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
+import { recordedRename, RENAME_KIND } from "./recorded.ts";
 import type { Json, JsonObject, StoredEvent } from "./types.ts";
-
-/** The journal event kind of one rename. */
-export const RENAME_KIND = "name.renamed";
 
 /** A session name and the name a rename gives it. */
 export interface SessionMove {
@@ -16,18 +14,20 @@ export interface SessionMove {
   readonly to: string;
 }
 
-/** One rename: an app ID with its crew keys, or one crew key, and the sessions it renamed. */
+/** One rename: a project ID with its addresses, or one address, and the sessions it renamed. */
 export interface RenameStep {
-  readonly kind: "app" | "crew";
+  readonly kind: "project" | "role";
   readonly from: string;
   readonly to: string;
   readonly sessions?: readonly SessionMove[];
 }
 
-/** KEY under the rename: a crew maps only itself; an app maps itself and its `APP/CREW` keys. */
+/**
+ * KEY under the rename: a role maps only itself; a project maps itself and its `PROJECT/ROLE` keys.
+ */
 export function renamedKey(step: RenameStep, key: string): string {
   const { from, kind, to } = step;
-  if (kind === "crew") {
+  if (kind === "role") {
     return key === from ? to : key;
   }
   return key === from || key.startsWith(`${from}/`) ? `${to}${key.slice(from.length)}` : key;
@@ -40,7 +40,7 @@ export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): Rename
   }
   const { from, kind, sessions, to } = event.payload;
   if (!(
-    (kind === "app" || kind === "crew") &&
+    (kind === "project" || kind === "role") &&
     typeof from === "string" &&
     typeof to === "string"
   )) {
@@ -59,7 +59,7 @@ export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): Rename
 
 /** The journal key of a rename: one per former and current name. */
 export function renameEventKey(step: RenameStep): string {
-  return `${RENAME_KIND}:${step.kind}:${step.from}:${step.to}`;
+  return `${RENAME_KIND}:${recordedRename(step.kind)}:${step.from}:${step.to}`;
 }
 
 /** The renames a store reads its events under: each recorded step, for the events before it. */
@@ -106,14 +106,14 @@ export class NameHistory {
       later.length === 0
         ? undefined
         : {
-            app: (name: string) =>
+            address: (name: string) =>
+              later.reduce((current, step) => renamedKey(step, current), name),
+            project: (name: string) =>
               later.reduce(
                 (current, step) =>
-                  step.kind === "app" && current === step.from ? step.to : current,
+                  step.kind === "project" && current === step.from ? step.to : current,
                 name,
               ),
-            crew: (name: string) =>
-              later.reduce((current, step) => renamedKey(step, current), name),
             session: (name: string) =>
               later.reduce(
                 (current, step) =>
@@ -126,45 +126,45 @@ export class NameHistory {
   }
 }
 
-/** The current name of a recorded app ID, crew key or session name. */
+/** The current name of a recorded project ID, address or session name. */
 export interface Renames {
-  readonly app: (name: string) => string;
-  readonly crew: (name: string) => string;
+  readonly project: (name: string) => string;
+  readonly address: (name: string) => string;
   readonly session: (name: string) => string;
 }
 
-/** Fields whose string value is a crew key. */
-const CREW_FIELDS = new Set(["blockOwner", "by", "owner", "crew"]);
+/** Fields whose string value is an address. */
+const ADDRESS_FIELDS = new Set(["blockOwner", "by", "owner", "address"]);
 
-/** Fields whose string value is an app ID. */
-const APP_FIELDS = new Set(["app", "repository"]);
+/** Fields whose string value is a project ID. */
+const PROJECT_FIELDS = new Set(["project", "repository"]);
 
-/** Fields whose string value is a work reference, `APP:WORK_ID`. */
+/** Fields whose string value is a work reference, `PROJECT:WORK_ID`. */
 const WORK_FIELDS = new Set(["item", "parent", "work"]);
 
 /** Fields whose string value is a session name. */
 const SESSION_FIELDS = new Set(["bySession", "lead", "session"]);
 
-/** Arrays of crew keys, or of objects with a `crew`. */
-const CREW_LISTS = new Set(["crews"]);
+/** Arrays of addresses, or of objects with an `address`. */
+const ADDRESS_LISTS = new Set(["roles"]);
 
-/** `APP:WORK_ID[,APP:WORK_ID...]` with each app mapped; a bare ID is unchanged. */
+/** `PROJECT:WORK_ID[,PROJECT:WORK_ID...]` with each project mapped; a bare ID is unchanged. */
 function workRefs(renames: Renames, value: string): string {
   return value
     .split(",")
     .map((ref) => {
       const at = ref.indexOf(":");
-      return at <= 0 ? ref : `${renames.app(ref.slice(0, at))}${ref.slice(at)}`;
+      return at <= 0 ? ref : `${renames.project(ref.slice(0, at))}${ref.slice(at)}`;
     })
     .join(",");
 }
 
 function text(renames: Renames, field: string, value: string, messageEndpoint: boolean): string {
-  if (CREW_FIELDS.has(field) || (messageEndpoint && (field === "from" || field === "to"))) {
-    return field === "by" && value === "user" ? value : renames.crew(value);
+  if (ADDRESS_FIELDS.has(field) || (messageEndpoint && (field === "from" || field === "to"))) {
+    return field === "by" && value === "user" ? value : renames.address(value);
   }
-  if (APP_FIELDS.has(field)) {
-    return renames.app(value);
+  if (PROJECT_FIELDS.has(field)) {
+    return renames.project(value);
   }
   if (WORK_FIELDS.has(field)) {
     return workRefs(renames, value);
@@ -180,7 +180,7 @@ function mapJson(renames: Renames, value: Json, field: string, endpoints: boolea
     return text(renames, field, value, endpoints);
   }
   if (Array.isArray(value)) {
-    const item = CREW_LISTS.has(field) ? "crew" : field;
+    const item = ADDRESS_LISTS.has(field) ? "address" : field;
     return mapList(renames, value, item, endpoints);
   }
   if (value === null || typeof value !== "object") {
@@ -219,52 +219,52 @@ export function renamePayload(renames: Renames, kind: string, payload: JsonObjec
   return mapObject(renames, payload, kind.startsWith("msg."));
 }
 
-/** Event keys that embed a name: `work.*:APP:WORK_ID`. */
+/** Event keys that embed a name: `work.*:PROJECT:WORK_ID`. */
 function renameKey(renames: Renames, event: Pick<StoredEvent, "key" | "kind">): string {
   const { key, kind } = event;
   if (kind.startsWith("work.") && key.startsWith(`${kind}:`)) {
     const rest = key.slice(kind.length + 1);
     const at = rest.indexOf(":");
-    return at <= 0 ? key : `${kind}:${renames.app(rest.slice(0, at))}${rest.slice(at)}`;
+    return at <= 0 ? key : `${kind}:${renames.project(rest.slice(0, at))}${rest.slice(at)}`;
   }
   return key;
 }
 
 /** The event as it reads under current names, or the same object when nothing changes. */
 export function renameEvent(renames: Renames, event: StoredEvent): StoredEvent {
-  const crew = event.actor.crew === null ? null : renames.crew(event.actor.crew);
+  const address = event.actor.address === null ? null : renames.address(event.actor.address);
   const payload = renamePayload(renames, event.kind, event.payload);
   const key = renameKey(renames, event);
-  if (crew === event.actor.crew && payload === event.payload && key === event.key) {
+  if (address === event.actor.address && payload === event.payload && key === event.key) {
     return event;
   }
   return {
     ...event,
-    actor: crew === event.actor.crew ? event.actor : { ...event.actor, crew },
+    actor: address === event.actor.address ? event.actor : { ...event.actor, address },
     key,
     payload,
   };
 }
 
-/** The projection columns that name the crew, or the repository, a row belongs to. */
+/** The projection columns that name the role, or the repository, a row belongs to. */
 const OWNER_COLUMNS = {
-  messages: ["to_crew"],
-  questions: ["crew"],
-  sessions: ["crew"],
+  messages: ["to_address"],
+  questions: ["address"],
+  sessions: ["address"],
   work: ["owner", "repository"],
 };
 
 /**
- * Whether `name`, an app with its crews or one crew, owns a projection row: work records,
+ * Whether `name`, a project with its roles or one role, owns a projection row: work records,
  * questions, received messages or sessions. A name only ever used as a declared sender owns none.
  */
 export function ownsProjectionRows(
   index: ProjectionIndex,
-  kind: "app" | "crew",
+  kind: "project" | "role",
   name: string,
 ): boolean {
   const named = (value: unknown) =>
-    typeof value === "string" && (kind === "app" ? appKey(name, value) : value === name);
+    typeof value === "string" && (kind === "project" ? projectKey(name, value) : value === name);
   return Object.entries(OWNER_COLUMNS).some(([table, keys]) =>
     index.rows(table).some((row) => keys.some((key) => named(row[key]))),
   );

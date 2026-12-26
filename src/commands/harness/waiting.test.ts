@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { scratchDirectory } from "../../core/testFixtures.ts";
 import { askWaitingSenders } from "./waiting.ts";
 
-const SESSION = { crew: "sample/main", name: "sample-main" };
+const SESSION = { address: "sample/main", name: "sample-main" };
 
 /** Ask a CLI whose whole program is `script`. */
 function ask(script: string, signal = new AbortController().signal) {

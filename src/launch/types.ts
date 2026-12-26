@@ -16,7 +16,9 @@ export interface ProcessResult {
 /** Run the workspace's Delivery Kit CLI with ARGS. */
 export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
-/** A Codex conversation, its working directory, the directory that groups it and the workspace root. */
+/**
+ * A Codex conversation, its working directory, the directory that groups it and the workspace root.
+ */
 export interface CodexTarget {
   threadId: string;
   cwd: string;
@@ -109,12 +111,14 @@ export interface StartupMessage {
 /** One planned or observed session. */
 export interface Session {
   name: string;
-  crew: string;
+  address: string;
   lead: boolean;
   harness: Harness;
   conversation: string;
   cwd: string;
-  /** Claude only: the directory the session launches in before it moves to `cwd`, when it differs. */
+  /**
+   * Claude only: the directory the session launches in before it moves to `cwd`, when it differs.
+   */
   launchCwd?: string;
   /** Absent for a Pi Roam session, which has no terminal. */
   tmuxSession?: string;
@@ -145,8 +149,9 @@ export interface Session {
   /** The directory of that process. */
   frontendCwd?: string;
   /**
-   * The only process whose command line names a conversation of the session, or for Pi the one that is
-   * proven or runs in the session's own pane. It is enough to end the session, and not to type a command.
+   * The only process whose command line names a conversation of the session, or for Pi the one that
+   * is proven or runs in the session's own pane. It is enough to end the session, and not to type a
+   * command.
    */
   owner?: { pid: number; startTime: string; pane?: string };
   shell?: boolean;
@@ -167,8 +172,8 @@ export interface Session {
 }
 
 /**
- * The group of a session in the Claude or Codex app. `none` is a session without a group: not live, or not
- * configured for one.
+ * The group of a session in the Claude or Codex app. `none` is a session without a group: not live,
+ * or not configured for one.
  */
 export interface Group {
   state: "verified" | "unverified" | "none" | "unsupported";
@@ -196,7 +201,7 @@ export interface LastRegroup {
 export interface StartResult extends Pick<
   Session,
   | "action"
-  | "crew"
+  | "address"
   | "group"
   | "harness"
   | "hookReason"
@@ -224,7 +229,7 @@ export interface StartResult extends Pick<
 
 /** The sessions that a command acts on: with neither ADDRESSES nor NAMES, every one. */
 export interface Selection {
-  /** Crew addresses, and apps, which mean all their crews. */
+  /** Role addresses, and projects, which mean all their roles. */
   addresses: string[];
   names: string[];
   /** Keep only the sessions of one harness. */
@@ -236,13 +241,15 @@ export interface Request extends Selection {
   root: string;
 }
 
-/** `start` also creates the session of its harness in each crew that has none. */
+/** `start` also creates the session of its harness in each role that has none. */
 export interface StartRequest extends Request {
   /** The directories that the user agrees to trust. */
   trust: string[];
 }
 
-/** What `crew transfer` starts: the session of a harness in each crew of ADDRESSES, to lead it. */
+/**
+ * What `project transfer` starts: the session of a harness in each role of ADDRESSES, to lead it.
+ */
 export interface TransferRequest {
   root: string;
   addresses: string[];
@@ -290,8 +297,8 @@ export type Tmux = (args: string[]) => string;
 export type Sleep = (ms: number) => Promise<unknown>;
 
 /**
- * What a command reaches outside the root's crews. For each one that is absent it uses the real process,
- * file system, tmux and Delivery Kit CLI.
+ * What a command reaches outside the root's roles. For each one that is absent it uses the real
+ * process, file system, tmux and Delivery Kit CLI.
  */
 export interface SystemPorts {
   dk?: DkPort;

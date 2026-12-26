@@ -19,11 +19,11 @@ import { COORDINATOR, GAME, GAMEPLAY, TECH, withStore } from "../store/testStore
 import { type ReasonedStoreError, StoreError } from "../store/types.ts";
 import { takeWork } from "../store/work-records/work.ts";
 import { type CliRun, runCli } from "../testCli.ts";
-import { moveApps } from "./move.ts";
+import { moveProjects } from "./move.ts";
 
 const HUB = "00000000-0000-4000-8000-0000000000e6";
 const PI = "00000000-0000-4000-8000-0000000000e5";
-const TECH_CREW = `${GAME}/tech`;
+const TECH_ADDRESS = `${GAME}/tech`;
 const ENV = { HOME: "/home/fixture", PATH: process.env.PATH };
 
 type Run = (...argv: string[]) => Promise<CliRun>;
@@ -46,7 +46,7 @@ function repository(path: string): void {
   writeFileSync(join(path, ".gitignore"), "/.coordination-kit/\n");
 }
 
-/** A workspace `old` with a game and two more apps, and an empty workspace `hub`. */
+/** A workspace `old` with a game and two more projects, and an empty workspace `hub`. */
 function workspaces({ sessions = [] as SessionInput[] } = {}) {
   const base = realpathSync(scratchDirectory("coordination-kit-move-"));
   const old = join(base, "old");
@@ -55,22 +55,25 @@ function workspaces({ sessions = [] as SessionInput[] } = {}) {
   for (const path of [old, hub, game, join(base, "art-kit")]) {
     repository(path);
   }
-  const { apps } = coordinatorConfig() as { apps: Record<string, unknown> };
+  const { projects } = coordinatorConfig() as { projects: Record<string, unknown> };
   writeFixtureJson(join(old, "coordination-kit.json"), {
-    apps: {
-      [GAME]: apps[GAME],
+    projects: {
+      [GAME]: projects[GAME],
       "art-kit": { path: "../art-kit" },
       "game-coordinator": { path: ".", short: "coord" },
     },
-    schema: 3,
+    schema: 4,
   });
-  writeFixtureJson(join(hub, "coordination-kit.json"), { apps: { hub: { path: "." } }, schema: 3 });
-  mkdirSync(join(old, "docs", "crews"), { recursive: true });
-  writeFileSync(join(old, "docs", "crews", "tech.md"), "# Tech\n");
+  writeFixtureJson(join(hub, "coordination-kit.json"), {
+    projects: { hub: { path: "." } },
+    schema: 4,
+  });
+  mkdirSync(join(old, "docs", "roles"), { recursive: true });
+  writeFileSync(join(old, "docs", "roles", "tech.md"), "# Tech\n");
   registerSessions(loadLayout(old), [
-    { conversation: COORDINATOR, crew: "game-coordinator" },
-    { conversation: TECH, crew: TECH_CREW },
-    { conversation: PI, crew: TECH_CREW, harness: "pi" },
+    { conversation: COORDINATOR, address: "game-coordinator" },
+    { conversation: TECH, address: TECH_ADDRESS },
+    { conversation: PI, address: TECH_ADDRESS, harness: "pi" },
     ...sessions,
   ]);
   return { base, game, hub, old };
@@ -85,20 +88,20 @@ function takeItem(root: string, id = "adw-0001") {
   withStore(loadLayout(root), (store) => {
     takeWork(
       store,
-      { conversation: TECH, crew: TECH_CREW },
-      { holder: null, owner: TECH_CREW, parent: null, ref: { id, repository: GAME }, session },
+      { conversation: TECH, address: TECH_ADDRESS },
+      { holder: null, owner: TECH_ADDRESS, parent: null, ref: { id, repository: GAME }, session },
     );
   });
 }
 
-/** An open question, started work, a taken message, an unread one and one to a crew that stays. */
+/** An open question, started work, a taken message, an unread one and one to a role that stays. */
 async function openItems(old: string) {
   const tech = claude(old, TECH);
   const coordinator = claude(old, COORDINATOR);
-  const taken = await send(coordinator, TECH_CREW, "Taken.");
+  const taken = await send(coordinator, TECH_ADDRESS, "Taken.");
   await ok(tech("msg", "inbox"));
-  const unread = await send(coordinator, TECH_CREW, "Unread.");
-  const own = await send(at(old), TECH_CREW, "From the operator.");
+  const unread = await send(coordinator, TECH_ADDRESS, "Unread.");
+  const own = await send(at(old), TECH_ADDRESS, "From the operator.");
   const stays = await send(tech, "game-coordinator", "Stays.");
   await ok(tech("question", "open", "--title", "Ship?", "--option", "Yes", "--option", "No"));
   takeItem(old);
@@ -107,19 +110,19 @@ async function openItems(old: string) {
 
 const config = (root: string) =>
   JSON.parse(readFileSync(join(root, "coordination-kit.json"), "utf8")) as {
-    apps: Record<string, Record<string, unknown>>;
+    projects: Record<string, Record<string, unknown>>;
   };
 const names = (root: string) => readRegistry(loadLayout(root)).sessions.map(({ name }) => name);
 const move = (
   from: string,
   to: string,
-  apps: readonly string[] = [],
+  projects: readonly string[] = [],
   { env = {}, wrote }: { env?: NodeJS.ProcessEnv; wrote?: (step: string) => void } = {},
 ) =>
-  moveApps(
+  moveProjects(
     { clock: TEST_CLOCK, env: { ...ENV, ...env }, layout: loadLayout(to) },
     loadLayout(from),
-    apps,
+    projects,
     wrote,
   );
 /** The refusal of `run`, as a command prints it. */
@@ -153,20 +156,20 @@ async function expectMoved(old: string, hub: string, ids: Awaited<ReturnType<typ
   expect((await ok(tech("msg", "inbox"))).messages).toEqual([]);
   const { questions } = (await ok(tech("question", "list"))) as { questions: { id: string }[] };
   expect(questions).toMatchObject([
-    { crew: TECH_CREW, options: [{ label: "Yes" }, { label: "No" }], title: "Ship?" },
+    { address: TECH_ADDRESS, options: [{ label: "Yes" }, { label: "No" }], title: "Ship?" },
   ]);
   await ok(tech("question", "answer", questions[0]!.id, "--text", "Yes."));
   withStore(loadLayout(hub), (store) => {
     expect(store.index.get("work", [GAME, "adw-0001"])).toMatchObject({
       assignee: "archie-tech",
       finished_at: null,
-      owner: TECH_CREW,
+      owner: TECH_ADDRESS,
     });
   });
 }
 
-describe("moving apps", () => {
-  it("moves an app with its settings, sessions and open items, and keeps its history", async () => {
+describe("moving projects", () => {
+  it("moves a project with its settings, sessions and open items, and keeps its history", async () => {
     const { game, hub, old } = workspaces();
     const ids = await openItems(old);
     const sentAt = withStore(
@@ -175,9 +178,9 @@ describe("moving apps", () => {
     );
     const moved = await move(old, hub, [GAME]);
     expect(moved).toMatchObject({
-      apps: [{ app: GAME, path: game }],
+      projects: [{ project: GAME, path: game }],
       config: [join(hub, "coordination-kit.json"), join(old, "coordination-kit.json")],
-      copied: [join(hub, "docs", "crews", "tech.md")],
+      copied: [join(hub, "docs", "roles", "tech.md")],
       instructions: [{ action: "create", path: join(game, "AGENTS.md") }],
       messages: [ids.taken, ids.unread, ids.own],
       removedConfig: null,
@@ -185,14 +188,14 @@ describe("moving apps", () => {
       sessions: ["archie-tech", "archie-tech-pi"],
       work: [`${GAME}:adw-0001`],
     });
-    expect(config(hub).apps[GAME]).toEqual({
-      crews: ["art", "gameplay", "tech"],
-      defaultCrew: "tech",
+    expect(config(hub).projects[GAME]).toEqual({
+      roles: ["art", "gameplay", "tech"],
+      defaultRole: "tech",
       name: "Archie",
       path: `../${GAME}`,
       short: "archie",
     });
-    expect(Object.keys(config(old).apps)).toEqual(["art-kit", "game-coordinator"]);
+    expect(Object.keys(config(old).projects)).toEqual(["art-kit", "game-coordinator"]);
     expect(names(old)).toEqual(["game-coordinator"]);
     expect(readFileSync(join(game, "AGENTS.md"), "utf8")).toContain(`--root ${hub} COMMAND`);
     withStore(loadLayout(hub), (store) => {
@@ -200,12 +203,12 @@ describe("moving apps", () => {
     });
     await expectMoved(old, hub, ids);
 
-    // The old workspace has nothing open of the app, but its history and what it sent.
+    // The old workspace has nothing open of the project, but its history and what it sent.
     expect(await ok(at(old)("question", "list"))).toMatchObject({
       questions: [{ reason: `moved to ${hub}`, state: "cancelled" }],
     });
     expect((await ok(claude(old, COORDINATOR)("msg", "inbox"))).messages).toMatchObject([
-      { from: TECH_CREW, id: ids.stays },
+      { from: TECH_ADDRESS, id: ids.stays },
     ]);
     expect((await ok(at(old)("msg", "show", ids.unread))).message).toMatchObject({
       body: "Unread.",
@@ -213,7 +216,7 @@ describe("moving apps", () => {
     });
   });
 
-  it("moves every app, and the history of the old workspace stays readable", async () => {
+  it("moves every project, and the history of the old workspace stays readable", async () => {
     const { hub, old } = workspaces();
     const ids = await openItems(old);
     const moved = await move(old, hub);
@@ -222,15 +225,15 @@ describe("moving apps", () => {
       removedConfig: join(old, "coordination-kit.json"),
     });
     expect(existsSync(join(old, "coordination-kit.json"))).toBe(false);
-    expect(config(hub).apps).toMatchObject({
+    expect(config(hub).projects).toMatchObject({
       "art-kit": { path: "../art-kit" },
       "game-coordinator": { path: "../old" },
-      [GAME]: { instructionsRoot: "../old/docs/crews" },
+      [GAME]: { instructionsRoot: "../old/docs/roles" },
       hub: { path: "." },
     });
     expect(names(hub)).toEqual(["game-coordinator", "archie-tech", "archie-tech-pi"]);
     expect((await ok(claude(hub, COORDINATOR)("msg", "inbox"))).messages).toMatchObject([
-      { from: TECH_CREW, fromRoot: null, id: ids.stays, senderVerification: "verified" },
+      { from: TECH_ADDRESS, fromRoot: null, id: ids.stays, senderVerification: "verified" },
     ]);
     const archive = at(join(old, ".coordination-kit", "moved"));
     const { events } = (await ok(archive("msg", "history"))) as { events: unknown[] };
@@ -238,10 +241,10 @@ describe("moving apps", () => {
     expect((await ok(archive("msg", "show", ids.taken))).message).toMatchObject({ body: "Taken." });
     await ok(archive("store", "verify"));
     const { problems } = (await at(hub)("check")).json as { problems: { code: string }[] };
-    expect(problems.map(({ code }) => code)).not.toContain("app-root-conflict");
+    expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
 
-  it("moves an app back with the items that are still open", async () => {
+  it("moves a project back with the items that are still open", async () => {
     const { hub, old } = workspaces();
     const ids = await openItems(old);
     await move(old, hub, [GAME]);
@@ -273,17 +276,25 @@ const edit = (root: string, change: (raw: ReturnType<typeof config>) => void) =>
   writeFixtureJson(join(root, "coordination-kit.json"), raw);
 };
 
-describe("moving apps refusals", () => {
+describe("moving projects refusals", () => {
   type Roots = ReturnType<typeof workspaces>;
   it.each<[string, string, (roots: Roots) => Promise<unknown> | void]>([
-    ["name-taken", GAME, ({ hub }) => edit(hub, ({ apps }) => (apps[GAME] = { path: "../x" }))],
-    ["name-taken", "archie", ({ hub }) => edit(hub, ({ apps }) => (apps.hub!.short = "archie"))],
+    [
+      "name-taken",
+      GAME,
+      ({ hub }) => edit(hub, ({ projects }) => (projects[GAME] = { path: "../x" })),
+    ],
+    [
+      "name-taken",
+      "archie",
+      ({ hub }) => edit(hub, ({ projects }) => (projects.hub!.short = "archie")),
+    ],
     [
       "session-name-taken",
       "archie-tech",
       ({ hub }) => {
         registerSessions(loadLayout(hub), [
-          { conversation: GAMEPLAY, crew: "hub", name: "archie-tech" },
+          { conversation: GAMEPLAY, address: "hub", name: "archie-tech" },
         ]);
       },
     ],
@@ -292,7 +303,7 @@ describe("moving apps refusals", () => {
       "question q-1",
       async ({ hub, old }) => {
         await ok(claude(old, TECH)("question", "open", "q-1", "--title", "A?"));
-        registerSessions(loadLayout(hub), [{ conversation: GAMEPLAY, crew: "hub" }]);
+        registerSessions(loadLayout(hub), [{ conversation: GAMEPLAY, address: "hub" }]);
         await ok(claude(hub, GAMEPLAY)("question", "open", "q-1", "--title", "B?"));
       },
     ],
@@ -308,20 +319,22 @@ describe("moving apps refusals", () => {
       "instructions-conflict",
       "tech.md",
       ({ hub }) => {
-        mkdirSync(join(hub, "docs", "crews"), { recursive: true });
-        writeFileSync(join(hub, "docs", "crews", "tech.md"), "# Other\n");
+        mkdirSync(join(hub, "docs", "roles"), { recursive: true });
+        writeFileSync(join(hub, "docs", "roles", "tech.md"), "# Other\n");
       },
     ],
     [
       "move-blocked",
       `launch.delivery.notify`,
       ({ old }) =>
-        edit(old, (raw) => Object.assign(raw, { launch: { delivery: { notify: [TECH_CREW] } } })),
+        edit(old, (raw) =>
+          Object.assign(raw, { launch: { delivery: { notify: [TECH_ADDRESS] } } }),
+        ),
     ],
     [
       "move-blocked",
       "shares the checkout",
-      ({ old }) => edit(old, ({ apps }) => (apps.twin = { path: `../${GAME}` })),
+      ({ old }) => edit(old, ({ projects }) => (projects.twin = { path: `../${GAME}` })),
     ],
   ])("refuses %s, naming %s, and writes nothing", async (code, reason, change) => {
     const roots = workspaces();
@@ -334,20 +347,21 @@ describe("moving apps refusals", () => {
     expect(state(roots.old, roots.hub)).toEqual(before);
   });
 
-  it("refuses the workspace, the app, the caller and a session whose state is unknown", async () => {
+  it("refuses the workspace, the project, the caller and a session whose state is unknown", async () => {
     const { hub, old } = workspaces({
-      sessions: [{ conversation: GAMEPLAY, crew: `${GAME}/gameplay`, harness: "codex" }],
+      sessions: [{ conversation: GAMEPLAY, address: `${GAME}/gameplay`, harness: "codex" }],
     });
-    registerSessions(loadLayout(hub), [{ conversation: HUB, crew: "hub" }]);
+    registerSessions(loadLayout(hub), [{ conversation: HUB, address: "hub" }]);
     expect(await refusal(move(old, old, [GAME]))).toEqual({ error: "move-same-workspace" });
     expect(await refusal(move(old, hub, ["nope"]))).toEqual({
-      error: "app-unknown",
+      error: "project-unknown",
       reason: "nope",
     });
     expect(await refusal(move(old, hub, ["game-coordinator"]))).toMatchObject({
       error: "move-blocked",
     });
-    // A session of the receiving root's app may move, as it may add; one that it does not know may not.
+    // A session of the receiving root's project may move, as it may add; one that it does not know
+    // may not.
     const as = (conversation: string) => ({ env: { CLAUDE_CODE_SESSION_ID: conversation } });
     expect(await refusal(move(old, hub, ["art-kit"], as(COORDINATOR)))).toMatchObject({
       error: "caller-unbound",
@@ -362,12 +376,12 @@ describe("moving apps refusals", () => {
   });
 });
 
-describe("app add --move", () => {
-  const add = (root: string, ...argv: string[]) => at(root)("app", "add", ...argv);
+describe("project add --move", () => {
+  const add = (root: string, ...argv: string[]) => at(root)("project", "add", ...argv);
   const link = (checkout: string) =>
     JSON.parse(readFileSync(join(checkout, ".coordination-kit", "workspace.json"), "utf8"));
 
-  it("brings over the app of a checkout and links it to its new workspace", async () => {
+  it("brings over the project of a checkout and links it to its new workspace", async () => {
     const { base, game, hub, old } = workspaces();
     const ids = await openItems(old);
     const fresh = join(base, "fresh");
@@ -376,27 +390,27 @@ describe("app add --move", () => {
     expect(link(game)).toEqual({ root: "../old", schema: 1 });
     const added = await ok(add(hub, game, fresh, "--move"));
     expect(added).toMatchObject({
-      apps: [
-        { app: GAME, duplicate: false },
-        { app: "fresh", duplicate: false },
+      projects: [
+        { project: GAME, duplicate: false },
+        { project: "fresh", duplicate: false },
       ],
-      moved: { apps: [{ app: GAME, path: game }], from: old, to: hub },
+      moved: { projects: [{ project: GAME, path: game }], from: old, to: hub },
     });
     expect(link(game)).toEqual({ root: "../hub", schema: 1 });
     await expectMoved(old, hub, ids);
     expect(await ok(add(hub, game, "--move"))).toMatchObject({ duplicate: true, moved: null });
   });
 
-  it("brings over every app of a workspace, its root included", async () => {
+  it("brings over every project of a workspace, its root included", async () => {
     const { hub, old } = workspaces();
     await ok(at(old)("init"));
-    const text = await runCli(hub, ENV, ["app", "add", "--move", "--workspace", "../old"]);
+    const text = await runCli(hub, ENV, ["project", "add", "--move", "--workspace", "../old"]);
     expect(text.code, text.err).toBe(EXIT_OK);
     expect(text.out).toContain(`Moved ${GAME}, art-kit, game-coordinator from ${old} to ${hub}\n`);
     expect(text.out).toContain("/old/.coordination-kit/moved msg history\n");
     expect(link(old)).toEqual({ root: "../hub", schema: 1 });
     const { problems } = (await at(hub)("check")).json as { problems: { code: string }[] };
-    expect(problems.map(({ code }) => code)).not.toContain("app-root-conflict");
+    expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
 
   it.each(["source journal", "target journal", "AGENTS.md", "source configuration"])(
@@ -438,7 +452,7 @@ describe("app add --move", () => {
   });
 });
 
-describe("moving apps interruptions", () => {
+describe("moving projects interruptions", () => {
   const interrupted = (old: string, hub: string, step: string) =>
     expect(
       move(old, hub, [GAME], {
@@ -468,36 +482,36 @@ describe("moving apps interruptions", () => {
     // Before the source journal has the move, a rerun is a new one.
     expect(finished.resumed).toBe(step !== "plan");
     expect(existsSync(moveFile(loadLayout(old)))).toBe(false);
-    expect(Object.keys(config(old).apps)).toEqual(["art-kit", "game-coordinator"]);
+    expect(Object.keys(config(old).projects)).toEqual(["art-kit", "game-coordinator"]);
     expect(names(old)).toEqual(["game-coordinator"]);
     await expectMoved(old, hub, ids);
   });
 
-  it("holds other changes of the app until the rerun, which also moves later messages", async () => {
+  it("holds other changes of the project until the rerun, which also moves later messages", async () => {
     const { base, game, hub, old } = workspaces();
     await openItems(old);
     await interrupted(old, hub, "source journal");
     const pending = {
       error: "move-pending",
-      reason: `finish it first in ${hub}: app add ${game} --move`,
+      reason: `finish it first in ${hub}: project add ${game} --move`,
     };
     const third = join(base, "third");
     repository(third);
     writeFixtureJson(join(third, "coordination-kit.json"), {
-      apps: { third: { path: "." } },
-      schema: 3,
+      projects: { third: { path: "." } },
+      schema: 4,
     });
     expect(await refusal(move(old, third, [GAME]))).toEqual(pending);
     expect(await refusal(move(old, hub))).toEqual(pending);
     expect(await refusal(move(third, old))).toEqual(pending);
     for (const argv of [
-      ["app", "rename", GAME, "other"],
-      ["app", "remove", "art-kit"],
+      ["project", "rename", GAME, "other"],
+      ["project", "remove", "art-kit"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(JSON.parse((await at(old)(...argv)).err), argv.join(" ")).toEqual(pending);
     }
-    const late = await send(claude(old, COORDINATOR), TECH_CREW, "Late.");
+    const late = await send(claude(old, COORDINATOR), TECH_ADDRESS, "Late.");
     await move(old, hub, [GAME]);
     const { messages } = await ok(claude(hub, TECH)("msg", "inbox"));
     expect(messages).toHaveLength(4);
@@ -508,7 +522,7 @@ describe("moving apps interruptions", () => {
     const { hub, old } = workspaces();
     await openItems(old);
     await interrupted(old, hub, "target configuration");
-    await send(claude(old, COORDINATOR), TECH_CREW, "Late.");
+    await send(claude(old, COORDINATOR), TECH_ADDRESS, "Late.");
     await interrupted(old, hub, "plan");
     await move(old, hub, [GAME]);
     expect((await ok(claude(hub, TECH)("msg", "inbox"))).messages).toHaveLength(4);

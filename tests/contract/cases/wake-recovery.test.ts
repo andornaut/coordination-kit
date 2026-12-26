@@ -31,12 +31,12 @@ interface InboxMessage {
 describe("wake recovery", () => {
   const workspace = workspaces();
 
-  it("reports a crew whose wakes keep failing to the root app's crew", async () => {
+  it("reports a role whose wakes keep failing to the root project's role", async () => {
     const ws = workspace();
     const tech = `${ws.game}/tech`;
     ws.writeSessions([
-      { conversation: COORDINATOR, crew: "game-coordinator", harness: "claude" },
-      { conversation: TECH, crew: tech, harness: "claude" },
+      { conversation: COORDINATOR, address: "game-coordinator", harness: "claude" },
+      { conversation: TECH, address: tech, harness: "claude" },
     ]);
     const server = await Channel.serve(ws, TECH, "fixture-tech");
     onTestFinished(async () => {

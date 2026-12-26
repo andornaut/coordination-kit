@@ -1,6 +1,6 @@
-// Git work sync: an app's work journal, shared on the journal branch of the app's checkout. `work
-// sync` runs it on request, and every work transition runs it after recording its change when the
-// app enables `workSync`.
+// Git work sync: a project's work journal, shared on the journal branch of the project's checkout.
+// `work sync` runs it on request, and every work transition runs it after recording its change when
+// the project enables `workSync`.
 import { join } from "node:path";
 
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
@@ -12,7 +12,6 @@ import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { workFileFieldFindings } from "../workfiles/check.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
-import { type App, appCheckout, appRemote } from "./apps.ts";
 import { readMainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { errorText } from "./failure.ts";
@@ -26,10 +25,11 @@ import {
   validate,
   validItems,
 } from "./journal.ts";
+import { type Project, projectCheckout, projectRemote } from "./projects.ts";
 import { cursorPath, journalBranch, reconcile, type Resolution, transport } from "./sync.ts";
 
 /**
- * The sync cursor of one app in this clone. `conflicts` lists the items that diverged and stay
+ * The sync cursor of one project in this clone. `conflicts` lists the items that diverged and stay
  * conflicts until `work sync --resolve` settles them.
  */
 interface Cursor {
@@ -38,9 +38,11 @@ interface Cursor {
   tip: string | null;
   conflicts?: string[];
 }
-/** One run over an app's journal: the store, the app, its cursor file and the saved cursor. */
+/**
+ * One run over a project's journal: the store, the project, its cursor file and the saved cursor.
+ */
 interface Run {
-  readonly app: App;
+  readonly project: Project;
   readonly context: WorkContext;
   readonly cursor: Cursor;
   readonly path: string;
@@ -60,23 +62,23 @@ function readCursor(path: string, repository: string): Cursor {
   return cursor;
 }
 
-/** The store's items of the app, as recorded. */
+/** The store's items of the project, as recorded. */
 function storeItems(run: Run): Journal {
-  const { app, store } = run;
-  return localItems(store, app.id);
+  const { project, store } = run;
+  return localItems(store, project.id);
 }
 
 /**
- * Whether item `id` has a work file on the app's default branch. A work item exists only while
+ * Whether item `id` has a work file on the project's default branch. A work item exists only while
  * it does; an unreadable file counts as present, so sync reports it.
  */
-function hasWorkFile(context: WorkContext, app: App): (id: string) => boolean {
+function hasWorkFile(context: WorkContext, project: Project): (id: string) => boolean {
   const known = new Map<string, boolean>();
   return (id) => {
     if (!known.has(id)) {
       let present: boolean;
       try {
-        present = readMainWorkFile(context.git, app, id) !== null;
+        present = readMainWorkFile(context.git, project, id) !== null;
       } catch (error) {
         if (!(error instanceof StoreError && error.code === "work-file-invalid")) {
           throw error;
@@ -89,10 +91,10 @@ function hasWorkFile(context: WorkContext, app: App): (id: string) => boolean {
   };
 }
 
-/** The local journal: the store's items of the app that have a work file, validated. */
+/** The local journal: the store's items of the project that have a work file, validated. */
 function readLocal(run: Run, exists: (id: string) => boolean): Journal {
   const items: Journal = new Map([...storeItems(run)].filter(([id]) => exists(id)));
-  validate(items, run.app.id, "the local store");
+  validate(items, run.project.id, "the local store");
   return items;
 }
 
@@ -102,7 +104,7 @@ function saveCursor(
 ) {
   writeJsonDurable(run.path, {
     ...(cursor.conflicts.length > 0 ? { conflicts: cursor.conflicts } : {}),
-    repository: run.app.id,
+    repository: run.project.id,
     schema: 1,
     tip: cursor.tip,
   });
@@ -119,13 +121,18 @@ interface Invalid {
 }
 
 /**
- * Whether a journal item may merge: it must match its work file on the default branch in owner and status. A
- * file that breaks `check`'s field rules is recorded in `invalid`.
+ * Whether a journal item may merge: it must match its work file on the default branch in owner and
+ * status. A file that breaks `check`'s field rules is recorded in `invalid`.
  */
-function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: Invalid[]): boolean {
+function matchesWorkFile(
+  context: WorkContext,
+  project: Project,
+  item: Item,
+  invalid: Invalid[],
+): boolean {
   let file;
   try {
-    file = readMainWorkFile(context.git, app, item.id);
+    file = readMainWorkFile(context.git, project, item.id);
   } catch (error) {
     // An unreadable work file matches no journal item: it reconciles as a conflict.
     if (error instanceof StoreError && error.code === "work-file-invalid") {
@@ -148,13 +155,13 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: In
   }
   const findings = workFileFieldFindings(
     { frontMatter: parseFrontMatter(file.text), path: file.path, stem: item.id, text: file.text },
-    app,
+    project,
   );
   if (findings.length > 0) {
     invalid.push(...findings.map(({ code, message }) => ({ code, id: item.id, message })));
     return false;
   }
-  const owner = workOwner(app, file.fields);
+  const owner = workOwner(project, file.fields);
   const finish = item.entries.find((e) => e.kind === "work.finished");
   const disposition = finish ? (finish.data.status ?? "done") : null;
   const mismatch = (message: string) => {
@@ -172,19 +179,24 @@ function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: In
 }
 
 function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
-  const { app, context, cursor, store } = run;
+  const { context, cursor, project, store } = run;
   const { env, layout } = context;
-  const repository = app.id;
-  const git = transport(app.checkout ?? layout.root, env, appRemote(app), journalBranch(app));
+  const repository = project.id;
+  const git = transport(
+    project.checkout ?? layout.root,
+    env,
+    projectRemote(project),
+    journalBranch(project),
+  );
   const { restart, tip } = git.fetch(cursor.tip);
   // A branch deleted or renamed after this clone last saw it starts a fresh journal, and a journal
   // another clone restarted from that tip replaces it: both reconcile from an empty base.
   const previousTip = restart ?? (cursor.tip !== null && tip === null ? cursor.tip : null);
   const newJournal = previousTip === null ? null : { previousTip };
-  const exists = hasWorkFile(context, app);
+  const exists = hasWorkFile(context, project);
   const recorded = canonicalJson([...storeItems(run)]);
   const items = readLocal(run, exists);
-  // Items recorded under a former app or crew name read under the current one.
+  // Items recorded under a former project or role name read under the current one.
   const renames = store.renames();
   const current = (items: Journal) =>
     renames === undefined ? items : renameJournal(renames, items);
@@ -204,7 +216,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
     base,
     items,
     remote,
-    (item) => matchesWorkFile(context, app, item, invalid),
+    (item) => matchesWorkFile(context, project, item, invalid),
     { exists, held: new Set(cursor.conflicts ?? []), resolve, restarted: newJournal !== null },
   );
   validate(merged, repository, "the merged journal");
@@ -265,12 +277,12 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
 /** The result of one sync: the items shared, the published tip and what needs handling. */
 export type SyncResult = ReturnType<typeof syncJournal>;
 
-/** Refuse an app that does not set `workSync` in coordination-kit.json. */
-function requireWorkSync(context: WorkContext, app: App): void {
-  if (context.layout.config.apps[app.id]?.workSync !== true) {
+/** Refuse a project that does not set `workSync` in coordination-kit.json. */
+function requireWorkSync(context: WorkContext, project: Project): void {
+  if (context.layout.config.projects[project.id]?.workSync !== true) {
     throw new ReasonedStoreError(
       "work-sync-disabled",
-      `app ${app.id} does not enable work sync; set apps.${app.id}.workSync to true in ` +
+      `project ${project.id} does not enable work sync; set projects.${project.id}.workSync to true in ` +
         "coordination-kit.json",
     );
   }
@@ -280,22 +292,22 @@ function requireWorkSync(context: WorkContext, app: App): void {
 const PUSH_ATTEMPTS = 3;
 
 /**
- * Sync the app's journal under the sync lock: the one run `work sync` and each transition use.
+ * Sync the project's journal under the sync lock: the one run `work sync` and each transition use.
  * A push rejected because the remote branch moved fetches and reconciles again, up to
  * `PUSH_ATTEMPTS` times. `resolve` settles conflicting items.
  */
-export async function syncApp(
+export async function syncProject(
   context: WorkContext,
-  app: App,
+  project: Project,
   resolve: ReadonlyMap<string, Resolution> = new Map(),
 ): Promise<SyncResult> {
-  requireWorkSync(context, app);
-  appCheckout(app);
+  requireWorkSync(context, project);
+  projectCheckout(project);
   return withStore(context, (store) => {
     const { layout } = context;
-    const path = cursorPath(layout.varDir, app.id);
+    const path = cursorPath(layout.varDir, project.id);
     return syncLocked(join(layout.varDir, "work-sync.lock"), () => {
-      const held = readCursor(path, app.id).conflicts ?? [];
+      const held = readCursor(path, project.id).conflicts ?? [];
       for (const id of resolve.keys()) {
         if (!held.includes(id)) {
           throw new ReasonedStoreError(
@@ -307,7 +319,7 @@ export async function syncApp(
       for (let attempt = 1; ; attempt++) {
         try {
           return syncJournal(
-            { app, context, cursor: readCursor(path, app.id), path, store },
+            { context, cursor: readCursor(path, project.id), path, project, store },
             resolve,
           );
         } catch (error) {
@@ -361,16 +373,16 @@ export type SyncNote =
   | { readonly status: "pending" | "refused"; readonly code: string; readonly reason?: string };
 
 /**
- * Sync the app's journal after a transition recorded its change, or null when the app does not
- * enable work sync. A failure never undoes the change: a transient one is `pending` until the next
- * transition or `work sync` retries; any other is `refused`.
+ * Sync the project's journal after a transition recorded its change, or null when the project does
+ * not enable work sync. A failure never undoes the change: a transient one is `pending` until the
+ * next transition or `work sync` retries; any other is `refused`.
  */
-export async function syncAfter(context: WorkContext, app: App): Promise<SyncNote | null> {
-  if (context.layout.config.apps[app.id]?.workSync !== true) {
+export async function syncAfter(context: WorkContext, project: Project): Promise<SyncNote | null> {
+  if (context.layout.config.projects[project.id]?.workSync !== true) {
     return null;
   }
   try {
-    const synced = await syncApp(context, app);
+    const synced = await syncProject(context, project);
     const { conflicts, invalid, items, newJournal, repository, resolved, tip } = synced;
     return {
       conflicts,

@@ -9,9 +9,9 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   const id = text(p, "id");
   ensure(index.get("questions", [id]) === undefined, "question-duplicate");
   index.put("questions", [id], {
+    address: text(p, "address"),
     closed_at: null,
     codex_thread: (p.codex as CodexQuestionInput | undefined)?.thread ?? null,
-    crew: text(p, "crew"),
     id,
     opened_at: event.at,
     opened_seq: event.seq,
@@ -24,7 +24,7 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   });
 };
 
-/** A session left its crew: its pending questions pass to the lead, or to no session. */
+/** A session left its role: its pending questions pass to the lead, or to no session. */
 const left = (index: ProjectionIndex, event: StoredEvent): void => {
   const session = text(event.payload, "session");
   for (const row of index.rows("questions")) {

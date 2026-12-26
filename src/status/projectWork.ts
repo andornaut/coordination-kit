@@ -1,12 +1,12 @@
-// The work of each app, for `status`: what is live, what ships next, what is in progress and what is
-// planned. It reads the local Git repository without a fetch.
+// The work of each project, for `status`: what is live, what ships next, what is in progress and
+// what is planned. It reads the local Git repository without a fetch.
 import type { GitRunner } from "../core/git.ts";
 import { errorText } from "../work/failure.ts";
 import { CLOSED, type InventoryItem, type WorkInventory } from "./inventory.ts";
 
-/** What Delivery Kit says about an app. */
-export interface AppDelivery {
-  readonly app: string;
+/** What Delivery Kit says about a project. */
+export interface ProjectDelivery {
+  readonly project: string;
   readonly deliveryMode: string | null;
   readonly desiredState: string | null;
   readonly nextDelivery: string | null;
@@ -18,7 +18,7 @@ export interface AppDelivery {
   };
 }
 
-/** What users of an app have. Every field is null when nothing was deployed or tagged. */
+/** What users of a project have. Every field is null when nothing was deployed or tagged. */
 interface Live {
   /** The last deployed commit, or else that of the newest tag on the default branch. */
   readonly commit: string | null;
@@ -47,13 +47,15 @@ export interface StatusItem {
   readonly session: string | null;
 }
 
-/** The work of an app. Null is unknown. */
-export interface AppWork {
-  readonly app: string;
+/** The work of a project. Null is unknown. */
+export interface ProjectWork {
+  readonly project: string;
   readonly live: Live | null;
-  /** The subjects of the commits after the live one, newest first; null also when nothing is live. */
+  /**
+   * The subjects of the commits after the live one, newest first; null also when nothing is live.
+   */
   readonly shipsNext: readonly string[] | null;
-  /** Null when Delivery Kit does not deliver the app. */
+  /** Null when Delivery Kit does not deliver the project. */
   readonly delivery: {
     readonly mode: string | null;
     readonly state: string | null;
@@ -120,14 +122,14 @@ function statusItem(item: InventoryItem, storeRead: boolean): StatusItem {
     : { blocked: null, id, milestone: null, session: null, title };
 }
 
-/** What Git shows of an app whose default branch is at `main`. */
+/** What Git shows of a project whose default branch is at `main`. */
 function gitWork(
   git: GitRunner,
   checkout: string,
   main: string,
-  delivery: AppDelivery | undefined,
+  delivery: ProjectDelivery | undefined,
   delivered: boolean,
-): Pick<AppWork, "branches" | "live" | "shipsNext"> {
+): Pick<ProjectWork, "branches" | "live" | "shipsNext"> {
   const branches = openBranches(git, checkout, main);
   if (!delivered) {
     return { branches, live: null, shipsNext: null };
@@ -143,7 +145,7 @@ function gitWork(
   };
 }
 
-function deliveryOf(delivery: AppDelivery | undefined): AppWork["delivery"] {
+function deliveryOf(delivery: ProjectDelivery | undefined): ProjectWork["delivery"] {
   if (delivery === undefined) {
     return null;
   }
@@ -159,23 +161,23 @@ function deliveryOf(delivery: AppDelivery | undefined): AppWork["delivery"] {
 }
 
 /**
- * The work of each app of `inventory`, and why an app could not be read. `deliveries` is null when
- * Delivery Kit could not say what is deployed.
+ * The work of each project of `inventory`, and why a project could not be read. `deliveries` is
+ * null when Delivery Kit could not say what is deployed.
  */
-export function readAppWork(
+export function readProjectWork(
   git: GitRunner,
-  { apps, items, store }: WorkInventory,
-  deliveries: readonly AppDelivery[] | null,
-): { readonly work: AppWork[]; readonly unread: { app: string; reason: string }[] } {
-  const unread: { app: string; reason: string }[] = [];
-  const work = apps.map(({ app, checkout, main, reason }): AppWork => {
-    const found = deliveries?.find((entry) => entry.app === app);
-    const known = { app, delivery: deliveryOf(found) };
+  { items, projects, store }: WorkInventory,
+  deliveries: readonly ProjectDelivery[] | null,
+): { readonly work: ProjectWork[]; readonly unread: { project: string; reason: string }[] } {
+  const unread: { project: string; reason: string }[] = [];
+  const work = projects.map(({ checkout, main, project, reason }): ProjectWork => {
+    const found = deliveries?.find((entry) => entry.project === project);
+    const known = { delivery: deliveryOf(found), project };
     const open = items
-      .filter((item) => item.app === app && !CLOSED.has(item.milestone))
+      .filter((item) => item.project === project && !CLOSED.has(item.milestone))
       .map((item) => statusItem(item, store.status !== "unavailable"));
     if (reason !== null || checkout === null) {
-      unread.push({ app, reason: reason ?? "it has no checkout" });
+      unread.push({ project, reason: reason ?? "it has no checkout" });
       return { ...known, branches: null, items: null, live: null, shipsNext: null };
     }
     if (main === null) {
@@ -187,7 +189,7 @@ export function readAppWork(
       const read = gitWork(git, checkout, main, found, deliveries !== null);
       return { ...known, ...read, items: open };
     } catch (error) {
-      unread.push({ app, reason: errorText(error) });
+      unread.push({ project, reason: errorText(error) });
       return { ...known, branches: null, items: open, live: null, shipsNext: null };
     }
   });

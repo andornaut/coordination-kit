@@ -8,7 +8,7 @@ import { observeDelivery } from "./delivery/deliveryRunner.ts";
 import { runStart } from "./sessions/start.ts";
 import { observeStatus } from "./status.ts";
 import { command } from "./testing/command.ts";
-import { crew } from "./testing/coordinationKit.ts";
+import { role } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
 import { installKit } from "./testing/installedKit.ts";
 import { writeSettings } from "./testing/settings.ts";
@@ -18,21 +18,24 @@ import type { ProcessInfo } from "./types.ts";
 const readStatus = command(observeStatus);
 const start = command(runStart);
 
-/** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
-const crews = (root: string) => [
-  crew(
+/**
+ * The role ada/tech with a Codex and a Claude session in one working directory, and ops without
+ * any.
+ */
+const roles = (root: string) => [
+  role(
     "ada/tech",
     { cwd: join(root, "ada") },
     { conversation: id(1) },
     { harness: "claude", conversation: id(2) },
   ),
-  crew("ops", { cwd: root }),
+  role("ops", { cwd: root }),
 ];
 const CODEX = ["--harness", "codex"];
 const RUNNER = { status: "not running", runnerLockHeld: false };
 
 test("status observes the selected sessions with their groups, and asks nothing else", async (t) => {
-  const { ck, ports, run } = workspace(t, crews);
+  const { ck, ports, run } = workspace(t, roles);
   ports.dk = () => assert.fail("a workspace without delivery calls no Delivery Kit");
   await run(start, "ada/tech", ...CODEX);
   ck.calls.length = 0;
@@ -41,15 +44,15 @@ test("status observes the selected sessions with their groups, and asks nothing 
   assert.deepEqual([report.runner, report.deliveries], [{ status: "not configured" }, []]);
   assert.deepEqual(
     ck.calls.map(({ name }) => name),
-    ["crewList"],
+    ["sessionList"],
   );
   const [found] = report.sessions;
   assert.deepEqual(
-    [found.name, found.crew, found.lead, found.state, found.group.state],
+    [found.name, found.address, found.lead, found.state, found.group.state],
     ["ada-tech", "ada/tech", true, "live", "verified"],
   );
   assert.deepEqual(Object.keys(found).toSorted(), [
-    ...["conversation", "crew", "cwd", "group", "harness", "lead", "mode", "name", "pane"],
+    ...["address", "conversation", "cwd", "group", "harness", "lead", "mode", "name", "pane"],
     ...["state", "tmuxSession"],
   ]);
   // Without a selection it reports every session.
@@ -63,7 +66,7 @@ test("status observes the selected sessions with their groups, and asks nothing 
 });
 
 test("sessions whose panes or processes cannot be read are unknown, with one problem", async (t) => {
-  const { ports, run } = workspace(t, crews);
+  const { ports, run } = workspace(t, roles);
   await run(start, ...CODEX);
   const working = { ...ports };
   const fail = () => {
@@ -84,7 +87,7 @@ test("sessions whose panes or processes cannot be read are unknown, with one pro
 });
 
 test("a session in a terminal of the user is live without a pane and no problem", async (t) => {
-  const { frontend, ports, run } = workspace(t, crews);
+  const { frontend, ports, run } = workspace(t, roles);
   await run(start, ...CODEX);
   const { process } = frontend("ada-tech");
   Object.assign(ports, { panes: () => [], processes: () => [process] });
@@ -94,7 +97,7 @@ test("a session in a terminal of the user is live without a pane and no problem"
 });
 
 test("status names each setting that a live session does not have, with the restart", async (t) => {
-  const { frontend, run, tmuxCalls } = workspace(t, crews);
+  const { frontend, run, tmuxCalls } = workspace(t, roles);
   await run(start, ...CODEX);
   tmuxCalls.length = 0;
   const { process } = frontend("ada-tech");
@@ -104,7 +107,7 @@ test("status names each setting that a live session does not have, with the rest
     assert.equal(report.sessions[0].state, "live");
     return report.problems.map(({ code, message }: any) => [code, message]);
   };
-  const restart = "run crew restart --session ada-tech";
+  const restart = "run session restart --session ada-tech";
   const mode = [
     "settings-not-applied",
     `does not run in the configured auto mode. To apply it, ${restart}`,
@@ -122,7 +125,7 @@ test("status names each setting that a live session does not have, with the rest
 });
 
 test("status names a Claude session without Remote Control, which a restart applies", async (t) => {
-  const { root, run } = workspace(t, crews);
+  const { root, run } = workspace(t, roles);
   await run(start, "--harness", "claude");
   const harnesses = { claude: { remoteControl: true } };
   writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses });
@@ -132,14 +135,14 @@ test("status names a Claude session without Remote Control, which a restart appl
       code: "settings-not-applied",
       message:
         "runs without Remote Control, which the launch settings turn on. To apply it, " +
-        "run crew restart --session ada-tech-2",
+        "run session restart --session ada-tech-2",
       subject: "ada-tech-2",
     },
   ]);
 });
 
 test("a session whose pane is dead or an idle shell is stopped, and its pane is reported", async (t) => {
-  const { frontend, run } = workspace(t, crews);
+  const { frontend, run } = workspace(t, roles);
   await run(start, ...CODEX);
   frontend("ada-tech").exit();
   for (const pane of [{ dead: true }, { dead: false, shell: true }]) {
@@ -152,7 +155,7 @@ test("a session whose pane is dead or an idle shell is stopped, and its pane is 
 });
 
 test("status names how to open what waits for the user", async (t) => {
-  const { frontend, run } = workspace(t, crews);
+  const { frontend, run } = workspace(t, roles);
   const open = async () => (await run(readStatus)).report.open;
   await run(start);
   assert.deepEqual(await open(), []);
@@ -163,9 +166,9 @@ test("status names how to open what waits for the user", async (t) => {
 });
 
 test("status names the command that goes on at each prompt", async (t) => {
-  const { frontend, run } = workspace(t, crews);
+  const { frontend, run } = workspace(t, roles);
   await run(start, "--harness", "claude");
-  const command = "crew start --session ada-tech-2";
+  const command = "session start --session ada-tech-2";
   for (const [dialog, reason] of [
     [
       "Do you trust the files in this folder?",
@@ -195,8 +198,8 @@ test("status names the command that goes on at each prompt", async (t) => {
   );
 });
 
-test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {
-  const { ports, root, run } = workspace(t, crews, { delivery: { managed: true } });
+test("status reports the workspace's delivery runner and each project's last outcome", async (t) => {
+  const { ports, root, run } = workspace(t, roles, { delivery: { managed: true } });
   const calls: string[][] = [];
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
@@ -219,7 +222,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   });
   assert.deepEqual(report.deliveries, [
     {
-      app: "ada",
+      project: "ada",
       deliveryMode: null,
       desiredState: null,
       nextDelivery: null,
@@ -237,8 +240,8 @@ test("status reports the workspace's delivery runner and each app's last outcome
 });
 
 test("status waits a bounded time for Delivery Kit", async (t) => {
-  const { root } = workspace(t, crews);
-  const cli = installKit(root, "delivery-kit", "31.0.0");
+  const { root } = workspace(t, roles);
+  const cli = installKit(root, "delivery-kit", "33.0.0");
   writeFileSync(cli, "setInterval(() => {}, 1000);");
   const { runner } = await observeDelivery({ env: {} }, root, 300);
   assert.deepEqual(runner, {

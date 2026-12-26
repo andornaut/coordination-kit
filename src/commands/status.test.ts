@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { connectControl } from "../adapters/codex/rpc.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../core/configuration/workspaceWake.ts";
@@ -21,9 +23,14 @@ import { type Status, statusCommand } from "./status.ts";
 import { STATUS_INSTRUCTIONS } from "./statusInstructions.ts";
 import { statusText } from "./statusText.ts";
 
+vi.mock("../adapters/codex/rpc.ts", async (original) => {
+  const actual = await original<typeof import("../adapters/codex/rpc.ts")>();
+  return { ...actual, connectControl: vi.fn(actual.connectControl) };
+});
+
 const GAME = "sample-game";
 const KIT = "sample-kit";
-const TECH_CREW = `${GAME}/tech`;
+const TECH_ADDRESS = `${GAME}/tech`;
 const UNREAD = "00000000-0000-4000-8000-000000000970";
 
 /** Fixture roots, removed after the file's tests. */
@@ -37,7 +44,7 @@ afterAll(() => {
 /**
  * A configuration, a registry and a store with a pending question, an unread message and the
  * events of a hold, which an older release recorded and which project nothing.
- * The app checkouts are empty repositories; the root is one with its state
+ * The project checkouts are empty repositories; the root is one with its state
  * ignored, as the store requires.
  */
 function buildFixture(): string {
@@ -51,32 +58,32 @@ function buildFixture(): string {
   writeFileSync(
     join(root, "coordination-kit.json"),
     `${JSON.stringify({
-      apps: {
+      projects: {
         [GAME]: {
-          defaultCrew: "tech",
+          defaultRole: "tech",
           name: "Sample",
           short: "sample",
           path: `../${GAME}`,
-          crews: ["art", "gameplay", "tech"],
+          roles: ["art", "gameplay", "tech"],
         },
         "game-coordinator": { path: ".", short: "coord" },
         [KIT]: { path: `../${KIT}`, short: "kit" },
       },
-      schema: 3,
+      schema: 4,
     })}\n`,
   );
   const layout = loadLayout(root);
   registerSessions(layout, [
-    { conversation: CLAUDE_COORDINATOR, crew: "game-coordinator" },
-    { conversation: CODEX_TECH, crew: `${GAME}/art`, harness: "codex" },
-    { conversation: CLAUDE_TECH, crew: `${GAME}/tech` },
+    { conversation: CLAUDE_COORDINATOR, address: "game-coordinator" },
+    { conversation: CODEX_TECH, address: `${GAME}/art`, harness: "codex" },
+    { conversation: CLAUDE_TECH, address: `${GAME}/tech` },
   ]);
 
   const store = Store.forLayout(TEST_CONTEXT, layout);
-  const importer = { conversation: null, crew: "game-coordinator" };
+  const importer = { conversation: null, address: "game-coordinator" };
   openQuestion(
     store,
-    { conversation: CODEX_TECH, crew: TECH_CREW },
+    { conversation: CODEX_TECH, address: TECH_ADDRESS },
     {
       harness: "codex",
       id: "exact-question",
@@ -88,20 +95,25 @@ function buildFixture(): string {
   sendMessage(store, importer, {
     body: "Unread status fixture.",
     id: UNREAD,
-    to: TECH_CREW,
+    to: TECH_ADDRESS,
   });
-  const holder = { conversation: CLAUDE_TECH, crew: TECH_CREW };
+  const holder = { conversation: CLAUDE_TECH, address: TECH_ADDRESS };
   store.append({
     actor: holder,
     key: "hold.set:exact-hold",
     kind: "hold.set",
-    payload: { crew: TECH_CREW, id: "exact-hold", reason: "Waiting for a check", scope: "crew" },
+    payload: {
+      address: TECH_ADDRESS,
+      id: "exact-hold",
+      reason: "Waiting for a check",
+      scope: "role",
+    },
   });
   store.append({
     actor: holder,
     key: "hold.set:open-hold",
     kind: "hold.set",
-    payload: { crew: TECH_CREW, id: "open-hold", reason: "Paused", scope: `app:${GAME}` },
+    payload: { address: TECH_ADDRESS, id: "open-hold", reason: "Paused", scope: `project:${GAME}` },
   });
   store.append({
     actor: holder,
@@ -163,16 +175,16 @@ describe("status", () => {
     expect(status).toMatchObject({
       addresses: [],
       runner: { status: "not configured" },
-      schema: 6,
+      schema: 7,
       store: { status: "available" },
       wakes: { paused: false },
     });
-    expect(status.sessions.map(({ crew, harness, lead }) => [crew, harness, lead])).toEqual([
+    expect(status.sessions.map(({ address, harness, lead }) => [address, harness, lead])).toEqual([
       ["game-coordinator", "claude", true],
       [`${GAME}/art`, "codex", true],
-      [TECH_CREW, "claude", true],
+      [TECH_ADDRESS, "claude", true],
     ]);
-    expect(status.work.map(({ app }) => app)).toEqual(["game-coordinator", GAME, KIT]);
+    expect(status.work.map(({ project }) => project)).toEqual(["game-coordinator", GAME, KIT]);
   });
 
   it("exits 1 only when a source could not be read, whatever it found", async () => {
@@ -185,7 +197,7 @@ describe("status", () => {
       expect.objectContaining({ code: "codex-socket-unavailable" }),
     );
     expect(found.sessions).toContainEqual(
-      expect.objectContaining({ crew: `${GAME}/art`, state: "unknown" }),
+      expect.objectContaining({ address: `${GAME}/art`, state: "unknown" }),
     );
     // One that is there and does not answer could not be read.
     const socket = join(fixture, ".coordination-kit", "silent.sock");
@@ -196,7 +208,7 @@ describe("status", () => {
     expect([unread.complete, codes(unread)]).toEqual([false, ["codex-socket-unavailable"]]);
   });
 
-  it("reports what the other sources say when the panes or an app cannot be read", async () => {
+  it("reports what the other sources say when the panes or a project cannot be read", async () => {
     const root = buildFixture();
     rmSync(join(root, "..", KIT), { recursive: true });
     const broken: SystemPorts = {
@@ -205,14 +217,14 @@ describe("status", () => {
         throw new Error("no answer");
       },
     };
-    const { code, out } = await run(root, [TECH_CREW, KIT], broken);
+    const { code, out } = await run(root, [TECH_ADDRESS, KIT], broken);
     const status = JSON.parse(out) as Status;
     expect([code, status.complete]).toEqual([EXIT_INVALID, false]);
     expect(status.problems).toEqual([
       { code: "tmux-unavailable", message: "no answer", subject: "tmux" },
       {
         code: "work-unavailable",
-        message: "its work could not be read: app-path-missing",
+        message: "its work could not be read: project-path-missing",
         subject: KIT,
       },
     ]);
@@ -223,28 +235,56 @@ describe("status", () => {
 
   it("knows neither the runner nor what is live when the launch layer fails", async () => {
     const invalid = { CODEX_CONTROL_SOCKET: "relative.sock" };
-    const { code, out } = await run(fixture, [TECH_CREW], IDLE, undefined, invalid);
+    const { code, out } = await run(fixture, [TECH_ADDRESS], IDLE, undefined, invalid);
     const status = JSON.parse(out) as Status;
     expect([code, codes(status)]).toEqual([EXIT_INVALID, ["session-panes-unavailable"]]);
     expect(status).toMatchObject({
       runner: { status: "unavailable" },
       sessions: [{ name: "sample-tech", state: "stopped" }],
       unread: [{ id: UNREAD }],
-      work: [{ app: GAME, live: null }],
+      work: [{ project: GAME, live: null }],
     });
   });
 
   it("names the command that starts what is stopped, else the one that resumes the wakes", async () => {
     const root = buildFixture();
-    const start = `node ${ENTRY} --root ${root} crew start`;
+    const start = `node ${ENTRY} --root ${root} session start`;
     expect((await report(root)).next).toEqual([start]);
-    expect((await report(root, TECH_CREW)).next).toEqual([`${start} ${TECH_CREW}`]);
+    expect((await report(root, TECH_ADDRESS)).next).toEqual([`${start} ${TECH_ADDRESS}`]);
     expect((await report(root, KIT)).next).toEqual([]);
     await setWorkspaceWakePaused(loadLayout(root), true);
     const paused = await report(root, KIT);
     expect(paused.wakes).toEqual({ paused: true });
     expect(paused.next).toEqual([`node ${ENTRY} --root ${root} wake resume`]);
     expect((await report(root)).next).toEqual([start]);
+  });
+
+  it("replaces a Codex session whose conversation is missing instead of starting it", async () => {
+    const root = buildFixture();
+    const socket = join(root, ".coordination-kit", "control.sock");
+    const server = createServer();
+    await new Promise<void>((resolve) => {
+      server.listen(socket, resolve);
+    });
+    vi.mocked(connectControl).mockResolvedValue({
+      call: (method) =>
+        Promise.resolve(
+          method === "thread/loaded/list" ? { data: [], nextCursor: null } : { thread: null },
+        ),
+      close: () => undefined,
+    });
+    try {
+      const { out } = await run(root, [], IDLE, undefined, { CODEX_CONTROL_SOCKET: socket });
+      const kit = `node ${ENTRY} --root ${root} session`;
+      expect((JSON.parse(out) as Status).next).toEqual([
+        `${kit} leave sample-art`,
+        `${kit} start ${GAME}/art --harness codex`,
+        `${kit} start`,
+      ]);
+    } finally {
+      vi.mocked(connectControl).mockReset();
+      server.close();
+    }
   });
 
   it("prints how an agent reports it without reading anything", async () => {
@@ -258,16 +298,16 @@ describe("status", () => {
   });
 
   it("scopes the store sections by address", async () => {
-    const tech = await report(fixture, TECH_CREW);
-    expect(tech.addresses).toEqual([TECH_CREW]);
+    const tech = await report(fixture, TECH_ADDRESS);
+    expect(tech.addresses).toEqual([TECH_ADDRESS]);
     expect(tech.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
     expect(tech.unread).toMatchObject([
-      { id: UNREAD, to: TECH_CREW, wake: { outcome: "unknown" } },
+      { id: UNREAD, to: TECH_ADDRESS, wake: { outcome: "unknown" } },
     ]);
     const kit = await report(fixture, KIT);
     expect([kit.pendingQuestions, kit.unread]).toEqual([[], []]);
-    // Several addresses select the crews of each.
-    const both = await report(fixture, KIT, TECH_CREW);
+    // Several addresses select the roles of each.
+    const both = await report(fixture, KIT, TECH_ADDRESS);
     expect(both.pendingQuestions).toEqual(tech.pendingQuestions);
     expect(both.unread).toEqual(tech.unread);
   });
@@ -277,7 +317,7 @@ describe("status", () => {
     // A file that is no batch makes the journal unreadable.
     const batches = join(pointed, ".coordination-kit", "coordination", "journal", "batches");
     writeFileSync(join(batches, "stray"), "");
-    const { code, err, out } = await run(pointed, [TECH_CREW]);
+    const { code, err, out } = await run(pointed, [TECH_ADDRESS]);
     expect([code, err]).toEqual([EXIT_INVALID, ""]);
     expect(JSON.parse(out)).toMatchObject({
       complete: false,
@@ -287,7 +327,7 @@ describe("status", () => {
       store: { reason: "journal-corrupt", status: "unavailable" },
       unread: null,
     });
-    const text = await run(pointed, [TECH_CREW], IDLE, "text");
+    const text = await run(pointed, [TECH_ADDRESS], IDLE, "text");
     expect(text.out).toContain("\nPending questions and unread messages: unknown\n");
     expect(text.out).toContain(
       "\nerror: store: could not be read: journal-corrupt (store-unavailable)\n",
@@ -300,7 +340,7 @@ describe("status", () => {
   it("is complete and exits 0 in a root without a store yet", async () => {
     const root = buildFixture();
     rmSync(join(root, ".coordination-kit", "coordination"), { recursive: true });
-    const result = await run(root, [TECH_CREW]);
+    const result = await run(root, [TECH_ADDRESS]);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
       complete: true,
@@ -312,41 +352,41 @@ describe("status", () => {
   it("takes addresses and refuses a malformed or unknown one", async () => {
     expect((await cli(fixture, `${GAME}/*`)).code).toBe(EXIT_USAGE);
     expect((await cli(fixture, "Missing")).code).toBe(EXIT_USAGE);
-    expect((await cli(fixture, TECH_CREW, KIT)).code).toBe(EXIT_OK);
+    expect((await cli(fixture, TECH_ADDRESS, KIT)).code).toBe(EXIT_OK);
     const unknown = await cli(fixture, "missing");
     expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(unknown.err).toBe('{"error":"address-unknown","reason":"missing"}\n');
   });
 
   it("names a sender elsewhere and a wake that did not arrive", async () => {
-    const status = await report(fixture, TECH_CREW);
+    const status = await report(fixture, TECH_ADDRESS);
     const [message] = status.unread!;
     const wake = { ...message!.wake, outcome: "refused", reason: "session-not-running" } as const;
     const from = "coordination-kit/workspace";
     const text = statusText({ ...status, unread: [{ ...message!, from, fromRoot: "/w", wake }] });
     expect(text).toContain(
-      `- ${UNREAD} from unknown session in /w to ${TECH_CREW}, wake refused (session-not-running)\n`,
+      `- ${UNREAD} from unknown session in /w to ${TECH_ADDRESS}, wake refused (session-not-running)\n`,
     );
   });
 
   it("prints what waits, the sessions, the work and the next command as lines", async () => {
-    const { code, out } = await run(fixture, [TECH_CREW], IDLE, "text");
+    const { code, out } = await run(fixture, [TECH_ADDRESS], IDLE, "text");
     expect(code).toBe(EXIT_OK);
     const kit = `node ${ENTRY} --root ${fixture}`;
     expect(out.replace(/ from \S+ to /u, " from SENDER to ").split("\n")).toEqual([
-      `Status of ${TECH_CREW}`,
+      `Status of ${TECH_ADDRESS}`,
       "1 pending question",
-      `- exact-question of ${TECH_CREW}, pending, for sg-0001: Choose a revision`,
+      `- exact-question of ${TECH_ADDRESS}, pending, for sg-0001: Choose a revision`,
       "    Option 1: First",
       "    Option 2: Second",
       "1 unread message",
-      `- ${UNREAD} from SENDER to ${TECH_CREW}`,
+      `- ${UNREAD} from SENDER to ${TECH_ADDRESS}`,
       "Sessions:",
-      `- sample-tech (claude, ${TECH_CREW}, lead): stopped`,
+      `- sample-tech (claude, ${TECH_ADDRESS}, lead): stopped`,
       "Work:",
       `- ${GAME}: nothing deployed or tagged`,
       "Next:",
-      `  ${kit} crew start ${TECH_CREW}`,
+      `  ${kit} session start ${TECH_ADDRESS}`,
       "warning: sample-tech: its harness has no such conversation (conversation-missing)",
       "1 warning",
       "",
@@ -356,9 +396,14 @@ describe("status", () => {
     ]);
   });
 
-  it("prints the runner, the live sessions and the work of an app, with at most ten commits", async () => {
+  it("prints the runner, the live sessions and the work of a project, with at most ten commits", async () => {
     const status = await report(fixture, KIT);
-    const facts = { conversation: CLAUDE_TECH, crew: KIT, harness: "claude", name: KIT } as const;
+    const facts = {
+      conversation: CLAUDE_TECH,
+      address: KIT,
+      harness: "claude",
+      name: KIT,
+    } as const;
     const branch = { at: "2026-12-25T11:00:00Z", worktree: null };
     const text = statusText({
       ...status,
@@ -372,7 +417,7 @@ describe("status", () => {
       wakes: { paused: true },
       work: [
         {
-          app: KIT,
+          project: KIT,
           branches: [
             { ...branch, ahead: true, branch: "sk-0002", subject: "Draw less" },
             { ...branch, ahead: false, branch: "sk-0003", subject: "Old" },
@@ -393,7 +438,7 @@ describe("status", () => {
           shipsNext: Array.from({ length: 12 }, (_, index) => `Change ${index}`),
         },
         {
-          app: "eve",
+          project: "eve",
           branches: null,
           delivery: null,
           items: null,

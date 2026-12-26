@@ -5,18 +5,18 @@ import { describe, expect, it } from "vitest";
 import { validateConfig } from "./config.ts";
 
 const GAMES = {
-  apps: {
+  projects: {
     "delivery-kit": { path: "../delivery-kit", short: "delivery" },
     dogs: {
-      defaultCrew: "tech",
+      defaultRole: "tech",
       name: "Dogs",
       path: "../dogs",
-      crews: ["art", "gameplay", "tech"],
+      roles: ["art", "gameplay", "tech"],
       short: "dg",
     },
     "games-workspace": { path: ".", short: "coord" },
   },
-  schema: 3,
+  schema: 4,
 };
 
 describe("validateConfig", () => {
@@ -29,35 +29,35 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ ...GAMES, schema: Number(schema) })).not.toThrow();
   });
 
-  it("stores each app's crews as crew keys", () => {
+  it("stores each project's roles as addresses", () => {
     const config = validateConfig(GAMES);
-    expect(config.apps.dogs).toEqual({
-      defaultCrew: "dogs/tech",
+    expect(config.projects.dogs).toEqual({
+      defaultRole: "dogs/tech",
       name: "Dogs",
       path: "../dogs",
-      crews: ["dogs/art", "dogs/gameplay", "dogs/tech"],
+      roles: ["dogs/art", "dogs/gameplay", "dogs/tech"],
       short: "dg",
       summaries: { maxFileKB: 10, maxTotalKB: 100 },
       workSync: false,
     });
-    expect(config.apps["delivery-kit"]).toEqual({
-      defaultCrew: "delivery-kit",
+    expect(config.projects["delivery-kit"]).toEqual({
+      defaultRole: "delivery-kit",
       name: "delivery-kit",
       path: "../delivery-kit",
-      crews: ["delivery-kit"],
+      roles: ["delivery-kit"],
       short: "delivery",
       summaries: { maxFileKB: 10, maxTotalKB: 100 },
       workSync: false,
     });
     expect(config).not.toHaveProperty("instructionsRoot");
-    expect(validateConfig({ ...GAMES, instructionsRoot: "docs/crews" }).instructionsRoot).toBe(
-      "docs/crews",
+    expect(validateConfig({ ...GAMES, instructionsRoot: "docs/roles" }).instructionsRoot).toBe(
+      "docs/roles",
     );
-    const own = { ...GAMES.apps.dogs, instructionsRoot: "../dogs/docs/crews" };
+    const own = { ...GAMES.projects.dogs, instructionsRoot: "../dogs/docs/roles" };
     expect(
-      validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: own } }).apps.dogs,
+      validateConfig({ ...GAMES, projects: { ...GAMES.projects, dogs: own } }).projects.dogs,
     ).toMatchObject({
-      instructionsRoot: "../dogs/docs/crews",
+      instructionsRoot: "../dogs/docs/roles",
     });
     const stage = {
       maxRounds: 1,
@@ -70,60 +70,64 @@ describe("validateConfig", () => {
     const limits = (summaries: unknown) =>
       validateConfig({
         ...GAMES,
-        apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, summaries } },
-      }).apps.dogs?.summaries;
+        projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, summaries } },
+      }).projects.dogs?.summaries;
     expect(limits({ maxTotalKB: 120 })).toEqual({ maxFileKB: 10, maxTotalKB: 120 });
     expect(() => limits({ maxTotalKB: 4 })).toThrow("maxFileKB 10 exceeds maxTotalKB 4");
-    expect(() => limits({ maxFileKB: 0.5 })).toThrow("/apps/dogs/summaries/maxFileKB");
-    const synced = { ...GAMES.apps.dogs, workSync: true };
+    expect(() => limits({ maxFileKB: 0.5 })).toThrow("/projects/dogs/summaries/maxFileKB");
+    const synced = { ...GAMES.projects.dogs, workSync: true };
     expect(
-      validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: synced } }).apps.dogs?.workSync,
+      validateConfig({ ...GAMES, projects: { ...GAMES.projects, dogs: synced } }).projects.dogs
+        ?.workSync,
     ).toBe(true);
   });
 
-  it("validates effective name lengths without changing app IDs or crew keys", () => {
+  it("validates effective name lengths without changing project IDs or addresses", () => {
     const id = "a".repeat(33);
     const short = "s".repeat(8);
     const name = "N".repeat(32);
     const config = validateConfig({
-      apps: {
-        [id]: { defaultCrew: "tech", name, path: ".", crews: ["art", "tech"], short },
+      projects: {
+        [id]: { defaultRole: "tech", name, path: ".", roles: ["art", "tech"], short },
         abcdefgh: { path: "../other" },
         ["b".repeat(32)]: { path: "../long", short: "long" },
       },
-      schema: 3,
+      schema: 4,
     });
-    expect(config.apps[id]).toMatchObject({
-      defaultCrew: `${id}/tech`,
+    expect(config.projects[id]).toMatchObject({
+      defaultRole: `${id}/tech`,
       name,
-      crews: [`${id}/art`, `${id}/tech`],
+      roles: [`${id}/art`, `${id}/tech`],
       short,
     });
-    expect(config.apps.abcdefgh).toMatchObject({
+    expect(config.projects.abcdefgh).toMatchObject({
       name: "abcdefgh",
       short: "abcdefgh",
-      crews: ["abcdefgh"],
+      roles: ["abcdefgh"],
     });
-    expect(config.apps["b".repeat(32)]).toMatchObject({ name: "b".repeat(32), short: "long" });
+    expect(config.projects["b".repeat(32)]).toMatchObject({ name: "b".repeat(32), short: "long" });
   });
 
   it.each([
-    ["a", { path: ".", short: "ninechars" }, "/apps/a/short: must be at most 8 characters"],
-    ["a", { path: ".", name: "N".repeat(33) }, "/apps/a/name: must be at most 32 characters"],
+    ["a", { path: ".", short: "ninechars" }, "/projects/a/short: must be at most 8 characters"],
+    ["a", { path: ".", name: "N".repeat(33) }, "/projects/a/name: must be at most 32 characters"],
   ])("refuses invalid effective labels on %s", (id, entry, message) => {
-    expect(() => validateConfig({ apps: { [id]: entry }, schema: 3 })).toThrow(message);
+    expect(() => validateConfig({ projects: { [id]: entry }, schema: 4 })).toThrow(message);
   });
 
-  it("accepts default as an ordinary crew name", () => {
+  it("accepts default as an ordinary role name", () => {
     const config = validateConfig({
-      apps: { a: { defaultCrew: "default", path: ".", crews: ["default", "x"] } },
-      schema: 3,
+      projects: { a: { defaultRole: "default", path: ".", roles: ["default", "x"] } },
+      schema: 4,
     });
-    expect(config.apps.a).toMatchObject({ defaultCrew: "a/default", crews: ["a/default", "a/x"] });
+    expect(config.projects.a).toMatchObject({
+      defaultRole: "a/default",
+      roles: ["a/default", "a/x"],
+    });
   });
 
   it.each([
-    [{ ...GAMES, schema: 2 }, "/schema: must be 3"],
+    [{ ...GAMES, schema: 3 }, "/schema: must be 4"],
     [{ ...GAMES, review: "chat" }, "/review: must be an array"],
     [{ ...GAMES, review: [{ type: "pr" }] }, "/review/0: must be an AI review stage"],
     [
@@ -142,10 +146,13 @@ describe("validateConfig", () => {
       },
       "/review/0/blockOnFail: must be a boolean",
     ],
-    [{ ...GAMES, briefRoot: "docs/crews" }, "/briefRoot: unknown key"],
+    [{ ...GAMES, briefRoot: "docs/roles" }, "/briefRoot: unknown key"],
     [
-      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "docs" } } },
-      "/apps/dogs/briefRoot: unknown key",
+      {
+        ...GAMES,
+        projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, briefRoot: "docs" } },
+      },
+      "/projects/dogs/briefRoot: unknown key",
     ],
     [
       {
@@ -162,68 +169,83 @@ describe("validateConfig", () => {
       },
       "/review/0/reviewers/0/model: must name a model for codex, claude or both",
     ],
-    [{ apps: { "Bad App": { path: "." } }, schema: 3 }, 'app ID "Bad App" contains whitespace'],
     [
-      { apps: { a: { defaultCrew: "z", path: ".", crews: ["x/y", "z"] } }, schema: 3 },
-      'crew "x/y" contains a slash',
-    ],
-    [{ apps: { a: { path: ".", crews: ["solo"] } }, schema: 3 }, "at least two crews"],
-    [
-      { apps: { a: { path: ".", crews: ["x", "y"] } }, schema: 3 },
-      "/apps/a/defaultCrew: is required with crews",
+      { projects: { "Bad Project": { path: "." } }, schema: 4 },
+      'project ID "Bad Project" contains whitespace',
     ],
     [
-      { apps: { a: { defaultCrew: "c", path: ".", crews: ["x", "y"] } }, schema: 3 },
-      "must be one of the crews of a",
+      { projects: { a: { defaultRole: "z", path: ".", roles: ["x/y", "z"] } }, schema: 4 },
+      'role "x/y" contains a slash',
     ],
-    [{ apps: { a: { defaultCrew: "a", path: "." } }, schema: 3 }, "needs crews"],
+    [{ projects: { a: { path: ".", roles: ["solo"] } }, schema: 4 }, "at least two roles"],
+    [
+      { projects: { a: { path: ".", roles: ["x", "y"] } }, schema: 4 },
+      "/projects/a/defaultRole: is required with roles",
+    ],
+    [
+      { projects: { a: { defaultRole: "c", path: ".", roles: ["x", "y"] } }, schema: 4 },
+      "must be one of the roles of a",
+    ],
+    [{ projects: { a: { defaultRole: "a", path: "." } }, schema: 4 }, "needs roles"],
     [
       {
-        apps: {
+        projects: {
           "coordination-kit": {
-            defaultCrew: "x",
+            defaultRole: "x",
             path: ".",
-            crews: ["operator", "x"],
+            roles: ["operator", "x"],
             short: "ck",
           },
         },
-        schema: 3,
+        schema: 4,
       },
       "coordination-kit/operator is reserved",
     ],
-    [{ apps: {}, schema: 3 }, "must configure at least one app"],
+    [{ projects: {}, schema: 4 }, "must configure at least one project"],
     [{ ...GAMES, instructionsRoot: "/srv/briefs" }, "/instructionsRoot: must be a relative path"],
     [{ ...GAMES, instructionsRoot: 7 }, "/instructionsRoot: must be a non-empty string"],
     [
       {
         ...GAMES,
-        apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, instructionsRoot: "/srv/dogs" } },
+        projects: {
+          ...GAMES.projects,
+          dogs: { ...GAMES.projects.dogs, instructionsRoot: "/srv/dogs" },
+        },
       },
-      "/apps/dogs/instructionsRoot: must be a relative path",
+      "/projects/dogs/instructionsRoot: must be a relative path",
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, instructionsRoot: "" } } },
-      "/apps/dogs/instructionsRoot: must be a non-empty string",
+      {
+        ...GAMES,
+        projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, instructionsRoot: "" } },
+      },
+      "/projects/dogs/instructionsRoot: must be a non-empty string",
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, workSync: "yes" } } },
-      "/apps/dogs/workSync: must be a boolean",
+      {
+        ...GAMES,
+        projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, workSync: "yes" } },
+      },
+      "/projects/dogs/workSync: must be a boolean",
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "Cats" } } },
+      { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "Cats" } } },
       'short name "Cats" contains an uppercase letter',
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "dg" } } },
-      '/apps/cats/short: "dg" is also the short name of dogs',
+      { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "dg" } } },
+      '/projects/cats/short: "dg" is also the short name of dogs',
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "dogs" } } },
-      '/apps/cats/short: "dogs" is the ID of another app',
+      { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "dogs" } } },
+      '/projects/cats/short: "dogs" is the ID of another project',
     ],
     [
-      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats" }, dg: { path: "../dg" } } },
-      '/apps/dg/short: "dg" is also the short name of dogs',
+      {
+        ...GAMES,
+        projects: { ...GAMES.projects, cats: { path: "../cats" }, dg: { path: "../dg" } },
+      },
+      '/projects/dg/short: "dg" is also the short name of dogs',
     ],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);

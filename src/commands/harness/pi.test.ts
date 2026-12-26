@@ -14,7 +14,7 @@ import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
-import { sessionNamed } from "../../registry/crews.ts";
+import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
@@ -30,7 +30,7 @@ const FIRST = "01900000-0000-7000-8000-0000000000f1";
 const SECOND = "01900000-0000-7000-8000-0000000000f2";
 const ROAM = "01900000-0000-7000-8000-0000000000f3";
 const THIRD = "01900000-0000-7000-8000-0000000000f4";
-const CREW = "archies-dog-walks/art";
+const ADDRESS = "archies-dog-walks/art";
 const SESSION = "archie-art";
 
 function io(
@@ -53,16 +53,16 @@ function io(
 function piFixture(): Layout {
   const { layout } = claudeFixture();
   registerSessions(layout, [
-    { conversation: FIRST, crew: CREW, harness: "pi" },
-    { conversation: ROAM, crew: "chibis-way-home/art", harness: "pi-roam" },
+    { conversation: FIRST, address: ADDRESS, harness: "pi" },
+    { conversation: ROAM, address: "chibis-way-home/art", harness: "pi-roam" },
   ]);
   return layout;
 }
 
-/** A message from the operator to the Pi session's crew, and its wake. */
+/** A message from the operator to the Pi session's role, and its wake. */
 function queue(layout: Layout): void {
   withStore(layout, (store) =>
-    sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to: CREW }),
+    sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to: ADDRESS }),
   );
   writeWakeFile(layout, { count: 1, session: SESSION });
 }
@@ -157,7 +157,7 @@ describe("wake stream", () => {
       ["--harness", "pi", "--conversation", THIRD],
       async (lines) => {
         await setTimeout(100);
-        const { session } = await storeJoin(context, { address: CREW, version: "0.0.0" });
+        const { session } = await storeJoin(context, { address: ADDRESS, version: "0.0.0" });
         await storeSend(operator, { body: "First.", session: session.name });
         await vi.waitFor(() => expect(lines).toHaveLength(1));
         await setTimeout(200);

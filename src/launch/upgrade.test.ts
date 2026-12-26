@@ -4,14 +4,14 @@ import { test } from "vitest";
 
 import { runStart } from "./sessions/start.ts";
 import { command } from "./testing/command.ts";
-import { crew } from "./testing/coordinationKit.ts";
+import { role } from "./testing/coordinationKit.ts";
 import { RUNNER, STOPPED } from "./testing/deliveryKit.ts";
 import { id, workspace } from "./testing/workspace.ts";
 import { whileReplaceable } from "./upgrade.ts";
 
 const start = command(runStart);
 const ada = (cwd: string) => [
-  crew("ada", { cwd }, { conversation: id(1), harness: "claude" as const }),
+  role("ada", { cwd }, { conversation: id(1), harness: "claude" as const }),
 ];
 
 test("the kit is replaced while sessions run, when no delivery is managed", async (t) => {
@@ -33,7 +33,7 @@ test("the kit is not replaced while the managed runner runs or may run", (t) => 
   runner = { runner: RUNNER };
   assert.throws(replace, {
     code: "runner-running",
-    message: /delivery-kit runner stop; crew start/,
+    message: /delivery-kit runner stop; session start/,
   });
   runner = {};
   assert.throws(replace, { code: "runner-unknown", message: /the delivery runner runs: / });

@@ -1,6 +1,6 @@
-// Pi's start. Pi blanks its command line, so only the proof that Coordination Kit's extension records
-// shows which session a pane runs, and that extension loads after Pi's question whether to trust the
-// project.
+// Pi's start. Pi blanks its command line, so only the proof that Coordination Kit's extension
+// records shows which session a pane runs, and that extension loads after Pi's question whether to
+// trust the project.
 import { errorMessage } from "../../core/errors.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
@@ -17,8 +17,8 @@ const POLL_MS = 250;
 const START_MS = 30_000;
 
 /**
- * Whether TEXT ends with Pi's question whether to trust exactly DIRECTORY, as Pi 1.11.0 shows it, with
- * the answer for that directory alone highlighted.
+ * Whether TEXT ends with Pi's question whether to trust exactly DIRECTORY, as Pi 1.11.0 shows it,
+ * with the answer for that directory alone highlighted.
  */
 function asksTrust(text: string, directory: string): boolean {
   const lines = text
@@ -38,7 +38,8 @@ function asksTrust(text: string, directory: string): boolean {
 
 /**
  * Wait until the Pi session NAME is live, and answer its trust question when the user agrees. With
- * ONLY-ASKED, return at once unless the pane shows that question, which an earlier start left there.
+ * ONLY-ASKED, return at once unless the pane shows that question, which an earlier start left
+ * there.
  */
 export async function settlePi(
   context: SessionContext,
@@ -50,7 +51,7 @@ export async function settlePi(
   let deadline = ports.now() + START_MS;
   let answered = false;
   for (;;) {
-    // The proof arrives in the crew list.
+    // The proof arrives in the session list.
     const session = observeCurrent(context, name);
     const gone = !session?.pane || (isStopped(session) && !session.shell);
     if (gone || session.state === "live") {

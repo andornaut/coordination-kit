@@ -1,13 +1,13 @@
-// Every configured app's work items: each work file on its app's default branch joined with its
-// store record, the inventory `work list` reads, with one work-file read per app and one read of
-// the store. Read-only; it reads no Git history.
+// Every configured project's work items: each work file on its project's default branch joined with
+// its store record, the inventory `work list` reads, with one work-file read per project and one
+// read of the store. Read-only; it reads no Git history.
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { type App, appNamed, defaultBranchRef, listApps } from "../work/apps.ts";
 import { committedWorkFiles, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
+import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { fieldIds, type FrontMatterValue, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
@@ -15,12 +15,12 @@ import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 /** The error that made the store unavailable, kept out of the JSON report. */
 export const inventoryStoreFailure = Symbol("inventoryStoreFailure");
 
-interface AppStatus {
-  readonly app: string;
+interface ProjectStatus {
+  readonly project: string;
   readonly name: string;
   readonly path: string;
   readonly checkout: string | null;
-  readonly crews: readonly string[];
+  readonly roles: readonly string[];
   readonly status: "available" | "unavailable";
   readonly reason: string | null;
   /** The default branch's commit; null without one. */
@@ -42,7 +42,7 @@ type Milestone =
 export const CLOSED: ReadonlySet<string> = new Set(["done", "declined", "cancelled", "superseded"]);
 
 export interface InventoryItem {
-  readonly app: string;
+  readonly project: string;
   readonly id: string;
   readonly title: string | null;
   /** The work file's owner, else the owner the store recorded. */
@@ -59,10 +59,10 @@ export interface InventoryItem {
   readonly started: boolean;
 }
 
-/** Every configured app's items, open and closed, by app and ID. */
+/** Every configured project's items, open and closed, by project and ID. */
 export interface WorkInventory {
   readonly store: StoreWorkSnapshot["state"];
-  readonly apps: readonly AppStatus[];
+  readonly projects: readonly ProjectStatus[];
   readonly items: readonly InventoryItem[];
   readonly [inventoryStoreFailure]?: unknown;
 }
@@ -100,7 +100,7 @@ function milestone(
 }
 
 function inventoryItem(
-  app: string,
+  project: string,
   id: string,
   record: WorkRecord | null,
   work: {
@@ -113,7 +113,6 @@ function inventoryItem(
   const state = milestone(work.status, record, work.superseded);
   const closed = CLOSED.has(state);
   return {
-    app,
     assignee: record?.assignee?.session ?? null,
     blocked: !closed && record?.block != null,
     closedAt: closed ? (record?.finishedAt ?? null) : null,
@@ -121,18 +120,19 @@ function inventoryItem(
     id,
     milestone: state,
     owner: work.owner ?? record?.owner ?? null,
+    project,
     started: record?.startedAt != null,
     title: work.title,
   };
 }
 
-/** One item per work file on the app's default branch, with its store record. */
-function appItems(
+/** One item per work file on the project's default branch, with its store record. */
+function projectItems(
   git: GitRunner,
-  app: App,
+  project: Project,
   storeWork: Pick<StoreWorkSnapshot, "records">,
 ): InventoryItem[] {
-  const works = [...committedWorkFiles(git, app)]
+  const works = [...committedWorkFiles(git, project)]
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([stem, body]) => {
       const fields = parseFrontMatter(body)?.fields ?? {};
@@ -140,7 +140,7 @@ function appItems(
     });
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it.
-  const started = (id: string) => storeWork.records.get(`${app.id}\n${id}`)?.startedAt != null;
+  const started = (id: string) => storeWork.records.get(`${project.id}\n${id}`)?.startedAt != null;
   for (const { fields, id } of works) {
     const status = text(fields.status) ?? "proposed";
     if (!["declined", "cancelled"].includes(status) && (status !== "proposed" || started(id))) {
@@ -150,8 +150,8 @@ function appItems(
     }
   }
   return works.map(({ fields, id }) =>
-    inventoryItem(app.id, id, storeWork.records.get(`${app.id}\n${id}`) ?? null, {
-      owner: workOwner(app, fields),
+    inventoryItem(project.id, id, storeWork.records.get(`${project.id}\n${id}`) ?? null, {
+      owner: workOwner(project, fields),
       status: text(fields.status),
       superseded: supersededBy.has(id),
       title: text(fields.title),
@@ -159,27 +159,27 @@ function appItems(
   );
 }
 
-function readApp(
+function readProject(
   git: GitRunner,
-  app: App,
+  project: Project,
   storeWork: StoreWorkSnapshot,
-): { readonly status: AppStatus; readonly items: InventoryItem[] } {
-  const base: AppStatus = {
-    app: app.id,
-    checkout: app.checkout,
-    crews: app.crews,
+): { readonly status: ProjectStatus; readonly items: InventoryItem[] } {
+  const base: ProjectStatus = {
+    checkout: project.checkout,
     main: null,
-    name: app.name,
-    path: app.path,
-    reason: app.reason,
+    name: project.name,
+    path: project.path,
+    project: project.id,
+    reason: project.reason,
+    roles: project.roles,
     status: "unavailable",
   };
-  if (app.reason !== null || app.checkout === null) {
+  if (project.reason !== null || project.checkout === null) {
     return { items: [], status: base };
   }
   try {
-    const main = refTip(git, app.checkout, defaultBranchRef(app)) ?? null;
-    const items = main === null ? [] : appItems(git, app, storeWork);
+    const main = refTip(git, project.checkout, defaultBranchRef(project)) ?? null;
+    const items = main === null ? [] : projectItems(git, project, storeWork);
     return { items, status: { ...base, main, reason: null, status: "available" } };
   } catch (error) {
     return {
@@ -189,58 +189,61 @@ function readApp(
   }
 }
 
-/** `layout` with only the apps that `selected` names. */
+/** `layout` with only the projects that `selected` names. */
 function layoutOf(layout: Layout, selected: ReadonlySet<string>): Layout {
   const { config } = layout;
-  const apps = Object.fromEntries(Object.entries(config.apps).filter(([id]) => selected.has(id)));
-  return { ...layout, config: { ...config, apps } };
+  const projects = Object.fromEntries(
+    Object.entries(config.projects).filter(([id]) => selected.has(id)),
+  );
+  return { ...layout, config: { ...config, projects } };
 }
 
 /**
- * The items, open and closed, of every configured app or of those that `selected` names, and the
- * store records without a work file, other than those the app's summaries cover.
+ * The items, open and closed, of every configured project or of those that `selected` names, and
+ * the store records without a work file, other than those the project's summaries cover.
  */
 export function collectInventory(
   git: GitRunner,
   root: string,
   {
-    apps: selected,
+    projects: selected,
     storeWork: snapshot,
-  }: { readonly apps?: ReadonlySet<string>; readonly storeWork?: StoreWorkSnapshot } = {},
+  }: { readonly projects?: ReadonlySet<string>; readonly storeWork?: StoreWorkSnapshot } = {},
 ): WorkInventory {
   const layout = loadLayout(root);
-  const apps = listApps(
+  const projects = listProjects(
     git,
     selected === undefined ? layout : layoutOf(layout, selected),
     journalRenames(layout),
   );
   const named = (name: string) => {
     try {
-      return appNamed(apps, name);
+      return projectNamed(projects, name);
     } catch {
       return undefined;
     }
   };
   const storeWork = snapshot ?? readStoreWork(layout);
-  const reports = apps.map((app) => readApp(git, app, storeWork));
+  const reports = projects.map((project) => readProject(git, project, storeWork));
   const listed = new Set(
-    reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
+    reports.flatMap(({ items }) => items.map(({ id, project }) => `${project}\n${id}`)),
   );
-  // A record whose work file left the default branch without a summary that covers it, or whose app
-  // cannot be read or is not configured. An app that is not configured, as after `app remove`, lists
-  // only its started and unfinished records, and nothing when apps are selected.
+  // A record whose work file left the default branch without a summary that covers it, or whose
+  // project cannot be read or is not configured. A project that is not configured, as after
+  // `project remove`, lists only its started and unfinished records, and nothing when projects are
+  // selected.
   const summarized = summarizedItems(git);
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {
     const configured = named(record.repository);
-    const app = configured?.id ?? record.repository;
+    const project = configured?.id ?? record.repository;
     const live = record.startedAt != null && record.finishedAt == null;
-    return listed.has(`${app}\n${record.id}`) ||
+    return listed.has(`${project}\n${record.id}`) ||
       (configured === undefined
         ? selected !== undefined || !live
         : summarized(configured, record.id))
       ? []
       : [
-          inventoryItem(app, record.id, record, {
+          inventoryItem(project, record.id, record, {
             owner: null,
             status: null,
             superseded: false,
@@ -250,23 +253,24 @@ export function collectInventory(
   });
   const items = [...reports.flatMap(({ items }) => items), ...recordOnly].sort(
     (left, right) =>
-      (left.app < right.app ? -1 : left.app > right.app ? 1 : 0) ||
+      (left.project < right.project ? -1 : left.project > right.project ? 1 : 0) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
   return {
-    apps: reports.map(({ status }) => status),
     items,
+    projects: reports.map(({ status }) => status),
     store: storeWork.state,
     ...(storeWork.failure === undefined ? {} : { [inventoryStoreFailure]: storeWork.failure }),
   };
 }
 
-/** True when the store or any selected app could not be read. */
+/** True when the store or any selected project could not be read. */
 export function incomplete(report: {
   readonly store: WorkInventory["store"];
-  readonly apps: readonly AppStatus[];
+  readonly projects: readonly ProjectStatus[];
 }): boolean {
   return (
-    report.store.status === "unavailable" || report.apps.some((app) => app.status === "unavailable")
+    report.store.status === "unavailable" ||
+    report.projects.some((project) => project.status === "unavailable")
   );
 }

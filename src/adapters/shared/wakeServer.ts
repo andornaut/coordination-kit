@@ -16,9 +16,9 @@ import { type Frontend, type FrontendProcess, processIdentity } from "./process.
 import { wakeServerPath } from "./wakeFile.ts";
 
 export interface WakeServerStatus {
-  readonly schema: 3;
+  readonly schema: 4;
   readonly session: string;
-  readonly crew: string;
+  readonly address: string;
   /** The session's conversation when the server last read the registry. */
   readonly conversation: string;
   readonly version: string;
@@ -67,9 +67,9 @@ export function readWakeServerStatus(layout: Layout, session: string): WakeServe
   }
   if (
     !isRecord(value) ||
-    value.schema !== 3 ||
+    value.schema !== 4 ||
     value.session !== session ||
-    typeof value.crew !== "string" ||
+    typeof value.address !== "string" ||
     !isCanonicalUuid(value.conversation) ||
     typeof value.version !== "string" ||
     typeof value.distSha256 !== "string" ||
@@ -196,7 +196,7 @@ export function wakeServerLive(layout: Layout, session: string): boolean {
 
 /**
  * The frontend of the session's server while both run and the server serves `conversation`, as
- * `crew list` shows it; else null.
+ * `session list` shows it; else null.
  */
 export function liveFrontend(
   layout: Layout,

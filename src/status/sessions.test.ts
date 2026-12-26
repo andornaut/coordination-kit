@@ -6,7 +6,7 @@ import { type StatusSession, statusSessions } from "./sessions.ts";
 
 const session = (harness: Harness) => ({
   conversation: "00000000-0000-4000-8000-0000000000c1",
-  crew: "ada",
+  address: "ada",
   harness,
   lead: true,
   name: "ada",

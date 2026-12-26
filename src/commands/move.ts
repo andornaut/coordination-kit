@@ -1,8 +1,8 @@
-// Move apps from one workspace of this machine to another. The settings, sessions, open questions,
-// unread messages and started work of an app move; its older history stays. Every refusal comes
-// before the first write. Two workspaces cannot change at once, so a private plan file holds what
-// moves: the event that ends the items in the store they leave commits it, and each later step does
-// nothing when it is already done, so a rerun finishes them.
+// Move projects from one workspace of this machine to another. The settings, sessions, open
+// questions, unread messages and started work of a project move; its older history stays. Every
+// refusal comes before the first write. Two workspaces cannot change at once, so a private plan
+// file holds what moves: the event that ends the items in the store they leave commits it, and each
+// later step does nothing when it is already done, so a rerun finishes them.
 import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
@@ -20,7 +20,10 @@ import { isDeepStrictEqual } from "node:util";
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
-import { appInstructionsPath, crewInstructionsPath } from "../core/configuration/instructions.ts";
+import {
+  projectInstructionsPath,
+  roleInstructionsPath,
+} from "../core/configuration/instructions.ts";
 import {
   CONFIG_FILE_NAME,
   type Layout,
@@ -36,7 +39,7 @@ import { type GitRunner, systemGit } from "../core/git.ts";
 import { ValidationError } from "../core/validate.ts";
 import type { Registry, SessionRecord } from "../registry/schema.ts";
 import {
-  appKey,
+  projectKey,
   readRegistry,
   removeFromRegistry,
   updateRegistry,
@@ -50,8 +53,8 @@ import {
 import type { Store } from "../store/db.ts";
 import {
   arrivalRoots,
-  arriveApps,
-  departApps,
+  arriveProjects,
+  departProjects,
   hasMove,
   moveFile,
   movePending,
@@ -64,9 +67,9 @@ import {
 import { callerIn, OPERATOR_ACTOR, rootCaller } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type Actor, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
-import { withoutApps, withUnchangedConfig, writeConfig } from "./configEdit.ts";
-import { workspaceFolders } from "./project/instructions.ts";
-import { applyInstructions, instructionsPlan } from "./project/scaffold.ts";
+import { withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { workspaceFolders } from "./setup/instructions.ts";
+import { applyInstructions, instructionsPlan } from "./setup/scaffold.ts";
 
 type Raw = Record<string, unknown>;
 
@@ -84,23 +87,23 @@ export interface MoveOutput {
   readonly schema: 1;
   readonly from: string;
   readonly to: string;
-  readonly apps: readonly { readonly app: string; readonly path: string }[];
+  readonly projects: readonly { readonly project: string; readonly path: string }[];
   readonly sessions: readonly string[];
   readonly messages: readonly string[];
   readonly questions: readonly string[];
-  /** The started work items, as `APP:WORK_ID`. */
+  /** The started work items, as `PROJECT:WORK_ID`. */
   readonly work: readonly string[];
   /** The instruction files copied to the other workspace. */
   readonly copied: readonly string[];
   /** The AGENTS.md of each moved checkout. */
   readonly instructions: readonly { readonly action: string; readonly path: string }[];
-  /** The moved apps whose checkout cannot be read, so that its AGENTS.md is unchanged. */
+  /** The moved projects whose checkout cannot be read, so that its AGENTS.md is unchanged. */
   readonly unavailable: readonly string[];
   /** The command that reads the messages that stay. */
   readonly history: string;
   /** The configurations the move changed. */
   readonly config: readonly string[];
-  /** The configuration removed because every app moved, else null. */
+  /** The configuration removed because every project moved, else null. */
   readonly removedConfig: string | null;
   readonly next: readonly string[];
   readonly resumed: boolean;
@@ -112,7 +115,9 @@ function realPath(root: string, path: string): string {
   return existsSync(absolute) ? realpathSync(absolute) : absolute;
 }
 
-/** Run `body` under both registry locks, taken in path order so that opposite moves cannot deadlock. */
+/**
+ * Run `body` under both registry locks, taken in path order so that opposite moves cannot deadlock.
+ */
 function withBothLocked<T>(
   source: Omit<Side, "lock" | "raw">,
   target: Omit<Side, "lock" | "raw">,
@@ -133,44 +138,49 @@ function withBothLocked<T>(
 
 const blocked = (reason: string) => new ReasonedStoreError("move-blocked", reasonLine(reason));
 
-/** Refuse an app that something of its workspace, which keeps other apps, depends on. */
-function checkSeparable(git: GitRunner, { layout, root }: Side, apps: readonly string[]): void {
+/** Refuse a project that something of its workspace, which keeps other projects, depends on. */
+function checkSeparable(git: GitRunner, { layout, root }: Side, projects: readonly string[]): void {
   const { config } = layout;
-  const staying = Object.keys(config.apps).filter((app) => !apps.includes(app));
+  const staying = Object.keys(config.projects).filter((project) => !projects.includes(project));
   if (staying.length === 0) {
     return;
   }
   const notified = config.launch.delivery.notify.find((address) =>
-    apps.includes(parseAddress(address).app),
+    projects.includes(parseAddress(address).project),
   );
   if (notified !== undefined) {
     throw blocked(`launch.delivery.notify in ${layout.configFile} names ${notified}`);
   }
-  for (const { apps: sharing, folder } of workspaceFolders(git, layout).folders) {
-    const app = sharing.find((id) => apps.includes(id));
+  for (const { folder, projects: sharing } of workspaceFolders(git, layout).folders) {
+    const project = sharing.find((id) => projects.includes(id));
     const other = sharing.find((id) => staying.includes(id));
-    if (app !== undefined && (folder === root || other !== undefined)) {
+    if (project !== undefined && (folder === root || other !== undefined)) {
       const by = folder === root ? "its workspace" : other;
-      throw blocked(`${app} shares the checkout ${folder} with ${by}, which stays`);
+      throw blocked(`${project} shares the checkout ${folder} with ${by}, which stays`);
     }
   }
 }
 
 /**
- * The apps' configuration entries with paths from the new root. Instructions inside a moved checkout
- * stay there; other ones, such as those in this root's `docs/crews`, are copied.
+ * The projects' configuration entries with paths from the new root. Instructions inside a moved
+ * checkout stay there; other ones, such as those in this root's `docs/roles`, are copied.
  */
-function movedEntries(source: Side, target: Side, apps: readonly string[]) {
+function movedEntries(source: Side, target: Side, projects: readonly string[]) {
   const { config } = source.layout;
-  const places = apps.map((app) => realPath(source.root, config.apps[app]!.path));
+  const places = projects.map((project) => realPath(source.root, config.projects[project]!.path));
   const copies: { from: string; to: string }[] = [];
-  const entries = apps.map((app, index): [string, Raw] => {
-    const raw = (source.raw.apps as Record<string, Raw>)[app]!;
+  const entries = projects.map((project, index): [string, Raw] => {
+    const raw = (source.raw.projects as Record<string, Raw>)[project]!;
     const entry: Raw = { ...raw, path: relative(target.root, places[index]!) || "." };
-    const paths = (root: string, configured: Pick<WorkspaceConfig, "apps" | "instructionsRoot">) =>
+    const paths = (
+      root: string,
+      configured: Pick<WorkspaceConfig, "projects" | "instructionsRoot">,
+    ) =>
       [
-        appInstructionsPath(root, configured, app),
-        ...config.apps[app]!.crews.map((crew) => crewInstructionsPath(root, configured, crew)),
+        projectInstructionsPath(root, configured, project),
+        ...config.projects[project]!.roles.map((address) =>
+          roleInstructionsPath(root, configured, address),
+        ),
       ].filter((path) => path !== null);
     const files = paths(source.root, config);
     const folder = dirname(files[0]!);
@@ -178,12 +188,12 @@ function movedEntries(source: Side, target: Side, apps: readonly string[]) {
       if (raw.instructionsRoot !== undefined || files.some((path) => existsSync(path))) {
         entry.instructionsRoot = relative(target.root, folder);
       }
-      return [app, entry];
+      return [project, entry];
     }
     delete entry.instructionsRoot;
     const { instructionsRoot } = target.layout.config;
     const destinations = paths(target.root, {
-      apps: {},
+      projects: {},
       ...(instructionsRoot === undefined ? {} : { instructionsRoot }),
     });
     for (const [at, path] of files.entries()) {
@@ -194,26 +204,28 @@ function movedEntries(source: Side, target: Side, apps: readonly string[]) {
       if (existsSync(to) && !readFileSync(to).equals(readFileSync(path))) {
         throw new ReasonedStoreError(
           "instructions-conflict",
-          reasonLine(`${to} differs from ${path}: set instructionsRoot of ${app} first`),
+          reasonLine(`${to} differs from ${path}: set instructionsRoot of ${project} first`),
         );
       }
       copies.push({ from: path, to });
     }
-    return [app, entry];
+    return [project, entry];
   });
   return { copies, entries: Object.fromEntries(entries) };
 }
 
 const withEntries = (raw: Raw, entries: MovePlan["entries"]): Raw => ({
   ...raw,
-  apps: { ...(raw.apps as Raw), ...entries },
+  projects: { ...(raw.projects as Raw), ...entries },
 });
 
-/** Refuse an app ID, short name or session that the target has. */
+/** Refuse a project ID, short name or session that the target has. */
 function checkNames(target: Side, { entries, sessions }: Pick<MovePlan, "entries" | "sessions">) {
-  const app = Object.keys(entries).find((id) => Object.hasOwn(target.layout.config.apps, id));
-  if (app !== undefined) {
-    throw new ReasonedStoreError("name-taken", app);
+  const project = Object.keys(entries).find((id) =>
+    Object.hasOwn(target.layout.config.projects, id),
+  );
+  if (project !== undefined) {
+    throw new ReasonedStoreError("name-taken", project);
   }
   try {
     validateConfig(withEntries(target.raw, entries), target.layout.configFile);
@@ -235,17 +247,17 @@ function checkNames(target: Side, { entries, sessions }: Pick<MovePlan, "entries
   }
 }
 
-/** A new move of `apps`, refused when the target cannot take them. */
+/** A new move of `projects`, refused when the target cannot take them. */
 function planMove(
   git: GitRunner,
   source: Side,
   target: Side,
-  apps: readonly string[],
+  projects: readonly string[],
   sessions: readonly SessionRecord[],
 ): MovePlan {
-  checkSeparable(git, source, apps);
-  const move = { apps, from: source.root, id: randomUUID() as string };
-  const moved = { ...movedEntries(source, target, apps), sessions };
+  checkSeparable(git, source, projects);
+  const move = { from: source.root, id: randomUUID() as string, projects };
+  const moved = { ...movedEntries(source, target, projects), sessions };
   checkNames(target, moved);
   const items = openMovedItems(source.store, target.store, move, sessions);
   const taken = takenItem(target.store, items);
@@ -255,7 +267,9 @@ function planMove(
   return { ...move, ...items, ...moved, followUp: false, to: target.root };
 }
 
-/** Keep the history of a workspace without apps readable: `moved` is a root with the same state. */
+/**
+ * Keep the history of a workspace without projects readable: `moved` is a root with the same state.
+ */
 function archiveConfig({ configFile, registryFile, root, varDir }: Layout): void {
   const archive = archiveRoot(varDir);
   mkdirSync(archive, { mode: 0o700, recursive: true });
@@ -282,10 +296,10 @@ function addSessions(
   const missing = sessions.filter(
     (session) =>
       !known.some(
-        ({ conversation, crew, harness, name }) =>
+        ({ address, conversation, harness, name }) =>
           name === session.name ||
           (harness === session.harness &&
-            (conversation === session.conversation || crew === session.crew)),
+            (conversation === session.conversation || address === session.address)),
       ),
   );
   if (missing.length > 0) {
@@ -296,11 +310,13 @@ function addSessions(
   }
 }
 
-/** Remove the apps from the workspace they leave: wake files, sessions, then the configuration. */
-function removeApps(
+/**
+ * Remove the projects from the workspace they leave: wake files, sessions, then the configuration.
+ */
+function removeProjects(
   context: StoreServiceContext,
   { layout, lock, raw }: Side,
-  apps: readonly string[],
+  projects: readonly string[],
   sessions: readonly SessionRecord[],
   wrote: (step: string) => void,
 ): boolean {
@@ -309,12 +325,12 @@ function removeApps(
       rmSync(path, { force: true });
     }
   }
-  for (const app of apps) {
-    removeFromRegistry(context.clock, layout, undefined, app, { held: lock });
+  for (const project of projects) {
+    removeFromRegistry(context.clock, layout, undefined, project, { held: lock });
   }
   wrote("source registry");
-  const next = withoutApps(raw, apps);
-  const empty = Object.keys(next.apps as object).length === 0;
+  const next = withoutProjects(raw, projects);
+  const empty = Object.keys(next.projects as object).length === 0;
   if (empty) {
     archiveConfig(layout);
   } else if (!isDeepStrictEqual(next, raw)) {
@@ -326,7 +342,7 @@ function removeApps(
 
 interface MoveInput {
   readonly actor: Actor;
-  readonly apps: readonly string[];
+  readonly projects: readonly string[];
   readonly pending: MovePlan | undefined;
   readonly registry: Registry | undefined;
   readonly sessions: readonly SessionRecord[];
@@ -336,7 +352,7 @@ interface MoveInput {
 function applyMove(
   context: StoreServiceContext,
   sides: { readonly source: Side; readonly target: Side },
-  { actor, apps, pending, registry, sessions }: MoveInput,
+  { actor, pending, projects, registry, sessions }: MoveInput,
   wrote: (step: string) => void,
 ): MoveOutput {
   const { source } = sides;
@@ -344,18 +360,18 @@ function applyMove(
     throw new StoreError("registry-conflict");
   }
   const git = systemGit(context.env);
-  const plan = pending ?? planMove(git, source, sides.target, apps, sessions);
+  const plan = pending ?? planMove(git, source, sides.target, projects, sessions);
   const raw = withEntries(sides.target.raw, plan.entries);
   const config = validateConfig(raw, sides.target.layout.configFile);
   const { folders, unavailable } = workspaceFolders(git, { config, root: plan.to }, plan.from);
   const sections = folders
-    .filter(({ apps: ids }) => ids.some((id) => apps.includes(id)))
+    .filter(({ projects: ids }) => ids.some((id) => projects.includes(id)))
     .map(({ folder, scope }) => instructionsPlan(git, context.entry, folder, scope));
 
   const record = (move: MovePlan) => {
-    departApps(source.store, OPERATOR_ACTOR, move);
+    departProjects(source.store, OPERATOR_ACTOR, move);
     wrote("source journal");
-    arriveApps(sides.target.store, actor, move);
+    arriveProjects(sides.target.store, actor, move);
     wrote("target journal");
   };
   const start = (move: MovePlan) => {
@@ -371,7 +387,7 @@ function applyMove(
     if (!plan.followUp || hasMove(source.store, plan)) {
       record(plan);
     }
-    // What the crews got here since the interruption.
+    // What the roles got here since the interruption.
     const move = { ...plan, followUp: true, id: randomUUID() as string };
     const items = openMovedItems(source.store, sides.target.store, move, sessions);
     if (items.events.length > 0) {
@@ -402,7 +418,7 @@ function applyMove(
     applyInstructions(git, section);
   }
   wrote("AGENTS.md");
-  const empty = removeApps(context, source, apps, joining, wrote);
+  const empty = removeProjects(context, source, projects, joining, wrote);
   rmSync(moveFile(source.layout), { force: true });
 
   const { configFile, varDir } = source.layout;
@@ -411,54 +427,63 @@ function applyMove(
     ...new Set(plans.flatMap((each) => each[list])),
   ];
   return {
-    apps: apps.map((app) => ({ app, path: resolve(plan.to, config.apps[app]!.path) })),
     config: [sides.target.layout.configFile, ...(empty ? [] : [configFile])],
     copied: plan.copies.map(({ to }) => to),
     from: plan.from,
     history: command(context.entry, history, "msg history"),
     instructions: sections.map(({ instructions: { action, path } }) => ({ action, path })),
     messages: ids("messages"),
-    next: [command(context.entry, plan.to, `crew start ${apps.join(" ")}`)],
+    next: [command(context.entry, plan.to, `session start ${projects.join(" ")}`)],
+    projects: projects.map((project) => ({
+      path: resolve(plan.to, config.projects[project]!.path),
+      project,
+    })),
     questions: ids("questions"),
     removedConfig: empty ? configFile : null,
     resumed: pending !== undefined,
     schema: 1,
     sessions: joining.map(({ name }) => name),
     to: plan.to,
-    unavailable: unavailable.map(({ app }) => app).filter((app) => apps.includes(app)),
+    unavailable: unavailable
+      .map(({ project }) => project)
+      .filter((project) => projects.includes(project)),
     work: ids("work"),
   };
 }
 
-/** The apps to move: those named, or all; an interrupted move finishes only as it began. */
-function movedApps(
+/** The projects to move: those named, or all; an interrupted move finishes only as it began. */
+function movedProjects(
   config: WorkspaceConfig,
   pending: MovePlan | undefined,
   names: readonly string[],
   to: string,
 ): readonly string[] {
-  const apps = names.length === 0 ? Object.keys(config.apps) : [...new Set(names)];
+  const projects = names.length === 0 ? Object.keys(config.projects) : [...new Set(names)];
   if (pending !== undefined) {
-    if (pending.to !== to || !isDeepStrictEqual([...pending.apps].sort(), [...apps].sort())) {
+    if (
+      pending.to !== to ||
+      !isDeepStrictEqual([...pending.projects].sort(), [...projects].sort())
+    ) {
       throw movePending(pending);
     }
-    return pending.apps;
+    return pending.projects;
   }
-  const unknown = apps.find((app) => !Object.hasOwn(config.apps, app));
+  const unknown = projects.find((project) => !Object.hasOwn(config.projects, project));
   if (unknown !== undefined) {
-    throw new ReasonedStoreError("app-unknown", unknown);
+    throw new ReasonedStoreError("project-unknown", unknown);
   }
-  return apps;
+  return projects;
 }
 
 /**
- * The interrupted move into the workspace of `context` that brings an app of one of `checkouts`. Its
- * checkouts may already name this workspace, whose store names the ones that apps came from.
+ * The interrupted move into the workspace of `context` that brings a project of one of `checkouts`.
+ * Its checkouts may already name this workspace, whose store names the ones that projects came
+ * from.
  */
 export async function interruptedMove(
   context: StoreServiceContext,
   checkouts: readonly string[],
-): Promise<{ readonly apps: readonly string[]; readonly source: Layout } | undefined> {
+): Promise<{ readonly projects: readonly string[]; readonly source: Layout } | undefined> {
   const roots = await withStore(context, (store) => arrivalRoots(store), { existingOnly: true });
   for (const root of roots.filter((path) => existsSync(join(path, CONFIG_FILE_NAME)))) {
     const source = loadLayout(root);
@@ -468,32 +493,34 @@ export async function interruptedMove(
       (store) => pendingMove(source, store),
       { existingOnly: true },
     );
-    const apps = plan === undefined ? [] : appsAt(plan.to, plan.entries, checkouts);
-    if (plan?.to === realpathSync(context.layout.root) && apps.length > 0) {
-      return { apps, source };
+    const projects = plan === undefined ? [] : projectsAt(plan.to, plan.entries, checkouts);
+    if (plan?.to === realpathSync(context.layout.root) && projects.length > 0) {
+      return { projects, source };
     }
   }
   return undefined;
 }
 
-/** The IDs of the `apps` of the workspace at `root` that are in one of `checkouts`, real paths. */
-export function appsAt(
+/**
+ * The IDs of the `projects` of the workspace at `root` that are in one of `checkouts`, real paths.
+ */
+export function projectsAt(
   root: string,
-  apps: Readonly<Record<string, { readonly path?: unknown }>>,
+  projects: Readonly<Record<string, { readonly path?: unknown }>>,
   checkouts: readonly string[],
 ): string[] {
-  return Object.keys(apps).filter((app) => {
-    const top = repositoryTop(realPath(root, apps[app]!.path as string));
+  return Object.keys(projects).filter((project) => {
+    const top = repositoryTop(realPath(root, projects[project]!.path as string));
     return top !== null && checkouts.includes(top);
   });
 }
 
 /**
- * Move the apps `names`, or every app without one, from the workspace `source` to that of `context`.
- * The same call finishes an interrupted move. `wrote` is a test hook, called with the name of each
- * write.
+ * Move the projects `names`, or every project without one, from the workspace `source` to that of
+ * `context`. The same call finishes an interrupted move. `wrote` is a test hook, called with the
+ * name of each write.
  */
-export async function moveApps(
+export async function moveProjects(
   context: StoreServiceContext,
   source: Layout,
   names: readonly string[],
@@ -505,20 +532,20 @@ export async function moveApps(
   if (sourceRoot === targetRoot) {
     throw new StoreError("move-same-workspace");
   }
-  // As `app add`: the operator or a session of the receiving root's app.
+  // As `project add`: the operator or a session of the receiving root's project.
   const actor = callerIn(writtenRegistry(target), context.env, target);
   rootCaller(target, actor);
   return withStore(from, (store) =>
     withStore(context, async (targetStore) => {
       const pending = pendingMove(source, store);
-      const apps = movedApps(source.config, pending, names, targetRoot);
-      // A resumed move reads a registry that may still hold sessions of the apps.
+      const projects = movedProjects(source.config, pending, names, targetRoot);
+      // A resumed move reads a registry that may still hold sessions of the projects.
       const registry =
         pending === undefined && existsSync(source.registryFile)
           ? currentRegistry(from)
           : writtenRegistry(source);
-      const sessions = (registry?.sessions ?? []).filter(({ crew }) =>
-        apps.some((app) => appKey(app, crew)),
+      const sessions = (registry?.sessions ?? []).filter(({ address }) =>
+        projects.some((project) => projectKey(project, address)),
       );
       const states = await sessionStates(from, sessions);
       const busy = [...states].filter(([, state]) => reachable(state)).map(([name]) => name);
@@ -533,7 +560,7 @@ export async function moveApps(
           applyMove(
             context,
             { source: one, target: two },
-            { actor, apps, pending, registry, sessions },
+            { actor, pending, projects, registry, sessions },
             wrote,
           ),
       );

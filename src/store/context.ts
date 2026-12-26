@@ -2,8 +2,8 @@ import { claudeProjectsDir, clearChain } from "../adapters/claude/lineage.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { JsonFileError } from "../core/files/durable.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
-import { moveSession } from "../registry/crews.ts";
 import { LINEAGE_DEPTH, type Registry, type SessionRecord } from "../registry/schema.ts";
+import { moveSession } from "../registry/sessions.ts";
 import { readRegistry, RevisionConflict, updateRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
@@ -55,13 +55,13 @@ export function registryConflict(error: unknown): unknown {
 
 /**
  * The validated registry, empty without a registry file. An invalid one refuses
- * `registry-invalid` and a session of a crew the configuration no longer declares
- * `registry-crew-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
+ * `registry-invalid` and a session of a role the configuration no longer declares
+ * `registry-role-unconfigured`; a file that cannot be read is the transient `registry-unavailable`.
  *
- * When the caller is a Claude conversation no session has, and its transcripts prove it was cleared,
- * in one or more steps, from a session's conversation, that session moves to the new conversation
- * first, so the first command after /clear, whichever it is, acts as the session. `cleared` names
- * the conversation it moved from.
+ * When the caller is a Claude conversation no session has, and its transcripts prove it was
+ * cleared, in one or more steps, from a session's conversation, that session moves to the new
+ * conversation first, so the first command after /clear, whichever it is, acts as the session.
+ * `cleared` names the conversation it moved from.
  */
 export function registry(
   context: Pick<StoreServiceContext, "clock" | "env" | "layout">,

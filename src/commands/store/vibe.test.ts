@@ -11,19 +11,19 @@ import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { cliAt } from "../../testCli.ts";
-import type { CrewListEntry } from "../crewList.ts";
+import type { RoleEntry } from "../sessionList.ts";
 
-const CREW = `${GAME}/tech`;
+const ADDRESS = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
-const ACTOR = { crew: CREW, conversation: VIBE };
+const ACTOR = { address: ADDRESS, conversation: VIBE };
 
-/** The tech crew's only session is on Vibe. */
+/** The tech role's only session is on Vibe. */
 function setup() {
   const fixture = storeFixture((sessions) => {
-    const others = sessions.filter(({ crew }) => crew !== CREW);
+    const others = sessions.filter(({ address }) => address !== ADDRESS);
     sessions.splice(0, sessions.length, ...others, {
       conversation: VIBE,
-      crew: CREW,
+      address: ADDRESS,
       harness: "vibe",
     });
   });
@@ -39,15 +39,15 @@ describe("Vibe harness core", () => {
   it("lists a registered Vibe ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
     const { layout, read, run } = setup();
     const before = readRegistry(layout);
-    const { crews } = (await run(["crew", "list"])).json as { crews: CrewListEntry[] };
-    expect(crews.find(({ address }: { address: string }) => address === CREW)).toMatchObject({
+    const { roles } = (await run(["session", "list"])).json as { roles: RoleEntry[] };
+    expect(roles.find(({ address }: { address: string }) => address === ADDRESS)).toMatchObject({
       sessions: [{ conversation: VIBE, harness: "vibe", frontend: null }],
     });
-    expect((await run(["crew", "check", CREW])).json).toMatchObject({
+    expect((await run(["session", "check", ADDRESS])).json).toMatchObject({
       // No start hook has run for it yet.
       sessions: [{ conversation: VIBE, exists: false, harness: "vibe", running: false }],
     });
-    expect((await run(["crew", "join", CREW], { VIBE_SESSION: "1" })).err).toContain(
+    expect((await run(["session", "join", ADDRESS], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
     );
     expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
@@ -58,7 +58,7 @@ describe("Vibe harness core", () => {
     expect(read((store) => store.events())).toEqual([]);
   });
 
-  it("keeps inbox messages durable and a crew without a running session out of the failure streak", async () => {
+  it("keeps inbox messages durable and a role without a running session out of the failure streak", async () => {
     const { layout } = setup();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const connect = vi.fn();
@@ -70,17 +70,17 @@ describe("Vibe harness core", () => {
       ]) {
         sendMessage(
           store,
-          { crew: "game-coordinator", conversation: COORDINATOR },
-          { id, body: "Manual inbox", to: CREW },
+          { address: "game-coordinator", conversation: COORDINATOR },
+          { id, body: "Manual inbox", to: ADDRESS },
         );
         // eslint-disable-next-line no-await-in-loop
-        const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, CREW);
+        const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, ADDRESS);
         expect(result).toMatchObject({ reason: "session-not-running", status: "refused" });
       }
       expect(connect).not.toHaveBeenCalled();
       expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
-      expect(store.index.get("wake_failures", [CREW])).toBeUndefined();
-      expect(store.index.get("wake_state", [CREW, "archie-tech"])).toBeUndefined();
+      expect(store.index.get("wake_failures", [ADDRESS])).toBeUndefined();
+      expect(store.index.get("wake_state", [ADDRESS, "archie-tech"])).toBeUndefined();
       expect(takeAll(store, ACTOR).messages).toHaveLength(3);
     } finally {
       store.close();

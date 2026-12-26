@@ -49,8 +49,8 @@ describe("dist/cli.js", () => {
   it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
     const base = mkdtempSync(join(tmpdir(), "ck-pinned-"));
     try {
-      const project = join(base, "project");
-      const pinned = join(project, "node_modules/@andornaut/coordination-kit");
+      const workspace = join(base, "workspace");
+      const pinned = join(workspace, "node_modules/@andornaut/coordination-kit");
       mkdirSync(join(pinned, "dist"), { recursive: true });
       writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
       writeFileSync(
@@ -66,42 +66,42 @@ describe("dist/cli.js", () => {
         });
         return [status, stdout];
       };
-      expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
-      expect(run(base, ["status", "--root", "project"])).toEqual([
+      expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
+      expect(run(base, ["status", "--root", "workspace"])).toEqual([
         3,
-        "pinned status --root project\n",
+        "pinned status --root workspace\n",
       ]);
-      expect(run(base, ["status"], { COORDINATION_KIT_ROOT: project })).toEqual([
+      expect(run(base, ["status"], { COORDINATION_KIT_ROOT: workspace })).toEqual([
         3,
         "pinned status\n",
       ]);
-      // An app's checkout has the copy of the workspace that its link names.
-      const app = join(base, "app");
-      mkdirSync(join(app, ".git"), { recursive: true });
-      mkdirSync(join(app, ".coordination-kit"));
+      // A project's checkout has the copy of the workspace that its link names.
+      const project = join(base, "project");
+      mkdirSync(join(project, ".git"), { recursive: true });
+      mkdirSync(join(project, ".coordination-kit"));
       writeFileSync(
-        join(app, ".coordination-kit/workspace.json"),
-        '{"root":"../project","schema":1}',
+        join(project, ".coordination-kit/workspace.json"),
+        '{"root":"../workspace","schema":1}',
       );
       writeFileSync(
-        join(project, "coordination-kit.json"),
-        '{"apps":{"app":{"path":"../app"}},"schema":3}',
+        join(workspace, "coordination-kit.json"),
+        '{"projects":{"project":{"path":"../project"}},"schema":4}',
       );
-      expect(run(app, ["status"])).toEqual([3, "pinned status\n"]);
-      rmSync(join(project, "coordination-kit.json"));
+      expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
+      rmSync(join(workspace, "coordination-kit.json"));
       // Only init of a newer copy runs itself, so that it can upgrade the root.
       const pin = (version: string) =>
         writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));
       pin("1.0.0");
-      expect(run(project, ["init"])[1]).not.toContain("pinned");
-      expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
+      expect(run(workspace, ["init"])[1]).not.toContain("pinned");
+      expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
       pin("999.0.0");
-      expect(run(project, ["init"])).toEqual([3, "pinned init\n"]);
+      expect(run(workspace, ["init"])).toEqual([3, "pinned init\n"]);
       // Without a pinned copy, and as that copy itself, it runs.
       expect(run(base, ["--version"])[0]).toBe(0);
       copyFileSync(cli, join(pinned, "dist/cli.js"));
       const own = spawnSync(process.execPath, [join(pinned, "dist/cli.js"), "--version"], {
-        cwd: project,
+        cwd: workspace,
         encoding: "utf8",
       });
       expect([own.status, own.stderr]).toEqual([0, ""]);

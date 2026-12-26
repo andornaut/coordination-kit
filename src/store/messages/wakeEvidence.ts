@@ -110,10 +110,12 @@ export function firstMessageWake(
   return { blocker, outcome, reason, wake };
 }
 
-/** A session whose latest wake was refused because its wake server runs code no longer installed. */
+/**
+ * A session whose latest wake was refused because its wake server runs code no longer installed.
+ */
 export interface StaleServer {
   readonly session: string;
-  readonly crew: string;
+  readonly address: string;
   readonly wake: string;
   readonly at: string;
 }
@@ -129,16 +131,16 @@ export function staleServers(store: Reader): StaleServer[] {
   return [...latest.values()]
     .filter(({ detail, outcome }) => outcome === "refused" && detail === "wake-server-stale")
     .map((row) => ({
+      address: row.address as string,
       at: String(row.completed_at ?? row.at),
-      crew: row.crew as string,
       session: row.session as string,
       wake: row.id as string,
     }))
     .sort((left, right) => left.session.localeCompare(right.session));
 }
 
-export function unreadMessages(store: Reader, crew: string | null): UnreadMessage[] {
-  const unread = waitingRows(store, crew, ["sent"]);
+export function unreadMessages(store: Reader, address: string | null): UnreadMessage[] {
+  const unread = waitingRows(store, address, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));
   const latest = new Map<string, ProjectionRow>();
   for (const row of store.index.rows("message_wakes")) {
@@ -151,10 +153,10 @@ export function unreadMessages(store: Reader, crew: string | null): UnreadMessag
     ...senderOf(row),
     id: row.id as string,
     session: (row.session as string | null) ?? null,
-    to: row.to_crew as string,
+    to: row.to_address as string,
     wake: evidence(
       store,
-      row.to_crew as string,
+      row.to_address as string,
       "sent",
       withAttempt(store, latest.get(row.id as string)),
     ),

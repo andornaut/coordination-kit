@@ -1,22 +1,22 @@
-// The `status` report: what waits for the user or a crew, the sessions, the work of each app and what
-// could not be read. What the launch layer and Delivery Kit show comes in as data.
-import { resolveTargetList, splitCrewKey } from "../core/address.ts";
+// The `status` report: what waits for the user or a role, the sessions, the work of each project
+// and what could not be read. What the launch layer and Delivery Kit show comes in as data.
+import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
-import { crewKeys } from "../core/configuration/config.ts";
-import { type Layout, rootApp } from "../core/configuration/layout.ts";
+import { roleAddresses } from "../core/configuration/config.ts";
+import { type Layout, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
-import { appOfCrewKey } from "../work/apps.ts";
-import { type AppDelivery, type AppWork, readAppWork } from "./appWork.ts";
+import { projectOfRole } from "../work/projects.ts";
 import { collectInventory } from "./inventory.ts";
+import { type ProjectDelivery, type ProjectWork, readProjectWork } from "./projectWork.ts";
 import type { StatusSession } from "./sessions.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 6;
+const STATUS_SCHEMA = 7;
 
-/** What waits in the store for the crews that a report covers. Null is unknown. */
+/** What waits in the store for the roles that a report covers. Null is unknown. */
 export interface Attention {
   readonly store: StoreWorkSnapshot["state"];
   readonly pendingQuestions: readonly QuestionView[] | null;
@@ -35,7 +35,7 @@ export interface StatusParts {
   readonly sessions: readonly StatusSession[];
   readonly runner: Runner;
   /** Null when Delivery Kit could not say what is deployed. */
-  readonly deliveries: readonly AppDelivery[] | null;
+  readonly deliveries: readonly ProjectDelivery[] | null;
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
@@ -43,9 +43,13 @@ export interface StatusParts {
 export interface StatusReport {
   readonly schema: typeof STATUS_SCHEMA;
   readonly root: string;
-  /** Each `APP` for the whole app or `APP/CREW` for one crew; empty for every app. */
+  /**
+   * Each `PROJECT` for the whole project or `PROJECT/ROLE` for one role; empty for every project.
+   */
   readonly addresses: readonly string[];
-  /** Whether every source was read. If not, a problem whose code ends in `-unavailable` says which. */
+  /**
+   * Whether every source was read. If not, a problem whose code ends in `-unavailable` says which.
+   */
   readonly complete: boolean;
   /** Whether workspace wakes are paused (`wake pause`). */
   readonly wakes: { readonly paused: boolean };
@@ -54,69 +58,73 @@ export interface StatusReport {
   readonly unread: Attention["unread"];
   readonly sessions: readonly StatusSession[];
   readonly runner: Runner;
-  readonly work: readonly AppWork[];
+  readonly work: readonly ProjectWork[];
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
 }
 
-/** The crews that `addresses` select, or every crew without one. */
-export function selectedCrews(layout: Layout, addresses: readonly string[]): string[] {
+/** The roles that `addresses` select, or every role without one. */
+export function selectedRoles(layout: Layout, addresses: readonly string[]): string[] {
   const { config } = layout;
   return addresses.length === 0
-    ? crewKeys(config).sort()
-    : resolveTargetList(config.apps, addresses);
+    ? roleAddresses(config).sort()
+    : resolveTargetList(config.projects, addresses);
 }
 
 /**
- * Whether a crew that a record names is in the scope of `crews`. A crew that is no longer configured
- * belongs to the root app, if there is one, which is in scope with all its crews.
+ * Whether a role that a record names is in the scope of `roles`. A role that is no longer
+ * configured belongs to the root project, if there is one, which is in scope with all its roles.
  */
-function scopeOf(layout: Layout, crews: readonly string[]): (crew: string) => boolean {
-  const apps = Object.entries(layout.config.apps).map(([id, entry]) => ({
-    crews: entry.crews,
+function scopeOf(layout: Layout, roles: readonly string[]): (address: string) => boolean {
+  const projects = Object.entries(layout.config.projects).map(([id, entry]) => ({
     id,
+    roles: entry.roles,
   }));
-  const all = apps.every((app) => app.crews.every((crew) => crews.includes(crew)));
-  return (crew) => {
-    const id = appOfCrewKey(apps, crew)?.id ?? rootApp(layout);
-    const app = apps.find((entry) => entry.id === id);
-    return all || crews.includes(crew) || app?.crews.every((key) => crews.includes(key)) === true;
+  const all = projects.every((project) =>
+    project.roles.every((address) => roles.includes(address)),
+  );
+  return (address) => {
+    const id = projectOfRole(projects, address)?.id ?? rootProject(layout);
+    const project = projects.find((entry) => entry.id === id);
+    return (
+      all || roles.includes(address) || project?.roles.every((key) => roles.includes(key)) === true
+    );
   };
 }
 
-/** The pending questions, unread messages and stale wake servers of `crews`. */
+/** The pending questions, unread messages and stale wake servers of `roles`. */
 export function readAttention(
   layout: Layout,
-  crews: readonly string[],
+  roles: readonly string[],
   storeWork: StoreWorkSnapshot = readStoreWork(layout),
 ): Attention {
   const { questions, staleServers, state, unread } = storeWork;
-  const inScope = scopeOf(layout, crews);
+  const inScope = scopeOf(layout, roles);
   const read = state.status !== "unavailable";
   return {
     pendingQuestions: read
-      ? questions.filter(({ crew, state: at }) => at === "pending" && inScope(crew))
+      ? questions.filter(({ address, state: at }) => at === "pending" && inScope(address))
       : null,
-    // A crew no longer configured has no wake server to restart.
-    staleServers: staleServers.filter(({ crew }) => crews.includes(crew)),
+    // A role no longer configured has no wake server to restart.
+    staleServers: staleServers.filter(({ address }) => roles.includes(address)),
     store: state,
     unread: read ? unread.filter(({ to }) => inScope(to)) : null,
   };
 }
 
-/** The report on the crews that `addresses` select, from the store, Git and `parts`. */
+/** The report on the roles that `addresses` select, from the store, Git and `parts`. */
 export function collectStatus(
   git: GitRunner,
   layout: Layout,
   addresses: readonly string[],
   parts: StatusParts,
 ): StatusReport {
-  const crews = selectedCrews(layout, addresses);
+  const roles = selectedRoles(layout, addresses);
   const storeWork = readStoreWork(layout);
-  const { staleServers, ...attention } = readAttention(layout, crews, storeWork);
-  const apps = new Set(crews.map((crew) => splitCrewKey(crew).app));
-  const inventory = collectInventory(git, layout.root, { apps, storeWork });
-  const { unread, work } = readAppWork(git, inventory, parts.deliveries);
+  const { staleServers, ...attention } = readAttention(layout, roles, storeWork);
+  const projects = new Set(roles.map((address) => splitAddress(address).project));
+  const inventory = collectInventory(git, layout.root, { projects, storeWork });
+  const { unread, work } = readProjectWork(git, inventory, parts.deliveries);
   const names = new Set(parts.sessions.map(({ name }) => name));
   const problems: Problem[] = [
     ...(attention.store.status === "unavailable"
@@ -135,13 +143,13 @@ export function collectStatus(
         code: "wake-server-stale",
         message:
           "its wake server runs a version of the kit that is no longer installed. " +
-          `Reconnect /mcp in the session, or run crew restart --session ${session}`,
+          `Reconnect /mcp in the session, or run session restart --session ${session}`,
         subject: session,
       })),
-    ...unread.map(({ app, reason }) => ({
+    ...unread.map(({ project, reason }) => ({
       code: "work-unavailable",
       message: `its work could not be read: ${reason}`,
-      subject: app,
+      subject: project,
     })),
   ];
   return {

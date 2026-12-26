@@ -2,7 +2,7 @@
 // `status` reports whether wakes are paused.
 import type { Handler } from "../core/cli/io.ts";
 import { textOf } from "../core/cli/text.ts";
-import { crewKeys } from "../core/configuration/config.ts";
+import { roleAddresses } from "../core/configuration/config.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
@@ -23,12 +23,14 @@ function resumeText({
   wakes,
 }: {
   readonly paused: boolean;
-  readonly wakes: readonly { readonly crew: string; readonly status: string }[];
+  readonly wakes: readonly { readonly address: string; readonly status: string }[];
 }): string {
   return textOf([
     paused ? "Wakes are still paused" : "Wakes are on",
-    ...wakes.map(({ crew, status }) =>
-      status === "accepted" ? `Woke ${crew}` : `${crew} sees its messages at its next inbox check`,
+    ...wakes.map(({ address, status }) =>
+      status === "accepted"
+        ? `Woke ${address}`
+        : `${address} sees its messages at its next inbox check`,
     ),
   ]);
 }
@@ -44,7 +46,7 @@ export const wakePause: Handler = storeVerb(
 );
 
 /**
- * Resume workspace wakes, then wake each crew's sessions that have messages waiting. The store
+ * Resume workspace wakes, then wake each role's sessions that have messages waiting. The store
  * opens first, so a store that cannot be opened leaves wakes paused.
  */
 export async function resumeWakes(context: StoreServiceContext) {
@@ -57,19 +59,19 @@ export async function resumeWakes(context: StoreServiceContext) {
   const existing = Store.readLayout(layout);
   existing?.close();
   if (existing === null) {
-    return { paused: await resume(), wakes: [] };
+    return { paused: await resume(), schema: 2, wakes: [] };
   }
   return withStore(context, async (store) => {
     const paused = await resume();
     const wakes = [];
-    for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
+    for (const address of paused ? [] : roleAddresses(layout.config).sort()) {
       // eslint-disable-next-line no-await-in-loop
-      const wake = await wakeOwner(context, store, crew);
+      const wake = await wakeOwner(context, store, address);
       if (wake.status !== "none") {
-        wakes.push({ crew, ...wake });
+        wakes.push({ address, ...wake });
       }
     }
-    return { paused, wakes };
+    return { paused, schema: 2, wakes };
   });
 }
 

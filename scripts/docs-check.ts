@@ -96,7 +96,8 @@ export function docsFindings(root: string): DocsFinding[] {
           });
     }
   }
-  // A packaged directory is one that holds a packaged file, such as docs/reference/ for commands.md.
+  // A packaged directory is one that holds a packaged file, such as docs/reference/ for
+  // commands.md.
   const included = manifestFiles(root).filter((entry) => !entry.startsWith("!"));
   const shipped = (target: string) =>
     included.some((entry) => entry === target || entry.startsWith(`${target}/`));

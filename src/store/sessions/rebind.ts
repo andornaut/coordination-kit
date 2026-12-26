@@ -5,9 +5,9 @@ import { realpathSync } from "node:fs";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
 import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
-import { crewWorkingDirectory } from "../../registry/crewDirectory.ts";
-import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/crews.ts";
+import { workingDirectory } from "../../registry/roleDirectory.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
+import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { ReasonedStoreError, StoreError } from "../types.ts";
@@ -23,21 +23,21 @@ interface RebindRequest {
 }
 
 /**
- * Whether the rebind `request` asks for is already done: `record`, as `crews` has it, moved from
- * `from` to `to`. A registry changed since `crews` was read is `registry-conflict`, a `to` another
+ * Whether the rebind `request` asks for is already done: `record`, as `roles` has it, moved from
+ * `from` to `to`. A registry changed since `roles` was read is `registry-conflict`, a `to` another
  * session has `caller-bound`, and a session that is not at `from` `rebind-source-mismatch`.
  */
 function rebindDone(
   context: StoreServiceContext,
   store: Store,
-  crews: Registry,
+  registered: Registry,
   record: SessionRecord,
   { from, name, to }: RebindRequest,
 ): boolean {
-  if (registry(context).revision !== crews.revision) {
+  if (registry(context).revision !== registered.revision) {
     throw new StoreError("registry-conflict");
   }
-  const other = sessionWithConversation(crews, "codex", to);
+  const other = sessionWithConversation(registered, "codex", to);
   if (other !== undefined && other.name !== name) {
     throw new StoreError("caller-bound");
   }
@@ -61,19 +61,19 @@ function rebindDone(
 }
 
 /**
- * Refuse unless Codex shows `to` as the thread a reset of `from` started in the crew's directory:
+ * Refuse unless Codex shows `to` as the thread a reset of `from` started in the role's directory:
  * `rebind-native-unavailable` when it cannot be asked, else `rebind-thread-unverified`.
  */
 async function requireResetThread(
   context: StoreServiceContext,
-  crew: string,
+  address: string,
   from: string,
   to: string,
 ): Promise<void> {
   let reason: string | null;
   try {
     const root = realpathSync(context.layout.root);
-    const cwd = realpathSync(crewWorkingDirectory(root, context.layout.config, crew));
+    const cwd = realpathSync(workingDirectory(root, context.layout.config, address));
     const client = await connectCodex(context, 15_000);
     try {
       reason = await verifyResetThread(client, { cwd, from, root, thread: to });
@@ -97,15 +97,15 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
   if (from === to) {
     throw new ReasonedStoreError("conversation-id-invalid", "--from and --to must differ");
   }
-  const crews = registry(context);
-  const record = sessionNamed(crews, name);
+  const registered = registry(context);
+  const record = sessionNamed(registered, name);
   if (record === undefined) {
     throw new ReasonedStoreError("session-unknown", name);
   }
   if (record.harness !== "codex") {
     throw new StoreError("rebind-not-codex");
   }
-  const caller = identifyCaller(crews, context.env, context.layout);
+  const caller = identifyCaller(registered, context.env, context.layout);
   if (
     !isOperator(caller) &&
     ((caller as SessionActor).session !== name ||
@@ -113,26 +113,26 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
   ) {
     throw new StoreError("owner-mismatch");
   }
-  const crew = record.crew;
+  const address = record.address;
   const key = `rebind:${to}`;
   return withStore(context, async (store) => {
-    const check = () => rebindDone(context, store, crews, record, request);
+    const check = () => rebindDone(context, store, registered, record, request);
     const output = (revision: number, seq: number, duplicate: boolean) => ({
+      address,
       bound: !duplicate,
       conversation: to,
-      crew,
       duplicate,
       harness: "codex" as const,
       registry: { revision },
       replaced: { from, revision },
-      schema: 1 as const,
+      schema: 2 as const,
       seq,
       session: name,
     });
     const start = () =>
       recordSession(
         store,
-        { conversation: to, crew },
+        { address, conversation: to },
         { harness: "codex", key, replaced: from, session: name, version: request.version },
       );
     const retrySeq = store.transaction(() => {
@@ -151,13 +151,13 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
       return start().seq;
     });
     if (retrySeq !== undefined) {
-      return output(crews.revision, retrySeq, true);
+      return output(registered.revision, retrySeq, true);
     }
-    await requireResetThread(context, crew, from, to);
+    await requireResetThread(context, address, from, to);
     return store.transaction(() => {
       check();
       const event = start();
-      const next = writeRegistry(context, crews, (draft) => {
+      const next = writeRegistry(context, registered, (draft) => {
         moveSession(draft, name, to, { field: "codexResetFrom", from: [from] });
       });
       return output(next.revision, event.seq, false);
@@ -187,8 +187,8 @@ export async function storeFrontendRebind(
 ): Promise<{ readonly session: string } | null> {
   const { from, frontend, to } = request;
   for (let attempt = 1; ; attempt++) {
-    const crews = registry(context);
-    const pi = crews.sessions.filter(({ harness }) => harness === "pi");
+    const registered = registry(context);
+    const pi = registered.sessions.filter(({ harness }) => harness === "pi");
     if (pi.some((each) => each.conversation === to || (each.clearedFrom ?? []).includes(to))) {
       return null;
     }
@@ -205,14 +205,14 @@ export async function storeFrontendRebind(
     ) {
       throw new StoreError("rebind-frontend-mismatch");
     }
-    const { conversation, crew, name } = record;
+    const { address, conversation, name } = record;
     try {
       // eslint-disable-next-line no-await-in-loop
       return await withStore(context, (store) =>
         store.transaction(() => {
           recordSession(
             store,
-            { conversation: to, crew },
+            { address, conversation: to },
             {
               harness: "pi",
               key: `rebind:${to}`,
@@ -221,7 +221,7 @@ export async function storeFrontendRebind(
               version: request.version,
             },
           );
-          writeRegistry(context, crews, (draft) => {
+          writeRegistry(context, registered, (draft) => {
             moveSession(draft, name, to, { field: "clearedFrom", from: from.slice(index) });
           });
           return { session: name };

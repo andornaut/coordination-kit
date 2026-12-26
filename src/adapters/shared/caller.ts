@@ -9,10 +9,13 @@ export const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> 
   "pi-roam": "PI_ROAM_SESSION_ID",
 };
 
-/** Every variable that ties a process to a conversation. A process for another one must not have them. */
+/**
+ * Every variable that ties a process to a conversation. A process for another one must not have
+ * them.
+ */
 export const CALLER_VARIABLES: readonly string[] = [
   ...Object.values(CONVERSATION_VARIABLES),
-  "COORDINATION_KIT_VIBE_CREW",
+  "COORDINATION_KIT_VIBE_ADDRESS",
   "PI_SESSION_FILE",
   "VIBE_SESSION",
 ];

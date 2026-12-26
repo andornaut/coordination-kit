@@ -5,26 +5,26 @@ import { describe, expect, it } from "vitest";
 
 import { makeFixture, writeFixtureJson } from "../testFixtures.ts";
 import {
-  appCrewKeys,
-  crewKeys,
   loadLayout,
-  projectApp,
-  projectSettings,
-  rootApp,
+  projectAddresses,
+  roleAddresses,
+  rootProject,
+  standaloneProject,
+  standaloneSettings,
 } from "./layout.ts";
 
-const appConfig = {
-  apps: {
+const projectConfig = {
+  projects: {
     coordinator: { path: ".", short: "coord" },
     dashboard: {
-      defaultCrew: "tech",
+      defaultRole: "tech",
       name: "Dashboard",
       short: "dash",
       path: "../dashboard",
-      crews: ["operator", "tech"],
+      roles: ["operator", "tech"],
     },
   },
-  schema: 3,
+  schema: 4,
 } as const;
 
 describe("layout", () => {
@@ -32,7 +32,7 @@ describe("layout", () => {
     const { root } = makeFixture();
     const configFile = join(root, "coordination-kit.json");
     const state = join(root, ".coordination-kit");
-    writeFixtureJson(configFile, appConfig);
+    writeFixtureJson(configFile, projectConfig);
 
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
@@ -40,16 +40,16 @@ describe("layout", () => {
       registryFile: join(state, "registry.json"),
       varDir: state,
     });
-    expect(crewKeys(layout.config)).toEqual([
+    expect(roleAddresses(layout.config)).toEqual([
       "coordinator",
       "dashboard/operator",
       "dashboard/tech",
     ]);
-    expect(appCrewKeys(layout.config, "dashboard")).toEqual([
+    expect(projectAddresses(layout.config, "dashboard")).toEqual([
       "dashboard/operator",
       "dashboard/tech",
     ]);
-    expect(projectApp(layout)).toBeNull();
+    expect(standaloneProject(layout)).toBeNull();
     expect(existsSync(layout.varDir)).toBe(false);
   });
 
@@ -59,30 +59,30 @@ describe("layout", () => {
     expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
   });
 
-  it("treats one app at the root as a single project", () => {
+  it("treats one project at the root as a standalone root", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
-      apps: { dashboard: { path: ".", short: "dash" } },
+      projects: { dashboard: { path: ".", short: "dash" } },
       review: [],
-      schema: 3,
+      schema: 4,
     });
     const layout = loadLayout(root);
-    expect(projectApp(layout)).toBe("dashboard");
-    expect(projectSettings(layout)?.project).toEqual({ id: "dashboard", crews: ["dashboard"] });
+    expect(standaloneProject(layout)).toBe("dashboard");
+    expect(standaloneSettings(layout)?.project).toEqual({ id: "dashboard", roles: ["dashboard"] });
   });
 
-  it("finds the root app by its normalized path", () => {
+  it("finds the root project by its normalized path", () => {
     const at = (paths: Record<string, string>) =>
-      rootApp({
+      rootProject({
         config: {
-          apps: Object.fromEntries(
+          projects: Object.fromEntries(
             Object.entries(paths).map(([id, path]) => [
               id,
               {
-                defaultCrew: id,
+                defaultRole: id,
                 name: id,
                 path,
-                crews: [id],
+                roles: [id],
                 short: id,
                 summaries: { maxFileKB: 10, maxTotalKB: 100 },
                 workSync: false,
@@ -91,20 +91,20 @@ describe("layout", () => {
           ),
         },
       });
-    for (const path of [".", "./", "apps/..", "./apps/../"]) {
+    for (const path of [".", "./", "projects/..", "./projects/../"]) {
       expect(at({ coordinator: path, game: "../game" }), path).toBe("coordinator");
     }
     expect(at({ coordinator: "..", game: "../game" })).toBeNull();
     expect(at({ coordinator: ".", other: "./" })).toBeNull();
     expect(
-      projectApp({
+      standaloneProject({
         config: {
-          apps: {
+          projects: {
             only: {
-              defaultCrew: "only",
+              defaultRole: "only",
               name: "only",
               path: "./",
-              crews: ["only"],
+              roles: ["only"],
               short: "only",
               summaries: { maxFileKB: 10, maxTotalKB: 100 },
               workSync: false,

@@ -1,12 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Install an empty CLI of the kit NAME, such as `coordination-kit`, at ROOT and return its path. */
+/**
+ * Install an empty CLI of the kit NAME, such as `coordination-kit`, at ROOT and return its path.
+ */
 export function installKit(
   root: string,
   name = "coordination-kit",
-  version = name === "delivery-kit" ? "31.0.0" : "32.2.0",
-  contract = 4,
+  version = name === "delivery-kit" ? "33.0.0" : "34.0.0",
+  contract = 5,
 ): string {
   const directory = join(root, "node_modules/@andornaut", name);
   const cli = join(directory, "dist/cli.js");

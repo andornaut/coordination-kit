@@ -129,7 +129,12 @@ describe("summary start and close", () => {
     const one = await start(fixture, "--limit", "1");
     expect(one).toMatchObject({
       code: EXIT_OK,
-      json: { app: KIT, resumed: false, limits: { maxFileKB: 10, maxTotalKB: 100 }, remaining: 2 },
+      json: {
+        project: KIT,
+        resumed: false,
+        limits: { maxFileKB: 10, maxTotalKB: 100 },
+        remaining: 2,
+      },
     });
     expect(ids(one.json)).toEqual(["sk-0003"]);
     const written = readFileSync(join(fixture.kit, "docs/summaries/README.md"), "utf8");
@@ -319,18 +324,18 @@ describe("summary start and close", () => {
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     finishWork(
       store,
-      { conversation: IDS.kit, crew: KIT },
+      { conversation: IDS.kit, address: KIT },
       { owner: KIT, ref: { id: "sk-0003", repository: KIT } },
     );
     store.close();
     commit(fixture.kit, "Delete", { [DOC("sk-0003")]: null, [DOC("sk-0004")]: null });
     const listed = () =>
       collectInventory(kit.git, fixture.root)
-        .items.filter(({ app }) => app === KIT)
+        .items.filter(({ project }) => project === KIT)
         .map(({ id, milestone }) => `${id} ${milestone}`);
     const remove = async () => {
       const io = liveIo(fixture, fixture.root);
-      return { code: await main(io, ["app", "remove", KIT]), err: io.output().err };
+      return { code: await main(io, ["project", "remove", KIT]), err: io.output().err };
     };
     expect(listed()).toContain("sk-0004 in-progress");
     expect((await remove()).err).toContain("sk-0004");
@@ -351,9 +356,9 @@ describe("summary start and close", () => {
     const config = JSON.parse(
       readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"),
     ) as {
-      apps: Record<string, object>;
+      projects: Record<string, object>;
     };
-    config.apps[KIT] = { ...config.apps[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
+    config.projects[KIT] = { ...config.projects[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
     commit(fixture.root, "Lower the limits", { "coordination-kit.json": JSON.stringify(config) });
     summarized(fixture, "sk-0001, sk-0003 to sk-0004", {
       "docs/summaries/extra.md": "No front matter.\n",
@@ -553,8 +558,8 @@ describe("summary start and close", () => {
     const fixture = closedFixture();
     const config = JSON.parse(
       readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"),
-    ) as { apps: Record<string, object> };
-    config.apps[KIT] = { ...config.apps[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
+    ) as { projects: Record<string, object> };
+    config.projects[KIT] = { ...config.projects[KIT], summaries: { maxFileKB: 1, maxTotalKB: 1 } };
     commit(fixture.root, "Lower the limits", { "coordination-kit.json": JSON.stringify(config) });
     const long = (size: number) =>
       summary(`- ${"x".repeat(size - summary("-  (sk-0003)\n").length)} (sk-0003)\n`);

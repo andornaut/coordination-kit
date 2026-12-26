@@ -1,5 +1,5 @@
-// Test scaffolding for the Claude adapter: a scratch game-coordinator, the app at `.` whose crew
-// receives wake failure reports, with a registry, and wake servers that count as running. Used
+// Test scaffolding for the Claude adapter: a scratch game-coordinator, the project at `.` whose
+// role receives wake failure reports, with a registry, and wake servers that count as running. Used
 // only by tests.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { onTestFinished } from "vitest";
 import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR, makeFixture, TEST_NOW } from "../../core/testFixtures.ts";
-import { sessionNamed } from "../../registry/crews.ts";
+import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { fixtureSessions, registerSessions } from "../../registry/testRegistry.ts";
 import { type WakeServerStatus, writeWakeServerStatus } from "../shared/wakeServer.ts";
@@ -75,12 +75,12 @@ export async function runningServer(
   });
   const record = sessionNamed(readRegistry(layout), session)!;
   const written: WakeServerStatus = {
+    address: record.address,
     argv: [process.execPath, entry, "wake", "serve"],
     conversation: record.conversation,
-    crew: record.crew,
     distSha256: SOURCE_DIGEST,
     pid: child.pid!,
-    schema: 3,
+    schema: 4,
     session,
     startedAt: TEST_NOW,
     version: "0.0.0",

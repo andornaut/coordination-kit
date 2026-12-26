@@ -1,5 +1,5 @@
-// A workspace whose tmux server, process table and harness frontends are simulated, so that the commands run
-// for real against them.
+// A workspace whose tmux server, process table and harness frontends are simulated, so that the
+// commands run for real against them.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { virtualClock } from "./clock.ts";
 import type { command as commandOf } from "./command.ts";
 import {
   coordinationKit,
-  type FixtureCrew,
+  type FixtureRole,
   type FixtureState,
   type Message,
 } from "./coordinationKit.ts";
@@ -111,12 +111,12 @@ const frontendArgs = (command: string): string[] => {
 };
 
 /**
- * A workspace of CREWS, whose directories exist, with no session running. SETTINGS are those of
+ * A workspace of ADDRESSES, whose directories exist, with no session running. SETTINGS are those of
  * `launch`.
  */
 export function workspace(
   t: TestContext,
-  crews: (root: string) => FixtureCrew[],
+  roles: (root: string) => FixtureRole[],
   settings: Record<string, unknown> = {},
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "launch-")));
@@ -127,14 +127,14 @@ export function workspace(
   const state: FixtureState = {
     revision: 1,
     codexControlSocket: SOCKET,
-    crews: crews(root),
+    roles: roles(root),
     root,
     send: (message) => {
       sent.push(message);
       return undefined;
     },
   };
-  for (const { cwd } of state.crews) {
+  for (const { cwd } of state.roles) {
     mkdirSync(cwd, { recursive: true });
   }
   const ck = coordinationKit(state);
@@ -169,7 +169,7 @@ export function workspace(
     if (found.harness === "vibe" || found.harness === "pi") {
       // The Vibe hook or the Pi extension records the session.
       const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
-      const member = state.crews
+      const member = state.roles
         .flatMap(({ sessions }) => sessions)
         .find((session) => session.conversation === conversation)!;
       const { cwd, pid, startTime } = process;

@@ -1,6 +1,6 @@
-// The configuration edits of `app add`, `app rename`, `crew rename`, `crew add`, `app remove` and a move:
-// each rewrites coordination-kit.json and the registry under the registry lock, once the file is as it
-// was read.
+// The configuration edits of `project add`, `project rename`, `role rename`, `role add`, `project
+// remove` and a move: each rewrites coordination-kit.json and the registry under the registry lock,
+// once the file is as it was read.
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 
 import type { Layout } from "../core/configuration/layout.ts";
@@ -35,13 +35,13 @@ export function withUnchangedConfig<T>(
   }
 }
 
-/** The raw configuration without `apps`. */
-export function withoutApps(
+/** The raw configuration without `projects`. */
+export function withoutProjects(
   raw: Record<string, unknown>,
-  apps: readonly string[],
+  projects: readonly string[],
 ): Record<string, unknown> {
-  const kept = Object.entries(raw.apps as object).filter(([id]) => !apps.includes(id));
-  return { ...raw, apps: Object.fromEntries(kept) };
+  const kept = Object.entries(raw.projects as object).filter(([id]) => !projects.includes(id));
+  return { ...raw, projects: Object.fromEntries(kept) };
 }
 
 /** Write the configuration `next`, keeping the file's mode. */

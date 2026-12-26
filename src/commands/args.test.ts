@@ -103,7 +103,7 @@ describe("the verb wrapper", () => {
   it.each([
     [["work", "show"], "WORK"],
     [["msg", "close"], "ID"],
-    [["crew", "rename", "archies-dog-walks/tech"], "APP/NEW"],
+    [["role", "rename", "archies-dog-walks/tech"], "PROJECT/NEW"],
     [["harness", "extension"], "HARNESS"],
   ] as const)("names the missing positional argument of %j", async (argv, name) => {
     const { root } = makeFixture();
@@ -117,7 +117,7 @@ describe("the verb wrapper", () => {
   });
 
   it.each([
-    ["crew", "leave"],
+    ["session", "leave"],
     ["work", "list"],
   ])("gives one message for a second positional argument to %s %s", async (...command) => {
     const { root } = makeFixture();
@@ -144,7 +144,7 @@ describe("the verb wrapper", () => {
     const text = await status();
     expect(text).toMatchObject({ code: EXIT_INVALID, err: "", json: null });
     expect(await status("--format", "text")).toEqual(text);
-    expect((await status("--format=json")).json).toMatchObject({ schema: 6 });
+    expect((await status("--format=json")).json).toMatchObject({ schema: 7 });
   });
 
   it("names an unknown command word and accepts --help anywhere before --", async () => {

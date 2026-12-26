@@ -1,14 +1,14 @@
-// The CI wait of `work close`: read every CI run the forge reports on a commit until none is
-// still running or the wait ends. A commit without runs passes once the forge has had time to
-// register them. A push of several commits runs CI on the last one only, and a newer push may cancel
-// the runs of an earlier one, so a commit without a complete result takes the reading of the first
-// later commit that has one. An app whose remote names no GitHub
-// repository has no CI to wait for.
+// The CI wait of `work close`: read every CI run the forge reports on a commit until none is still
+// running or the wait ends. A commit without runs passes once the forge has had time to register
+// them. A push of several commits runs CI on the last one only, and a newer push may cancel the
+// runs of an earlier one, so a commit without a complete result takes the reading of the first
+// later commit that has one. A project whose remote names no GitHub repository has no CI to wait
+// for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
-import { type App, appCheckout, appGitFailed, appRemote } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
+import { type Project, projectCheckout, projectGitFailed, projectRemote } from "./projects.ts";
 
 /** How long `work close` waits for CI by default. */
 export const CI_TIMEOUT_SECONDS = 1800;
@@ -42,10 +42,10 @@ const SYSTEM_CI_CLOCK: CiClock = {
 
 /**
  * Read the CI runs with `read` until none is pending, then return that reading. A reading without
- * runs is pending until `CI_NO_RUNS_SETTLE_SECONDS` have passed since the wait started. A reading at
- * the end of `timeoutSeconds` that is still pending is returned as is. A timeout of 0 reads once,
- * and a commit without runs then passes. A failed forge request is read again; the wait ends with the
- * failure after `CI_FAILED_READS` in a row, or when its time ends on one.
+ * runs is pending until `CI_NO_RUNS_SETTLE_SECONDS` have passed since the wait started. A reading
+ * at the end of `timeoutSeconds` that is still pending is returned as is. A timeout of 0 reads
+ * once, and a commit without runs then passes. A failed forge request is read again; the wait ends
+ * with the failure after `CI_FAILED_READS` in a row, or when its time ends on one.
  */
 export async function waitForCi(
   clock: CiClock,
@@ -97,10 +97,10 @@ export async function waitForCi(
 const decides = ({ runs, state }: ForgeCi) => runs.length > 0 && state !== "cancelled";
 
 /**
- * Reads the CI runs on `sha`, or when they do not decide those on the first of `later` that do. When
- * none does, the first cancelled reading is the result. A repeat starts at the commit that decided,
- * whose runs may be cancelled meanwhile, or at the newest one while none has runs, as only its push
- * may be recent.
+ * Reads the CI runs on `sha`, or when they do not decide those on the first of `later` that do.
+ * When none does, the first cancelled reading is the result. A repeat starts at the commit that
+ * decided, whose runs may be cancelled meanwhile, or at the newest one while none has runs, as only
+ * its push may be recent.
  */
 export function ciReader(
   read: (sha: string) => ForgeCi,
@@ -132,19 +132,19 @@ export function ciReader(
   };
 }
 
-/** The first commits after `sha` on the app's published default branch, oldest first. */
-function laterCommits(context: WorkContext, app: App, sha: string): string[] {
+/** The first commits after `sha` on the project's published default branch, oldest first. */
+function laterCommits(context: WorkContext, project: Project, sha: string): string[] {
   let listed: string;
   try {
-    listed = context.git(appCheckout(app), [
+    listed = context.git(projectCheckout(project), [
       "rev-list",
       "--reverse",
       "--ancestry-path",
-      `${sha}..refs/remotes/${appRemote(app)}/${app.branch}`,
+      `${sha}..refs/remotes/${projectRemote(project)}/${project.branch}`,
     ]);
   } catch (error) {
     // `work close` has read this branch already, so a failure here is Git's, not a missing branch.
-    throw appGitFailed(error);
+    throw projectGitFailed(error);
   }
   return listed
     .split("\n")
@@ -154,30 +154,30 @@ function laterCommits(context: WorkContext, app: App, sha: string): string[] {
 
 /**
  * Every CI run on `sha`, or on the first later commit with a complete result when it has none, once
- * none is still running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its remote names no
- * GitHub repository: then there is no CI to wait for.
- * A forge failure is refused with its code.
+ * none is still running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its
+ * remote names no GitHub repository: then there is no CI to wait for. A forge failure is refused
+ * with its code.
  */
 export async function defaultBranchCi(
   context: WorkContext,
-  app: App,
+  project: Project,
   sha: string,
   timeoutSeconds = CI_TIMEOUT_SECONDS,
 ): Promise<ForgeCi | undefined> {
-  if (app.remotes.length === 0) {
+  if (project.remotes.length === 0) {
     return undefined;
   }
   let found: RemoteForge;
   try {
-    found = remoteForge(context.git, appCheckout(app), appRemote(app));
+    found = remoteForge(context.git, projectCheckout(project), projectRemote(project));
   } catch (error) {
-    if (error instanceof StoreError && error.code === "app-forge-unconfigured") {
+    if (error instanceof StoreError && error.code === "project-forge-unconfigured") {
       return undefined;
     }
     throw error;
   }
   const forge = createForge(found);
-  const later = laterCommits(context, app, sha);
+  const later = laterCommits(context, project, sha);
   try {
     return await waitForCi(
       context.ciClock ?? SYSTEM_CI_CLOCK,

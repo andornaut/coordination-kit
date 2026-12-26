@@ -14,7 +14,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { COORDINATOR, storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, runCli, textAt } from "../../testCli.ts";
 
-const TECH_CREW = "archies-dog-walks/tech";
+const TECH_ADDRESS = "archies-dog-walks/tech";
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   return cliAt(root, cwd, { HOME: "/home/fixture", ...env });
@@ -27,7 +27,7 @@ function sessionName(layout: Layout, conversation: string): string {
 
 describe("msg send --workspace", () => {
   it("delivers between two roots, and the printed reply reaches the sender", async () => {
-    // Both roots have the same apps and conversations: neither takes the other's for its own.
+    // Both roots have the same projects and conversations: neither takes the other's for its own.
     const here = storeFixture();
     const there = storeFixture();
     const [hereRoot, thereRoot] = [realpathSync(here.root), realpathSync(there.root)];
@@ -39,7 +39,7 @@ describe("msg send --workspace", () => {
     expect(sent.code, sent.err).toBe(EXIT_OK);
     expect(sent.json).toMatchObject({
       duplicate: false,
-      message: { from: TECH_CREW, fromRoot: hereRoot, fromSession, to: "game-coordinator" },
+      message: { from: TECH_ADDRESS, fromRoot: hereRoot, fromSession, to: "game-coordinator" },
       wake: { status: "accepted" },
     });
     const wake = readWakeFile(wakeFilePath(there.layout, sessionName(there.layout, COORDINATOR)));
@@ -49,8 +49,8 @@ describe("msg send --workspace", () => {
     const id = (sent.json!.message as { id: string }).id;
     withStore(there.layout, (store) => {
       expect(store.event(`msg.sent:${id}`)).toMatchObject({
-        actor: { conversation: null, crew: ELSEWHERE },
-        payload: { from: ELSEWHERE, fromCrew: TECH_CREW, fromRoot: hereRoot, fromSession },
+        actor: { conversation: null, address: ELSEWHERE },
+        payload: { from: ELSEWHERE, fromAddress: TECH_ADDRESS, fromRoot: hereRoot, fromSession },
       });
     });
 
@@ -59,7 +59,7 @@ describe("msg send --workspace", () => {
     const inbox = await text("msg", "inbox");
     expect(inbox).toContain(
       [
-        `From: ${fromSession} of ${TECH_CREW} in ${hereRoot}`,
+        `From: ${fromSession} of ${TECH_ADDRESS} in ${hereRoot}`,
         `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
       ].join("\n"),
     );
@@ -73,7 +73,7 @@ describe("msg send --workspace", () => {
       [
         "Message",
         `ID: ${id}`,
-        `From: ${fromSession} of ${TECH_CREW} in ${hereRoot}`,
+        `From: ${fromSession} of ${TECH_ADDRESS} in ${hereRoot}`,
         `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
         "Sent: TIME",
         "State: taken by game-coordinator",
@@ -91,17 +91,17 @@ describe("msg send --workspace", () => {
     const shell = (...argv: string[]) =>
       runCli(outside, { HOME: "/home/fixture" }, ["--format=json", ...argv]);
     expect(
-      (await shell("msg", "send", "--workspace", there.root, "--to", TECH_CREW, "--body", "x"))
+      (await shell("msg", "send", "--workspace", there.root, "--to", TECH_ADDRESS, "--body", "x"))
         .json,
-    ).toMatchObject({ message: { from: OPERATOR, fromRoot: null, to: TECH_CREW } });
+    ).toMatchObject({ message: { from: OPERATOR, fromRoot: null, to: TECH_ADDRESS } });
     const session = sessionName(there.layout, TECH);
     const toSession = ["msg", "send", "--workspace", there.root, "--session"];
     expect((await shell(...toSession, session, "--body", "x")).json).toMatchObject({
-      message: { session, to: TECH_CREW },
+      message: { session, to: TECH_ADDRESS },
     });
-    const toHarness = ["--to", TECH_CREW, "--harness", "claude", "--body", "x"];
+    const toHarness = ["--to", TECH_ADDRESS, "--harness", "claude", "--body", "x"];
     expect((await shell(...toSession.slice(0, -1), ...toHarness)).json).toMatchObject({
-      message: { session, to: TECH_CREW },
+      message: { session, to: TECH_ADDRESS },
     });
     expect(await shell(...toSession, "nobody", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
@@ -125,30 +125,30 @@ describe("msg send --workspace", () => {
     const work = ["msg", "send", "--workspace", there.root, "--link", "work:ck-0001"];
     expect((await shell(...work, "--body", "x")).code).toBe(EXIT_USAGE);
 
-    // A root without an app at `.` names its crews; a root this version cannot read is refused.
+    // A root without a project at `.` names its roles; a root this version cannot read is refused.
     const bare = join(outside, "bare");
     mkdirSync(bare);
     execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: bare });
     writeFileSync(join(bare, ".gitignore"), "/.coordination-kit/\n");
     writeFixtureJson(join(bare, "coordination-kit.json"), {
-      apps: { a: { path: "../a" }, b: { crews: ["x", "y"], defaultCrew: "x", path: "../b" } },
-      schema: 3,
-    });
-    expect(await shell("msg", "send", "--workspace", "bare", "--body", "x")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"recipient-required","reason":"no app at the root: give --to","crews":["a","b/x","b/y"]}\n',
-    });
-    writeFixtureJson(join(bare, "coordination-kit.json"), {
-      apps: { a: { path: "." } },
+      projects: { a: { path: "../a" }, b: { roles: ["x", "y"], defaultRole: "x", path: "../b" } },
       schema: 4,
     });
     expect(await shell("msg", "send", "--workspace", "bare", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"workspace-unreadable","reason":"${bare}: /schema: must be 3"}\n`,
+      err: '{"error":"recipient-required","reason":"no project at the root: give --to","roles":["a","b/x","b/y"]}\n',
+    });
+    writeFixtureJson(join(bare, "coordination-kit.json"), {
+      projects: { a: { path: "." } },
+      schema: 3,
+    });
+    expect(await shell("msg", "send", "--workspace", "bare", "--body", "x")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: `{"error":"workspace-unreadable","reason":"${bare}: /schema: must be 4"}\n`,
     });
   });
 
-  it("sends from a session whose crew is unknown as an unknown session, never the operator", async () => {
+  it("sends from a session whose role is unknown as an unknown session, never the operator", async () => {
     const here = storeFixture();
     const there = storeFixture();
     const hereRoot = realpathSync(here.root);
@@ -183,7 +183,7 @@ describe("msg send --workspace", () => {
     expect(out).toContain(
       [
         `From: unknown session in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --to CREW --body TEXT`,
+        `Reply: msg send --workspace ${hereRoot} --to ADDRESS --body TEXT`,
       ].join("\n"),
     );
     expect(out).toMatch(/^From: unknown session\nSent: /mu);
@@ -205,7 +205,7 @@ describe("msg send --workspace", () => {
     const tech = cli(worktrees[0]!, here.base, { CLAUDE_CODE_SESSION_ID: TECH });
     const sent = await tech("msg", "send", "--workspace", worktrees[1]!, "--body", "x");
     expect(sent.json).toMatchObject({
-      message: { from: TECH_CREW, fromRoot: realpathSync(here.root) },
+      message: { from: TECH_ADDRESS, fromRoot: realpathSync(here.root) },
     });
     expect(existsSync(join(worktrees[1]!, ".coordination-kit"))).toBe(false);
     withStore(there.layout, (store) => {
@@ -223,7 +223,7 @@ describe("msg send --workspace", () => {
     const { base, root } = storeFixture();
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     expect((await tech("msg", "send", "--workspace", root, "--body", "x")).json).toMatchObject({
-      message: { from: TECH_CREW, fromRoot: null, senderVerification: "verified" },
+      message: { from: TECH_ADDRESS, fromRoot: null, senderVerification: "verified" },
     });
     // An unknown session there is never refused for its sender.
     const unbound = cli(root, base, {

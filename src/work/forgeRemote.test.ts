@@ -41,7 +41,7 @@ it("reads the configured remote URL and refuses a missing or unrecognized one", 
     provider: "github",
     repository: "example/product",
   });
-  expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("app-forge-unconfigured");
+  expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("project-forge-unconfigured");
   urls.upstream = "/srv/git/product.git";
-  expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("app-forge-unconfigured");
+  expect(() => remoteForge(git, "/checkout", "upstream")).toThrow("project-forge-unconfigured");
 });

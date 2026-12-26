@@ -4,13 +4,14 @@ import { sha256Hex } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
-import { CREW, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ADDRESS, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
-import { ITEM_ID } from "./apps.ts";
+import { ITEM_ID } from "./projects.ts";
 
 export interface Entry {
   at: string;
   kind: string;
+  /** An address, under the name that published journals have. */
   crew: string | null;
   data: JsonObject;
 }
@@ -61,7 +62,7 @@ function portable(kind: string, payload: JsonObject): JsonObject {
     : { ...data, parent: pick(data.parent as JsonObject, ["repository", "id"]) };
 }
 
-/** The app's items from the local store. */
+/** The project's items from the local store. */
 export function localItems(store: Store, repository: string): Journal {
   const items: Journal = new Map();
   for (const event of store.events({ kinds: Object.keys(fields) })) {
@@ -72,9 +73,9 @@ export function localItems(store: Store, repository: string): Journal {
     const id = payload.id as string;
     const item = items.get(id) ?? { entries: [] as Entry[], id, repository, schema: 1 };
     const data = portable(kind, payload);
-    const crew = actor.crew ?? (typeof payload.owner === "string" ? payload.owner : null);
-    // An item started or finished under both a former and the current app ID keeps the first. So
-    // does one recorded ready again: the summary and evidence that changed are not shared.
+    const crew = actor.address ?? (typeof payload.owner === "string" ? payload.owner : null);
+    // An item started or finished under both a former and the current project ID keeps the first.
+    // So does one recorded ready again: the summary and evidence that changed are not shared.
     if (
       kind !== "work.blocked" &&
       kind !== "work.unblocked" &&
@@ -102,7 +103,7 @@ function isRef(ref: { id: string; repository: string }): boolean {
 }
 
 /**
- * Validate an app's journal. An invalid item is `work-journal-invalid` with `ID: RULE` as its
+ * Validate a project's journal. An invalid item is `work-journal-invalid` with `ID: RULE` as its
  * reason, after `source:`, which names where the journal came from.
  */
 export function validate(items: Journal, repository: string, source: string) {
@@ -151,7 +152,7 @@ function validateItems(items: Journal, repository: string) {
       const { at, crew, data: p, kind } = entry;
       const rule = (text: string) => `${kind}: ${text}`;
       check(isShared(kind), id, rule("not a shared kind"));
-      check(typeof crew === "string" && CREW.test(crew), id, rule("crew is not a crew key"));
+      check(typeof crew === "string" && ADDRESS.test(crew), id, rule("crew is not an address"));
       check(new Date(at).toISOString() === at, id, rule("at is not a UTC timestamp"));
       check(!closed, id, rule("follows the close"));
       check(
@@ -174,9 +175,9 @@ function validateItems(items: Journal, repository: string) {
         }
         case "work.blocked":
           check(
-            p.blockOwner == null || CREW.test(p.blockOwner as string),
+            p.blockOwner == null || ADDRESS.test(p.blockOwner as string),
             id,
-            rule("blockOwner is not a crew key"),
+            rule("blockOwner is not an address"),
           );
           blocked = true;
           break;
@@ -240,10 +241,10 @@ export function renameJournal(renames: Renames, items: Journal): Journal {
       ...item,
       entries: item.entries.map((entry) => ({
         ...entry,
-        crew: entry.crew === null ? null : renames.crew(entry.crew),
+        crew: entry.crew === null ? null : renames.address(entry.crew),
         data: renamePayload(renames, entry.kind, entry.data),
       })),
-      repository: renames.app(item.repository),
+      repository: renames.project(item.repository),
     });
   }
   return renamed;
@@ -270,7 +271,10 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
       repository,
       ...(kind === "work.blocked" ? { reason: "Blocked in shared journal" } : {}),
     };
-    if (store.append({ actor: { conversation: null, crew }, at, key, kind, payload }).duplicate) {
+    if (
+      store.append({ actor: { address: crew, conversation: null }, at, key, kind, payload })
+        .duplicate
+    ) {
       throw new ReasonedStoreError("work-journal-conflict", id);
     }
   }

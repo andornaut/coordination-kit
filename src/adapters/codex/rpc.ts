@@ -29,7 +29,10 @@ export class RpcError extends Error {
   }
 }
 
-/** The control connection closed, refused the upgrade or sent a frame or message that is not JSON-RPC. */
+/**
+ * The control connection closed, refused the upgrade or sent a frame or message that is not
+ * JSON-RPC.
+ */
 class NativeConnectionError extends Error {
   constructor(message: string) {
     super(message);

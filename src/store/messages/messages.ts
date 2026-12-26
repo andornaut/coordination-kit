@@ -1,14 +1,14 @@
-// Messages over the store: sent to a crew, an item, one session or every session of a crew, taken
-// by the session that reads it with `msg inbox`, then closed by any session of the crew or the
+// Messages over the store: sent to a role, an item, one session or every session of a role, taken
+// by the session that reads it with `msg inbox`, then closed by any session of the role or the
 // operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
 // explicit sender, or the operator. Wakes are separate and never change message state.
 import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE } from "../../core/address.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
-import { crewSessions } from "../../registry/crews.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { crewNames } from "../../registry/store.ts";
+import { sessionsAt } from "../../registry/sessions.ts";
+import { sessionNamesAt } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { normalizeLinks } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
@@ -23,7 +23,7 @@ import {
 } from "../sessions/running.ts";
 import {
   type Actor,
-  CREW,
+  ADDRESS,
   ensure,
   type Json,
   type JsonObject,
@@ -52,8 +52,8 @@ function verifiedSender(
   row: Row,
 ): { readonly verified: boolean; readonly conversation: string | null } {
   const event = store.eventAt(Number(row.sent_seq));
-  const sender = row.from_crew as string;
-  const sent = event?.kind === "msg.sent" && event.actor.crew === sender && CREW.test(sender);
+  const sender = row.from_address as string;
+  const sent = event?.kind === "msg.sent" && event.actor.address === sender && ADDRESS.test(sender);
   const native =
     sent && isCanonicalUuid(event.actor.conversation) ? event.actor.conversation : null;
   return {
@@ -65,12 +65,12 @@ function verifiedSender(
 type Reader = Pick<Store, "index" | "event" | "eventAt">;
 
 /**
- * The sender as reads show it: a crew of this root, or of `fromRoot`, another workspace. A session
- * elsewhere whose crew is unknown reads as `ELSEWHERE`, with its root or null.
+ * The sender as reads show it: a role of this root, or of `fromRoot`, another workspace. A session
+ * elsewhere whose role is unknown reads as `ELSEWHERE`, with its root or null.
  */
 export function senderOf(row: Row): { readonly from: string; readonly fromRoot: string | null } {
   return {
-    from: ((row.from_sender as string | null | undefined) ?? row.from_crew) as string,
+    from: ((row.from_sender as string | null | undefined) ?? row.from_address) as string,
     fromRoot: (row.from_root as string | null | undefined) ?? null,
   };
 }
@@ -99,7 +99,7 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     state: row.state as MessageState,
     takenAt: nullable("taken_at"),
     takenBy: nullable("taken_by"),
-    to: row.to_crew as string,
+    to: row.to_address as string,
     ...(includeBody ? { body: row.body as string } : {}),
   };
 }
@@ -111,51 +111,51 @@ export function messageRow(store: Pick<Store, "index">, id: string): Row | undef
 /** Message rows in send order, optionally narrowed to a recipient and states. */
 export function messageRows(
   store: Pick<Store, "index">,
-  crew: string | null,
+  address: string | null,
   states?: readonly MessageState[],
 ): Row[] {
   return store.index
     .rows("messages")
     .filter(
       (row) =>
-        (crew === null || row.to_crew === crew) &&
+        (address === null || row.to_address === address) &&
         (states === undefined || states.includes(row.state as MessageState)),
     )
     .sort((a, b) => Number(a.sent_seq) - Number(b.sent_seq));
 }
 
-/** The crew's message rows that wait for a read: all but those for information only. */
+/** The role's message rows that wait for a read: all but those for information only. */
 export function waitingRows(
   store: Pick<Store, "index">,
-  crew: string | null,
+  address: string | null,
   states: readonly MessageState[],
 ): Row[] {
-  return messageRows(store, crew, states).filter((row) => row.fyi !== 1);
+  return messageRows(store, address, states).filter((row) => row.fyi !== 1);
 }
 
 interface SendInput {
   readonly id: string;
-  /** The crew's address. */
+  /** The role's address. */
   readonly to: string;
   readonly body: string;
   readonly links?: readonly MessageLink[];
-  /** The one session of the crew it is for. */
+  /** The one session of the role it is for. */
   readonly session?: string;
-  /** The `APP:WORK_ID` item of the crew it is for. */
+  /** The `PROJECT:WORK_ID` item of the role it is for. */
   readonly item?: string;
   /** For information only. */
   readonly fyi?: boolean;
-  /** The sending session's crew and root in another workspace; the actor is then `ELSEWHERE`. */
+  /** The sending session's role and root in another workspace; the actor is then `ELSEWHERE`. */
   readonly origin?: Origin;
 }
 
-/** A session of another workspace: its crew, its name and the absolute path of its root. */
+/** A session of another workspace: its role, its name and the absolute path of its root. */
 export interface Origin {
-  /** The session's crew, null when it could not be identified. */
-  readonly crew: string | null;
+  /** The session's role, null when it could not be identified. */
+  readonly address: string | null;
   /** The absolute path of its root, null without one. */
   readonly root: string | null;
-  /** The session's name, null with its crew. */
+  /** The session's name, null with its role. */
   readonly session: string | null;
 }
 
@@ -171,20 +171,20 @@ function bySession(actor: Actor): { readonly bySession?: string } {
 }
 
 /**
- * Commit the message from `actor.crew`. The same ID again from the same sender to the same crew,
+ * Commit the message from `actor.role`. The same ID again from the same sender to the same role,
  * session and item returns the stored message, whatever the new body, links and `fyi` (the first
  * write wins); any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
  * `body-secret`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
-  ensure(actor.crew !== null && CREW.test(actor.crew), "actor-invalid");
+  ensure(actor.address !== null && ADDRESS.test(actor.address), "actor-invalid");
   ensure(isCanonicalUuid(input.id), "id-invalid");
-  ensure(CREW.test(input.to), "crew-invalid");
+  ensure(ADDRESS.test(input.to), "address-invalid");
   const { origin } = input;
   ensure(
-    (origin === undefined) === (actor.crew !== ELSEWHERE) &&
+    (origin === undefined) === (actor.address !== ELSEWHERE) &&
       (origin === undefined ||
-        ((origin.crew === null || CREW.test(origin.crew)) &&
+        ((origin.address === null || ADDRESS.test(origin.address)) &&
           (origin.root === null || origin.root.startsWith("/")))),
     "actor-invalid",
   );
@@ -192,10 +192,10 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
       const same =
-        existing.from_crew === actor.crew &&
+        existing.from_address === actor.address &&
         (existing.from_root ?? null) === (origin?.root ?? null) &&
-        (existing.from_sender ?? null) === (origin?.crew ?? null) &&
-        existing.to_crew === input.to &&
+        (existing.from_sender ?? null) === (origin?.address ?? null) &&
+        existing.to_address === input.to &&
         (existing.session ?? null) === (input.session ?? null) &&
         (existing.item ?? null) === (input.item ?? null);
       if (!same) {
@@ -220,11 +220,11 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
         body: input.body,
         bodySha256: sha256Hex(input.body),
         createdAt: at,
-        from: actor.crew,
-        // Flat fields: a rename here maps `from`, `to`, `crew` and `bySession`, never the crew or
-        // the session of another root.
+        from: actor.address,
+        // Flat fields: a rename here maps `from`, `to`, `address` and `bySession`, never the role
+        // or the session of another root.
         ...bySession(actor),
-        ...(origin?.crew == null ? {} : { fromCrew: origin.crew }),
+        ...(origin?.address == null ? {} : { fromAddress: origin.address }),
         ...(origin?.root == null ? {} : { fromRoot: origin.root }),
         ...(origin?.session == null ? {} : { fromSession: origin.session }),
         id: input.id,
@@ -240,20 +240,20 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
 }
 
 /**
- * The crew's sessions, the lead first, read when called, and the state of each as read before.
+ * The role's sessions, the lead first, read when called, and the state of each as read before.
  * A session that left is stopped; one the states lack joined since, and its state is unknown.
  */
-export interface CrewState {
+export interface Members {
   readonly sessions: () => readonly string[];
   readonly running: ReadonlyMap<string, RunState>;
 }
 
 /**
- * The state of `name` among the crew's `sessions`: stopped for one not in the crew, which left,
+ * The state of `name` among the role's `sessions`: stopped for one not in the role, which left,
  * else as probed, else unknown for one the probe lacks, which joined since.
  */
-export function crewRunState(
-  members: CrewState,
+export function memberState(
+  members: Members,
   sessions: readonly string[],
 ): (name: string) => RunState {
   return (name) =>
@@ -264,17 +264,19 @@ export function crewRunState(
         : null;
 }
 
-/** The state of `crew` for its session `self`, which runs this command: the others are probed. */
-export async function crewState(
+/**
+ * The state of `address` for its session `self`, which runs this command: the others are probed.
+ */
+export async function membersAt(
   context: RunningContext,
   registry: Registry,
-  crew: string,
+  address: string,
   self: string,
-): Promise<CrewState> {
-  const others = crewSessions(registry, crew).filter(({ name }) => name !== self);
+): Promise<Members> {
+  const others = sessionsAt(registry, address).filter(({ name }) => name !== self);
   const running = await sessionStates(context, others);
   running.set(self, true);
-  return { running, sessions: () => crewNames(context.layout, crew) };
+  return { running, sessions: () => sessionNamesAt(context.layout, address) };
 }
 
 /**
@@ -301,21 +303,26 @@ function offered(
   return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
 }
 
-/** The waiting messages of `crew` offered to `session` that it has not taken: its next read takes them. */
+/**
+ * The waiting messages of `address` offered to `session` that it has not taken: its next read takes
+ * them.
+ */
 export function offeredIds(
   store: Reader,
-  crew: string,
+  address: string,
   session: string,
-  members: CrewState,
+  members: Members,
 ): string[] {
   const sessions = members.sessions();
-  const state = crewRunState(members, sessions);
-  return waitingRows(store, crew, OPEN_MESSAGE_STATES)
+  const state = memberState(members, sessions);
+  return waitingRows(store, address, OPEN_MESSAGE_STATES)
     .filter((row) => row.taken_by !== session && offered(store, row, session, sessions, state))
     .map(({ id }) => id as string);
 }
 
-/** The sender of each message of `ids` as a wake notice names it, a crew elsewhere by its own name. */
+/**
+ * The sender of each message of `ids` as a wake notice names it, a role elsewhere by its own name.
+ */
 export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): string[] {
   return ids.map((id) => {
     const { from } = senderOf(messageRow(store, id)!);
@@ -323,7 +330,7 @@ export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): 
   });
 }
 
-/** The session an `APP:WORK_ID` item is assigned to, or null. */
+/** The session an `PROJECT:WORK_ID` item is assigned to, or null. */
 function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
   const at = item.indexOf(":");
   const row = store.index.get("work", [item.slice(0, at), item.slice(at + 1)]);
@@ -331,41 +338,41 @@ function itemAssignee(store: Pick<Store, "index">, item: string): string | null 
 }
 
 interface InboxResult {
-  readonly crew: string;
+  readonly address: string;
   readonly session: string;
   /** The messages the caller has, with their bodies. */
   readonly messages: readonly MessageView[];
-  /** The crew's other open messages, without their bodies. */
+  /** The role's other open messages, without their bodies. */
   readonly others: readonly MessageView[];
 }
 
 /**
  * Take the messages offered to the calling session in one event, which also clears a wake that
  * went to it, close those for information only, and list them all with their bodies beside the
- * crew's other open messages. With `peek` nothing is recorded.
+ * role's other open messages. With `peek` nothing is recorded.
  */
 export function takeInbox(
   store: Store,
   actor: SessionActor,
-  members: CrewState,
+  members: Members,
   peek = false,
 ): InboxResult {
-  const { crew, session } = actor;
+  const { address, session } = actor;
   return store.transaction(() => {
     const sessions = members.sessions();
-    const state = crewRunState(members, sessions);
-    const open = messageRows(store, crew, OPEN_MESSAGE_STATES);
+    const state = memberState(members, sessions);
+    const open = messageRows(store, address, OPEN_MESSAGE_STATES);
     const mine = open.filter((row) => offered(store, row, session, sessions, state));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
     // A read with nothing new still records itself when it settles a wake to the session.
-    const woken = store.index.get("wake_state", [crew, session]) !== undefined;
+    const woken = store.index.get("wake_state", [address, session]) !== undefined;
     if (!peek && (taking.length > 0 || woken)) {
       // The key holds no sequence number: `store prune` renumbers them and keeps the keys.
       store.record({
         actor,
         key: `msg.taken:${session}:${randomUUID()}`,
         kind: "msg.taken",
-        payload: { crew, messages: taking, session },
+        payload: { address, messages: taking, session },
       });
     }
     for (const row of peek ? [] : mine.filter(({ fyi }) => fyi === 1)) {
@@ -374,7 +381,7 @@ export function takeInbox(
     const ids = new Set(mine.map((row) => row.id));
     const current = (row: Row) => (peek ? row : messageRow(store, row.id as string)!);
     return {
-      crew,
+      address,
       messages: mine.map((row) => rowView(store, current(row), true)),
       others: open.filter((row) => !ids.has(row.id)).map((row) => rowView(store, row, false)),
       session,
@@ -391,10 +398,10 @@ function storedRow(store: Pick<Store, "index">, id: string): Row {
   return row;
 }
 
-/** A message to the caller's crew; the operator may act on any crew's message. */
+/** A message to the caller's role; the operator may act on any role's message. */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
   const row = storedRow(store, id);
-  ensure(isOperator(actor) || row.to_crew === actor.crew, "recipient-mismatch");
+  ensure(isOperator(actor) || row.to_address === actor.address, "recipient-mismatch");
   return row;
 }
 
@@ -446,7 +453,7 @@ export interface HistoryEntry {
   readonly seq: number;
   readonly kind: string;
   readonly at: string;
-  readonly actor: { readonly crew: string | null; readonly worker: string | null };
+  readonly actor: { readonly address: string | null; readonly worker: string | null };
   readonly detail: JsonObject;
 }
 
@@ -469,34 +476,34 @@ export interface History {
 }
 
 /**
- * Message events in seq order, optionally touching one of `crews` (as sender, recipient, reader
+ * Message events in seq order, optionally touching one of `roles` (as sender, recipient, reader
  * or actor) and at or after `since`: the newest `limit` of them, 1000 by default.
  */
 export function messageHistory(
   store: Store,
   options: {
-    readonly crews?: readonly string[];
+    readonly roles?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   } = {},
 ): History {
-  const crews = options.crews === undefined ? null : new Set<unknown>(options.crews);
+  const roles = options.roles === undefined ? null : new Set<unknown>(options.roles);
   const since = options.since ?? null;
   const selected = store.events({ kinds: MESSAGE_KINDS }).filter((event) => {
     if (since !== null && event.at < since) {
       return false;
     }
-    if (crews === null || crews.has(event.actor.crew) || crews.has(event.payload.crew)) {
+    if (roles === null || roles.has(event.actor.address) || roles.has(event.payload.address)) {
       return true;
     }
     const row =
       typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
-    return crews.has(row?.from_crew) || crews.has(row?.to_crew);
+    return roles.has(row?.from_address) || roles.has(row?.to_address);
   });
   const omitted = Math.max(0, selected.length - (options.limit ?? 1000));
   return {
     events: selected.slice(omitted).map((event) => ({
-      actor: { crew: event.actor.crew, worker: event.actor.worker ?? null },
+      actor: { address: event.actor.address, worker: event.actor.worker ?? null },
       at: event.at,
       detail: historyDetail(event),
       kind: event.kind,

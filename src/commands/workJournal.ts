@@ -1,7 +1,7 @@
-// `work sync [APP]`: the app's work journal, shared on its journal branch of the app's checkout.
-// APP defaults to the app holding the working directory, else the only app.
-import { ITEM_ID, selectApp } from "../work/apps.ts";
-import { syncApp, syncProblems } from "../work/journalSync.ts";
+// `work sync [PROJECT]`: the project's work journal, shared on its journal branch of the project's
+// checkout. PROJECT defaults to the project holding the working directory, else the only project.
+import { syncProblems, syncProject } from "../work/journalSync.ts";
+import { ITEM_ID, selectProject } from "../work/projects.ts";
 import type { Resolution } from "../work/sync.ts";
 import { Usage, type Values, verbFamily } from "./args.ts";
 import { WORK_SYNC_OPTIONS, workContext } from "./work.ts";
@@ -29,8 +29,12 @@ export const workSync = journal(
   "work sync",
   WORK_SYNC_OPTIONS,
   (context, values, [name]) =>
-    syncApp(context, selectApp(context.git, context.apps, context.cwd, name), resolutions(values)),
+    syncProject(
+      context,
+      selectProject(context.git, context.projects, context.cwd, name),
+      resolutions(values),
+    ),
   syncText,
-  ["[APP]"],
+  ["[PROJECT]"],
   (result) => (syncProblems(result) ? "problems" : undefined),
 );

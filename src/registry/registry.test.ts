@@ -17,8 +17,8 @@ import {
   TEST_NOW,
 } from "../core/testFixtures.ts";
 import { ValidationError } from "../core/validate.ts";
-import { nextSessionName } from "./crews.ts";
 import { type Registry, validateRegistry } from "./schema.ts";
+import { nextSessionName } from "./sessions.ts";
 import { readRegistry, RevisionConflict, updateRegistry } from "./store.ts";
 import { fixtureSessions, sessionRecords } from "./testRegistry.ts";
 
@@ -59,7 +59,7 @@ function runChild(
 describe("readRegistry", () => {
   it("reads a missing registry as empty at revision 0, which the first update creates", () => {
     const layout = loadLayout(makeFixture().root);
-    expect(readRegistry(layout)).toMatchObject({ revision: 0, schema: 2, sessions: [] });
+    expect(readRegistry(layout)).toMatchObject({ revision: 0, schema: 3, sessions: [] });
     expect(existsSync(layout.registryFile)).toBe(false);
     const registry = readRegistry(setup());
     expect(registry).toMatchObject({ revision: 1, updatedAt: "2026-11-04T03:00:00.000Z" });
@@ -75,23 +75,23 @@ describe("validateRegistry", () => {
   const layout = loadLayout(makeFixture().root);
   const session = {
     conversation: CLAUDE_TECH,
-    crew: "archies-dog-walks/tech",
+    address: "archies-dog-walks/tech",
     harness: "claude",
     joinedAt: TEST_NOW,
     name: "archie-tech",
   };
   const registry = (...sessions: object[]) => ({
     revision: 1,
-    schema: 2,
+    schema: 3,
     sessions,
     updatedAt: TEST_NOW,
   });
 
-  it("refuses a duplicate name, a conversation of two sessions and an unconfigured crew", () => {
+  it("refuses a duplicate name, a conversation of two sessions and an unconfigured role", () => {
     const valid = registry(session, {
       ...session,
       conversation: CLAUDE_COORDINATOR,
-      crew: "archies-dog-walks/art",
+      address: "archies-dog-walks/art",
       name: "archie-art",
     });
     expect(validateRegistry(layout.config, valid)).toEqual(valid);
@@ -115,11 +115,11 @@ describe("validateRegistry", () => {
       ).sessions,
     ).toHaveLength(2);
     expect(() =>
-      validateRegistry(layout.config, registry({ ...session, crew: "archies-dog-walks/qa" })),
-    ).toThrow("/sessions/0/crew: is not a configured crew");
+      validateRegistry(layout.config, registry({ ...session, address: "archies-dog-walks/qa" })),
+    ).toThrow("/sessions/0/address: is not a configured role");
     expect(() =>
-      validateRegistry(undefined, registry({ ...session, crew: "coordination-kit/operator" })),
-    ).toThrow("/sessions/0/crew: is reserved for Coordination Kit");
+      validateRegistry(undefined, registry({ ...session, address: "coordination-kit/operator" })),
+    ).toThrow("/sessions/0/address: is reserved for Coordination Kit");
   });
 
   it.each(["clearedFrom", "codexResetFrom"] as const)(
@@ -140,17 +140,17 @@ describe("validateRegistry", () => {
 });
 
 describe("nextSessionName", () => {
-  it("is the crew's base, else the base with the harness", () => {
+  it("is the role's base, else the base with the harness", () => {
     const layout = loadLayout(makeFixture().root);
     const registry = (...names: string[]) =>
       ({
         revision: 1,
-        schema: 2,
+        schema: 3,
         sessions: names.map((name) => ({ name })),
         updatedAt: TEST_NOW,
       }) as unknown as Registry;
     const tech = "archies-dog-walks/tech";
-    // An app with several crews names its sessions SHORT-CREW, an app with one by its ID.
+    // A project with several roles names its sessions SHORT-ROLE, a project with one by its ID.
     expect(nextSessionName(registry(), layout.config, tech, "claude")).toBe("archie-tech");
     expect(nextSessionName(registry(), layout.config, "game-coordinator", "pi")).toBe(
       "game-coordinator",

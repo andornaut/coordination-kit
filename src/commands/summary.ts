@@ -11,8 +11,8 @@ import {
   problemLine,
   textOf,
 } from "../core/cli/text.ts";
-import { selectApp } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
+import { selectProject } from "../work/projects.ts";
 import { closeSummary, startSummary, type SummarySelection } from "../work/summarize.ts";
 import { formatCovers, parseIds, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
@@ -29,9 +29,9 @@ type Plan = Awaited<ReturnType<typeof startSummary>>;
 type Closed = Awaited<ReturnType<typeof closeSummary>>;
 
 /** One line per limit that is close or, in `summary start`, exceeded. */
-function warningLines(app: string, warnings: Plan["warnings"]): string[] {
+function warningLines(project: string, warnings: Plan["warnings"]): string[] {
   return warnings.map(({ code, message, path }) =>
-    problemLine("warning", fileSubject(app, path), message, code),
+    problemLine("warning", fileSubject(project, path), message, code),
   );
 }
 
@@ -56,7 +56,6 @@ const index = join(SUMMARY_DIR, SUMMARY_INDEX);
 
 function startText(plan: Plan): string {
   const {
-    app,
     bytes,
     directory,
     docs,
@@ -64,6 +63,7 @@ function startText(plan: Plan): string {
     instructions,
     limits,
     postponed,
+    project,
     remaining,
     resumed,
     summaries,
@@ -78,7 +78,7 @@ function startText(plan: Plan): string {
   const stay = `Closed work files that stay: ${remaining}`;
   if (instructions === null) {
     return textOf([
-      `No closed work files of ${app} to summarize`,
+      `No closed work files of ${project} to summarize`,
       ...(remaining > 0
         ? [`${stay}; the first closed on ${firstClosedAt?.slice(0, 10) ?? "an unknown date"}`]
         : []),
@@ -93,7 +93,7 @@ function startText(plan: Plan): string {
             "delete the index, not the work file, when no ID is left",
         ]
       : []),
-    `${counted(docs.length, "closed work file")} of ${app} to summarize, ` +
+    `${counted(docs.length, "closed work file")} of ${project} to summarize, ` +
       `${Math.ceil(bytes / 1024)} KB, first closed first`,
     ...docs.map(({ closedAt, namedBy, path, supersededBy, title }) =>
       [
@@ -117,29 +117,31 @@ function startText(plan: Plan): string {
       ? []
       : [
           `Left for the next run: ${postponed}. After summary close, run ` +
-            `summary start ${app} --limit ${postponed}; one commit can hold all runs`,
+            `summary start ${project} --limit ${postponed}; one commit can hold all runs`,
         ]),
     stay,
     ...held,
-    ...warningLines(app, warnings),
-    ...nextLine(`summary close ${app}, which checks the summaries and deletes these work files`),
+    ...warningLines(project, warnings),
+    ...nextLine(
+      `summary close ${project}, which checks the summaries and deletes these work files`,
+    ),
     "",
     "For agents:",
     ...instructions.trimEnd().split("\n"),
   ]);
 }
 
-function closeText({ app, deleted, directory, problems, relinked, warnings }: Closed): string {
+function closeText({ deleted, directory, problems, project, relinked, warnings }: Closed): string {
   if (problems.length > 0) {
     return textOf([
       ...problems.map(({ code, line, message, path }) =>
-        problemLine("error", fileSubject(app, path, line), message, code),
+        problemLine("error", fileSubject(project, path, line), message, code),
       ),
-      ...warningLines(app, warnings),
+      ...warningLines(project, warnings),
       problemCount(
         problems.length,
         warnings.length,
-        `the summaries of ${app}; nothing was deleted`,
+        `the summaries of ${project}; nothing was deleted`,
       ),
     ]);
   }
@@ -147,7 +149,7 @@ function closeText({ app, deleted, directory, problems, relinked, warnings }: Cl
     ...(deleted.length === 0
       ? []
       : [
-          `Deleted ${counted(deleted.length, "work file").toLowerCase()} of ${app}: ${formatCovers(deleted)}`,
+          `Deleted ${counted(deleted.length, "work file").toLowerCase()} of ${project}: ${formatCovers(deleted)}`,
         ]),
     ...(relinked.length === 0
       ? []
@@ -157,11 +159,11 @@ function closeText({ app, deleted, directory, problems, relinked, warnings }: Cl
         ]),
     ...(deleted.length === 0
       ? [
-          `Nothing to close for ${app}: ${join(directory, index)} ` +
+          `Nothing to close for ${project}: ${join(directory, index)} ` +
             "covers no work file that still exists",
         ]
       : []),
-    ...warningLines(app, warnings),
+    ...warningLines(project, warnings),
     ...(deleted.length === 0
       ? []
       : [
@@ -173,31 +175,31 @@ function closeText({ app, deleted, directory, problems, relinked, warnings }: Cl
 
 const summary = verbFamily(workContext);
 
-const appOf = ({ apps, cwd, git }: WorkContext, name: string | undefined) =>
-  selectApp(git, apps, cwd, name);
+const projectOf = ({ cwd, git, projects }: WorkContext, name: string | undefined) =>
+  selectProject(git, projects, cwd, name);
 
 export const summaryStart = summary(
   "summary start",
   SUMMARY_START_OPTIONS,
-  (context, values, [app]) => {
+  (context, values, [project]) => {
     const selected = selection(values);
-    return startSummary(context, appOf(context, app), selected);
+    return startSummary(context, projectOf(context, project), selected);
   },
   startText,
-  ["[APP]"],
+  ["[PROJECT]"],
 );
 
 export const summaryClose = summary(
   "summary close",
   SUMMARY_CLOSE_OPTIONS,
-  async (context, values, [app]) => {
+  async (context, values, [project]) => {
     const given = text(values, "uncited");
     const uncited = given === undefined ? new Set<string>() : parseIds(given);
     if (uncited === null) {
       throw new Usage("--uncited takes work IDs and ranges, such as ck-0001 to ck-0004, ck-0009");
     }
-    const result = await closeSummary(hostname(), context, appOf(context, app), uncited);
-    const named = <P extends object>(problem: P) => ({ ...problem, subject: result.app });
+    const result = await closeSummary(hostname(), context, projectOf(context, project), uncited);
+    const named = <P extends object>(problem: P) => ({ ...problem, subject: result.project });
     return {
       ...result,
       problems: result.problems.map(named),
@@ -205,6 +207,6 @@ export const summaryClose = summary(
     };
   },
   closeText,
-  ["[APP]"],
+  ["[PROJECT]"],
   ({ problems }) => (problems.length > 0 ? "problems" : undefined),
 );

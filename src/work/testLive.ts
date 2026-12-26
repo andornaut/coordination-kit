@@ -11,8 +11,8 @@ import { systemGit } from "../core/git.ts";
 import { scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { StoreError } from "../store/types.ts";
-import { appNamed, type ItemRef, listApps } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
+import { type ItemRef, listProjects, projectNamed } from "./projects.ts";
 
 export const GAME = "sample-game";
 export const KIT = "sample-kit";
@@ -22,7 +22,7 @@ export const IDS = {
   kit: "00000000-0000-4000-8000-0000000000a1",
   tech: "00000000-0000-4000-8000-0000000000a3",
 } as const;
-export const CREWS = {
+export const ADDRESSES = {
   art: `${GAME}/art`,
   coordinator: "game-coordinator",
   kit: KIT,
@@ -72,7 +72,7 @@ export function commit(
 }
 
 interface WorkFileOptions {
-  readonly owner?: string;
+  readonly role?: string;
   readonly supersedes?: string | readonly string[];
   readonly related?: readonly string[];
   readonly decisions?: readonly string[];
@@ -95,7 +95,7 @@ export function workFile(
     `title: ${title}`,
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
-    ...(options.owner === undefined ? [] : [`crew: ${options.owner}`]),
+    ...(options.role === undefined ? [] : [`role: ${options.role}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),
     ...(options.supersedes === undefined ? [] : [`supersedes: ${listField(options.supersedes)}`]),
     "---",
@@ -120,7 +120,7 @@ interface LiveFixture {
 
 /**
  * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
- * and tech crews. Each checkout starts with the given work files on `main`. `change` edits the
+ * and tech roles. Each checkout starts with the given work files on `main`. `change` edits the
  * sessions before the registry is written.
  */
 export function liveFixture(
@@ -142,28 +142,28 @@ export function liveFixture(
   commit(root, "Start the coordinator", {
     ".gitignore": "/.coordination-kit/\n",
     "coordination-kit.json": `${JSON.stringify({
-      apps: {
+      projects: {
         [GAME]: {
-          crews: ["art", "tech"],
-          defaultCrew: "tech",
+          defaultRole: "tech",
           name: "Sample",
           path: `../${GAME}`,
+          roles: ["art", "tech"],
           short: "sample",
         },
         [KIT]: { path: `../${KIT}`, short: "kit" },
         "game-coordinator": { path: ".", short: "coord" },
       },
-      schema: 3,
+      schema: 4,
     })}\n`,
     ...prefixed(files.coordinator),
   });
   commit(kit, "Start the kit", { "README.md": "Kit\n", ...prefixed(files.kit) });
   commit(game, "Start the game", { "README.md": "Game\n", ...prefixed(files.game) });
   const sessions: SessionInput[] = [
-    { conversation: IDS.art, crew: CREWS.art },
-    { conversation: IDS.coordinator, crew: CREWS.coordinator },
-    { conversation: IDS.kit, crew: CREWS.kit },
-    { conversation: IDS.tech, crew: CREWS.tech },
+    { address: ADDRESSES.art, conversation: IDS.art },
+    { address: ADDRESSES.coordinator, conversation: IDS.coordinator },
+    { address: ADDRESSES.kit, conversation: IDS.kit },
+    { address: ADDRESSES.tech, conversation: IDS.tech },
   ];
   change?.(sessions);
   registerSessions(loadLayout(root), sessions);
@@ -188,7 +188,7 @@ export function live(fixture: LiveFixture, conversation?: string, cwd = fixture.
   };
   const git = systemGit(env);
   const layout = loadLayout(fixture.root);
-  return { apps: listApps(git, layout), clock: TEST_CLOCK, cwd, env, git, layout };
+  return { clock: TEST_CLOCK, cwd, env, git, layout, projects: listProjects(git, layout) };
 }
 
 /** An Io for `main` with the coordinator in the environment. */
@@ -217,9 +217,9 @@ export function liveIo(
   };
 }
 
-/** The item `id` of the app named `app` in `context`. */
-export function itemOf(context: WorkContext, app: string, id: string): ItemRef {
-  return { app: appNamed(context.apps, app), id };
+/** The item `id` of the project named `project` in `context`. */
+export function itemOf(context: WorkContext, project: string, id: string): ItemRef {
+  return { id, project: projectNamed(context.projects, project) };
 }
 
 export async function refusal(action: () => Promise<unknown>): Promise<string | null> {
@@ -292,16 +292,16 @@ export function nameDefaultBranch(repo: string, branch: string): void {
 
 /** The kit's lead runs on Codex, so a review from a plain shell runs the Codex reviewer. */
 export function codexKit(sessions: SessionInput[]): void {
-  sessions.find(({ crew }) => crew === CREWS.kit)!.harness = "codex";
+  sessions.find(({ address }) => address === ADDRESSES.kit)!.harness = "codex";
 }
 
 export function kitFixture(change?: (sessions: SessionInput[]) => void) {
   return liveFixture(
     {
       game: {
-        "sg-0001": workFile("sg-0001", "Tech item", "approved", { owner: CREWS.tech }),
-        "sg-0002": workFile("sg-0002", "Art item", "approved", { owner: CREWS.art }),
-        "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: CREWS.art }),
+        "sg-0001": workFile("sg-0001", "Tech item", "approved", { role: "tech" }),
+        "sg-0002": workFile("sg-0002", "Art item", "approved", { role: "art" }),
+        "sg-0003": workFile("sg-0003", "Owned item", "approved", { role: "art" }),
       },
       kit: {
         "sk-0001": workFile("sk-0001", "Approved item", "approved"),

@@ -17,7 +17,7 @@ import {
   takeWork,
 } from "./work.ts";
 
-const ACTOR = { conversation: "00000000-0000-4000-8000-0000000000e1", crew: "sample-kit" };
+const ACTOR = { conversation: "00000000-0000-4000-8000-0000000000e1", address: "sample-kit" };
 const OWNER = "sample-kit";
 const ref = (id: string) => ({ id, repository: OWNER });
 const SESSION = {
@@ -165,7 +165,7 @@ describe("work assignment", () => {
       actor: ACTOR,
       key: "session.left:fixture",
       kind: "session.left",
-      payload: { lead: null, crew: OWNER, session: OTHER.name },
+      payload: { lead: null, address: OWNER, session: OTHER.name },
     });
     expect(at("sk-0002")).toMatchObject({ assignee: null, previous: [{ session: OTHER.name }] });
     store.close();

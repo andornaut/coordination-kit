@@ -9,7 +9,7 @@ import { runInstruct } from "../sessions/instruct.ts";
 import { runRestart } from "../sessions/restart.ts";
 import { runStart } from "../sessions/start.ts";
 import { command } from "../testing/command.ts";
-import { crew } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import { id, workspace } from "../testing/workspace.ts";
 
@@ -19,7 +19,7 @@ const restart = command(runRestart);
 
 test("a session gets its instructions whole once, and then only what changed", async (t) => {
   const { root, run, sent, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   const body = () => {
     const args = sent.at(-1)!;
@@ -28,11 +28,11 @@ test("a session gets its instructions whole once, and then only what changed", a
   const key = () => sent.at(-1)!.key;
   const file = join(root, "ada.md");
   writeFileSync(file, "Share each report.\n");
-  state.appInstructions = { ada: file };
+  state.projectInstructions = { ada: file };
   assert.equal((await run(start, "--harness", "claude")).code, 0);
   const whole = body();
   assert.match(whole, /^This session was started or resumed\. These are your startup/);
-  assert.match(whole, /\nSession ada of crew ada[^]*Share each report\./);
+  assert.match(whole, /\nSession ada of role ada[^]*Share each report\./);
   const first = key();
 
   await run(instruct, "--session", "ada");
@@ -60,7 +60,7 @@ test("a session gets its instructions whole once, and then only what changed", a
 
   writeFileSync(file, "Share no report.\n");
   await run(instruct, "--session", "ada");
-  assert.match(body(), /\n## App instructions: [^]*Share no report\./);
+  assert.match(body(), /\n## Project instructions: [^]*Share no report\./);
   assert.doesNotMatch(body(), /work items/);
 
   // A text that comes back is a new message.
@@ -73,7 +73,7 @@ test("a session gets its instructions whole once, and then only what changed", a
 
 test("after a change of the instructions, /clear in a running Claude session still shows them", async (t) => {
   const { root, run, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   await run(start);
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
@@ -89,18 +89,18 @@ test("after a change of the instructions, /clear in a running Claude session sti
 
 test("instructions that cannot be read cost only their session, and start still reports", async (t) => {
   const { root, run, state } = workspace(t, (dir) => [
-    crew(
+    role(
       "ada",
       { cwd: dir },
       { harness: "claude", conversation: id(1) },
       { harness: "codex", conversation: id(3) },
     ),
-    crew("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
+    role("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
   ]);
-  const [second] = state.crews[0]!.sessions.splice(1);
+  const [second] = state.roles[0]!.sessions.splice(1);
   await run(start, "ada");
-  state.crews[0]!.sessions.push(second!);
-  state.appInstructions = { ada: join(root, "missing.md") };
+  state.roles[0]!.sessions.push(second!);
+  state.projectInstructions = { ada: join(root, "missing.md") };
   const { code, report } = await run(start);
   assert.equal(code, 1);
   assert.deepEqual(
@@ -115,7 +115,7 @@ test("instructions that cannot be read cost only their session, and start still 
 
 test("after a restart the message names the restart and the changed mode", async (t) => {
   const { root, run, sent } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   await run(start);
   writeSettings(root, { mode: "bypass" });
@@ -123,16 +123,16 @@ test("after a restart the message names the restart and the changed mode", async
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = sent.at(-1)!;
   const body = args.body;
-  assert.match(body, /^This session was restarted with crew restart\. Your startup/);
+  assert.match(body, /^This session was restarted with session restart\. Your startup/);
   assert.match(
     body,
     /\n\nNow:\n- Permission mode: bypass\.\n\nBefore:\n- Permission mode: auto\.\n\nEnd of/,
   );
 });
 
-test("start tells a running session that its crew has another one, once", async (t) => {
+test("start tells a running session that its role has another one, once", async (t) => {
   const { run, sent, state } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   const toAda = () => sent.filter((args) => args.session === "ada");
   await run(start);
@@ -140,13 +140,13 @@ test("start tells a running session that its crew has another one, once", async 
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = toAda().at(-1)!;
   const body = args.body;
-  assert.match(body, /^The sessions of your crew changed\. /);
-  assert.match(body, /Now:\n- Other sessions of the crew: ada-2 \(codex\)\.\n\nEnd of/);
+  assert.match(body, /^The sessions of your role changed\. /);
+  assert.match(body, /Now:\n- Other sessions of the role: ada-2 \(codex\)\.\n\nEnd of/);
   assert.equal(toAda().length, 2);
   await run(start);
   assert.equal(toAda().length, 2);
 
-  state.crews[0]!.sessions.pop();
+  state.roles[0]!.sessions.pop();
   await run(start);
   assert.equal(toAda().length, 3);
 });

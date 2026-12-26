@@ -1,5 +1,5 @@
-// `crew start`, `crew stop`, `crew restart`, `crew regroup`, `crew instruct` and `session observe`, and
-// `crew transfer`, which starts the session that a crew does not have.
+// `session start`, `session stop`, `session restart`, `session regroup`, `session instruct` and
+// `session observe`, and `project transfer`, which starts the session that a role does not have.
 import { resolveTargetList } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
@@ -17,7 +17,7 @@ import {
   type Selection,
   type SystemPorts,
 } from "../../launch/index.ts";
-import { crewSessions } from "../../registry/crews.ts";
+import { sessionsAt } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { storeTransfer, type TransferOutput } from "../../store/sessions/service.ts";
 import {
@@ -30,7 +30,7 @@ import {
   verbFamily,
   wellFormed,
 } from "../args.ts";
-import { transferText } from "../crewText.ts";
+import { transferText } from "../sessionText.ts";
 import { storeContext } from "../store/context.ts";
 import { coordinationOf } from "./coordination.ts";
 import {
@@ -112,50 +112,29 @@ export function sessionCommands(system: SystemPorts = {}) {
     root,
   });
   return {
-    crewInstruct: sessions("crew instruct", INSTRUCT_OPTIONS, (ports, root, values, addresses) =>
-      runInstruct(ports, { ...explicitSelection(values, addresses), root }),
-    ),
-    crewRegroup: sessions("crew regroup", REGROUP_OPTIONS, (ports, root, values, addresses) =>
-      runRegroup(ports, {
-        ...explicitSelection(values, addresses),
-        root,
-        whenIdle: values["when-idle"] === true,
-      }),
-    ),
-    crewRestart: sessions("crew restart", STOP_OPTIONS, (ports, root, values, addresses) =>
-      runRestart(ports, stopRequest(root, values, addresses)),
-    ),
-    crewStart: sessions("crew start", START_OPTIONS, (ports, root, values, addresses) => {
-      const selected = selection(values, addresses);
-      if (selected.harness !== undefined && selected.names.length > 0) {
-        throw new Usage(
-          "--harness creates sessions in a crew, so it cannot be combined with --session",
-        );
-      }
-      return runStart(ports, { ...selected, root, trust: list(values, "trust") });
-    }),
-    crewStop: sessions("crew stop", STOP_OPTIONS, (ports, root, values, addresses) =>
-      runStop(ports, stopRequest(root, values, addresses)),
-    ),
-    /** `crew transfer ADDRESS... --harness HARNESS`: the harness's session leads each crew addressed. */
-    crewTransfer: verb(
-      "crew transfer",
+    /**
+     * `project transfer ADDRESS... --harness HARNESS`: the harness's session leads each role
+     * addressed.
+     */
+    projectTransfer: verb(
+      "project transfer",
       HARNESS_OPTIONS,
       async ({ context, ports, root }, values, addresses): Promise<Transfer> => {
         const { config } = context.layout;
         const harness = harnessName(required(values, "harness"));
-        const crews = resolveTargetList(config.apps, addresses);
+        const roles = resolveTargetList(config.projects, addresses);
         const registry = readRegistry(context.layout);
-        const missing = crews.filter(
-          (crew) => !crewSessions(registry, crew).some((session) => session.harness === harness),
+        const missing = roles.filter(
+          (address) =>
+            !sessionsAt(registry, address).some((session) => session.harness === harness),
         );
         if (missing.length === 0) {
-          return storeTransfer(context, { crews, harness });
+          return storeTransfer(context, { harness, roles });
         }
         const { leads, report } = await runTransfer(ports, { addresses: missing, harness, root });
-        const others = crews.filter((crew) => !missing.includes(crew));
-        const transferred = await storeTransfer(context, { crews: others, harness });
-        return { ...report, crews: [...leads, ...transferred.crews], schema: 1 as const };
+        const others = roles.filter((address) => !missing.includes(address));
+        const transferred = await storeTransfer(context, { harness, roles: others });
+        return { ...report, roles: [...leads, ...transferred.roles], schema: 2 as const };
       },
       (result): Rendered => {
         const started = withStart(result) ? causeText(result) : { err: "", out: "" };
@@ -163,6 +142,12 @@ export function sessionCommands(system: SystemPorts = {}) {
       },
       ["ADDRESS..."],
       (result) => (withStart(result) && !result.ok ? "problems" : undefined),
+    ),
+    sessionInstruct: sessions(
+      "session instruct",
+      INSTRUCT_OPTIONS,
+      (ports, root, values, addresses) =>
+        runInstruct(ports, { ...explicitSelection(values, addresses), root }),
     ),
     /** `session observe --pane ID`: the hook of a Codex pane runs it when the title changes. */
     sessionObserve: verb(
@@ -176,6 +161,28 @@ export function sessionCommands(system: SystemPorts = {}) {
       ({ pane, session, state }) => `${session ?? pane}: ${state}\n`,
       [],
       ({ state }) => (state === "unverified" ? "problems" : undefined),
+    ),
+    sessionRegroup: sessions("session regroup", REGROUP_OPTIONS, (ports, root, values, addresses) =>
+      runRegroup(ports, {
+        ...explicitSelection(values, addresses),
+        root,
+        whenIdle: values["when-idle"] === true,
+      }),
+    ),
+    sessionRestart: sessions("session restart", STOP_OPTIONS, (ports, root, values, addresses) =>
+      runRestart(ports, stopRequest(root, values, addresses)),
+    ),
+    sessionStart: sessions("session start", START_OPTIONS, (ports, root, values, addresses) => {
+      const selected = selection(values, addresses);
+      if (selected.harness !== undefined && selected.names.length > 0) {
+        throw new Usage(
+          "--harness creates sessions in a role, so it cannot be combined with --session",
+        );
+      }
+      return runStart(ports, { ...selected, root, trust: list(values, "trust") });
+    }),
+    sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>
+      runStop(ports, stopRequest(root, values, addresses)),
     ),
   };
 }

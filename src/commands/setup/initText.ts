@@ -66,14 +66,14 @@ export function initText({
   readonly kit: Kit | null;
   readonly scaffold: {
     readonly createWorkDirectory: boolean;
-    readonly crewInstructions: readonly File[];
+    readonly roleInstructions: readonly File[];
     readonly instructions: File;
     readonly localExclude: string | null;
     readonly next: readonly string[];
     readonly workDirectory: string;
   };
 }): string {
-  const { createWorkDirectory, crewInstructions, instructions, localExclude, next, workDirectory } =
+  const { createWorkDirectory, instructions, localExclude, next, roleInstructions, workDirectory } =
     scaffold;
   return textOf([
     ...kitLines(kit),
@@ -83,14 +83,14 @@ export function initText({
       action: createWorkDirectory ? "create" : "preserve",
       path: join(workDirectory, "/"),
     }),
-    ...crewInstructions.map(fileLine),
+    ...roleInstructions.map(fileLine),
     ...instructionsLines(instructions, localExclude),
     "Next, in an agent session:",
     ...nextLines(next),
   ]);
 }
 
-/** `init` of a workspace of several apps. */
+/** `init` of a workspace of several projects. */
 export function initWorkspaceText({
   configFile,
   instructions,
@@ -103,7 +103,7 @@ export function initWorkspaceText({
     readonly localExclude: string | null;
   })[];
   readonly kit: Kit | null;
-  readonly unavailable: readonly { readonly app: string; readonly reason: string }[];
+  readonly unavailable: readonly { readonly project: string; readonly reason: string }[];
 }): Rendered {
   return withCauses(
     [
@@ -111,8 +111,8 @@ export function initWorkspaceText({
       fileLine({ action: "preserve", path: configFile }),
       ...instructions.flatMap((file) => instructionsLines(file, file.localExclude, file.link)),
     ],
-    unavailable.map(({ app, reason }) =>
-      problemLine("warning", app, "skipped: its checkout is unavailable", reason),
+    unavailable.map(({ project, reason }) =>
+      problemLine("warning", project, "skipped: its checkout is unavailable", reason),
     ),
   );
 }

@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { appCommand, bare, execute } from "../lib/adapter.ts";
+import { projectCommand, bare, execute } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 
 function tree(root: string): string[] {
@@ -46,7 +46,7 @@ describe("entry", () => {
     for (const command of [
       bare(ws, ["invalid"]),
       bare(ws, ["run", "--game", ws.game]),
-      appCommand(ws, ["invalid", "verb"]),
+      projectCommand(ws, ["invalid", "verb"]),
     ]) {
       const result = await execute(command);
       expect(result.code).toBe(2);
@@ -60,7 +60,7 @@ describe("entry", () => {
 
   it("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
     const ws = workspace();
-    const ok = appCommand(ws, ["crew", "check"]);
+    const ok = projectCommand(ws, ["session", "check"]);
     const result = await execute({
       ...ok,
       argv: [process.execPath, ok.argv[1]!, "question", "list"],

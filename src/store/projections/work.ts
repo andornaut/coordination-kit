@@ -138,7 +138,7 @@ const dropped = (index: ProjectionIndex, event: StoredEvent): void => {
   }
 };
 
-/** A session left its crew: each item assigned to it is free. */
+/** A session left its role: each item assigned to it is free. */
 const left = (index: ProjectionIndex, event: StoredEvent): void => {
   const session = text(event.payload, "session");
   for (const row of index.rows("work").filter(({ assignee }) => assignee === session)) {

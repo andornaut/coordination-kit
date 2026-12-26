@@ -5,7 +5,7 @@ import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
-import type { CrewEntry, CrewList } from "../coordination.ts";
+import type { RoleEntry, SessionList } from "../coordination.ts";
 import { normaliseProblems, type Problem, problem } from "../problems.ts";
 import type { DkPort, Env, ProcessResult, SystemPorts, WorkspaceSettings } from "../types.ts";
 import { deliveryCli, installedCli } from "./installedKits.ts";
@@ -37,41 +37,41 @@ const deliverySettings = (root: string): string =>
   `${resolve(root, CONFIG_FILE_NAME)}/launch/delivery`;
 
 /**
- * What configures delivery at the workspace ROOT: the `launch.delivery` settings when they
- * differ from the defaults, and the delivery-kit.json of each app. Delivery Kit is an add-on: without an
- * entry here, no command calls or names it.
+ * What configures delivery at the workspace ROOT: the `launch.delivery` settings when they differ
+ * from the defaults, and the delivery-kit.json of each project. Delivery Kit is an add-on: without
+ * an entry here, no command calls or names it.
  */
 export function deliverySources(
   root: string,
-  { crews }: { crews: Record<string, Pick<CrewEntry, "cwd">> },
+  { roles }: { roles: Record<string, Pick<RoleEntry, "cwd">> },
   settings: Pick<WorkspaceSettings, "deliveryManaged" | "deliveryNotify">,
 ): string[] {
-  const directories = new Set(Object.values(crews).map(({ cwd }) => cwd));
+  const directories = new Set(Object.values(roles).map(({ cwd }) => cwd));
   return [
     ...(settings.deliveryManaged || settings.deliveryNotify.length ? [deliverySettings(root)] : []),
     ...[...directories].map((cwd) => join(cwd, "delivery-kit.json")).filter(present),
   ];
 }
 
-/** A problem for each delivery.notify entry that is neither a crew address nor an app. */
+/** A problem for each delivery.notify entry that is neither an address nor a project. */
 export function notifyProblems(
-  { apps, crews, root }: { apps: object; crews: object; root: string },
+  { projects, roles, root }: { projects: object; roles: object; root: string },
   notify: string[],
 ): Problem[] {
   return notify
-    .filter((address) => !Object.hasOwn(crews, address) && !Object.hasOwn(apps, address))
+    .filter((address) => !Object.hasOwn(roles, address) && !Object.hasOwn(projects, address))
     .map((address) =>
       problem(
         "notify-address-unknown",
-        `no crew or app ${address}`,
+        `no role or project ${address}`,
         `${deliverySettings(root)}/notify`,
       ),
     );
 }
 
-/** Fail on a delivery.notify entry that is neither a crew address nor an app. */
-export function assertNotifyAddresses(crewList: CrewList, notify: string[]): void {
-  const [first] = notifyProblems(crewList, notify);
+/** Fail on a delivery.notify entry that is neither an address nor a project. */
+export function assertNotifyAddresses(sessionList: SessionList, notify: string[]): void {
+  const [first] = notifyProblems(sessionList, notify);
   if (first) {
     throw new Error(`${first.subject}: ${first.message}`);
   }
@@ -101,15 +101,15 @@ const commandName = (args: string[]) =>
   (args[0] === "runner" ? args.slice(0, 2) : args.slice(0, 1)).join(" ");
 
 /**
- * A `delivery-kit check` report with every problem and warning: the root's, then each app's with
- * the app ID as its subject. Or {error} when the call failed or printed anything else.
+ * A `delivery-kit check` report with every problem and warning: the root's, then each project's
+ * with the project ID as its subject. Or {error} when the call failed or printed anything else.
  */
 type DeliveryCheck = { report: Json; problems: Problem[]; warnings: Problem[] } | { error: string };
 
 /**
  * Normalise a `check` report, `{"schema": 1, "apps": [{"appId", "problems", "warnings", ...}],
  * "ok": BOOLEAN, "problems", "warnings"}`, whose `ok` must agree with the exit status and with
- * the problems of the root and its apps. Returns null for any other output.
+ * the problems of the root and its projects. Returns null for any other output.
  */
 function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | null {
   if (!isRecord(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.apps)) {
@@ -120,20 +120,24 @@ function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | 
   if (problems === null || warnings === null) {
     return null;
   }
-  for (const app of raw.apps as unknown[]) {
-    const appProblems = isRecord(app) ? normaliseProblems(app.problems) : null;
-    const appWarnings = isRecord(app) ? normaliseProblems(app.warnings) : null;
+  for (const project of raw.apps as unknown[]) {
+    const projectProblems = isRecord(project) ? normaliseProblems(project.problems) : null;
+    const projectWarnings = isRecord(project) ? normaliseProblems(project.warnings) : null;
     if (
-      !isRecord(app) ||
-      typeof app.appId !== "string" ||
-      appProblems === null ||
-      appWarnings === null
+      !isRecord(project) ||
+      typeof project.appId !== "string" ||
+      projectProblems === null ||
+      projectWarnings === null
     ) {
       return null;
     }
-    const subject = app.appId;
-    problems.push(...appProblems.map((entry) => ({ ...entry, subject: entry.subject ?? subject })));
-    warnings.push(...appWarnings.map((entry) => ({ ...entry, subject: entry.subject ?? subject })));
+    const subject = project.appId;
+    problems.push(
+      ...projectProblems.map((entry) => ({ ...entry, subject: entry.subject ?? subject })),
+    );
+    warnings.push(
+      ...projectWarnings.map((entry) => ({ ...entry, subject: entry.subject ?? subject })),
+    );
   }
   return passed === !problems.length ? { report: raw, problems, warnings } : null;
 }
@@ -211,8 +215,8 @@ function startReceiptPid(receipt: unknown): number | null {
 const startRefused = 3;
 
 /**
- * Run `delivery-kit runner start` and return the PID of its exact startup receipt. Throws when Delivery
- * Kit refuses, fails or prints no receipt.
+ * Run `delivery-kit runner start` and return the PID of its exact startup receipt. Throws when
+ * Delivery Kit refuses, fails or prints no receipt.
  */
 function startRunner(ports: { dk: DkPort }, root: string, notify: string[], env: Env): number {
   const args = dkCommand.start(root, notify);
@@ -276,7 +280,9 @@ function parseDkResult(args: string[], result: ProcessResult): unknown {
   }
 }
 
-/** The report of `delivery-kit status`, which it prints also when it exits non-zero over a source. */
+/**
+ * The report of `delivery-kit status`, which it prints also when it exits non-zero over a source.
+ */
 const statusReport = (args: string[], result: ProcessResult): unknown =>
   parseDkResult(args, !result.error && result.stdout?.trim() ? { ...result, status: 0 } : result);
 
@@ -348,7 +354,7 @@ export function runnerVerified(ports: RunnerPorts, root: string, pid: number | u
   return !verifyStarted(runnerStatus(ports, root, runnerEnv(ports.env)), pid).length;
 }
 
-// `runner stop` waits its default 15 minutes for every app to be idle and 150 seconds more for
+// `runner stop` waits its default 15 minutes for every project to be idle and 150 seconds more for
 // the lock to clear.
 export const stopCommandTimeout = 1_080_000;
 
@@ -419,9 +425,9 @@ const deploymentStates: readonly unknown[] = [
   "superseded",
 ];
 
-/** What Delivery Kit's `status` says about an app. */
-export interface AppDelivery {
-  app: string;
+/** What Delivery Kit's `status` says about a project. */
+export interface ProjectDelivery {
+  project: string;
   deliveryMode: "scheduled" | "one-off" | null;
   desiredState: "enabled" | "paused" | null;
   /** The next scheduled delivery, or null without one. */
@@ -484,25 +490,28 @@ export interface DeliveryRunner extends Partial<Omit<ReturnType<typeof observeRu
 
 interface DeliveryObservation {
   runner: DeliveryRunner;
-  apps: AppDelivery[];
+  projects: ProjectDelivery[];
 }
 
-/** The runner and each app's mode, control and last outcome in the STATUS that Delivery Kit printed. */
+/**
+ * The runner and each project's mode, control and last outcome in the STATUS that Delivery Kit
+ * printed.
+ */
 function describeDelivery(status: unknown): DeliveryObservation {
   const runner = observeRunner(rootRunner(status));
-  const apps: unknown[] =
+  const projects: unknown[] =
     isRecord(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
   return {
     runner,
-    apps: apps
+    projects: projects
       .filter((entry) => isRecord(entry) && typeof entry.appId === "string")
-      .map((entry): AppDelivery => {
+      .map((entry): ProjectDelivery => {
         const { appId, control, delivery, deliveryMode, nextDelivery } = entry as Json;
         const desired =
           isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
         const outcome = deliveryOutcome(delivery);
         return {
-          app: appId as string,
+          project: appId as string,
           deliveryMode:
             deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
           desiredState: desired === "enabled" || desired === "paused" ? desired : null,
@@ -515,10 +524,10 @@ function describeDelivery(status: unknown): DeliveryObservation {
 
 const unavailable = (error: unknown): DeliveryObservation => ({
   runner: { status: "unavailable", reason: errorMessage(error) },
-  apps: [],
+  projects: [],
 });
 
-/** Observe the workspace runner and each delivery app with one `status --root ROOT`. */
+/** Observe the workspace runner and each delivery project with one `status --root ROOT`. */
 export function deliveryDiagnostics(ports: SystemPorts, root: string): DeliveryObservation {
   try {
     const dk = ports.dk ?? workspaceDk(root, 3000);

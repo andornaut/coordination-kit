@@ -17,7 +17,7 @@ export const STATUSES = [
 ] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "crew", "ai-review"] as const;
+export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "role", "ai-review"] as const;
 
 export type FrontMatterValue = string | readonly string[];
 
@@ -126,7 +126,9 @@ export function fieldIds(value: FrontMatterValue | undefined): string[] {
   return (typeof value === "string" ? [value] : [...value]).filter((id) => id !== "");
 }
 
-/** Statuses of an open item: `work take` on either begins it, and `work close` closes it as done. */
+/**
+ * Statuses of an open item: `work take` on either begins it, and `work close` closes it as done.
+ */
 export const OPEN_STATUSES = ["proposed", "approved"] as const;
 
 /** One field as a string, or undefined when it is absent or a list. */

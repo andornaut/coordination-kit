@@ -1,4 +1,4 @@
-// `crew restart`: stop sessions as `stop` does, and then start the same ones.
+// `session restart`: stop sessions as `stop` does, and then start the same ones.
 import { errorMessage } from "../../core/errors.ts";
 import { assertNotifyAddresses } from "../delivery/deliveryRunner.ts";
 import type { Report } from "../report.ts";
@@ -12,9 +12,9 @@ import { runOrSchedule, stopSessions } from "./stop.ts";
 /** Stop the sessions that REQUEST selects, and start the same ones. */
 export async function runRestart(ports: Ports, request: StopRequest): Promise<Report> {
   const context = requestContext(ports, request);
-  const { crewList, settings } = context;
+  const { sessionList, settings } = context;
   // The start refuses these too, but only once the sessions have ended.
-  assertNotifyAddresses(crewList, settings.deliveryNotify);
+  assertNotifyAddresses(sessionList, settings.deliveryNotify);
   return lifecycleReport(
     await runOrSchedule(context, "restart", request, () =>
       restartSessions(ports, settings, request),
@@ -43,7 +43,7 @@ async function restartSessions(
     "restart",
   );
   const started = await starting.catch((error: unknown) => {
-    const start = ["crew start", ...names.map((name) => `--session ${name}`)].join(" ");
+    const start = ["session start", ...names.map((name) => `--session ${name}`)].join(" ");
     throw new Error(
       `The sessions were stopped, but the start failed: ${errorMessage(error)}. ` +
         `Run ${kitCommand(root, ports, start)}`,

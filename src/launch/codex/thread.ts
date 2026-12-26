@@ -28,8 +28,8 @@ async function isTrusted(client: Client, directory: string): Promise<boolean> {
 }
 
 /**
- * Whether Codex trusts DIRECTORY. With GRANT, which needs the user's agreement, record the trust in the
- * user's Codex configuration first.
+ * Whether Codex trusts DIRECTORY. With GRANT, which needs the user's agreement, record the trust in
+ * the user's Codex configuration first.
  */
 export function readTrust(
   open: Open,
@@ -57,9 +57,9 @@ export function readTrust(
 }
 
 /**
- * Create a conversation in CWD without a model turn and return its ID. Codex saves a thread only once
- * it has content, which its name gives it. A read of the turns fails while the thread is not saved.
- * `thread/start` trusts CWD without asking, so the caller must know that Codex trusts it.
+ * Create a conversation in CWD without a model turn and return its ID. Codex saves a thread only
+ * once it has content, which its name gives it. A read of the turns fails while the thread is not
+ * saved. `thread/start` trusts CWD without asking, so the caller must know that Codex trusts it.
  */
 export function createThread(
   open: Open,
@@ -125,7 +125,10 @@ export function interruptTurn(
   });
 }
 
-/** Start the Codex app server, which does not come back by itself after a reboot. A running one stays. */
+/**
+ * Start the Codex app server, which does not come back by itself after a reboot. A running one
+ * stays.
+ */
 export function startCodexServer(env: Env): void {
   const result = spawnSync("codex", ["app-server", "daemon", "start"], {
     encoding: "utf8",

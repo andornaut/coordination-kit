@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { validateConfig } from "./config.ts";
 
 const read = (launch: unknown) =>
-  validateConfig({ apps: { ada: { path: "." } }, launch, schema: 3 }).launch;
+  validateConfig({ projects: { ada: { path: "." } }, launch, schema: 4 }).launch;
 
 it("gives each absent launch key its default", () => {
   const defaults = {
@@ -22,7 +22,7 @@ it("gives each absent launch key its default", () => {
     tmuxSessionSuffix: "games",
   };
   expect(read(all)).toEqual(all);
-  expect(validateConfig({ apps: { ada: { path: "." } }, schema: 3 }).launch).toEqual(defaults);
+  expect(validateConfig({ projects: { ada: { path: "." } }, schema: 4 }).launch).toEqual(defaults);
 });
 
 it.each([
@@ -31,7 +31,7 @@ it.each([
   [{ mode: "full-auto" }, "/launch/mode: must be one of auto, bypass"],
   [{ stopTimeoutSeconds: 1.5 }, "/launch/stopTimeoutSeconds: must be an integer"],
   [{ stopTimeoutSeconds: 3601 }, "/launch/stopTimeoutSeconds: must be from 0 through 3600"],
-  [{ tmuxSessionSuffix: "my.app" }, "/launch/tmuxSessionSuffix: must match"],
+  [{ tmuxSessionSuffix: "my.project" }, "/launch/tmuxSessionSuffix: must match"],
   [{ tmuxSessionSuffix: 4 }, "/launch/tmuxSessionSuffix: must be a non-empty string"],
   [{ harnesses: { codex: {} } }, "/launch/harnesses/codex: unknown key"],
   [{ harnesses: { claude: null } }, "/launch/harnesses/claude: must be an object"],

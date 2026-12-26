@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { test, type TestContext, vi } from "vitest";
 
 import { command } from "../testing/command.ts";
-import { crew } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import { codes, id, workspace } from "../testing/workspace.ts";
 import { runRestart } from "./restart.ts";
@@ -14,19 +14,19 @@ import { runStart } from "./start.ts";
 const start = command(runStart);
 const restart = command(runRestart);
 
-/** A crew with a session of three harnesses, and one without any. */
+/** A role with a session of three harnesses, and one without any. */
 const world = (t: TestContext, settings = {}) =>
   workspace(
     t,
     (dir) => [
-      crew(
+      role(
         "ada",
         { cwd: join(dir, "ada") },
         { harness: "claude", conversation: id(1) },
         { harness: "codex", conversation: id(2) },
         { harness: "pi", conversation: id(3) },
       ),
-      crew("ops", { cwd: dir }),
+      role("ops", { cwd: dir }),
     ],
     settings,
   );
@@ -44,7 +44,7 @@ test("start without a harness resumes every session on its own harness and creat
       ["pi", "live", "started"],
     ],
   );
-  assert.deepEqual([frontends.length, state.crews[1]!.sessions.length], [3, 0]);
+  assert.deepEqual([frontends.length, state.roles[1]!.sessions.length], [3, 0]);
   await assert.rejects(run(start, "ops"), /no session\. .*--harness HARNESS$/);
 });
 
@@ -66,7 +66,7 @@ test("a server that does not start blocks only the sessions of its harness", asy
 test("restart ends the selected sessions and resumes the same ones", async (t) => {
   const { frontends, run, state } = world(t);
   await run(start);
-  const before = structuredClone(state.crews[0]!.sessions.map(({ conversation }) => conversation));
+  const before = structuredClone(state.roles[0]!.sessions.map(({ conversation }) => conversation));
   const { code, report } = await run(restart, "--session", "ada", "--session", "ada-3");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
@@ -89,7 +89,7 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
     ["ada", "ada-2", "ada-3"],
   );
   assert.deepEqual(
-    state.crews[0]!.sessions.map(({ conversation }) => conversation),
+    state.roles[0]!.sessions.map(({ conversation }) => conversation),
     before,
   );
 });
@@ -109,7 +109,10 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(own.report.detachedOutput, output);
-  assert.ok(scheduled![2]!.endsWith(`crew restart --session ada >${output} 2>&1`), scheduled![2]);
+  assert.ok(
+    scheduled![2]!.endsWith(`session restart --session ada >${output} 2>&1`),
+    scheduled![2],
+  );
   assert.ok(frontend("ada").running);
 });
 
@@ -134,14 +137,14 @@ test("restart stops nothing when its start would refuse a notify address", async
   const { frontend, root, run } = world(t);
   await run(start);
   writeSettings(root, { tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } });
-  await assert.rejects(run(restart, "--session", "ada"), /no crew or app nobody/);
+  await assert.rejects(run(restart, "--session", "ada"), /no role or project nobody/);
   assert.ok(frontend("ada").running);
 });
 
 test("a restart whose start fails says that the sessions are stopped", async (t) => {
   const { ck, frontend, root, run } = world(t);
   await run(start);
-  ck.crewCheck = async () => {
+  ck.sessionCheck = async () => {
     throw new Error("store locked");
   };
   const failure = await run(restart, "--session", "ada").catch(String);
@@ -149,7 +152,7 @@ test("a restart whose start fails says that the sessions are stopped", async (t)
     String(failure),
     /^Error: The sessions were stopped, but the start failed: .*store locked\. Run node /,
   );
-  assert.ok(String(failure).endsWith(` --root ${root} crew start --session ada`));
+  assert.ok(String(failure).endsWith(` --root ${root} session start --session ada`));
   assert.equal(frontend("ada").running, false);
 });
 
@@ -193,7 +196,7 @@ test("a session that does not stop is reported as blocked, although it still run
 
 test("start deletes the private files of conversations that no session has", async (t) => {
   const { root, run, state } = world(t);
-  state.crews[0]!.sessions[0]!.clearedFrom = [id(8)];
+  state.roles[0]!.sessions[0]!.clearedFrom = [id(8)];
   const frontends = join(root, ".coordination-kit/launch", "session-frontends");
   const instructions = join(root, ".coordination-kit/launch", "startup-instructions");
   for (const directory of [frontends, instructions]) {

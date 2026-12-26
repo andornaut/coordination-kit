@@ -7,7 +7,10 @@ import type { Layout } from "../types.ts";
 
 /** How long a command waits for the lock. A Codex title hook holds it for a moment. */
 const LIFECYCLE_WAIT_SECONDS = 10;
-/** The wait of a detached stop or restart, which must not give up: longer than a stop holds the lock. */
+/**
+ * The wait of a detached stop or restart, which must not give up: longer than a stop holds the
+ * lock.
+ */
 export const LONG_WAIT_SECONDS = 7200;
 
 type State = Pick<Layout, "stateDir">;

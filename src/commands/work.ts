@@ -1,9 +1,9 @@
-// The `work` family. An item is described by its work file on the app's default branch, which
-// `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
-// working directory (or the only app).
+// The `work` family. An item is described by its work file on the project's default branch, which
+// `work new` writes. Each verb names the item as `PROJECT:ID`, or as `ID` in the project holding
+// the working directory (or the only project).
 import { hostname } from "node:os";
 
-import { parseAddress } from "../core/address.ts";
+import { slugProblem } from "../core/address.ts";
 import type { Handler, Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -23,7 +23,6 @@ import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
-import { type App, appAt, isWorkRef, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
@@ -39,8 +38,16 @@ import {
   workUnblock as unblockFile,
 } from "../work/live.ts";
 import { workNew as createWork } from "../work/new.ts";
+import {
+  isWorkRef,
+  type ItemRef,
+  listProjects,
+  type Project,
+  projectAt,
+  resolveItem,
+} from "../work/projects.ts";
 import { REVIEW_INSTRUCTIONS } from "../work/reviewInstructions.ts";
-import { ownerAddress } from "../workfiles/owner.ts";
+import { roleAddress } from "../workfiles/owner.ts";
 import {
   duration,
   incompleteFailure,
@@ -61,7 +68,7 @@ import {
   historyText,
   listText,
   newText,
-  otherApps,
+  otherProjects,
   readyText,
   reviewText,
   showText,
@@ -72,7 +79,7 @@ import {
 export const WORK_NEW_OPTIONS = {
   "ai-review": { type: "string" },
   approved: { type: "string" },
-  crew: { type: "string" },
+  role: { type: "string" },
   scope: { type: "string" },
   title: { type: "string" },
 } as const;
@@ -102,9 +109,9 @@ export function workContext(io: Io, root: string): WorkContext {
   const git = localGit(io.env);
   const layout = loadLayout(root);
   return {
-    apps: listApps(git, layout, journalRenames(layout)),
     clock: systemClock,
     cwd: io.cwd,
+    projects: listProjects(git, layout, journalRenames(layout)),
     ...(io.entry === undefined ? {} : { entry: io.entry }),
     env: io.env,
     git,
@@ -116,7 +123,7 @@ const work = verbFamily(workContext);
 
 /** A work reference given as `what`, well formed: a malformed one is a usage error. */
 function workRef(what: string, value: string): string {
-  return wellFormed(what, value, isWorkRef, "[APP:]ID, such as ck-0001");
+  return wellFormed(what, value, isWorkRef, "[PROJECT:]ID, such as ck-0001");
 }
 
 /** A verb over the work-file item its one positional names. */
@@ -134,7 +141,7 @@ function verb<Result>(
       action(
         context,
         values,
-        resolveItem(context.git, context.apps, context.cwd, workRef("WORK", id!)),
+        resolveItem(context.git, context.projects, context.cwd, workRef("WORK", id!)),
       ),
     render as (result: unknown) => string | Rendered,
     ["WORK"],
@@ -143,10 +150,10 @@ function verb<Result>(
 }
 
 /**
- * A state change on a work-file item: `action` records it, then the app's work sync runs when the
- * app enables `workSync`. The output adds `sync`, null when disabled. A sync that needs handling
- * exits 1 after the output; a transient failure leaves the change to the next sync and exits as
- * `outcome` says.
+ * A state change on a work-file item: `action` records it, then the project's work sync runs when
+ * the project enables `workSync`. The output adds `sync`, null when disabled. A sync that needs
+ * handling exits 1 after the output; a transient failure leaves the change to the next sync and
+ * exits as `outcome` says.
  */
 function transition<Result extends object>(
   command: string,
@@ -173,7 +180,7 @@ async function withSync<Result extends object>(
   item: ItemRef,
   result: Result,
 ): Promise<Result & Synced> {
-  return { ...result, sync: await syncAfter(context, item.app) };
+  return { ...result, sync: await syncAfter(context, item.project) };
 }
 
 function syncOutcome<Result extends Synced>(
@@ -184,16 +191,18 @@ function syncOutcome<Result extends Synced>(
 }
 
 /**
- * The owner address, `APP/CREW` or `APP` for the app's default crew, resolved to a crew key of the
- * item's app; without one, the app's default crew.
+ * The address of the role `value` of the item's project; without one, the project's default role.
  */
-function ownerOf(app: App, value: string | undefined): string {
+function ownerOf(project: Project, value: string | undefined): string {
   if (value === undefined) {
-    return app.defaultCrew;
+    return project.defaultRole;
   }
-  parseAddress(value);
-  const owner = ownerAddress(app, value);
-  ensure(owner !== null, "app-owner-unconfigured");
+  const problem = slugProblem(value);
+  if (problem !== null) {
+    throw new Usage(`--role takes the name of a role: ${JSON.stringify(value)} ${problem}`);
+  }
+  const owner = roleAddress(project, value);
+  ensure(owner !== null, "project-owner-unconfigured");
   return owner;
 }
 
@@ -205,9 +214,9 @@ export const workNew = work(
       "WORK",
       id!,
       (value) => isWorkRef(value) && WORK_ID.test(value.slice(value.indexOf(":") + 1)),
-      "[APP:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
+      "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
     );
-    const item = resolveItem(context.git, context.apps, context.cwd, newId);
+    const item = resolveItem(context.git, context.projects, context.cwd, newId);
     const review = text(values, "ai-review");
     const aiReview =
       review === undefined
@@ -218,7 +227,7 @@ export const workNew = work(
     const created = await createWork(hostname(), context, item, {
       ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
-      owner: ownerOf(item.app, text(values, "crew")),
+      owner: ownerOf(item.project, text(values, "role")),
       scope: required(values, "scope"),
       title: required(values, "title"),
     });
@@ -299,7 +308,7 @@ const reviewItem = verb(
     return {
       ...result,
       next: aiReviewSucceeded(result)
-        ? `work ready ${item.app.id}:${item.id} --summary TEXT --evidence REF`
+        ? `work ready ${item.project.id}:${item.id} --summary TEXT --evidence REF`
         : null,
     };
   },
@@ -343,7 +352,7 @@ export const workClose = transition(
     const seconds =
       duration(values, "ci-timeout", CI_TIMEOUT_SECONDS * 1000, CI_TIMEOUT_MAX_SECONDS * 1000) /
       1000;
-    return closeFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
+    return closeFile(context, item, (sha) => defaultBranchCi(context, item.project, sha, seconds));
   },
   closeText,
   // CI runs that failed or still run leave the item open: problems, not a refusal.
@@ -368,20 +377,21 @@ interface Listed extends InventoryItem {
   readonly closed: boolean;
 }
 
-/** The items of every app, or of `only`. */
+/** The items of every project, or of `only`. */
 function listed(
   context: WorkContext,
-  only: App | undefined,
+  only: Project | undefined,
 ): {
   readonly items: Listed[];
-  readonly inventory: Pick<WorkInventory, "apps" | "store">;
+  readonly inventory: Pick<WorkInventory, "projects" | "store">;
   readonly complete: boolean;
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 } {
   const all = collectInventory(context.git, context.layout.root);
-  const of = ({ app }: { readonly app: string }) => only === undefined || app === only.id;
-  const inventory = { apps: all.apps.filter(of), store: all.store };
+  const of = ({ project }: { readonly project: string }) =>
+    only === undefined || project === only.id;
+  const inventory = { projects: all.projects.filter(of), store: all.store };
   const failure: unknown = all[inventoryStoreFailure];
   return {
     complete: !incomplete(inventory) && failure === undefined,
@@ -412,12 +422,14 @@ function assigneesRunning(
   return namedStates(context, readRegistry(context.layout), names);
 }
 
-/** The listed fields of an item, with whether its assignee runs: `closed` serves the selection only. */
+/**
+ * The listed fields of an item, with whether its assignee runs: `closed` serves the selection only.
+ */
 function shown(running: (name: string) => RunState) {
   return (item: Listed) => {
-    const { app, assignee, blocked, closedAt, commit, id, milestone, owner, started, title } = item;
+    const { assignee, blocked, closedAt, commit, id, milestone, owner, project, started, title } =
+      item;
     return {
-      app,
       assignee:
         assignee === null ? null : { running: shownRunning(running(assignee)), session: assignee },
       blocked,
@@ -426,6 +438,7 @@ function shown(running: (name: string) => RunState) {
       id,
       milestone,
       owner,
+      project,
       started,
       title,
     };
@@ -433,10 +446,10 @@ function shown(running: (name: string) => RunState) {
 }
 
 /**
- * `work list [--state open]`: the open items, or with TEXT every item whose ID or title matches
- * it, with its milestone.
- * `work list --state closed [--since T]`: the items closed at or after T, or ever, newest first.
- * Each lists the app that holds the working directory, or every app with `--all` or outside one.
+ * `work list [--state open]`: the open items, or with TEXT every item whose ID or title matches it,
+ * with its milestone. `work list --state closed [--since T]`: the items closed at or after T, or
+ * ever, newest first. Each lists the project that holds the working directory, or every project
+ * with `--all` or outside one.
  */
 export const workList = work(
   "work list",
@@ -456,13 +469,14 @@ export const workList = work(
       throw new Usage("TEXT matches items in every state: omit --state");
     }
     const from = since === undefined ? null : isoInstant(since);
-    const only = values.all === true ? undefined : appAt(context.git, context.apps, context.cwd);
+    const only =
+      values.all === true ? undefined : projectAt(context.git, context.projects, context.cwd);
     const { complete, failure, inventory, items } = listed(context, only);
     const common = {
-      apps: inventory.apps,
       complete,
-      [otherApps]: only !== undefined && context.apps.length > 1,
-      schema: 1,
+      [otherProjects]: only !== undefined && context.projects.length > 1,
+      projects: inventory.projects,
+      schema: 2,
       store: inventory.store,
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };

@@ -171,7 +171,7 @@ describe("wake serve options", () => {
     const { layout } = claudeFixture();
     queue(layout);
     const name = "game-coordinator";
-    const crew = readRegistry(layout).sessions.find((session) => session.name === name)!.crew;
+    const address = readRegistry(layout).sessions.find((session) => session.name === name)!.address;
     const context = storeContext(io(), layout.root);
     const { input, lines, poll, write } = feed();
     const done = wakeServe(io(), layout.root, [], { input, pollMs: HOUR_MS, write });
@@ -181,7 +181,7 @@ describe("wake serve options", () => {
         expect(lines).toHaveLength(1);
       });
       await storeLeave(context, {});
-      await storeJoin(context, { address: crew, version: "0.0.0" });
+      await storeJoin(context, { address, version: "0.0.0" });
       expect(readRegistry(layout).sessions.map((session) => session.name)).toContain(name);
       // The new session's wake file starts at seq 1 again, below the seq already announced.
       expect(writeWakeFile(layout, { count: 1, session: name })).toBe(1);
@@ -414,7 +414,7 @@ describe("wake serve --hold-in", () => {
     await stop();
     expect(parent.reads).toBe(0);
     const caller = io();
-    expect(await wakeServe(caller, layout.root, ["--hold-in", "app"])).toBe(EXIT_USAGE);
+    expect(await wakeServe(caller, layout.root, ["--hold-in", "project"])).toBe(EXIT_USAGE);
     expect(caller.errors.join("")).toContain("--hold-in must be an absolute path");
   });
 });
@@ -452,9 +452,9 @@ describe("wake serve session", () => {
       await served.poll();
       expect(readWakeServerStatus(served.layout, SESSION)).toMatchObject({
         conversation: RECIPIENT,
-        crew: "game-coordinator",
+        address: "game-coordinator",
         pid: process.pid,
-        schema: 3,
+        schema: 4,
         session: SESSION,
         startedAt: new Date(0).toISOString(),
       });
@@ -538,10 +538,10 @@ describe("wake serve session", () => {
       const status = {
         argv,
         conversation: OLDER,
-        crew: SESSION,
+        address: SESSION,
         distSha256: "",
         pid: other.pid!,
-        schema: 3 as const,
+        schema: 4 as const,
         session: SESSION,
         startedAt: new Date(0).toISOString(),
         version: "",

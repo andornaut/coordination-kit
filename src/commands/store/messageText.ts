@@ -1,5 +1,5 @@
 // The text forms of the `msg` verbs.
-import { ELSEWHERE, RESERVED_CREWS, senderName } from "../../core/address.ts";
+import { ELSEWHERE, RESERVED_ADDRESSES, senderName } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf } from "../../core/cli/text.ts";
 import type {
@@ -12,7 +12,7 @@ import type { MessageView, MessageWakeView } from "../../store/types.ts";
 
 type Sender = Pick<MessageView, "from" | "fromRoot" | "fromSession">;
 
-/** A session elsewhere whose crew is unknown. */
+/** A session elsewhere whose role is unknown. */
 const unknown = ({ from }: Sender) => from === ELSEWHERE;
 
 /** The sender as `senderName` names it, with its session where that has another name. */
@@ -22,9 +22,9 @@ function sender({ from, fromRoot, fromSession }: Sender): string {
 }
 
 /**
- * The command that answers a message: to the session that sent it, else to its crew, and CREW for
- * an unknown session of another workspace. A reserved sender and a declared one of this root, such
- * as a delivery runner, may have no crew to answer.
+ * The command that answers a message: to the session that sent it, else to its role, and ADDRESS
+ * for an unknown session of another workspace. A reserved sender and a declared one of this root,
+ * such as a delivery runner, may have no role to answer.
  */
 function reply({
   from,
@@ -35,9 +35,9 @@ function reply({
   const to =
     fromSession !== null
       ? `--session ${fromSession}`
-      : `--to ${from === ELSEWHERE ? "CREW" : from}`;
+      : `--to ${from === ELSEWHERE ? "ADDRESS" : from}`;
   if (fromRoot === null) {
-    return senderVerification === "verified" && !RESERVED_CREWS.includes(from)
+    return senderVerification === "verified" && !RESERVED_ADDRESSES.includes(from)
       ? [`Reply: msg send ${to} --body TEXT`]
       : [];
   }
@@ -64,7 +64,9 @@ function messageLines(message: MessageView, position: string | null): string[] {
   ];
 }
 
-/** The command that follows the listing: taking what `--peek` left, else closing what is handled. */
+/**
+ * The command that follows the listing: taking what `--peek` left, else closing what is handled.
+ */
 function nextLines(messages: readonly MessageView[]): string[] {
   if (messages.some(({ state }) => state === "sent")) {
     return ["", "Next: msg inbox, to take the messages"];
@@ -75,14 +77,14 @@ function nextLines(messages: readonly MessageView[]): string[] {
     : ["", `Next, once handled: msg close ${handle.length === 1 ? handle[0]!.id : "ID [ID...]"}`];
 }
 
-export function inboxText({ crew, messages, others, session }: InboxOutput): string {
+export function inboxText({ address, messages, others, session }: InboxOutput): string {
   const count = messages.length;
   const lines = [
-    `${counted(count, "message")} for ${session} of ${crew}`,
+    `${counted(count, "message")} for ${session} of ${address}`,
     ...messages.flatMap((message, at) => messageLines(message, `${at + 1} of ${count}`)),
   ];
   if (others.length > 0) {
-    lines.push("", "Other open messages of the crew:");
+    lines.push("", "Other open messages of the role:");
     for (const other of others) {
       const { fyi, id, session, takenBy } = other;
       const holder =
@@ -162,16 +164,18 @@ export function closeText(result: CloseOutput): string {
 
 type HistoryDetail = Awaited<ReturnType<typeof storeHistory>>["events"][number]["detail"];
 
-/** Who sent a message, from its event: the session, else the crew, with the root of one elsewhere. */
+/**
+ * Who sent a message, from its event: the session, else the role, with the root of one elsewhere.
+ */
 function historySender({
   bySession,
   from,
-  fromCrew,
+  fromAddress,
   fromRoot,
   fromSession,
 }: HistoryDetail): string {
   return senderName({
-    from: (bySession ?? fromSession ?? fromCrew ?? from) as string,
+    from: (bySession ?? fromSession ?? fromAddress ?? from) as string,
     fromRoot: (fromRoot as string | undefined) ?? null,
   });
 }
@@ -191,7 +195,7 @@ export function historyText({ events, omitted }: Awaited<ReturnType<typeof store
         case "msg.taken":
           return `- ${at} ${detail.session} took ${(detail.messages as string[]).join(", ")}`;
         default:
-          return `- ${at} ${detail.bySession ?? actor.crew} closed ${detail.id}`;
+          return `- ${at} ${detail.bySession ?? actor.address} closed ${detail.id}`;
       }
     }),
   ]);

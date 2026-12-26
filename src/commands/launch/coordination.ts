@@ -1,5 +1,6 @@
-// The crews, messages and work of a root for the launch layer, which imports no store. Every call
-// loads the layout and the registry anew, and acts as the operator, whichever session runs the command.
+// The roles, messages and work of a root for the launch layer, which imports no store. Every call
+// loads the layout and the registry anew, and acts as the operator, whichever session runs the
+// command.
 import type { Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -7,44 +8,46 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
-import type { Coordination, CrewList, SessionEntry } from "../../launch/index.ts";
+import type { Coordination, SessionEntry, SessionList } from "../../launch/index.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { readAttention, selectedCrews } from "../../status/collect.ts";
+import { readAttention, selectedRoles } from "../../status/collect.ts";
 import { storeSend } from "../../store/messages/service.ts";
 import { withoutSession } from "../../store/sessions/identity.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import { storeRecordJoin, storeTransfer } from "../../store/sessions/service.ts";
-import { crewCheck } from "../crewCheck.ts";
-import { crewList } from "../crewList.ts";
 import { extensionPath } from "../harness/extension.ts";
+import { sessionCheck } from "../sessionCheck.ts";
+import { sessionList } from "../sessionList.ts";
 import { storeContext } from "../store/context.ts";
 import { resumeWakes } from "../wake.ts";
 
-/** The crews and sessions of `layout`, keyed for the launch layer. */
-function launchCrews(layout: Layout, env: NodeJS.ProcessEnv): CrewList {
+/** The roles and sessions of `layout`, keyed for the launch layer. */
+function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   const all = { addresses: [], harness: undefined };
-  const { apps, codexControlSocket, crews, revision, root } = crewList(
+  const { codexControlSocket, projects, revision, roles, root } = sessionList(
     layout,
     readRegistry(layout),
     env,
     all,
   );
-  const sessions = crews.flatMap((crew) =>
-    crew.sessions.map((session): SessionEntry => {
-      const { address, app, claudeLaunchCwd, codexNativeCwd, cwd } = crew;
-      return { ...session, app, claudeLaunchCwd, codexNativeCwd, crew: address, cwd };
+  const sessions = roles.flatMap((role) =>
+    role.sessions.map((session): SessionEntry => {
+      const { address, claudeLaunchCwd, codexNativeCwd, cwd, project } = role;
+      return { ...session, address, claudeLaunchCwd, codexNativeCwd, cwd, project };
     }),
   );
   return {
-    apps: Object.fromEntries(apps.map(({ app, instructions }) => [app, { instructions }])),
     codexControlSocket,
-    crews: Object.fromEntries(
-      crews.map((crew) => [
-        crew.address,
-        { ...crew, sessions: crew.sessions.map(({ name }) => name) },
-      ]),
+    projects: Object.fromEntries(
+      projects.map(({ instructions, project }) => [project, { instructions }]),
     ),
     revision,
+    roles: Object.fromEntries(
+      roles.map((role) => [
+        role.address,
+        { ...role, sessions: role.sessions.map(({ name }) => name) },
+      ]),
+    ),
     root,
     sessions: Object.fromEntries(sessions.map((session) => [session.name, session])),
   };
@@ -55,16 +58,8 @@ export function coordinationOf(caller: Io, root: string): Coordination {
   const io = { ...caller, env: withoutSession(caller.env) };
   const context = () => storeContext(io, root);
   return {
-    crewCheck: async (crews) => {
-      const { env, layout } = context();
-      return crewCheck(env, layout, readRegistry(layout), crews);
-    },
-    crewList: () => {
-      const { env, layout } = context();
-      return launchCrews(layout, env);
-    },
-    joinCrew: async ({ conversation, crew, harness }) => {
-      const request = { address: crew, conversation, harness, version: VERSION };
+    joinSession: async ({ address, conversation, harness }) => {
+      const request = { address, conversation, harness, version: VERSION };
       const { items, lost, session } = await storeRecordJoin(context(), request);
       return { items, lost, name: session.name };
     },
@@ -77,17 +72,25 @@ export function coordinationOf(caller: Io, root: string): Coordination {
       const { id, senderVerification, state } = message;
       return { id, senderVerification, state, wake: wake.status };
     },
+    sessionCheck: async (roles) => {
+      const { env, layout } = context();
+      return sessionCheck(env, layout, readRegistry(layout), roles);
+    },
+    sessionList: () => {
+      const { env, layout } = context();
+      return launchSessions(layout, env);
+    },
     setWakesPaused: async (paused) => {
       const at = context();
       await (paused ? setWorkspaceWakePaused(at.layout, true) : resumeWakes(at));
     },
     store: () => {
       const { layout } = context();
-      const { pendingQuestions, store } = readAttention(layout, selectedCrews(layout, []));
+      const { pendingQuestions, store } = readAttention(layout, selectedRoles(layout, []));
       return { ...store, pendingQuestions: pendingQuestions ?? [] };
     },
-    transferLead: async (crews, harness) =>
-      (await storeTransfer(context(), { crews, harness })).crews,
+    transferLead: async (roles, harness) =>
+      (await storeTransfer(context(), { harness, roles })).roles,
     wakesPaused: () => workspaceWakePaused(context().layout),
   };
 }

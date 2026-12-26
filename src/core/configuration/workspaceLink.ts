@@ -1,6 +1,7 @@
-// The link of an app's primary checkout to its workspace, `.coordination-kit/workspace.json`. It names
-// only the workspace, whose coordination-kit.json says which apps the checkout has, so it counts only
-// while that file lists the checkout. An app inside the root's own repository needs none.
+// The link of a project's primary checkout to its workspace, `.coordination-kit/workspace.json`. It
+// names only the workspace, whose coordination-kit.json says which projects the checkout has, so it
+// counts only while that file lists the checkout. A project inside the root's own repository needs
+// none.
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -54,11 +55,11 @@ export function repositoryTop(path: string): string | null {
   }
 }
 
-/** The real path of the checkout of each app of `config` at `root`, or null without one. */
+/** The real path of the checkout of each project of `config` at `root`, or null without one. */
 function checkouts(root: string, config: WorkspaceConfig): Map<string, string | null> {
   return new Map(
-    Object.entries(config.apps).map(([id, app]) => {
-      const path = resolve(root, app.path);
+    Object.entries(config.projects).map(([id, project]) => {
+      const path = resolve(root, project.path);
       return [id, existsSync(path) ? repositoryTop(realpathSync(path)) : null];
     }),
   );
@@ -66,8 +67,9 @@ function checkouts(root: string, config: WorkspaceConfig): Map<string, string | 
 
 /**
  * The root of the workspace that has the primary checkout `checkout`: the checkout itself with a
- * coordination-kit.json of its own, else the one that its link names, once that workspace lists it. Null
- * without one. When the workspace that the link names cannot be read, it throws WorkspaceUnknown.
+ * coordination-kit.json of its own, else the one that its link names, once that workspace lists it.
+ * Null without one. When the workspace that the link names cannot be read, it throws
+ * WorkspaceUnknown.
  */
 export function workspaceOf(checkout: string): string | null {
   const real = realpathSync(checkout);
@@ -97,10 +99,13 @@ export function writeLink(checkout: string, root: string): void {
   writeJsonDurable(file, { root: relative(checkout, root), schema: 1 });
 }
 
-/** The link to `root` that goes with `app`: that of its checkout, unless another app is there too. */
-export function lastLink(root: string, config: WorkspaceConfig, app: string): string | null {
+/**
+ * The link to `root` that goes with `project`: that of its checkout, unless another project is
+ * there too.
+ */
+export function lastLink(root: string, config: WorkspaceConfig, project: string): string | null {
   const all = checkouts(root, config);
-  const checkout = all.get(app) ?? null;
+  const checkout = all.get(project) ?? null;
   const last = [...all.values()].filter((other) => other === checkout).length === 1;
   return checkout !== null && last && linkedWorkspace(checkout) === root
     ? linkFile(checkout)

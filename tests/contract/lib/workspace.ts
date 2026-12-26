@@ -12,9 +12,9 @@ const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 
 export type Harness = "claude" | "codex" | "vibe";
 
-/** A session a case registers; its name defaults to the crew's base name. */
+/** A session a case registers; its name defaults to the role's base name. */
 export interface SessionInput {
-  crew: string;
+  address: string;
   conversation: string;
   harness: Harness;
   name?: string;
@@ -22,7 +22,7 @@ export interface SessionInput {
 
 export interface SessionRecord {
   name: string;
-  crew: string;
+  address: string;
   harness: Harness;
   conversation: string;
   joinedAt: string;
@@ -30,7 +30,7 @@ export interface SessionRecord {
 }
 
 export interface Registry {
-  schema: 2;
+  schema: 3;
   revision: number;
   updatedAt: string;
   sessions: SessionRecord[];
@@ -41,10 +41,15 @@ export class Workspace {
   readonly home: string;
   readonly coordinator: string;
   readonly fakeBin: string;
-  /** Key in game-coordinator `coordination-kit.json`; the checkout is created beside game-coordinator. */
+  /**
+   * Key in game-coordinator `coordination-kit.json`; the checkout is created beside
+   * game-coordinator.
+   */
   readonly game = "fixture-game";
   readonly repo: string;
-  /** Extra environment for every CLI invocation (adapter overrides such as CODEX_CONTROL_SOCKET). */
+  /**
+   * Extra environment for every CLI invocation (adapter overrides such as CODEX_CONTROL_SOCKET).
+   */
   env: Record<string, string> = {};
 
   constructor() {
@@ -74,14 +79,14 @@ export class Workspace {
     });
     writeFileSync(join(this.coordinator, ".gitignore"), "/.*-kit/\n");
     writeJson(join(this.coordinator, "coordination-kit.json"), {
-      schema: 3,
-      apps: {
+      schema: 4,
+      projects: {
         [this.game]: {
           name: "Fixture",
           short: "fixture",
           path: `../${this.game}`,
-          crews: ["art", "gameplay", "tech"],
-          defaultCrew: "tech",
+          roles: ["art", "gameplay", "tech"],
+          defaultRole: "tech",
         },
         "game-coordinator": { path: ".", short: "coord" },
         "art-kit": { path: "../art-kit" },
@@ -91,7 +96,7 @@ export class Workspace {
     });
   }
 
-  /** Update game-coordinator `coordination-kit.json` fields (for example `apps`). */
+  /** Update game-coordinator `coordination-kit.json` fields (for example `projects`). */
   updateCoordinatorConfig(change: Record<string, unknown>): void {
     const path = join(this.coordinator, "coordination-kit.json");
     writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });
@@ -103,24 +108,27 @@ export class Workspace {
 
   /**
    * Write .coordination-kit/registry.json with `sessions`, in joining order. A session is named
-   * after its crew's base (the app ID, or SHORT-CREW for an app with several crews) unless it names
-   * itself. A crew without an app prefix is configured as a single-crew app at the workspace root.
+   * after its role's base (the project ID, or SHORT-ROLE for a project with several roles) unless
+   * it names itself. A role without a project prefix is configured as a single-role project at the
+   * workspace root.
    */
   writeSessions(sessions: readonly SessionInput[]): void {
     const config = this.coordinatorConfig();
-    const apps = { ...(config.apps as Record<string, { path?: string; short?: string }>) };
-    for (const { crew } of sessions) {
-      if (!crew.includes("/") && !Object.hasOwn(apps, crew)) apps[crew] = { path: "." };
+    const projects = { ...(config.projects as Record<string, { path?: string; short?: string }>) };
+    for (const { address } of sessions) {
+      if (!address.includes("/") && !Object.hasOwn(projects, address))
+        projects[address] = { path: "." };
     }
-    writeJson(join(this.coordinator, "coordination-kit.json"), { ...config, apps });
+    writeJson(join(this.coordinator, "coordination-kit.json"), { ...config, projects });
     const records = sessions.map(({ name, ...session }) => {
-      const [app, crew] = session.crew.split("/") as [string, string | undefined];
-      const base = crew === undefined ? app : `${apps[app]?.short ?? app}-${crew}`;
+      const [project, address] = session.address.split("/") as [string, string | undefined];
+      const base =
+        address === undefined ? project : `${projects[project]?.short ?? project}-${address}`;
       return { ...session, joinedAt: "2026-11-04T03:00:00.000Z", name: name ?? base };
     });
     this.writeRegistry({
       revision: 1,
-      schema: 2,
+      schema: 3,
       sessions: records,
       updatedAt: "2026-11-04T03:00:00.000Z",
     });

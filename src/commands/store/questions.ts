@@ -1,14 +1,14 @@
 // The question verbs: `question open|answer|cancel|list`.
 // Writes record the caller: the session, or the operator at a plain shell; `question open` needs a
 // session. A refused `question answer` on a pending question adds `pending` to its refusal line:
-// the question and the crew whose wakes it still withholds.
+// the question and the role whose wakes it still withholds.
 
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { splitCrewKey } from "../../core/address.ts";
+import { splitAddress } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { QUESTION_STATES, type QuestionState, RECORD_ID } from "../../store/decisions/questions.ts";
@@ -20,7 +20,7 @@ import {
   storeQuestionList,
   storeQuestionOpen,
 } from "../../store/decisions/questionService.ts";
-import { appCheckout, appNamed, listApps, workFilePath } from "../../work/apps.ts";
+import { listProjects, projectCheckout, projectNamed, workFilePath } from "../../work/projects.ts";
 import { parseDecisions } from "../../workfiles/decisions.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
@@ -60,7 +60,7 @@ function state<T extends string>(values: Values, states: readonly T[]): T[] | un
 
 /**
  * The answer verb's context: this host's name, and the decision lines of the work file in the main
- * checkout of the owner's app.
+ * checkout of the owner's project.
  */
 function answerContext(context: ReturnType<typeof storeContext>): AnswerContext {
   return {
@@ -68,9 +68,12 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
     hostname: hostname(),
     workDecisions: (owner, work) => {
       try {
-        const apps = listApps(systemGit(context.env), context.layout);
-        const app = appNamed(apps, splitCrewKey(owner).app);
-        const file = readFileSync(join(appCheckout(app), workFilePath(app, work)), "utf8");
+        const projects = listProjects(systemGit(context.env), context.layout);
+        const project = projectNamed(projects, splitAddress(owner).project);
+        const file = readFileSync(
+          join(projectCheckout(project), workFilePath(project, work)),
+          "utf8",
+        );
         const lines = file.split("\n");
         return parseDecisions(file).decisions.map(({ answers, id, line }) => ({
           answers,
@@ -122,7 +125,7 @@ function questionIdArgument(args: readonly string[]): string | null {
 }
 
 /**
- * After any failure, name the question that is still pending and the crew whose send-time wakes
+ * After any failure, name the question that is still pending and the role whose send-time wakes
  * its guard withholds, so a failed answer is not mistaken for a closed question: a JSON refusal
  * line gains `pending: {question, wakeGuard}`, and any other failure after the arguments parsed a
  * hint line. A usage error keeps its one hint naming the command's help.

@@ -23,9 +23,9 @@ import { virtualClock } from "../testing/clock.ts";
 import { command } from "../testing/command.ts";
 import {
   coordinationKit,
-  crew,
   type FixtureState,
   type Message,
+  role,
 } from "../testing/coordinationKit.ts";
 import { CHANNELS_DIALOG, FakeClaude, QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
@@ -39,12 +39,15 @@ const regroup = command(runRegroup);
 const instruct = command(runInstruct);
 const readStatus = command(observeStatus);
 const start = command(runStart);
-/** start for the Claude sessions of the crews in ARGV. */
+/** start for the Claude sessions of the roles in ARGV. */
 const startClaude = command(runStart, "--harness", "claude");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
-/** A workspace with the single-crew apps NAMES, each with a Claude session that launches in the root. */
-function workspace(t: TestContext, names = ["app"], directory = "workspace") {
+/**
+ * A workspace with the single-role projects NAMES, each with a Claude session that launches in the
+ * root.
+ */
+function workspace(t: TestContext, names = ["project"], directory = "workspace") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "session-grouping-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, directory);
@@ -65,9 +68,9 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
       sent.push(message);
       return undefined;
     },
-    crews: names.map((name, index) => {
+    roles: names.map((name, index) => {
       mkdirSync(cwd(name));
-      return crew(
+      return role(
         name,
         { cwd: cwd(name), claudeLaunchCwd: root },
         { harness: "claude", conversation: conversation(index) },
@@ -79,7 +82,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   let pids = 100;
   /** The session NAME, live in its working directory and registered there. */
   const live = (name: string): FakeClaude => {
-    const { cwd: work, sessions: members } = state.crews.find((entry) =>
+    const { cwd: work, sessions: members } = state.roles.find((entry) =>
       entry.sessions.some((member) => member.name === name),
     )!;
     const id = members[0]!.conversation;
@@ -192,18 +195,18 @@ const sequence = (root: string, title: string, cwd: string) => [
 
 test("start records the registration of a conversation that it creates", async (t) => {
   const { claudes, cwd, recordFile, root, run, state } = workspace(t);
-  state.failures = { app: "conversation-missing" };
-  const { code, report } = await run(startClaude, "app");
+  state.failures = { project: "conversation-missing" };
+  const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  const { process, registration, submitted } = claudes.app!;
-  assert.deepEqual(submitted, [`/cd ${cwd("app")}`]);
+  const { process, registration, submitted } = claudes.project!;
+  assert.deepEqual(submitted, [`/cd ${cwd("project")}`]);
   assert.equal(report.sessions[0].reason, undefined);
   assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
   const { at, ...record } = JSON.parse(readFileSync(recordFile(), "utf8"));
   assert.deepEqual(record, { registration, directory: root, pid: process.pid, startTime: "1" });
   assert.ok(Date.parse(at) >= 0);
   assert.equal(statSync(recordFile()).mode & 0o777, 0o600);
-  const status = (await run(readStatus, "--session", "app")).report;
+  const status = (await run(readStatus, "--session", "project")).report;
   assert.deepEqual(status.sessions[0].group, { state: "verified", directory: root });
   assert.ok(!codes(status).includes("group-unverified"));
 });
@@ -212,39 +215,39 @@ test("start reconnects a resumed conversation without a record, and later trusts
   const { claudes, cwd, launch, root, run, sent } = workspace(t);
   // Claude reattaches a resumed conversation to its registration.
   launch.register = (claude) => claude.register("session_01Old");
-  const first = await run(startClaude, "app");
+  const first = await run(startClaude, "project");
   assert.equal(first.code, 0, JSON.stringify(first.report.problems));
-  const { createdIn, registration, submitted } = claudes.app!;
+  const { createdIn, registration, submitted } = claudes.project!;
   assert.deepEqual(submitted, [
     "/remote-control",
     "Up",
     "Up",
     "Enter",
     "/remote-control",
-    `/cd ${cwd("app")}`,
+    `/cd ${cwd("project")}`,
   ]);
   assert.notEqual(registration, "session_01Old");
   assert.equal(createdIn[registration!], root);
   assert.equal(sent.length, 1);
-  claudes.app!.running = false;
+  claudes.project!.running = false;
   launch.register = (claude) => claude.register(registration!);
-  const second = await run(startClaude, "app");
+  const second = await run(startClaude, "project");
   assert.equal(second.code, 0);
-  assert.deepEqual(claudes.app!.submitted, [`/cd ${cwd("app")}`]);
+  assert.deepEqual(claudes.project!.submitted, [`/cd ${cwd("project")}`]);
   assert.equal(
-    (await run(readStatus, "--session", "app")).report.sessions[0].group.state,
+    (await run(readStatus, "--session", "project")).report.sessions[0].group.state,
     "verified",
   );
 });
 
 test("start reconnects a session that launches in its working directory there, without a move", async (t) => {
   const { claudes, cwd, run, sent, state } = workspace(t);
-  state.crews[0]!.claudeLaunchCwd = cwd("app");
-  const { code, report } = await run(startClaude, "app");
+  state.roles[0]!.claudeLaunchCwd = cwd("project");
+  const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  const { createdIn, registration, submitted } = claudes.app!;
+  const { createdIn, registration, submitted } = claudes.project!;
   assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control"]);
-  assert.equal(createdIn[registration!], cwd("app"));
+  assert.equal(createdIn[registration!], cwd("project"));
   assert.equal(sent.length, 1);
 });
 
@@ -277,20 +280,22 @@ test("a session whose group cannot be verified still moves and is instructed", a
     const { claudes, clock, cwd, launch, run, sent, tmuxCalls } = workspace(t);
     launch.register = prepare;
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(startClaude, "app");
+    const { code, report } = await run(startClaude, "project");
     assert.equal(code, 1);
     assert.deepEqual(codes(report), ["group-unverified"]);
     assert.match(report.problems[0].message, reason);
-    const busy = claudes.app!.footer.includes("interrupt");
+    const busy = claudes.project!.footer.includes("interrupt");
     assert.match(
       report.problems[0].message,
-      busy ? /A regroup is scheduled for when the session is idle$/ : /crew regroup --session app$/,
+      busy
+        ? /A regroup is scheduled for when the session is idle$/
+        : /session regroup --session project$/,
     );
     assert.equal(report.sessions[0].regroup?.action, busy ? "scheduled" : undefined);
     const scheduled = tmuxCalls.filter(([name]) => name === "run-shell");
     assert.equal(scheduled.length, busy ? 1 : 0);
     assert.equal(report.sessions[0].state, "live");
-    assert.equal(claudes.app!.process.cwd, cwd("app"));
+    assert.equal(claudes.project!.process.cwd, cwd("project"));
     assert.equal(sent.length, 1);
     assert.ok(clock.now() < 60000);
   }
@@ -321,47 +326,47 @@ test("a slow registration delays only its own session", async (t) => {
 });
 
 test("regroup gives sessions a new registration in their launch directory, once", async (t) => {
-  const { cwd, live, root, run, state, tmuxCalls } = workspace(t, ["app", "lib"]);
-  state.crews[1]!.claudeLaunchCwd = cwd("lib");
-  const stopped = await run(regroup, "--session", "app");
-  assert.deepEqual([stopped.code, stopped.report.schema], [0, 5]);
+  const { cwd, live, root, run, state, tmuxCalls } = workspace(t, ["project", "tools"]);
+  state.roles[1]!.claudeLaunchCwd = cwd("tools");
+  const stopped = await run(regroup, "--session", "project");
+  assert.deepEqual([stopped.code, stopped.report.schema], [0, 6]);
   assert.deepEqual(
     [stopped.report.sessions[0].action, stopped.report.sessions[0].reason],
     ["unchanged", "The session does not run"],
   );
-  const [app, lib] = [live("app"), live("lib")];
-  const before = [app.registration, lib.registration];
-  const unverified = (await run(readStatus, "--session", "app", "--session", "lib")).report;
+  const [project, tools] = [live("project"), live("tools")];
+  const before = [project.registration, tools.registration];
+  const unverified = (await run(readStatus, "--session", "project", "--session", "tools")).report;
   assert.equal(codes(unverified).filter((code) => code === "group-unverified").length, 2);
   const { code, report } = await run(regroup, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
     report.sessions.map(({ action, group, name }: any) => [name, action, group]),
     [
-      ["app", "regrouped", { state: "verified", directory: root }],
-      ["lib", "regrouped", { state: "verified", directory: cwd("lib") }],
+      ["project", "regrouped", { state: "verified", directory: root }],
+      ["tools", "regrouped", { state: "verified", directory: cwd("tools") }],
     ],
   );
-  assert.deepEqual(app.submitted, sequence(root, "app", cwd("app")));
+  assert.deepEqual(project.submitted, sequence(root, "project", cwd("project")));
   assert.deepEqual(
-    lib.submitted,
-    sequence(root, "lib", cwd("lib")).filter((command) => !command.startsWith("/cd")),
+    tools.submitted,
+    sequence(root, "tools", cwd("tools")).filter((command) => !command.startsWith("/cd")),
   );
-  assert.equal(app.createdIn[app.registration!], groupDir(root));
+  assert.equal(project.createdIn[project.registration!], groupDir(root));
   assert.equal(statSync(groupDir(root)).mode & 0o777, 0o700);
-  assert.notDeepEqual([app.registration, lib.registration], before);
-  assert.equal(app.process.cwd, cwd("app"));
+  assert.notDeepEqual([project.registration, tools.registration], before);
+  assert.equal(project.process.cwd, cwd("project"));
   // It reads and types only: no launch, stop or restart.
   assert.deepEqual([...new Set(tmuxCalls.map(([name]) => name))].toSorted(), [
     "capture-pane",
     "display-message",
     "if-shell",
   ]);
-  const count = app.submitted.length;
-  const again = await run(regroup, "--session", "app");
+  const count = project.submitted.length;
+  const again = await run(regroup, "--session", "project");
   assert.equal(again.code, 0);
   assert.equal(again.report.sessions[0].action, "unchanged");
-  assert.equal(app.submitted.length, count);
+  assert.equal(project.submitted.length, count);
 });
 
 test("regroup skips a session that is not ready, types nothing and continues with the others", async (t) => {
@@ -375,13 +380,14 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     [(claude) => (claude.menu = 2), /shows no Claude prompt/],
     [(claude) => (claude.process.cwd = "/elsewhere"), /identity is ambiguous/],
     [
-      (_, state) => (state.store = { pendingQuestions: [{ crew: "app", session: "app" }] }),
+      (_, state) =>
+        (state.store = { pendingQuestions: [{ address: "project", session: "project" }] }),
       /pending question/,
     ],
   ] as [(claude: FakeClaude, state: FixtureState) => unknown, RegExp][]) {
-    const { live, run, state } = workspace(t, ["app", "other"]);
-    const [app, other] = [live("app"), live("other")];
-    prepare(app, state);
+    const { live, run, state } = workspace(t, ["project", "second"]);
+    const [project, second] = [live("project"), live("second")];
+    prepare(project, state);
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(regroup, "--all");
     assert.equal(code, 1);
@@ -390,9 +396,9 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     assert.match(skipped.reason, reason);
     assert.deepEqual(codes(report), ["regroup-skipped"]);
     assert.doesNotMatch(JSON.stringify(report), /SECRET/);
-    assert.deepEqual(app.submitted, []);
+    assert.deepEqual(project.submitted, []);
     assert.equal(regrouped.action, "regrouped");
-    assert.equal(other.submitted.length, 8);
+    assert.equal(second.submitted.length, 8);
   }
 });
 
@@ -400,48 +406,51 @@ test("a failed step stops the sequence, and the session returns to its working d
   for (const [ignored, reason, submitted, stays] of [
     ["/remote-control", /^Disconnect Remote Control: .*menu did not open/, 1],
     ["Up", /^Disconnect Remote Control: The selection .* did not move/, 3],
-    ["/rename app", /^Rename the session: Claude did not confirm the name/, 5],
+    ["/rename project", /^Rename the session: Claude did not confirm the name/, 5],
     ["/cd ROOT", /^Move to the group directory: .*did not change its directory/, 6],
     ["RECONNECT", /^Reconnect Remote Control: Claude showed no new registration/, 8],
-    ["/cd APP", /^Move to the working directory: .*did not change its directory/, 8, "ROOT"],
+    ["/cd PROJECT", /^Move to the working directory: .*did not change its directory/, 8, "ROOT"],
   ] as [string, RegExp, number, string?][]) {
     const { cwd, live, root, run } = workspace(t);
-    const app = live("app");
+    const project = live("project");
     if (ignored === "RECONNECT") {
-      app.after = (command) => command.startsWith("/rename") && app.ignored.add("/remote-control");
+      project.after = (command) =>
+        command.startsWith("/rename") && project.ignored.add("/remote-control");
     } else {
-      app.ignored.add(ignored.replace("ROOT", groupDir(root)).replace("APP", cwd("app")));
+      project.ignored.add(
+        ignored.replace("ROOT", groupDir(root)).replace("PROJECT", cwd("project")),
+      );
     }
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(regroup, "--session", "app");
+    const { code, report } = await run(regroup, "--session", "project");
     assert.equal(code, 1);
     assert.deepEqual(codes(report), ["regroup-failed"]);
     const [session] = report.sessions;
     assert.equal(session.action, "failed", ignored);
     assert.match(session.reason, reason);
-    const at = stays ? groupDir(root) : cwd("app");
+    const at = stays ? groupDir(root) : cwd("project");
     assert.ok(session.reason.includes(`The session is in ${at}.`), session.reason);
-    assert.match(session.reason, /run crew regroup --session app once it is idle$/);
-    assert.equal(app.submitted.length, submitted, app.submitted.join(", "));
-    assert.equal(app.process.cwd, at);
-    assert.equal(app.menu, null);
+    assert.match(session.reason, /run session regroup --session project once it is idle$/);
+    assert.equal(project.submitted.length, submitted, project.submitted.join(", "));
+    assert.equal(project.process.cwd, at);
+    assert.equal(project.menu, null);
     // Another run finishes the work.
-    app.ignored.clear();
-    app.after = () => {};
+    project.ignored.clear();
+    project.after = () => {};
     // eslint-disable-next-line no-await-in-loop
-    assert.equal((await run(regroup, "--session", "app")).code, 0);
-    assert.equal(app.createdIn[app.registration!], groupDir(root));
-    assert.equal(app.process.cwd, cwd("app"));
+    assert.equal((await run(regroup, "--session", "project")).code, 0);
+    assert.equal(project.createdIn[project.registration!], groupDir(root));
+    assert.equal(project.process.cwd, cwd("project"));
   }
 });
 
 test("a reattached registration does not count as a new one", async (t) => {
   const { live, recordFile, run } = workspace(t);
-  const app = live("app");
-  const old = app.registration!;
-  const register = app.register.bind(app);
-  app.register = () => register(old);
-  const { report } = await run(regroup, "--session", "app");
+  const project = live("project");
+  const old = project.registration!;
+  const register = project.register.bind(project);
+  project.register = () => register(old);
+  const { report } = await run(regroup, "--session", "project");
   assert.equal(report.sessions[0].action, "failed");
   assert.match(report.sessions[0].reason, /no new registration/);
   assert.throws(() => readFileSync(recordFile()), /ENOENT/);
@@ -449,114 +458,119 @@ test("a reattached registration does not count as a new one", async (t) => {
 
 test("a wake during the sequence delays the next step", async (t) => {
   const { clock, live, run } = workspace(t);
-  const app = live("app");
-  const idle = app.footer;
-  app.after = (command) => {
+  const project = live("project");
+  const idle = project.footer;
+  project.after = (command) => {
     if (command.startsWith("/rename")) {
-      app.footer = "  esc to interrupt";
-      clock.at(clock.now() + 40000, () => (app.footer = idle));
+      project.footer = "  esc to interrupt";
+      clock.at(clock.now() + 40000, () => (project.footer = idle));
     }
   };
-  assert.equal((await run(regroup, "--session", "app")).code, 0);
+  assert.equal((await run(regroup, "--session", "project")).code, 0);
   assert.ok(clock.now() >= 40000);
-  assert.equal(app.submitted.length, 8);
+  assert.equal(project.submitted.length, 8);
 });
 
 test("a wrapped registration URL is read whole", async (t) => {
   const { live, recordFile, run } = workspace(t);
-  const app = live("app");
-  app.after = (command) => {
-    if (command === "/remote-control" && app.registration) {
-      app.lines = app.lines.flatMap((line) =>
+  const project = live("project");
+  project.after = (command) => {
+    if (command === "/remote-control" && project.registration) {
+      project.lines = project.lines.flatMap((line) =>
         line.includes("session_")
           ? [line.slice(0, 60), line.slice(60, 100), line.slice(100)]
           : line,
       );
     }
   };
-  assert.equal((await run(regroup, "--session", "app")).code, 0);
-  assert.equal(JSON.parse(readFileSync(recordFile(), "utf8")).registration, app.registration);
+  assert.equal((await run(regroup, "--session", "project")).code, 0);
+  assert.equal(JSON.parse(readFileSync(recordFile(), "utf8")).registration, project.registration);
 });
 
 test("status does not trust a record that the live session may have left", async (t) => {
   const { live, run } = workspace(t);
-  const app = live("app");
-  await run(regroup, "--session", "app");
-  const group = async () => (await run(readStatus, "--session", "app")).report.sessions[0].group;
+  const project = live("project");
+  await run(regroup, "--session", "project");
+  const group = async () =>
+    (await run(readStatus, "--session", "project")).report.sessions[0].group;
   assert.equal((await group()).state, "verified");
   // The message has left the scrollback: the process still vouches for the record.
-  const { lines } = app;
-  app.lines = [];
+  const { lines } = project;
+  project.lines = [];
   assert.equal((await group()).state, "verified");
-  app.process.pid = 999;
+  project.process.pid = 999;
   assert.equal((await group()).state, "unverified");
-  app.process.pid = 101;
+  project.process.pid = 101;
   // A later process can have the PID of an earlier one.
-  app.process.startTime = "2";
+  project.process.startTime = "2";
   assert.equal((await group()).state, "unverified");
-  app.process.startTime = "1";
-  app.lines = [...lines, "  ⎿  Remote Control disconnected."];
+  project.process.startTime = "1";
+  project.lines = [...lines, "  ⎿  Remote Control disconnected."];
   assert.match((await group()).reason, /is disconnected/);
-  app.register();
+  project.register();
   assert.match((await group()).reason, /is not recorded/);
-  app.process.remoteRequested = false;
+  project.process.remoteRequested = false;
   assert.equal((await group()).state, "none");
 });
 
 test("the caller's own session is regrouped by a detached process once it is idle", async (t) => {
-  const { clock, cwd, extra, live, ports, root, run, tmuxCalls } = workspace(t, ["app", "other"]);
-  const [app, other] = [live("app"), live("other")];
+  const { clock, cwd, extra, live, ports, root, run, tmuxCalls } = workspace(t, [
+    "project",
+    "second",
+  ]);
+  const [project, second] = [live("project"), live("second")];
   extra.processes = [
     { pid: 500, ppid: 501 },
-    { pid: 501, ppid: app.process.pid! },
+    { pid: 501, ppid: project.process.pid! },
   ];
   ports.pid = 500;
   // An inherited variable does not make another session the caller's.
   ports.env = { ...ports.env, CLAUDE_CODE_SESSION_ID: conversation(1) };
-  app.footer = "  esc to interrupt";
+  project.footer = "  esc to interrupt";
   const { code, report } = await run(regroup, "--all");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
     report.sessions.map(({ action }: any) => action),
     ["scheduled", "regrouped"],
   );
-  assert.equal(other.submitted.length, 8);
-  assert.deepEqual(app.submitted, []);
+  assert.equal(second.submitted.length, 8);
+  assert.deepEqual(project.submitted, []);
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   assert.equal(scheduled![1], "-b");
   const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(report.detachedOutput, output);
   assert.ok(
     scheduled![2]!.endsWith(
-      `--root ${root} crew regroup --when-idle --session app >${output} 2>&1`,
+      `--root ${root} session regroup --when-idle --session project >${output} 2>&1`,
     ),
   );
-  const last = async () => (await run(readStatus, "--session", "app")).report.sessions[0].regroup;
+  const last = async () =>
+    (await run(readStatus, "--session", "project")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
   // The detached process waits for the turn to end.
-  clock.at(clock.now() + 90000, () => (app.footer = "  ? for shortcuts"));
-  const detached = await run(regroup, "--when-idle", "app");
+  clock.at(clock.now() + 90000, () => (project.footer = "  ? for shortcuts"));
+  const detached = await run(regroup, "--when-idle", "project");
   assert.equal(detached.code, 0, JSON.stringify(detached.report.problems));
-  assert.deepEqual(app.submitted, sequence(root, "app", cwd("app")));
+  assert.deepEqual(project.submitted, sequence(root, "project", cwd("project")));
   assert.equal((await last()).action, "regrouped");
 });
 
 test("a scheduled regroup gives up after its bounded wait and says why", async (t) => {
   const { clock, live, run } = workspace(t);
-  const app = live("app");
-  app.prompt = "draft";
-  const { code, report } = await run(regroup, "--when-idle", "app");
+  const project = live("project");
+  project.prompt = "draft";
+  const { code, report } = await run(regroup, "--when-idle", "project");
   assert.equal(code, 1);
   assert.match(report.sessions[0].reason, /holds a draft/);
   assert.ok(clock.now() >= 600000 && clock.now() < 610000);
-  assert.deepEqual(app.submitted, []);
-  const { regroup: last } = (await run(readStatus, "--session", "app")).report.sessions[0];
+  assert.deepEqual(project.submitted, []);
+  const { regroup: last } = (await run(readStatus, "--session", "project")).report.sessions[0];
   assert.equal(last.action, "skipped");
 });
 
 test("regroup sets a Codex directory, skips a busy thread and reports Vibe as unsupported", async (t) => {
   const { extra, ports, root, run, state, tmuxCalls } = workspace(t, ["codex", "vibe"]);
-  const [codex, vibe] = state.crews as [any, any];
+  const [codex, vibe] = state.roles as [any, any];
   Object.assign(codex, { codexNativeCwd: root, claudeLaunchCwd: codex.cwd });
   codex.sessions[0].harness = "codex";
   const proof = { conversation: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
@@ -627,7 +641,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(launched.report.sessions[0].regroup.action, "scheduled");
   assert.match(launched.report.problems.at(-1).message, /A regroup is scheduled/);
   const scheduled = tmuxCalls.filter((args) =>
-    args.at(-1)!.includes("crew regroup --when-idle --session codex"),
+    args.at(-1)!.includes("session regroup --when-idle --session codex"),
   );
   assert.equal(scheduled.length, 1);
   // The regroup that is scheduled covers a repeat while the turn runs.
@@ -642,8 +656,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     {
       code: "group-unverified",
       message:
-        "the session's group in its app is not verified: no answer. " +
-        "Run crew regroup --session codex",
+        "the session's group in its project is not verified: no answer. " +
+        "Run session regroup --session codex",
       subject: "codex",
     },
   ]);
@@ -658,105 +672,108 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
 
 test("a record of another launch directory does not verify a resumed conversation", async (t) => {
   const { claudes, cwd, launch, root, run, state } = workspace(t);
-  state.failures = { app: "conversation-missing" };
-  await run(startClaude, "app");
+  state.failures = { project: "conversation-missing" };
+  await run(startClaude, "project");
   delete state.failures;
-  const old = claudes.app!.registration!;
-  claudes.app!.running = false;
-  state.crews[0]!.claudeLaunchCwd = cwd("app");
+  const old = claudes.project!.registration!;
+  claudes.project!.running = false;
+  state.roles[0]!.claudeLaunchCwd = cwd("project");
   launch.register = (claude) => claude.register(old);
-  const { code, report } = await run(startClaude, "app");
+  const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  const { createdIn, registration } = claudes.app!;
+  const { createdIn, registration } = claudes.project!;
   assert.notEqual(registration, old);
-  assert.equal(createdIn[registration!], cwd("app"));
+  assert.equal(createdIn[registration!], cwd("project"));
   // status compares the live record with the launch directory too.
-  state.crews[0]!.claudeLaunchCwd = root;
-  const { group } = (await run(readStatus, "--session", "app")).report.sessions[0];
+  state.roles[0]!.claudeLaunchCwd = root;
+  const { group } = (await run(readStatus, "--session", "project")).report.sessions[0];
   assert.equal(group.state, "unverified");
-  assert.equal(group.directory, cwd("app"));
+  assert.equal(group.directory, cwd("project"));
 });
 
-test("a second crew leaves the first one's session live, and its next start moves it", async (t) => {
+test("a second role leaves the first one's session live, and its next start moves it", async (t) => {
   const { claudes, cwd, run, state, tmuxCalls } = workspace(t);
-  state.failures = { app: "conversation-missing" };
-  await run(startClaude, "app");
+  state.failures = { project: "conversation-missing" };
+  await run(startClaude, "project");
   delete state.failures;
-  const old = claudes.app!.registration!;
-  // `crew add app/ops`, while the session runs under its name.
-  const [first] = state.crews;
-  const work = { cwd: cwd("app") };
-  state.crews = [{ ...crew("app/main", work), sessions: first!.sessions }, crew("app/ops", work)];
-  const [live] = (await run(readStatus, "--session", "app")).report.sessions;
-  assert.deepEqual([live.state, live.crew], ["live", "app/main"]);
-  claudes.app!.running = false;
+  const old = claudes.project!.registration!;
+  // `role add project/ops`, while the session runs under its name.
+  const [first] = state.roles;
+  const work = { cwd: cwd("project") };
+  state.roles = [
+    { ...role("project/main", work), sessions: first!.sessions },
+    role("project/ops", work),
+  ];
+  const [live] = (await run(readStatus, "--session", "project")).report.sessions;
+  assert.deepEqual([live.state, live.address], ["live", "project/main"]);
+  claudes.project!.running = false;
   tmuxCalls.length = 0;
-  const { code, report } = await run(start, "app/main");
+  const { code, report } = await run(start, "project/main");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  const { createdIn, registration } = claudes.app!;
+  const { createdIn, registration } = claudes.project!;
   assert.notEqual(registration, old);
-  assert.equal(createdIn[registration!], cwd("app"));
+  assert.equal(createdIn[registration!], cwd("project"));
   const launch = tmuxCalls.flat().find((text) => text.includes("--resume"));
   assert.ok(launch?.includes(conversation(0)), JSON.stringify(tmuxCalls));
 });
 
 test("no menu key reaches the prompt when a message closes the menu", async (t) => {
   const { live, ports, run } = workspace(t);
-  const app = live("app");
+  const project = live("project");
   const { tmux } = ports;
   ports.tmux = (args) => {
     const text = tmux!(args);
-    if (args[0] === "display-message" && app.menu !== null) {
-      app.menu = null;
+    if (args[0] === "display-message" && project.menu !== null) {
+      project.menu = null;
     }
     return text;
   };
-  const { report } = await run(regroup, "--session", "app");
+  const { report } = await run(regroup, "--session", "project");
   assert.equal(report.sessions[0].action, "failed");
   assert.match(report.sessions[0].reason, /menu changed/);
-  assert.deepEqual(app.submitted, ["/remote-control"]);
+  assert.deepEqual(project.submitted, ["/remote-control"]);
 });
 
 test("regroup finishes for a session that an interrupted command left outside its working directory", async (t) => {
-  const reconnect = ["/remote-control", "Up", "Up", "Enter", "/rename app", "/remote-control"];
+  const reconnect = ["/remote-control", "Up", "Up", "Enter", "/rename project", "/remote-control"];
   for (const [where, prepare, before] of [
     ["root", () => {}, reconnect],
     ["group", () => {}, reconnect],
     [
       "group",
-      (app) => {
-        app.registration = null;
-        app.lines.push("  ⎿  Remote Control disconnected.");
+      (project) => {
+        project.registration = null;
+        project.lines.push("  ⎿  Remote Control disconnected.");
       },
-      ["/rename app", "/remote-control"],
+      ["/rename project", "/remote-control"],
     ],
     ["root", (_, record) => record(), []],
     ["group", (_, record) => record(), []],
-  ] as [string, (app: FakeClaude, record: () => void) => void, string[]][]) {
+  ] as [string, (project: FakeClaude, record: () => void) => void, string[]][]) {
     const { cwd, live, recordFile, root, run, sent, tmuxCalls } = workspace(t);
-    const app = live("app");
+    const project = live("project");
     const at = where === "root" ? root : groupDir(root);
-    app.process.cwd = at;
-    prepare(app, () => {
+    project.process.cwd = at;
+    prepare(project, () => {
       mkdirSync(join(root, ".coordination-kit/launch/session-frontends"), { recursive: true });
-      const { pid } = app.process;
-      const { registration } = app;
+      const { pid } = project.process;
+      const { registration } = project;
       const record = { registration, directory: root, at: "then", pid, startTime: "1" };
       writeFileSync(recordFile(), JSON.stringify(record));
     });
     for (const [command, ...args] of [
-      [readStatus, "--session", "app"],
-      [instruct, "--session", "app"],
+      [readStatus, "--session", "project"],
+      [instruct, "--session", "project"],
     ] as [typeof start, ...string[]][]) {
       // eslint-disable-next-line no-await-in-loop
       const { report } = await run(command, ...args);
-      const [found] = report.problems.filter(({ subject }: any) => subject === "app");
+      const [found] = report.problems.filter(({ subject }: any) => subject === "project");
       assert.equal(found.code, "working-directory-not-reached");
-      assert.ok(found.message.includes(at) && found.message.includes(cwd("app")));
+      assert.ok(found.message.includes(at) && found.message.includes(cwd("project")));
     }
     assert.deepEqual(sent, []);
     // eslint-disable-next-line no-await-in-loop
-    const { code, report } = await run(regroup, "--session", "app");
+    const { code, report } = await run(regroup, "--session", "project");
     assert.equal(code, 0, JSON.stringify(report.problems));
     const [session] = report.sessions;
     assert.equal(session.action, "regrouped");
@@ -764,10 +781,10 @@ test("regroup finishes for a session that an interrupted command left outside it
     assert.deepEqual(session.group, { state: "verified", directory: root });
     assert.equal(session.startupMessage.state, "sent");
     assert.equal(sent.length, 1);
-    assert.deepEqual(app.submitted, [...before, `/cd ${cwd("app")}`]);
+    assert.deepEqual(project.submitted, [...before, `/cd ${cwd("project")}`]);
     assert.ok(!tmuxCalls.some(([name]) => name === "new-session"));
     // eslint-disable-next-line no-await-in-loop
-    const status = (await run(readStatus, "--session", "app")).report.sessions[0];
+    const status = (await run(readStatus, "--session", "project")).report.sessions[0];
     assert.equal(status.state, "live");
     assert.equal(status.group.state, "verified");
   }
@@ -775,56 +792,56 @@ test("regroup finishes for a session that an interrupted command left outside it
 
 test("start reconnects a session where an interrupted regroup left it", async (t) => {
   const { cwd, live, root, run, sent } = workspace(t);
-  const app = live("app");
-  app.process.cwd = groupDir(root);
-  const { code, report } = await run(start, "app", "--harness", "claude");
+  const project = live("project");
+  project.process.cwd = groupDir(root);
+  const { code, report } = await run(start, "project", "--harness", "claude");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
-  assert.deepEqual(app.submitted, [
+  assert.deepEqual(project.submitted, [
     ...["/remote-control", "Up", "Up", "Enter", "/remote-control"],
-    `/cd ${cwd("app")}`,
+    `/cd ${cwd("project")}`,
   ]);
   assert.equal(sent.length, 1);
 });
 
 test("a recovered session without its instructions is a problem that names the command", async (t) => {
   const { live, ports, root, run } = workspace(t);
-  live("app").process.cwd = root;
+  live("project").process.cwd = root;
   ports.coordination.sendMessage = async () => {
     throw new Error("store locked");
   };
-  const { code, report } = await run(regroup, "--session", "app");
+  const { code, report } = await run(regroup, "--session", "project");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].action, "regrouped");
   assert.deepEqual(codes(report), ["instructions-not-sent"]);
-  assert.match(report.problems[0].message, /crew instruct --session app$/);
+  assert.match(report.problems[0].message, /session instruct --session project$/);
 });
 
 test("a session outside its working directory is left there while it is not ready", async (t) => {
   const { clock, cwd, live, root, run, sent } = workspace(t);
-  const app = live("app");
-  const idle = app.footer;
-  app.process.cwd = groupDir(root);
-  app.footer = "  esc to interrupt";
-  const { report } = await run(regroup, "--session", "app");
+  const project = live("project");
+  const idle = project.footer;
+  project.process.cwd = groupDir(root);
+  project.footer = "  esc to interrupt";
+  const { report } = await run(regroup, "--session", "project");
   assert.equal(report.sessions[0].action, "skipped");
   assert.match(report.sessions[0].reason, /is busy/);
-  assert.deepEqual(app.submitted, []);
+  assert.deepEqual(project.submitted, []);
   assert.deepEqual(sent, []);
-  clock.at(clock.now() + 60000, () => (app.footer = idle));
-  assert.equal((await run(regroup, "--when-idle", "app")).code, 0);
-  assert.equal(app.process.cwd, cwd("app"));
+  clock.at(clock.now() + 60000, () => (project.footer = idle));
+  assert.equal((await run(regroup, "--when-idle", "project")).code, 0);
+  assert.equal(project.process.cwd, cwd("project"));
 });
 
 test("regroup excludes the root's instructions in the group directory before it types", async (t) => {
-  const { cwd, live, root, run } = workspace(t, ["app", "lib"]);
+  const { cwd, live, root, run } = workspace(t, ["project", "tools"]);
   const settings = join(groupDir(root), ".claude/settings.json");
   const expected = `{"claudeMdExcludes":["${root}/**"]}`;
   const seen: string[] = [];
-  const app = live("app");
-  app.after = () => seen.push(readFileSync(settings, "utf8"));
-  assert.equal((await run(regroup, "--session", "app")).code, 0);
-  assert.equal(app.process.cwd, cwd("app"));
+  const project = live("project");
+  project.after = () => seen.push(readFileSync(settings, "utf8"));
+  assert.equal((await run(regroup, "--session", "project")).code, 0);
+  assert.equal(project.process.cwd, cwd("project"));
   assert.ok(seen.length > 0 && seen.every((text) => text === expected));
   for (const path of [groupDir(root), join(groupDir(root), ".claude")]) {
     assert.equal(statSync(path).mode & 0o777, 0o700);
@@ -832,15 +849,15 @@ test("regroup excludes the root's instructions in the group directory before it 
   assert.equal(statSync(settings).mode & 0o777, 0o600);
   // Equal content is left alone, and other content is corrected.
   const { ino } = statSync(settings);
-  assert.equal((await run(regroup, "--session", "app")).report.sessions[0].action, "unchanged");
-  const lib = live("lib");
-  assert.equal((await run(regroup, "--session", "lib")).code, 0);
+  assert.equal((await run(regroup, "--session", "project")).report.sessions[0].action, "unchanged");
+  const tools = live("tools");
+  assert.equal((await run(regroup, "--session", "tools")).code, 0);
   assert.equal(statSync(settings).ino, ino);
   writeFileSync(settings, "{}");
-  lib.register("session_01Other");
+  tools.register("session_01Other");
   const corrected: string[] = [];
-  lib.after = () => corrected.push(readFileSync(settings, "utf8"));
-  assert.equal((await run(regroup, "--session", "lib")).report.sessions[0].action, "regrouped");
+  tools.after = () => corrected.push(readFileSync(settings, "utf8"));
+  assert.equal((await run(regroup, "--session", "tools")).report.sessions[0].action, "regrouped");
   assert.ok(corrected.length > 0 && corrected.every((text) => text === expected));
 });
 
@@ -871,30 +888,30 @@ test("regroup refuses a group directory that is not its own in the same reposito
     ],
   ] as [(dir: string, other: string) => void, RegExp][]) {
     const { cwd, live, root, run } = workspace(t);
-    const app = live("app");
-    prepare(groupDir(root), cwd("app"));
+    const project = live("project");
+    prepare(groupDir(root), cwd("project"));
     // eslint-disable-next-line no-await-in-loop
-    const { report } = await run(regroup, "--session", "app");
+    const { report } = await run(regroup, "--session", "project");
     assert.equal(report.sessions[0].action, "skipped");
     assert.match(report.sessions[0].reason, reason);
-    assert.deepEqual(app.submitted, []);
-    assert.deepEqual(readdirSync(cwd("app")), []);
+    assert.deepEqual(project.submitted, []);
+    assert.deepEqual(readdirSync(cwd("project")), []);
   }
 });
 
 test("regroup refuses a root whose path has glob characters", async (t) => {
-  const { live, root, run } = workspace(t, ["app"], "[a]*");
-  const app = live("app");
-  const { report } = await run(regroup, "--session", "app");
+  const { live, root, run } = workspace(t, ["project"], "[a]*");
+  const project = live("project");
+  const { report } = await run(regroup, "--session", "project");
   assert.equal(report.sessions[0].action, "skipped");
   assert.match(report.sessions[0].reason, /cannot be moved to .*only letters, digits/);
-  assert.deepEqual(app.submitted, []);
+  assert.deepEqual(project.submitted, []);
   assert.throws(() => statSync(groupDir(root)), /ENOENT/);
 });
 
 test("a Codex frontend that waits at a prompt is blocked with that reason everywhere", async (t) => {
   const { extra, ports, run, state } = workspace(t, ["codex"]);
-  const [codex] = state.crews as [any];
+  const [codex] = state.roles as [any];
   codex.sessions[0].harness = "codex";
   const frontend: ProcessInfo = {
     pid: 7,
@@ -956,7 +973,7 @@ test("a start that cannot schedule the regroup of a busy session reports why", a
     // The copy goes away after the launch, which needs it too.
     rmSync(join(root, "node_modules/@andornaut/coordination-kit"), { recursive: true });
   };
-  const { code, report } = await run(startClaude, "app");
+  const { code, report } = await run(startClaude, "project");
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["regroup-failed", "group-unverified"]);
   assert.match(report.problems[0].message, /^Not scheduled: the CLI that would run is missing/);

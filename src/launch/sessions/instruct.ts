@@ -1,17 +1,19 @@
-// `crew instruct`: write the startup instructions of sessions, and send them.
-import type { CrewCheckReport, Work } from "../coordination.ts";
-import { selectedSessions, workOf } from "../crewList.ts";
+// `session instruct`: write the startup instructions of sessions, and send them.
+import type { SessionCheckReport, Work } from "../coordination.ts";
 import { owedInstructions } from "../instructions/owedInstructions.ts";
 import { startupInstructions } from "../instructions/startupInstructions.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { type Report, reported } from "../report.ts";
+import { selectedSessions, workOf } from "../sessionList.ts";
 import type { Ports, Request, Session, StartupInstructions } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import { sendInstructions, sessionProblems, unsentProblems } from "./launch.ts";
 import { observeSessions } from "./observation.ts";
 import { reportedSession } from "./plan.ts";
 
-/** The written instructions of SESSION, or null when that failed, which its message then reports. */
+/**
+ * The written instructions of SESSION, or null when that failed, which its message then reports.
+ */
 function writtenInstructions(
   context: SessionContext,
   session: Session,
@@ -27,14 +29,14 @@ function writtenInstructions(
 /** Write the startup instructions of the selected sessions, and send them. */
 export async function runInstruct(ports: Ports, request: Request): Promise<Report> {
   const context = requestContext(ports, request);
-  const { crewList, settings, stateDir } = context;
-  const names = selectedSessions(crewList, request);
-  const observed = observeSessions(crewList, settings, ports, names).map((session) =>
+  const { sessionList, settings, stateDir } = context;
+  const names = selectedSessions(sessionList, request);
+  const observed = observeSessions(sessionList, settings, ports, names).map((session) =>
     namePrompt(context.ports.tmux, session),
   );
-  const crews = [...new Set(observed.map(({ crew }) => crew))];
-  const check: Pick<CrewCheckReport, "sessions"> = crews.length
-    ? await ports.coordination.crewCheck(crews)
+  const roles = [...new Set(observed.map(({ address }) => address))];
+  const check: Pick<SessionCheckReport, "sessions"> = roles.length
+    ? await ports.coordination.sessionCheck(roles)
     : { sessions: [] };
   const problems = observed.flatMap((session) => sessionProblems(context, session));
   const sessions: Session[] = [];
@@ -47,13 +49,13 @@ export async function runInstruct(ports: Ports, request: Request): Promise<Repor
       startupMessage: await sendInstructions(context, session.name, work, "request"),
     });
   }
-  // After the send, so that an exit status of 1 comes with its problem. One that a session has already is
-  // the reason, and names the command that solves it.
+  // After the send, so that an exit status of 1 comes with its problem. One that a session has
+  // already is the reason, and names the command that solves it.
   const known = new Set(problems.map(({ subject }) => subject));
   problems.push(
     ...sessions
       .filter(({ name }) => !known.has(name))
       .flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
   );
-  return reported(6, { revision: crewList.revision, sessions, problems, warnings: [] });
+  return reported(7, { revision: sessionList.revision, sessions, problems, warnings: [] });
 }

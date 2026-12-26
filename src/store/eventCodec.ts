@@ -1,11 +1,11 @@
 // Canonical JSON, chained event hashes and normalized link sets.
 import { sha256Hex } from "../core/ids.ts";
+import type { RecordedEvent } from "./recorded.ts";
 import {
   type JsonObject,
   type MessageLink,
   ReasonedStoreError,
   STORE_SCHEMA,
-  type StoredEvent,
   StoreError,
 } from "./types.ts";
 
@@ -13,7 +13,7 @@ import {
 const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
 /** What `REF` accepts, as refusals say it. */
 export const REF_FORM =
-  "one word without spaces or commas, such as commit:SHA, work:APP:ID or a path";
+  "one word without spaces or commas, such as commit:SHA, work:PROJECT:ID or a path";
 const LINK_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** JSON with object keys sorted at every depth and no whitespace; the hash input form. */
@@ -81,7 +81,7 @@ export function normalizeLinks(links: readonly MessageLink[]): MessageLink[] {
 }
 
 /** sha256 over the previous hash and the canonical event, so any edit breaks every later link. */
-export function eventHash(event: Omit<StoredEvent, "hash">): string {
+export function eventHash(event: Omit<RecordedEvent, "hash">): string {
   return sha256Hex(
     `${event.prevHash}\n${canonicalJson({
       actor: {

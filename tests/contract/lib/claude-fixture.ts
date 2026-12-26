@@ -10,19 +10,19 @@ export const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const ARCHIE = "00000000-0000-4000-8000-000000000002";
 const CHIBI = "00000000-0000-4000-8000-000000000003";
 
-/** A Claude game whose coordinator crew has the session RECIPIENT. */
+/** A Claude game whose coordinator role has the session RECIPIENT. */
 export function claudeGame(ws: Workspace): void {
   ws.updateCoordinatorConfig({
-    apps: {
-      ...(ws.coordinatorConfig().apps as Record<string, unknown>),
+    projects: {
+      ...(ws.coordinatorConfig().projects as Record<string, unknown>),
       "archie-tech": { path: ".", short: "archie" },
       "chibi-tech": { path: ".", short: "chibi" },
     },
   });
   ws.writeSessions([
-    { conversation: RECIPIENT, crew: "game-coordinator", harness: "claude" },
-    { conversation: ARCHIE, crew: "archie-tech", harness: "claude" },
-    { conversation: CHIBI, crew: "chibi-tech", harness: "claude" },
+    { conversation: RECIPIENT, address: "game-coordinator", harness: "claude" },
+    { conversation: ARCHIE, address: "archie-tech", harness: "claude" },
+    { conversation: CHIBI, address: "chibi-tech", harness: "claude" },
   ]);
 }
 

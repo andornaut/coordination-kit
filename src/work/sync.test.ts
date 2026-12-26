@@ -4,8 +4,8 @@ import { ReasonedStoreError } from "../store/types.ts";
 import { type Entry, type Item, type Journal, validate, validItems } from "./journal.ts";
 import { combine, gitFailure, reconcile } from "./sync.ts";
 
-const APP = "sample-kit";
-const OWNER = APP;
+const PROJECT = "sample-kit";
+const OWNER = PROJECT;
 
 function entry(kind: string, data: Entry["data"] = {}, minute = 0): Entry {
   return { at: new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString(), data, kind, crew: OWNER };
@@ -18,7 +18,7 @@ const ready = entry("work.ready", {}, 3);
 const finished = entry("work.finished", { owner: OWNER, sha: "a".repeat(40) }, 4);
 
 function item(id: string, ...entries: Entry[]): Item {
-  return { entries, id, repository: APP, schema: 1 };
+  return { entries, id, repository: PROJECT, schema: 1 };
 }
 
 function journal(...items: Item[]): Journal {
@@ -61,7 +61,7 @@ describe("journal reconcile", () => {
       item("sk-0004", started, blocked),
       item("sk-0005", {
         ...started,
-        data: { owner: OWNER, parent: { id: "sk-0004", repository: APP } },
+        data: { owner: OWNER, parent: { id: "sk-0004", repository: PROJECT } },
       }),
     );
     const remote = journal(
@@ -159,7 +159,7 @@ describe("journal reconcile", () => {
 describe("journal validation", () => {
   it("names the item and the rule it breaks", () => {
     const check = (...entries: Entry[]) =>
-      reason(() => validate(journal(item("sk-0001", ...entries)), APP, "the journal"));
+      reason(() => validate(journal(item("sk-0001", ...entries)), PROJECT, "the journal"));
     expect(check(started, ready, finished)).toBeNull();
     expect(check(started, unblocked)).toBe(
       "work-journal-invalid: the journal: sk-0001: work.unblocked: without a block",
@@ -173,8 +173,8 @@ describe("journal validation", () => {
     expect(check(started, entry("work.evidence", { sha: "a".repeat(40), stage: "merged" }))).toBe(
       "work-journal-invalid: the journal: sk-0001: work.evidence: not a shared kind",
     );
-    // The app at `.` may start another crew's item.
-    expect(check({ ...started, crew: "other-crew" })).toBeNull();
+    // The project at `.` may start another role's item.
+    expect(check({ ...started, crew: "other-role" })).toBeNull();
   });
 
   it("names an item whose ID is not a work ID, and keeps only the valid items", () => {
@@ -183,11 +183,11 @@ describe("journal validation", () => {
       ["dns-renewal", slug],
       ["sk-0001", item("sk-0001", started)],
     ]);
-    expect(reason(() => validate(items, APP, "the journal at 0123abc"))).toBe(
+    expect(reason(() => validate(items, PROJECT, "the journal at 0123abc"))).toBe(
       "work-journal-invalid: the journal at 0123abc: dns-renewal: the ID is not a work ID, " +
         "such as ck-0001",
     );
-    expect([...validItems(items, APP).keys()]).toEqual(["sk-0001"]);
+    expect([...validItems(items, PROJECT).keys()]).toEqual(["sk-0001"]);
   });
 });
 

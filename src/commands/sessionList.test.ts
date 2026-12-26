@@ -16,10 +16,10 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
-import { crewCheckCommand } from "./crewCheck.ts";
-import { crewListCommand } from "./crewList.ts";
+import { sessionCheckCommand } from "./sessionCheck.ts";
+import { sessionListCommand } from "./sessionList.ts";
 import { statusCommand } from "./status.ts";
-import { crewJoin } from "./store/session.ts";
+import { sessionJoin } from "./store/session.ts";
 
 const SOCKET = "/run/fixture/codex.sock";
 
@@ -52,24 +52,24 @@ function fixture() {
   return { base: realpathSync(base), layout, root: realpathSync(root) };
 }
 
-describe("crew list", () => {
+describe("session list", () => {
   it("reads a new workspace without a state folder", async () => {
     const { root: unresolved } = makeFixture();
     const root = realpathSync(unresolved);
-    const list = await run(crewListCommand, root);
+    const list = await run(sessionListCommand, root);
     expect(list.code).toBe(0);
     expect(list.json).toMatchObject({
       codexControlSocket: SOCKET,
       revision: 0,
       stateDir: join(root, ".coordination-kit"),
     });
-    expect(list.json.crews.every(({ sessions }: { sessions: unknown[] }) => !sessions.length)).toBe(
+    expect(list.json.roles.every(({ sessions }: { sessions: unknown[] }) => !sessions.length)).toBe(
       true,
     );
-    expect(await run(crewCheckCommand, root)).toMatchObject({ code: 0, json: { ok: true } });
+    expect(await run(sessionCheckCommand, root)).toMatchObject({ code: 0, json: { ok: true } });
     expect((await run(statusCommand(), root)).json).toMatchObject({ sessions: [], unread: [] });
     const joined = await run(
-      crewJoin,
+      sessionJoin,
       root,
       "game-coordinator",
       "--harness",
@@ -84,7 +84,7 @@ describe("crew list", () => {
     const { base, root } = fixture();
     const link = join(base, "linked-root");
     symlinkSync(root, link);
-    expect((await run(crewListCommand, link)).json).toMatchObject({
+    expect((await run(sessionListCommand, link)).json).toMatchObject({
       root,
       stateDir: join(root, ".coordination-kit"),
     });
@@ -92,31 +92,31 @@ describe("crew list", () => {
 
   it("refuses an invalid Codex control socket setting with a code and reason", async () => {
     const { root } = fixture();
-    expect(await runWith({ CODEX_CONTROL_SOCKET: "relative.sock" }, crewListCommand, root)).toEqual(
-      {
-        code: 3,
-        err:
-          '{"error":"codex-control-socket-invalid","reason":"CODEX_CONTROL_SOCKET must be a ' +
-          'nonempty absolute path without NUL bytes"}\n',
-        json: null,
-      },
-    );
-    expect(await runWith({ HOME: "relative" }, crewListCommand, root)).toMatchObject({
+    expect(
+      await runWith({ CODEX_CONTROL_SOCKET: "relative.sock" }, sessionListCommand, root),
+    ).toEqual({
+      code: 3,
+      err:
+        '{"error":"codex-control-socket-invalid","reason":"CODEX_CONTROL_SOCKET must be a ' +
+        'nonempty absolute path without NUL bytes"}\n',
+      json: null,
+    });
+    expect(await runWith({ HOME: "relative" }, sessionListCommand, root)).toMatchObject({
       code: 3,
       err: expect.stringContaining('"error":"codex-control-socket-invalid"'),
     });
   });
 
-  it("prints every app and configured crew with its sessions and absolute paths", async () => {
+  it("prints every project and configured role with its sessions and absolute paths", async () => {
     const { base, root } = fixture();
-    const result = await run(crewListCommand, root);
+    const result = await run(sessionListCommand, root);
     expect(result).toMatchObject({ code: 0, err: "" });
     expect(Object.keys(result.json)).toEqual([
       "schema",
-      "apps",
       "codexControlSocket",
-      "crews",
+      "projects",
       "revision",
+      "roles",
       "root",
       "stateDir",
     ]);
@@ -126,15 +126,15 @@ describe("crew list", () => {
       root,
       stateDir: join(root, ".coordination-kit"),
     });
-    expect(result.json.apps[0]).toEqual({
-      app: "archies-dog-walks",
+    expect(result.json.projects[0]).toEqual({
+      project: "archies-dog-walks",
       branch: "main",
       instructions: null,
       name: "Archie",
       path: join(base, "archies-dog-walks"),
       short: "archie",
     });
-    expect(result.json.apps.map(({ app }: { app: string }) => app)).toEqual([
+    expect(result.json.projects.map(({ project }: { project: string }) => project)).toEqual([
       "archies-dog-walks",
       "art-kit",
       "chibis-way-home",
@@ -142,25 +142,25 @@ describe("crew list", () => {
       "game-coordinator",
       "game-kit",
     ]);
-    // Every configured crew, with or without sessions.
-    expect(result.json.crews).toHaveLength(10);
-    const crew = (address: string) =>
-      result.json.crews.find((entry: { address: string }) => entry.address === address);
-    const app = join(base, "archies-dog-walks");
+    // Every configured role, with or without sessions.
+    expect(result.json.roles).toHaveLength(10);
+    const address = (address: string) =>
+      result.json.roles.find((entry: { address: string }) => entry.address === address);
+    const project = join(base, "archies-dog-walks");
     const session = {
       clearedFrom: [],
       codexResetFrom: [],
       joinedAt: TEST_NOW,
       frontend: null,
     };
-    expect(crew("archies-dog-walks/tech")).toEqual({
+    expect(address("archies-dog-walks/tech")).toEqual({
       address: "archies-dog-walks/tech",
-      app: "archies-dog-walks",
+      project: "archies-dog-walks",
       base: "archie-tech",
-      claudeLaunchCwd: app,
-      codexNativeCwd: app,
-      crew: "tech",
-      cwd: app,
+      claudeLaunchCwd: project,
+      codexNativeCwd: project,
+      role: "tech",
+      cwd: project,
       default: true,
       instructions: null,
       sessions: [
@@ -181,48 +181,53 @@ describe("crew list", () => {
       ],
       short: "archie",
     });
-    expect(crew("archies-dog-walks/art")).toMatchObject({ default: false, sessions: [] });
-    expect(crew("game-coordinator")).toMatchObject({
+    expect(address("archies-dog-walks/art")).toMatchObject({ default: false, sessions: [] });
+    expect(address("game-coordinator")).toMatchObject({
       base: "game-coordinator",
-      crew: null,
+      role: null,
       cwd: root,
       default: true,
       sessions: [{ conversation: CLAUDE_COORDINATOR, lead: true, name: "game-coordinator" }],
     });
   });
 
-  it("lists only the crews of the apps and the crews named", async () => {
+  it("lists only the roles of the projects and the roles named", async () => {
     const { root } = fixture();
-    const { json } = await run(crewListCommand, root, "archies-dog-walks/tech", "game-coordinator");
+    const { json } = await run(
+      sessionListCommand,
+      root,
+      "archies-dog-walks/tech",
+      "game-coordinator",
+    );
     const names = (rows: Record<string, string>[], key: string) => rows.map((row) => row[key]);
-    expect(names(json.crews, "address")).toEqual(["archies-dog-walks/tech", "game-coordinator"]);
-    expect(names(json.apps, "app")).toEqual(["archies-dog-walks", "game-coordinator"]);
-    const codex = await run(crewListCommand, root, "--harness", "codex");
-    expect(codex.json.crews).toMatchObject([
+    expect(names(json.roles, "address")).toEqual(["archies-dog-walks/tech", "game-coordinator"]);
+    expect(names(json.projects, "project")).toEqual(["archies-dog-walks", "game-coordinator"]);
+    const codex = await run(sessionListCommand, root, "--harness", "codex");
+    expect(codex.json.roles).toMatchObject([
       { address: "archies-dog-walks/tech", sessions: [{ lead: false, name: "archie-tech-codex" }] },
     ]);
-    expect(names(codex.json.apps, "app")).toEqual(["archies-dog-walks"]);
-    expect((await run(crewListCommand, root, "--harness", "emacs")).code).toBe(2);
-    const checked = await run(crewCheckCommand, root, "--harness", "claude");
+    expect(names(codex.json.projects, "project")).toEqual(["archies-dog-walks"]);
+    expect((await run(sessionListCommand, root, "--harness", "emacs")).code).toBe(2);
+    const checked = await run(sessionCheckCommand, root, "--harness", "claude");
     expect(names(checked.json.sessions, "name")).toEqual(["archie-tech", "game-coordinator"]);
-    const whole = await run(crewListCommand, root, "archies-dog-walks");
-    expect(whole.json.crews.length).toBeGreaterThan(1);
-    expect(await run(crewListCommand, root, "nobody")).toMatchObject({
+    const whole = await run(sessionListCommand, root, "archies-dog-walks");
+    expect(whole.json.roles.length).toBeGreaterThan(1);
+    expect(await run(sessionListCommand, root, "nobody")).toMatchObject({
       code: 3,
       err: expect.stringContaining('"address-unknown"'),
     });
   });
 
-  it("reports app and crew instructions in each app's or the top-level root, else null", async () => {
+  it("reports project and role instructions in each project's or the top-level root, else null", async () => {
     const { base, root } = fixture();
     const write = (path: string) => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "# Instructions\n");
     };
     const configure = (top?: string, archie?: string) => {
-      const config = coordinatorConfig() as { apps: Record<string, Record<string, unknown>> };
+      const config = coordinatorConfig() as { projects: Record<string, Record<string, unknown>> };
       if (archie !== undefined) {
-        config.apps["archies-dog-walks"]!.instructionsRoot = archie;
+        config.projects["archies-dog-walks"]!.instructionsRoot = archie;
       }
       writeFixtureJson(join(root, "coordination-kit.json"), {
         ...config,
@@ -230,32 +235,32 @@ describe("crew list", () => {
       });
     };
     const paths = async () => {
-      const { json } = await run(crewListCommand, root);
+      const { json } = await run(sessionListCommand, root);
       type Entry = { instructions: string | null };
-      const byApp = (entries: (Entry & { app: string })[]) =>
+      const byProject = (entries: (Entry & { project: string })[]) =>
         entries
-          .filter(({ app }) => ["archies-dog-walks", "game-coordinator"].includes(app))
-          .map(({ app, instructions }) => [app, instructions]);
+          .filter(({ project }) => ["archies-dog-walks", "game-coordinator"].includes(project))
+          .map(({ instructions, project }) => [project, instructions]);
       return {
-        apps: byApp(json.apps),
-        crews: json.crews
+        projects: byProject(json.projects),
+        roles: json.roles
           .filter(({ address }: { address: string }) =>
             ["archies-dog-walks/tech", "game-coordinator"].includes(address),
           )
           .map(({ address, instructions }: Entry & { address: string }) => [address, instructions]),
       };
     };
-    // A declared crew's own instructions are named by the crew, an app's by the app ID. An app
-    // without declared crews has only the app instructions. Without either key the root is
-    // docs/crews.
-    const tech = join(root, "docs/crews/tech.md");
-    const coordinator = join(root, "docs/crews/game-coordinator.md");
+    // A declared role's own instructions are named by the role, a project's by the project ID. A
+    // project without declared roles has only the project instructions. Without either key the root
+    // is docs/roles.
+    const tech = join(root, "docs/roles/tech.md");
+    const coordinator = join(root, "docs/roles/game-coordinator.md");
     expect(await paths()).toEqual({
-      apps: [
+      projects: [
         ["archies-dog-walks", null],
         ["game-coordinator", null],
       ],
-      crews: [
+      roles: [
         ["archies-dog-walks/tech", null],
         ["game-coordinator", null],
       ],
@@ -263,27 +268,27 @@ describe("crew list", () => {
     write(tech);
     write(coordinator);
     expect(await paths()).toEqual({
-      apps: [
+      projects: [
         ["archies-dog-walks", null],
         ["game-coordinator", coordinator],
       ],
-      crews: [
+      roles: [
         ["archies-dog-walks/tech", tech],
         ["game-coordinator", null],
       ],
     });
-    // The app's own instructions root overrides the top-level one, for that app only.
-    configure("docs/crews", "../archies-dog-walks/instructions");
+    // The project's own instructions root overrides the top-level one, for that project only.
+    configure("docs/roles", "../archies-dog-walks/instructions");
     const own = join(base, "archies-dog-walks/instructions/tech.md");
-    const app = join(base, "archies-dog-walks/instructions/archies-dog-walks.md");
+    const project = join(base, "archies-dog-walks/instructions/archies-dog-walks.md");
     write(own);
-    write(app);
+    write(project);
     expect(await paths()).toEqual({
-      apps: [
-        ["archies-dog-walks", app],
+      projects: [
+        ["archies-dog-walks", project],
         ["game-coordinator", coordinator],
       ],
-      crews: [
+      roles: [
         ["archies-dog-walks/tech", own],
         ["game-coordinator", null],
       ],
@@ -291,12 +296,13 @@ describe("crew list", () => {
   });
 });
 
-describe("crew list default branch", () => {
+describe("session list default branch", () => {
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
   const branch = async (root: string) => {
-    const { json } = await run(crewListCommand, root);
-    return json.apps.find(({ app }: { app: string }) => app === "game-coordinator").branch;
+    const { json } = await run(sessionListCommand, root);
+    return json.projects.find(({ project }: { project: string }) => project === "game-coordinator")
+      .branch;
   };
 
   it("reports the HEAD branch of the checkout's only remote, else main", async () => {

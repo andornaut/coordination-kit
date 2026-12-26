@@ -1,10 +1,11 @@
-// `crew regroup`: put live sessions under their group in the Claude or Codex app, without a restart.
+// `session regroup`: put live sessions under their group in the Claude or Codex app, without a
+// restart.
 import { errorMessage } from "../../core/errors.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { selectedSessions, sessionEntry, workOf } from "../crewList.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { type Problem, problem } from "../problems.ts";
 import { type Report, reported } from "../report.ts";
+import { selectedSessions, sessionEntry, workOf } from "../sessionList.ts";
 import type { Group, Ports, Regrouped, RegroupRequest, Session, StartupMessage } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import {
@@ -124,7 +125,7 @@ class Regroup {
       return applied;
     }
     // An interrupted start did not send them.
-    const check = await this.#context.ports.coordination.crewCheck([session.crew]);
+    const check = await this.#context.ports.coordination.sessionCheck([session.address]);
     return {
       reason: "The session was outside its working directory and moved there",
       ...applied,
@@ -132,7 +133,9 @@ class Regroup {
     };
   }
 
-  /** Regroup the session NAME. With SCHEDULE, a detached process regroups the caller's own session. */
+  /**
+   * Regroup the session NAME. With SCHEDULE, a detached process regroups the caller's own session.
+   */
   async run(name: string, schedule: boolean): Promise<Result> {
     try {
       return this.#finish(name, await this.#regroup(name, schedule));
@@ -171,8 +174,8 @@ class Regroup {
 
   /** Name the result, and record it for status unless nothing was to do. */
   #finish(name: string, regrouped: Outcome): Result {
-    const { crewList, ports, stateDir } = this.#context;
-    const { conversation, harness } = sessionEntry(crewList, name);
+    const { ports, sessionList, stateDir } = this.#context;
+    const { conversation, harness } = sessionEntry(sessionList, name);
     const { action, reason } = regrouped;
     const at = new Date(ports.now()).toISOString();
     if (action !== "unchanged" || readLastRegroup(stateDir, conversation)) {
@@ -194,7 +197,7 @@ function regroupProblems(results: Result[]): Problem[] {
 /** Regroup the sessions that REQUEST selects. */
 export async function runRegroup(ports: Ports, request: RegroupRequest): Promise<Report> {
   const context = requestContext(ports, request);
-  const names = selectedSessions(context.crewList, request);
+  const names = selectedSessions(context.sessionList, request);
   const regroup = new Regroup(context);
   const results = request.whenIdle
     ? await Promise.all(
@@ -205,9 +208,9 @@ export async function runRegroup(ports: Ports, request: RegroupRequest): Promise
     : await regroup.locked(() => pooled(names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
-  return reported(5, {
+  return reported(6, {
     sessions: results,
-    ...(scheduled ? { detachedOutput: detachedOutput(context.crewList.root) } : {}),
+    ...(scheduled ? { detachedOutput: detachedOutput(context.sessionList.root) } : {}),
     problems,
     warnings: [],
   });

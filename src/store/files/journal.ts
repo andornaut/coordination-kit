@@ -10,6 +10,7 @@ import { holdLock, LockBusy } from "../../core/files/lock.ts";
 import { SHA256_HEX } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { canonicalJson, eventHash, freezeJson } from "../eventCodec.ts";
+import type { RecordedEvent } from "../recorded.ts";
 import {
   ensure,
   EVENT_KIND,
@@ -17,22 +18,21 @@ import {
   type JournalHead,
   ReasonedStoreError,
   reasonLine,
-  type StoredEvent,
   StoreError,
 } from "../types.ts";
 
 interface JournalWriter {
   /** The events after `after`, or undefined when the journal no longer holds `after`. */
-  events(after?: JournalHead): StoredEvent[] | undefined;
+  events(after?: JournalHead): RecordedEvent[] | undefined;
   /** Append one batch that continues the journal. */
-  commit(events: readonly StoredEvent[]): void;
+  commit(events: readonly RecordedEvent[]): void;
   /** Replace the whole journal with `events`, which start a new chain at seq 1. */
-  replace(events: readonly StoredEvent[]): void;
+  replace(events: readonly RecordedEvent[]): void;
 }
 
 export interface FileJournal {
   /** The events after `after`, or undefined when the journal no longer holds `after`. */
-  events(after?: JournalHead): StoredEvent[] | undefined;
+  events(after?: JournalHead): RecordedEvent[] | undefined;
   withWriter<T>(run: (writer: JournalWriter) => T): T;
 }
 
@@ -45,14 +45,14 @@ const BATCH_FILE = /^\d{16}\.json$/;
 const BATCH_SCHEMA = 2;
 const START: JournalHead = { hash: GENESIS, seq: 0 };
 /** Frozen events parsed from batch bytes whose hashes and in-batch chain this module verified. */
-const VERIFIED = new WeakSet<StoredEvent>();
+const VERIFIED = new WeakSet<RecordedEvent>();
 
 /** True for an event read from a committed batch, already hashed against its recorded `hash`. */
-export function journalVerified(event: StoredEvent): boolean {
+export function journalVerified(event: RecordedEvent): boolean {
   return VERIFIED.has(event);
 }
 
-function batchBytes(events: readonly StoredEvent[]): string {
+function batchBytes(events: readonly RecordedEvent[]): string {
   return `${canonicalJson({ events, schema: BATCH_SCHEMA })}\n`;
 }
 
@@ -73,7 +73,7 @@ function nullableText(value: unknown): boolean {
   return value === null || typeof value === "string";
 }
 
-function isEvent(value: unknown): value is StoredEvent {
+function isEvent(value: unknown): value is RecordedEvent {
   return (
     isRecord(value) &&
     Number.isSafeInteger(value.seq) &&
@@ -96,7 +96,7 @@ function isEvent(value: unknown): value is StoredEvent {
 }
 
 /** Check that `events` continue `head`, each hashing to its recorded `hash` under a new key. */
-function verifyEvents(events: readonly unknown[], after: JournalHead): StoredEvent[] {
+function verifyEvents(events: readonly unknown[], after: JournalHead): RecordedEvent[] {
   const seen = new Set<string>();
   let head = after;
   for (const event of events) {
@@ -112,7 +112,7 @@ function verifyEvents(events: readonly unknown[], after: JournalHead): StoredEve
     head = event;
     seen.add(event.key);
   }
-  return events as StoredEvent[];
+  return events as RecordedEvent[];
 }
 
 /** `journal-corrupt` naming the file in `journal/batches/` that cannot be read as a batch. */
@@ -120,7 +120,7 @@ function corrupt(filename: string): StoreError {
   return new ReasonedStoreError("journal-corrupt", reasonLine(`batches/${filename}`));
 }
 
-function parseBatch(bytes: Buffer, filename: string): StoredEvent[] {
+function parseBatch(bytes: Buffer, filename: string): RecordedEvent[] {
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString("utf8")) as unknown;
@@ -134,11 +134,11 @@ function parseBatch(bytes: Buffer, filename: string): StoredEvent[] {
     value.events.length > 0 &&
     isEvent(value.events[0]) &&
     filename === seqName(value.events[0].seq) &&
-    bytes.equals(Buffer.from(batchBytes(value.events as StoredEvent[])))
+    bytes.equals(Buffer.from(batchBytes(value.events as RecordedEvent[])))
   )) {
     throw corrupt(filename);
   }
-  const first = value.events[0] as StoredEvent;
+  const first = value.events[0] as RecordedEvent;
   const events = verifyEvents(value.events, { hash: first.prevHash, seq: first.seq - 1 });
   for (const event of events) {
     freezeJson(event);
@@ -186,7 +186,7 @@ class Journal {
     return names.sort();
   }
 
-  read(directory: string, filename: string): StoredEvent[] {
+  read(directory: string, filename: string): RecordedEvent[] {
     return parseBatch(readFileSync(join(directory, filename)), filename);
   }
 
@@ -195,14 +195,14 @@ class Journal {
     directory: string,
     files: readonly string[],
     after: JournalHead,
-  ): StoredEvent[] | undefined {
+  ): RecordedEvent[] | undefined {
     ensure(Number.isSafeInteger(after.seq) && after.seq >= 0, "journal-cursor-invalid");
     let start = 0;
     while (start + 1 < files.length && Number(files[start + 1]!.slice(0, 16)) <= after.seq) {
       start += 1;
     }
     let head = START;
-    const events: StoredEvent[] = [];
+    const events: RecordedEvent[] = [];
     for (const filename of files.slice(start)) {
       const batch = this.read(directory, filename);
       if (head === START && after.seq > 0) {
@@ -268,7 +268,7 @@ class Journal {
   }
 }
 
-function writeBatch(directory: string, events: readonly StoredEvent[]): void {
+function writeBatch(directory: string, events: readonly RecordedEvent[]): void {
   writeDurable(join(directory, seqName(events[0]!.seq)), batchBytes(events), { exclusive: true });
 }
 

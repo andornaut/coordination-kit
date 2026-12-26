@@ -24,7 +24,7 @@ it("verifies a store it cannot write, and changes nothing", async () => {
   const { layout } = storeFixture();
   const context = { ...TEST_CONTEXT, layout };
   const store = Store.forLayout(context, layout);
-  const sender = { conversation: null, crew: "game-coordinator" };
+  const sender = { conversation: null, address: "game-coordinator" };
   for (const n of [1, 2]) {
     const id = `00000000-0000-4000-8000-0000000000e${n}`;
     sendMessage(store, sender, { body: "Ready.", id, to: `${GAME}/tech` });

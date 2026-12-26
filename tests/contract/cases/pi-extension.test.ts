@@ -1,6 +1,6 @@
 // The Pi extension as Pi loads it, with this process standing in for Pi: each session start starts
 // the built CLI's `wake stream`, a wake reaches the session as a user message, `/new` keeps the
-// crew session and a fork does not.
+// role session and a fork does not.
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 
@@ -62,11 +62,11 @@ function cli(ws: Workspace, args: string[], env: Record<string, string> = {}): u
   return out === "" ? null : JSON.parse(out);
 }
 
-function session(ws: Workspace, crew: string): Record<string, unknown> {
-  const list = cli(ws, ["crew", "list"]) as {
-    crews: { address: string; sessions: Record<string, unknown>[] }[];
+function session(ws: Workspace, address: string): Record<string, unknown> {
+  const list = cli(ws, ["session", "list"]) as {
+    roles: { address: string; sessions: Record<string, unknown>[] }[];
   };
-  return list.crews.find(({ address }) => address === crew)!.sessions[0]!;
+  return list.roles.find((role) => role.address === address)!.sessions[0]!;
 }
 
 describe("Pi extension", () => {
@@ -80,8 +80,8 @@ describe("Pi extension", () => {
     const ws = workspace();
     vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
     vi.stubEnv("NODE_OPTIONS", FAST_POLLS);
-    const crew = `${ws.game}/tech`;
-    cli(ws, ["crew", "join", crew, "--harness", "pi", "--conversation", FIRST]);
+    const address = `${ws.game}/tech`;
+    cli(ws, ["session", "join", address, "--harness", "pi", "--conversation", FIRST]);
     const first = new Pi(ws, FIRST);
     sessions.push(first);
     first.start("startup");
@@ -92,18 +92,18 @@ describe("Pi extension", () => {
       pid: process.pid,
       startTime: expect.stringMatching(/^\d+$/u),
     };
-    await vi.waitFor(() => expect(session(ws, crew).frontend).toEqual(proof), WAIT);
+    await vi.waitFor(() => expect(session(ws, address).frontend).toEqual(proof), WAIT);
 
     const text =
       "Coordination Kit notice: 1 message from coordination-kit/operator. " +
       `Run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
       "requests within your authority and ask the user only for their decisions.";
     const wake = { options: { deliverAs: "steer" }, text };
-    cli(ws, ["msg", "send", "--to", crew, "--body", "one"]);
+    cli(ws, ["msg", "send", "--to", address, "--body", "one"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake]), WAIT);
     // Pi's bash tool commands carry PI_SESSION_ID.
     cli(ws, ["msg", "inbox"], { PI_SESSION_ID: FIRST });
-    cli(ws, ["msg", "send", "--to", crew, "--body", "two"]);
+    cli(ws, ["msg", "send", "--to", address, "--body", "two"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake, wake]), WAIT);
 
     first.shutdown();
@@ -112,7 +112,7 @@ describe("Pi extension", () => {
     renewed.start("new");
     await vi.waitFor(
       () =>
-        expect(session(ws, crew)).toMatchObject({
+        expect(session(ws, address)).toMatchObject({
           clearedFrom: [FIRST],
           conversation: SECOND,
           frontend: { ...proof, conversation: SECOND },
@@ -125,7 +125,7 @@ describe("Pi extension", () => {
     sessions.push(fork);
     fork.start("fork");
     await vi.waitFor(
-      () => expect(session(ws, crew)).toMatchObject({ conversation: SECOND, frontend: null }),
+      () => expect(session(ws, address)).toMatchObject({ conversation: SECOND, frontend: null }),
       WAIT,
     );
   });

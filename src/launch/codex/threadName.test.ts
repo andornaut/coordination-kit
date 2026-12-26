@@ -115,13 +115,14 @@ test("groups a conversation that records the workspace root's earlier path", asy
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "codex-root-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const [nativeCwd, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
-  // The thread began in the root when its app had one crew, and now belongs in its working directory.
+  // The thread began in the root when its project had one role, and now belongs in its working
+  // directory.
   const root = join(dir, "root");
   mkdirSync(nativeCwd);
   mkdirSync(root);
   mkdirSync(other);
   symlinkSync(nativeCwd, link);
-  const target = { threadId, cwd: join(dir, "app"), nativeCwd, root };
+  const target = { threadId, cwd: join(dir, "project"), nativeCwd, root };
   for (const [recorded, accepted] of [
     [join(dir, "old"), true],
     [link, true],

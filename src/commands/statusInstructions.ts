@@ -1,4 +1,5 @@
-// How an agent reports the status to the user. The report does not cover what the agent knows itself.
+// How an agent reports the status to the user. The report does not cover what the agent knows
+// itself.
 export const STATUS_OPTIONS = { instructions: { type: "boolean" } } as const;
 
 export const STATUS_INSTRUCTIONS = [

@@ -24,7 +24,7 @@ import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
-import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
+import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../registry/store.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 import { SYNC_TRANSIENT_CODES } from "../work/journalSync.ts";
 import { REASONS } from "./refusals.ts";
@@ -97,9 +97,9 @@ function helpHint(command: string | null): string {
 
 /**
  * The one usage-error printer. It prints `coordination-kit: MESSAGE`, where MESSAGE is the error's
- * own message as one printable line, such as `--state must be open or closed`, or `invalid arguments`
- * without one, then one hint line naming the help of the command, or the top-level help for null,
- * and returns 2.
+ * own message as one printable line, such as `--state must be open or closed`, or `invalid
+ * arguments` without one, then one hint line naming the help of the command, or the top-level help
+ * for null, and returns 2.
  */
 export function usage(io: Io, command: string | null, error: unknown): number {
   const message = reasonLine(errorMessage(error)) || "invalid arguments";
@@ -300,13 +300,12 @@ export function duration(
 
 /**
  * Refusal codes a retry may clear: a busy, unavailable or concurrently changed store, registry or
- * forge, a failed Git read of an app's checkout, CI still running on a candidate, or a report that
- * could not read every source.
- * They exit 1, not 3.
+ * forge, a failed Git read of a project's checkout, CI still running on a candidate, or a report
+ * that could not read every source. They exit 1, not 3.
  */
 const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
-  "app-git-failed",
+  "project-git-failed",
   "config-conflict",
   "forge-cli-unavailable",
   "forge-request-failed",
@@ -358,10 +357,10 @@ function domainRefusal(error: unknown): Refusal | undefined {
   if (error instanceof RegistryInvalid) {
     return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };
   }
-  if (error instanceof RegistryCrewUnconfigured) {
+  if (error instanceof RegistryRoleUnconfigured) {
     return REASON.test(error.key)
-      ? { code: "registry-crew-unconfigured", reason: error.key }
-      : { code: "registry-crew-unconfigured" };
+      ? { code: "registry-role-unconfigured", reason: error.key }
+      : { code: "registry-role-unconfigured" };
   }
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };
@@ -385,9 +384,9 @@ function refusalOf(error: unknown): Refusal | undefined {
 /**
  * The one exit-code rule for errors. A usage error (bad arguments, a malformed address) is 2. A
  * refusal (a `StoreError`, including `ReasonedStoreError`, or another domain refusal such as an
- * unknown address, app or crew) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such
- * as an I/O, lock, Git or validation failure, is 1. A command whose report finds problems exits 1
- * after it without an error.
+ * unknown address, project or role) is 3, unless its code is in `TRANSIENT_CODES`. Anything else,
+ * such as an I/O, lock, Git or validation failure, is 1. A command whose report finds problems
+ * exits 1 after it without an error.
  */
 export function classify(error: unknown): Failure {
   if (error instanceof Usage || isMalformedAddress(error)) {

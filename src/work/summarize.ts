@@ -23,16 +23,16 @@ import {
   summaryWarnings,
   writeIndex,
 } from "../workfiles/summaries.ts";
-import {
-  type App,
-  appCheckout,
-  appGitFailed,
-  defaultBranchRef,
-  workDirectory,
-  workFilePath,
-} from "./apps.ts";
 import { committedCovers, committedWorkFiles, indexInvalid, isClosed } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import {
+  defaultBranchRef,
+  type Project,
+  projectCheckout,
+  projectGitFailed,
+  workDirectory,
+  workFilePath,
+} from "./projects.ts";
 import { relink, withoutLinks } from "./relink.ts";
 import { summaryInstructions } from "./summaryInstructions.ts";
 import { callerWorktree, worktreeFor } from "./worktree.ts";
@@ -55,12 +55,12 @@ interface ClosedDoc {
   readonly supersededBy: readonly string[];
 }
 
-/** The text of each of the app's work files on its default branch, by ID. */
-function workFiles(context: WorkContext, app: App): Map<string, string> {
+/** The text of each of the project's work files on its default branch, by ID. */
+function workFiles(context: WorkContext, project: Project): Map<string, string> {
   try {
-    return committedWorkFiles(context.git, app);
+    return committedWorkFiles(context.git, project);
   } catch (error) {
-    throw error instanceof StoreError ? error : appGitFailed(error);
+    throw error instanceof StoreError ? error : projectGitFailed(error);
   }
 }
 
@@ -77,13 +77,13 @@ const statusOf = (text: string): string | null => {
  */
 function closingTimes(
   context: WorkContext,
-  app: App,
+  project: Project,
   files: ReadonlyMap<string, string>,
 ): Map<string, string> {
   const times = new Map<string, string>();
   let log: string;
   try {
-    log = context.git(appCheckout(app), [
+    log = context.git(projectCheckout(project), [
       "log",
       // A merge counts as one change, at the time it reached the default branch.
       "--first-parent",
@@ -97,12 +97,12 @@ function closingTimes(
       "--no-color",
       "--dst-prefix=b/",
       "-G^status:",
-      defaultBranchRef(app),
+      defaultBranchRef(project),
       "--",
-      `${workDirectory(app)}/`,
+      `${workDirectory(project)}/`,
     ]);
   } catch (error) {
-    throw appGitFailed(error);
+    throw projectGitFailed(error);
   }
   let at = "";
   let id = "";
@@ -122,14 +122,14 @@ function closingTimes(
   return times;
 }
 
-/** The app's store records by work ID. */
-function appRecords(context: WorkContext, app: App): Promise<Map<string, WorkRecord>> {
+/** The project's store records by work ID. */
+function projectRecords(context: WorkContext, project: Project): Promise<Map<string, WorkRecord>> {
   return withStore(
     context,
     (store) =>
       new Map(
         [...readWorkRecords(store).values()]
-          .filter(({ repository }) => repository === app.id)
+          .filter(({ repository }) => repository === project.id)
           .map((record) => [record.id, record]),
       ),
     { existingOnly: true },
@@ -140,13 +140,13 @@ function appRecords(context: WorkContext, app: App): Promise<Map<string, WorkRec
 const unfinished = (record: WorkRecord | undefined) =>
   record !== undefined && record.finishedAt === null;
 
-const appRoot = (context: WorkContext, app: App) =>
-  join(worktreeFor(callerWorktree(context), appCheckout(app)), app.within);
+const projectRoot = (context: WorkContext, project: Project) =>
+  join(worktreeFor(callerWorktree(context), projectCheckout(project)), project.within);
 
-const summaryLimits = (context: WorkContext, app: App): SummaryLimits =>
-  context.layout.config.apps[app.id]!.summaries;
+const summaryLimits = (context: WorkContext, project: Project): SummaryLimits =>
+  context.layout.config.projects[project.id]!.summaries;
 
-/** The work file of an item, relative to its app. */
+/** The work file of an item, relative to its project. */
 const docPath = (id: string) => join(WORK_DIR, `${id}.md`);
 
 /** The closed work files `ids`, first closed first, with the files that name or supersede each. */
@@ -194,14 +194,18 @@ function closedDocs(
  * resumes with those instead of the selection. A file whose item the store still tracks waits for
  * its `work close`, and so does one that supersedes such an item, whose close needs it.
  */
-export async function startSummary(context: WorkContext, app: App, selection: SummarySelection) {
-  const files = workFiles(context, app);
-  const root = appRoot(context, app);
+export async function startSummary(
+  context: WorkContext,
+  project: Project,
+  selection: SummarySelection,
+) {
+  const files = workFiles(context, project);
+  const root = projectRoot(context, project);
   const covered = coveredIds(root);
   if (covered === null) {
     throw indexInvalid(`in ${root}`);
   }
-  const records = await appRecords(context, app);
+  const records = await projectRecords(context, project);
   const present = (id: string) => existsSync(join(root, docPath(id)));
   const waits = (id: string) => files.has(id) && unfinished(records.get(id));
   const closedFiles = new Map([...files].filter(([, text]) => isClosed(statusOf(text))));
@@ -211,7 +215,7 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
   );
   const docs = closedDocs(
     files,
-    closingTimes(context, app, closedFiles),
+    closingTimes(context, project, closedFiles),
     closed.filter((id) => !waiting.includes(id)),
   );
   const pending = docs.filter(({ id }) => covered.has(id));
@@ -229,16 +233,15 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
   if (absent !== undefined) {
     throw new ReasonedStoreError(
       "work-file-missing",
-      `${absent.path} is on ${app.branch} but not in ${root}: merge ${app.branch} there first`,
+      `${absent.path} is on ${project.branch} but not in ${root}: merge ${project.branch} there first`,
     );
   }
-  const limits = summaryLimits(context, app);
+  const limits = summaryLimits(context, project);
   const sizes = summarySizes(root);
   if (selected.length > 0 && !resumed) {
     writeIndex(new Set([...covered, ...selected.map(({ id }) => id)]), root);
   }
   return {
-    app: app.id,
     bytes: selected.reduce((sum, doc) => sum + size(doc), 0),
     directory: root,
     docs: selected,
@@ -247,9 +250,10 @@ export async function startSummary(context: WorkContext, app: App, selection: Su
     limits,
     // The selection of the run it resumes is not recorded.
     postponed: resumed ? null : matching.length - selected.length,
+    project: project.id,
     remaining: docs.length - selected.length,
     resumed,
-    schema: 1,
+    schema: 2,
     summaries: sizes.files.map(({ path }) => path),
     summaryBytes: sizes.total,
     waiting: waiting.sort(),
@@ -270,11 +274,14 @@ interface SummaryProblem {
 }
 
 /** The summary that cites each work ID, with its path in the repository. */
-function summaryHomes(app: App, root: string) {
+function summaryHomes(project: Project, root: string) {
   return new Map(
     summaryFiles(root).flatMap((name) => {
       const text = readFileSync(join(root, SUMMARY_DIR, name), "utf8");
-      const home = { path: posix.join(app.within, SUMMARY_DIR, name), title: summaryTitle(text) };
+      const home = {
+        path: posix.join(project.within, SUMMARY_DIR, name),
+        title: summaryTitle(text),
+      };
       return citedIds(text).map((id) => [id, home] as const);
     }),
   );
@@ -289,25 +296,27 @@ function summaryHomes(app: App, root: string) {
 export async function closeSummary(
   hostname: string,
   context: WorkContext,
-  app: App,
+  project: Project,
   uncited: ReadonlySet<string>,
 ) {
-  const root = appRoot(context, app);
-  const files = workFiles(context, app);
+  const root = projectRoot(context, project);
+  const files = workFiles(context, project);
   const covered = coveredIds(root) ?? new Set();
   const file = (id: string) => join(root, docPath(id));
   const present = [...covered].filter((id) => existsSync(file(id)));
-  const records = await appRecords(context, app);
-  const limits = summaryLimits(context, app);
+  const records = await projectRecords(context, project);
+  const limits = summaryLimits(context, project);
   if (present.length > 0) {
     writeIndex(covered, root);
   }
   const problems: SummaryProblem[] = [...checkSummaries(hostname, limits, root)];
-  const dropped = [...(committedCovers(context.git, app) ?? [])].filter((id) => !covered.has(id));
+  const dropped = [...(committedCovers(context.git, project) ?? [])].filter(
+    (id) => !covered.has(id),
+  );
   if (dropped.length > 0) {
     problems.push({
       code: "summarized-dropped",
-      message: `covers lacks ${formatCovers(dropped)}, which it has on ${app.branch}: put them back`,
+      message: `covers lacks ${formatCovers(dropped)}, which it has on ${project.branch}: put them back`,
       path: join(SUMMARY_DIR, SUMMARY_INDEX),
     });
   }
@@ -322,7 +331,7 @@ export async function closeSummary(
     ) {
       problems.push({
         code: "summarized-uncommitted",
-        message: `differs from ${path} on ${app.branch}, so Git would not keep it`,
+        message: `differs from ${path} on ${project.branch}, so Git would not keep it`,
         path,
       });
     } else if (text !== undefined && (!isClosed(statusOf(text)) || unfinished(records.get(id)))) {
@@ -333,7 +342,7 @@ export async function closeSummary(
       });
     }
   }
-  const homes = summaryHomes(app, root);
+  const homes = summaryHomes(project, root);
   const unread = present.filter((id) => !homes.has(id) && !uncited.has(id));
   if (unread.length > 0) {
     const ids = formatCovers(unread);
@@ -346,19 +355,19 @@ export async function closeSummary(
     });
   }
   const base = {
-    app: app.id,
     directory: root,
-    schema: 1 as const,
+    project: project.id,
+    schema: 2 as const,
     warnings: summaryWarnings(limits, summarySizes(root)),
   };
   if (problems.length > 0) {
     return { ...base, deleted: [], problems, relinked: [] };
   }
-  const top = worktreeFor(callerWorktree(context), appCheckout(app));
-  const deleting = new Map(present.map((id) => [workFilePath(app, id), id]));
-  const index = posix.join(app.within, SUMMARY_DIR, SUMMARY_INDEX);
+  const top = worktreeFor(callerWorktree(context), projectCheckout(project));
+  const deleting = new Map(present.map((id) => [workFilePath(project, id), id]));
+  const index = posix.join(project.within, SUMMARY_DIR, SUMMARY_INDEX);
   const relinked =
-    present.length === 0 ? [] : relink(context.git, app.branch, deleting, homes, index, top);
+    present.length === 0 ? [] : relink(context.git, project.branch, deleting, homes, index, top);
   for (const { path, text } of relinked) {
     writeFileSync(join(top, path), text);
   }

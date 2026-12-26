@@ -62,7 +62,9 @@ function readSettings(file: string): SettingsFile {
   };
 }
 
-/** The start sources before `/cd`. Claude runs the working directory's own hooks for the later ones. */
+/**
+ * The start sources before `/cd`. Claude runs the working directory's own hooks for the later ones.
+ */
 const LAUNCH_SOURCES = ["startup", "resume"];
 
 /** The launch sources that a SessionStart matcher selects, by Claude's matcher rules. */
@@ -222,9 +224,9 @@ export function moveProblem(subject: string, cwd: string, env: Env): Problem | n
 }
 
 /**
- * Write the settings file of a Claude session: what a launch outside its working directory needs, and
- * a hook that shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook commands
- * are the user's. Each launch replaces it.
+ * Write the settings file of a Claude session: what a launch outside its working directory needs,
+ * and a hook that shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook
+ * commands are the user's. Each launch replaces it.
  */
 export function writeLaunchSettings<
   S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd">,
@@ -248,14 +250,16 @@ export function writeLaunchSettings<
   return { ...session, settingsFile: path };
 }
 
-/** Whether a Git remote URL has a path segment named `.git`, which Claude Remote Control refuses. */
+/**
+ * Whether a Git remote URL has a path segment named `.git`, which Claude Remote Control refuses.
+ */
 export function hasGitSegment(url: string): boolean {
   return url.split(/[/:]/).includes(".git");
 }
 
 /**
- * The problem of a workspace root whose origin Claude Remote Control refuses, when Remote Control is
- * on and one of the Claude launch DIRECTORIES is the root. The URL can hold a credential, so the
+ * The problem of a workspace root whose origin Claude Remote Control refuses, when Remote Control
+ * is on and one of the Claude launch DIRECTORIES is the root. The URL can hold a credential, so the
  * message omits it.
  */
 export function remoteOriginProblems(
@@ -291,16 +295,18 @@ export function remoteOriginProblems(
 export function claudeLaunchProblems(
   settings: SessionSettings,
   root: string,
-  entries: Pick<SessionEntry, "claudeLaunchCwd" | "crew" | "cwd" | "harness">[],
+  entries: Pick<SessionEntry, "claudeLaunchCwd" | "address" | "cwd" | "harness">[],
   env: Env,
 ): Problem[] {
   const claude = entries.filter((entry) => entry.harness === "claude");
   return [
     ...claude
-      // The sessions of a crew share its working directory.
-      .filter((entry, index) => claude.findIndex(({ crew }) => crew === entry.crew) === index)
+      // The sessions of a role share its working directory.
+      .filter(
+        (entry, index) => claude.findIndex(({ address }) => address === entry.address) === index,
+      )
       .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
-      .map((entry) => moveProblem(entry.crew, entry.cwd, env))
+      .map((entry) => moveProblem(entry.address, entry.cwd, env))
       .filter((found) => found !== null),
     ...remoteOriginProblems(
       settings,

@@ -23,11 +23,12 @@ interface Relinked {
 }
 
 /**
- * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by path
- * or repository URL, with those links replaced: by the summary in `homes` that cites the ID, else by
- * the text of the link and the ID, or in a link definition by `index`, the index of the summaries. A
- * link text that is only the ID gains the title of the summary. A file in `homes` itself names the ID
- * without a link. A URL of another revision than `branch` stays: the file still exists there.
+ * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by
+ * path or repository URL, with those links replaced: by the summary in `homes` that cites the ID,
+ * else by the text of the link and the ID, or in a link definition by `index`, the index of the
+ * summaries. A link text that is only the ID gains the title of the summary. A file in `homes`
+ * itself names the ID without a link. A URL of another revision than `branch` stays: the file still
+ * exists there.
  */
 export function relink(
   git: GitRunner,
@@ -52,7 +53,10 @@ export function relink(
     .sort()
     .flatMap((path) => {
       const before = readFileSync(join(top, path), "utf8");
-      /** The deleted item a link names, the summary that cites it, and `to`, a link of the same form. */
+      /**
+       * The deleted item a link names, the summary that cites it, and `to`, a link of the same
+       * form.
+       */
       const resolve = (link: string) => {
         const target = link.replace(/[#?].*$/u, "");
         const absolute = ABSOLUTE.test(target);
@@ -92,9 +96,9 @@ export function relink(
 }
 
 /**
- * `text` without whitespace, the dashes of a table and what `relink` changes in links to the deleted
- * items `gone`: equal for a file before and after a relink and a formatter, and not after an edit of
- * its words. The targets of links to summaries do not count.
+ * `text` without whitespace, the dashes of a table and what `relink` changes in links to the
+ * deleted items `gone`: equal for a file before and after a relink and a formatter, and not after
+ * an edit of its words. The targets of links to summaries do not count.
  */
 export function withoutLinks(gone: ReadonlySet<string>, text: string): string {
   const replaced = (link: string) =>

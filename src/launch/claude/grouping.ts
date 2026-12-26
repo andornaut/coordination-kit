@@ -1,13 +1,13 @@
 // The group of a Claude session: the repository of the directory in which it registered Remote
-// Control. Claude reports the registration only in its pane, and a resumed conversation reattaches to
-// its earlier one, so each registration that a command sees created is recorded.
+// Control. Claude reports the registration only in its pane, and a resumed conversation reattaches
+// to its earlier one, so each registration that a command sees created is recorded.
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
-import { sessionEntry } from "../crewList.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import { groupDirectory, movePathReason } from "../sessions/plan.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "../sessions/privateFile.ts";
@@ -73,8 +73,8 @@ interface Registration {
 }
 
 /** The records of the session's conversation and of those it was cleared from. */
-function readRecords({ crewList, stateDir }: SessionContext, session: Session): Registration[] {
-  const { clearedFrom } = sessionEntry(crewList, session.name);
+function readRecords({ sessionList, stateDir }: SessionContext, session: Session): Registration[] {
+  const { clearedFrom } = sessionEntry(sessionList, session.name);
   return [session.conversation, ...clearedFrom.toReversed()].flatMap((id) => {
     const record = readPrivateJson(frontendFile(stateDir, id, "registration.json"));
     return isRecord(record) &&
@@ -219,8 +219,8 @@ async function rename(pane: ClaudePane, title: string, readyMs: number): Promise
 }
 
 /**
- * Wait for the process to be in DIRECTORY after a `/cd`. With TRUST, answer Claude's question whether
- * to trust it.
+ * Wait for the process to be in DIRECTORY after a `/cd`. With TRUST, answer Claude's question
+ * whether to trust it.
  */
 export async function arriveIn(pane: ClaudePane, directory: string, trust?: Trust): Promise<void> {
   const arrived = () => (pane.directory() === directory ? "arrived" : null);
@@ -273,10 +273,10 @@ function repository(directory: string): string | null {
 }
 
 /**
- * Prepare the group directory of LAUNCH-CWD. Its settings exclude the instruction files of LAUNCH-CWD,
- * which Claude otherwise loads from the parents of a `/cd` target. LAUNCH-CWD is the resolved root, and
- * the caller has checked the path with movePathReason, so it holds no glob characters. Returns
- * why the directory cannot serve, or null.
+ * Prepare the group directory of LAUNCH-CWD. Its settings exclude the instruction files of
+ * LAUNCH-CWD, which Claude otherwise loads from the parents of a `/cd` target. LAUNCH-CWD is the
+ * resolved root, and the caller has checked the path with movePathReason, so it holds no glob
+ * characters. Returns why the directory cannot serve, or null.
  */
 function groupDirectoryReason(launchCwd: string): string | null {
   const directory = groupDirectory(launchCwd);
@@ -415,7 +415,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run crew regroup --session ${name} once it is idle`;
+      `To finish, run session regroup --session ${name} once it is idle`;
     const now = context.observe(name);
     return {
       action: "failed",
@@ -435,8 +435,8 @@ function showsBusy(pane: ClaudePane): boolean {
 }
 
 /**
- * Verify the group of a session that `start` launched or continues, and correct it. FRESH is whether the
- * launch created the conversation.
+ * Verify the group of a session that `start` launched or continues, and correct it. FRESH is
+ * whether the launch created the conversation.
  */
 export async function establishClaude(
   context: SessionContext,

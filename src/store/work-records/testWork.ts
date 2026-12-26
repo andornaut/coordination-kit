@@ -1,4 +1,4 @@
-// Take work in tests as a session named after the actor's crew.
+// Take work in tests as a session named after the actor's role.
 import type { Store } from "../db.ts";
 import type { Actor, WorkRef } from "../types.ts";
 import { takeWork } from "./work.ts";
@@ -15,7 +15,7 @@ export function takeAs(
     session: {
       conversation: actor.conversation ?? "00000000-0000-4000-8000-000000000000",
       harness: "claude",
-      name: actor.crew!,
+      name: actor.address!,
     },
   });
 }

@@ -10,7 +10,7 @@ const report = {
   sessions: [
     {
       name: "ada",
-      crew: "ada",
+      address: "ada",
       lead: true,
       harness: "claude",
       state: "live",
@@ -20,14 +20,14 @@ const report = {
     },
     {
       name: "ada-2",
-      crew: "ada",
+      address: "ada",
       harness: "vibe",
       state: "live",
       startupMessage: { state: "sent", nextAction: "collect it" },
     },
     {
       name: "ada-tech",
-      crew: "ada/tech",
+      address: "ada/tech",
       harness: "pi",
       state: "blocked",
       reason: "a prompt waits",
@@ -63,7 +63,7 @@ test("problems are the cause of an action that was not done", () => {
 test("a start names each tmux session that has a live session, and the page of Pi Roam", () => {
   const session = (harness: string, state: string, tmuxSession?: string) => ({
     name: harness,
-    crew: harness,
+    address: harness,
     harness,
     state,
     action: "kept",

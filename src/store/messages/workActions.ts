@@ -49,7 +49,9 @@ export function sendWorkAction(
   return id;
 }
 
-/** Only generated work notices are scoped to a current projection. Ordinary messages stay eligible. */
+/**
+ * Only generated work notices are scoped to a current projection. Ordinary messages stay eligible.
+ */
 export function isCurrentWorkAction(store: Store, message: ProjectionRow): boolean {
   const rawLinks: unknown = JSON.parse(String(message.links ?? "[]"));
   if (!Array.isArray(rawLinks)) {
@@ -72,7 +74,7 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
     return true;
   }
   const source = store.event(`work.${action}:${work}:${token}`);
-  if (source?.kind !== `work.${action}` || source.actor.crew !== message.from_crew) {
+  if (source?.kind !== `work.${action}` || source.actor.address !== message.from_address) {
     return true;
   }
   const { id, repository } = source.payload;
@@ -88,10 +90,10 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
   }
   if (action === "blocked") {
     const block: unknown = JSON.parse(String(row.block ?? "null"));
-    return isRecord(block) && block.owner === message.to_crew;
+    return isRecord(block) && block.owner === message.to_address;
   }
   const parent = store.index.get("work", [row.parent_repository ?? null, row.parent_id ?? null]);
   return (
-    parent?.state !== "finished" && (parent?.owner == null || parent.owner === message.to_crew)
+    parent?.state !== "finished" && (parent?.owner == null || parent.owner === message.to_address)
   );
 }

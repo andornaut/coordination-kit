@@ -38,15 +38,17 @@ export function bare(ws: Workspace, words: string[]): Command {
 }
 
 /** A noun group and its verb with the game's configuration and state context. */
-export function appCommand(ws: Workspace, words: string[]): Command {
+export function projectCommand(ws: Workspace, words: string[]): Command {
   return {
-    argv: [process.execPath, CLI, ...words.slice(0, 2), "--app", ws.game, ...words.slice(2)],
+    argv: [process.execPath, CLI, ...words.slice(0, 2), "--project", ws.game, ...words.slice(2)],
     cwd: ws.coordinator,
     env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
   };
 }
 
-/** The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`. */
+/**
+ * The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`.
+ */
 export function channel(
   ws: Workspace,
   conversation: string,

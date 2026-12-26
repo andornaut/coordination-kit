@@ -28,7 +28,10 @@ import { groupingFor } from "./grouping.ts";
 import { groupDirectory, isStopped, launchArgs, unappliedSetting } from "./plan.ts";
 import { frontendFile, writePrivate } from "./privateFile.ts";
 
-/** Observe a launched session until it is live or its pane has ended or changed, for about two seconds. */
+/**
+ * Observe a launched session until it is live or its pane has ended or changed, for about two
+ * seconds.
+ */
 async function observeStartup(
   launched: Session,
   observe: () => Session | undefined,
@@ -53,8 +56,8 @@ async function observeStartup(
 
 /**
  * The launch configuration of a Claude frontend's wake server, `wake serve`, which holds its wakes
- * while the session is still outside its working directory. It serves the Claude session that starts
- * it. The other harnesses have none. With WRITE it replaces an earlier configuration.
+ * while the session is still outside its working directory. It serves the Claude session that
+ * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
 export function wakeServer<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
@@ -170,7 +173,7 @@ function launchCommand(session: Session, socket: string, root: string): string {
     ...{
       claude: [`CODEX_CONTROL_SOCKET=${socket}`],
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
-      vibe: [`COORDINATION_KIT_ROOT=${root}`, `COORDINATION_KIT_VIBE_CREW=${session.crew}`],
+      vibe: [`COORDINATION_KIT_ROOT=${root}`, `COORDINATION_KIT_VIBE_ADDRESS=${session.address}`],
       pi: [`COORDINATION_KIT_ROOT=${root}`],
       "pi-roam": [],
     }[session.harness],
@@ -186,7 +189,8 @@ function launchCommand(session: Session, socket: string, root: string): string {
         )
       : [];
   return [
-    // A frontend that exits early, as at a trust or sign-in failure, leaves its pane for inspection.
+    // A frontend that exits early, as at a trust or sign-in failure, leaves its pane for
+    // inspection.
     'tmux set-option -p -t "$TMUX_PANE" remain-on-exit on',
     ...beforeLaunch,
     `exec ${launch}`,
@@ -280,7 +284,10 @@ const DIRECTORY_PROBLEMS: ProblemCode[] = [
   "claude-settings-invalid",
 ];
 
-/** The refusal of a launch for PROBLEMS. It has their code when they share one of DIRECTORY_PROBLEMS. */
+/**
+ * The refusal of a launch for PROBLEMS. It has their code when they share one of
+ * DIRECTORY_PROBLEMS.
+ */
 function launchRefusal(problems: Problem[]): ProblemError {
   return new ProblemError(
     // The report of start names the session.
@@ -291,7 +298,7 @@ function launchRefusal(problems: Problem[]): ProblemError {
 
 /** What keeps SESSION from a launch, or from running as its settings say. */
 export function sessionProblems(
-  { crewList, ports, settings, stateDir }: SessionContext,
+  { ports, sessionList, settings, stateDir }: SessionContext,
   session: Session,
 ): Problem[] {
   const { cwd, launchCwd, name, state } = session;
@@ -308,7 +315,7 @@ export function sessionProblems(
   }
   if (state !== "live") {
     try {
-      wakeServer({ root: crewList.root, stateDir }, ports, false, session);
+      wakeServer({ root: sessionList.root, stateDir }, ports, false, session);
     } catch (error) {
       problems.push(problem("wake-server-invalid", errorMessage(error), name));
     }
@@ -327,8 +334,8 @@ export const NOT_RUNNING = "The session does not run";
 const notSent = (reason: string): StartupMessage => ({ id: "unknown", state: "not-sent", reason });
 
 /**
- * Send the session NAME its startup instructions when it is live as its settings say. A failure is the
- * reason why they were not sent, so that it does not cost the report of the other sessions.
+ * Send the session NAME its startup instructions when it is live as its settings say. A failure is
+ * the reason why they were not sent, so that it does not cost the report of the other sessions.
  */
 export async function sendInstructions(
   context: SessionContext,
@@ -349,7 +356,7 @@ async function sendVerified(
   work: Work,
   reason: MessageReason,
 ): Promise<StartupMessage> {
-  const { crewList, ports } = context;
+  const { ports, sessionList } = context;
   const session = observeCurrent(context, name);
   if (!session) {
     return notSent(RECORD_CHANGED);
@@ -359,14 +366,16 @@ async function sendVerified(
   if (session.state !== "live" || problems.length) {
     return notSent(problems.join("; ") || NOT_RUNNING);
   }
-  return sendStartupMessage(ports, crewList, session, instructions, reason);
+  return sendStartupMessage(ports, sessionList, session, instructions, reason);
 }
 
 /** Whether an attempt to send a session's instructions did not store them. */
 const isUnsent = (startupMessage: StartupMessage | undefined): boolean =>
   startupMessage !== undefined && ["not-sent", "unverified"].includes(startupMessage.state);
 
-/** The problem of the session NAME when its instructions were not stored. A repeat sends them once. */
+/**
+ * The problem of the session NAME when its instructions were not stored. A repeat sends them once.
+ */
 export function unsentProblems(
   name: string,
   startupMessage: StartupMessage | undefined,
@@ -378,16 +387,16 @@ export function unsentProblems(
   const rest =
     reason === NOT_RUNNING
       ? `the session does not run. Run ${startCommand(name)}, which sends them`
-      : `${reason}. Run crew instruct --session ${name}`;
+      : `${reason}. Run session instruct --session ${name}`;
   return [problem("instructions-not-sent", `startup instructions not sent: ${rest}`, name)];
 }
 
 const INSTRUCTION_ATTEMPTS = 30;
 
 /**
- * Send the session NAME, which just moved to its working directory, its startup instructions, and retry for a
- * bounded time while it cannot be verified. The message has a key, so a session that has its
- * instructions does not get them again.
+ * Send the session NAME, which just moved to its working directory, its startup instructions, and
+ * retry for a bounded time while it cannot be verified. The message has a key, so a session that
+ * has its instructions does not get them again.
  */
 export async function instructMoved(
   context: SessionContext,
@@ -420,17 +429,17 @@ const endedReason = (name: string, pane: string | undefined): string =>
   `The session ended right after its launch. ${pane ? "Read its pane, then run" : "Run"} ${startCommand(name)}`;
 
 /**
- * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it. The
- * result is `live`, or `blocked` with a reason. A Claude session that starts in another directory or
- * registers with Remote Control gets its instructions later; see reachWorkingDirectory in
- * claude/start.ts.
+ * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it.
+ * The result is `live`, or `blocked` with a reason. A Claude session that starts in another
+ * directory or registers with Remote Control gets its instructions later; see reachWorkingDirectory
+ * in claude/start.ts.
  */
 export async function launchPlanned(
   context: SessionContext,
   { create, name, settle }: LaunchRequest,
 ): Promise<Session> {
-  const { crewList, ports, settings, stateDir } = context;
-  const { codexControlSocket, root } = crewList;
+  const { ports, sessionList, settings, stateDir } = context;
+  const { codexControlSocket, root } = sessionList;
   const { tmux } = ports;
   const current = observeCurrent(context, name);
   if (!current) {
@@ -448,7 +457,8 @@ export async function launchPlanned(
   if (planned.state !== "live" || (served && create)) {
     // Before the join, because a launch without it cannot be verified.
     const extension = planned.harness === "pi" ? ports.coordination.piExtension() : undefined;
-    // Also before the join, so that a configuration that cannot be written leaves the crew as it was.
+    // Also before the join, so that a configuration that cannot be written leaves the role as it
+    // was.
     const configured = served
       ? planned
       : wakeServer({ root, stateDir }, ports, true, {
@@ -456,7 +466,7 @@ export async function launchPlanned(
           ...(create ? { create } : {}),
           ...(extension ? { extension } : {}),
         });
-    work = await ports.coordination.joinCrew(planned);
+    work = await ports.coordination.joinSession(planned);
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
@@ -470,7 +480,7 @@ export async function launchPlanned(
     }
   }
   const result = served
-    ? launchPiRoam(ports, crewList, settings, target, create)
+    ? launchPiRoam(ports, sessionList, settings, target, create)
     : launchSession(target, codexControlSocket, tmux, { cli: laterCli(root, ports), root });
   const launched = result.action === "started";
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);

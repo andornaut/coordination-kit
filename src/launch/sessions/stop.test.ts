@@ -6,7 +6,7 @@ import { test, type TestContext } from "vitest";
 
 import { CodexUnreachable } from "../codex/threadName.ts";
 import { command } from "../testing/command.ts";
-import { crew } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, type Frontend, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
@@ -21,7 +21,7 @@ async function running(t: TestContext, settings: Record<string, unknown> = {}) {
   const world = workspace(
     t,
     (dir) => [
-      crew(
+      role(
         "ada",
         { cwd: join(dir, "ada") },
         { harness: "claude", conversation: id(1) },
@@ -42,14 +42,14 @@ async function running(t: TestContext, settings: Record<string, unknown> = {}) {
 
 test("stop exits only the selected session of a shared working directory, and start resumes it", async (t) => {
   const { frontend, frontends, launches, run, signals, state } = await running(t);
-  const members = structuredClone(state.crews[0]!.sessions);
+  const members = structuredClone(state.roles[0]!.sessions);
   const { code, report } = await run(stop, "--session", "ada-2");
   assert.equal(code, 0);
   assert.deepEqual(report, {
-    schema: 5,
+    schema: 6,
     ok: true,
     sessions: [
-      { name: "ada-2", crew: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
+      { name: "ada-2", address: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
     ],
     runner: null,
     wakes: null,
@@ -62,7 +62,7 @@ test("stop exits only the selected session of a shared working directory, and st
     [true, false, true],
   );
   assert.deepEqual([frontend("ada").received, frontend("ada-3").received, signals], [[], [], []]);
-  assert.deepEqual(state.crews[0]!.sessions, members, "the membership stays");
+  assert.deepEqual(state.roles[0]!.sessions, members, "the membership stays");
   assert.equal(
     (await run(stop, "--session", "ada-2")).report.sessions[0].action,
     "already-stopped",
@@ -101,7 +101,7 @@ test("drafts, dialogs and pending questions do not delay a stop, and a lost draf
   const { began, clock, frontend, run, state } = await running(t);
   frontend("ada").draft = "SECRET";
   frontend("ada-2").dialog = "❯ 1. Yes\n  2. No";
-  state.store = { pendingQuestions: [{ crew: "ada", session: "ada" }] };
+  state.store = { pendingQuestions: [{ address: "ada", session: "ada" }] };
   const { code, report } = await run(stop, "--harness", "claude");
   assert.equal(code, 0);
   assert.deepEqual(
@@ -174,7 +174,7 @@ test("stopping a Codex session interrupts the turn that its app server still run
   assert.deepEqual(calls, [[SOCKET, id(3)]]);
   assert.deepEqual(report.sessions[0], {
     name: "ada-3",
-    crew: "ada",
+    address: "ada",
     harness: "codex",
     state: "stopped",
     endedBy: "exit",
@@ -241,7 +241,7 @@ test("a session with several or unreadable processes gets no key or signal", asy
 
 test("a session that never reached its working directory stops too", async (t) => {
   const { frontend, root, run, state } = await running(t);
-  state.crews[0]!.claudeLaunchCwd = root;
+  state.roles[0]!.claudeLaunchCwd = root;
   frontend("ada").process.cwd = root;
   const { code, report } = await run(stop, "--session", "ada");
   assert.equal(code, 0);
@@ -249,9 +249,9 @@ test("a session that never reached its working directory stops too", async (t) =
 });
 
 test("stop finds a Vibe session by the evidence of its hook, after a reset too", async (t) => {
-  const { frontend, run, state } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { frontend, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   assert.equal((await run(start, "--harness", "vibe")).code, 0);
-  const [member] = state.crews[0]!.sessions;
+  const [member] = state.roles[0]!.sessions;
   member!.conversation = id(5);
   assert.equal(
     (await run(stop, "--session", "ada")).code,
@@ -265,7 +265,7 @@ test("stop finds a Vibe session by the evidence of its hook, after a reset too",
 });
 
 test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async (t) => {
-  const { clock, frontend, run, signals } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
+  const { clock, frontend, run, signals } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   assert.equal((await run(start, "--harness", "pi")).code, 0);
   frontend("ada").dialog = "── ⠸ Working ─────";
   const began = clock.now();
@@ -312,8 +312,8 @@ test("stop changes nothing when the wake pause fails", async (t) => {
 
 test("a stop that includes the caller's own session runs detached from its turn", async (t) => {
   for (const [harness, args, detached] of [
-    ["claude", ["--all", "--now"], "crew stop --all --now"],
-    ["codex", ["--harness", "codex"], "crew stop --session ada-3"],
+    ["claude", ["--all", "--now"], "session stop --all --now"],
+    ["codex", ["--harness", "codex"], "session stop --session ada-3"],
   ] as [string, string[], string][]) {
     // eslint-disable-next-line no-await-in-loop
     const { frontend, frontends, ports, root, run, tmuxCalls } = await running(t);
@@ -355,7 +355,7 @@ test("a blocked session that stops itself is still recognised", async (t) => {
 test("a stopped Codex session is asked for its turn again, unless no app server runs", async (t) => {
   const { frontend, ports, run } = await running(t);
   frontend("ada-3").exit();
-  const already = { name: "ada-3", crew: "ada", harness: "codex", state: "stopped" };
+  const already = { name: "ada-3", address: "ada", harness: "codex", state: "stopped" };
   const outcome = async (interrupt: () => Promise<boolean>) => {
     ports.codexInterrupt = interrupt;
     const { report } = await run(stop, "--session", "ada-3");
@@ -376,17 +376,17 @@ test("a stopped Codex session is asked for its turn again, unless no app server 
 
 test("stop reads the sessions again under the lock", async (t) => {
   const { frontend, ports, run, state } = await running(t);
-  const { crewList } = ports.coordination;
+  const { sessionList } = ports.coordination;
   let reads = 0;
-  ports.coordination.crewList = () => {
+  ports.coordination.sessionList = () => {
     if (++reads === 2) {
       // A Codex reset held the lock.
-      const member = state.crews[0]!.sessions[2]!;
+      const member = state.roles[0]!.sessions[2]!;
       member.codexResetFrom.push(member.conversation);
       member.conversation = id(33);
       frontend("ada-3").pane.title = `host | ${id(33).slice(0, 29)}...`;
     }
-    return crewList();
+    return sessionList();
   };
   const interrupted: string[] = [];
   ports.codexInterrupt = async (_socket, conversation) => {
