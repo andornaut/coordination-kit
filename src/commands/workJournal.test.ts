@@ -33,7 +33,7 @@ import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../w
 import { classify } from "./args.ts";
 const OPERATOR_ACTOR = { conversation: null, address: OPERATOR };
 
-/** Two clones of a single-project project sharing one bare origin; `workSync` enables work sync. */
+/** Two clones of one project sharing one bare origin; `workSync` enables work sync. */
 async function fixture(workSync: boolean) {
   const scratch = mkdtempSync(join(tmpdir(), "ck-journal-"));
   const git = (cwd: string, ...args: string[]) =>
