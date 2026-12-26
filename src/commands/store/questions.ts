@@ -1,7 +1,6 @@
 // The question verbs: `question open|answer|cancel|list`.
 // Writes record the caller: the session, or the operator at a plain shell; `question open` needs a
-// session. A refused `question answer` on a pending question adds `pending` to its refusal line:
-// the question and the role whose wakes it still withholds.
+// session. A refused `question answer` says when its question is still pending.
 
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -9,16 +8,16 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { splitAddress } from "../../core/address.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { QUESTION_STATES, type QuestionState, RECORD_ID } from "../../store/decisions/questions.ts";
 import {
   type AnswerContext,
-  storePendingQuestionOwner,
   storeQuestionAnswer,
   storeQuestionCancel,
   storeQuestionList,
   storeQuestionOpen,
+  storeQuestionPending,
 } from "../../store/decisions/questionService.ts";
 import { listProjects, projectCheckout, projectNamed, workFilePath } from "../../work/projects.ts";
 import { parseDecisions } from "../../workfiles/decisions.ts";
@@ -125,31 +124,23 @@ function questionIdArgument(args: readonly string[]): string | null {
 }
 
 /**
- * After any failure, name the question that is still pending and the role whose send-time wakes
- * its guard withholds, so a failed answer is not mistaken for a closed question: a JSON refusal
- * line gains `pending: {question, wakeGuard}`, and any other failure after the arguments parsed a
- * hint line. A usage error keeps its one hint naming the command's help.
+ * After any failure in the text form, say that the question is still pending, so a failed answer is
+ * not mistaken for a closed question. A usage error keeps its one hint naming the command's help.
  */
 function pendingQuestionHint(handler: Handler): Handler {
   return async (io, root, args) => {
-    let err = "";
-    const code = await handler({ ...io, err: (text) => (err += text) }, root, args);
-    const id = code === EXIT_OK ? null : questionIdArgument(args);
+    const code = await handler(io, root, args);
+    const id =
+      io.format === "json" || code === EXIT_OK || code === EXIT_USAGE
+        ? null
+        : questionIdArgument(args);
     if (id !== null) {
-      const owner = await Promise.resolve()
-        .then(() => storePendingQuestionOwner(storeContext(io, root), id))
-        .catch(() => null);
-      if (owner !== null && code === EXIT_REFUSED && io.format === "json") {
-        const refusal = JSON.parse(err) as Record<string, unknown>;
-        err = `${JSON.stringify({ ...refusal, pending: { question: id, wakeGuard: owner } })}\n`;
-      } else if (owner !== null && code !== EXIT_USAGE) {
-        err +=
-          `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes ` +
-          `to ${owner} until it is answered or cancelled.\n`;
+      const pending = await Promise.resolve()
+        .then(() => storeQuestionPending(storeContext(io, root), id))
+        .catch(() => false);
+      if (pending) {
+        io.err(`Hint: question ${id} is still pending\n`);
       }
-    }
-    if (err !== "") {
-      io.err(err);
     }
     return code;
   };

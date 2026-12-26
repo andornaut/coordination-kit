@@ -1,4 +1,5 @@
 // Look up sessions and roles in a session list, and decide what a session check allows.
+import { unknownAddress, unknownSession } from "../core/address.ts";
 import type {
   RoleEntry,
   SessionCheckEntry,
@@ -27,15 +28,21 @@ export function sameSession(before: SessionList, after: SessionList, name: strin
 /** The entry of the session NAME, or a refusal. */
 export function sessionEntry(sessionList: SessionList, name: string): SessionEntry {
   if (!Object.hasOwn(sessionList.sessions, name)) {
-    throw new Refusal("session-unknown", `no session ${name}`, { session: name });
+    throw new Refusal("session-unknown", unknownSession(name));
   }
   return sessionList.sessions[name]!;
+}
+
+/** The refusal of ADDRESS, which names no role. */
+function noRole({ roles, sessions }: SessionList, address: string): Refusal {
+  const reason = unknownAddress(address, Object.keys(roles), Object.values(sessions));
+  return new Refusal("address-unknown", reason);
 }
 
 /** The entry of the role ADDRESS, or a refusal. */
 export function roleEntry(sessionList: SessionList, address: string): RoleEntry {
   if (!Object.hasOwn(sessionList.roles, address)) {
-    throw new Refusal("address-unknown", `no role ${address}`, { address });
+    throw noRole(sessionList, address);
   }
   return sessionList.roles[address]!;
 }
@@ -50,10 +57,7 @@ function rolesAt(sessionList: SessionList, address: string): RoleEntry[] {
   }
   const roles = Object.values(sessionList.roles).filter(({ project }) => project === address);
   if (!roles.length) {
-    const hint = Object.hasOwn(sessionList.sessions, address)
-      ? `. It is a session: use --session ${address}`
-      : "";
-    throw new Refusal("address-unknown", `no role or project ${address}${hint}`, { address });
+    throw noRole(sessionList, address);
   }
   return roles;
 }
@@ -103,7 +107,7 @@ export function selectedRoles(sessionList: SessionList, selection: Selection): R
 }
 
 /** The items of session NAME in a session check, which must precede the session's start. */
-export function workOf({ sessions }: Pick<SessionCheckReport, "sessions">, name: string): Work {
+export function workOf({ sessions }: SessionCheckReport, name: string): Work {
   const { items = [], lost = [] } = sessions.find((session) => session.name === name) ?? {};
   return { items, lost };
 }

@@ -131,9 +131,9 @@ describe("store messages", () => {
       expect(claude).toMatchObject([
         { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } },
         { duplicate: true, wake: { status: "coalesced" } },
-        { count: 1, messages: [{ body: BODY, state: "sent" }] },
-        { count: 1, messages: [{ body: BODY, state: "taken", takenBy: "SESSION" }] },
-        { count: 1, messages: [{ body: BODY, state: "taken" }] },
+        { messages: [{ body: BODY, state: "sent" }] },
+        { messages: [{ body: BODY, state: "taken", takenBy: "SESSION" }] },
+        { messages: [{ body: BODY, state: "taken" }] },
         { message: { body: BODY, id: "ID", state: "taken" }, wake: { outcome: "accepted" } },
         {
           duplicate: false,

@@ -115,13 +115,6 @@ describe("text output", () => {
       `- ${TECH_ADDRESS}, default: archie-tech (claude, lead), archie-tech-pi (pi)\n`,
     );
     expect(roles).not.toMatch(UUID);
-    // The Codex role's control socket is down, so only the Claude roles pass.
-    const checked = await operator("session", "check", TECH_ADDRESS);
-    // A warning prints in the shape of a problem of `check`, with its code, before the count.
-    expect(checked).toMatch(
-      /\nwarning: archie-tech: [^\n]+ \(conversation-[a-z]+\)\n(?:warning: [^\n]+\n)*\d warnings? in 2 sessions\n$/u,
-    );
-    expect(checked).toContain(`- archie-tech of ${TECH_ADDRESS}, claude, stopped\n`);
     expect(await operator("wake", "pause")).toBe(
       "Wakes are paused; messages are still stored\nNext: wake resume\n",
     );

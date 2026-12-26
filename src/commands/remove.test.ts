@@ -165,7 +165,7 @@ describe("project remove", () => {
     }
     expect(await operator("msg", "send", "--to", SAMPLE, "--body", "Hello.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"recipient-unknown","reason":"${SAMPLE}"}\n`,
+      err: expect.stringContaining(`"recipient-unknown","reason":"there is no project ${SAMPLE};`),
     });
     // The removed project's history stays its own.
     expect(await operator("project", "rename", KIT, SAMPLE)).toMatchObject({

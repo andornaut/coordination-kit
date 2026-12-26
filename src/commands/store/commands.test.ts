@@ -162,7 +162,7 @@ describe("msg send", () => {
     );
     expect(await shell("msg", "send", "--to", "kits/unknown", "--body", "x")).toMatchObject({
       ...refused("recipient-unknown"),
-      err: '{"error":"recipient-unknown","reason":"kits/unknown"}\n',
+      err: '{"error":"recipient-unknown","reason":"there is no project kits; session list prints the addresses"}\n',
     });
     for (const from of [
       OPERATOR,
@@ -244,14 +244,13 @@ describe("store message commands", () => {
     });
     expect(await coordinator("msg", "inbox", "--peek")).toMatchObject({
       code: EXIT_OK,
-      json: { count: 0 },
+      json: { messages: [] },
     });
     const art = cli(root, base, { CODEX_THREAD_ID: ART });
     expect(await art("msg", "inbox", "--peek")).toMatchObject({
-      json: { count: 1, messages: [{ body: "Private transfer details.", id, state: "sent" }] },
+      json: { messages: [{ body: "Private transfer details.", id, state: "sent" }] },
     });
     expect((await art("msg", "show", id)).json).toMatchObject({
-      firstWake: { outcome: "failed" },
       message: { body: "Private transfer details.", id },
       wake: { outcome: "failed" },
     });
@@ -320,13 +319,12 @@ describe("store message commands", () => {
       duplicate: false,
       message: { id: generatedId, state: "sent" },
       wake: {
-        evidence: { nextAction: "take-at-safe-boundary", outcome: "coalesced", wake },
+        evidence: { outcome: "coalesced", wake },
         status: "coalesced",
       },
     });
 
     expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({
-      count: 2,
       messages: [
         { body: "Exact body.\n\n", id: ID, state: "sent" },
         { body: "Inline.", id: generatedId, state: "sent" },
@@ -336,9 +334,7 @@ describe("store message commands", () => {
     const inbox = await tech("msg", "inbox");
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
     expect(inbox.json).toMatchObject({
-      count: 2,
       address: TECH_ADDRESS,
-      next: `2 messages; msg close ${ID}`,
       others: [],
       schema: 2,
       session: "archie-tech",
@@ -391,8 +387,8 @@ describe("store message commands", () => {
       omitted: 0,
       schema: 2,
     });
-    expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toBe(
-      '{"error":"address-unknown","reason":"archies-dog-walks/unknown"}\n',
+    expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toContain(
+      '{"error":"address-unknown","reason":"project archies-dog-walks has no role unknown; it has ',
     );
     const verified = await tech("store", "verify");
     expect(verified.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
@@ -516,7 +512,6 @@ describe("store message commands", () => {
       /\nMessage 3 of 3\nID: (\S+)\n[^]*\nNext, once handled: msg close \1\n$/u,
     );
     expect((await tech("msg", "inbox")).json).toMatchObject({
-      count: 1,
       messages: [{ body: "Act.", fyi: false }],
     });
     withStore(layout, (store) => {
@@ -598,15 +593,13 @@ describe("store message commands", () => {
     expect((await tech("msg", "inbox")).json).toMatchObject({
       address: TECH_ADDRESS,
       messages: [{ id, state: "taken" }],
-      next: `msg close ${id}`,
     });
     expect(await shell("msg", "close", id)).toMatchObject({
       code: EXIT_OK,
       json: { message: { state: "closed" } },
     });
     expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({
-      count: 0,
-      next: null,
+      messages: [],
     });
     withStore(layout, (store) => {
       expect(store.events({ kinds: ["msg.closed"] }).map(({ actor }) => actor)).toEqual([

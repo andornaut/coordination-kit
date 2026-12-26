@@ -129,7 +129,7 @@ export function sessionList(
   const keys =
     addresses.length === 0
       ? roleAddresses(layout.config).sort()
-      : resolveTargetList(projects, addresses);
+      : resolveTargetList(projects, addresses, () => registry.sessions);
   const all = keys.map((key): RoleEntry => {
     const { project, role } = splitAddress(key);
     const entry = projects[project]!;

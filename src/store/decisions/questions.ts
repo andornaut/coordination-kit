@@ -66,10 +66,9 @@ function ownerOf(actor: Actor): string {
 }
 
 /**
- * The next free role-scoped ID, `q-<role>-<n>`, with `/` and `_` in the address written as `-`,
- * skipping `reservedId`.
+ * The next free role-scoped ID, `q-<role>-<n>`, with `/` and `_` in the address written as `-`.
  */
-function nextQuestionId(store: Reader, address: string, reservedId?: string): string {
+function nextQuestionId(store: Reader, address: string): string {
   const prefix = `q-${address.replaceAll(/[/_]/g, "-")}-`;
   let max = 0;
   for (const row of store.index.rows("questions")) {
@@ -79,8 +78,7 @@ function nextQuestionId(store: Reader, address: string, reservedId?: string): st
       max = Math.max(max, Number(rest));
     }
   }
-  const id = `${prefix}${max + 1}`;
-  return id === reservedId ? `${prefix}${max + 2}` : id;
+  return `${prefix}${max + 1}`;
 }
 
 /** One line of private store text: a reason or option. */
@@ -178,14 +176,8 @@ interface QuestionResult {
  * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
-export function openQuestion(
-  store: Store,
-  actor: Actor,
-  input: OpenInput,
-  reservedId?: string,
-): QuestionResult {
+export function openQuestion(store: Store, actor: Actor, input: OpenInput): QuestionResult {
   const address = ownerOf(actor);
-  ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   const { title } = input;
   ensure(
     title.trim() !== "" &&
@@ -197,7 +189,7 @@ export function openQuestion(
   ensure(secretShape(title) === null, "body-secret");
   const options = input.options === undefined ? null : questionOptions(input.options);
   return store.transaction(() => {
-    const id = input.id ?? nextQuestionId(store, address, reservedId);
+    const id = input.id ?? nextQuestionId(store, address);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
       ensure(

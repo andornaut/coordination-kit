@@ -177,9 +177,6 @@ export interface MessageWakeView {
   readonly outcome: WakeOutcome | "coalesced" | "unknown";
   readonly wake: string | null;
   readonly reason: string | null;
-  readonly blocker: WakeBlocker | null;
-  readonly nextAction:
-    "take-at-safe-boundary" | "reconcile-without-resending" | "reconcile-message" | "none";
 }
 
 export interface UnreadMessage {

@@ -40,8 +40,7 @@ at `.`.
 - An answer without a work ID also closes the question (ck-0089). Its decision line has the
   placeholder `D<n>` instead of a number. A different work ID than the question's is
   `work-mismatch`.
-- A failed answer to a pending question says that the question stays pending and withholds wakes
-  (ck-0089).
+- A failed answer to a pending question says that the question is still pending (ck-0089).
 - The decision number is one above the highest in the work file (ck-0254), and the line carries the
   UTC date of the answer (ck-0018).
 - Decision text refuses secret shapes, home-directory paths, UUIDs and the local host name, since it

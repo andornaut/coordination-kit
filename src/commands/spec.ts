@@ -176,14 +176,6 @@ export const SPECS = {
       "sessions; needs no session",
     values: { harness: HARNESS_NAMES },
   },
-  "session check": {
-    forms: [["[ADDRESS...]", "harness?"]],
-    options: HARNESS_OPTIONS,
-    summary:
-      "show whether each session's conversation exists on its harness and whether it runs, for " +
-      "--harness only its sessions; exit 1 only when the Codex control socket does not answer",
-    values: { harness: HARNESS_NAMES },
-  },
   "session start": {
     forms: [
       ["[ADDRESS...]", "harness?", "trust?"],

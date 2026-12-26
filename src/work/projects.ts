@@ -4,8 +4,10 @@
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
+import { unknownProject } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, type Worktree, worktreeAt } from "../core/git.ts";
+import { WORK_ID } from "../core/ids.ts";
 import type { Renames } from "../store/renames.ts";
 import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
@@ -235,7 +237,7 @@ export function projectNamed<T extends Pick<Project, "id" | "renames">>(
     projects.find((project) => project.id === name) ??
     projects.find((project) => project.renames?.()?.project(name) === project.id);
   if (found === undefined) {
-    throw new ReasonedStoreError("project-unknown", reasonLine(name));
+    throw new ReasonedStoreError("project-unknown", reasonLine(unknownProject(name)));
   }
   return found;
 }
@@ -306,7 +308,7 @@ export function selectProject(
 /** Whether `value` has the form of a work reference: `ID` or `PROJECT:ID`. */
 export function isWorkRef(value: string): boolean {
   const at = value.indexOf(":");
-  return at !== 0 && ITEM_ID.test(value.slice(at + 1));
+  return at !== 0 && WORK_ID.test(value.slice(at + 1));
 }
 
 export interface ItemRef {

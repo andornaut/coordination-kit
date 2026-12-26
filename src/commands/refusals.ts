@@ -5,6 +5,8 @@ export const REASONS: Readonly<Record<string, string>> = {
   "body-secret": "the text has the shape of a secret; leave the value out",
   "body-too-large": "the body is over 1 MiB",
   "caller-ambiguous": "the environment has the session variables of two harnesses; unset one",
+  "caller-bound":
+    "this Vibe process already runs a session at another address; start Vibe anew for this one",
   "config-conflict": "coordination-kit.json changed during the command; run it again",
   "empty-body": "the body is empty",
   "forge-cli-unavailable": "install gh, the GitHub CLI, or put it on PATH",
@@ -36,6 +38,7 @@ export const REASONS: Readonly<Record<string, string>> = {
     "restore coordination-kit.json, or move .coordination-kit away to start anew",
   "remote-missing": "add a Git remote to the project's checkout",
   "root-project-protected": "the project at the root cannot be removed",
+  "sender-invalid": "the coordination-kit addresses are reserved; give --from another address",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",
   "state-not-ignored": "add /.coordination-kit/ to .gitignore",

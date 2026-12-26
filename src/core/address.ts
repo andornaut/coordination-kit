@@ -49,14 +49,11 @@ export const RESERVED_ADDRESSES: readonly string[] = [ELSEWHERE, OPERATOR, WATCH
  */
 export class AddressError extends Error {
   readonly kind: "malformed" | "unknown";
-  /** The address that names no configured role; "" for a malformed one. */
-  readonly address: string;
 
-  constructor(message: string, kind: "malformed" | "unknown" = "malformed", address = "") {
+  constructor(message: string, kind: "malformed" | "unknown" = "malformed") {
     super(message);
     this.name = "AddressError";
     this.kind = kind;
-    this.address = address;
   }
 }
 
@@ -128,11 +125,6 @@ export interface ProjectRoles {
   readonly defaultRole: string;
 }
 
-/** True for a project with only its unnamed role, whose address is the project ID. */
-function singleRole(project: string, entry: ProjectRoles): boolean {
-  return entry.roles.length === 1 && entry.roles[0] === project;
-}
-
 /** The project and role name of a stored address. */
 export function splitAddress(key: string): Address {
   const at = key.indexOf("/");
@@ -141,33 +133,76 @@ export function splitAddress(key: string): Address {
     : { project: key.slice(0, at), role: key.slice(at + 1) };
 }
 
+/** A session as the refusal of its name given for an address needs it. */
+interface NamedSession {
+  readonly name: string;
+  readonly address: string;
+}
+
+/**
+ * Why `address`, which is well formed, names none of `roles`, the configured roles, and what to
+ * give instead. Agents often give the name of one of `sessions`.
+ */
+export function unknownAddress(
+  address: string,
+  roles: readonly string[],
+  sessions: readonly NamedSession[],
+): string {
+  const session = sessions.find(({ name }) => name === address);
+  if (session !== undefined) {
+    return (
+      `${address} is a session at ${session.address}: give that address, ` +
+      `or --session ${address} where the command takes it`
+    );
+  }
+  const { project, role } = splitAddress(address);
+  const own = roles.filter((key) => splitAddress(key).project === project);
+  if (own.length === 0) {
+    return `there is no project ${project}; session list prints the addresses`;
+  }
+  return own[0] === project
+    ? `project ${project} has a single role; address it as ${project}`
+    : `project ${project} has no role ${role}; it has ${own.join(", ")}`;
+}
+
+/** Why `name`, given for a project, names none. */
+export function unknownProject(name: string): string {
+  const { project, role } = splitAddress(name);
+  return role === null
+    ? `there is no project ${name}; session list prints the projects`
+    : `${name} is an address of one role; give the project alone, ${project}`;
+}
+
+/** Why `name` names no session. */
+export function unknownSession(name: string): string {
+  return `there is no session ${name}; session list prints the sessions`;
+}
+
 /**
  * The addresses an address targets: `PROJECT` is every role of the project, `PROJECT/ROLE` that one
  * role. Throws a malformed AddressError for a bad value and an unknown one for an unknown project
- * or role.
+ * or role, which reads `sessions` to say so of the name of a session.
  */
 export function resolveTargets(
   projects: Readonly<Record<string, ProjectRoles>>,
   address: string,
+  sessions: () => readonly NamedSession[],
 ): string[] {
   const { project, role } = parseAddress(address);
+  const unknown = () => {
+    const roles = Object.values(projects).flatMap((entry) => entry.roles);
+    return new AddressError(unknownAddress(address, roles, sessions()), "unknown");
+  };
   if (!Object.hasOwn(projects, project)) {
-    throw new AddressError(`unknown project: ${project}`, "unknown", address);
+    throw unknown();
   }
   const entry = projects[project]!;
   if (role === null) {
     return [...entry.roles];
   }
-  if (singleRole(project, entry)) {
-    throw new AddressError(
-      `project ${project} has a single role; address it as ${project}`,
-      "unknown",
-      address,
-    );
-  }
   const key = `${project}/${role}`;
   if (!entry.roles.includes(key)) {
-    throw new AddressError(`project ${project} has no role ${role}`, "unknown", address);
+    throw unknown();
   }
   return [key];
 }
@@ -176,8 +211,9 @@ export function resolveTargets(
 export function resolveTargetList(
   projects: Readonly<Record<string, ProjectRoles>>,
   addresses: readonly string[],
+  sessions: () => readonly NamedSession[],
 ): string[] {
-  return [...new Set(addresses.flatMap((address) => resolveTargets(projects, address)))];
+  return [...new Set(addresses.flatMap((address) => resolveTargets(projects, address, sessions)))];
 }
 
 /**
@@ -188,8 +224,9 @@ export function resolveTargetList(
 export function resolveRecipient(
   projects: Readonly<Record<string, ProjectRoles>>,
   address: string,
+  sessions: () => readonly NamedSession[],
 ): string {
-  const [role] = resolveTargets(projects, address);
+  const [role] = resolveTargets(projects, address, sessions);
   const { project, role: named } = parseAddress(address);
   return named === null ? projects[project]!.defaultRole : role!;
 }

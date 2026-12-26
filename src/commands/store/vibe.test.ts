@@ -11,6 +11,7 @@ import { takeAll } from "../../store/messages/testInbox.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { cliAt } from "../../testCli.ts";
+import { sessionCheck } from "../sessionCheck.ts";
 import type { RoleEntry } from "../sessionList.ts";
 
 const ADDRESS = `${GAME}/tech`;
@@ -43,7 +44,7 @@ describe("Vibe harness core", () => {
     expect(roles.find(({ address }: { address: string }) => address === ADDRESS)).toMatchObject({
       sessions: [{ conversation: VIBE, harness: "vibe", frontend: null }],
     });
-    expect((await run(["session", "check", ADDRESS])).json).toMatchObject({
+    expect(await sessionCheck({}, layout, before, [ADDRESS])).toMatchObject({
       // No start hook has run for it yet.
       sessions: [{ conversation: VIBE, exists: false, harness: "vibe", running: false }],
     });

@@ -170,7 +170,18 @@ describe("status", () => {
     const status = await report(fixture);
     expect(Object.keys(status).sort()).toEqual([
       ...["addresses", "complete", "instructions", "next", "pendingQuestions", "problems"],
-      ...["root", "runner", "schema", "sessions", "store", "unread", "wakes", "warnings", "work"],
+      ...[
+        "rolesWithoutSession",
+        "root",
+        "runner",
+        "schema",
+        "sessions",
+        "store",
+        "unread",
+        "wakes",
+        "warnings",
+        "work",
+      ],
     ]);
     expect(status).toMatchObject({
       addresses: [],
@@ -257,6 +268,16 @@ describe("status", () => {
     expect(paused.wakes).toEqual({ paused: true });
     expect(paused.next).toEqual([`node ${ENTRY} --root ${root} wake resume`]);
     expect((await report(root)).next).toEqual([start]);
+  });
+
+  it("names the roles without a session, and starts one only in a workspace without any", async () => {
+    const root = buildFixture();
+    const without = [`${GAME}/gameplay`, KIT];
+    expect((await report(root)).rolesWithoutSession).toEqual(without);
+    rmSync(loadLayout(root).registryFile);
+    const empty = await report(root, GAME);
+    expect(empty.rolesWithoutSession).toEqual([`${GAME}/art`, `${GAME}/gameplay`, TECH_ADDRESS]);
+    expect(empty.next).toEqual([`node ${ENTRY} --root ${root} session start --harness HARNESS`]);
   });
 
   it("replaces a Codex session whose conversation is missing instead of starting it", async () => {
@@ -355,7 +376,9 @@ describe("status", () => {
     expect((await cli(fixture, TECH_ADDRESS, KIT)).code).toBe(EXIT_OK);
     const unknown = await cli(fixture, "missing");
     expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
-    expect(unknown.err).toBe('{"error":"address-unknown","reason":"missing"}\n');
+    expect(unknown.err).toBe(
+      '{"error":"address-unknown","reason":"there is no project missing; session list prints the addresses"}\n',
+    );
   });
 
   it("names a sender elsewhere and a wake that did not arrive", async () => {
@@ -462,6 +485,7 @@ describe("status", () => {
       `- ${KIT} (claude, lead, pane %5): live, waits for the user's answer`,
       `- kit-2 (claude, ${KIT}): live (It runs elsewhere)`,
       `- kit-3 (claude, ${KIT}): blocked`,
+      `- ${KIT}: no session`,
       "Delivery runner: unknown",
       "Work:",
       `- ${KIT}: live v1, 2026-12-25T10:00:00Z`,

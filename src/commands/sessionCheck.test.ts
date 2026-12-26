@@ -16,13 +16,10 @@ import {
   TEST_NOW,
 } from "../core/testFixtures.ts";
 import type { Registry } from "../registry/schema.ts";
-import {
-  fixtureSessions,
-  registerSessions,
-  type SessionInput,
-  sessionRecords,
-} from "../registry/testRegistry.ts";
-import { type SessionCheck, sessionCheck, sessionCheckCommand } from "./sessionCheck.ts";
+import { sessionsAt } from "../registry/sessions.ts";
+import { type SessionInput, sessionRecords } from "../registry/testRegistry.ts";
+import { shownRunning } from "../store/sessions/running.ts";
+import { sessionCheck, sessionChecks } from "./sessionCheck.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => ({
   ...(await original<typeof import("../adapters/codex/rpc.ts")>()),
@@ -88,25 +85,28 @@ function client(
   };
 }
 
+/** Check the sessions at `addresses`. */
+const check = (env: NodeJS.ProcessEnv, input: Registry, addresses: readonly string[]) =>
+  sessionChecks(
+    env,
+    LAYOUT,
+    addresses.flatMap((address) => sessionsAt(input, address)),
+  );
+
 /** Each session's name and the code of its warning, or null. */
-function sessionWarnings(result: SessionCheck) {
-  return result.sessions.map(({ name }) => [
+function sessionWarnings({ sessions, warnings }: Awaited<ReturnType<typeof check>>) {
+  return sessions.map(({ record: { name } }) => [
     name,
-    result.warnings.find(({ kind, subject }) => kind === "session" && subject === name)?.code ??
-      null,
+    warnings.find(({ subject }) => subject === name)?.code ?? null,
   ]);
 }
 
 describe("session check", () => {
-  it("reports Claude sessions from their transcripts, warns on an empty role, never contacts Codex", async () => {
+  it("reports Claude sessions from their transcripts and never contacts Codex", async () => {
     const input = registry([{ conversation: CLAUDE_TECH, address: `${GAME}/tech` }]);
     const env = { CODEX_CONTROL_SOCKET: await socket(), HOME: home(CLAUDE_TECH) };
 
-    expect(await sessionCheck(env, LAYOUT, input, [GAME])).toEqual({
-      ok: true,
-      problems: [],
-      revision: 7,
-      schema: 2,
+    expect(await sessionCheck(env, LAYOUT, input, [`${GAME}/tech`])).toEqual({
       sessions: [
         {
           conversation: CLAUDE_TECH,
@@ -121,12 +121,6 @@ describe("session check", () => {
           socket: null,
         },
       ],
-      warnings: [`${GAME}/art`, `${GAME}/gameplay`].map((address) => ({
-        code: "role-empty",
-        kind: "role",
-        message: "the role has no sessions",
-        subject: address,
-      })),
     });
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -138,9 +132,9 @@ describe("session check", () => {
     ]);
     const roles = [`${GAME}/tech`, "game-coordinator"];
     const problems = async (env: NodeJS.ProcessEnv) => {
-      const result = await sessionCheck(env, LAYOUT, input, roles);
+      const result = await check(env, input, roles);
       // A session recorded before its first launch does not fail the check.
-      expect(result.ok).toBe(true);
+      expect(result.problems).toEqual([]);
       return sessionWarnings(result);
     };
 
@@ -179,11 +173,20 @@ describe("session check", () => {
     );
     vi.mocked(connectControl).mockResolvedValueOnce(native);
 
-    const result = await sessionCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [GAME]);
+    const result = await check({ CODEX_CONTROL_SOCKET: path }, input, [
+      `${GAME}/art`,
+      `${GAME}/gameplay`,
+      `${GAME}/tech`,
+    ]);
 
-    expect(result.ok).toBe(true);
+    expect(result.problems).toEqual([]);
     expect(
-      result.sessions.map(({ exists, name, running, socket }) => [name, exists, running, socket]),
+      result.sessions.map(({ exists, record, run, socket }) => [
+        record.name,
+        exists,
+        shownRunning(run),
+        socket,
+      ]),
     ).toEqual([
       ["archie-art", true, true, true],
       ["archie-gameplay", null, false, true],
@@ -210,11 +213,10 @@ describe("session check", () => {
     const file = join(scratch, "control.sock");
     writeFileSync(file, "");
     const tech = async (path: string) =>
-      await sessionCheck({ CODEX_CONTROL_SOCKET: path }, LAYOUT, input, [`${GAME}/tech`]);
+      await check({ CODEX_CONTROL_SOCKET: path }, input, [`${GAME}/tech`]);
     const unavailable = (path: string) => ({
-      ok: false,
-      problems: [{ code: "codex-socket-unavailable", kind: "socket", subject: path }],
-      sessions: [{ exists: null, running: null, socket: false }],
+      problems: [{ code: "codex-socket-unavailable", subject: path }],
+      sessions: [{ exists: null, socket: false }],
     });
 
     for (const path of [join(scratch, "missing.sock"), file]) {
@@ -238,9 +240,9 @@ describe("session check", () => {
         session.address === `${GAME}/gameplay` ? { ...session, hookedAt: TEST_NOW } : session,
       ),
     };
-    const result = await sessionCheck({}, LAYOUT, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
-    expect(result.ok).toBe(true);
-    expect(result.sessions.map(({ exists, name }) => [name, exists])).toEqual([
+    const result = await check({}, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
+    expect(result.problems).toEqual([]);
+    expect(result.sessions.map(({ exists, record }) => [record.name, exists])).toEqual([
       ["archie-art", false],
       ["archie-gameplay", null],
     ]);
@@ -248,32 +250,5 @@ describe("session check", () => {
       ["archie-art", "conversation-missing"],
       ["archie-gameplay", null],
     ]);
-  });
-
-  it("prints the report and exits 1 only for a problem, here the unavailable Codex socket", async () => {
-    const { root } = makeFixture();
-    registerSessions(loadLayout(root), fixtureSessions());
-    const run = async (...args: string[]) => {
-      let out = "";
-      let err = "";
-      const io = {
-        cwd: root,
-        env: { HOME: home(CLAUDE_COORDINATOR) },
-        format: "json" as const,
-        err: (text: string) => {
-          err += text;
-        },
-        out: (text: string) => {
-          out += text;
-        },
-      };
-      const code = await sessionCheckCommand(io, root, args);
-      const printed = JSON.parse(out) as { ok: boolean };
-      return { code, err, keys: Object.keys(printed).slice(0, 2), ok: printed.ok };
-    };
-
-    const keys = ["schema", "ok"];
-    expect(await run("game-coordinator")).toEqual({ code: 0, err: "", keys, ok: true });
-    expect(await run()).toEqual({ code: 1, err: "", keys, ok: false });
   });
 });

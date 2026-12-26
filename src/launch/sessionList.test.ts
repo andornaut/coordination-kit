@@ -51,7 +51,7 @@ test("sessions are selected by role, project, session name and harness, by defau
   // A session name is no address, and the refusal says how to give one.
   assert.throws(() => select({ addresses: ["ada-tech-2"] }), {
     code: "address-unknown",
-    message: /--session ada-tech-2$/,
+    message: /^ada-tech-2 is a session at ada\/tech: .*--session ada-tech-2 where/,
   });
   const roles = (selection: Partial<Parameters<typeof selectedRoles>[1]>) =>
     selectedRoles(found, { addresses: [], names: [], ...selection }).map(({ address }) => address);

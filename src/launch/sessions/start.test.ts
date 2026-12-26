@@ -378,7 +378,7 @@ test("start refuses a managed runner without Delivery Kit and keeps the wakes pa
 test("start rejects invalid settings, roles and notify addresses before it changes anything", async (t) => {
   const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   const configure = (value: object) => writeSettings(root, value);
-  await assert.rejects(run(start, "nobody", ...CLAUDE), /no role or project nobody/);
+  await assert.rejects(run(start, "nobody", ...CLAUDE), /there is no project nobody/);
   configure({ mode: "full-auto" });
   await assert.rejects(run(start, ...CLAUDE), /launch\/mode: must be one of auto, bypass/);
   configure({ delivery: { notify: ["nobody"] } });

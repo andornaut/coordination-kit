@@ -129,7 +129,7 @@ describe("wakes behind an accepted wake", () => {
       outstandingWake(store, TECH_ADDRESS, { conversation: TECH, session: TECH_SESSION })?.id,
     ).toBe(second.wake);
     expect(onDisk(path)).toMatchObject({ count: 3, seq: 2 });
-    expect(messageWake(store, uuid(90), TECH_ADDRESS, "sent")).toMatchObject({
+    expect(messageWake(store, uuid(90))).toMatchObject({
       outcome: "accepted",
       reason: null,
       wake: second.wake,
@@ -140,7 +140,7 @@ describe("wakes behind an accepted wake", () => {
       status: "coalesced",
       wake: second.wake,
     });
-    expect(messageWake(store, uuid(91), TECH_ADDRESS, "sent")).toMatchObject({
+    expect(messageWake(store, uuid(91))).toMatchObject({
       outcome: "coalesced",
       reason: "prior-wake-outstanding",
     });
@@ -441,7 +441,6 @@ describe("Codex wakes", () => {
     expect(codex.calls).toEqual([]);
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
     expect(await storeInbox(recipient, { peek: true })).toMatchObject({
-      count: 1,
       messages: [{ id, state: "sent" }],
     });
     expect((await storePeekMessage(recipient, id)).wake).toMatchObject(sent.wake.evidence);
@@ -584,7 +583,7 @@ describe("Codex wakes", () => {
           ART_ADDRESS,
         ),
       ).toEqual({ status: "coalesced", wake: id });
-      expect(messageWake(restored, later, ART_ADDRESS, "sent")).toMatchObject({
+      expect(messageWake(restored, later)).toMatchObject({
         outcome: "coalesced",
         wake: id,
       });
@@ -623,9 +622,8 @@ describe("Codex wakes", () => {
       method === "thread/queue/list" ? page() : call(method, params);
     const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
     expect(await send(ART_ADDRESS)).toMatchObject({ status: "refused" });
-    const evidence = messageWake(store, uuid(1), ART_ADDRESS, "sent");
+    const evidence = messageWake(store, uuid(1));
     expect(evidence).toMatchObject({
-      nextAction: "take-at-safe-boundary",
       outcome: "refused",
       reason: `native-notice-queue-${reason}`,
     });

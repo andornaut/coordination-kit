@@ -35,7 +35,6 @@ report.marker = marker();
 report.child = run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
 report.afterChild = marker();
 report.list = run(["session", "list"]);
-report.check = run(["session", "check", role]);
 const subdir = path.join(cwd, "subdir");
 fs.mkdirSync(subdir);
 report.inbox = inbox(subdir);
@@ -180,10 +179,6 @@ describe("Vibe native hook wire", () => {
       cwd: ws.repo,
       pid: report.marker.pid,
       startTime: report.marker.startTime,
-    });
-    expect(report.check.json).toMatchObject({
-      ok: true,
-      sessions: [{ exists: true, running: true, socket: null }],
     });
     expect(report.inbox).toMatchObject({ code: 0, json: { address: address } });
     expect(report.outside.err).toContain("caller-unbound");

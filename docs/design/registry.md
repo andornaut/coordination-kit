@@ -14,7 +14,7 @@ An address has at most one session per harness, so an address and a harness name
 in one harness goes to its subagents, or to another role when it is a role of its own. A new conversation
 takes the place of a stopped one, with its messages and items. The first
 to join leads until `project transfer` chooses another, whatever the harness. Whether it runs is read from the harness when needed, never
-stored. `session list` and `session check` read the registry and send nothing.
+stored. `session list` and `status` read the registry and send nothing.
 
 Every role works in its project's primary checkout on the default branch, and changes are made in a
 worker worktree per work item, so a session has no directory of its own to record. Its working

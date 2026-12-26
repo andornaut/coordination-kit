@@ -19,7 +19,7 @@
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.
 - `hookedAt`, for a Vibe session only, is when its start hook first ran: until then its
-  conversation may not exist, and [session check](commands.md#session-check) reports `exists` false.
+  conversation may not exist, and [status](commands.md#status) warns `conversation-missing`.
 - A record never proves that a session runs; see [sessions](commands.md#sessions).
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. A changed revision is `registry-conflict`.
@@ -60,5 +60,5 @@ the messages are offered to, as [wakes](store.md#wakes) describe.
 
 ## Commands
 
-[session list](commands.md#session-list) and [session check](commands.md#session-check) read the registry;
+[session list](commands.md#session-list) and [status](commands.md#status) read the registry;
 [how sessions change](#how-sessions-change) lists the commands that write it.

@@ -15,6 +15,8 @@ const PROJECTS: Record<string, ProjectRoles> = {
   dogs: { defaultRole: "dogs/tech", roles: ["dogs/art", "dogs/tech"] },
 };
 
+const sessions = () => [{ address: "dogs/tech", name: "rex" }];
+
 describe("slugs", () => {
   it.each([
     ["has/slash", "contains a slash"],
@@ -47,10 +49,10 @@ describe("addresses", () => {
   });
 
   it("targets every role of a project for PROJECT and one role for PROJECT/ROLE", () => {
-    expect(resolveTargets(PROJECTS, "dogs")).toEqual(["dogs/art", "dogs/tech"]);
-    expect(resolveTargets(PROJECTS, "dogs/art")).toEqual(["dogs/art"]);
-    expect(resolveTargets(PROJECTS, "delivery-kit")).toEqual(["delivery-kit"]);
-    expect(resolveTargetList(PROJECTS, ["dogs/tech", "dogs", "delivery-kit"])).toEqual([
+    expect(resolveTargets(PROJECTS, "dogs", sessions)).toEqual(["dogs/art", "dogs/tech"]);
+    expect(resolveTargets(PROJECTS, "dogs/art", sessions)).toEqual(["dogs/art"]);
+    expect(resolveTargets(PROJECTS, "delivery-kit", sessions)).toEqual(["delivery-kit"]);
+    expect(resolveTargetList(PROJECTS, ["dogs/tech", "dogs", "delivery-kit"], sessions)).toEqual([
       "dogs/tech",
       "dogs/art",
       "delivery-kit",
@@ -58,20 +60,27 @@ describe("addresses", () => {
   });
 
   it("resolves one recipient, PROJECT as the default role of its project", () => {
-    expect(resolveRecipient(PROJECTS, "dogs/art")).toBe("dogs/art");
-    expect(resolveRecipient(PROJECTS, "delivery-kit")).toBe("delivery-kit");
-    expect(resolveRecipient(PROJECTS, "dogs")).toBe("dogs/tech");
-    expect(() => resolveRecipient(PROJECTS, "cats")).toThrow(
+    expect(resolveRecipient(PROJECTS, "dogs/art", sessions)).toBe("dogs/art");
+    expect(resolveRecipient(PROJECTS, "delivery-kit", sessions)).toBe("delivery-kit");
+    expect(resolveRecipient(PROJECTS, "dogs", sessions)).toBe("dogs/tech");
+    expect(() => resolveRecipient(PROJECTS, "cats", sessions)).toThrow(
       expect.objectContaining({ kind: "unknown" }),
     );
   });
 
   it("refuses unknown projects and roles", () => {
     for (const resolve of [resolveTargets, resolveRecipient]) {
-      expect(() => resolve(PROJECTS, "nope")).toThrow("unknown project: nope");
-      expect(() => resolve(PROJECTS, "dogs/gameplay")).toThrow("project dogs has no role gameplay");
-      expect(() => resolve(PROJECTS, "delivery-kit/tech")).toThrow(
+      expect(() => resolve(PROJECTS, "nope", sessions)).toThrow(
+        "there is no project nope; session list prints the addresses",
+      );
+      expect(() => resolve(PROJECTS, "dogs/gameplay", sessions)).toThrow(
+        "project dogs has no role gameplay; it has dogs/art, dogs/tech",
+      );
+      expect(() => resolve(PROJECTS, "delivery-kit/tech", sessions)).toThrow(
         "project delivery-kit has a single role; address it as delivery-kit",
+      );
+      expect(() => resolve(PROJECTS, "rex", sessions)).toThrow(
+        "rex is a session at dogs/tech: give that address, or --session rex where the command takes it",
       );
     }
   });
@@ -79,7 +88,7 @@ describe("addresses", () => {
   it("marks a malformed address apart from a well-formed one that names no role", () => {
     const thrown = (value: string) => {
       try {
-        resolveRecipient(PROJECTS, value);
+        resolveRecipient(PROJECTS, value, sessions);
       } catch (error) {
         return error;
       }

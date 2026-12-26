@@ -215,8 +215,8 @@ does not cover gets a new wake, so an accepted wake that never reached the conve
 only further messages from the senders it covers.
 A refused wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or refused wakes send one
-[wake failure report](store.md#wake-failure-reports). `msg show ID` shows the first wake and the
-latest outcome, reason, blocker and next safe action.
+[wake failure report](store.md#wake-failure-reports). `msg show ID` shows the
+latest outcome and reason.
 
 ## Wake files
 
@@ -304,7 +304,7 @@ directory of its parent, the process that started it, is one of the directories,
 resolved paths. Other MCP traffic passes. While a wake is held the server reads that directory
 every 250 milliseconds, and announces the latest wake once the parent works elsewhere. When the
 parent has ended or its directory cannot be read, the wake is not sent. A held wake stays
-outstanding for the next server while its messages wait, and is no problem in `session check` or
+outstanding for the next server while its messages wait, and is no problem in
 `status`. The hold lasts over a [replacement](#replacement-after-an-install).
 
 ### Channel status file

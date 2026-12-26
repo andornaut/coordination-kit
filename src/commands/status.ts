@@ -59,13 +59,15 @@ const noCodexServer = ({ code, subject = "" }: Problem): boolean =>
 
 /**
  * The commands that follow from the report. `lost` names the Codex sessions without a conversation,
- * which `session start` refuses: another session replaces each.
+ * which `session start` refuses: another session replaces each. `unused` says that the workspace has
+ * no session yet.
  */
 function nextSteps(
   io: Io,
   { addresses, root, sessions, wakes }: StatusReport,
   open: readonly string[],
   lost: ReadonlySet<string>,
+  unused: boolean,
 ): string[] {
   // A start opens a terminal for a Codex conversation that only the app server has.
   const startable = sessions.filter(
@@ -80,7 +82,8 @@ function nextSteps(
   const started = startable.some(({ name }) => !lost.has(name))
     ? [["session start", ...addresses].join(" ")]
     : [];
-  const steps = [...replaced, ...started];
+  const first = unused ? ["session start --harness HARNESS"] : [];
+  const steps = [...first, ...replaced, ...started];
   const next = steps.length === 0 && wakes.paused ? ["wake resume"] : steps;
   return [...next.map((args) => command(io.entry, root, args)), ...open];
 }
@@ -146,6 +149,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
               .filter(({ exists, record }) => record.harness === "codex" && exists === false)
               .map(({ record }) => record.name),
           ),
+          registry.sessions.length === 0,
         ),
       };
     },

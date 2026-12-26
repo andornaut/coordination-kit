@@ -1,13 +1,13 @@
 ---
 title: Sessions and channels
-read-when: You change caller identity, joining, `/clear` handling, the wake server or session check
+read-when: You change caller identity, joining, `/clear` handling, the wake server or how sessions are checked
 ---
 
 ## Current state
 
 The registry lists the sessions of each role. A session is a harness and a conversation, with a name
 unique in the root. `session join` adds or resumes a session, `wake serve` announces wakes to a Claude
-session, and `session check` diagnoses sessions. A session's wake file is
+session, and `status` diagnoses sessions. A session's wake file is
 `.coordination-kit/wake/<name>.json` and its server's status file is `<name>.server.json` beside it.
 
 ## Decisions
@@ -45,7 +45,7 @@ session, and `session check` diagnoses sessions. A session's wake file is
   start outside their project folder (ck-0278 D12).
 - One wake server serves a session. Another one for the same session waits while the first lives
   (ck-0251).
-- `session check` reports whether each session's conversation exists, whether it runs and whether the
+- `status` reports whether each session's conversation exists, whether it runs and whether the
   Codex control socket answers. Only an unavailable socket is a problem that exits 1 (ck-0251).
 
 ## Limits

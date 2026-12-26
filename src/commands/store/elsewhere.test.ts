@@ -105,7 +105,7 @@ describe("msg send --workspace", () => {
     });
     expect(await shell(...toSession, "nobody", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"session-unknown","reason":"nobody"}\n',
+      err: '{"error":"session-unknown","reason":"there is no session nobody; session list prints the sessions"}\n',
     });
     writeFileSync(join(outside, "file"), "");
     for (const path of [outside, join(outside, "file")]) {
@@ -120,7 +120,7 @@ describe("msg send --workspace", () => {
     const unknown = ["msg", "send", "--workspace", there.root, "--to", "nobody/none"];
     expect(await shell(...unknown, "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"recipient-unknown","reason":"nobody/none"}\n',
+      err: '{"error":"recipient-unknown","reason":"there is no project nobody; session list prints the addresses"}\n',
     });
     const work = ["msg", "send", "--workspace", there.root, "--link", "work:ck-0001"];
     expect((await shell(...work, "--body", "x")).code).toBe(EXIT_USAGE);

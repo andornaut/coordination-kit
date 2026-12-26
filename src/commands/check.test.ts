@@ -294,7 +294,7 @@ it("reports work-file problems per project, by project ID or for all", async () 
 it("refuses an unknown project", async () => {
   expect(await check(fixture(), "gamma")).toEqual({
     code: EXIT_REFUSED,
-    err: '{"error":"project-unknown","reason":"gamma"}\n',
+    err: '{"error":"project-unknown","reason":"there is no project gamma; session list prints the projects"}\n',
     json: null,
   });
 });

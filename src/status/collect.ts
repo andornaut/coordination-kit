@@ -6,6 +6,7 @@ import { roleAddresses } from "../core/configuration/config.ts";
 import { type Layout, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import type { GitRunner } from "../core/git.ts";
+import { readRegistry } from "../registry/store.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import { projectOfRole } from "../work/projects.ts";
@@ -57,6 +58,8 @@ export interface StatusReport {
   readonly pendingQuestions: Attention["pendingQuestions"];
   readonly unread: Attention["unread"];
   readonly sessions: readonly StatusSession[];
+  /** The roles of the report without a session. */
+  readonly rolesWithoutSession: readonly string[];
   readonly runner: Runner;
   readonly work: readonly ProjectWork[];
   readonly problems: readonly Problem[];
@@ -68,7 +71,7 @@ export function selectedRoles(layout: Layout, addresses: readonly string[]): str
   const { config } = layout;
   return addresses.length === 0
     ? roleAddresses(config).sort()
-    : resolveTargetList(config.projects, addresses);
+    : resolveTargetList(config.projects, addresses, () => readRegistry(layout).sessions);
 }
 
 /**
@@ -157,6 +160,9 @@ export function collectStatus(
     addresses,
     complete: !problems.some(({ code }) => code.endsWith("-unavailable")),
     problems,
+    rolesWithoutSession: roles.filter(
+      (role) => !parts.sessions.some(({ address }) => address === role),
+    ),
     root: layout.root,
     runner: parts.runner,
     schema: STATUS_SCHEMA,

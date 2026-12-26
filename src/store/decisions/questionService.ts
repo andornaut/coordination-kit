@@ -61,7 +61,7 @@ function ownedWork(owner: string, work: WorkItem): string {
 
 /** Record a question owned by the calling session's role. */
 export async function storeQuestionOpen(
-  context: StoreServiceContext & { readonly reservedQuestionId?: string },
+  context: StoreServiceContext,
   request: {
     readonly id?: string;
     readonly title: string;
@@ -79,7 +79,7 @@ export async function storeQuestionOpen(
     harness,
   };
   return withStore(context, (store) => ({
-    ...openQuestion(store, actor, input, context.reservedQuestionId),
+    ...openQuestion(store, actor, input),
     schema: 2,
   }));
 }
@@ -121,15 +121,14 @@ export function storeQuestionAnswer(
   });
 }
 
-/** The owning role of a question still pending in the store, or null; for refusal guidance. */
-export async function storePendingQuestionOwner(
+/** Whether a question is still pending in the store. */
+export async function storeQuestionPending(
   context: StoreServiceContext,
   id: string,
-): Promise<string | null> {
+): Promise<boolean> {
   return withStore(
     context,
-    (store) =>
-      listQuestions(store, { states: ["pending"] }).find((row) => row.id === id)?.address ?? null,
+    (store) => listQuestions(store, { states: ["pending"] }).some((row) => row.id === id),
     { existingOnly: true },
   );
 }

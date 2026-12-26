@@ -59,6 +59,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     const newForm = "a prefix, a dash and four or more digits, such as ck-0001";
     await usage(`WORK must be [PROJECT:]PREFIX-NNNN: ${newForm}`, "new", "other", ...scope);
     await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "Not A Ref");
+    await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "sample");
     await usage(
       "--parent must be [PROJECT:]ID, such as ck-0001",
       ...["take", "sample-0001", "--parent", ":x"],

@@ -71,7 +71,7 @@ export interface FixtureState {
   /** Each project's instructions file by project ID; a project without an entry has none. */
   projectInstructions?: Record<string, string | null>;
   paused?: boolean;
-  /** The `session check` problem code of a session, by name. */
+  /** What the session check finds wrong with a session, by name. */
   failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
   /** The work items of a session, by name. */
   work?: Record<string, Work>;
@@ -91,10 +91,6 @@ export interface FixtureCoordination extends Coordination {
 }
 
 const NO_WORK: Work = { items: [], lost: [] };
-const FAILURES = {
-  "codex-socket-unavailable": "the Codex control socket does not answer",
-  "conversation-missing": "its harness has no such conversation",
-};
 
 /** The arguments of each call among CALLS of the method NAME. */
 export const callsOf = (
@@ -145,13 +141,9 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       ),
     }),
     sessionCheck: async (roles) => {
-      const problems: { code: string; message: string; subject: string }[] = [];
       const sessions = roles.flatMap((address) =>
         roleAt(address).sessions.map(({ conversation, harness, name }) => {
           const code = state.failures?.[name];
-          if (code) {
-            problems.push({ code, message: `${name}: ${FAILURES[code]}`, subject: name });
-          }
           return {
             name,
             address,
@@ -167,8 +159,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
           };
         }),
       );
-      const ok = !problems.length;
-      return { ok, revision: state.revision, sessions, problems, warnings: [] };
+      return { sessions };
     },
     joinSession: async ({ address, conversation, harness }) => {
       const { base, sessions } = roleAt(address);

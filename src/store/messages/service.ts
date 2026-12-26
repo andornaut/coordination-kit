@@ -3,7 +3,7 @@
 // or registered, or a sender in another workspace; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
-import { ELSEWHERE } from "../../core/address.ts";
+import { ELSEWHERE, unknownSession } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
@@ -19,6 +19,7 @@ import {
   type MessageView,
   type MessageWakeView,
   ReasonedStoreError,
+  reasonLine,
   StoreError,
 } from "../types.ts";
 import {
@@ -37,7 +38,7 @@ import {
   type WriteResult,
 } from "./messages.ts";
 import { retryWakeNeeded, wakeRecipient, type WakeStatus } from "./wake.ts";
-import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
+import { messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
 export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
@@ -106,7 +107,7 @@ function addressed(
   if ("session" in request) {
     const record = sessionNamed(registered, request.session);
     if (record === undefined) {
-      throw new ReasonedStoreError("session-unknown", request.session);
+      throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(request.session)));
     }
     return { session: record.name, to: record.address };
   }
@@ -166,7 +167,7 @@ export async function storeSend(
         ? (await wakeRecipient(ports, target.to, target.session)).status
         : undefined;
     const message = messageStatus(store, id);
-    const evidence = messageWake(store, id, message.to, message.state);
+    const evidence = messageWake(store, id);
     const previous: WakeStatus =
       message.state !== "sent"
         ? "none"
@@ -209,10 +210,8 @@ export interface InboxOutput {
   readonly schema: 2;
   readonly address: string;
   readonly session: string;
-  readonly count: number;
   readonly messages: readonly MessageView[];
   readonly others: readonly MessageView[];
-  readonly next: string | null;
 }
 
 /**
@@ -226,22 +225,10 @@ export async function storeInbox(
   const registered = registry(context);
   const actor = identifySession(registered, context.env, context.layout);
   const address = await membersAt(context, registered, actor.address, actor.session);
-  return withStore(context, (store) => {
-    const inbox = takeInbox(store, actor, address, options.peek === true);
-    const handle = inbox.messages.filter(({ fyi }) => !fyi);
-    const [first] = handle;
-    return {
-      count: inbox.messages.length,
-      ...inbox,
-      next:
-        first === undefined
-          ? null
-          : handle.length === 1
-            ? `msg close ${first.id}`
-            : `${handle.length} messages; msg close ${first.id}`,
-      schema: 2 as const,
-    };
-  });
+  return withStore(context, (store) => ({
+    ...takeInbox(store, actor, address, options.peek === true),
+    schema: 2 as const,
+  }));
 }
 
 /**
@@ -268,20 +255,15 @@ export async function storePeekMessage(
 ): Promise<{
   readonly schema: 1;
   readonly message: MessageView;
-  readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
   return withStore(
     context,
-    (store) => {
-      const message = messageWithBody(store, id);
-      return {
-        firstWake: firstMessageWake(store, id, message.to),
-        message,
-        schema: 1 as const,
-        wake: messageWake(store, id, message.to, message.state),
-      };
-    },
+    (store) => ({
+      message: messageWithBody(store, id),
+      schema: 1 as const,
+      wake: messageWake(store, id),
+    }),
     { existingOnly: true },
   );
 }

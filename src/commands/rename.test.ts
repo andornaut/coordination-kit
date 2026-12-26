@@ -110,7 +110,7 @@ describe("project rename and role rename", () => {
     const sent = await operator("msg", "send", "--to", OLD, "--body", "Hello.");
     expect([sent.code, sent.err]).toEqual([
       EXIT_REFUSED,
-      `{"error":"recipient-unknown","reason":"${OLD}"}\n`,
+      `{"error":"recipient-unknown","reason":"there is no project ${OLD}; session list prints the addresses"}\n`,
     ]);
     const reused = await operator(...rename("art-kit", OLD));
     expect(reused).toMatchObject({
@@ -188,7 +188,7 @@ describe("project rename and role rename", () => {
     const sent = await operator("msg", "send", "--to", OLD_TECH, "--body", "Hello.");
     expect([sent.code, sent.err]).toEqual([
       EXIT_REFUSED,
-      `{"error":"recipient-unknown","reason":"${OLD_TECH}"}\n`,
+      expect.stringContaining('{"error":"recipient-unknown"'),
     ]);
   });
 

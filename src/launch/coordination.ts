@@ -2,13 +2,6 @@
 // so that this layer imports no store. Every call reads anew and acts as the operator.
 import type { Harness } from "../registry/schema.ts";
 
-/** A problem or warning of the session check. */
-interface SessionProblem {
-  readonly code: string;
-  readonly message: string;
-  readonly subject: string;
-}
-
 /** The process that is proven to run a conversation. */
 export interface FrontendProof {
   readonly conversation: string;
@@ -86,11 +79,7 @@ export interface SessionCheckEntry extends Work {
 }
 
 export interface SessionCheckReport {
-  readonly ok: boolean;
-  readonly revision: number;
   readonly sessions: readonly SessionCheckEntry[];
-  readonly problems: readonly SessionProblem[];
-  readonly warnings: readonly SessionProblem[];
 }
 
 /** The questions that wait for an answer. */

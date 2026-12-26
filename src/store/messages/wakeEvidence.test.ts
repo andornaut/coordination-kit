@@ -44,8 +44,6 @@ describe("per-message wake status", () => {
     const result = await storeSend(sender, request);
     expect(result.wake).toMatchObject({
       evidence: {
-        blocker: { id: "q-art-17", kind: "question", owner: ART_ADDRESS },
-        nextAction: "take-at-safe-boundary",
         outcome: "refused",
         reason: "recipient-question-pending",
       },
@@ -61,7 +59,6 @@ describe("per-message wake status", () => {
     await storeSend(sender, { body: "Unrelated recipient.", key: "independent", to: TECH_ADDRESS });
     const passive = await storeInbox(recipient, { peek: true });
     expect(passive).toMatchObject({
-      count: 1,
       address: ART_ADDRESS,
       messages: [{ body: request.body, id: FIRST, state: "sent", to: ART_ADDRESS }],
     });
@@ -79,14 +76,13 @@ describe("per-message wake status", () => {
     expect(await storeInbox(recipient, {})).toEqual(taken);
     expect(await storeInbox(recipient, { peek: true })).toEqual(taken);
     expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject({
-      nextAction: "reconcile-message",
       outcome: "refused",
       wake: result.wake.evidence.wake,
     });
     await storeClose(recipient, [FIRST]);
     expect(await storePeekMessage(sender, FIRST)).toMatchObject({
       message: { state: "closed" },
-      wake: { nextAction: "none" },
+      wake: { outcome: "refused" },
     });
     expect((await storePeekMessage(sender, INDEPENDENT)).message.state).toBe("sent");
   });
@@ -105,14 +101,10 @@ describe("per-message wake status", () => {
     const request = { body: "Hello.", key: "first", to: ART_ADDRESS };
     const ambiguous = await storeSend(sender, request);
     const coalesced = await storeSend(sender, { ...request, key: "second" });
-    expect(ambiguous.wake.evidence).toMatchObject({
-      nextAction: "reconcile-without-resending",
-      outcome: "ambiguous",
-    });
+    expect(ambiguous.wake.evidence).toMatchObject({ outcome: "ambiguous" });
     expect(coalesced.wake.evidence).toMatchObject({
-      blocker: { id: ambiguous.wake.evidence.wake, kind: "wake", owner: ART_ADDRESS },
-      nextAction: "reconcile-without-resending",
       outcome: "coalesced",
+      wake: ambiguous.wake.evidence.wake,
     });
     for (const key of ["first", "second"]) {
       // eslint-disable-next-line no-await-in-loop
@@ -127,7 +119,7 @@ describe("per-message wake status", () => {
     expect((await storePeekMessage(sender, SECOND)).wake).toEqual(coalesced.wake.evidence);
   });
 
-  it("keeps the first exact wake visible after a later successful attempt", async () => {
+  it("shows the latest wake of a message that a later wake also covers", async () => {
     const { layout } = storeFixture();
     const codex = fakeCodex(ART);
     const settle = ask(layout, "q-art-1");
@@ -138,23 +130,16 @@ describe("per-message wake status", () => {
       ports: { connect: () => Promise.resolve(codex.client) },
     };
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    const first = await storeSend(sender, { body: "Hello.", key: "first", to: ART_ADDRESS });
+    await storeSend(sender, { body: "Hello.", key: "first", to: ART_ADDRESS });
     settle();
     const later = await storeSend(sender, { body: "New arrival.", key: "second", to: ART_ADDRESS });
     await storeInbox(recipient, {});
     await storeClose(recipient, [FIRST]);
 
-    const status = await storePeekMessage(sender, FIRST);
-    expect(status.firstWake).toMatchObject({
-      outcome: "refused",
-      reason: "recipient-question-pending",
-      wake: first.wake.evidence.wake,
-    });
-    expect(status.wake).toMatchObject({
-      nextAction: "none",
+    expect((await storePeekMessage(sender, FIRST)).wake).toEqual({
       outcome: "accepted",
+      reason: null,
       wake: later.wake.evidence.wake,
     });
-    expect(status.firstWake?.wake).not.toBe(status.wake.wake);
   });
 });

@@ -35,7 +35,7 @@ export async function runInstruct(ports: Ports, request: Request): Promise<Repor
     namePrompt(context.ports.tmux, session),
   );
   const roles = [...new Set(observed.map(({ address }) => address))];
-  const check: Pick<SessionCheckReport, "sessions"> = roles.length
+  const check: SessionCheckReport = roles.length
     ? await ports.coordination.sessionCheck(roles)
     : { sessions: [] };
   const problems = observed.flatMap((session) => sessionProblems(context, session));

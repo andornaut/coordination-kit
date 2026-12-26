@@ -5,12 +5,13 @@ import { realpathSync } from "node:fs";
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
 import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
+import { unknownSession } from "../../core/address.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { ReasonedStoreError, StoreError } from "../types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../types.ts";
 import { identifyCaller, isOperator, type SessionActor, sessionOf } from "./identity.ts";
 import { connectCodex } from "./running.ts";
 import { recordSession, writeRegistry } from "./sessions.ts";
@@ -39,7 +40,10 @@ function rebindDone(
   }
   const other = sessionWithConversation(registered, "codex", to);
   if (other !== undefined && other.name !== name) {
-    throw new StoreError("caller-bound");
+    throw new ReasonedStoreError(
+      "caller-bound",
+      `session ${other.name} already has the conversation of --to; run session list`,
+    );
   }
   const prior = store.event(`session.started:rebind:${to}`);
   const exact =
@@ -100,7 +104,7 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
   const registered = registry(context);
   const record = sessionNamed(registered, name);
   if (record === undefined) {
-    throw new ReasonedStoreError("session-unknown", name);
+    throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(name)));
   }
   if (record.harness !== "codex") {
     throw new StoreError("rebind-not-codex");

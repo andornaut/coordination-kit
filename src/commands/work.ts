@@ -8,7 +8,6 @@ import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { localGit } from "../core/git.ts";
-import { WORK_ID } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
 import { findNamedWork } from "../status/discovery.ts";
 import {
@@ -208,7 +207,7 @@ export const workNew = work(
       wellFormed(
         "WORK",
         value,
-        (ref) => isWorkRef(ref) && WORK_ID.test(ref.slice(ref.indexOf(":") + 1)),
+        isWorkRef,
         "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
       );
     }

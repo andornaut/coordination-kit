@@ -453,7 +453,7 @@ export interface HistoryEntry {
   readonly seq: number;
   readonly kind: string;
   readonly at: string;
-  readonly actor: { readonly address: string | null; readonly worker: string | null };
+  readonly actor: { readonly address: string | null };
   readonly detail: JsonObject;
 }
 
@@ -503,7 +503,7 @@ export function messageHistory(
   const omitted = Math.max(0, selected.length - (options.limit ?? 1000));
   return {
     events: selected.slice(omitted).map((event) => ({
-      actor: { address: event.actor.address, worker: event.actor.worker ?? null },
+      actor: { address: event.actor.address },
       at: event.at,
       detail: historyDetail(event),
       kind: event.kind,

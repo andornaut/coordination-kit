@@ -1,5 +1,5 @@
-// Each message's wake attempts and their safe blockers. Blocker and reason text is validated
-// before it is stored or printed, so nothing private reaches the projection.
+// Each message's wake attempts. Blocker and reason text is validated before it is stored or
+// printed, so nothing private reaches the output.
 import { isRecord } from "../../core/validate.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
@@ -40,11 +40,10 @@ export function safeWakeBlocker(value: unknown, owner: string): WakeBlocker | nu
 }
 
 function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
-  const { address, blocker, messages, wake } = event.payload;
+  const { address, messages, wake } = event.payload;
   if (!Array.isArray(messages) || typeof address !== "string" || typeof wake !== "string") {
     return;
   }
-  const safe = safeWakeBlocker(blocker, address);
   for (const id of messages) {
     if (typeof id !== "string" || index.get("messages", [id])?.to_address !== address) {
       continue;
@@ -52,7 +51,6 @@ function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
     const key = [id, wake];
     if (index.get("message_wakes", key) === undefined) {
       index.put("message_wakes", key, {
-        blocker: encode(safe),
         coalesced: event.kind === "wake.coalesced" ? 1 : 0,
         message_id: id,
         seq: event.seq,
@@ -60,10 +58,6 @@ function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
       });
     }
   }
-}
-
-function encode(value: WakeBlocker | null): string | null {
-  return value === null ? null : JSON.stringify(value);
 }
 
 export function blockerPayload(value: WakeBlocker | null): JsonObject | null {
@@ -74,17 +68,6 @@ export const MESSAGE_WAKE_PROJECTION: Projection = {
   apply: {
     "wake.claimed": exactMessages,
     "wake.coalesced": exactMessages,
-    "wake.completed": (index, event) => {
-      const { address, blocker, wake } = event.payload;
-      if (typeof address === "string" && typeof wake === "string") {
-        const safe = encode(safeWakeBlocker(blocker, address));
-        for (const row of index.rows("message_wakes")) {
-          if (row.wake_id === wake && row.coalesced === 0) {
-            index.put("message_wakes", [row.message_id!, wake], { ...row, blocker: safe });
-          }
-        }
-      }
-    },
     "wake.refused": exactMessages,
   },
 };

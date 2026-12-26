@@ -1,8 +1,8 @@
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
-import { safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
-import type { MessageState, MessageWakeView, UnreadMessage } from "../types.ts";
-import { messageRow, senderOf, waitingRows } from "./messages.ts";
+import { safeWakeReason } from "../projections/messageWake.ts";
+import type { MessageWakeView, UnreadMessage } from "../types.ts";
+import { senderOf, waitingRows } from "./messages.ts";
 
 type Reader = Pick<Store, "index">;
 
@@ -11,7 +11,6 @@ interface WakeRow {
   readonly coalesced: number;
   readonly outcome: string | null;
   readonly detail: string | null;
-  readonly blocker: string | null;
 }
 
 function withAttempt(store: Reader, link: ProjectionRow | undefined): WakeRow | undefined {
@@ -21,7 +20,6 @@ function withAttempt(store: Reader, link: ProjectionRow | undefined): WakeRow | 
   const wake = link.wake_id as string;
   const attempt = store.index.get("wakes", [wake]);
   return {
-    blocker: link.blocker as string | null,
     coalesced: Number(link.coalesced),
     detail: (attempt?.detail as string | null) ?? null,
     outcome: (attempt?.outcome as string | null) ?? null,
@@ -29,23 +27,21 @@ function withAttempt(store: Reader, link: ProjectionRow | undefined): WakeRow | 
   };
 }
 
-function exactLink(store: Reader, id: string, latest: boolean): ProjectionRow | undefined {
+/** The latest wake that a message was sent or coalesced with. */
+function latestLink(store: Reader, id: string): ProjectionRow | undefined {
   let found: ProjectionRow | undefined;
   for (const row of store.index.rows("message_wakes")) {
     if (row.message_id !== id) {
       continue;
     }
-    if (
-      found === undefined ||
-      (latest ? Number(row.seq) > Number(found.seq) : Number(row.seq) < Number(found.seq))
-    ) {
+    if (found === undefined || Number(row.seq) > Number(found.seq)) {
       found = row;
     }
   }
   return found;
 }
 
-function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow): MessageWakeView {
+function evidence(row?: WakeRow): MessageWakeView {
   const wake = row?.wake_id ?? null;
   const storedOutcome = row?.outcome;
   const outcome =
@@ -67,47 +63,12 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
         : outcome === "coalesced"
           ? "prior-wake-outstanding"
           : safeWakeReason(row?.detail, `wake-${outcome}`);
-  const blocker =
-    safeWakeBlocker(row?.blocker == null ? null : JSON.parse(row.blocker), to) ??
-    (wake !== null && outcome !== "accepted" ? { id: wake, kind: "wake", owner: to } : null);
-  let nextAction: MessageWakeView["nextAction"] = "none";
-  if (state === "sent") {
-    nextAction =
-      outcome === "ambiguous" ||
-      ((outcome === "unknown" || outcome === "coalesced") &&
-        wake !== null &&
-        (storedOutcome === null || storedOutcome === "ambiguous"))
-        ? "reconcile-without-resending"
-        : "take-at-safe-boundary";
-  } else if (state === "taken") {
-    nextAction = "reconcile-message";
-  }
-  return { blocker, nextAction, outcome, reason, wake };
+  return { outcome, reason, wake };
 }
 
 /** Reads never upgrade the store or infer historical membership from recipient and time. */
-export function messageWake(
-  store: Reader,
-  id: string,
-  to: string,
-  state: MessageState,
-): MessageWakeView {
-  const link = messageRow(store, id) === undefined ? undefined : exactLink(store, id, true);
-  return evidence(store, to, state, withAttempt(store, link));
-}
-
-/** Earliest exact association, including a coalesced wake that predates this message. */
-export function firstMessageWake(
-  store: Reader,
-  id: string,
-  to: string,
-): Omit<MessageWakeView, "nextAction"> | null {
-  const row = withAttempt(store, exactLink(store, id, false));
-  if (row === undefined) {
-    return null;
-  }
-  const { blocker, outcome, reason, wake } = evidence(store, to, "sent", row);
-  return { blocker, outcome, reason, wake };
+export function messageWake(store: Reader, id: string): MessageWakeView {
+  return evidence(withAttempt(store, latestLink(store, id)));
 }
 
 /**
@@ -154,11 +115,6 @@ export function unreadMessages(store: Reader, address: string | null): UnreadMes
     id: row.id as string,
     session: (row.session as string | null) ?? null,
     to: row.to_address as string,
-    wake: evidence(
-      store,
-      row.to_address as string,
-      "sent",
-      withAttempt(store, latest.get(row.id as string)),
-    ),
+    wake: evidence(withAttempt(store, latest.get(row.id as string))),
   }));
 }

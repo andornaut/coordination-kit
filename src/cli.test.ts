@@ -162,7 +162,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
-    expect(help.out).not.toContain("session check");
+    expect(help.out).not.toContain("session leave");
     for (const rest of [
       ["--help", "--help"],
       ["--help", "--unknown"],
@@ -215,24 +215,28 @@ describe("dispatcher", () => {
   });
 });
 
-describe("session check", () => {
+describe("addresses", () => {
   it("refuses an unknown project or role with exit 3 and a malformed address as usage", async () => {
     const { root } = makeFixture();
-    expect((await run(root, "session", "check", "--harness", "emacs")).code).toBe(EXIT_USAGE);
-    expect((await run(root, "session", "check", "Bad Project")).code).toBe(EXIT_USAGE);
-    const unknown = await run(root, "session", "check", "nobody");
+    expect((await run(root, "session", "list", "--harness", "emacs")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "session", "list", "Bad Project")).code).toBe(EXIT_USAGE);
+    const unknown = await run(root, "session", "list", "nobody");
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: nobody (address-unknown)\n",
+      err:
+        "coordination-kit: there is no project nobody; session list prints the addresses " +
+        "(address-unknown)\n",
       out: "",
     });
-    const address = await run(root, "session", "check", "archies-dog-walks/nobody");
+    const address = await run(root, "session", "list", "archies-dog-walks/nobody");
     expect(address).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: archies-dog-walks/nobody (address-unknown)\n",
+      err: expect.stringMatching(
+        /: project archies-dog-walks has no role nobody; it has .*\/tech.* \(address-unknown\)\n$/u,
+      ),
       out: "",
     });
-    const malformed = await run(root, "session", "check", "a/b/c");
+    const malformed = await run(root, "session", "list", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be PROJECT or PROJECT/ROLE");
   });

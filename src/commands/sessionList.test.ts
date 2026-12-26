@@ -16,7 +16,6 @@ import {
   writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "../registry/testRegistry.ts";
-import { sessionCheckCommand } from "./sessionCheck.ts";
 import { sessionListCommand } from "./sessionList.ts";
 import { statusCommand } from "./status.ts";
 import { sessionJoin } from "./store/session.ts";
@@ -66,7 +65,6 @@ describe("session list", () => {
     expect(list.json.roles.every(({ sessions }: { sessions: unknown[] }) => !sessions.length)).toBe(
       true,
     );
-    expect(await run(sessionCheckCommand, root)).toMatchObject({ code: 0, json: { ok: true } });
     expect((await run(statusCommand(), root)).json).toMatchObject({ sessions: [], unread: [] });
     const joined = await run(
       sessionJoin,
@@ -208,13 +206,13 @@ describe("session list", () => {
     ]);
     expect(names(codex.json.projects, "project")).toEqual(["archies-dog-walks"]);
     expect((await run(sessionListCommand, root, "--harness", "emacs")).code).toBe(2);
-    const checked = await run(sessionCheckCommand, root, "--harness", "claude");
-    expect(names(checked.json.sessions, "name")).toEqual(["archie-tech", "game-coordinator"]);
     const whole = await run(sessionListCommand, root, "archies-dog-walks");
     expect(whole.json.roles.length).toBeGreaterThan(1);
-    expect(await run(sessionListCommand, root, "nobody")).toMatchObject({
+    expect(await run(sessionListCommand, root, "archie-tech")).toMatchObject({
       code: 3,
-      err: expect.stringContaining('"address-unknown"'),
+      err:
+        '{"error":"address-unknown","reason":"archie-tech is a session at archies-dog-walks/tech: ' +
+        'give that address, or --session archie-tech where the command takes it"}\n',
     });
   });
 

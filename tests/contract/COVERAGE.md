@@ -15,11 +15,11 @@ Decisions the cases assert:
 - Pi extension: pi-extension runs `extensions/pi.ts` against the built CLI with a stand-in for Pi. It records the frontend, sends a wake to an idle session and as a follow-up to a busy one, follows `/new` without a previous session file and leaves the session after a fork. Rebind orders and start announcements are unit-tested in `src/commands/harness/pi.test.ts`.
 - Vibe sessions: vibe-session drives `session join ADDRESS --vibe-hook` and `session end ADDRESS` from a process titled as Vibe. A startup joins the role, a clear from the same process moves the session to the new conversation, and inactive, stale, child and duplicate evidence is refused.
 - Help: entry runs `--help` and `help` with exit 0, no stderr and no writes, a closed output pipe is not an error, and an unknown command exits 2 with nothing on stdout and one error line and a hint, not the usage, on stderr. The help text is unit-tested in `src/cli.test.ts`.
-- Interface: interface runs each command that `interface` of `--version --format json` covers and fails when a covered output field is missing. Other tests cover the fields with special set-up: `frontend` in pi-extension, `lost` in `src/commands/store/session.test.ts`, `staleServers` in `src/store/messages/wake.test.ts`, an `unavailable` store with its `reason` in `src/status/status.test.ts`, `harness extension` in `scripts/package-check.ts` and `wake serve` in claude-channel. The Pi Roam socket needs a Pi Roam server and has no test here.
+- Interface: interface runs the commands that `interface` of `--version --format json` covers, and fails when a covered output field or exit status changes.
 - Root: the built CLI takes its root from `COORDINATION_KIT_ROOT`. The full precedence is unit-tested in `src/cli.test.ts`.
 
 Durable writes (sync before rename, no leftover temporary file) are unit-tested in
 `src/core/files/durable.test.ts`, not here. So are `session list` (`src/commands/sessionList.test.ts`),
-`session check` (`src/commands/sessionCheck.test.ts`), `session join` and `session leave`
+`session join` and `session leave`
 (`src/commands/store/session.test.ts`), and work items of projects sharing a checkout
 (`src/work/liveProjects.test.ts`).

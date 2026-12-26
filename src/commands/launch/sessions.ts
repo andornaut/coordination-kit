@@ -122,8 +122,8 @@ export function sessionCommands(system: SystemPorts = {}) {
       async ({ context, ports, root }, values, addresses): Promise<Transfer> => {
         const { config } = context.layout;
         const harness = harnessName(required(values, "harness"));
-        const roles = resolveTargetList(config.projects, addresses);
         const registry = readRegistry(context.layout);
+        const roles = resolveTargetList(config.projects, addresses, () => registry.sessions);
         const missing = roles.filter(
           (address) =>
             !sessionsAt(registry, address).some((session) => session.harness === harness),

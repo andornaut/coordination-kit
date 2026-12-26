@@ -3,6 +3,7 @@
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
 import type { ForgeCi } from "../adapters/forge/index.ts";
+import { unknownSession } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { Registry } from "../registry/schema.ts";
@@ -71,12 +72,7 @@ export function openWorkTarget(
   layout: Layout,
   ref: WorkRef,
 ): { owner: string; ref: WorkRef } {
-  let project: Project;
-  try {
-    project = projectNamed(listProjects(git, layout), ref.repository);
-  } catch {
-    throw new ReasonedStoreError("project-unknown", reasonLine(ref.repository));
-  }
+  const project = projectNamed(listProjects(git, layout), ref.repository);
   projectCheckout(project);
   const file = readMainWorkFile(git, project, ref.id);
   if (file === null || !isOpen(file.status)) {
@@ -295,7 +291,7 @@ function taker(
   }
   const session = sessionNamed(at.registry, name);
   if (session === undefined) {
-    throw new ReasonedStoreError("session-unknown", reasonLine(name));
+    throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(name)));
   }
   if (session.address !== at.owner) {
     throw new StoreError("owner-mismatch");

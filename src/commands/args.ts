@@ -339,7 +339,7 @@ function domainRefusal(error: unknown): Refusal | undefined {
       : { code: error.code, ...details };
   }
   if (error instanceof AddressError) {
-    return { code: "address-unknown", reason: reasonLine(error.address) };
+    return { code: "address-unknown", reason: reasonLine(error.message) };
   }
   if (error instanceof ConfigMissing) {
     return {

@@ -6,6 +6,7 @@ import { rmSync } from "node:fs";
 
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
+import { unknownSession } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -24,7 +25,7 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
 import { type Members, membersAt, takeInbox } from "../messages/messages.ts";
 import { wakeRecipient } from "../messages/wake.ts";
-import { ReasonedStoreError, StoreError } from "../types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
   callerUnbound,
@@ -457,7 +458,7 @@ export async function storeLeave(
   }
   const record = sessionNamed(registered, name);
   if (record === undefined) {
-    throw new ReasonedStoreError("session-unknown", name);
+    throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(name)));
   }
   if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
     throw new ReasonedStoreError("session-running", name);

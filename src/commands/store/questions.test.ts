@@ -11,9 +11,8 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
-import { cliAt, refusalLine } from "../../testCli.ts";
+import { cliAt, refusalLine, runCli } from "../../testCli.ts";
 import { git } from "../../work/testLive.ts";
-import { REASONS } from "../refusals.ts";
 
 const TECH_ADDRESS = "archies-dog-walks/tech";
 const ART_ADDRESS = "archies-dog-walks/art";
@@ -52,18 +51,6 @@ function gameRepository(base: string): string {
   git(repo, "commit", "-q", "-m", "Approve ag-0001");
   git(repo, "worktree", "add", "-q", "-b", "tech", ".worktrees/tech", "main");
   return repo;
-}
-
-function pendingHint(id: string, address = TECH_ADDRESS): string {
-  return (
-    `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes to ` +
-    `${address} until it is answered or cancelled.\n`
-  );
-}
-
-/** A refusal line of `question answer` on a question that stays pending. */
-function pendingRefusal(error: string, id: string, address = TECH_ADDRESS): string {
-  return `${JSON.stringify({ error, reason: REASONS[error], pending: { question: id, wakeGuard: address } })}\n`;
 }
 
 const TECH_SESSION = "archie-tech";
@@ -161,7 +148,7 @@ describe("question commands", () => {
     ).toEqual(refusals[0]);
     expect(refusals.map(({ code }) => code)).toEqual([EXIT_REFUSED, EXIT_REFUSED]);
     expect(refusals.map(({ err }) => err)).toEqual([
-      pendingRefusal("owner-mismatch", id),
+      refusalLine("owner-mismatch"),
       refusalLine("owner-mismatch"),
     ]);
     const listed = await reader("question", "list", "--state", "pending");
@@ -218,7 +205,7 @@ describe("question commands", () => {
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
-      pendingRefusal("owner-mismatch", "q-answer", ART_ADDRESS),
+      refusalLine("owner-mismatch"),
       refusalLine("owner-mismatch"),
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
@@ -250,10 +237,10 @@ describe("question commands", () => {
     writeFileSync(path, decided);
     expect(await coordinator("question", "answer", "q-palette", "--text", "Warm.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: pendingRefusal("owner-mismatch", "q-palette"),
+      err: refusalLine("owner-mismatch"),
     });
     expect((await answer("q-palette", "Warm.", "--work", `${GAME}:ag-0002`)).err).toBe(
-      pendingRefusal("work-mismatch", "q-palette"),
+      refusalLine("work-mismatch"),
     );
     expect(
       (await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Queued work.")).json,
@@ -305,16 +292,23 @@ describe("question commands", () => {
     });
   });
 
-  it("says a refused answer leaves its question pending and withholding wakes", async () => {
-    const { tech } = setup();
+  it("says in text that a refused answer leaves its question pending", async () => {
+    const { base, root, tech } = setup();
     await tech("question", "open", "q-held", "--title", "Palette?");
-    const hint = pendingHint("q-held");
+    const hint = "Hint: question q-held is still pending\n";
     const answer = (...rest: string[]) => tech("question", "answer", "q-held", ...rest);
     expect(await answer("--text", "See /home/fixture/notes.")).toMatchObject({
       code: EXIT_REFUSED,
-      err: pendingRefusal("text-not-public", "q-held"),
+      err: refusalLine("text-not-public"),
     });
-    const refused = await answer("--text", "");
+    const inText = (...rest: string[]) =>
+      runCli(base, { CLAUDE_CODE_SESSION_ID: TECH, PATH: process.env.PATH }, [
+        ...["--root", root, "question", "answer", "q-held", ...rest],
+      ]);
+    expect((await inText("--text", "See /home/fixture/notes.")).err).toMatch(
+      /\(text-not-public\)\nHint: question q-held is still pending\n$/u,
+    );
+    const refused = await inText("--text", "");
     expect(refused.code).toBe(EXIT_USAGE);
     expect(refused.err).toMatch(/\nHint: run coordination-kit question answer --help\n$/);
     expect(refused.err).not.toContain(hint);

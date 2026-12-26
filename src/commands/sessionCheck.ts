@@ -1,17 +1,13 @@
-// `session check [ADDRESS...]`: read-only facts per session, for operators and launchers. It needs
-// no session and sends nothing: whether each session's harness has its conversation, whether the
-// session runs and which items it has. A session that does not run is not a problem.
+// Read-only facts per session, for `status` and for the commands that run sessions: whether its
+// harness has its conversation, whether it runs and which items it has. It sends nothing. A session
+// that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
-import { parseAddress, resolveTargetList } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, type Handler, print } from "../core/cli/io.ts";
-import { roleAddresses } from "../core/configuration/config.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { sessionsAt } from "../registry/sessions.ts";
-import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import {
   claudeExists,
@@ -21,13 +17,10 @@ import {
   shownRunning,
 } from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
-import { fail, HARNESS_OPTIONS, harnessName, parseOptions, usage } from "./args.ts";
-import { sessionCheckText } from "./sessionText.ts";
 
 interface SessionProblem {
   readonly code: string;
-  /** What `subject` names: a role, a session or the Codex control socket. */
-  readonly kind: "role" | "session" | "socket";
+  /** The session, or the path of the Codex control socket. */
   readonly subject: string;
   readonly message: string;
 }
@@ -45,15 +38,6 @@ interface ReportedSession {
   readonly socket: boolean | null;
   readonly items: readonly string[];
   readonly lost: readonly { readonly item: string; readonly session: string }[];
-}
-
-export interface SessionCheck {
-  readonly schema: 2;
-  readonly ok: boolean;
-  readonly revision: number;
-  readonly problems: readonly SessionProblem[];
-  readonly warnings: readonly SessionProblem[];
-  readonly sessions: readonly ReportedSession[];
 }
 
 async function codexExists(client: RpcClient, conversation: string): Promise<boolean | null> {
@@ -144,7 +128,6 @@ export async function sessionChecks(
       const path = socketPath(env);
       problems.push({
         code: "codex-socket-unavailable",
-        kind: "socket",
         message: "the Codex control socket does not answer",
         subject: path,
       });
@@ -159,7 +142,6 @@ export async function sessionChecks(
       if (exists === false) {
         warnings.push({
           code: "conversation-missing",
-          kind: "session",
           message: "its harness has no such conversation",
           subject: name,
         });
@@ -170,7 +152,6 @@ export async function sessionChecks(
       ) {
         warnings.push({
           code: "conversation-unknown",
-          kind: "session",
           message: "whether its harness has the conversation cannot be read",
           subject: name,
         });
@@ -188,43 +169,18 @@ export async function sessionChecks(
   return { problems, sessions: checked, warnings };
 }
 
-/**
- * Check every session of the selected roles, or of every role, on `harness` alone when given, with
- * its work items.
- */
+/** Check every session of the roles `addresses`, with its work items. */
 export async function sessionCheck(
   env: NodeJS.ProcessEnv,
   layout: Layout,
   registry: Registry,
   addresses: readonly string[],
-  harness?: Harness,
-): Promise<SessionCheck> {
-  const roles =
-    addresses.length === 0
-      ? roleAddresses(layout.config).sort()
-      : resolveTargetList(layout.config.projects, addresses);
-  const empty: SessionProblem[] = [];
-  const members: SessionRecord[] = [];
-  for (const address of roles) {
-    const all = sessionsAt(registry, address);
-    if (all.length === 0 && harness === undefined) {
-      empty.push({
-        code: "role-empty",
-        kind: "role",
-        message: "the role has no sessions",
-        subject: address,
-      });
-    }
-    members.push(...all.filter((session) => harness === undefined || session.harness === harness));
-  }
-  const { problems, sessions, warnings } = await sessionChecks(env, layout, members);
+): Promise<{ readonly sessions: readonly ReportedSession[] }> {
+  const members = addresses.flatMap((address) => sessionsAt(registry, address));
+  const { sessions } = await sessionChecks(env, layout, members);
   const store = Store.readLayout(layout);
   try {
     return {
-      ok: problems.length === 0,
-      problems,
-      revision: registry.revision,
-      schema: 2,
       sessions: sessions.map(({ exists, record, run, socket }) => ({
         address: record.address,
         conversation: record.conversation,
@@ -235,52 +191,8 @@ export async function sessionCheck(
         running: shownRunning(run),
         socket,
       })),
-      warnings: [...empty, ...warnings],
     };
   } finally {
     store?.close();
   }
 }
-
-/**
- * The `ADDRESS...` positionals and `--harness` of `session check`: a malformed one is a usage
- * error, reported before the workspace is read.
- */
-function selection(args: readonly string[]): { addresses: string[]; harness?: Harness } {
-  const { positionals, values } = parseOptions(HARNESS_OPTIONS, args, ["[ADDRESS...]"]);
-  for (const address of positionals) {
-    parseAddress(address);
-  }
-  return {
-    addresses: positionals,
-    ...(values.harness === undefined ? {} : { harness: harnessName(values.harness) }),
-  };
-}
-
-/**
- * Exit 0 when nothing is a problem, else 1 after the report. An unknown project or role refuses
- * with `address-unknown`; a malformed address is usage.
- */
-export const sessionCheckCommand: Handler = async (io, root, args) => {
-  let selected: ReturnType<typeof selection>;
-  try {
-    selected = selection(args);
-  } catch (error) {
-    return usage(io, "session check", error);
-  }
-  let result: SessionCheck;
-  try {
-    const layout = loadLayout(root);
-    result = await sessionCheck(
-      io.env,
-      layout,
-      readRegistry(layout),
-      selected.addresses,
-      selected.harness,
-    );
-  } catch (error) {
-    return fail(io, error, "session check");
-  }
-  print(io, result, sessionCheckText);
-  return result.ok ? EXIT_OK : EXIT_INVALID;
-};

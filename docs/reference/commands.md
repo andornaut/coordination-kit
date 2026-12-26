@@ -27,8 +27,8 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux                                               |
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
-| [`session list`](#session-list), [`check`](#session-check)                                              | Show the registered sessions                                       |
-| [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
+| [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
+| [`session end`](#session-end), [`observe`](#session-observe)               | Run by hooks                                                       |
 | [`msg send`](#msg-send), [`inbox`](#msg-inbox), [`show`](#msg-show)                                     | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |
@@ -158,7 +158,7 @@ this reference are those of the JSON. The commands whose output a program reads 
 ignore `--format`: [wake serve](#wake-serve), [wake stream](#wake-stream) and
 [harness extension](#harness-extension).
 
-Validation results, from [check](#check) and [session check](#session-check), report
+The validation result of [check](#check) reports
 `{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
 `{code, message, path?, line?, subject?}`: `subject` is the project or address concerned, `path` is
 relative to that project's directory, or to the root without a subject, and `line` is 1-based. A
@@ -181,14 +181,14 @@ prints on both. Every command follows one exit status rule:
 
 With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on stderr; it adds
 `reason`, the text's message, when there is one, as in
-`{"error":"session-unknown","reason":"nobody"}`. The reason names what was refused or says what the
-caller can do. `question answer` also adds `pending`, `project remove`
+`{"error":"root-project-protected","reason":"the project at the root cannot be removed"}`. The reason names what was refused or says what the
+caller can do. `project remove`
 adds `project` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
 Usage errors and exit 1 failures are text in both formats. A usage error names the option or
 argument, never a value: `unknown option --x`, `WORK is required`.
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
-stderr: [check](#check) and [session check](#session-check) with problems,
+stderr: [check](#check) with problems,
 [work close](#work-close) with CI runs that have not passed, and
 [summary close](#summary-close) with problems,
 [work sync](#work-sync) with conflicting or invalid items, and each
@@ -215,8 +215,8 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 `config-missing` (the root has no `coordination-kit.json`; `reason` names its expected path),
 `config-invalid` (it does not parse or validate), `registry-invalid`, `registry-role-unconfigured`, `project-unavailable`
 (a project's directory is missing or outside its checkout), `address-unknown` or `project-unknown`.
-`address-unknown`, `project-unknown`, `recipient-unknown` and `owner-unknown` carry
-the address or project as `reason`, as in `coordination-kit: nope (address-unknown)`. A refusal for a
+The `reason` of an address, project or session that does not exist says so and what to give instead, as in
+`coordination-kit: there is no project nope; session list prints the addresses (address-unknown)`. A refusal for a
 caller that may not act is `caller-unauthorized`, whose `reason` says to run as the operator or a
 session of the project. The `reason` of `config-invalid` and
 `registry-invalid` lists each problem, such as `/projects/sample/path: is required`, separated by
@@ -231,41 +231,30 @@ source.
 
 ### Interface
 
-`interface` of `--version --format json`, the same number as `coordinationKitInterface` of the package's
-`package.json`, counts the incompatible changes to the interface below. A caller accepts a Coordination Kit by it,
-not by its version. It is `5` and covers the following, where a
-command without another note exits 0 and prints JSON, with its `schema`, for `--format json`:
+Delivery Kit reads the following, and nothing else of Coordination Kit. An incompatible change to it raises
+the number `interface` of `--version --format json`, which is `coordinationKitInterface` of the package's
+`package.json` and is now `5`. Delivery Kit accepts a Coordination Kit by this number, not by its version.
 
-- The start of the CLI: `dist/cli.js` run with `node`, the package's `bin` entry, `--root`,
-  `COORDINATION_KIT_ROOT` and the [operator](#identity) as the caller without a harness variable.
-- The [exit statuses](#output-and-exit-status), and with `--format json` a refusal's
-  `{"error": CODE}` as the last line of stderr, with a `CODE` of lower-case letters, digits and
-  hyphens, at most 64.
-- `coordination-kit.json` [schema 4](configuration.md).
-- `--version --format json`: `version`, `interface`.
-- [session list](#session-list): `revision`, `root`, `stateDir`, `codexControlSocket`; of `projects`, `project`,
-  `name`, `path`, `instructions`; of `roles`, `address`, `project`, `base`, `cwd`, `codexNativeCwd`,
-  `claudeLaunchCwd`, `instructions` and `sessions`, with `name`, `harness`, `conversation`, `lead`,
-  `clearedFrom`, `codexResetFrom`, `frontend`.
-- [session check](#session-check), exit 0 or 1: `ok`, `revision`, `problems`, `warnings`; of `sessions`,
-  `name`, `address`, `harness`, `conversation`, `exists`, `running`, `socket`, `items`, `lost`.
-- [session join](#session-join) with `--harness` and `--conversation`, also for a member: `address`,
-  `session` with `name`, `harness` and `conversation`, `items`, `lost`.
-- [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`.
-- Each problem and warning of `check` and `session check`: `code`, `message` and the optional `path`,
-  `line` and `subject`.
-- [status](#status), exit 0 or 1: `root`, `addresses`, `complete`, `store` with `status` (`available`,
-  `absent` or `unavailable`) and, when `unavailable`, `reason`; `wakes`; `status` of `runner`; `address` of
-  `pendingQuestions`; `to` of `unread`; `sessions`, `work`, `next`, `problems`, `warnings`.
-- [question list](#question-list) with `--state pending`: `id`, `address`, `session`, `state` of
-  `questions`.
-- [wake pause](#wake-pause) and [wake resume](#wake-resume): `paused`.
-- [msg send](#msg-send) with `--from`, `--to`, `--session`, `--key` and
-  `--body-file`: `duplicate`, `id`, `state` and `senderVerification` of `message`, `status` of
-  `wake`, and the [message ID a key gives](messages.md#message-keys).
-- [harness extension](#harness-extension): one absolute path as text.
-- [wake serve](#wake-serve) as a stdio server.
-- The requests and replies of the Pi Roam plugin's socket, in [messages](messages.md#pi-wake-relay).
+- The CLI is `node_modules/@andornaut/coordination-kit/dist/cli.js` in the root, run with `node`, with
+  `--root DIR` before the command. `COORDINATION_KIT_ROOT` names the root too.
+- `--version --format json` exits 0 and prints `version` and `interface`.
+- [`session list --format json`](#session-list) prints `root`, an absolute path, and of each of `projects` the
+  `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `root`.
+- [`msg send --from SENDER --to ADDRESS --key KEY --body-file FILE --format json [--fyi]`](#msg-send) prints
+  `duplicate`. The same key from the same sender is stored once; a key may hold letters, digits, `.`, `_`,
+  `:` and `-` ([message keys](messages.md#message-keys)). `SENDER` may be a name such as `delivery-kit` that
+  is no project of the workspace. An `ADDRESS` that is a `PROJECT` alone reaches its default role.
+- [Exit status](#output-and-exit-status): 0 is done, for `msg send` stored. 2, a usage error, and 3, a refusal,
+  are permanent. Any other may be retried, with the same key.
+- With exit 3 and `--format json`, the last line of stderr is JSON with `error`, a code of lower-case letters,
+  digits and hyphens, at most 64, that starts with a letter or digit, and with `reason` when there is one. The
+  codes themselves may change.
+- [Work files](work-files.md) are `docs/work/ID.md` in the project, where `ID` is `[a-z][a-z0-9]*-` and at
+  least four digits. Their front matter, between `---` lines, has the line `status: VALUE`, and `done` is the
+  value of finished work.
+- The variables that identify a session, which Delivery Kit removes from the processes it starts, are
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
+  `PI_SESSION_ID` and `VIBE_SESSION`.
 
 New fields, commands, options and refusal codes do not change the number.
 
@@ -625,11 +614,15 @@ sessions          [{name, address, lead, harness, conversation, state: live | st
                   reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?}]
 work              [{project, live: {commit, tag, at}, shipsNext, delivery: {mode, state, next, pushed, ci,
                   deployment}, branches, items: [{id, title, milestone, blocked, session}]}]
+rolesWithoutSession
+                  the roles of the report that have no session
 next              the commands that are left to run
 problems, warnings
 instructions      the command that prints how to report this
 ```
 
+- A role without a session is no problem. Only when the workspace has no session at all does `next` name
+  `session start --harness HARNESS`.
 - Null means unknown. In `live`, all fields null means that nothing is deployed or tagged.
 - `session` of a question is the asker, or the lead it passed to when the asker left; of a message, the
   session it was sent to with `--session`, else null.
@@ -647,6 +640,8 @@ Each unreadable source is a problem whose code ends in `-unavailable`. Without a
 `address-unknown` or `config-missing`. A root without a store reports `absent`, one without tmux has no panes,
 and without a Codex server its sessions get a warning.
 
+A session whose harness does not have its conversation gets the warning `conversation-missing`, as before its
+first launch, and one whose Claude or Codex conversation could not be read `conversation-unknown`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-server-stale` names a
 session whose wake server runs an uninstalled release: reconnect it with `/mcp`, or restart the session.
 
@@ -795,46 +790,13 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
-### session check
+### Codex control socket
 
-```text
-coordination-kit session check [ADDRESS...] [--harness HARNESS]
-```
-
-Checks each session, or those at the addresses named: does its harness have its
-conversation (a Claude transcript, a Codex thread read through the control socket, or a Vibe
-live marker), does it run (with `--harness`, only the sessions of that harness), and does the Codex control socket answer. Sends nothing and needs no
-session. The JSON is
-
-```text
-{schema: 2, ok, revision, problems: [{code, kind, subject, message}],
- warnings: [{code, kind, subject, message}],
- sessions: [{name, address, harness, conversation, exists, running, socket, items, lost}]}
-```
-
-- `kind` is `role`, `session` or `socket`; `subject` is the address, the session name or the socket
-  path.
-- `exists` and `running` are true, false or null when unknown. A Vibe session's `exists` is
-  false until its start hook first ran, then true while a live marker names it, else null. A Pi or
-  Pi Roam session's `exists` is null: the kit does not read their session stores.
-  `socket` is whether the Codex control socket answered, null for other harnesses. `items` are the
-  items the session has, and `lost` those another session took from it since its last start.
-- The one problem is `codex-socket-unavailable`. A missing conversation is the warning
-  `conversation-missing`, so a session recorded before its first launch leaves `ok` true. A Claude
-  or Codex conversation whose harness could not be read has `exists` null and the warning
-  `conversation-unknown`. A session that is not running is neither a
-  problem nor a warning. A role without sessions is the warning `role-empty`.
-- Claude sessions are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
-  `$HOME/.claude/projects`; Codex sessions share one control connection, opened only when a
-  checked session is on Codex. Exits 0 when there is no problem, else 1 after the report.
-
-#### Codex control socket
-
-Wakes, `session list` and `session check` use `$CODEX_CONTROL_SOCKET` when it is set, else
+Wakes, `session list` and `status` use `$CODEX_CONTROL_SOCKET` when it is set, else
 `$HOME/.codex/app-server-control/app-server-control.sock`. A set `CODEX_CONTROL_SOCKET` that is
 not a nonempty absolute path, or a relative `HOME` without it, never falls back to the default:
 `session list` refuses with `codex-control-socket-invalid` when it would report the socket, and
-`session check` reports `codex-socket-unavailable`.
+`status` reports `codex-socket-unavailable`.
 
 ## Run sessions
 
@@ -1168,11 +1130,10 @@ A message for information only is closed by the read, also when the output is th
 Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and
 [msg show](#msg-show) prints it with its body.
 
-`--format json` prints `{schema, address, session, count, messages, others, next}`: `messages` are the
+`--format json` prints `{schema, address, session, messages, others}`: `messages` are the
 session's messages with their bodies, `others` the role's other open messages without bodies, each
 with `takenBy`, the session that has it, or null. A message for information only has
-`fyi: true`. `next` names the first message that is not for information only: `msg close ID` when it is the
-only one, `N messages; msg close ID` when there are `N`, null when there is none.
+`fyi: true`.
 
 ### msg show
 
@@ -1180,11 +1141,10 @@ only one, `N messages; msg close ID` when there are `N`, null when there is none
 coordination-kit msg show ID
 ```
 
-An unknown ID is `message-unknown`. Prints one message with its body, its first wake and its latest wake diagnostics (`outcome`,
-`reason`, `blocker`, `nextAction`) for any caller, a plain shell included, and records nothing.
+An unknown ID is `message-unknown`. Prints one message with its body and its latest `wake` (`outcome`,
+`reason`, and `wake`, its ID) for any caller, a plain shell included, and records nothing.
 The text shows the message as `msg inbox` does, with a `State` line that says who has it or how
-its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried. The
-first wake, blocker and next action are in the JSON.
+its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried.
 
 ### msg close
 
@@ -1240,9 +1200,8 @@ coordination-kit question answer ID [--work [PROJECT:]WORK_ID] --text TEXT
 
 Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
 belong to the question role's project (`work-project-mismatch`). On success it attempts one wake of the
-question's role, aimed at the session that asked, else the lead. When an answer fails and the
-question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
-failure adds a `Hint:` line naming the question and the role whose wakes it withholds.
+question's role, aimed at the session that asked, else the lead. When an answer fails, the text
+says whether the question is still pending.
 
 The JSON is `{schema: 2, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves

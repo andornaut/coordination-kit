@@ -25,6 +25,7 @@ import {
 import type { Actor } from "../../store/types.ts";
 import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
+import { sessionCheck } from "../sessionCheck.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -145,7 +146,7 @@ describe("session join", () => {
   });
 
   it("prints the session's items and those taken from it since its start, once", async () => {
-    const { append, kit, operator } = setup();
+    const { append, kit, layout } = setup();
     const taken = (id: string, session: string, conversation: string) => ({
       key: `work.taken:${id}:${session}`,
       kind: "work.taken",
@@ -162,7 +163,7 @@ describe("session join", () => {
       next: `work show ${KIT}:ak-0002`,
     });
     expect((await kit("session", "join")).json).toMatchObject({ lost: [] });
-    expect((await operator("session", "check", KIT)).json).toMatchObject({
+    expect(await sessionCheck({}, layout, readRegistry(layout), [KIT])).toMatchObject({
       sessions: [
         { items: [`${KIT}:ak-0002`], lost: [], name: KIT },
         { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-codex" },
@@ -283,10 +284,10 @@ describe("session join", () => {
     expect((await operator("session", "join", KIT)).err).toBe(refusalLine("session-required"));
     expect((await stranger("session", "join")).err).toBe(CALLER_UNBOUND);
     expect((await stranger("session", "join", "unknown-project")).err).toBe(
-      '{"error":"address-unknown","reason":"unknown-project"}\n',
+      '{"error":"address-unknown","reason":"there is no project unknown-project; session list prints the addresses"}\n',
     );
     expect((await stranger("session", "join", `${KIT}/tech`)).err).toBe(
-      `{"error":"address-unknown","reason":"${KIT}/tech"}\n`,
+      `{"error":"address-unknown","reason":"project ${KIT} has a single role; address it as ${KIT}"}\n`,
     );
     expect((await kit("session", "join", TECH_ADDRESS)).err).toBe(
       `{"error":"session-in-role","reason":"${KIT}"}\n`,
@@ -470,7 +471,7 @@ describe("session leave", () => {
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
     expect((await operator("session", "leave", "nobody")).err).toBe(
-      '{"error":"session-unknown","reason":"nobody"}\n',
+      '{"error":"session-unknown","reason":"there is no session nobody; session list prints the sessions"}\n',
     );
     expect((await operator("session", "leave", "art-kit-codex")).json).toEqual({
       address: KIT,
@@ -733,7 +734,7 @@ describe("Claude sessions launched at the root", () => {
       PATH: process.env.PATH,
     });
 
-  it("identifies each session by its conversation, through /clear and session check", async () => {
+  it("identifies each session by its conversation, through /clear and a moved transcript", async () => {
     const fixture = clearSetup();
     const { base, layout, transcript } = fixture;
     for (const [id, address] of [
@@ -758,11 +759,13 @@ describe("Claude sessions launched at the root", () => {
     // The kit's Claude session finds its cleared transcript.
     const exists = async () =>
       (
-        (await cleared("session", "check", KIT)).json!.sessions as {
-          exists: boolean;
-          name: string;
-        }[]
-      ).find(({ name }) => name === KIT)!.exists;
+        await sessionCheck(
+          { CLAUDE_CONFIG_DIR: join(base, "claude-config") },
+          layout,
+          readRegistry(layout),
+          [KIT],
+        )
+      ).sessions.find(({ name }) => name === KIT)!.exists;
     expect(await exists()).toBe(true);
     // `/cd` moves the transcript to the checkout's project directory.
     const projects = join(base, "claude-config", "projects");

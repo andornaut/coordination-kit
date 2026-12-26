@@ -1,5 +1,5 @@
 // The text forms of the role, session and project commands.
-import { counted, nextLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
+import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
   JoinOutput,
   LeaveOutput,
@@ -10,7 +10,6 @@ import type { MoveOutput } from "./move.ts";
 import type { RemoveOutput } from "./remove.ts";
 import type { RenameOutput } from "./rename.ts";
 import type { RoleAddOutput } from "./roleAdd.ts";
-import type { SessionCheck } from "./sessionCheck.ts";
 import type { SessionList } from "./sessionList.ts";
 import { fileLine, nextSteps } from "./setup/initText.ts";
 
@@ -73,26 +72,6 @@ export function sessionListText({ roles }: SessionList): string {
         members.length === 0 ? "no sessions" : members.join(", ")
       }`;
     }),
-  ]);
-}
-
-export function sessionCheckText({ problems, sessions, warnings }: SessionCheck): string {
-  return textOf([
-    ...sessions.map(({ address, harness, items, lost, name, running }) => {
-      const state = running === null ? "may be running" : running ? "running" : "stopped";
-      return [
-        `- ${name} of ${address}, ${harness}, ${state}`,
-        ...(items.length === 0 ? [] : [`has ${items.join(", ")}`]),
-        ...lost.map(({ item, session }) => `${session} took over ${item}`),
-      ].join("; ");
-    }),
-    ...problems.map(({ code, message, subject }) => problemLine("error", subject, message, code)),
-    ...warnings.map(({ code, message, subject }) => problemLine("warning", subject, message, code)),
-    problemCount(
-      problems.length,
-      warnings.length,
-      counted(sessions.length, "session").toLowerCase(),
-    ),
   ]);
 }
 

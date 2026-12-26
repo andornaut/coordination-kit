@@ -103,13 +103,16 @@ function workLines(work: ProjectWork): string[] {
 }
 
 export function statusText(report: Status): string {
-  const { addresses, instructions, next, problems, runner, sessions, wakes, warnings, work } =
-    report;
+  const { addresses, instructions, next, problems, rolesWithoutSession, runner } = report;
+  const { sessions, wakes, warnings, work } = report;
   return textOf([
     `Status of ${addresses.join(", ") || "every project"}`,
     ...(wakes.paused ? ["Wakes are paused"] : []),
     ...storeLines(report),
-    ...section("Sessions:", sessions.map(sessionLine)),
+    ...section("Sessions:", [
+      ...sessions.map(sessionLine),
+      ...rolesWithoutSession.map((address) => `- ${address}: no session`),
+    ]),
     ...(runner.status === "not configured"
       ? []
       : [`Delivery runner: ${runner.status === "unavailable" ? "unknown" : runner.status}`]),

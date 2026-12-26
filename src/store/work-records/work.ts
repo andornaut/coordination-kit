@@ -449,7 +449,6 @@ export interface WorkHistoryEntry {
   readonly kind: string;
   readonly at: string;
   readonly actor: string | null;
-  readonly worker: string | null;
   readonly payload: JsonObject;
 }
 
@@ -465,6 +464,5 @@ export function workHistory(store: Store, ref: WorkRef): WorkHistoryEntry[] {
       kind: event.kind,
       payload: event.payload,
       seq: event.seq,
-      worker: event.actor.worker ?? null,
     }));
 }
