@@ -373,7 +373,7 @@ reuses the latest start of the session. Questions keep their original native pro
 ### Vibe harness
 
 Mistral Vibe sessions use the same registry, work and inbox records. The native startup hook records one
-marker per live Vibe TUI PID in `.coordination-kit/vibe-sessions/<pid>.json` with schema 1,
+marker per live Vibe TUI PID in `.coordination-kit/vibe-sessions/<pid>.json` with schema 2,
 `pid`, `startTime` (decimal string), `conversation`, `cwd`, `address` and `active` (Boolean).
 Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
 join; inactive markers retain successful predecessors but convey no authority. A conversation must

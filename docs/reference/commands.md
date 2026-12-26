@@ -294,7 +294,7 @@ In a repository without `coordination-kit.json` it creates:
   its roles, the first as the default one;
 - `docs/work/`, and `docs/roles/ROLE.md` for each named role, for you to
   [fill in](configuration.md#instructions);
-- the managed `coordination-kit` section of `AGENTS.md`, unless Git tracks that file. It gives agents the
+- the managed `coordination-kit: standalone` section of `AGENTS.md`, unless Git tracks that file. It gives agents the
   exact command, `node ENTRY --root ROOT`, since a shell function does not persist between their commands,
   and names [`session join`](#session-join), which prints the rules for the work;
 - lines in `.git/info/exclude` for `/AGENTS.md` and `/.worktrees/`, when Git does not ignore them already.
@@ -536,21 +536,21 @@ and the markers of its Vibe sessions follow the rename.
 
 - A project with several roles gets `NEW` appended to its `roles`.
 - The unnamed role of a project without `roles` becomes `PROJECT/main`: `roles` becomes `["main", NEW]` with
-  `defaultRole` `main`, and the registry, the store's history and the work files follow as in a
-  [role rename](#project-rename-and-role-rename). A work file of the project without a `role` gets
-  `role: main`. `PROJECT/main` as `NEW` is `role-exists`.
+  `defaultRole` `main`, and the registry and the store's history follow as in a
+  [role rename](#project-rename-and-role-rename). Its work files have no `role`, so they belong to `main`.
+  `PROJECT/main` as `NEW` is `role-exists`.
 - A role the project already has is `role-exists`, and a project the configuration does not name
   `project-unknown`. The operator or a session of the project may add; another session is refused with
   `caller-unauthorized`, whose `reason` starts `role add is not authorized`. `PROJECT` without a role name is a usage
   error.
 
 It creates the [instructions file](configuration.md#instructions) of the new role, and of `main`, for you to
-fill in, and refreshes the managed `AGENTS.md` section. Then commit `coordination-kit.json`, the instructions
-and the rewritten work files, and start a session with
+fill in, and refreshes the managed `AGENTS.md` section. Then commit `coordination-kit.json` and the
+instructions, and start a session with
 `session start PROJECT/NEW --harness HARNESS`. A command that stopped
 part way finishes when repeated, with `resumed: true`, while a session or a store record is still
 under `PROJECT`; without one the repeat is `role-exists` and writes nothing. The JSON is
-`{schema, address, renamed: {from, to} | null, config, registry: {revision} | null, workFiles, resumed}`.
+`{schema, address, renamed: {from, to} | null, config, files, registry: {revision} | null, resumed}`.
 
 ### project rename and role rename
 
@@ -569,7 +569,7 @@ Renames a project, or one role of a project, everywhere in one step:
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, sessions, work records, their
   owners and assignees, and `OLD:WORK_ID` references in links.
-- Each work file in the project's working tree whose `role` names the former role.
+- For a role, each work file in the project's working tree whose `role` names the former one.
 
 Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
 files afterwards. Until then, a committed work file's `role` that has the former name
@@ -593,8 +593,7 @@ never configured again.
 The configuration is written first and the journal last. When the command stops in between, run
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
 journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, roles: [{from, to}],
-sessions: [{from, to}], config, registry: {revision} | null, workFiles: [{path, from, to}],
-resumed}`.
+sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH], resumed}`.
 
 ## Status
 
@@ -611,7 +610,7 @@ and what to do next. It uses no network and changes nothing. A source that does 
 seconds counts as unreadable.
 
 The last line of the text names `status --instructions`, which tells an agent how to report the status to the
-user. It reads nothing else, and its JSON is `{schema, instructions}`. The JSON of the report is schema 6:
+user. It reads nothing else, and its JSON is `{schema, instructions}`. The JSON of the report is schema 7:
 
 ```text
 root, addresses   the root, and the addresses given
@@ -684,7 +683,7 @@ nothing else, for a session that a launcher joined or whose context was compacte
 `{schema: 1, instructions}`. The JSON of a join is
 
 ```text
-{schema: 1, joined, address, session: {name, harness, conversation, lead, joinedAt},
+{schema: 2, joined, address, session: {name, harness, conversation, lead, joinedAt},
  items: ["PROJECT:WORK_ID"], lost: [{item, session}], counts: {inbox, questions},
  cleared?: {from}, replaced?: {from}, instructions?, next}
 ```
@@ -734,7 +733,7 @@ Removes the calling session, or the named one, from its address and removes its 
 records the leave: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
-`{schema: 1, session, address, lead}`, where `lead` is the role's lead afterwards or null. A session
+`{schema: 2, session, address, lead}`, where `lead` is the role's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the project at `.`
 (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must name a session (`session-required`); an unknown name is
@@ -749,7 +748,7 @@ coordination-kit session end ADDRESS
 Vibe's main `session_end` hook passes its JSON on stdin; `PROJECT` as `ADDRESS` is the project's default role.
 Coordination Kit marks the matching
 process, address and conversation marker inactive, keeping it for a later clear. A delayed end for
-another conversation has no effect. The JSON is `{schema: 1, address, conversation, retired}`, with
+another conversation has no effect. The JSON is `{schema: 2, address, conversation, retired}`, with
 `retired` true only when an active marker changed.
 
 ### session rebind
@@ -786,7 +785,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 ([kit state](configuration.md#kit-state)).
 
 ```text
-{schema: 1, revision, root, stateDir, codexControlSocket,
+{schema: 2, revision, root, stateDir, codexControlSocket,
  projects:  [{project, path, branch, short, name, instructions}],
  roles: [{address, project, short, role, default, base, cwd, codexNativeCwd, claudeLaunchCwd,
           instructions,
@@ -829,7 +828,7 @@ live marker), does it run (with `--harness`, only the sessions of that harness),
 session. The JSON is
 
 ```text
-{schema: 1, ok, revision, problems: [{code, kind, subject, message}],
+{schema: 2, ok, revision, problems: [{code, kind, subject, message}],
  warnings: [{code, kind, subject, message}],
  sessions: [{name, address, harness, conversation, exists, running, socket, items, lost}]}
 ```
@@ -1051,7 +1050,7 @@ coordination-kit wake resume
 
 Resumes workspace wakes, then tries a wake for each role with a pending message, also a role with
 a pending question. The JSON is
-`{"schema": 1, "paused": false, "wakes": [{address, status, inboxPending?}]}`, the roles in name
+`{"schema": 2, "paused": false, "wakes": [{address, status, inboxPending?}]}`, the roles in name
 order. `status` is a [wake status](messages.md#wake-notices), so a guarded wake shows as `refused`;
 roles without a wake are left out. `inboxPending`, `{"command": "msg inbox", "count": N}`, is
 present when the wake was not accepted and N messages to the role wait unread.
@@ -1266,7 +1265,7 @@ question's role, aimed at the session that asked, else the lead. When an answer 
 question stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other
 failure adds a `Hint:` line naming the question and the role whose wakes it withholds.
 
-The JSON is `{schema: 1, question, duplicate, decisionLine, wake}`. `decisionLine` is the
+The JSON is `{schema: 2, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
 unchanged. When the work file in the main checkout of the question role's project has one line that
 answers the question, that line is printed. Otherwise its number is one above the file's highest,
@@ -1289,7 +1288,7 @@ coordination-kit question list [ADDRESS...] [--state pending|answered|cancelled]
 ```
 
 Lists questions in opening order, optionally only those of the projects and roles named, each answered
-one with its answer. The JSON is `{schema: 1, questions: [{id, address, session, state, ...}]}`, with `role`
+one with its answer. The JSON is `{schema: 2, questions: [{id, address, session, state, ...}]}`, with `address`
 and `session` as in [status](#status).
 
 ## Work

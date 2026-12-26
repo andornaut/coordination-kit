@@ -136,7 +136,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       json: {
         items: [
           { id: "sample-0001", milestone: "proposed", owner: "sample/reviewer" },
-          { id: "sample-0002", milestone: "approved", owner: "maintainer" },
+          { id: "sample-0002", milestone: "approved", owner: "sample/maintainer" },
         ],
       },
     });

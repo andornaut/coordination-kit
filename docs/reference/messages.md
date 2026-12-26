@@ -323,7 +323,7 @@ replacing server keeps the process ID and is unaffected.
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "session": "dashboard-builder",
   "address": "dashboard/builder",
   "conversation": "UUID",
