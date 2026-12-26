@@ -1,5 +1,5 @@
 // The one committed configuration, coordination-kit.json schema 3: apps and their crews, the
-// instructions root and the review policy. A project with one app at `.` and a workspace of many
+// instructions root, the review policy and the launch settings. A project with one app at `.` and a workspace of many
 // apps use the same file.
 import { type AppCrews, RESERVED_CREWS, slugProblem } from "../address.ts";
 import {
@@ -13,6 +13,7 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
+import { checkLaunch, type LaunchConfig } from "./launch.ts";
 import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
@@ -50,13 +51,15 @@ export interface WorkspaceConfig {
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** The directory, relative to the root, holding instructions for each app without its own. */
   readonly instructionsRoot?: string;
+  /** How the root starts sessions; absent when it starts none. */
+  readonly launch?: LaunchConfig;
   /** Review stages: at most one AI review. */
   readonly review?: readonly ReviewStage[];
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
 const MAX_NAME_LENGTH = 32;
-const MAX_SHORT_LENGTH = 8;
+export const MAX_SHORT_LENGTH = 8;
 
 function checkSlug(issues: Issues, at: string, what: string, value: unknown): value is string {
   if (typeof value !== "string") {
@@ -195,10 +198,11 @@ function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): 
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["instructionsRoot", "review"],
+    optional: ["instructionsRoot", "launch", "review"],
     required: ["schema", "apps"],
   };
   const apps: Record<string, AppEntry> = {};
+  let launch: LaunchConfig | undefined;
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
     if (config.schema !== 3) {
@@ -219,6 +223,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     if (config.instructionsRoot !== undefined) {
       checkRelativePath(issues, "/instructionsRoot", config.instructionsRoot);
     }
+    if (config.launch !== undefined) {
+      launch = checkLaunch(issues, config.launch);
+    }
     checkReviewStages(issues, config.review);
   }
   issues.throwIfAny(configFile);
@@ -228,6 +235,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...(config.instructionsRoot === undefined
       ? {}
       : { instructionsRoot: config.instructionsRoot as string }),
+    ...(launch === undefined ? {} : { launch }),
     ...(config.review === undefined
       ? {}
       : { review: reviewStages(config.review as Record<string, unknown>[]) }),

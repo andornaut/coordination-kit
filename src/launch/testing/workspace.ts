@@ -1,6 +1,6 @@
 // A workspace whose tmux server, process table and harness frontends are simulated, so that the commands run
 // for real against them.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +14,7 @@ import { virtualClock } from "./clock.ts";
 import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./fakeClaude.ts";
 import { installKit } from "./installedKit.ts";
+import { writeSettings } from "./settings.ts";
 
 export const SOCKET = "/run/codex/control.sock";
 /** A conversation ID. */
@@ -99,7 +100,7 @@ const frontendArgs = (command: string): string[] => {
 
 /**
  * A workspace of CREWS, whose directories exist, with no session running. SETTINGS are those of
- * workspace-kit.json.
+ * `launch`.
  */
 export function workspace(
   t: TestContext,
@@ -108,10 +109,7 @@ export function workspace(
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-")));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", ...settings }),
-  );
+  writeSettings(root, { tmuxSessionSuffix: "fixture", ...settings });
   installKit(root);
   const sent: string[][] = [];
   const state: FixtureState = {

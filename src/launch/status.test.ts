@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+
 import { join } from "node:path";
 
 import { test } from "vitest";
@@ -11,6 +11,7 @@ import { crew } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
 import { codes, id, workspace } from "./testing/workspace.ts";
 import type { CkPort, Ports, ProcessInfo } from "./types.ts";
+import { writeSettings } from "./testing/settings.ts";
 
 const readStatus = command(runStatus, "status");
 const start = command(runStart, "start");
@@ -171,10 +172,7 @@ test("status names a Claude session without Remote Control, which a restart appl
   const { root, run } = workspace(t, crews);
   await run(start, "--harness", "claude");
   const harnesses = { claude: { remoteControl: true } };
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", harnesses }),
-  );
+  writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses });
   const { report } = await run(readStatus, "--session", "ada-tech-2");
   assert.deepEqual(report.problems, [
     {
@@ -268,7 +266,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.deepEqual(calls, [["status", "--root", root]]);
   assert.deepEqual(report.delivery, {
     managed: true,
-    configuredBy: [`${join(root, "workspace-kit.json")}/delivery`],
+    configuredBy: [`${join(root, "coordination-kit.json")}/launch/delivery`],
     runner: {
       ...RUNNER,
       idle: null,

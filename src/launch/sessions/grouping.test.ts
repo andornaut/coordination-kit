@@ -28,6 +28,7 @@ import { coordinationKit, crew, type FixtureState } from "../testing/coordinatio
 import { CHANNELS_DIALOG, FakeClaude, QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import { writeSettings } from "../testing/settings.ts";
 
 const regroup = command(runRegroup, "regroup");
 const instruct = command(runInstruct, "instruct");
@@ -45,14 +46,10 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   mkdirSync(root);
   installKit(root);
   installKit(root, "workspace-kit");
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({
-      schema: 7,
-      tmuxSessionSuffix: "fixture",
-      harnesses: { claude: { remoteControl: true } },
-    }),
-  );
+  writeSettings(root, {
+    tmuxSessionSuffix: "fixture",
+    harnesses: { claude: { remoteControl: true } },
+  });
   const cwd = (name: string) => join(dir, name);
   const clock = virtualClock();
   const sent: string[] = [];

@@ -4,7 +4,7 @@
 // coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
 // declares in `crews` without its instructions file, or whose file is also an app's instructions.
 // So is a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout
-// without a remote is a warning.
+// without a remote is a warning. Without APP, it also checks what the `launch` settings need.
 // Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -17,8 +17,11 @@ import {
   crewInstructionsPath,
   declaredCrew,
 } from "../core/configuration/instructions.ts";
-import { CONFIG_FILE_NAME, type Layout } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, crewKeys, type Layout } from "../core/configuration/layout.ts";
 import { systemGit, type Worktree } from "../core/git.ts";
+import { checkSessions } from "../launch/index.ts";
+import { claudeLaunchDirectory, crewWorkingDirectory } from "../registry/crewDirectory.ts";
+import { readRegistry } from "../registry/store.ts";
 import { journalRenames } from "../store/context.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { callerWorktree, worktreeFor } from "../work/worktree.ts";
@@ -198,7 +201,7 @@ function checkText(result: {
   const lineOf = (severity: "error" | "warning", { code, line, message, path, subject }: Problem) =>
     problemLine(
       severity,
-      path === "." ? subject! : fileSubject(subject!, path!, line),
+      path === undefined || path === "." ? subject! : fileSubject(subject!, path, line),
       message,
       code,
     );
@@ -211,6 +214,30 @@ function checkText(result: {
       `${counted(items, "work file").toLowerCase()} of ${apps.map(({ app }) => app).join(", ")}`,
     ),
   ]);
+}
+
+/** The problems and warnings of the root's `launch` settings, from files only. */
+function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
+  const { config } = layout;
+  if (config.launch === undefined) {
+    return { problems: [], warnings: [] };
+  }
+  const root = realpathSync(layout.root);
+  const directories = (crew: string) => ({
+    claudeLaunchCwd: claudeLaunchDirectory(root, config, crew),
+    crew,
+    cwd: crewWorkingDirectory(root, config, crew),
+  });
+  const { sessions } = readRegistry(layout);
+  const crews = {
+    apps: config.apps,
+    crews: Object.fromEntries(crewKeys(config).map((crew) => [crew, directories(crew)])),
+    root,
+    sessions: Object.fromEntries(
+      sessions.map(({ crew, harness, name }) => [name, { ...directories(crew), harness }]),
+    ),
+  };
+  return checkSessions({ env }, crews, config.launch);
 }
 
 export const check: Handler = storeVerb(
@@ -235,6 +262,11 @@ export const check: Handler = storeVerb(
     const warnings: Problem[] = checked.flatMap(({ app, warnings: found }) =>
       found.map((warning) => ({ ...warning, subject: app })),
     );
+    if (names.length === 0) {
+      const sessions = sessionFindings(layout, env);
+      problems.push(...sessions.problems);
+      warnings.push(...sessions.warnings);
+    }
     const ok = problems.length === 0;
     return { apps: checked.map(({ report }) => report), ok, problems, warnings };
   },

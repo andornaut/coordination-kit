@@ -60,13 +60,15 @@ const INBOX = {
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
   init: {
-    forms: [["app?", "name?", "short?", "crew?"]],
+    forms: [["[PATH...]", "app?", "name?", "short?", "crew?"]],
     options: INIT_OPTIONS,
     summary:
-      "set up Coordination Kit in a Git repository; the app ID is the checkout's directory name, " +
-      "so give --app when that is not lowercase letters, digits, '-' and '_', at most 64, and " +
-      "--short, the same form in at most eight characters, when the ID is longer than eight; in " +
-      "a workspace of several apps, write the managed AGENTS.md section of the root and each app checkout",
+      "set up Coordination Kit in a Git repository, or refresh it; without PATH the repository is " +
+      "the app, and its ID is the directory name, so give --app when that is not lowercase " +
+      "letters, digits, '-' and '_', at most 64; each PATH is the primary checkout of an app of a " +
+      "workspace that starts sessions, and the options apply to a single one; --crew, given " +
+      "at least twice for a new app, names its crews; a newer copy than the root's installs " +
+      "itself there while no session runs",
     values: { app: "ID", name: "NAME", short: "SHORT" },
   },
   "msg send": {
@@ -272,7 +274,8 @@ export const SPECS = {
     forms: [["[APP...]"]],
     options: {},
     summary:
-      "validate work files, crew instructions and remotes of every app, or of the apps named",
+      "validate work files, crew instructions and remotes of every app, or of the apps named; " +
+      "without a name also the launch settings, and Delivery Kit when delivery is configured",
   },
   "work list": {
     forms: [

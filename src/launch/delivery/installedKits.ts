@@ -1,7 +1,8 @@
-// The kits installed at the workspace root: their versions, peer ranges and CLIs.
+// The kits installed at the workspace root: their versions and CLIs.
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
 
+import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
 import { type Problem, problem } from "../problems.ts";
 import { quote } from "../panes/shellQuote.ts";
@@ -9,7 +10,7 @@ import { quote } from "../panes/shellQuote.ts";
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
 const coordinationPeer = ">=32.2.0";
-const deliveryPeer = ">=31.0.0 <33.0.0";
+const deliveryRange = ">=31.0.0 <33.0.0";
 
 /**
  * The interface of Coordination Kit that this version reads: its commands, output and exit codes. Its
@@ -67,139 +68,36 @@ function readInstalledPackage(root: string, name: string): InstalledRead {
   return { status: "available", pkg: pkg as InstalledPackage };
 }
 
-type KitKey = "coordinationKit" | "deliveryKit" | "workspaceKit";
-
-interface KitVersions {
-  running: string;
-  /** Each kit's installed version, `null` when it is missing or unreadable. */
-  installed: Record<KitKey, string | null>;
-  /** The interface number of the installed Coordination Kit, `null` when it states none. */
-  coordinationInterface: number | null;
-  /** `PATH: REASON` for each kit whose package.json exists but cannot be read. */
-  unreadable: Partial<Record<KitKey, string>>;
-  peerRanges: { coordinationKit: string; deliveryKit: string };
-}
-
-export function kitVersions(root: string): KitVersions {
-  const installed: KitVersions["installed"] = {
-    coordinationKit: null,
-    deliveryKit: null,
-    workspaceKit: null,
-  };
-  const unreadable: KitVersions["unreadable"] = {};
-  let coordinationInterface: number | null = null;
-  for (const [kit, name] of [
-    ["coordinationKit", coordinationKit],
-    ["deliveryKit", deliveryKit],
-    ["workspaceKit", workspacePackage.name],
-  ] as const) {
-    const read = readInstalledPackage(root, name);
-    if (read.status === "available") {
-      installed[kit] = read.pkg.version;
-      if (kit === "coordinationKit") {
-        const stated = read.pkg.coordinationKitInterface;
-        coordinationInterface = typeof stated === "number" ? stated : null;
-      }
-    } else if (read.status === "unreadable") {
-      unreadable[kit] = read.reason;
-    }
-  }
-  return {
-    running: workspacePackage.version,
-    installed,
-    coordinationInterface,
-    unreadable,
-    peerRanges: {
-      coordinationKit: coordinationPeer,
-      deliveryKit: deliveryPeer,
-    },
-  };
-}
-
-// A stable semantic version: no prerelease, no build and no leading zeros.
-const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-
-function compareVersions(left: number[], right: number[]): number {
-  for (let index = 0; index < 3; index++) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
-    if (difference) {
-      return difference;
-    }
-  }
-  return 0;
-}
-
-/** Whether VERSION is an older release than OTHER. A version that is no release is not. */
-export function olderVersion(version: string, other: string): boolean {
-  const numbers = (value: string) => stable.exec(value)?.slice(1).map(Number);
-  const [left, right] = [numbers(version), numbers(other)];
-  return left !== undefined && right !== undefined && compareVersions(left, right) < 0;
-}
-
-/** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` peer range. */
-function inPeerRange(range: string, version: string): boolean {
-  const bounds = /^>=(\d+\.\d+\.\d+)(?: <(\d+\.\d+\.\d+))?$/.exec(range);
-  const parsed = stable.exec(version);
-  if (!bounds || !parsed) {
-    return false;
-  }
-  const numbers = (value: string) => value.split(".").map(Number);
-  const current = parsed.slice(1).map(Number);
+/** Whether a stable version lies in a `>=A.B.C` or `>=A.B.C <D.E.F` range. */
+function inRange(range: string, version: string): boolean {
+  const [, low = "", high] = /^>=(\S+)(?: <(\S+))?$/.exec(range) ?? [];
   return (
-    compareVersions(current, numbers(bounds[1] ?? "")) >= 0 &&
-    (bounds[2] === undefined || compareVersions(current, numbers(bounds[2])) < 0)
+    isRelease(version) &&
+    !olderVersion(version, low) &&
+    (high === undefined || olderVersion(version, high))
   );
 }
 
 /**
- * Problems with the kits installed at the workspace root. A missing Delivery Kit is one only when
- * DELIVERY names what configures delivery; see deliverySources.
+ * What is wrong with the Delivery Kit installed at the workspace root, or null. A missing one is a problem
+ * only when CONFIGURED-BY names what configures delivery; see deliverySources.
  */
-export function kitProblems(kits: KitVersions, delivery: string[]): Problem[] {
-  const problems = [];
-  if (kits.unreadable.workspaceKit !== undefined) {
-    problems.push(
-      problem(
-        "kit-unreadable",
-        `install unreadable: ${kits.unreadable.workspaceKit}`,
-        "workspace-kit",
-      ),
-    );
-  } else if (kits.installed.workspaceKit === null) {
-    problems.push(problem("kit-missing", "not installed at the workspace root", "workspace-kit"));
+export function deliveryKitProblem(root: string, configuredBy: string[]): Problem | null {
+  const read = readInstalledPackage(root, deliveryKit);
+  if (read.status === "unreadable") {
+    return problem("kit-unreadable", `install unreadable: ${read.reason}`, "delivery-kit");
   }
-  for (const [kit, label] of [
-    ["coordinationKit", "coordination-kit"],
-    ["deliveryKit", "delivery-kit"],
-  ] as const) {
-    const version = kits.installed[kit];
-    const range = kits.peerRanges[kit];
-    const unreadable = kits.unreadable[kit];
-    if (unreadable !== undefined) {
-      problems.push(problem("kit-unreadable", `install unreadable: ${unreadable}`, label));
-    } else if (version === null) {
-      if (kit === "coordinationKit" || delivery.length) {
-        const needed =
-          kit === "deliveryKit" ? `. Delivery is configured by ${delivery.join(", ")}` : "";
-        const message = `not installed at the workspace root (peer range ${range})${needed}`;
-        problems.push(problem("kit-missing", message, label));
-      }
-    } else if (!inPeerRange(range, version)) {
-      problems.push(
-        problem("kit-unsupported", `version ${version} is outside the peer range ${range}`, label),
-      );
-    } else if (kit === "coordinationKit" && kits.coordinationInterface !== COORDINATION_INTERFACE) {
-      problems.push(
-        problem(
-          "kit-unsupported",
-          `version ${version} has interface ${kits.coordinationInterface ?? "unknown"}, and ` +
-            `Workspace Kit ${kits.running} needs ${COORDINATION_INTERFACE}. Install versions that match`,
-          label,
-        ),
-      );
-    }
+  if (read.status === "missing") {
+    const message =
+      `not installed at the root (accepted versions ${deliveryRange}). ` +
+      `Delivery is configured by ${configuredBy.join(", ")}`;
+    return configuredBy.length ? problem("kit-missing", message, "delivery-kit") : null;
   }
-  return problems;
+  const { version } = read.pkg;
+  const message = `version ${version} is outside the accepted versions ${deliveryRange}`;
+  return inRange(deliveryRange, version)
+    ? null
+    : problem("kit-unsupported", message, "delivery-kit");
 }
 
 /** The path of a kit's CLI at the workspace root, or why there is none, with the code of a refusal. */
@@ -249,7 +147,7 @@ export function installedCli(root: string, kit: KitCli): InstalledCli {
     const { pkg } = read;
     const bin = pkg.bin?.[kit.bin];
     if (
-      (kit.range !== undefined && !inPeerRange(kit.range, pkg.version)) ||
+      (kit.range !== undefined && !inRange(kit.range, pkg.version)) ||
       (kit.interface !== undefined && pkg.coordinationKitInterface !== kit.interface) ||
       typeof bin !== "string" ||
       !bin ||

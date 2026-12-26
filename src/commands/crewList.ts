@@ -111,7 +111,7 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
  * Each configured crew, or those `addresses` name, with its launch facts and its sessions. With
  * `harness`, only its sessions and the crews that have one.
  */
-function crewList(
+export function crewList(
   layout: Layout,
   registry: Registry,
   env: NodeJS.ProcessEnv,

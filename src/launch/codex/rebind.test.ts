@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,7 @@ import { parseCommand } from "../testing/command.ts";
 import { coordinationKit, crew, type FixtureSession } from "../testing/coordinationKit.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
+import { writeSettings } from "../testing/settings.ts";
 
 const oldId = "12345678-1234-1234-1234-123456789abc";
 const clearId = "01a29122-d011-7861-aae7-1cdc7be5dd3b";
@@ -76,10 +77,7 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
 function codexPane(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "wk-rebind-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture" }),
-  );
+  writeSettings(root, { tmuxSessionSuffix: "fixture" });
   const entry = crew(
     "kit",
     { cwd: join(root, "kit"), codexNativeCwd: root },

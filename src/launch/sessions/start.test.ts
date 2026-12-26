@@ -17,6 +17,7 @@ import { callsOf, crew } from "../testing/coordinationKit.ts";
 import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { codes, id, SOCKET, workspace } from "../testing/workspace.ts";
+import { writeSettings } from "../testing/settings.ts";
 
 const regroup = command(runRegroup, "regroup");
 const readStatus = command(runStatus, "status");
@@ -382,13 +383,15 @@ test("start refuses a managed runner without Delivery Kit and keeps the wakes pa
 
 test("start rejects invalid settings, crews and notify addresses before it changes anything", async (t) => {
   const { ck, root, run, tmuxCalls } = workspace(t, (dir) => [crew("ada", { cwd: dir })]);
-  const configure = (value: unknown) =>
-    writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
+  const configure = (value: object) => writeSettings(root, value);
   await assert.rejects(run(start, "nobody", ...CLAUDE), /no crew or app nobody/);
-  configure({ schema: 3 });
-  await assert.rejects(run(start, ...CLAUDE), /schema must be 7/);
-  configure({ schema: 7, delivery: { notify: ["nobody"] } });
-  await assert.rejects(run(start, ...CLAUDE), /\.json\/delivery\/notify: no crew or app nobody/);
+  configure({ mode: "full-auto" });
+  await assert.rejects(run(start, ...CLAUDE), /launch\/mode: must be one of auto, bypass/);
+  configure({ delivery: { notify: ["nobody"] } });
+  await assert.rejects(
+    run(start, ...CLAUDE),
+    /\.json\/launch\/delivery\/notify: no crew or app nobody/,
+  );
   assert.deepEqual(tmuxCalls, []);
   assert.deepEqual(callsOf(ck, "crew join"), []);
 });
