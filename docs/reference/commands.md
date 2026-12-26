@@ -73,7 +73,7 @@ A session name is never an ADDRESS. When no crew or app has the name, the refusa
 | `--harness HARNESS`   | All that select sessions                 | See [Selection](#selection).                                                                           |
 | `--crew CREW`         | `init`                                   | A crew that the one app of `--app` is to have. Can be given more than once.                            |
 | `--app PATH`          | `init`                                   | The primary checkout of an app. Can be given more than once.                                           |
-| `--count N`           | `start`                                  | The least number of sessions of the harness in each crew, from 1 to 99. Defaults to 1.                 |
+| `--lead`              | `start`                                  | Make the session of `--harness` the lead of each selected crew once it is live.                        |
 | `--trust PATH`        | `start`                                  | The user agrees that the harness trusts exactly this [directory](#trust). Can be given more than once. |
 | `--now`               | `stop`, `restart`                        | Interrupt a running turn at once instead of waiting for its end.                                       |
 | `--when-idle`         | `regroup`                                | Wait up to 10 minutes until each session is idle, then regroup it.                                     |
@@ -136,7 +136,7 @@ with the fields below.
 | `check`            | `revision`, `kits`, `coordination.check`, `delivery` (`managed`, `configuredBy` and `check`), `problems` and `warnings`                                                          |
 | `status`           | `complete`, `revision`, `crewCheck`, `wakes`, `coordination`, `delivery` (`managed`, `configuredBy`, `runner` and `apps`), `sessions`, `work`, `next`, `problems` and `warnings` |
 | `instruct`         | `revision`, `sessions` with each session's `instructions` (`path` and `hash`) and `startupMessage`, `problems` and `warnings`                                                    |
-| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, `problems` and `warnings`                                                            |
+| `start`, `restart` | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`), any `detachedOutput`, with `--lead` also [`leads`](#start), `problems` and `warnings`                      |
 | `regroup`          | `sessions` (`name`, `harness`, `action`, `reason`, `group` and any `startupMessage`), any `detachedOutput`, `problems` and `warnings`                                            |
 | `stop`             | `sessions`, `runner`, `wakes` (`paused`), any `detachedOutput`, `problems` and `warnings`                                                                                        |
 | `init`, `rebind`   | See [`init`](#init) and [`rebind`](#rebind)                                                                                                                                      |
@@ -209,6 +209,7 @@ entry, the app ID as `subject`. `init` lists what `check` does, and `restart` wh
 | `wake-server-stale`              | `status`                               | A session's wake server runs a Coordination Kit that is no longer installed.                                                                                                                                                                                                                   |
 | `runner-blocked`                 | `start`, `stop`                        | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                                              |
 | `session-not-created`            | `start`                                | A crew got no new session. Its other sessions still start.                                                                                                                                                                                                                                     |
+| `lead-not-changed`               | `start`                                | `--lead` left the lead of the crew as it was, because the session is not live or Coordination Kit refused. The message gives the reason.                                                                                                                                                       |
 | `directory-not-trusted`          | `start`                                | The harness does not trust a directory of a session, and the user has not [agreed](#trust) to it. The other sessions still start.                                                                                                                                                              |
 | `instructions-not-sent`          | `start`, `regroup`, `instruct`         | A session's startup instructions were not sent. After `start` and `regroup` the session is live. `instruct` leaves it out for a session with another problem, which is the reason.                                                                                                             |
 | `group-unverified`               | `status`, `start`                      | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in the Claude or Codex app. The session works.                                                                                                                                             |
@@ -250,7 +251,7 @@ lacks through `coordination-kit crew add`, and its only crew is then called `mai
 - creates `docs/crews/CREW.md` in the app for each crew without instructions, for you to
   fill in. An `instructionsRoot` that the configuration has is kept;
 - runs `coordination-kit init`, which writes Coordination Kit's
-  [general rules](../design/architecture.md#startup-instructions) for each app, and adds
+  [section](../design/architecture.md#startup-instructions) of each app's `AGENTS.md`, and adds
   `/.worktrees/` to the `.git/info/exclude` of each checkout that does not ignore it;
 - runs [`check`](#check).
 
@@ -469,7 +470,7 @@ message was stored, and the `state` is `unverified`. Both exit 1.
 ## start
 
 ```text
-workspace-kit start [ADDRESS...] [--session NAME]... [--harness HARNESS [--count N]] [--trust PATH]... [--root DIR]
+workspace-kit start [ADDRESS...] [--session NAME]... [--harness HARNESS [--lead]] [--trust PATH]... [--root DIR]
 ```
 
 Launches the selected sessions that do not run, which resumes their
@@ -477,9 +478,14 @@ conversations, each on its own harness. It creates none, and fails when the sele
 crews have no session.
 
 With `--harness` it takes only the sessions of that harness, and
-[creates](../design/architecture.md#new-conversations) sessions until the crew has at
-least `--count` of it. This sets up a crew, and brings a second harness into a
-running one.
+[creates](../design/architecture.md#new-conversations) one in each crew that has none.
+This sets up a crew, and brings a second harness into a running one.
+
+With `--lead` as well, the session of that harness then becomes the
+[lead](../design/architecture.md#crews-and-sessions) of each selected crew, through
+`coordination-kit crew transfer`. A crew whose session is not live keeps its lead, which is the problem
+`lead-not-changed`. The report then has `leads`, with the `crew`, its `lead` and the `previous` one, which is the
+same when the session led already. To change the lead without a start, run `crew transfer` yourself.
 
 Running sessions are left alone, so repeating it changes nothing. It is the command
 after a reboot, a crash or a power loss. It first starts the Codex app server when it

@@ -860,3 +860,31 @@ export function joinCrew(
   const { items, lost } = receipt;
   return { name: session.name, items, lost };
 }
+
+/** The LEAD of CREW after a transfer, and the one before, which is the same when it led already. */
+export interface LeadChange {
+  crew: string;
+  lead: string;
+  previous: string;
+}
+
+/** Make the session of HARNESS the lead of each of CREWS. Either every crew changes or none. */
+export function transferLead(
+  ports: Ports,
+  root: string,
+  crews: string[],
+  harness: Harness,
+): LeadChange[] {
+  const receipt = ckJson(ports, root, ["crew", "transfer", ...crews, "--harness", harness]);
+  const changes = isObject(receipt) && receipt.schema === 1 ? receipt.crews : undefined;
+  const isChange = (value: unknown): value is LeadChange =>
+    isObject(value) &&
+    isText(value.crew) &&
+    crews.includes(value.crew) &&
+    isSlug(value.lead) &&
+    isSlug(value.previous);
+  if (!Array.isArray(changes) || changes.length !== crews.length || !changes.every(isChange)) {
+    throw new Error("Unexpected coordination-kit crew transfer output");
+  }
+  return changes.map(({ crew, lead, previous }) => ({ crew, lead, previous }));
+}

@@ -232,6 +232,19 @@ export function coordinationKit(state: FixtureState): FixturePort {
       passed = reply.ok;
     } else if (command === "crew join") {
       reply = crewJoin(state, args);
+    } else if (command === "crew transfer") {
+      const harness = args.at(-1);
+      reply = {
+        schema: 1,
+        crews: args.slice(2, -2).map((address) => {
+          const { sessions } = state.crews.find((entry) => entry.address === address)!;
+          const previous = sessions[0]!.name;
+          const at = sessions.findIndex((member) => member.harness === harness);
+          sessions.unshift(...sessions.splice(at, 1));
+          state.revision++;
+          return { crew: address, lead: sessions[0]!.name, harness, previous };
+        }),
+      };
     } else if (command === "check") {
       const { problems = [], warnings = [] } = state;
       passed = !problems.length;

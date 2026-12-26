@@ -16,8 +16,9 @@ session as `live`, `stopped` or `blocked`. See
 
 ### Crews
 
-- A crew takes any number of sessions, from any harness and also several from one. The first is the lead
-  (wk-0020).
+- A crew has at most one session of each harness (wk-0043). The first is the lead (wk-0020), and
+  `start --harness H --lead` hands the lead to another harness, whose session it creates when there is
+  none (wk-0043).
 - No harness is a default or preferred (wk-0020). A plain `start` resumes each session on its own harness
   (wk-0025).
 - A work item belongs to a session only while that session runs. After a stop or a crash another session

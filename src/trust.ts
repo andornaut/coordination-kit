@@ -87,13 +87,13 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, count, harness, names } = this.#request;
+    const { addresses, harness, lead, names } = this.#request;
     const args = [
       "start",
       ...addresses,
       ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
-      ...(count === 1 ? [] : [`--count ${count}`]),
+      ...(lead ? ["--lead"] : []),
       ...this.#needed.map((path) => `--trust ${quote(path)}`),
     ].join(" ");
     const command = workspaceCommand(this.#root, args);

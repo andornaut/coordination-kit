@@ -76,7 +76,7 @@ test("start creates the first session of each crew, and repeating it changes not
   }
 });
 
-test("start resumes the harness's sessions, adds up to --count and leaves other harnesses alone", async (t) => {
+test("start resumes the harness's session of a crew and leaves other harnesses alone", async (t) => {
   const { frontend, frontends, launches, run, state } = workspace(t, (dir) => [
     crew(
       "ada/tech",
@@ -86,13 +86,9 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
     ),
     crew("ops", { cwd: dir }),
   ]);
-  const { code, report } = await run(start, "ada/tech", ...CLAUDE, "--count", "3");
+  const { code, report } = await run(start, "ada/tech", ...CLAUDE);
   assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.deepEqual(work(report), [
-    ["ada-tech", "live", "started"],
-    ["ada-tech-3", "live", "created"],
-    ["ada-tech-4", "live", "created"],
-  ]);
+  assert.deepEqual(work(report), [["ada-tech", "live", "started"]]);
   assert.ok(
     launches()[0]!
       .at(-1)!
@@ -103,15 +99,47 @@ test("start resumes the harness's sessions, adds up to --count and leaves other 
   const codex = await run(start, "ada/tech", ...CODEX);
   assert.equal(codex.code, 0, JSON.stringify(codex.report.problems));
   assert.deepEqual(work(codex.report), [["ada-tech-2", "live", "started"]]);
-  assert.equal(frontends.length, 4);
+  assert.equal(frontends.length, 2);
   assert.equal(new Set(frontends.map(({ process }) => process.cwd)).size, 1);
   // Only the session that ended starts again.
-  frontend("ada-tech-3").exit();
-  const again = await run(start, "ada/tech", ...CLAUDE);
+  frontend("ada-tech").exit();
+  const again = await run(start, "ada/tech");
   assert.deepEqual(
     again.report.sessions.map(({ action }: any) => action),
-    ["kept", "started", "kept"],
+    ["started", "kept"],
   );
+});
+
+test("--lead makes the harness's session the lead once it is live, and tells the crew", async (t) => {
+  const { ck, frontend, launches, ports, run, sent, state } = workspace(t, (dir) => [
+    crew("ada", { cwd: join(dir, "ada") }),
+    crew("ops", { cwd: dir }),
+  ]);
+  await run(start, ...CLAUDE);
+  const leads = () => state.crews.map(({ sessions }) => sessions[0]!.name);
+  const createThread = ports.codexThreadStart;
+  ports.codexThreadStart = async () => {
+    throw new Error("Codex is out");
+  };
+  const failed = await run(start, "ada", ...CODEX, "--lead");
+  assert.deepEqual(codes(failed.report), ["session-not-created", "lead-not-changed"]);
+  assert.deepEqual([failed.code, failed.report.leads, leads()], [1, [], ["ada", "ops"]]);
+  assert.deepEqual(callsOf(ck, "crew transfer"), []);
+
+  ports.codexThreadStart = createThread!;
+  const before = sent.length;
+  const { code, report } = await run(start, "ada", ...CODEX, "--lead");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(report.leads, [{ crew: "ada", lead: "ada-2", previous: "ada" }]);
+  assert.deepEqual(leads(), ["ada-2", "ops"]);
+  assert.ok(frontend("ada").running);
+  // The new session's instructions, and then the change of the lead for both.
+  assert.equal(sent.length, before + 3);
+
+  const count = launches().length;
+  const again = await run(start, "ada", ...CODEX, "--lead");
+  assert.deepEqual(again.report.leads, [{ crew: "ada", lead: "ada-2", previous: "ada-2" }]);
+  assert.deepEqual([launches().length, sent.length], [count, before + 3]);
 });
 
 test("a session that cannot be created is a problem of its crew only", async (t) => {

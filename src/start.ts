@@ -13,10 +13,12 @@ import {
   crewEntry,
   joinCrew,
   launchDecision,
+  type LeadChange,
   namedCrews,
   readCrewList,
   selectedSessions,
   sessionEntry,
+  transferLead,
   type WakeControl,
   wakeControl,
   workOf,
@@ -178,27 +180,25 @@ async function addSession(
   return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
 }
 
-/** Add sessions of HARNESS until each of CREWS has COUNT. A crew that fails keeps those it has. */
+/** Add a session of HARNESS to each of CREWS that has none. */
 async function fillCrews(
   ports: Ports,
   crewList: CrewList,
   crews: string[],
   harness: Harness,
-  count: number,
   trust: Trust,
   settings: SessionSettings,
 ): Promise<{ added: Set<string>; problems: Problem[] }> {
   const added = new Set<string>();
   const problems: Problem[] = [];
   for (const crew of crews) {
-    const members = crewEntry(crewList, crew).sessions.filter(
-      (name) => crewList.sessions[name]?.harness === harness,
-    );
+    const { sessions } = crewEntry(crewList, crew);
+    if (sessions.some((name) => crewList.sessions[name]?.harness === harness)) {
+      continue;
+    }
     try {
-      for (let have = members.length; have < count; have++) {
-        // eslint-disable-next-line no-await-in-loop
-        added.add(await addSession(ports, crewList, crew, harness, trust, settings));
-      }
+      // eslint-disable-next-line no-await-in-loop
+      added.add(await addSession(ports, crewList, crew, harness, trust, settings));
     } catch (error) {
       problems.push(
         problem(
@@ -210,6 +210,35 @@ async function fillCrews(
     }
   }
   return { added, problems };
+}
+
+/** Make the session of HARNESS the lead of each of CREWS where REPORT has it live. Others keep theirs. */
+function changeLeads(
+  ports: Ports,
+  crewList: CrewList,
+  crews: string[],
+  harness: Harness,
+  report: StartResult[],
+): { leads: LeadChange[]; problems: Problem[] } {
+  const kept = (names: string[], reason: string) =>
+    names.map((crew) =>
+      problem("lead-not-changed", `the lead of the crew did not change: ${reason}`, crew),
+    );
+  const live = crews.filter((crew) =>
+    report.some((session) => session.crew === crew && session.state === "live"),
+  );
+  const problems = kept(
+    crews.filter((crew) => !live.includes(crew)),
+    `its ${harness} session is not live`,
+  );
+  if (!live.length) {
+    return { leads: [], problems };
+  }
+  try {
+    return { leads: transferLead(ports, crewList.root, live, harness), problems };
+  } catch (error) {
+    return { leads: [], problems: [...problems, ...kept(live, errorMessage(error))] };
+  }
 }
 
 /** Tell the live sessions of CREWS whose crew has other sessions than their last message named. */
@@ -476,7 +505,6 @@ export async function startSessions(
           before,
           crews,
           request.harness,
-          request.count,
           trusts.get(request.harness)!,
           settings,
         );
@@ -495,9 +523,17 @@ export async function startSessions(
       : null;
   // After the launches and the runner, because a scheduled regroup waits a bounded time for the lock.
   const report = settled.map((result) => scheduleBusy(context, result));
+  const change =
+    request.lead && request.harness !== undefined
+      ? changeLeads(ports, crewList, crews, request.harness, report)
+      : null;
+  const led = change?.leads.length
+    ? sessionContext(ports, settings, readCrewList(ports, root), launchReason)
+    : context;
   const problems = [
     ...startProblems(report, notCreated, runner),
-    ...tellCrews(context, crews, check),
+    ...(change?.problems ?? []),
+    ...tellCrews(led, crews, check),
   ];
   let wakes: Json = { paused: wakesWerePaused, resumed: false };
   const blocked =
@@ -516,6 +552,7 @@ export async function startSessions(
   const scheduled = report.some(({ regroup }) => regroup?.action === "scheduled");
   return {
     sessions: report,
+    ...(change ? { leads: change.leads } : {}),
     runner,
     wakes,
     ...(scheduled ? { detachedOutput: detachedOutput(root) } : {}),

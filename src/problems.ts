@@ -34,6 +34,7 @@ export type ProblemCode =
   | "runner-blocked"
   | "codex-turn-not-interrupted"
   | "session-not-created"
+  | "lead-not-changed"
   | "directory-not-trusted"
   | "instructions-not-sent"
   | "codex-thread-name-failed"

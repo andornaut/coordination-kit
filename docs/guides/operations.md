@@ -14,7 +14,7 @@ paused or a session waits for you in a pane.
 | Resume every session, such as after a reboot or a power loss           | `workspace-kit start`                                              |
 | Create a session of a harness in each crew without one                 | `workspace-kit start --harness H`                                  |
 | Resume the sessions of one crew                                        | `workspace-kit start CREW`                                         |
-| Run at least two sessions of a harness in a crew                       | `workspace-kit start CREW --harness H --count 2`                   |
+| Hand the lead of a crew to another harness                             | `workspace-kit start CREW --harness H --lead`                      |
 | Stop one harness, such as one whose quota runs out                     | `workspace-kit stop --harness H`                                   |
 | Stop the sessions of one crew                                          | `workspace-kit stop CREW`                                          |
 | Stop everything before a reboot                                        | `workspace-kit stop --all`                                         |

@@ -48,9 +48,9 @@ Workspace Kit has the startup instructions and
 ## Crews and sessions
 
 A crew is the scope that sessions join: an inbox, a queue of work items and a
-lead, which is the first session. Any number of sessions can join a crew, from
-any harness (Claude, Codex, Pi, Pi Roam or Vibe), and
-several from one harness. All sessions of a crew work in the same
+lead, which is the first session. A crew has at most one session of each
+harness (Claude, Codex, Pi, Pi Roam or Vibe), which Coordination Kit enforces.
+All sessions of a crew work in the same
 [working directory](#working-directories).
 
 A session is one conversation of one harness. It keeps its crew while it is
@@ -463,7 +463,8 @@ The instructions are in
 - its working directory and
   [permission mode](../reference/configuration.md#permission-mode);
 - the work items that it holds, and those that others took since its last start;
-- one line for each kit: its purpose and exact command, and the `status` commands that answer a user
+- one line for each kit: its purpose and exact command, the command that prints
+  the rules for its work, and the `status` commands that answer a user
   who asks for the status;
 - the app instructions verbatim under `## App instructions: PATH`, and then the
   crew instructions verbatim under `## Crew instructions: PATH`, each when
@@ -471,8 +472,9 @@ The instructions are in
   from which the relative links of the file start.
 
 They repeat no general rules, such as on approvals and work items. Those are
-Coordination Kit's, in the managed section of each app's `AGENTS.md`, which
-`coordination-kit init` writes and `workspace-kit init` runs.
+Coordination Kit's, which prints them with `crew join --instructions`. The managed
+section of each app's `AGENTS.md`, which `coordination-kit init` writes and
+`workspace-kit init` runs, has only what a session needs before that.
 
 Coordination Kit resolves and checks the instructions files; see its
 [instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
@@ -579,6 +581,7 @@ Coordination Kit and Delivery Kit for each report with `--format json`.
 | `crew list`                                    | Revision, workspace root, state directory, Codex control socket, each app's instructions, and each crew's directories, instructions and sessions with their name, harness, conversation, lead and earlier conversations |
 | `crew join CREW --harness H --conversation ID` | Adding a session, and before each launch its start, whose reply gives the held and lost work items                                                                                                                      |
 | `crew check [CREW...]`                         | In `status`, whose problems it lists, and before the launches of `start`: whether each conversation exists on its harness and the Codex socket answers                                                                  |
+| `crew transfer CREW... --harness H`            | The lead that `start --lead` changes                                                                                                                                                                                    |
 | `session rebind NAME --from ID --to ID`        | A Codex thread change that `rebind` observed                                                                                                                                                                            |
 | `crew add APP/CREW`                            | A crew that an app lacks, by `init`                                                                                                                                                                                     |
 | `harness extension HARNESS`                    | The extension that Pi loads, and the plugin path that a Pi Roam problem names                                                                                                                                           |

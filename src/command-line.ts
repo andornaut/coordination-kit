@@ -106,10 +106,9 @@ const options: Record<string, OptionSpec> = {
     type: "boolean",
     description: "Interrupt a running turn at once instead of waiting for its end.",
   },
-  count: {
-    type: "string",
-    value: "N",
-    description: "The least number of sessions of the harness in each crew. Defaults to 1.",
+  lead: {
+    type: "boolean",
+    description: "Make the harness's session the lead of each selected crew once it is live.",
   },
   trust: {
     type: "string",
@@ -224,13 +223,15 @@ const commands: Record<string, CommandSpec> = {
   },
   start: {
     selects: "optional",
-    options: [...SELECTORS, "count", "trust"],
-    descriptions: { harness: `${SELECT_HARNESS} Also create its missing sessions.` },
+    options: [...SELECTORS, "lead", "trust"],
+    descriptions: {
+      harness: `${SELECT_HARNESS} Also create its session in each crew without one.`,
+    },
     title: "Start the sessions of each crew.",
     description:
       "In each selected crew, by default every crew, launch the sessions that do not run and resume " +
       "their conversations, each on its own harness. With --harness, take only the sessions " +
-      "of that harness, and create sessions until each crew has --count of it. Running " +
+      "of that harness, and create one in each crew that has none. Running " +
       "sessions are left alone, so repeating it changes nothing. It is also the recovery " +
       "after a crash. Each launched session gets its startup instructions. A directory that " +
       "a harness does not trust yet needs the user's agreement: --trust, or their answer at " +
@@ -477,13 +478,10 @@ function parseRequest(command: string, args: string[]): Request {
   const { positionals, values } = parseOptions(command, [...names, ...GLOBAL_OPTIONS], args);
   const given = [...new Set(positionals)];
   const sessions = list(values.session);
-  const [count = "1", harness, pane] = [values.count, values.harness, values.pane].map(text);
+  const [harness, pane] = [values.harness, values.pane].map(text);
   const all = values.all === true;
   if (harness !== undefined && !isHarness(harness)) {
     throw usage("--harness must be claude, codex, vibe, pi or pi-roam");
-  }
-  if (!/^[1-9]\d?$/.test(count)) {
-    throw usage("--count must be a whole number from 1 to 99");
   }
   const request: Request = {
     command,
@@ -496,7 +494,7 @@ function parseRequest(command: string, args: string[]): Request {
     now: values.now === true,
     whenIdle: values["when-idle"] === true,
     instructions: values.instructions === true,
-    count: Number(count),
+    lead: values.lead === true,
     trust: list(values.trust),
     apps: list(values.app),
     crews: list(values.crew),
@@ -518,8 +516,8 @@ function parseRequest(command: string, args: string[]): Request {
   if (!request.crews.every(isSlug)) {
     throw usage('--crew: a name has lowercase letters, digits, "-" and "_", at most 64');
   }
-  if (values.count !== undefined && harness === undefined) {
-    throw usage("--count needs --harness");
+  if (request.lead && harness === undefined) {
+    throw usage("--lead needs --harness");
   }
   if (command === "start" && sessions.length && harness !== undefined) {
     throw usage("--harness creates sessions in a crew, so it cannot be combined with --session");

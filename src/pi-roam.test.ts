@@ -40,12 +40,6 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   const again = await run(start, ...ROAM);
   assert.deepEqual([again.code, again.report.sessions[0].action], [0, "kept"]);
   assert.deepEqual([frontends.length, sent.length, roam.sessions.size], [0, 1, 1]);
-  // A second session gets its own name once it has joined.
-  await run(start, "ada", ...ROAM, "--count", "2");
-  assert.deepEqual(
-    [...roam.sessions.values()].map((entry) => entry.name),
-    ["ada", "ada-2"],
-  );
 });
 
 test("the server does not inherit the identity of the session that starts it", (t) => {
@@ -110,7 +104,7 @@ test("stop waits for the turn, archives the session, and start restores it", asy
 });
 
 test("a server that is down, serves another workspace or lost the session blocks it", async (t) => {
-  const { ck, roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
+  const { ck, roam, run, state } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
   await run(start, ...ROAM);
   roam.failure = "its socket does not answer: ENOENT";
   const down = await run(readStatus);
@@ -130,9 +124,10 @@ test("a server that is down, serves another workspace or lost the session blocks
 
   roam.failure = undefined;
   roam.root = "/other";
+  state.crews[0]!.sessions = [];
   const joins = callsOf(ck, "crew join").length;
-  const other = await run(start, "ada", ...ROAM, "--count", "2");
-  assert.deepEqual(codes(other.report), ["session-not-created", "session-blocked"]);
+  const other = await run(start, "ada", ...ROAM);
+  assert.deepEqual(codes(other.report), ["session-not-created"]);
   assert.match(other.report.problems[0].message, /serves the workspace \/other/);
   assert.equal(callsOf(ck, "crew join").length, joins);
 });

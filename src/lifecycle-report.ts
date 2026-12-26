@@ -1,5 +1,6 @@
 // The report that start, stop and restart share.
 import { EXIT_OK, EXIT_PROBLEMS } from "./command-line.ts";
+import type { LeadChange } from "./coordination-cli.ts";
 import type { RunnerResult } from "./delivery-runner.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { printReport } from "./report.ts";
@@ -13,6 +14,8 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
   wakes: Json | null;
   /** The output file of the detached process that does the command or a regroup; see runDetached. */
   detachedOutput?: string;
+  /** The crews whose lead `start --lead` set. */
+  leads?: LeadChange[];
   problems: Problem[];
 }
 
@@ -23,11 +26,12 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
 export function printLifecycle(
   ports: Pick<Ports, "errorOutput" | "output">,
   request: Pick<Request, "format">,
-  { detachedOutput, problems, runner, sessions, wakes }: LifecycleReport,
+  { detachedOutput, leads, problems, runner, sessions, wakes }: LifecycleReport,
 ): number {
   printReport(ports, request, "cause", {
     schema: 5,
     sessions: sessions.map((session) => reportedSession(session)),
+    ...(leads ? { leads } : {}),
     runner,
     wakes,
     ...(detachedOutput ? { detachedOutput } : {}),

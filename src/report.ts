@@ -204,6 +204,13 @@ function reportText(report: Row): string {
         ),
       ),
     ),
+    ...section(
+      "Leads:",
+      rows(report.leads).map(
+        ({ crew, lead, previous }) =>
+          `  ${String(crew)}: ${words(lead, previous === lead ? "" : `before ${String(previous)}`)}`,
+      ),
+    ),
     ...(typeof report.detachedOutput === "string"
       ? [`Output of the detached command: ${report.detachedOutput}`]
       : []),

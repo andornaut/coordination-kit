@@ -38,7 +38,7 @@ async function restartSessions(
     ports,
     root,
     settings,
-    { addresses: [], count: 1, names, trust: [] },
+    { addresses: [], lead: false, names, trust: [] },
     "restart",
   );
   const started = await starting.catch((error: unknown) => {

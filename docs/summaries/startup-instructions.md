@@ -14,8 +14,8 @@ Claude shows the text again. See [startup instructions](../design/architecture.m
 
 ## Decisions
 
-- The text has facts and commands, and no general rules. Coordination Kit owns those (wk-0028) and keeps
-  them in the apps' `AGENTS.md` ([startup instructions](../design/architecture.md#startup-instructions)).
+- The text has facts and commands, and no general rules. Coordination Kit owns those (wk-0028), and the text
+  names its command that prints them, `crew join --instructions` (wk-0042).
 - The first line says why the message was sent, that it needs no reply and where the latest copy is
   (wk-0028), for a session that lost the text to a context compaction
   ([startup instructions](../design/architecture.md#startup-instructions)).

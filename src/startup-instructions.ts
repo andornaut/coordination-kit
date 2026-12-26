@@ -8,7 +8,7 @@ import { kitCommands } from "./installed-kits.ts";
 import { settleInstructions } from "./owed-instructions.ts";
 import { writePrivate } from "./private-file.ts";
 import { harnessMode } from "./session-plan.ts";
-import { workspaceCommand } from "./shell-quote.ts";
+import { kitCommand, workspaceCommand } from "./shell-quote.ts";
 import type {
   CrewList,
   Ports,
@@ -55,8 +55,8 @@ export function crewLine(crewList: CrewList, name: string): string | null {
 
 /**
  * Write a session's startup instructions: facts and commands, and then the app and the crew instructions
- * verbatim, each when Coordination Kit reports it. The general rules are Coordination Kit's, in the managed
- * section of AGENTS.md.
+ * verbatim, each when Coordination Kit reports it. The general rules are Coordination Kit's, whose
+ * command prints them.
  */
 export function startupInstructions(
   { crewList, settings }: { crewList: CrewList; settings: WorkspaceSettings },
@@ -89,6 +89,8 @@ export function startupInstructions(
       : []),
     "",
     ...kitCommands(root, delivery),
+    `For the rules of your work, run ${kitCommand(root, "coordination-kit", "crew join --instructions")}, ` +
+      "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
       `${workspaceCommand(root, `status ${crew.app}`)}, and for how to report it, ` +
       `${workspaceCommand(root, "status --instructions")}.`,

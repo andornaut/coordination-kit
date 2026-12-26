@@ -93,7 +93,7 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     // An option's value can be a secret, so no message has it.
     [["start", "--bogus=value"], "unknown option --bogus", "start"],
     [["check", "--format=yaml"], "--format must be text or json", "check"],
-    [["start", "app", "--count", "2"], "--count needs --harness", "start"],
+    [["start", "app", "--lead"], "--lead needs --harness", "start"],
     [
       ["init", "--app", "a", "--app", "b", "--crew", "art"],
       "--crew needs exactly one --app",
@@ -110,11 +110,6 @@ test("usage errors print the message and a help hint on stderr and exit 2", asyn
     [["stop", "--harness", "--all"], "--harness needs a value", "stop"],
     [["check", "--root"], "--root needs a value", "check"],
     [["check", "ada"], "check takes no argument", "check"],
-    [
-      ["start", "--harness", "claude", "--count", "0"],
-      "--count must be a whole number from 1 to 99",
-      "start",
-    ],
     [
       ["start", "--session", "ada", "--harness", "claude"],
       "--harness creates sessions in a crew, so it cannot be combined with --session",
@@ -190,8 +185,8 @@ test("help comes from the command table without inspecting the workspace", async
     vi.spyOn(console, "error").mockImplementationOnce(print),
   ];
   onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
-  assert.equal(await main(["check", "--count"], ""), 2);
-  assert.match(output, /unknown option --count/);
+  assert.equal(await main(["check", "--lead"], ""), 2);
+  assert.match(output, /unknown option --lead/);
   const help = async (...args: string[]) => {
     assert.equal(await main(args, ""), 0);
     return output;
@@ -207,10 +202,10 @@ test("help comes from the command table without inspecting the workspace", async
     /usage: .* instruct \[ADDRESS\.\.\.\] \[--session NAME\]\.\.\. \[--harness HARNESS\]\|--all/,
   );
   assert.match(await help("start", "--help"), /usage: .* start \[ADDRESS\.\.\.\]/);
-  assert.match(output, /--count N/);
+  assert.match(output, /--lead/);
   assert.doesNotMatch(output, /--all/);
   const words = (value: string) => value.replaceAll(/\s+/g, " ");
-  assert.match(words(output), /pi or pi-roam\. Also create its missing sessions\./);
+  assert.match(words(output), /pi or pi-roam\. Also create its session in each crew without one\./);
   assert.match(words(output), /Without ADDRESS or --session, also start the workspace's/);
   assert.match(words(await help("stop", "-h")), /pi or pi-roam\. --all/);
   assert.match(words(output), /Select the session NAME, as workspace-kit status prints it\./);

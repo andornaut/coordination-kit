@@ -304,8 +304,8 @@ export interface Request {
   all: boolean;
   root: string | undefined;
   format: "text" | "json";
-  /** start: the least number of sessions of the harness in each crew. */
-  count: number;
+  /** start: make the session of the harness the lead of each selected crew. */
+  lead: boolean;
   /** stop and restart: interrupt a running turn at once. */
   now: boolean;
   /** regroup: wait until each session is idle. */
@@ -322,7 +322,7 @@ export interface Request {
 }
 
 /** What `start` reads of its request, and `restart` gives it. */
-export type StartRequest = Pick<Request, "addresses" | "count" | "harness" | "names" | "trust">;
+export type StartRequest = Pick<Request, "addresses" | "harness" | "lead" | "names" | "trust">;
 
 export interface Work {
   /** The work items the session has, as `APP:WORK_ID`. */
