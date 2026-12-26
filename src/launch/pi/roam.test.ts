@@ -9,7 +9,7 @@ import { runStart } from "../sessions/start.ts";
 import { runStop } from "../sessions/stop.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
-import { callsOf, role } from "../testing/coordinationKit.ts";
+import { role } from "../testing/coordinationKit.ts";
 import { codes, workspace } from "../testing/workspace.ts";
 import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
 
@@ -103,8 +103,8 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   assert.equal(now.report.sessions[0].interrupted, true);
 });
 
-test("a server that is down, serves another workspace or lost the session blocks it", async (t) => {
-  const { ck, roam, run, state } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
+test("a server that is down or missing blocks the session", async (t) => {
+  const { roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
   await run(start, ...ROAM);
   roam.failure = "its socket does not answer: ENOENT";
   const down = await run(readStatus);
@@ -121,15 +121,6 @@ test("a server that is down, serves another workspace or lost the session blocks
     missing,
     /state is unknown\. The pi-roam command is not on the PATH of this process$/,
   );
-
-  roam.failure = undefined;
-  roam.root = "/other";
-  state.roles[0]!.sessions = [];
-  const joins = callsOf(ck, "joinSession").length;
-  const other = await run(start, "ada", ...ROAM);
-  assert.deepEqual(codes(other.report), ["session-not-created"]);
-  assert.match(other.report.problems[0].message, /serves the workspace \/other/);
-  assert.equal(callsOf(ck, "joinSession").length, joins);
 });
 
 test("a session that Pi Roam no longer has is not created again", async (t) => {

@@ -190,7 +190,7 @@ file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`
 
 Pi Roam runs its sessions in the workers of a background server, so they have no window. The kit reaches the
 server through the private socket of [its plugin](../guides/run-sessions.md#set-up-pi-roam), which creates,
-lists, names, archives and restores sessions, and refuses a server whose plugin belongs to another root. A
+lists, names, archives and restores sessions of every workspace. A
 session is live while the server has it unarchived, also when its worker does not run, because the next message
 starts that. Stopping archives it. A deleted session is `blocked` and not replaced.
 

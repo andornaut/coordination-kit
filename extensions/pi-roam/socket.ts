@@ -1,6 +1,6 @@
 // The private socket for a session launcher: it creates, lists, names, archives and restores the
 // sessions of this server. The socket lies in the server's data folder, which only its user can
-// open. A connection sends one JSON line and gets one back: {"ok":true,"root",...} or
+// open. A connection sends one JSON line and gets one back: {"ok":true,...} or
 // {"ok":false,"error"}.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
@@ -40,23 +40,18 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import {
-  makeWorkspace,
-  OneThing,
-  serveSelections,
-  ServerRuntime,
-  Things,
-} from "@earendil-works/pi-roam/v1/server";
+import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
+import { workspaceRoot } from "./root.ts";
 
 const MAX_REQUEST = 64 * 1024;
 const REQUEST_MS = 60_000;
 const STOP_MS = 10_000;
 
-const Projects = coordinationKitPlugin.selection("projects", {
+export const Projects = coordinationKitPlugin.selection("projects", {
   depth: "everything",
   kinds: [Project],
   sort: [],
@@ -73,12 +68,13 @@ const text = (request: Request, key: string): string => {
   return value;
 };
 
-/** The live projects, wherever they are. */
-async function projects(pi: WorkspaceId, ctx: Root) {
+/** The rows of the registered selection NAME that are not archived, wherever they are. */
+export async function liveRows({ name }: { readonly name: string }, ctx: Root) {
+  const things = await ctx.get(Things, {});
   const { list, more } = await ctx.get(SelectionList, {
     screen: coordinationKitPlugin.id("socket"),
-    selection: Projects.name,
-    workspace: pi,
+    selection: name,
+    workspace: await things.pi({}, ctx),
   });
   // A list has rows only while it is followed.
   const followed = await list.watch(ctx);
@@ -87,11 +83,7 @@ async function projects(pi: WorkspaceId, ctx: Root) {
     while (list.value.moreAfter) {
       await more(ctx);
     }
-    return list.value.rows.map(({ name, parent, row }) => ({
-      name,
-      parent,
-      workspace: row as WorkspaceId,
-    }));
+    return [...list.value.rows];
   } finally {
     await followed.stop();
   }
@@ -136,6 +128,28 @@ async function offeredModel(
   return match.choice;
 }
 
+/** The live projects, wherever they are. */
+const projects = async (ctx: Root) =>
+  (await liveRows(Projects, ctx)).map(({ name, parent, row }) => ({
+    name,
+    parent,
+    workspace: row as WorkspaceId,
+  }));
+
+/** The project NAME below PI, unless its folder is in another workspace than FOLDER. */
+async function findProject(name: string, folder: string, pi: WorkspaceId, ctx: Root) {
+  for (const row of await projects(ctx)) {
+    if (row.name === name && row.parent === pi) {
+      const { location, model } = await nearestDefaults(row.workspace, ctx);
+      const root = location?.kind === "folder" ? workspaceRoot(location.location.folder) : null;
+      if (root === null || root === workspaceRoot(folder)) {
+        return { model, workspace: row.workspace };
+      }
+    }
+  }
+  return undefined;
+}
+
 async function create(request: Request, ctx: Root) {
   const folder = text(request, "folder");
   const name = text(request, "name");
@@ -149,12 +163,10 @@ async function create(request: Request, ctx: Root) {
   const things = await ctx.get(Things, {});
   const pi = await things.pi({}, ctx);
   const by = { kind: "person", person: await things.owner({}, ctx) } as const;
-  const found = (await projects(pi, ctx)).find((row) => row.name === project && row.parent === pi);
+  const found = await findProject(project, projectFolder, pi, ctx);
   // A project keeps the default model of the time when it was made, which can be none. A session
   // without a model takes its inputs and never answers.
-  const preset =
-    (found && (await nearestDefaults(found.workspace, ctx)).model) ??
-    (await nearestDefaults(pi, ctx)).model;
+  const preset = found?.model ?? (await nearestDefaults(pi, ctx)).model;
   const model =
     request.model === undefined
       ? preset
@@ -280,7 +292,7 @@ async function restore(request: Request, ctx: Root) {
   }
   // Pi Roam tells server code no archived session's place, and refuses a restore through another
   // one.
-  for (const parent of [...(await projects(pi, ctx)).map(({ workspace }) => workspace), pi]) {
+  for (const parent of [...(await projects(ctx)).map(({ workspace }) => workspace), pi]) {
     await move(parent, session, false, ctx).catch(() => undefined);
     if ((await archived()) === false) {
       return {};
@@ -324,9 +336,8 @@ function converse(connection: Socket, answer: (line: string) => Promise<object>)
   });
 }
 
-/** Serve the socket for the Coordination Kit root ROOT, or null, while the server is live. */
-export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string | null): void {
-  serveSelections(host, [Projects]);
+/** Serve the socket, for every workspace, while the server is live. */
+export function serveSocket(host: FacetHost<PiRoamPrincipal>): void {
   contribute(host, coordinationKitPlugin.id("socket"), (self) => {
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx: Context) => {
@@ -348,7 +359,7 @@ export function serveSocket(host: FacetHost<PiRoamPrincipal>, root: () => string
         } else {
           result = await answer();
         }
-        return { ok: true, root: root(), ...result };
+        return { ok: true, ...result };
       };
       const connections = new Set<Socket>();
       const server = createServer((connection) => {

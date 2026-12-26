@@ -114,12 +114,6 @@ export function piRoam(
     const reason = isRecord(reply) ? String(reply.error) : "unexpected reply";
     throw new Error(`Pi Roam server ${server} refused ${request.op}: ${reason}`);
   }
-  if (reply.root !== root) {
-    throw new Error(
-      `Pi Roam server ${server} serves the workspace ${String(reply.root)}. ` +
-        "Set harnesses.pi-roam.server to a server of this workspace",
-    );
-  }
   return reply;
 }
 

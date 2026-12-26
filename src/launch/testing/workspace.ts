@@ -240,7 +240,7 @@ export function workspace(
     }
   };
 
-  const { piRoam, roam } = fakePiRoam(root);
+  const { piRoam, roam } = fakePiRoam();
 
   const ports: Ports = {
     env: { HOME: join(root, "home") },

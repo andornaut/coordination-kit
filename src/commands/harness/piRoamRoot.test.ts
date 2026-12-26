@@ -1,34 +1,36 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { resolveRoot, ROOT_VARIABLE } from "../../../extensions/pi-roam/root.ts";
+import { rootCli, workspaceRoot } from "../../../extensions/pi-roam/root.ts";
+import { writeLink } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
 
-it("takes the Pi Roam plugin's root from its variable, else from the package's node_modules", () => {
+it("finds the workspace of each Pi Roam session from the session's folder", () => {
   const base = scratchDirectory("coordination-kit-pi-roam-root-");
-  const root = join(base, "root");
-  const pkg = join(root, "node_modules", "@andornaut", "coordination-kit");
-  const elsewhere = join(base, "kit", "node_modules", "@andornaut", "coordination-kit");
-  const other = join(base, "other");
-  for (const folder of [pkg, elsewhere, other]) {
+  const [one, two, project] = ["one", "two", "project"].map((name) => join(base, name));
+  for (const folder of [join(one!, "ada"), two!, join(project!, "src")]) {
     mkdirSync(folder, { recursive: true });
   }
-  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
-  writeFileSync(join(other, "coordination-kit.json"), "{}\n");
-  const set = (value: string) => ({ [ROOT_VARIABLE]: value });
-  expect(resolveRoot(pkg, {})).toEqual({ root });
-  expect(resolveRoot(pkg, set(""))).toEqual({ root });
-  expect(resolveRoot(elsewhere, {})).toEqual({
-    reason: `no coordination-kit.json beside the node_modules that holds ${elsewhere}`,
-  });
-  expect(resolveRoot(elsewhere, set(`${other}/`))).toEqual({ root: other });
-  // An invalid value never falls back to the package's root.
-  expect(resolveRoot(pkg, set("other"))).toEqual({
-    reason: `${ROOT_VARIABLE} other is not an absolute path`,
-  });
-  expect(resolveRoot(pkg, set(base))).toEqual({
-    reason: `${ROOT_VARIABLE} ${base} holds no coordination-kit.json`,
-  });
+  writeFileSync(join(one!, "coordination-kit.json"), "{}\n");
+  writeFileSync(join(two!, "coordination-kit.json"), "{}\n");
+  writeLink(project!, two!);
+  expect(workspaceRoot(join(one!, "ada"))).toBe(one);
+  expect(workspaceRoot(join(project!, "src"))).toBe(two);
+  expect(workspaceRoot(base)).toBeNull();
+  // A root that disappeared, and a link that cannot be read.
+  rmSync(join(two!, "coordination-kit.json"));
+  expect(workspaceRoot(project!)).toBeNull();
+  writeFileSync(join(project!, ".coordination-kit", "workspace.json"), "{");
+  expect(workspaceRoot(project!)).toBeNull();
+});
+
+it("relays with the CLI installed in the root, else with the plugin's own", () => {
+  const root = scratchDirectory("coordination-kit-pi-roam-cli-");
+  expect(rootCli(root, "/kit")).toBe("/kit/dist/cli.js");
+  const dist = join(root, "node_modules", "@andornaut", "coordination-kit", "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, "cli.js"), "");
+  expect(rootCli(root, "/kit")).toBe(join(dist, "cli.js"));
 });

@@ -25,7 +25,7 @@ function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
   for (const project of Object.values(layout.config.projects)) {
     mkdirSync(resolve(root, project.path), { recursive: true });
   }
-  const { piRoam, roam } = fakePiRoam(root);
+  const { piRoam, roam } = fakePiRoam();
   const tmux: string[][] = [];
   const commands = sessionCommands({
     codexThreadGroup: () => Promise.resolve({ directory: root, idle: true }),

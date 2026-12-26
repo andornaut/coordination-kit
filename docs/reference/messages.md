@@ -383,15 +383,14 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
 - Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
-  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves the
-  root that a nonempty `COORDINATION_KIT_PI_ROAM_ROOT` in the server's environment names, an
-  absolute path, and without it the root that holds the package, from the plugin's folder
-  `ROOT/node_modules/@andornaut/coordination-kit/extensions/pi-roam`. It relays nothing, reporting
-  the reason once, when the variable's value is not absolute or holds no `coordination-kit.json`,
-  with no fallback to the package's root, or, without the variable, when that root has none.
-  Commands ignore the variable, so one in a session's bash tool finds its root as any command does.
-  Every 5 seconds it reads [`session list`](commands.md#session-list), one run at a time, and keeps one
-  relay per `pi-roam` session of the root that exists on the server and is not archived. A
+  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
+  every root that its sessions are in. A session's root is the nearest folder, at or above the session's
+  folder, that holds a `coordination-kit.json` or a
+  [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
+  left alone. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and
+  keeps one relay per `pi-roam` session of the root that exists on the server and is not archived. Servers that share a
+  root each relay only their own sessions. A session with a relay stays with its root when it moves to another folder,
+  until the server restarts. A
   session that leaves the registry, is archived or is removed loses its relay, so it counts as
   stopped: its wakes are refused and [`session remove`](commands.md#session-remove) works. Its relay starts
   again when it is restored. A session whose worker only ended after idling keeps its relay. A
@@ -404,27 +403,27 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
   after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
   The new relay announces the wake again while its messages wait.
-- One Roam server serves one root. Pi Roam refuses a plugin name that two installed folders
-  claim, so installing the plugin of a second root on the same server turns the plugin off for
-  both, and neither relays. `pi-roam plugin remove FOLDER` with the second folder undoes it. To
-  give each workspace its own server, run `pi-roam --pi NAME`, which keeps its own data and
-  plugins under `NAME`.
+- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none. So opening a
+  session in a folder also runs the kit that is installed in that folder's workspace. When `session list` of a root fails, the
+  plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
+  the others. A root that disappears loses its relays.
+- One Roam server serves all workspaces with one installed plugin folder. Pi Roam refuses a plugin name that
+  two installed folders claim, so installing the plugin of a second root on the same server turns the plugin off for
+  both, and nothing is relayed. `pi-roam plugin remove FOLDER` with the second folder undoes it.
   `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
   over server restarts and `pi-roam plugin off` and `on`.
-- After a new package in the same folder or a change of the variable, run `pi-roam restart`, with
-  `--pi NAME` for a named server, in a shell with the variable as intended: the server takes the
-  environment of that shell, and `pi-roam apply` and `pi-roam plugin update` keep the running
-  plugin code. Other commands use a changed `dist/cli.js` at once, but each relay keeps the
-  `wake stream` process it started with until that restart.
+- After a new package in the same folder, run `pi-roam restart`, with `--pi NAME` for a named server: `pi-roam apply`
+  and `pi-roam plugin update` keep the running plugin code. Other commands use a changed `dist/cli.js` at once, but
+  each relay keeps the `wake stream` process it started with until that restart.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
-  gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
+  gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.
   The requests are `create` (`project`, `folder`, `name`, optional `projectFolder` and `model`;
   gives `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
   `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `archive`
   (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
   project with it). `create` uses the live Pi Roam project of that name below the Pi, which keeps its
-  folder, or makes it in `projectFolder`, an absolute path, else in `folder`, one request at a time;
+  folder, unless that folder is in another workspace than `projectFolder`. Otherwise it makes one in `projectFolder`, an absolute path, else in `folder`, one request at a time;
   the session opens in `folder`. A `projectFolder` that is not a nonempty absolute path is refused.
   `create` gives the session `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model,
   else the server's. It is refused when there is none, or when not exactly one provider offers `model`.

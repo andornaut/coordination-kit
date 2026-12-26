@@ -100,15 +100,17 @@ within the working directory is supported.
 
 ## Set up Pi Roam
 
-1. Choose the server. `default` is the one that plain `pi-roam` starts. A server
-   that already serves another workspace cannot serve this one: set
-   [`harnesses.pi-roam.server`](../reference/configuration.md#launch) to
-   another name.
+One server serves all workspaces, with one page and one sign-in. When it already serves another
+workspace, only step 4 is left.
+
+1. Choose the server. `default` is the one that plain `pi-roam` starts. For a separate server, set
+   [`harnesses.pi-roam.server`](../reference/configuration.md#launch) to another name.
 2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
    model provider there, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
-3. Install the plugin from the root:
+3. Install the plugin from the root of one workspace. A second copy, from another root, turns the plugin off
+   for all of them:
 
    ```sh
    pi-roam plugin install "$(npx --no-install coordination-kit harness extension pi-roam)" --pi SERVER
@@ -116,8 +118,13 @@ within the working directory is supported.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 
-After an update of Coordination Kit, run `pi-roam restart --pi SERVER`. `pi-roam apply`
-keeps the old plugin code.
+The page shows the sessions of each workspace in Pi Roam projects of their own: one named after the workspace,
+and one for each project with several roles. Two workspaces with an equal project name get two Pi Roam projects
+with that name, each in its own folder.
+
+After an update of Coordination Kit in the workspace that the plugin came from, run
+`pi-roam restart --pi SERVER`. `pi-roam apply` keeps the old plugin code. Before you delete that workspace, remove
+its plugin folder with `pi-roam plugin remove`, and install the plugin from another one.
 
 When a systemd user unit runs the server, use `systemctl --user restart UNIT` instead of
 `pi-roam restart`. The second starts a server outside the unit, and the unit then fails in a loop.

@@ -156,8 +156,7 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 - `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. In the
   root's directory name every other character becomes a hyphen; when that gives no valid name, the suffix is
   `workspace`.
-- A Pi Roam server serves one workspace, because its plugin belongs to one root. Its name has lower-case
-  letters, digits, `-` and `_`.
+- One Pi Roam server can serve several workspaces. Its name has lower-case letters, digits, `-` and `_`.
 - Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 
 ### Permission mode
