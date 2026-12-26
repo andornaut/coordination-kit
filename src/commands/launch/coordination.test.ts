@@ -84,12 +84,13 @@ it("lists the roles by address and the sessions by name, read anew on each call"
   expect(after.revision).toBe(before.revision + 1);
   expect(after.roles[`${GAME}/tech`]!.sessions).toEqual(["archie-tech", "archie-tech-codex"]);
 
-  expect(await coordination.transferLead([`${GAME}/tech`], "codex")).toEqual([
+  expect(await coordination.setLead([`${GAME}/tech`], "codex")).toEqual([
     {
       address: `${GAME}/tech`,
       harness: "codex",
       lead: "archie-tech-codex",
       previous: "archie-tech",
+      previousHarness: "claude",
     },
   ]);
   // The store asks the Codex app server, which does not run here, about the new conversation.

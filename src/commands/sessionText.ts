@@ -2,9 +2,9 @@
 import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
   JoinOutput,
+  LeadOutput,
   LeaveOutput,
   storeVibeEnd,
-  TransferOutput,
 } from "../store/sessions/service.ts";
 import type { MoveOutput } from "./move.ts";
 import type { RemoveOutput } from "./remove.ts";
@@ -45,12 +45,16 @@ export function leaveText({ address, lead, session }: LeaveOutput): string {
   ]);
 }
 
-export function transferText({ roles }: TransferOutput): string {
+/** The text of `session lead`, and of what `session start --lead` did to the leads. */
+export function leadText({ leads }: Pick<LeadOutput, "leads">): string {
   return textOf(
-    roles.map(({ address, harness, lead, previous }) =>
+    leads.flatMap(({ address, harness, lead, previous, previousHarness }) =>
       lead === previous
-        ? `${lead} (${harness}) already leads ${address}`
-        : `${lead} (${harness}) now leads ${address} instead of ${previous}`,
+        ? [`${lead} (${harness}) already leads ${address}`]
+        : [
+            `${lead} (${harness}) now leads ${address} instead of ${previous}`,
+            `If ${previous} runs, it keeps running; to stop it: session stop ${address} --harness ${previousHarness}`,
+          ],
     ),
   );
 }

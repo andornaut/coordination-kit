@@ -7,6 +7,7 @@ const SELECTION_OPTIONS = {
 } as const;
 export const START_OPTIONS = {
   ...SELECTION_OPTIONS,
+  lead: { type: "boolean" },
   trust: { multiple: true, type: "string" },
 } as const;
 const SELECT_OPTIONS = { ...SELECTION_OPTIONS, all: { type: "boolean" } } as const;

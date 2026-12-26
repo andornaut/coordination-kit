@@ -1,5 +1,5 @@
 // `session join` adds the calling session to a role, or resumes its membership, and records its
-// session start; `session leave` removes a session and `project transfer` changes a role's lead.
+// session start; `session leave` removes a session and `session lead` changes a role's lead.
 // Identity comes from the registry: a session is a harness and a conversation ID in one role.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -20,7 +20,7 @@ import {
   sessionWithConversation,
 } from "../../registry/sessions.ts";
 import { updateRegistry } from "../../registry/store.ts";
-import { harnessSession, registeredRecipient } from "../addresses.ts";
+import { registeredRecipient } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
 import { type Members, membersAt, takeInbox } from "../messages/messages.ts";
@@ -75,15 +75,16 @@ export interface LeaveOutput {
   readonly lead: string | null;
 }
 
-/** What `project transfer` prints. */
-export interface TransferOutput {
+/** What `session lead` prints. */
+export interface LeadOutput {
   readonly schema: 2;
-  readonly roles: readonly {
+  readonly leads: readonly {
     readonly address: string;
     readonly lead: string;
     readonly harness: Harness;
     /** The lead before: the same session when it already led. */
     readonly previous: string;
+    readonly previousHarness: Harness;
   }[];
 }
 
@@ -489,23 +490,35 @@ export async function storeLeave(
 }
 
 /**
- * `project transfer`: make the session of `harness` the lead in each of `roles`. All roles change
+ * `session lead`: make the session of `harness` the lead in each of `roles`. All roles change
  * or none. The messages the lead is offered go to the new one, which is woken for them; taken
  * messages, items and questions stay with their session.
  */
-export async function storeTransfer(
+export async function storeLead(
   context: StoreServiceContext,
   request: { readonly roles: readonly string[]; readonly harness: Harness },
-): Promise<TransferOutput> {
+): Promise<LeadOutput> {
   const registered = registry(context);
   const { harness } = request;
-  const result = request.roles.map((address) => ({
-    address,
-    harness,
-    lead: harnessSession(registered, address, harness).name,
-    previous: leadAt(registered, address)!.name,
-  }));
-  const changed = result.filter(({ lead, previous }) => lead !== previous);
+  const leads = request.roles.map((address) => {
+    const session = sessionOnHarness(registered, address, harness);
+    if (session === undefined) {
+      throw new ReasonedStoreError(
+        "session-missing",
+        `${address} has no ${harness} session; ` +
+          `session start ${address} --harness ${harness} --lead starts one and makes it the lead`,
+      );
+    }
+    const previous = leadAt(registered, address)!;
+    return {
+      address,
+      harness,
+      lead: session.name,
+      previous: previous.name,
+      previousHarness: previous.harness,
+    };
+  });
+  const changed = leads.filter(({ lead, previous }) => lead !== previous);
   if (changed.length > 0) {
     await withStore(context, async (store) => {
       updateRegistry(context.clock, context.layout, registered.revision, (draft) => {
@@ -520,5 +533,5 @@ export async function storeTransfer(
       }
     });
   }
-  return { roles: result, schema: 2 };
+  return { leads, schema: 2 };
 }

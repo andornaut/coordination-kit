@@ -45,7 +45,6 @@ import type {
   SessionSettings,
   StartRequest,
   StartResult,
-  TransferRequest,
   WorkspaceSettings,
 } from "../types.ts";
 import { workspaceLayout } from "../workspace.ts";
@@ -222,24 +221,30 @@ async function changeLeads(
   harness: Harness,
   report: StartResult[],
 ): Promise<{ leads: readonly LeadChange[]; problems: Problem[] }> {
-  const kept = (names: string[], reason: string) =>
+  const kept = (names: string[], reason: (address: string) => string) =>
     names.map((address) =>
-      problem("lead-not-changed", `the lead of the role did not change: ${reason}`, address),
+      problem(
+        "lead-not-changed",
+        `the lead of the role did not change: ${reason(address)}`,
+        address,
+      ),
     );
   const live = roles.filter((address) =>
     report.some((session) => session.address === address && session.state === "live"),
   );
   const problems = kept(
     roles.filter((address) => !live.includes(address)),
-    `its ${harness} session is not live. Run project transfer again once it is`,
+    (address) =>
+      `its ${harness} session is not live. Fix that, then run ` +
+      `session start ${address} --harness ${harness} --lead again`,
   );
   if (!live.length) {
     return { leads: [], problems };
   }
   try {
-    return { leads: await coordination.transferLead(live, harness), problems };
+    return { leads: await coordination.setLead(live, harness), problems };
   } catch (error) {
-    return { leads: [], problems: [...problems, ...kept(live, errorMessage(error))] };
+    return { leads: [], problems: [...problems, ...kept(live, () => errorMessage(error))] };
   }
 }
 
@@ -308,21 +313,6 @@ export async function runStart(ports: Ports, request: StartRequest): Promise<Rep
       startSessions(ports, settings, request),
     ),
   );
-}
-
-/**
- * Start the session of a harness in each role of REQUEST, and make those that are live the lead.
- */
-export async function runTransfer(
-  ports: Ports,
-  { addresses, harness, root }: TransferRequest,
-): Promise<{ leads: readonly LeadChange[]; report: Report }> {
-  const settings = readWorkspaceSettings(root);
-  const request = { addresses, harness, names: [], root, trust: [] };
-  const { leads = [], ...started } = await withWorkspaceLifecycle(workspaceLayout({ root }), () =>
-    startSessions(ports, settings, request, "start", harness),
-  );
-  return { leads, report: lifecycleReport(started) };
 }
 
 /** The directories of ADDRESS that HARNESS can ask to trust. */
@@ -475,15 +465,14 @@ async function resumeWakes(
 
 /**
  * As runStart, under the lifecycle lock of the caller. It is also the recovery after a crash, so it
- * relies on no record of an earlier process. The sessions of the harness LEAD become the leads.
+ * relies on no record of an earlier process.
  */
 export async function startSessions(
   ports: Ports,
   settings: WorkspaceSettings,
   request: StartRequest,
   launchReason: MessageReason = "start",
-  lead?: Harness,
-): Promise<LifecycleReport<StartResult> & { leads?: readonly LeadChange[] }> {
+): Promise<LifecycleReport<StartResult>> {
   const { coordination } = ports;
   const { root } = request;
   const env = ports.env ?? process.env;
@@ -548,7 +537,10 @@ export async function startSessions(
   // After the launches and the runner, because a scheduled regroup waits a bounded time for the
   // lock.
   const report = settled.map((result) => scheduleBusy(context, result));
-  const change = lead === undefined ? null : await changeLeads(ports, roles, lead, report);
+  const change =
+    request.lead === true && request.harness !== undefined
+      ? await changeLeads(ports, roles, request.harness, report)
+      : null;
   const led = change?.leads.length
     ? sessionContext(ports, settings, coordination.sessionList(), launchReason)
     : context;

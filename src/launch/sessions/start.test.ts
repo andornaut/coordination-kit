@@ -17,7 +17,7 @@ import { codes, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
 import { blockedProblems } from "./lifecycleReport.ts";
 import { runRegroup } from "./regroup.ts";
-import { runStart, runTransfer } from "./start.ts";
+import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 
 const regroup = command(runRegroup);
@@ -117,7 +117,7 @@ test("start resumes the harness's session of a role and leaves other harnesses a
   );
 });
 
-test("a transfer makes the session that it starts the lead once it is live, and tells the role", async (t) => {
+test("a start with --lead makes its session the lead once it is live, and tells the role", async (t) => {
   const { ck, frontend, launches, ports, root, run, sent, state } = workspace(t, (dir) => [
     role("ada", { cwd: join(dir, "ada") }),
     role("ops", { cwd: dir }),
@@ -128,25 +128,35 @@ test("a transfer makes the session that it starts the lead once it is live, and 
   ports.codexThreadStart = async () => {
     throw new Error("Codex is out");
   };
-  const transfer = () => runTransfer(ports, { addresses: ["ada"], harness: "codex", root });
-  const failed = await transfer();
-  assert.deepEqual(codes(failed.report), ["session-not-created", "lead-not-changed"]);
-  assert.deepEqual([failed.report.ok, failed.leads, leads()], [false, [], ["ada", "ops"]]);
-  assert.deepEqual(callsOf(ck, "transferLead"), []);
+  const lead = () =>
+    runStart(ports, {
+      addresses: ["ada"],
+      harness: "codex",
+      lead: true,
+      names: [],
+      root,
+      trust: [],
+    });
+  const failed = await lead();
+  assert.deepEqual(codes(failed), ["session-not-created", "lead-not-changed"]);
+  assert.deepEqual([failed.ok, failed.leads, leads()], [false, [], ["ada", "ops"]]);
+  assert.deepEqual(callsOf(ck, "setLead"), []);
 
   Object.assign(ports, { codexThreadStart: createThread });
   const before = sent.length;
-  const done = await transfer();
-  assert.ok(done.report.ok, JSON.stringify(done.report.problems));
+  const done = await lead();
+  assert.ok(done.ok, JSON.stringify(done.problems));
   const change = { address: "ada", harness: "codex", lead: "ada-2" };
-  assert.deepEqual(done.leads, [{ ...change, previous: "ada" }]);
+  assert.deepEqual(done.leads, [{ ...change, previous: "ada", previousHarness: "claude" }]);
   assert.deepEqual(leads(), ["ada-2", "ops"]);
   assert.ok(frontend("ada").running);
   // The new session's instructions, and then the change of the lead for both.
   assert.equal(sent.length, before + 3);
 
   const count = launches().length;
-  assert.deepEqual((await transfer()).leads, [{ ...change, previous: "ada-2" }]);
+  assert.deepEqual((await lead()).leads, [
+    { ...change, previous: "ada-2", previousHarness: "codex" },
+  ]);
   assert.deepEqual([launches().length, sent.length], [count, before + 3]);
 });
 

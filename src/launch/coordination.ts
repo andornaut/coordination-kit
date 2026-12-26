@@ -103,13 +103,14 @@ export interface StoredMessage {
 }
 
 /**
- * The LEAD of ADDRESS after a transfer, and the one before, which is the same when it led already.
+ * The LEAD of ADDRESS after a change, and the one before, which is the same when it led already.
  */
 export interface LeadChange {
   readonly address: string;
   readonly harness: Harness;
   readonly lead: string;
   readonly previous: string;
+  readonly previousHarness: Harness;
 }
 
 export interface Coordination {
@@ -121,7 +122,7 @@ export interface Coordination {
     session: Pick<SessionEntry, "conversation" | "address" | "harness">,
   ) => Promise<Work & { readonly name: string }>;
   /** Make the session of HARNESS the lead of each of ADDRESSES, or of none. */
-  transferLead: (roles: readonly string[], harness: Harness) => Promise<readonly LeadChange[]>;
+  setLead: (roles: readonly string[], harness: Harness) => Promise<readonly LeadChange[]>;
   /** Move the Codex session NAME to the conversation that a proven reset started. */
   rebindSession: (reset: { name: string; from: string; to: string }) => Promise<void>;
   /** Store a message to SESSION once for each KEY, and wake the session. */

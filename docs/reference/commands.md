@@ -22,12 +22,12 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`status`](#status)                                                                                     | Reports questions, messages, sessions, work and the runner         |
 | `help`                                                                                                  | Prints the help of a command or topic                              |
 | [`project add`](#project-add), [`remove`](#project-remove), [`rename`](#project-rename-and-role-rename) | Change the projects                                                |
-| [`project transfer`](#project-transfer)                                                                 | Changes which harness leads                                        |
 | [`role add`](#role-add), [`rename`](#project-rename-and-role-rename)                                    | Change the roles of a project                                      |
 | [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux                                               |
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
+| [`session lead`](#session-lead)                                                                         | Changes which harness leads                                        |
 | [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
 | [`msg send`](#msg-send), [`inbox`](#msg-inbox), [`show`](#msg-show)                                     | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
@@ -494,23 +494,6 @@ settle}`, for the operator to settle afterwards:
 | `question` | question ID | A role of the project has a pending question.                   | `question answer ID, or question cancel ID` |
 | `message`  | message ID  | A message to a role of the project is not closed, taken or not. | `msg close ID`                              |
 
-### project transfer
-
-```text
-coordination-kit project transfer ADDRESS... --harness claude|codex|pi|pi-roam|vibe
-```
-
-Makes the session of that harness the lead at each address, and of every role of a `PROJECT`. Where the harness has
-no session, it creates and starts one, and a stopped one is started, as [`session start`](#session-start)
-does. The former lead keeps running and comes next after the new one. What a session took, its items and its
-questions stay with it, and the messages that no session has taken go to the new lead, which is woken for
-them.
-
-The JSON is that of `session start` plus `roles: [{address, lead, harness, previous}]`, where `previous`
-equals `lead` when that session led already. A lead that stays as it was, because the new session is not live,
-is the problem `lead-not-changed`. `registry-conflict` means that the registry changed meanwhile; run the
-command again.
-
 ### role add
 
 ```text
@@ -651,7 +634,7 @@ A session is a harness and a conversation ID. It works at one [address](#address
 session per harness, and has a name unique in the workspace: the base name of its role, else `BASE-HARNESS`
 when another session has that. The base is the project ID for a project with one role and `SHORT-ROLE` for a project with
 several. The name stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is
-the session that joined first, unless [`project transfer`](#project-transfer) chose another. Stopping a session does
+the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
 not remove it, so its next start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
@@ -790,6 +773,23 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
+### session lead
+
+```text
+coordination-kit session lead ADDRESS... --harness claude|codex|pi|pi-roam|vibe
+```
+
+Makes the session of that harness the lead at each address, and of every role of a `PROJECT`. It changes the registry
+only and starts nothing. Where a role has no session on that harness, it changes no lead and is refused with
+`session-missing`, whose `reason` gives the command that starts one: [`session start --lead`](#session-start). The
+former lead keeps running and comes next after the new one; `session stop ADDRESS --harness OLD` stops it. What a
+session took, its items and its questions stay with it, and the messages that no session has taken go to the new lead,
+which is woken for them.
+
+The JSON is `{schema: 2, leads: [{address, lead, harness, previous, previousHarness}]}`, where `previous` equals
+`lead` when that session led already. `registry-conflict` means that the registry changed meanwhile; run the command
+again.
+
 ### Codex control socket
 
 Wakes, `session list` and `status` use `$CODEX_CONTROL_SOCKET` when it is set, else
@@ -817,12 +817,17 @@ after its turn. The `state` is then `scheduled`, `detachedOutput` names the file
 
 ```text
 coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
+coordination-kit session start ADDRESS... --harness HARNESS --lead [--trust PATH]...
 coordination-kit session start [ADDRESS...] --session NAME... [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
 and fails when the addresses have no session. With `--harness` it creates one at each address that has none on
 that harness. Running sessions stay as they are, so it is also the command after a reboot or a crash.
+
+With `--lead` each of those sessions that is live then becomes the lead of its role, as [`session lead`](#session-lead)
+does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
+`lead-not-changed`. Without `--lead` no lead changes.
 
 Without `ADDRESS` or `--session` it takes every address, and also starts the delivery runner when the
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,
@@ -956,7 +961,7 @@ fix as `subject`:
 | `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                      |
 | `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                     |
 | `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit, one whose `package.json` cannot be read, or one outside the accepted versions.                                                            |
-| `lead-not-changed`                                 | `project transfer` left the lead as it was.                                                                                                                                                         |
+| `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |

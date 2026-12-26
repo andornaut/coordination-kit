@@ -184,14 +184,14 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       }
       return { name, items, lost };
     },
-    transferLead: async (roles, harness) =>
+    setLead: async (roles, harness) =>
       roles.map((address) => {
         const { sessions } = roleAt(address);
-        const previous = sessions[0]!.name;
+        const { harness: previousHarness, name: previous } = sessions[0]!;
         const at = sessions.findIndex((member) => member.harness === harness);
         sessions.unshift(...sessions.splice(at, 1));
         state.revision++;
-        return { address, harness, lead: sessions[0]!.name, previous };
+        return { address, harness, lead: sessions[0]!.name, previous, previousHarness };
       }),
     rebindSession: async ({ from, name, to }) => {
       const member = state.roles

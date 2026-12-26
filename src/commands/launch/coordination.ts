@@ -14,7 +14,7 @@ import { readAttention, selectedRoles } from "../../status/collect.ts";
 import { storeSend } from "../../store/messages/service.ts";
 import { withoutSession } from "../../store/sessions/identity.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
-import { storeRecordJoin, storeTransfer } from "../../store/sessions/service.ts";
+import { storeLead, storeRecordJoin } from "../../store/sessions/service.ts";
 import { extensionPath } from "../harness/extension.ts";
 import { sessionCheck } from "../sessionCheck.ts";
 import { sessionList } from "../sessionList.ts";
@@ -80,6 +80,7 @@ export function coordinationOf(caller: Io, root: string): Coordination {
       const { env, layout } = context();
       return launchSessions(layout, env);
     },
+    setLead: async (roles, harness) => (await storeLead(context(), { harness, roles })).leads,
     setWakesPaused: async (paused) => {
       const at = context();
       await (paused ? setWorkspaceWakePaused(at.layout, true) : resumeWakes(at));
@@ -89,8 +90,6 @@ export function coordinationOf(caller: Io, root: string): Coordination {
       const { pendingQuestions, store } = readAttention(layout, selectedRoles(layout, []));
       return { ...store, pendingQuestions: pendingQuestions ?? [] };
     },
-    transferLead: async (roles, harness) =>
-      (await storeTransfer(context(), { harness, roles })).roles,
     wakesPaused: () => workspaceWakePaused(context().layout),
   };
 }

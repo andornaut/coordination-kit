@@ -17,7 +17,8 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 ### Roles
 
 - A role has at most one session of each harness (wk-0043). The first is the lead (wk-0020), and
-  `project transfer` hands the lead to another harness, whose session it starts or creates when none runs (ck-0287).
+  `session lead` makes the session of another harness the lead. `session start --lead` starts or creates it first
+  (ck-0289).
 - No harness is a default or preferred (wk-0020). A plain `session start` resumes each session on its own harness
   (wk-0025).
 - A work item belongs to a session only while that session runs. After a stop or a crash another session

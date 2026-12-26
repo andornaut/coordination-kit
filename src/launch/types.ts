@@ -245,15 +245,8 @@ export interface Request extends Selection {
 export interface StartRequest extends Request {
   /** The directories that the user agrees to trust. */
   trust: string[];
-}
-
-/**
- * What `project transfer` starts: the session of a harness in each role of ADDRESSES, to lead it.
- */
-export interface TransferRequest {
-  root: string;
-  addresses: string[];
-  harness: Harness;
+  /** Make the sessions of HARNESS that are live the leads of their roles. */
+  lead?: boolean;
 }
 
 export interface ObserveRequest {

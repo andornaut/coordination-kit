@@ -547,7 +547,7 @@ describe("one session per harness", () => {
   });
 });
 
-describe("project transfer", () => {
+describe("session lead", () => {
   const leads = (layout: ReturnType<typeof setup>["layout"], address: string) =>
     readRegistry(layout)
       .sessions.filter((session) => session.address === address)
@@ -559,10 +559,18 @@ describe("project transfer", () => {
     await kit("msg", "inbox");
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
     const { id } = (sent.json as { message: { id: string } }).message;
-    expect(await tech("project", "transfer", KIT, "--harness", "codex")).toMatchObject({
+    expect(await tech("session", "lead", KIT, "--harness", "codex")).toMatchObject({
       code: EXIT_OK,
       json: {
-        roles: [{ address: KIT, harness: "codex", lead: "art-kit-codex", previous: KIT }],
+        leads: [
+          {
+            address: KIT,
+            harness: "codex",
+            lead: "art-kit-codex",
+            previous: KIT,
+            previousHarness: "claude",
+          },
+        ],
         schema: 2,
       },
     });
@@ -579,22 +587,36 @@ describe("project transfer", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("project", "transfer", KIT, "--harness", "codex");
+    await operator("session", "lead", KIT, "--harness", "codex");
     expect(wakes()).toBe(before + 1);
   });
 
   it("moves the lead in each role named and repeats without a write", async () => {
     const { base, layout, root } = setup();
     const operator = textAt(root, base, { PATH: process.env.PATH });
-    const transfer = () =>
-      operator("project", "transfer", KIT, `${GAME}/art`, "--harness", "codex");
-    expect(await transfer()).toBe(
+    const lead = () => operator("session", "lead", KIT, `${GAME}/art`, "--harness", "codex");
+    expect(await lead()).toBe(
       "art-kit-codex (codex) now leads art-kit instead of art-kit\n" +
+        "If art-kit runs, it keeps running; to stop it: session stop art-kit --harness claude\n" +
         "archie-art (codex) already leads archies-dog-walks/art\n",
     );
     const { revision } = readRegistry(layout);
-    expect(await transfer()).toContain("art-kit-codex (codex) already leads art-kit\n");
+    expect(await lead()).toContain("art-kit-codex (codex) already leads art-kit\n");
     expect(readRegistry(layout).revision).toBe(revision);
+  });
+
+  it("changes no lead when one role has no session on the harness", async () => {
+    const { layout, operator } = setup();
+    const before = readRegistry(layout);
+    expect(
+      await operator("session", "lead", KIT, TECH_ADDRESS, "--harness", "codex"),
+    ).toMatchObject({
+      code: EXIT_REFUSED,
+      err: expect.stringContaining(
+        `${TECH_ADDRESS} has no codex session; session start ${TECH_ADDRESS} --harness codex --lead `,
+      ) as string,
+    });
+    expect(readRegistry(layout)).toEqual(before);
   });
 
   it.each([
@@ -604,7 +626,7 @@ describe("project transfer", () => {
     [[KIT, "--harness", "emacs"]],
     [[KIT, "--session", KIT]],
   ])("refuses the arguments %j as usage", async (args) => {
-    expect((await setup().operator("project", "transfer", ...args)).code).toBe(EXIT_USAGE);
+    expect((await setup().operator("session", "lead", ...args)).code).toBe(EXIT_USAGE);
   });
 });
 

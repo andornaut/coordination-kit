@@ -48,7 +48,7 @@ Configuration and events name addresses, never conversation IDs. Only these writ
   recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
 - [`session leave`](commands.md#session-leave) removes a session.
-- [`project transfer`](commands.md#project-transfer) moves a session before the others of its role, which makes it the lead.
+- [`session lead`](commands.md#session-lead) moves a session before the others of its role, which makes it the lead.
 - [`project rename` and `role rename`](commands.md#project-rename-and-role-rename) change each session's
   `address`; [`project remove`](commands.md#project-remove) removes the project's sessions, and
   [`project add --move`](commands.md#projects-of-another-workspace) brings those of another workspace.

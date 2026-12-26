@@ -1,20 +1,31 @@
-// `session join`, `session leave` and `session end`. A refusal prints one stderr
+// `session join`, `session leave`, `session lead` and `session end`. A refusal prints one stderr
 // line and exits 3, a transient failure exits 1 and a usage error exits 2.
 import { readFileSync } from "node:fs";
 
+import { resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import { readRegistry } from "../../registry/store.ts";
 import {
   type JoinOutput,
   storeJoin,
+  storeLead,
   storeLeave,
   storeRecordJoin,
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import { conversationId, harnessName, text, Usage, verbFamily } from "../args.ts";
+import {
+  conversationId,
+  HARNESS_OPTIONS,
+  harnessName,
+  required,
+  text,
+  Usage,
+  verbFamily,
+} from "../args.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
-import { endText, joinText, leaveText } from "../sessionText.ts";
+import { endText, joinText, leadText, leaveText } from "../sessionText.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -81,6 +92,24 @@ export const sessionLeave: Handler = storeVerb(
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   leaveText,
   ["[SESSION]"],
+);
+
+/** `session lead ADDRESS... --harness HARNESS`: the harness's session leads each role addressed. */
+export const sessionLead: Handler = storeVerb(
+  "session lead",
+  HARNESS_OPTIONS,
+  (context, values, addresses) => {
+    const harness = harnessName(required(values, "harness"));
+    const { config } = context.layout;
+    const roles = resolveTargetList(
+      config.projects,
+      addresses,
+      () => readRegistry(context.layout).sessions,
+    );
+    return storeLead(context, { harness, roles });
+  },
+  leadText,
+  ["ADDRESS..."],
 );
 
 /** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */

@@ -99,53 +99,60 @@ it("prints a report as text, with its problems on stderr", async () => {
   expect(err).toMatch(/^error: .*\n$/u);
 });
 
-it("transfers the lead to a session that it starts first", async () => {
+it("makes the sessions that it starts the leads with --lead", async () => {
   const { names, roam, run } = setup();
   await run("sessionStart", [`${GAME}/art`, "--harness", "pi-roam"]);
-  const args = [ADDRESS, `${GAME}/art`, "--harness", "pi-roam"];
-  const { code, json } = await run("projectTransfer", args);
+  const args = [ADDRESS, `${GAME}/art`, "--harness", "pi-roam", "--lead"];
+  const { code, json } = await run("sessionStart", args);
   expect(json.problems).toEqual([]);
   expect(code).toBe(EXIT_OK);
   expect(json).toMatchObject({
-    roles: [
+    leads: [
       {
         address: ADDRESS,
         harness: "pi-roam",
         lead: "archie-tech-pi-roam",
         previous: "archie-tech",
+        previousHarness: "claude",
       },
       { address: `${GAME}/art`, lead: "archie-art-pi-roam", previous: "archie-art" },
     ],
-    schema: 2,
-    sessions: [{ action: "created", name: "archie-tech-pi-roam" }],
+    sessions: [
+      { action: "kept", name: "archie-art-pi-roam" },
+      { action: "created", name: "archie-tech-pi-roam" },
+    ],
   });
   expect(roam.sessions.size).toBe(2);
   expect(names(ADDRESS)).toEqual(["archie-tech-pi-roam", "archie-tech"]);
-  // Now each role has the session, so nothing starts.
-  expect((await run("projectTransfer", args, "text")).out).toBe(
+  expect((await run("sessionStart", args, "text")).out).toContain(
     `archie-tech-pi-roam (pi-roam) already leads ${ADDRESS}\n` +
       `archie-art-pi-roam (pi-roam) already leads ${GAME}/art\n`,
   );
 });
 
-it("keeps the lead when the session of the transfer does not start", async () => {
+it("keeps the lead when the session does not start", async () => {
   const { names, roam, run } = setup();
   roam.failure = "its socket does not answer";
-  const { code, json } = await run("projectTransfer", [ADDRESS, "--harness", "pi-roam"]);
+  const { code, json } = await run("sessionStart", [ADDRESS, "--harness", "pi-roam", "--lead"]);
   expect(code).toBe(EXIT_INVALID);
-  expect(json.roles).toEqual([]);
+  expect(json.leads).toEqual([]);
   expect(json.problems.map((found: { code: string }) => found.code)).toContain("lead-not-changed");
   expect(names(ADDRESS)).toEqual(["archie-tech"]);
 });
 
 it("starts a missing session in a root without launch settings", async () => {
   const { names, run } = setup(null);
-  expect((await run("projectTransfer", [ADDRESS, "--harness", "pi-roam"])).code).toBe(EXIT_OK);
+  expect((await run("sessionStart", [ADDRESS, "--harness", "pi-roam", "--lead"])).code).toBe(
+    EXIT_OK,
+  );
   expect(names(ADDRESS)).toEqual(["archie-tech-pi-roam", "archie-tech"]);
 });
 
 it.each([
   ["sessionStart", ["--session", "archie-tech", "--harness", "claude"], /cannot be combined/u],
+  ["sessionStart", ["--session", "archie-tech", "--lead"], /--lead cannot be combined/u],
+  ["sessionStart", [ADDRESS, "--lead"], /--lead needs ADDRESS and --harness/u],
+  ["sessionStart", ["--harness", "claude", "--lead"], /--lead needs ADDRESS and --harness/u],
   ["sessionStop", [], /ADDRESS, --session, --harness or --all is required/u],
   ["sessionRestart", ["--now"], /is required/u],
   ["sessionRegroup", ["--all", ADDRESS], /--all cannot be combined/u],

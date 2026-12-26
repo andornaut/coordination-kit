@@ -117,14 +117,6 @@ export const SPECS = {
       "rename a project in the configuration, the registry, the store's history and AGENTS.md, and its " +
       "instructions file",
   },
-  "project transfer": {
-    forms: [["ADDRESS...", "harness"]],
-    options: HARNESS_OPTIONS,
-    summary:
-      "make the session of a harness the lead in every role of each project (PROJECT) and in each role " +
-      "(PROJECT/ROLE) named; it starts the session in a role that has none",
-    values: { harness: HARNESS_NAMES },
-  },
   "project remove": {
     forms: [["PROJECT"]],
     options: {},
@@ -176,16 +168,27 @@ export const SPECS = {
       "sessions; needs no session",
     values: { harness: HARNESS_NAMES },
   },
+  "session lead": {
+    forms: [["ADDRESS...", "harness"]],
+    options: HARNESS_OPTIONS,
+    summary:
+      "make the session of a harness the lead in every role of each project (PROJECT) and in each role " +
+      "(PROJECT/ROLE) named, or in none when one has no session of it; it starts and stops nothing, so the " +
+      "former lead keeps running until session stop ADDRESS --harness OLD",
+    values: { harness: HARNESS_NAMES },
+  },
   "session start": {
     forms: [
       ["[ADDRESS...]", "harness?", "trust?"],
+      ["ADDRESS...", "harness", "lead", "trust?"],
       ["[ADDRESS...]", "session", "trust?"],
     ],
     options: START_OPTIONS,
     summary:
       "start the sessions of every role, or of the projects (PROJECT) and roles (PROJECT/ROLE) named, in tmux " +
       "and resume their conversations, or keep those that run; --harness starts only its sessions " +
-      "and creates one in each role that has none; --trust agrees that the harness trusts a " +
+      "and creates one in each role that has none; --lead then makes those the leads, and a former lead " +
+      "keeps running until session stop ADDRESS --harness OLD; --trust agrees that the harness trusts a " +
       "directory; without a selection it also starts a managed delivery runner",
     values: { harness: HARNESS_NAMES, session: "NAME", trust: "PATH" },
   },

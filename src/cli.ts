@@ -26,7 +26,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { sessionEnd, sessionJoin, sessionLeave } from "./commands/store/session.ts";
+import { sessionEnd, sessionJoin, sessionLead, sessionLeave } from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -134,7 +134,6 @@ const USAGE = [
   "",
 ].join("\n");
 const {
-  projectTransfer,
   sessionInstruct,
   sessionObserve,
   sessionRegroup,
@@ -154,7 +153,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "project add": projectAdd,
   "project remove": projectRemove,
   "project rename": projectRename,
-  "project transfer": projectTransfer,
   "question answer": questionAnswer,
   "question cancel": questionCancel,
   "question list": questionList,
@@ -164,6 +162,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "session end": sessionEnd,
   "session instruct": sessionInstruct,
   "session join": sessionJoin,
+  "session lead": sessionLead,
   "session leave": sessionLeave,
   "session list": sessionListCommand,
   "session observe": sessionObserve,

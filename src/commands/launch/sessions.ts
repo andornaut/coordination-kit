@@ -1,6 +1,5 @@
 // `session start`, `session stop`, `session restart`, `session regroup`, `session instruct` and
-// `session observe`, and `project transfer`, which starts the session that a role does not have.
-import { resolveTargetList } from "../../core/address.ts";
+// `session observe`.
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import {
@@ -13,15 +12,11 @@ import {
   runRestart,
   runStart,
   runStop,
-  runTransfer,
   type Selection,
   type SystemPorts,
 } from "../../launch/index.ts";
-import { sessionsAt } from "../../registry/sessions.ts";
-import { readRegistry } from "../../registry/store.ts";
-import { storeTransfer, type TransferOutput } from "../../store/sessions/service.ts";
+import type { LeadOutput } from "../../store/sessions/service.ts";
 import {
-  HARNESS_OPTIONS,
   harnessName,
   required,
   text,
@@ -30,8 +25,7 @@ import {
   verbFamily,
   wellFormed,
 } from "../args.ts";
-import { transferText } from "../sessionText.ts";
-import { storeContext } from "../store/context.ts";
+import { leadText } from "../sessionText.ts";
 import { coordinationOf } from "./coordination.ts";
 import {
   INSTRUCT_OPTIONS,
@@ -69,9 +63,12 @@ function explicitSelection(values: Values, addresses: readonly string[]): Select
   return selected;
 }
 
-/** What a transfer did, with the report of its start when it started sessions. */
-type Transfer = TransferOutput | (LaunchReport & TransferOutput);
-const withStart = (result: Transfer): result is LaunchReport & TransferOutput => "ok" in result;
+/** A report as text, after what a start did to the leads. */
+function reportText(report: LaunchReport): Rendered {
+  const { err, out } = causeText(report);
+  const { leads = [] } = report as Partial<LeadOutput>;
+  return { err, out: (leads.length === 0 ? "" : leadText({ leads })) + out };
+}
 
 /** The handlers, with `system` in place of the real processes, tmux and harnesses in a test. */
 export function sessionCommands(system: SystemPorts = {}) {
@@ -82,7 +79,6 @@ export function sessionCommands(system: SystemPorts = {}) {
     coordination: coordinationOf(io, root),
   });
   const verb = verbFamily((io, root) => ({
-    context: storeContext(io, root),
     ports: portsOf(io, root),
     root,
   }));
@@ -101,7 +97,7 @@ export function sessionCommands(system: SystemPorts = {}) {
       command,
       options,
       ({ ports, root }, values, addresses) => action(ports, root, values, addresses),
-      causeText,
+      reportText,
       ["[ADDRESS...]"],
       ({ ok }) => (ok ? undefined : "problems"),
     );
@@ -112,37 +108,6 @@ export function sessionCommands(system: SystemPorts = {}) {
     root,
   });
   return {
-    /**
-     * `project transfer ADDRESS... --harness HARNESS`: the harness's session leads each role
-     * addressed.
-     */
-    projectTransfer: verb(
-      "project transfer",
-      HARNESS_OPTIONS,
-      async ({ context, ports, root }, values, addresses): Promise<Transfer> => {
-        const { config } = context.layout;
-        const harness = harnessName(required(values, "harness"));
-        const registry = readRegistry(context.layout);
-        const roles = resolveTargetList(config.projects, addresses, () => registry.sessions);
-        const missing = roles.filter(
-          (address) =>
-            !sessionsAt(registry, address).some((session) => session.harness === harness),
-        );
-        if (missing.length === 0) {
-          return storeTransfer(context, { harness, roles });
-        }
-        const { leads, report } = await runTransfer(ports, { addresses: missing, harness, root });
-        const others = roles.filter((address) => !missing.includes(address));
-        const transferred = await storeTransfer(context, { harness, roles: others });
-        return { ...report, roles: [...leads, ...transferred.roles], schema: 2 as const };
-      },
-      (result): Rendered => {
-        const started = withStart(result) ? causeText(result) : { err: "", out: "" };
-        return { err: started.err, out: started.out + transferText(result) };
-      },
-      ["ADDRESS..."],
-      (result) => (withStart(result) && !result.ok ? "problems" : undefined),
-    ),
     sessionInstruct: sessions(
       "session instruct",
       INSTRUCT_OPTIONS,
@@ -174,12 +139,19 @@ export function sessionCommands(system: SystemPorts = {}) {
     ),
     sessionStart: sessions("session start", START_OPTIONS, (ports, root, values, addresses) => {
       const selected = selection(values, addresses);
+      const lead = values.lead === true;
+      if (lead && selected.names.length > 0) {
+        throw new Usage("--lead cannot be combined with --session");
+      }
+      if (lead && (selected.harness === undefined || addresses.length === 0)) {
+        throw new Usage("--lead needs ADDRESS and --harness");
+      }
       if (selected.harness !== undefined && selected.names.length > 0) {
         throw new Usage(
           "--harness creates sessions in a role, so it cannot be combined with --session",
         );
       }
-      return runStart(ports, { ...selected, root, trust: list(values, "trust") });
+      return runStart(ports, { ...selected, lead, root, trust: list(values, "trust") });
     }),
     sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>
       runStop(ports, stopRequest(root, values, addresses)),

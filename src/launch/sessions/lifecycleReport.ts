@@ -1,5 +1,6 @@
 // The report that start, stop and restart share.
 import type { Json } from "../../core/validate.ts";
+import type { LeadChange } from "../coordination.ts";
 import type { RunnerResult } from "../delivery/deliveryRunner.ts";
 import { type Problem, problem, type ProblemCode } from "../problems.ts";
 import { type Report, reported } from "../report.ts";
@@ -10,6 +11,8 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
   sessions: S[];
   runner: RunnerResult | null;
   wakes: Json | null;
+  /** The leads after a start with --lead. */
+  leads?: readonly LeadChange[];
   /**
    * The output file of the detached process that does the command or a regroup; see runDetached.
    */
@@ -23,6 +26,7 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
  */
 export function lifecycleReport({
   detachedOutput,
+  leads,
   problems,
   runner,
   sessions,
@@ -32,6 +36,7 @@ export function lifecycleReport({
     sessions: sessions.map((session) => reportedSession(session)),
     runner,
     wakes,
+    ...(leads ? { leads } : {}),
     ...(detachedOutput ? { detachedOutput } : {}),
     problems,
     warnings: [],

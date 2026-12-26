@@ -1,7 +1,7 @@
 // Roles and their sessions in the registry. A session's name is its role's base, else
 // `BASE-HARNESS` when another session has that; the base is the project ID for a project with one
 // role and `SHORT-ROLE` for a project with several. The lead is the role's first session in the
-// registry: the first to join, unless `project transfer` chose another.
+// registry: the first to join, unless `session lead` chose another.
 import { splitAddress } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
