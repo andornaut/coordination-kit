@@ -1,7 +1,7 @@
 // What every form of `init` does at a checkout: file checks, the init lock, and role
 // instructions.
 import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { namedRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
 import {
@@ -37,7 +37,8 @@ export function primaryCheckout(git: GitRunner, path: string, reason: string): s
 
 /** The checkout that the argument PATH names. */
 export function projectCheckout(git: GitRunner, path: string): string {
-  const reason = `${path} is not the top of a primary Git checkout`;
+  const reason =
+    "PATH is not the top of a primary Git checkout: use the top of the primary checkout";
   if (!existsSync(path) || !statSync(path).isDirectory()) {
     throw new ReasonedStoreError("checkout-not-primary", reason);
   }
@@ -57,7 +58,10 @@ export const CONFIG_CHANGED = `${CONFIG_FILE_NAME} changed during init: run init
 export function regularFile(path: string): boolean {
   try {
     if (!lstatSync(path).isFile()) {
-      throw new ReasonedStoreError("path-conflict", `${basename(path)} is not a regular file`);
+      throw new ReasonedStoreError(
+        "path-conflict",
+        "the managed file is not a regular file: replace it with a regular file",
+      );
     }
     return true;
   } catch (error) {
@@ -80,7 +84,10 @@ export function ensureDirectory(path: string, mode?: number): void {
     }
   }
   if (!lstatSync(path).isDirectory()) {
-    throw new ReasonedStoreError("path-conflict", `${basename(path)} is not a directory`);
+    throw new ReasonedStoreError(
+      "path-conflict",
+      "the managed directory is not a directory: replace it with a directory",
+    );
   }
 }
 
@@ -92,7 +99,10 @@ export function ensureDirectory(path: string, mode?: number): void {
 export function assertIgnored(git: GitRunner, root: string, installs: boolean): void {
   const state = lstatSync(join(root, STATE_DIR_NAME), { throwIfNoEntry: false });
   if (state !== undefined && !state.isDirectory()) {
-    throw new ReasonedStoreError("path-conflict", `${STATE_DIR_NAME} is not a directory`);
+    throw new ReasonedStoreError(
+      "path-conflict",
+      `${STATE_DIR_NAME} is not a directory: replace it with a directory`,
+    );
   }
   const lines = [STATE_DIR_NAME, ...(installs ? ["node_modules"] : [])]
     .filter((name) => !isIgnored(git, root, `${name}/`))

@@ -71,7 +71,7 @@ function rootConflicts(layout: Layout, project: Project): Finding[] {
     .filter((file) => existsSync(file) && realpathSync(file) !== own)
     .map((file) => ({
       code: "project-root-conflict",
-      message: `project ${project.id} has its own ${CONFIG_FILE_NAME}; a project belongs to exactly one root`,
+      message: `the project has its own ${CONFIG_FILE_NAME}; keep only one root configuration`,
       path: relative(project.path, file).split(sep).join("/"),
     }));
 }
@@ -95,13 +95,14 @@ function linkFindings(layout: Layout, project: Project): Finding[] {
     }
     const owner = workspaceOf(checkout);
     if (owner !== null) {
-      const message = `the checkout is in the workspace ${owner} too: run project remove in one of them`;
+      const message =
+        "the checkout belongs to another workspace too: run project remove PROJECT in one workspace";
       return [{ code: "project-root-conflict", message, path }];
     }
     const problem =
       linked === null
         ? "the checkout has no link to this workspace"
-        : `the link of the checkout names ${linked}, which does not have it`;
+        : "the workspace link names a workspace that does not have this checkout";
     return [{ code: "link-invalid", message: `${problem}: run init`, path }];
   } catch (error) {
     if (error instanceof WorkspaceUnknown) {
@@ -133,8 +134,7 @@ function instructionsFindings(layout: Layout, project: Project): Finding[] {
         {
           code: "instructions-name-conflict",
           message:
-            `role ${address} and project ${other} share the instructions ${file}: ` +
-            "give one its own instructionsRoot",
+            "two configured names share these instructions: give each its own instructionsRoot",
           path: location(file),
         },
       ];
@@ -145,7 +145,7 @@ function instructionsFindings(layout: Layout, project: Project): Finding[] {
     return [
       {
         code: "instructions-missing",
-        message: `role ${address} has no instructions: create ${file}`,
+        message: "the declared role has no instructions: create the file at this path",
         path: location(file),
       },
     ];

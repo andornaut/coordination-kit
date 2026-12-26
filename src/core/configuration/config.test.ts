@@ -214,9 +214,9 @@ describe("validateConfig", () => {
 
   it("names invalid parts and accepted forms without echoing supplied values", () => {
     const marker = "DO_NOT_PRINT";
-    const errorOf = (value: unknown): string => {
+    const errorOf = (value: unknown, configFile?: string): string => {
       try {
-        validateConfig(value);
+        validateConfig(value, configFile);
       } catch (error) {
         return (error as Error).message;
       }
@@ -255,6 +255,10 @@ describe("validateConfig", () => {
     expect(errorOf(cases[0]!.value)).toContain(
       "use lowercase letters, digits, dashes and underscores",
     );
+    const pathed = errorOf({ projects: {}, schema: 4 }, "/DO_NOT_PRINT/coordination-kit.json");
+    expect(pathed).toContain("coordination-kit.json is invalid:");
+    expect(pathed).toContain("/projects: must configure at least one project");
+    expect(pathed).not.toContain("DO_NOT_PRINT");
     const duplicate = errorOf({
       projects: {
         one: { path: ".", short: "do_not" },

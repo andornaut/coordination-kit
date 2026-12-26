@@ -144,7 +144,7 @@ export function planProjects(
     if (owner !== null && owner !== root) {
       throw new ReasonedStoreError(
         "project-root-conflict",
-        `${directory} is in the workspace ${owner}: add --move to bring it over`,
+        "the checkout belongs to another workspace: add --move to bring it over",
       );
     }
     const found = Object.entries(config.projects).find(([, { path }]) => {

@@ -82,7 +82,8 @@ function repositories(...names: string[]) {
       out: (line: string) => (out += line),
     };
     const code = await handler(io, root, args);
-    const refusal = code === EXIT_REFUSED ? (JSON.parse(err) as { error: string }) : null;
+    const refusal =
+      code === EXIT_REFUSED ? (JSON.parse(err) as { error: string; reason?: string }) : null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return { code, err, json: (out === "" ? null : JSON.parse(out)) as any, refusal };
   };
@@ -199,32 +200,35 @@ it("keeps what the user wrote, and gives the project of a single path the option
 
 it("refuses a project before it writes anything", async () => {
   const { add, cli, dir, init, read, write } = repositories("games", "ada", "other", "own");
-  expect((await add("ada")).refusal).toMatchObject({
+  expect((await add("ada")).refusal).toEqual({
     error: "config-missing",
-    reason: expect.stringContaining("run init"),
+    reason: "coordination-kit.json does not exist; run init, or name the root with --root",
   });
   await init();
   const before = read("coordination-kit.json");
   const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
   git(join(dir, "ada"), [...identity, "commit", "-q", "--allow-empty", "-m", "x"]);
   git(join(dir, "ada"), ["worktree", "add", "-q", join(dir, "linked")]);
-  for (const path of ["ada/inner", "plain", "other/ada"]) {
+  for (const path of ["ada/inner", "plain", "other/ada", "DO_NOT_PRINT"]) {
     mkdirSync(join(dir, path));
   }
   git(join(dir, "other/ada"), ["init", "-q"]);
-  for (const path of ["none", "plain", "ada/inner", "linked"]) {
+  for (const path of ["none", "plain", "ada/inner", "linked", "DO_NOT_PRINT"]) {
     // eslint-disable-next-line no-await-in-loop
-    expect((await add(path)).refusal).toEqual({
+    const refusal = (await add(path)).refusal;
+    expect(refusal).toEqual({
       error: "checkout-not-primary",
-      reason: `${join(dir, path)} is not the top of a primary Git checkout`,
+      reason: "PATH is not the top of a primary Git checkout: use the top of the primary checkout",
     });
+    expect(refusal?.reason).not.toContain(join(dir, path));
+    expect(refusal?.reason).not.toContain("DO_NOT_PRINT");
   }
   writeFileSync(join(dir, "own/coordination-kit.json"), "{}");
   const refused = async (error: string, reason: string, ...args: string[]) =>
     expect((await add(...args)).refusal).toEqual({ error, reason });
   await refused(
     "project-root-conflict",
-    `${join(dir, "own")} is in the workspace ${join(dir, "own")}: add --move to bring it over`,
+    "the checkout belongs to another workspace: add --move to bring it over",
     "ada",
     "own",
   );
@@ -292,8 +296,8 @@ it("leaves a project that it has as it is, and adds the others", async () => {
 });
 
 it("keeps a checkout in one workspace, which its confirmed link names", async () => {
-  const { add, dir, init, json, read, root, write } = repositories("games", "ada", "other");
-  await init();
+  const { add, dir, init, json, read, root, write } = repositories("DO_NOT_PRINT", "ada", "other");
+  await init("--project", "games");
   await add("ada");
   const other = join(dir, "other");
   writeFileSync(join(other, ".gitignore"), IGNORE);
@@ -301,19 +305,27 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
     runCli(dir, { HOME: dir, PATH: process.env.PATH }, ["--root", path, ...argv]);
   expect((await at(other, "init")).code).toBe(EXIT_OK);
   const ada = join(dir, "ada");
-  expect((await at(other, "project", "add", ada)).err).toContain(
-    `${ada} is in the workspace ${root}: add --move to bring it over (project-root-conflict)`,
+  const added = (await at(other, "project", "add", ada)).err;
+  expect(added).toContain(
+    "the checkout belongs to another workspace: add --move to bring it over (project-root-conflict)",
   );
-  expect((await at(ada, "init")).err).toContain(
-    `${ada} is in the workspace ${root}: run project remove PROJECT there first (project-root-conflict)`,
+  expect(added).not.toContain("DO_NOT_PRINT");
+  expect(added).not.toContain(ada);
+  const initialized = (await at(ada, "init")).err;
+  expect(initialized).toContain(
+    "the checkout belongs to another workspace: run project remove PROJECT there first (project-root-conflict)",
   );
+  expect(initialized).not.toContain("DO_NOT_PRINT");
+  expect(initialized).not.toContain(ada);
 
   // A workspace that cannot be read may still have the checkout.
   const config = read("coordination-kit.json");
   write("coordination-kit.json", "{");
-  expect((await at(other, "project", "add", ada)).err).toContain(
-    `cannot read the workspace ${root} of ${ada}`,
-  );
+  const unreadable = (await at(other, "project", "add", ada)).err;
+  expect(unreadable).toContain("the linked workspace is invalid (/: invalid JSON)");
+  expect(unreadable).toContain("restore the workspace and its coordination-kit.json");
+  expect(unreadable).not.toContain("DO_NOT_PRINT");
+  expect(unreadable).not.toContain(ada);
   // Without the project in its configuration, the link is stale, and the other workspace replaces
   // it.
   const { projects, ...rest } = JSON.parse(config);
@@ -332,7 +344,9 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
     checkouts: [{ link: null }, { link: { action: "create", path: link } }],
     unavailable: [],
   });
-  expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
+  expect(json("../ada/.coordination-kit/workspace.json").root).toBe(
+    relative(join(dir, "ada"), root),
+  );
 });
 
 it("finds the workspace of the project's checkout that a command runs in", async () => {
@@ -360,7 +374,11 @@ it("finds the workspace of the project's checkout that a command runs in", async
     [root, {}, ["--root", ada], ada],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop
-    expect((await status(cwd, env, ...argv)).err).toContain(`${at}/coordination-kit.json does not`);
+    const err = (await status(cwd, env, ...argv)).err;
+    expect(err).toContain(
+      "coordination-kit.json does not exist; run init, or name the root with --root",
+    );
+    expect(err).not.toContain(`${at}/coordination-kit.json`);
   }
   write("coordination-kit.json", "{");
   expect((await status(ada)).err).toContain('"error":"workspace-unknown"');
@@ -408,13 +426,21 @@ it("reports a checkout whose link does not name the workspace, which init repair
       JSON.stringify({ projects: { x: { path } }, schema: 4 }),
     );
   configure(".");
-  const stale = `the link of the checkout names ${other}, which does not have it: run init`;
+  const stale = "the workspace link names a workspace that does not have this checkout: run init";
   expect(await links()).toEqual([["link-invalid", stale]]);
   configure("../ada");
-  const both = `the checkout is in the workspace ${other} too: run project remove in one of them`;
+  const both =
+    "the checkout belongs to another workspace too: run project remove PROJECT in one workspace";
   expect(await links()).toEqual([["project-root-conflict", both]]);
   writeFileSync(join(other, "coordination-kit.json"), "{");
-  expect(await links()).toEqual([["workspace-unknown", expect.stringContaining(other)]]);
+  const unknown = await links();
+  expect(unknown).toEqual([
+    [
+      "workspace-unknown",
+      expect.stringContaining("the linked workspace is invalid (/: invalid JSON)"),
+    ],
+  ]);
+  expect(unknown[0]![1]).not.toContain(other);
   configure(".");
   expect((await init()).code).toBe(EXIT_OK);
   expect(await links()).toEqual([]);
@@ -467,7 +493,14 @@ it("installs the version that package.json names when there is no copy", async (
 it("never downgrades the copy that the root names or has", async () => {
   const { file, init, installed, installs, name } = repositories("games");
   name(archive("35.0.0"));
-  expect((await init()).refusal?.error).toBe("kit-newer");
+  const refusal = (await init()).refusal;
+  expect(refusal).toEqual({
+    error: "kit-newer",
+    reason:
+      "package.json names a newer Coordination Kit version than the running copy: run npm ci first",
+  });
+  expect(refusal?.reason).not.toContain("35.0.0");
+  expect(refusal?.reason).not.toContain(VERSION);
   expect(existsSync(file("coordination-kit.json"))).toBe(false);
   installed("35.0.0");
   expect((await init()).json.kit).toBeNull();

@@ -73,8 +73,9 @@ worktree means the same folder of the primary checkout, as for any [root](comman
   are usage errors.
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
   or the operator; an unknown session sends there as to another workspace.
-- A configuration, registry or journal this version cannot read is `workspace-unreadable`, naming
-  the path and the problem; nothing is stored.
+- A configuration this version cannot read is `workspace-unreadable`, with the fixed configuration
+  filename, the problem and the restore action. A registry or journal this version cannot read keeps
+  the path and problem in `workspace-unreadable`. Nothing is stored.
 
 A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
 has one, else the sender's own CLI.

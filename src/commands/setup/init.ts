@@ -206,7 +206,7 @@ export const initWith =
       if (owner !== null && owner !== repo) {
         throw new ReasonedStoreError(
           "project-root-conflict",
-          `${repo} is in the workspace ${owner}: run project remove PROJECT there first`,
+          "the checkout belongs to another workspace: run project remove PROJECT there first",
         );
       }
       if (configured !== "workspace") {

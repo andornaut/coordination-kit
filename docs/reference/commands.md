@@ -206,7 +206,7 @@ These codes are transient and exit 1 rather than 3:
 | `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.      |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
-`config-missing` (the root has no `coordination-kit.json`; `reason` names its expected path),
+`config-missing` (the root has no `coordination-kit.json`; `reason` names that fixed filename and the action),
 `config-invalid` (it does not parse or validate), `registry-invalid`, `registry-role-unconfigured`, `project-unavailable`
 (a project's directory is missing or outside its checkout), `address-unknown` or `project-unknown`.
 The `reason` of an address, project or session that does not exist says so and what to give instead, as in
@@ -355,8 +355,8 @@ is `workspace-unknown`, and a checkout of two workspaces, or a project with its 
 `project-root-conflict`. Each role the project declares in
 `roles` needs its own [instructions](configuration.md#instructions): when its file or the root
 directory is missing, an `instructions-missing` problem; when its file is also a project's
-instructions, an `instructions-name-conflict` problem. Their `path` is the file, and each message
-names the role. A project without declared roles needs no role instructions, and project instructions are
+instructions, an `instructions-name-conflict` problem. Their `subject` and `path` locate the project
+and file, while each message gives the cause and action without repeating supplied names. A project without declared roles needs no role instructions, and project instructions are
 never a problem. A project checkout with several Git remotes is a `remote-ambiguous` problem, naming the remotes but never their URLs, and one whose remote has no
 HEAD ref is `branch-unresolved`; see
 [remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
@@ -384,8 +384,7 @@ One that is here already changes nothing, and options that differ from its setti
 what it did with each file, `commit` the files to commit, `next` the commands to run, `join` the one of an
 agent that you opened yourself, and `moved` is null without `--move`.
 
-- `project-root-conflict`: the project is in another workspace, which the reason names. Add `--move` to bring it
-  over.
+- `project-root-conflict`: the project is in another workspace. Add `--move` to bring it over.
 - `project-id-unavailable`: another project has the ID, or the directory's name gives none. Add the project alone, with
   `--project`.
 - `checkout-not-primary`: a PATH is not the top of a primary checkout.

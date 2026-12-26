@@ -623,9 +623,11 @@ describe("single-project session join", () => {
       [{ ...session, COORDINATION_KIT_ROOT: below }, root, []],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await fromEnv(env, cwd, ...argv, "status")).err).toContain(
-        `${join(realpathSync(root), "below", "coordination-kit.json")} does not exist; `,
+      const err = (await fromEnv(env, cwd, ...argv, "status")).err;
+      expect(err).toContain(
+        "coordination-kit.json does not exist; run init, or name the root with --root",
       );
+      expect(err).not.toContain(join(realpathSync(root), "below", "coordination-kit.json"));
     }
     // init alone refuses a linked worktree, and a folder below the top of a checkout.
     for (const argv of [

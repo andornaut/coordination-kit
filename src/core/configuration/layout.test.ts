@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -56,7 +56,41 @@ describe("layout", () => {
   it("requires the canonical config even if config.json exists", () => {
     const { root } = makeFixture();
     renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
-    expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
+    expect(() => loadLayout(root)).toThrow("coordination-kit.json: cannot read (ENOENT)");
+  });
+
+  it("uses fixed configuration labels without echoing the supplied root", () => {
+    const root = join(makeFixture().base, "DO_NOT_PRINT");
+    const configFile = join(root, "coordination-kit.json");
+    mkdirSync(root);
+    const failure = (action: () => unknown): Error => {
+      try {
+        action();
+      } catch (error) {
+        return error as Error;
+      }
+      throw new Error("expected the configuration read to fail");
+    };
+    const missing = failure(() => loadLayout(root));
+    expect(missing).toMatchObject({
+      message: "coordination-kit.json: cannot read (ENOENT)",
+      name: "ConfigMissing",
+      path: configFile,
+    });
+    expect(missing.message).not.toContain("DO_NOT_PRINT");
+    writeFileSync(configFile, "{");
+    const invalid = failure(() => loadLayout(root));
+    expect(invalid).toMatchObject({
+      message: "coordination-kit.json is invalid:\n  /: invalid JSON",
+      name: "ConfigInvalid",
+    });
+    expect(invalid.message).not.toContain("DO_NOT_PRINT");
+    rmSync(configFile);
+    mkdirSync(configFile);
+    const unreadable = failure(() => loadLayout(root));
+    expect(unreadable).toMatchObject({ name: "JsonFileError", path: configFile });
+    expect(unreadable.message).toMatch(/^coordination-kit\.json: cannot read \(/u);
+    expect(unreadable.message).not.toContain("DO_NOT_PRINT");
   });
 
   it("treats one project at the root as a single-project root", () => {

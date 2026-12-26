@@ -35,8 +35,8 @@ export interface Layout {
 
 /** A configuration file that does not parse or validate; `issues` names each problem. */
 export class ConfigInvalid extends ValidationError {
-  constructor(path: string, issues: readonly string[]) {
-    super(path, issues);
+  constructor(_path: string, issues: readonly string[]) {
+    super(CONFIG_FILE_NAME, issues);
     this.name = "ConfigInvalid";
   }
 }
@@ -50,7 +50,14 @@ export function readConfig(configFile: string): WorkspaceConfig {
   try {
     value = readJson(configFile);
   } catch (error) {
-    throw error instanceof JsonSyntaxError ? new ConfigInvalid(configFile, INVALID_JSON) : error;
+    if (error instanceof JsonSyntaxError) {
+      throw new ConfigInvalid(configFile, INVALID_JSON);
+    }
+    if (error instanceof JsonFileError) {
+      // Preserve the read error and its path, but print the fixed configuration label.
+      error.message = `${CONFIG_FILE_NAME}${error.message.slice(error.path.length)}`;
+    }
+    throw error;
   }
   try {
     return validateConfig(value, configFile);
@@ -63,6 +70,7 @@ export function readConfig(configFile: string): WorkspaceConfig {
 export class ConfigMissing extends JsonFileError {
   constructor(path: string) {
     super(path, "cannot read (ENOENT)");
+    this.message = `${CONFIG_FILE_NAME}: cannot read (ENOENT)`;
     this.name = "ConfigMissing";
   }
 }

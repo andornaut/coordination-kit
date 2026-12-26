@@ -88,7 +88,7 @@ function planPin(
   if (from !== null && olderVersion(running, from)) {
     throw new ReasonedStoreError(
       "kit-newer",
-      `package.json names version ${from}, newer than this one, ${running}: run npm ci first`,
+      "package.json names a newer Coordination Kit version than the running copy: run npm ci first",
     );
   }
   return { archive: null, from: null };

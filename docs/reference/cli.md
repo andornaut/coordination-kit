@@ -19,7 +19,9 @@ commands; this page states the rules they follow.
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.
 5. **Refusals.** Text is `coordination-kit: REASON (CODE)`, or `coordination-kit: CODE` for a code without a reason. With
    `--format json` it is one JSON line `{"error": CODE, "reason"?, ...}`, the last on stderr, where
-   `reason` is the text's message. Usage errors and exit 1 failures are text in both formats.
+   `reason` is the text's message. Refusals from setup and configuration loading use fixed labels or
+   JSON pointers for location, and do not repeat supplied values in their causes or actions. Usage errors and exit 1
+   failures are text in both formats.
 6. **Codes** are `noun-problem` and the same for the same condition: `project-unknown`,
    `address-unknown`, `session-missing`, `config-missing`, `config-invalid`,
    `checkout-not-primary`, `kit-missing` and `kit-unsupported`.

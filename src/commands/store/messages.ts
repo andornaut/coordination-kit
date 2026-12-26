@@ -169,7 +169,15 @@ const UNREADABLE_CODES = new Set(["chain-broken", "journal-chain-broken", "journ
 function fromWorkspace(path: string, error: unknown): unknown {
   const named = (cause: string) =>
     new ReasonedStoreError("workspace-unreadable", reasonLine(`${path}: ${cause}`));
-  if (error instanceof ConfigInvalid || error instanceof RegistryInvalid) {
+  if (error instanceof ConfigInvalid) {
+    return new ReasonedStoreError(
+      "workspace-unreadable",
+      reasonLine(
+        `the workspace configuration is invalid (${error.issues.join("; ")}); restore ${CONFIG_FILE_NAME}`,
+      ),
+    );
+  }
+  if (error instanceof RegistryInvalid) {
     return named(error.issues.join("; "));
   }
   if (error instanceof RegistryRoleUnconfigured) {
@@ -189,7 +197,9 @@ export function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
   const missing = () =>
     new ReasonedStoreError(
       "workspace-missing",
-      reasonLine(`${path}: give the folder that holds ${CONFIG_FILE_NAME}`),
+      reasonLine(
+        `the workspace folder is missing or has no ${CONFIG_FILE_NAME}: give the folder that holds it`,
+      ),
     );
   if (!isFolder(path)) {
     throw missing();

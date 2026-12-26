@@ -102,14 +102,17 @@ describe("msg send --workspace", () => {
       message: { session, to: TECH_ADDRESS },
     });
     writeFileSync(join(outside, "file"), "");
-    for (const path of [outside, join(outside, "file")]) {
+    for (const path of [outside, join(outside, "file"), join(outside, "DO_NOT_PRINT")]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await shell("msg", "send", "--workspace", path, "--body", "x")).toMatchObject({
+      const result = await shell("msg", "send", "--workspace", path, "--body", "x");
+      const reason =
+        "the workspace folder is missing or has no coordination-kit.json: give the folder that holds it";
+      expect(result).toMatchObject({
         code: EXIT_REFUSED,
-        err:
-          `{"error":"workspace-missing","reason":"${path}: give the folder that holds ` +
-          'coordination-kit.json"}\n',
+        err: `${JSON.stringify({ error: "workspace-missing", reason })}\n`,
       });
+      expect(result.err).not.toContain(path);
+      expect(result.err).not.toContain("DO_NOT_PRINT");
     }
     const unknown = ["msg", "send", "--workspace", there.root, "--to", "nobody/none"];
     expect(await shell(...unknown, "--body", "x")).toMatchObject({
@@ -120,7 +123,7 @@ describe("msg send --workspace", () => {
     expect((await shell(...work, "--body", "x")).code).toBe(EXIT_USAGE);
 
     // A root without a project at `.` names its roles; a root this version cannot read is refused.
-    const bare = join(outside, "bare");
+    const bare = join(outside, "DO_NOT_PRINT");
     mkdirSync(bare);
     execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: bare });
     writeFileSync(join(bare, ".gitignore"), "/.coordination-kit/\n");
@@ -128,7 +131,7 @@ describe("msg send --workspace", () => {
       projects: { a: { path: "../a" }, b: { roles: ["x", "y"], defaultRole: "x", path: "../b" } },
       schema: 4,
     });
-    expect(await shell("msg", "send", "--workspace", "bare", "--body", "x")).toMatchObject({
+    expect(await shell("msg", "send", "--workspace", "DO_NOT_PRINT", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"recipient-required","reason":"no project at the root: give --to","roles":["a","b/x","b/y"]}\n',
     });
@@ -136,10 +139,15 @@ describe("msg send --workspace", () => {
       projects: { a: { path: "." } },
       schema: 3,
     });
-    expect(await shell("msg", "send", "--workspace", "bare", "--body", "x")).toMatchObject({
+    const unreadable = await shell("msg", "send", "--workspace", "DO_NOT_PRINT", "--body", "x");
+    const reason =
+      "the workspace configuration is invalid (/schema: must be 4); restore coordination-kit.json";
+    expect(unreadable).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"workspace-unreadable","reason":"${bare}: /schema: must be 4"}\n`,
+      err: `${JSON.stringify({ error: "workspace-unreadable", reason })}\n`,
     });
+    expect(unreadable.err).not.toContain(bare);
+    expect(unreadable.err).not.toContain("DO_NOT_PRINT");
   });
 
   it("sends from a session whose role is unknown as an unknown session, never the operator", async () => {

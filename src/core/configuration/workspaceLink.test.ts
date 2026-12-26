@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -37,20 +37,45 @@ it("does not count a link to a workspace that does not list the checkout", () =>
   expect(workspaceOf(mono)).toBeNull();
 });
 
-it("does not know the workspace while it or the link cannot be read", () => {
-  const { mono, root } = setup("../mono");
-  writeLink(mono, root);
-  writeFileSync(join(root, "coordination-kit.json"), "{");
-  expect(() => workspaceOf(mono)).toThrow(`cannot read the workspace ${root} of ${mono}`);
-  rmSync(root, { recursive: true });
-  expect(() => workspaceOf(mono)).toThrow(`or delete ${linkFile(mono)}`);
-  for (const [text, message] of [
+it("does not know the workspace while it or the link cannot be read, without echoing paths", () => {
+  const { dir, mono, root } = setup("../mono");
+  const markedMono = join(dir, "DO_NOT_PRINT-mono");
+  const markedRoot = join(dir, "DO_NOT_PRINT-root");
+  renameSync(mono, markedMono);
+  renameSync(root, markedRoot);
+  writeLink(markedMono, markedRoot);
+  writeFileSync(join(markedRoot, "coordination-kit.json"), "{");
+  const failure = (action: () => unknown): Error => {
+    try {
+      action();
+    } catch (error) {
+      return error as Error;
+    }
+    throw new Error("expected the workspace read to fail");
+  };
+  let message = failure(() => workspaceOf(markedMono)).message;
+  expect(message).toBe(
+    "the linked workspace is invalid (/: invalid JSON); restore the workspace and its " +
+      "coordination-kit.json, or delete .coordination-kit/workspace.json",
+  );
+  expect(message).not.toContain("DO_NOT_PRINT");
+  rmSync(markedRoot, { recursive: true });
+  message = failure(() => workspaceOf(markedMono)).message;
+  expect(message).toBe(
+    "the linked workspace cannot be read; restore the workspace and its coordination-kit.json, " +
+      "or delete .coordination-kit/workspace.json",
+  );
+  expect(message).not.toContain("DO_NOT_PRINT");
+  for (const [text, expected] of [
     ["{", "invalid JSON"],
     ['{"root":"/abs","schema":1}', "/root: must be a relative path"],
     ['{"root":"../root","schema":2}', "/schema: must be 1"],
     ['{"project":"x","root":"../root","schema":1}', "/project: unknown key"],
   ] as const) {
-    writeFileSync(linkFile(mono), text);
-    expect(() => workspaceOf(mono)).toThrow(message);
+    writeFileSync(linkFile(markedMono), text);
+    message = failure(() => workspaceOf(markedMono)).message;
+    expect(message).toContain(".coordination-kit/workspace.json");
+    expect(message).toContain(expected);
+    expect(message).not.toContain("DO_NOT_PRINT");
   }
 });

@@ -18,7 +18,7 @@ import {
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
-import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../core/validate.ts";
@@ -346,7 +346,9 @@ function domainRefusal(error: unknown): Refusal | undefined {
   if (error instanceof ConfigMissing) {
     return {
       code: "config-missing",
-      reason: reasonLine(`${error.path} does not exist; run init, or name the root with --root`),
+      reason: reasonLine(
+        `${CONFIG_FILE_NAME} does not exist; run init, or name the root with --root`,
+      ),
     };
   }
   if (error instanceof WorkspaceUnknown) {

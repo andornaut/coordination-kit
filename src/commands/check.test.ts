@@ -198,7 +198,7 @@ it("reports each declared role without its instructions file in its instructions
     [],
     ["art", "tech"].map((address) => ({
       code: "instructions-missing",
-      message: `role beta/${address} has no instructions: create ${join(root, `docs/roles/${address}.md`)}`,
+      message: "the declared role has no instructions: create the file at this path",
       path: `../../docs/roles/${address}.md`,
     })),
   ]);
@@ -210,9 +210,9 @@ it("reports each declared role without its instructions file in its instructions
   ]);
 
   // A configured top-level root replaces the default; the file must exist in it.
-  writeFileSync(join(root, "coordination-kit.json"), config({ top: "shared/roles" }));
-  mkdirSync(join(root, "shared/roles"), { recursive: true });
-  writeFileSync(join(root, "shared/roles/art.md"), "# art\n");
+  writeFileSync(join(root, "coordination-kit.json"), config({ top: "DO_NOT_PRINT" }));
+  mkdirSync(join(root, "DO_NOT_PRINT"), { recursive: true });
+  writeFileSync(join(root, "DO_NOT_PRINT/art.md"), "# art\n");
   const missing = await check(root);
   expect(missing.code).toBe(EXIT_INVALID);
   expect(instructions(missing.json)).toEqual([
@@ -220,12 +220,13 @@ it("reports each declared role without its instructions file in its instructions
     [
       {
         code: "instructions-missing",
-        message: `role beta/tech has no instructions: create ${join(root, "shared/roles/tech.md")}`,
-        path: "../../shared/roles/tech.md",
+        message: "the declared role has no instructions: create the file at this path",
+        path: "../../DO_NOT_PRINT/tech.md",
       },
     ],
   ]);
-  writeFileSync(join(root, "shared/roles/tech.md"), "# tech\n");
+  expect(instructions(missing.json)[1]![0]!.message).not.toContain("DO_NOT_PRINT");
+  writeFileSync(join(root, "DO_NOT_PRINT/tech.md"), "# tech\n");
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
   // The project's own root overrides the top-level one.
@@ -261,13 +262,16 @@ it("reports a declared role whose instructions are also a project's", async () =
   const checked = await check(root, "beta");
   const shared = join(root, "docs/roles/alpha.md");
   expect(checked.code).toBe(EXIT_INVALID);
-  expect(byProject(checked.json)[0]).toEqual([
+  const findings = byProject(checked.json)[0]!;
+  expect(findings).toEqual([
     {
       code: "instructions-name-conflict",
-      message: `role beta/alpha and project alpha share the instructions ${shared}: give one its own instructionsRoot`,
+      message: "two configured names share these instructions: give each its own instructionsRoot",
       path: "../../docs/roles/alpha.md",
     },
   ]);
+  expect(findings[0]!.message).not.toContain(shared);
+  expect(findings[0]!.message).not.toContain("beta/alpha");
   // Project instructions are optional and never a finding.
   expect((await check(root, "alpha")).code).toBe(EXIT_OK);
 });
@@ -324,9 +328,9 @@ it("reports a project other than the root that has its own coordination-kit.json
 
   const result = await check(root);
   expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
-  const conflict = (project: string, path: string) => ({
+  const conflict = (path: string) => ({
     code: "project-root-conflict",
-    message: `project ${project} has its own coordination-kit.json; a project belongs to exactly one root`,
+    message: "the project has its own coordination-kit.json; keep only one root configuration",
     path,
   });
   const found = (project: string) =>
@@ -334,8 +338,8 @@ it("reports a project other than the root that has its own coordination-kit.json
       .filter(({ code, subject }) => subject === project && code === "project-root-conflict")
       .map(withoutSubject);
   expect(found("alpha")).toEqual([]);
-  expect(found("beta")).toEqual([conflict("beta", "coordination-kit.json")]);
-  expect(found("gamma")).toEqual([conflict("gamma", "../coordination-kit.json")]);
+  expect(found("beta")).toEqual([conflict("coordination-kit.json")]);
+  expect(found("gamma")).toEqual([conflict("../coordination-kit.json")]);
 });
 
 it("reads the caller's linked worktree of a project's checkout and the primary checkout otherwise", async () => {

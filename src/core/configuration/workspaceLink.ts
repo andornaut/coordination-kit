@@ -5,10 +5,18 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { readJsonIfExists, writeJsonDurable } from "../files/durable.ts";
-import { checkObject, checkRelativePath, Issues } from "../validate.ts";
+import { JsonSyntaxError, readJsonIfExists, writeJsonDurable } from "../files/durable.ts";
+import {
+  checkObject,
+  checkRelativePath,
+  INVALID_JSON,
+  Issues,
+  ValidationError,
+} from "../validate.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME, type WorkspaceConfig } from "./config.ts";
 import { readConfig } from "./layout.ts";
+
+const LINK_LABEL = `${STATE_DIR_NAME}/workspace.json`;
 
 /** A checkout whose link does not say which workspace has it. */
 export class WorkspaceUnknown extends Error {
@@ -20,6 +28,17 @@ export class WorkspaceUnknown extends Error {
 
 export const linkFile = (checkout: string): string =>
   join(checkout, STATE_DIR_NAME, "workspace.json");
+
+/** The cause phrase of a workspace-link read failure, without its supplied paths. */
+function problem(error: unknown): string {
+  if (error instanceof ValidationError) {
+    return `is invalid (${error.issues.join("; ")})`;
+  }
+  if (error instanceof JsonSyntaxError) {
+    return `is invalid (${INVALID_JSON.join("; ")})`;
+  }
+  return "cannot be read";
+}
 
 /** The workspace that the link of `checkout` names, whether or not it has the checkout, or null. */
 export function linkedWorkspace(checkout: string): string | null {
@@ -36,10 +55,13 @@ export function linkedWorkspace(checkout: string): string | null {
         issues.add("/schema", "must be 1");
       }
     }
-    issues.throwIfAny(file);
+    issues.throwIfAny(LINK_LABEL);
     return resolve(checkout, (value as { root: string }).root);
   } catch (error) {
-    throw new WorkspaceUnknown(`${(error as Error).message}: fix or delete the file`, error);
+    throw new WorkspaceUnknown(
+      `${LINK_LABEL} ${problem(error)}; restore the file, or delete it`,
+      error,
+    );
   }
 }
 
@@ -86,7 +108,8 @@ export function workspaceOf(checkout: string): string | null {
     return [...checkouts(root, config).values()].includes(real) ? root : null;
   } catch (error) {
     throw new WorkspaceUnknown(
-      `cannot read the workspace ${linked} of ${real}: restore it, or delete ${linkFile(real)}`,
+      `the linked workspace ${problem(error)}; restore the workspace and its ${CONFIG_FILE_NAME}, ` +
+        `or delete ${LINK_LABEL}`,
       error,
     );
   }

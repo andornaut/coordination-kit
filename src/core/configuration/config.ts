@@ -196,8 +196,10 @@ function checkShorts(issues: Issues, projects: Readonly<Record<string, ProjectEn
 /**
  * Validate coordination-kit.json and return it with each project's roles as stored addresses. Every
  * problem has a JSON pointer for its part; its cause and accepted form contain no supplied value.
+ * The optional path argument is retained for callers, but the display subject is the fixed filename.
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
+  void configFile;
   const issues = new Issues();
   const shape = {
     optional: ["instructionsRoot", "launch"],
@@ -227,7 +229,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     }
     launch = checkLaunch(issues, config.launch);
   }
-  issues.throwIfAny(configFile);
+  issues.throwIfAny(CONFIG_FILE_NAME);
   const config = value as Json;
   return {
     projects,
