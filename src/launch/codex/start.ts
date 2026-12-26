@@ -70,14 +70,14 @@ export async function trustCodex(
  */
 export async function nameCodexSession(
   { ports, sessionList }: SessionContext,
-  { conversation, harness, name }: Session,
+  { conversation, harness, title }: Session,
 ): Promise<Pick<StartResult, "nameStatus" | "nameReason">> {
   if (harness !== "codex") {
     return {};
   }
   try {
     const nameThread = ports.codexThreadName ?? codexThreadName;
-    return { nameStatus: await nameThread(sessionList.codexControlSocket, conversation, name) };
+    return { nameStatus: await nameThread(sessionList.codexControlSocket, conversation, title) };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }

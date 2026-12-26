@@ -21,7 +21,7 @@ commands; this page states the rules they follow.
    `--format json` it is one JSON line `{"error": CODE, "reason"?, ...}`, the last on stderr, where
    `reason` is the text's message. Usage errors and exit 1 failures are text in both formats.
 6. **Codes** are `noun-problem` and the same for the same condition: `project-unknown`,
-   `address-unknown`, `session-unknown`, `config-missing`, `config-invalid`,
+   `address-unknown`, `session-missing`, `config-missing`, `config-invalid`,
    `checkout-not-primary`, `kit-missing` and `kit-unsupported`.
 7. **Exit codes.** 0 success; 1 problems or a failure; 2 bad arguments, malformed values included;
    3 a refusal, missing setup included.
@@ -39,8 +39,7 @@ commands; this page states the rules they follow.
     source that it could not read does, with exit 1 after the report. A store not created yet is no failure.
 11. **JSON output** is one compact line, camelCase, with `schema` first. A command whose output
     only a program reads has one format.
-12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`,
-    `--session NAME`. Usage shows a repeatable flag as
+12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`. Usage shows a repeatable flag as
     `[--flag VALUE]...`, and help starts with lowercase `usage:`.
 
 `check` is static validation of configuration and files, with no network. A destructive bulk

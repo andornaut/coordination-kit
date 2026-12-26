@@ -264,9 +264,9 @@ test("start launches in the root, and instructs the session only in its working 
   assert.equal(session.launchCwd, root);
   assert.equal(session.startupMessage.state, "sent");
   // The moved session is the role's live session, and a second start keeps it.
-  const status = await run(readStatus, "--session", "project");
+  const status = await run(readStatus, "--name", "project");
   assert.equal(status.report.sessions[0].state, "live");
-  assert.ok(!status.report.problems.some((found: any) => found.subject === "project"));
+  assert.ok(!status.report.problems.some((found: any) => found.subject === "project (claude)"));
   assert.equal((await run(start, "project")).report.sessions[0].action, "kept");
   assert.equal(launches().length, 1);
   assert.equal(sent.length, 1);
@@ -278,35 +278,35 @@ test("a session that stays in its launch directory is reported, preserved and no
   assert.equal(first.code, 1);
   assert.ok(world.now >= 60000 && world.now < 70000, `bounded wait, not ${world.now}`);
   const blocked = (report: any) => {
-    const [found] = report.problems.filter((entry: any) => entry.subject === "project");
+    const [found] = report.problems.filter((entry: any) => entry.subject === "project (claude)");
     assert.equal(found.code, "working-directory-not-reached");
     assert.equal(
       found.message.split(". ")[0],
       `The session runs in ${root}, not in its working directory ${cwd}`,
     );
-    assert.match(found.message, /\. Run session start --session project(?:\. |$)/);
+    assert.match(found.message, /\. Run session start project --harness claude(?:\. |$)/);
     assert.equal(report.sessions[0].state, "blocked");
     assert.equal(Object.hasOwn(report.sessions[0], "problemCode"), false);
   };
   blocked(first.report);
-  blocked((await run(readStatus, "--session", "project")).report);
+  blocked((await run(readStatus, "--name", "project")).report);
   const again = await run(start, "project");
   assert.equal(again.code, 1);
   blocked(again.report);
   assert.equal(launches().length, 1, "a second start launches no duplicate");
-  const unsent = await run(instruct, "--session", "project");
+  const unsent = await run(instruct, "--name", "project");
   assert.equal(unsent.code, 1);
   blocked({ ...unsent.report });
   assert.equal(unsent.report.sessions[0].startupMessage.state, "not-sent");
   assert.deepEqual(sent, []);
   // Only the launch directory has this code: any other directory is an unverified identity.
   process.cwd = "/elsewhere";
-  const elsewhere = (await run(readStatus, "--session", "project")).report.problems;
+  const elsewhere = (await run(readStatus, "--name", "project")).report.problems;
   assert.ok(elsewhere.some((found: any) => found.code === "session-blocked"));
   assert.ok(!elsewhere.some((found: any) => found.code === "working-directory-not-reached"));
   // Once the user moves it, the existing command delivers the instructions.
   process.cwd = cwd;
-  assert.equal((await run(instruct, "--session", "project")).code, 0);
+  assert.equal((await run(instruct, "--name", "project")).code, 0);
   assert.equal(sent.length, 1);
 });
 
@@ -317,7 +317,7 @@ test("a frontend that exits before it moves is blocked without waiting for the t
   assert.equal(report.problems[0].code, "working-directory-not-reached");
   assert.match(
     report.problems[0].message,
-    /^The session ended before it reached its working directory\. Run session start --session project$/,
+    /^The session ended before it reached its working directory\. Run session start project --harness claude$/,
   );
   assert.ok(world.now < 10000);
   assert.deepEqual(sent, []);
@@ -356,10 +356,12 @@ test("an unusable working directory or settings file refuses the launch with its
   const refused = async (code: string) => {
     for (const { report } of [
       await run(start, "project"),
-      await run(readStatus, "--session", "project"),
+      await run(readStatus, "--name", "project"),
     ]) {
       assert.ok(
-        report.problems.some((found: any) => found.code === code && found.subject === "project"),
+        report.problems.some(
+          (found: any) => found.code === code && found.subject === "project (claude)",
+        ),
       );
     }
     assert.equal((await run(check)).code, 1);
@@ -376,7 +378,7 @@ test("an unusable working directory or settings file refuses the launch with its
 test("a rejected root origin is reported only for Remote Control launches from the root", async (t) => {
   const { configure, cwd, root, run, state } = workspace(t);
   const codes = async () => {
-    const status = await run(readStatus, "--session", "project");
+    const status = await run(readStatus, "--name", "project");
     const checked = await run(check);
     return [status, checked].map(({ report }) =>
       report.problems
@@ -519,8 +521,8 @@ test("a start interrupted before the move leaves a session that every command re
   await run(start, "project");
   ports.sleep = sleep!;
   for (const [command, ...args] of [
-    [readStatus, "--session", "project"],
-    [instruct, "--session", "project"],
+    [readStatus, "--name", "project"],
+    [instruct, "--name", "project"],
     [start, "project"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
@@ -627,9 +629,9 @@ test("only start answers a trust dialog, and the others name it", async (t) => {
   await run(start, "project");
   const before = typed().length;
   for (const [command, ...args] of [
-    [regroup, "--session", "project"],
-    [readStatus, "--session", "project"],
-    [instruct, "--session", "project"],
+    [regroup, "--name", "project"],
+    [readStatus, "--name", "project"],
+    [instruct, "--name", "project"],
   ] as [typeof start, ...string[]][]) {
     // eslint-disable-next-line no-await-in-loop
     const { report } = await run(command, ...args);
@@ -683,7 +685,7 @@ test("a stranded session that is busy is not typed in", async (t) => {
   const busy = await run(start, "project");
   assert.match(
     busy.report.problems[0].message,
-    /The session is busy\. Run session start --session project$/,
+    /The session is busy\. Run session start project --harness claude$/,
   );
   assert.equal(typed().length, before);
   world.screen = "Welcome back";

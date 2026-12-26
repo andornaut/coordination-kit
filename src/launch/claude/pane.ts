@@ -1,5 +1,6 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
+import type { SessionIdentity } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import {
   classifyPane,
@@ -154,7 +155,7 @@ const TRUST_KEY_TIMEOUT_MS = 10000;
 /** One session's pane. OBSERVE plans the session again from tmux and the process table. */
 export class ClaudePane {
   readonly #ports: PanePorts;
-  readonly #name: string;
+  readonly #session: SessionIdentity;
   readonly #pane: string;
   readonly #observe: () => Session | undefined;
   #pid: number | undefined;
@@ -163,9 +164,14 @@ export class ClaudePane {
   /** The last observation, for reports. */
   session: Session | undefined;
 
-  constructor(ports: PanePorts, name: string, pane: string, observe: () => Session | undefined) {
+  constructor(
+    ports: PanePorts,
+    session: SessionIdentity,
+    pane: string,
+    observe: () => Session | undefined,
+  ) {
     this.#ports = ports;
-    this.#name = name;
+    this.#session = session;
     this.#pane = pane;
     this.#observe = observe;
   }
@@ -282,7 +288,7 @@ export class ClaudePane {
    */
   async answerTrust(trust: Trust, directory: string): Promise<void> {
     if (this.trustSelection(directory) === null) {
-      throw new StepFailed(promptReason("trust", this.#name, true));
+      throw new StepFailed(promptReason("trust", this.#session, true));
     }
     if (!(await trust.allows(directory))) {
       throw trust.refusal(directory);

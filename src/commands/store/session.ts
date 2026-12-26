@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { readRegistry } from "../../registry/store.ts";
 import {
   type JoinOutput,
   storeJoin,
@@ -68,13 +67,25 @@ export const sessionJoin: Handler = storeVerb(
   ["[ADDRESS]"],
 );
 
-/** `session remove [SESSION]`: remove the calling session or the named one from its role. */
+/** `session remove [ADDRESS]`: remove the calling session, or that of a role, from its role. */
 export const sessionRemove: Handler = storeVerb(
   "session remove",
-  {},
-  (context, _values, [name]) => storeSessionRemove(context, name === undefined ? {} : { name }),
+  HARNESS_OPTIONS,
+  (context, values, [address]) => {
+    const harness = text(values, "harness");
+    if (address === undefined) {
+      if (harness !== undefined) {
+        throw new Usage("ADDRESS is required with --harness");
+      }
+      return storeSessionRemove(context);
+    }
+    return storeSessionRemove(context, {
+      address,
+      ...(harness === undefined ? {} : { harness: harnessName(harness) }),
+    });
+  },
   sessionRemoveText,
-  ["[SESSION]"],
+  ["[ADDRESS]"],
 );
 
 /** `session lead ADDRESS... --harness HARNESS`: the harness's session leads each role addressed. */
@@ -84,12 +95,7 @@ export const sessionLead: Handler = storeVerb(
   (context, values, addresses) => {
     const harness = harnessName(required(values, "harness"));
     const { config } = context.layout;
-    const roles = resolveTargetList(
-      config.projects,
-      addresses,
-      () => readRegistry(context.layout).sessions,
-    );
-    return storeLead(context, { harness, roles });
+    return storeLead(context, { harness, roles: resolveTargetList(config.projects, addresses) });
   },
   leadText,
   ["ADDRESS..."],

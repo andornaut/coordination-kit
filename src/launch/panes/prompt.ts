@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 
+import type { SessionIdentity } from "../../core/address.ts";
 import { startCommand } from "../problems.ts";
 import type { Session, Tmux } from "../types.ts";
 
@@ -47,12 +48,12 @@ export const PROMPT_REASONS: Record<Exclude<PaneKind, "none">, string> = {
 };
 
 /**
- * Why the session NAME waits at the prompt KIND, with the command that goes on. `start` answers the
+ * Why SESSION waits at the prompt KIND, with the command that goes on. `start` answers the
  * trust and channels prompts itself, unless it is STARTING, the command that could not.
  */
 export function promptReason(
   kind: Exclude<PaneKind, "none">,
-  name: string,
+  session: SessionIdentity,
   starting = false,
 ): string {
   if (kind === "question") {
@@ -60,16 +61,19 @@ export function promptReason(
   }
   const answers = !starting && (kind === "trust" || kind === "channels");
   const next = answers ? "Run" : "Answer it in the pane, then run";
-  return `${PROMPT_REASONS[kind]}. ${next} ${startCommand(name)}`;
+  return `${PROMPT_REASONS[kind]}. ${next} ${startCommand(session)}`;
 }
 
-/** FIRST, if any, and LAST, which names the command that starts the session NAME, for both. */
-export const joinReasons = (name: string, first: string | undefined, last: string): string =>
-  first ? `${first.replace(`. Run ${startCommand(name)}`, "")}. ${last}` : last;
+/** FIRST, if any, and LAST, which names the command that starts SESSION, for both. */
+export const joinReasons = (
+  session: SessionIdentity,
+  first: string | undefined,
+  last: string,
+): string => (first ? `${first.replace(`. Run ${startCommand(session)}`, "")}. ${last}` : last);
 
-/** REASON, which kept a start from finishing the session NAME, with the command that goes on. */
-export function unfinishedReason(reason: string, name: string): string {
-  const command = startCommand(name);
+/** REASON, which kept a start from finishing SESSION, with the command that goes on. */
+export function unfinishedReason(reason: string, session: SessionIdentity): string {
+  const command = startCommand(session);
   if (reason.endsWith(command)) {
     return reason;
   }
@@ -174,7 +178,7 @@ export const showsDialog = (text: string): boolean =>
  * can answer. See promptReason for STARTING.
  */
 export function namePrompt<
-  S extends Pick<Session, "harness" | "name" | "pane" | "reason" | "state" | "waitsForAnswer">,
+  S extends Pick<Session, "address" | "harness" | "pane" | "reason" | "state" | "waitsForAnswer">,
 >(tmux: Tmux, session: S, starting = false): S {
   const live = session.state === "live" && session.harness === "claude";
   if ((session.state !== "blocked" && !live) || !session.pane) {
@@ -193,10 +197,10 @@ export function namePrompt<
   if (kind === "none") {
     return session;
   }
-  const reason = promptReason(kind, session.name, starting);
+  const reason = promptReason(kind, session, starting);
   return {
     ...session,
     state: "blocked",
-    reason: joinReasons(session.name, session.reason, reason),
+    reason: joinReasons(session, session.reason, reason),
   };
 }

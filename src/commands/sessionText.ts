@@ -1,4 +1,5 @@
 // The text forms of the role, session and project commands.
+import { sessionArgs, sessionLabel } from "../core/address.ts";
 import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
   JoinOutput,
@@ -12,17 +13,22 @@ import type { RenameOutput } from "./rename.ts";
 import type { RoleAddOutput } from "./roleAdd.ts";
 import type { RoleRemoveOutput } from "./roleRemove.ts";
 import type { SessionList } from "./sessionList.ts";
+import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import { fileLine, nextSteps } from "./setup/initText.ts";
 
-export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
+export function joinText(
+  result: JoinOutput & { readonly instructions?: string },
+  find: SessionLookup,
+): string {
   const { address, cleared, counts, instructions, items, joined, lost, next, replaced, session } =
     result;
   const open = [
     ...(counts.messages === 0 ? [] : [counted(counts.messages, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
   ];
+  const place = `${session.harness} session${session.lead ? ", the lead" : ""}`;
   return textOf([
-    `${joined ? "Joined" : "Already a member of"} ${address} as ${session.name}${session.lead ? ", its lead" : ""}`,
+    `${joined ? "Joined" : "Already a member of"} ${address} as its ${place}`,
     ...(cleared === undefined ? [] : ["The session continues after /clear"]),
     ...(replaced === undefined
       ? []
@@ -31,7 +37,7 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
         ]),
     ...(open.length === 0 ? [] : [`Waiting: ${open.join(", ")}`]),
     ...(items.length === 0 ? [] : [`Your work items: ${items.join(", ")}`]),
-    ...lost.map((entry) => `${entry.session} took over ${entry.item}`),
+    ...lost.map((entry) => `${shownSession(find, entry.session)} took over ${entry.item}`),
     ...nextLine(next),
     ...(instructions === undefined
       ? []
@@ -39,24 +45,28 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
   ]);
 }
 
-export function sessionRemoveText({ address, lead, session }: SessionRemoveOutput): string {
+export function sessionRemoveText(removed: SessionRemoveOutput, find: SessionLookup): string {
+  const { lead } = removed;
   return textOf([
-    `Removed session ${session} from ${address}`,
-    lead === null ? "The role has no sessions now" : `The role's lead is ${lead}`,
+    `Removed the session ${sessionLabel(removed)}`,
+    lead === null ? "The role has no sessions now" : `The lead is ${shownSession(find, lead)}`,
   ]);
 }
 
 /** The text of `session lead`, and of what `session start --lead` did to the leads. */
 export function leadText({ leads }: Pick<LeadOutput, "leads">): string {
   return textOf(
-    leads.flatMap(({ address, harness, lead, previous, previousHarness }) =>
-      lead === previous
-        ? [`${lead} (${harness}) already leads ${address}`]
-        : [
-            `${lead} (${harness}) now leads ${address} instead of ${previous}`,
-            `If ${previous} runs, it keeps running; to stop it: session stop ${address} --harness ${previousHarness}`,
-          ],
-    ),
+    leads.flatMap(({ address, harness, previousHarness }) => {
+      const lead = sessionLabel({ address, harness });
+      if (harness === previousHarness) {
+        return [`${lead} already leads the role`];
+      }
+      const previous = { address, harness: previousHarness };
+      return [
+        `${lead} now leads the role instead of ${sessionLabel(previous)}`,
+        `If ${sessionLabel(previous)} runs, it keeps running; to stop it: session stop ${sessionArgs(previous)}`,
+      ];
+    }),
   );
 }
 
@@ -70,9 +80,7 @@ export function sessionListText({ roles }: SessionList): string {
   return textOf([
     counted(roles.length, "role"),
     ...roles.map(({ address, default: isDefault, sessions }) => {
-      const members = sessions.map(
-        ({ harness, lead, name }) => `${name} (${harness}${lead ? ", lead" : ""})`,
-      );
+      const members = sessions.map(({ harness, lead }) => `${harness}${lead ? " (lead)" : ""}`);
       return `- ${address}${isDefault ? ", default" : ""}: ${
         members.length === 0 ? "no sessions" : members.join(", ")
       }`;
@@ -81,10 +89,9 @@ export function sessionListText({ roles }: SessionList): string {
 }
 
 export function renameText(result: RenameOutput): string {
-  const { commit, from, instructions, kind, resumed, sessions, to, workFiles } = result;
+  const { commit, from, instructions, kind, resumed, to, workFiles } = result;
   return textOf([
     `${resumed ? "Finished renaming" : "Renamed"} ${kind} ${from} to ${to}`,
-    ...sessions.map((session) => `Session ${session.from} is now ${session.to}`),
     ...workFiles.map((path) => `Updated ${path}`),
     ...(instructions === null
       ? []
@@ -99,9 +106,7 @@ export function roleAddText(result: RoleAddOutput): string {
   const { address, commit, files, next, renamed, resumed } = result;
   return textOf([
     `${resumed ? "Finished adding" : "Added"} role ${address}`,
-    ...(renamed === null
-      ? []
-      : [`Role ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
+    ...(renamed === null ? [] : [`Role ${renamed.from} is now ${renamed.to}`]),
     ...files.map(fileLine),
     ...nextSteps(commit, next),
   ]);
@@ -114,13 +119,15 @@ export const moveCommit = ({ config, copied, removedConfig }: MoveOutput): strin
   ...(removedConfig === null ? [] : [removedConfig]),
 ];
 
-export function moveText(result: MoveOutput): string {
+export function moveText(result: MoveOutput, find: SessionLookup): string {
   const { config, copied, from, history, projects, sessions, to } = result;
   const { messages, next, questions, removedConfig, resumed, unavailable, work } = result;
   const names = projects.map(({ project }) => project).join(", ");
   return textOf([
     `${resumed ? "Finished moving" : "Moved"} ${names} from ${from} to ${to}`,
-    ...(sessions.length === 0 ? [] : [`Sessions: ${sessions.join(", ")}`]),
+    ...(sessions.length === 0
+      ? []
+      : [`Sessions: ${sessions.map((name) => shownSession(find, name, to)).join(", ")}`]),
     ...(messages.length === 0 ? [] : [`Unread messages: ${messages.join(", ")}`]),
     ...(questions.length === 0 ? [] : [`Pending questions: ${questions.join(", ")}`]),
     ...(work.length === 0 ? [] : [`Work in progress: ${work.join(", ")}`]),
@@ -148,9 +155,7 @@ export function roleRemoveText(result: RoleRemoveOutput): string {
   const { address, commit, instructions, open, renamed, resumed, workFiles } = result;
   return textOf([
     `${resumed ? "Finished removing" : "Removed"} role ${address}`,
-    ...(renamed === null
-      ? []
-      : [`Role ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
+    ...(renamed === null ? [] : [`Role ${renamed.from} is now ${renamed.to}`]),
     ...instructions.map((path) => `Kept ${path}, which no role reads now`),
     ...workFiles.map((path) => `Updated ${path}`),
     ...openLines(open),

@@ -11,7 +11,7 @@ import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
-import { parseAddress } from "../core/address.ts";
+import { parseAddress, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
 import { projectAddresses, rootProject } from "../core/configuration/layout.ts";
@@ -121,14 +121,15 @@ export async function leftOpen(
     },
     { existingOnly: true },
   );
-  const blockers = sessions.flatMap(({ name }): Entry[] => {
-    switch (states.get(name)) {
+  const blockers = sessions.flatMap((session): Entry[] => {
+    const id = sessionLabel(session);
+    switch (states.get(session.name)) {
       case true:
-        return [{ id: name, kind: "session", settle: `end the session ${name}` }];
+        return [{ id, kind: "session", settle: `session stop ${sessionArgs(session)}` }];
       case null:
         return [
           {
-            id: name,
+            id,
             kind: "session-unknown",
             settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
           },

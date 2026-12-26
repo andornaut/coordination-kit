@@ -125,8 +125,7 @@ it("makes the sessions that it starts the leads with --lead", async () => {
   expect(roam.sessions.size).toBe(2);
   expect(names(ADDRESS)).toEqual(["archie-tech-pi-roam", "archie-tech"]);
   expect((await run("sessionStart", args, "text")).out).toContain(
-    `archie-tech-pi-roam (pi-roam) already leads ${ADDRESS}\n` +
-      `archie-art-pi-roam (pi-roam) already leads ${GAME}/art\n`,
+    `${ADDRESS} (pi-roam) already leads the role\n${GAME}/art (pi-roam) already leads the role\n`,
   );
 });
 
@@ -161,10 +160,8 @@ it("starts a missing session in a root without launch settings", async () => {
 });
 
 it.each([
-  ["sessionStart", ["--session", "archie-tech", "--harness", "claude"], /cannot be combined/u],
-  ["sessionStart", ["--session", "archie-tech", "--lead"], /--lead cannot be combined/u],
   ["sessionStart", [ADDRESS, "--lead"], /--lead needs --harness/u],
-  ["sessionStop", [], /ADDRESS, --session, --harness or --all is required/u],
+  ["sessionStop", [], /ADDRESS, --harness or --all is required/u],
   ["sessionRestart", ["--now"], /is required/u],
   ["sessionRegroup", ["--all", ADDRESS], /--all cannot be combined/u],
   ["sessionInstruct", ["--all", "--harness", "claude"], /--all cannot be combined/u],
@@ -187,7 +184,7 @@ it("stops, regroups and instructs the sessions that it selects", async () => {
     code: EXIT_OK,
     json: { sessions: [{ action: "already-stopped", name: "archie-art" }] },
   });
-  const regrouped = await run("sessionRegroup", ["--session", "archie-art"]);
+  const regrouped = await run("sessionRegroup", [`${GAME}/art`, "--harness", "codex"]);
   expect(regrouped.json.sessions).toMatchObject([{ action: "unchanged", name: "archie-art" }]);
   const instructed = await run("sessionInstruct", ["--harness", "codex"]);
   expect(instructed.code).toBe(EXIT_INVALID);

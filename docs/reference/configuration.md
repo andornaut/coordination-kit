@@ -69,7 +69,7 @@ A project has its own work files. Its key in `projects` is the project ID. The
   [wake failure reports](#wake-failure-reports).
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
   letter or digit. Defaults to the project ID. `session list` reports it.
-- `short`: a slug of at most eight characters, which starts the session names of a project with several
+- `short`: a slug of at most eight characters, which starts the session titles of a project with several
   roles, such as `dash-build`. It is not an address. Defaults to the project ID, of any length. Two projects
   may not share one, and a project's `short` may not be another project's ID (`config-invalid`).
 - `roles`: two or more role names. Omit it for a project whose one role covers all of it.

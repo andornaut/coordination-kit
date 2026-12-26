@@ -421,8 +421,8 @@ it("keeps a journal branch per project for projects sharing a checkout", async (
       { conversation: IDS.kit.replace(/a1$/u, "b1"), address: "alpha" },
       { conversation: IDS.kit.replace(/a1$/u, "b2"), address: "beta" },
     ]);
-    await run(alpha, "take", "al-0001", "--session", "alpha");
-    await run(fixture.root, "take", "beta:be-0001", "--session", "beta");
+    await run(alpha, "take", "al-0001");
+    await run(fixture.root, "take", "beta:be-0001");
     const first = await run(alpha, "sync");
     expect(first).toMatchObject({ items: 1, repository: "alpha" });
     const second = await run(fixture.root, "sync", "beta");

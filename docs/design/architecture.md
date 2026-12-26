@@ -24,13 +24,13 @@ on it. The other pages of the [design map](README.md) apply this model to one to
 workspace                          the folder with coordination-kit.json
 ├── project dash      path .       one role without a name
 │   └── address dash
-│       ├── session dash           claude, lead
-│       └── session dash-codex     codex
+│       ├── session dash (claude)  lead
+│       └── session dash (codex)
 └── project shop      path ../shop two roles
     ├── address shop/build
-    │   └── session shop-build     claude, lead
+    │   └── session shop/build (claude)   lead
     └── address shop/review
-        └── session shop-review    codex, lead
+        └── session shop/review (codex)   lead
 ```
 
 ## Where records live
@@ -102,9 +102,11 @@ user starts in the same directory for another conversation is no session.
 A frontend whose command line cannot be read blocks a session when it runs in the session's pane, or in its
 working directory while no other process has the session's conversation.
 
-The session's [name](../reference/commands.md#sessions) is its tmux window in `claude-SUFFIX`, `codex-SUFFIX`,
-`vibe-SUFFIX` or `pi-SUFFIX`, and also the Claude launch and Remote Control title, the Codex thread name and the
-Pi session name.
+The session's title is the [base](../reference/commands.md#sessions) of its role, without its harness: its tmux window in
+`claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` or `pi-SUFFIX`, the Claude launch and Remote Control title, the Codex
+thread name, and the Pi and Pi Roam session name. Sessions of a role share it, and no two of them share a tmux session.
+`session start` corrects the window, Codex and Pi Roam titles of running sessions too. Claude and Pi take theirs only at
+a launch, and Vibe has only the window.
 
 Two harnesses need more than the command line:
 

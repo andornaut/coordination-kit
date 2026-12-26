@@ -23,17 +23,19 @@ export function request(root: string, args: string[] = []): AnyRequest {
     options: {
       all: { type: "boolean" },
       harness: { type: "string" },
+      // The registry's key of a session, which no command takes: a role here can have two sessions
+      // on one harness.
+      name: { type: "string", multiple: true },
       now: { type: "boolean" },
       pane: { type: "string" },
-      session: { type: "string", multiple: true },
       trust: { type: "string", multiple: true },
     },
   });
-  const { all = false, harness, now = false, pane = "", session = [], trust = [] } = values;
+  const { all = false, harness, name = [], now = false, pane = "", trust = [] } = values;
   return {
     root,
     addresses: positionals,
-    names: session,
+    names: name,
     ...(harness === undefined ? {} : { harness: harness as Harness }),
     trust,
     all,

@@ -204,7 +204,10 @@ test("a session that Coordination Kit cannot vouch for is blocked, and the other
     ],
   );
   assert.deepEqual(codes(report), ["session-blocked"]);
-  assert.match(report.problems[0].message, /session remove ada, then session start/);
+  assert.match(
+    report.problems[0].message,
+    /session remove ada --harness codex, then session start/,
+  );
   assert.equal(frontends.length, 1);
   assert.equal(callsOf(ck, "sessionCheck").length, 1, "one session check for all");
 });
@@ -242,12 +245,12 @@ test("a launch joins the role first, and tells the session its place, items and 
     sent.map((args) => args.session),
     ["ada", "ada-2"],
   );
-  assert.match(lead!, /\nSession ada of role ada, on claude\. .*\nYou lead the role: /);
+  assert.match(lead!, /\nYou are the session ada \(claude\)\. .*\nYou lead the role: /);
   assert.match(lead!, /\nYour work items: ada:ada-0001\.\n/);
-  assert.match(second!, /\nada leads the role, /);
+  assert.match(second!, /\nada \(claude\) leads the role, /);
   assert.match(
     second!,
-    /\nYour work items: none\.\nTaken by other sessions .*: ada:ada-0002 \(ada\)/,
+    /\nYour work items: none\.\nTaken from you since your last start: ada:ada-0002 by ada \(claude\)\./,
   );
   assert.ok(second!.includes(`--root ${root} help`));
 });
@@ -269,7 +272,7 @@ test("only a start of the whole workspace manages the runner, and each one resum
   assert.equal(scoped.report.runner, null);
   assert.deepEqual(scoped.report.wakes, { paused: false, resumed: true });
   assert.equal(state.paused, false);
-  const named = await run(start, "--session", "sample");
+  const named = await run(start, "--name", "sample");
   assert.equal(named.code, 0, JSON.stringify(named.report.problems));
   assert.deepEqual([named.report.sessions.length, named.report.runner], [1, null]);
   assert.equal(native.calls.length, 0);
@@ -335,8 +338,8 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
           code: "session-blocked",
           message:
             `The session ended right after its launch. ${paneLeft ? "Read its pane, then run" : "Run"} ` +
-            "session start --session ada",
-          subject: "ada",
+            `session start ada --harness ${harness}`,
+          subject: `ada (${harness})`,
         },
         {
           code: "wakes-not-resumed",
@@ -466,7 +469,7 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(named, [
     [SOCKET, id(1), "ada"],
-    [SOCKET, id(2), "ada-2"],
+    [SOCKET, id(2), "ada"],
   ]);
   assert.equal(report.sessions[0].nameStatus, "set");
   ports.codexThreadName = async () => {
@@ -477,9 +480,27 @@ test("start names each Codex thread it launches or keeps, and a failure only add
   assert.deepEqual(failed.report.problems[0], {
     code: "codex-thread-name-failed",
     message: "Codex thread name not set: no answer",
-    subject: "ada",
+    subject: "ada (codex)",
   });
   assert.equal(failed.report.sessions[0].state, "live");
+});
+
+test("start gives a live session of an old window name the title of its role", async (t) => {
+  const { frontend, launches, run, tmuxCalls } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { conversation: id(1) }, { harness: "claude", conversation: id(2) }),
+  ]);
+  assert.equal((await run(start)).code, 0);
+  const titles = () => ["ada", "ada-2"].map((name) => frontend(name).pane.window);
+  // The sessions of a role share the title, each in the tmux session of its harness.
+  assert.deepEqual(titles(), ["ada", "ada"]);
+  frontend("ada-2").pane.window = "ada-2";
+  const { code, report } = await run(start);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(titles(), ["ada", "ada"]);
+  assert.equal(launches().length, 2);
+  tmuxCalls.length = 0;
+  await run(start);
+  assert.ok(!tmuxCalls.some(([name]) => name === "rename-window"));
 });
 
 test("an occupied title hook reports a problem and keeps the live frontend", async (t) => {
@@ -495,7 +516,7 @@ test("an occupied title hook reports a problem and keeps the live frontend", asy
   assert.equal(code, 1);
   assert.deepEqual(
     report.problems.map(({ code: found, subject }: any) => [found, subject]),
-    [["codex-pane-hook-failed", "ada"]],
+    [["codex-pane-hook-failed", "ada (codex)"]],
   );
   assert.ok(frontend("ada").running && frontend("ada-2").running);
 });
@@ -651,7 +672,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   assert.match(bodies[0]!, /Your work items: ada:ada-0001/);
   // The instructions that the earlier start cut short are whole again.
   assert.match(bodies[2]!, /\nNow:[^]*\nEnd of the startup instructions\.\n$/);
-  const status = (await run(readStatus, "--session", "ada-2")).report;
+  const status = (await run(readStatus, "--name", "ada-2")).report;
   assert.equal(status.sessions[0].regroup, undefined);
 });
 
@@ -697,7 +718,7 @@ test("a live Claude session that waits at an unknown dialog blocks start and sta
   const again = await run(start, ...CLAUDE);
   assert.equal(again.code, 1);
   assert.match(again.report.problems[0].message, /Directory-trust prompt is waiting for the user/);
-  const { report } = await run(readStatus, "--session", "ada");
+  const { report } = await run(readStatus, "--name", "ada");
   assert.equal(report.sessions[0].state, "blocked");
   const none = await run(readStatus, "--harness", "vibe");
   assert.deepEqual(none.report.sessions, []);
@@ -714,7 +735,7 @@ test("a Claude session that asks the user a question is live and no problem", as
   for (const dialog of [QUESTION_DIALOG, review]) {
     frontend("ada").dialog = dialog;
     // eslint-disable-next-line no-await-in-loop
-    const { report } = await run(readStatus, "--session", "ada");
+    const { report } = await run(readStatus, "--name", "ada");
     assert.ok(!codes(report).includes("session-blocked"));
     assert.deepEqual([report.sessions[0].state, report.sessions[0].waitsForAnswer], ["live", true]);
     // eslint-disable-next-line no-await-in-loop
@@ -723,7 +744,7 @@ test("a Claude session that asks the user a question is live and no problem", as
   // A question that the conversation quotes does not hide another dialog below it.
   frontend("ada").dialog =
     `${QUESTION_DIALOG}\n  Allow this command?\n  ❯ 1. Yes\n    2. No\n  Esc to cancel`;
-  const { report } = await run(readStatus, "--session", "ada");
+  const { report } = await run(readStatus, "--name", "ada");
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /unrecognized prompt/);
 });
@@ -916,7 +937,10 @@ test("sessions renamed while they were stopped start in their panes, under their
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {
-  const [found] = blockedProblems([{ name: "project", state: "blocked" }], null);
+  const [found] = blockedProblems(
+    [{ address: "project", harness: "claude", state: "blocked" }],
+    null,
+  );
   assert.equal(found!.message, "The session could not be verified. Inspect its pane");
 });
 

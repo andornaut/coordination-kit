@@ -1,5 +1,6 @@
 // The problems and warnings that every report lists. Those of the session check and of Delivery
 // Kit's check keep their own codes, and the file path and line that they give.
+import { sessionArgs, type SessionIdentity } from "../core/address.ts";
 import { isRecord, isText } from "../core/validate.ts";
 
 /** The stable problem codes of this layer. docs/reference/commands.md describes each. */
@@ -39,7 +40,7 @@ export interface Problem {
   code: string;
   message: string;
   /**
-   * The most specific thing to fix: a session name, address, project, kit or file. The
+   * The most specific thing to fix: a session, address, project, kit or file. The
    * problems of this layer always have it.
    */
   subject?: string;
@@ -71,11 +72,13 @@ export class ProblemError extends Error {
 export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
   error instanceof ProblemError ? error.problemCode : undefined;
 
-/** The command that applies the settings and installed kits to the session NAME. */
-export const restartCommand = (name: string): string => `session restart --session ${name}`;
+/** The command that applies the settings and installed kits to SESSION. */
+export const restartCommand = (session: SessionIdentity): string =>
+  `session restart ${sessionArgs(session)}`;
 
-/** The command that starts the session NAME, or goes on with its start. */
-export const startCommand = (name: string): string => `session start --session ${name}`;
+/** The command that starts SESSION, or goes on with its start. */
+export const startCommand = (session: SessionIdentity): string =>
+  `session start ${sessionArgs(session)}`;
 
 /**
  * Normalise a kit's `problems` or `warnings`: a list of `{code, message, subject?, path?, line?}`.

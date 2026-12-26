@@ -1,4 +1,5 @@
 // `session instruct`: write the startup instructions of sessions, and send them.
+import { sessionLabel } from "../../core/address.ts";
 import type { SessionCheckReport, Work } from "../coordination.ts";
 import { owedInstructions } from "../instructions/owedInstructions.ts";
 import { startupInstructions } from "../instructions/startupInstructions.ts";
@@ -54,8 +55,8 @@ export async function runInstruct(ports: Ports, request: Request): Promise<Repor
   const known = new Set(problems.map(({ subject }) => subject));
   problems.push(
     ...sessions
-      .filter(({ name }) => !known.has(name))
-      .flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
+      .filter((session) => !known.has(sessionLabel(session)))
+      .flatMap((session) => unsentProblems(session, session.startupMessage)),
   );
   return reported(7, { revision: sessionList.revision, sessions, problems, warnings: [] });
 }

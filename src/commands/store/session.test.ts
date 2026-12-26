@@ -384,7 +384,7 @@ describe("session remove", () => {
     }
     expect(await kit("session", "remove")).toMatchObject({
       code: EXIT_OK,
-      json: { address: KIT, lead: "art-kit-codex", schema: 2, session: KIT },
+      json: { address: KIT, harness: "claude", lead: "art-kit-codex", schema: 2, session: KIT },
     });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(files.filter((path) => existsSync(path))).toEqual([]);
@@ -406,7 +406,7 @@ describe("session remove", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("session", "remove", KIT);
+    await operator("session", "remove", KIT, "--harness", "claude");
     expect(read((store) => messageStatus(store, id))).toMatchObject({
       state: "sent",
       takenBy: null,
@@ -424,7 +424,8 @@ describe("session remove", () => {
         payload: { address: KIT, lead: "art-kit-codex", session: KIT },
       },
     ]);
-    expect((await operator("session", "remove", KIT)).json).toMatchObject({ session: KIT });
+    const removed = await operator("session", "remove", KIT, "--harness", "claude");
+    expect(removed.json).toMatchObject({ session: KIT });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(read((store) => store.events({ kinds: ["session.left"] }).length)).toBe(1);
   });
@@ -432,9 +433,9 @@ describe("session remove", () => {
   it("removes sessions from the registry as it is when concurrent removals write it", async () => {
     const { layout, operator } = setup();
     const results = await Promise.all([
-      operator("session", "remove", KIT),
-      operator("session", "remove", KIT),
-      operator("session", "remove", "art-kit-codex"),
+      operator("session", "remove", KIT, "--harness", "claude"),
+      operator("session", "remove", KIT, "--harness", "claude"),
+      operator("session", "remove", KIT, "--harness", "codex"),
     ]);
     expect(results.map(({ code, err }) => [code, err])).toEqual([
       [EXIT_OK, ""],
@@ -449,36 +450,42 @@ describe("session remove", () => {
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
     const { base, kit, layout, operator, root } = setup();
     await runningServer(layout, KIT);
-    expect((await operator("session", "remove", KIT)).err).toBe(
-      '{"error":"session-running","reason":"art-kit"}\n',
+    expect((await operator("session", "remove", KIT, "--harness", "claude")).err).toBe(
+      '{"error":"session-running","reason":"art-kit (claude)"}\n',
     );
     expect((await kit("session", "remove")).code).toBe(EXIT_OK);
     // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
     const config = join(base, "claude");
     writeTranscript(join(config, "projects", "fixture"), TECH);
     const assumed = cliAt(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
-    expect((await assumed("session", "remove", "archie-tech")).code).toBe(EXIT_OK);
+    expect((await assumed("session", "remove", TECH_ADDRESS)).code).toBe(EXIT_OK);
   });
 
   it("lets the operator or the root project remove another session", async () => {
     const { coordinator, layout, operator, tech } = setup();
     expect((await operator("session", "remove")).err).toMatch(
-      /"session-required","reason":"name the session.*session remove SESSION"/u,
+      /"session-required","reason":"name the session.*session remove ADDRESS --harness HARNESS"/u,
     );
-    expect((await tech("session", "remove", KIT)).err).toBe(
+    expect((await tech("session", "remove", KIT, "--harness", "codex")).err).toBe(
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
-    expect((await operator("session", "remove", "nobody")).err).toBe(
-      '{"error":"session-unknown","reason":"there is no session nobody; session list prints the sessions"}\n',
+    // Only a role with several sessions needs the harness.
+    expect((await operator("session", "remove", KIT)).err).toBe(
+      '{"error":"harness-required","reason":"art-kit has sessions on claude, codex: name one with --harness"}\n',
     );
-    expect((await operator("session", "remove", "art-kit-codex")).json).toEqual({
+    expect((await operator("session", "remove", "--harness", "codex")).code).toBe(EXIT_USAGE);
+    expect((await operator("session", "remove", KIT, "--harness", "codex")).json).toEqual({
       address: KIT,
+      harness: "codex",
       lead: KIT,
       schema: 2,
       session: "art-kit-codex",
     });
     expect((await coordinator("session", "remove", KIT)).json).toMatchObject({ lead: null });
     expect(readRegistry(layout).sessions.filter(({ address }) => address === KIT)).toEqual([]);
+    expect((await operator("session", "remove", KIT)).err).toBe(
+      '{"error":"session-missing","reason":"art-kit has no session"}\n',
+    );
   });
 });
 
@@ -502,7 +509,7 @@ describe("msg send --harness", () => {
       err: '{"error":"session-missing","reason":"art-kit has no vibe session"}\n',
     });
     for (const wrong of [
-      ["--session", KIT, "--harness", "codex"],
+      ["--harness", "codex"],
       ["--to", `${KIT}:ak-0001`, "--harness", "codex"],
       ["--to", KIT, "--harness", "emacs"],
     ]) {
@@ -516,7 +523,7 @@ describe("one session per harness", () => {
   it("gives a new conversation the place of a stopped session, with what it had", async () => {
     const { claude, kit, layout, operator } = setup();
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
-    await operator("msg", "send", "--session", KIT, "--body", "For you.");
+    await operator("msg", "send", "--to", KIT, "--harness", "claude", "--body", "For you.");
     await kit("msg", "list");
     await kit("question", "open", "--title", "Ship it?");
     const before = readRegistry(layout).sessions.map(({ name }) => name);
@@ -539,7 +546,7 @@ describe("one session per harness", () => {
     await runningServer(layout, KIT);
     const before = readRegistry(layout);
     expect((await stranger("session", "join", KIT)).err).toMatch(
-      /"session-running","reason":"art-kit is the claude session of art-kit, /u,
+      /"session-running","reason":"art-kit \(claude\) is the session of the role, /u,
     );
     expect(readRegistry(layout)).toEqual(before);
   });
@@ -594,12 +601,12 @@ describe("session lead", () => {
     const operator = textAt(root, base, { PATH: process.env.PATH });
     const lead = () => operator("session", "lead", KIT, `${GAME}/art`, "--harness", "codex");
     expect(await lead()).toBe(
-      "art-kit-codex (codex) now leads art-kit instead of art-kit\n" +
-        "If art-kit runs, it keeps running; to stop it: session stop art-kit --harness claude\n" +
-        "archie-art (codex) already leads archies-dog-walks/art\n",
+      "art-kit (codex) now leads the role instead of art-kit (claude)\n" +
+        "If art-kit (claude) runs, it keeps running; to stop it: session stop art-kit --harness claude\n" +
+        "archies-dog-walks/art (codex) already leads the role\n",
     );
     const { revision } = readRegistry(layout);
-    expect(await lead()).toContain("art-kit-codex (codex) already leads art-kit\n");
+    expect(await lead()).toContain("art-kit (codex) already leads the role\n");
     expect(readRegistry(layout).revision).toBe(revision);
   });
 
@@ -617,15 +624,12 @@ describe("session lead", () => {
     expect(readRegistry(layout)).toEqual(before);
   });
 
-  it.each([
-    [[]],
-    [[KIT]],
-    [["--harness", "codex"]],
-    [[KIT, "--harness", "emacs"]],
-    [[KIT, "--session", KIT]],
-  ])("refuses the arguments %j as usage", async (args) => {
-    expect((await setup().operator("session", "lead", ...args)).code).toBe(EXIT_USAGE);
-  });
+  it.each([[[]], [[KIT]], [["--harness", "codex"]], [[KIT, "--harness", "emacs"]]])(
+    "refuses the arguments %j as usage",
+    async (args) => {
+      expect((await setup().operator("session", "lead", ...args)).code).toBe(EXIT_USAGE);
+    },
+  );
 });
 
 /** The session setup plus a Claude caller CLEARED whose config directory is in the fixture. */

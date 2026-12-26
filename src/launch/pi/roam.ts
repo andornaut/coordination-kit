@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { sessionArgs } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 import type { RoleEntry, SessionEntry, SessionList } from "../coordination.ts";
@@ -124,8 +125,9 @@ export function observePiRoam(
   settings: SessionSettings,
   entries: SessionEntry[],
 ): Session[] {
-  const sessions = entries.map(({ address, conversation, cwd, lead, name }) => ({
+  const sessions = entries.map(({ address, conversation, cwd, lead, name, title }) => ({
     name,
+    title,
     address,
     lead,
     harness: "pi-roam" as const,
@@ -160,7 +162,7 @@ export function observePiRoam(
           state: "live",
           requestedMode: session.mode,
           busy: row.state === "working",
-          ...(row.name === session.name ? {} : { missingMarkers: true }),
+          ...(row.name === session.title ? {} : { missingMarkers: true }),
         };
       case "archived":
         return { ...session, state: "dead" };
@@ -171,7 +173,7 @@ export function observePiRoam(
           state: "blocked",
           reason:
             `Pi Roam has no session ${session.conversation}. ` +
-            `Run session remove ${session.name}, then session start to create another session`,
+            `Run session remove ${sessionArgs(session)}, then session start to create another session`,
         };
       default:
         return {
@@ -187,7 +189,7 @@ export function observePiRoam(
 }
 
 /**
- * Restore the archived SESSION, or keep the live one, and give it its name. IS-NEW is whether
+ * Restore the archived SESSION, or keep the live one, and give it its title. IS-NEW is whether
  * `start` just created it.
  */
 export function launchPiRoam(
@@ -197,12 +199,12 @@ export function launchPiRoam(
   session: Session,
   isNew: boolean,
 ): Session {
-  const { conversation, name, state } = session;
+  const { conversation, state, title } = session;
   if (state === "dead") {
     piRoam(ports, sessionList, settings, { op: "restore", session: conversation });
   }
   if (state === "dead" || session.missingMarkers) {
-    piRoam(ports, sessionList, settings, { op: "name", session: conversation, name });
+    piRoam(ports, sessionList, settings, { op: "name", session: conversation, name: title });
   }
   const launched = state === "dead" || isNew;
   return { ...session, action: launched ? "started" : "kept" };

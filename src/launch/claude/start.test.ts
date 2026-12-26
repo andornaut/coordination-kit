@@ -26,9 +26,9 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
     return queue.length > 1 ? queue.shift() : queue[0];
   }) as Tmux;
   const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
-    { name: "a", pane: "%1" },
-    { name: "b", pane: "%2" },
-    { name: "c", pane: "%3" },
+    { name: "a", address: "a", harness: "claude", pane: "%1" },
+    { name: "b", address: "b", harness: "claude", pane: "%2" },
+    { name: "c", address: "c", harness: "claude", pane: "%3" },
   ]);
   assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
   const byName = Object.fromEntries(results.map((r) => [r.name, r]));

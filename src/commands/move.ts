@@ -18,7 +18,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
-import { parseAddress } from "../core/address.ts";
+import { parseAddress, sessionLabel } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import {
   projectInstructionsPath,
@@ -554,7 +554,7 @@ export async function moveProjects(
         projects.some((project) => projectKey(project, address)),
       );
       const states = await sessionStates(from, sessions);
-      const busy = [...states].filter(([, state]) => reachable(state)).map(([name]) => name);
+      const busy = sessions.filter(({ name }) => reachable(states.get(name)!)).map(sessionLabel);
       if (busy.length > 0) {
         throw new ReasonedStoreError("session-running", busy.join(", "));
       }

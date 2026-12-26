@@ -41,7 +41,7 @@ test("status observes the selected sessions with their groups, and asks nothing 
   ports.dk = () => assert.fail("a workspace without delivery calls no Delivery Kit");
   await run(start, "ada/tech", ...CODEX);
   ck.calls.length = 0;
-  const { report } = await run(readStatus, "--session", "ada-tech");
+  const { report } = await run(readStatus, "--name", "ada-tech");
   assert.deepEqual(report.problems, []);
   assert.deepEqual([report.runner, report.deliveries], [{ status: "not configured" }, []]);
   assert.deepEqual(
@@ -93,7 +93,7 @@ test("a session in a terminal of the user is live without a pane and no problem"
   await run(start, ...CODEX);
   const { process } = frontend("ada-tech");
   Object.assign(ports, { panes: () => [], processes: () => [process] });
-  const { report } = await run(readStatus, "--session", "ada-tech");
+  const { report } = await run(readStatus, "--name", "ada-tech");
   const [{ pane, state }] = report.sessions;
   assert.deepEqual([state, pane, report.problems], ["live", undefined, []]);
 });
@@ -105,11 +105,11 @@ test("status names each setting that a live session does not have, with the rest
   const { process } = frontend("ada-tech");
   const problems = async (change: Partial<ProcessInfo>) => {
     Object.assign(process, { mode: "auto", remoteRequested: true }, change);
-    const { report } = await run(readStatus, "--session", "ada-tech");
+    const { report } = await run(readStatus, "--name", "ada-tech");
     assert.equal(report.sessions[0].state, "live");
     return report.problems.map(({ code, message }: any) => [code, message]);
   };
-  const restart = "run session restart --session ada-tech";
+  const restart = "run session restart ada/tech --harness codex";
   const mode = [
     "settings-not-applied",
     `does not run in the configured auto mode. To apply it, ${restart}`,
@@ -131,14 +131,14 @@ test("status names a Claude session without Remote Control, which a restart appl
   await run(start, "--harness", "claude");
   const harnesses = { claude: { remoteControl: true } };
   writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses });
-  const { report } = await run(readStatus, "--session", "ada-tech-2");
+  const { report } = await run(readStatus, "--name", "ada-tech-2");
   assert.deepEqual(report.problems, [
     {
       code: "settings-not-applied",
       message:
         "runs without Remote Control, which the launch settings turn on. To apply it, " +
-        "run session restart --session ada-tech-2",
-      subject: "ada-tech-2",
+        "run session restart ada/tech --harness claude",
+      subject: "ada/tech (claude)",
     },
   ]);
 });
@@ -150,7 +150,7 @@ test("a session whose pane is dead or an idle shell is stopped, and its pane is 
   for (const pane of [{ dead: true }, { dead: false, shell: true }]) {
     Object.assign(frontend("ada-tech").pane, pane);
     // eslint-disable-next-line no-await-in-loop
-    const [found] = (await run(readStatus, "--session", "ada-tech")).report.sessions;
+    const [found] = (await run(readStatus, "--name", "ada-tech")).report.sessions;
     assert.deepEqual([found.state, found.pane], ["stopped", "%1"]);
     assert.ok(!("shell" in found));
   }
@@ -186,7 +186,7 @@ test("status leaves out what a command that changes sessions causes, while it ho
 test("status names the command that goes on at each prompt", async (t) => {
   const { frontend, run } = workspace(t, roles);
   await run(start, "--harness", "claude");
-  const command = "session start --session ada-tech-2";
+  const command = "session start ada/tech --harness claude";
   for (const [dialog, reason] of [
     [
       "Do you trust the files in this folder?",
@@ -205,7 +205,7 @@ test("status names the command that goes on at each prompt", async (t) => {
   ]) {
     frontend("ada-tech-2").dialog = dialog!;
     // eslint-disable-next-line no-await-in-loop
-    const { report } = await run(readStatus, "--session", "ada-tech-2");
+    const { report } = await run(readStatus, "--name", "ada-tech-2");
     assert.equal(report.problems[0].message, reason);
   }
   // What start cannot answer itself needs the user first.

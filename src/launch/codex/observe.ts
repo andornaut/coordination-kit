@@ -264,7 +264,7 @@ export async function runObserve(
         if (!original.valid) {
           return unverified();
         }
-        const { address, conversation, name } = original.entry;
+        const { address, conversation, name, title } = original.entry;
         let id = conversation;
         if (!codexTitleMatches(original.pane.title, id)) {
           hide();
@@ -281,7 +281,7 @@ export async function runObserve(
         const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
           current.sessionList.codexControlSocket,
           id,
-          name,
+          title,
           true,
         );
         const repaired = repairMarkers(tmux, selectedSettings, current, id);

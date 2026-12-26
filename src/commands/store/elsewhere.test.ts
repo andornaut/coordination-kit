@@ -59,8 +59,8 @@ describe("msg send --workspace", () => {
     const listed = await text("msg", "list");
     expect(listed).toContain(
       [
-        `From: ${fromSession} of ${TECH_ADDRESS} in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
+        `From: ${TECH_ADDRESS} (claude) in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --to ${TECH_ADDRESS} --harness claude --body TEXT`,
       ].join("\n"),
     );
     const reply = listed.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
@@ -73,10 +73,10 @@ describe("msg send --workspace", () => {
       [
         "Message",
         `ID: ${id}`,
-        `From: ${fromSession} of ${TECH_ADDRESS} in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
+        `From: ${TECH_ADDRESS} (claude) in ${hereRoot}`,
+        `Reply: msg send --workspace ${hereRoot} --to ${TECH_ADDRESS} --harness claude --body TEXT`,
         "Sent: TIME",
-        "State: taken by game-coordinator",
+        "State: taken by game-coordinator (claude)",
         "Wake: accepted",
         "Body:",
         "    Ready.",
@@ -95,17 +95,11 @@ describe("msg send --workspace", () => {
         .json,
     ).toMatchObject({ message: { from: OPERATOR, fromRoot: null, to: TECH_ADDRESS } });
     const session = sessionName(there.layout, TECH);
-    const toSession = ["msg", "send", "--workspace", there.root, "--session"];
-    expect((await shell(...toSession, session, "--body", "x")).json).toMatchObject({
-      message: { session, to: TECH_ADDRESS },
-    });
     const toHarness = ["--to", TECH_ADDRESS, "--harness", "claude", "--body", "x"];
-    expect((await shell(...toSession.slice(0, -1), ...toHarness)).json).toMatchObject({
+    expect(
+      (await shell("msg", "send", "--workspace", there.root, ...toHarness)).json,
+    ).toMatchObject({
       message: { session, to: TECH_ADDRESS },
-    });
-    expect(await shell(...toSession, "nobody", "--body", "x")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"session-unknown","reason":"there is no session nobody; session list prints the sessions"}\n',
     });
     writeFileSync(join(outside, "file"), "");
     for (const path of [outside, join(outside, "file")]) {

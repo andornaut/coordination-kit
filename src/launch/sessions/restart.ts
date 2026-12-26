@@ -3,6 +3,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { assertNotifyAddresses, type RunnerResult } from "../delivery/deliveryRunner.ts";
 import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { Ports, StartResult, StopRequest } from "../types.ts";
 import { kitCommand } from "../workspace.ts";
 import { requestContext, type SessionContext } from "./context.ts";
@@ -78,15 +79,21 @@ class Restart {
     return results;
   }
 
-  #start({ ports, settings }: SessionContext, names: string[]) {
+  #start({ ports, sessionList, settings }: SessionContext, names: string[]) {
     const { all, root } = this.#request;
     const request = { addresses: [], names, root, trust: [] };
     return startSessions(ports, settings, request, "restart").catch((error: unknown) => {
-      const selection = all ? [] : names.map((name) => `--session ${name}`);
-      const start = ["session start", ...selection].join(" ");
+      const sessions = names.map((name) => sessionEntry(sessionList, name));
+      const starts = [...new Set(sessions.map(({ harness }) => harness))].map((harness) => {
+        const own = sessions.filter((session) => session.harness === harness);
+        return ["session start", ...own.map(({ address }) => address), "--harness", harness];
+      });
+      const commands = (all ? [["session start"]] : starts).map((start) =>
+        kitCommand(root, ports, start.join(" ")),
+      );
       throw new Error(
         `The sessions were stopped, but the start failed: ${errorMessage(error)}. ` +
-          `Run ${kitCommand(root, ports, start)}`,
+          `Run ${commands.join(" and ")}`,
         { cause: error },
       );
     });

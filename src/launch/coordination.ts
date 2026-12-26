@@ -23,7 +23,7 @@ interface Directories {
 export interface RoleEntry extends Directories {
   readonly address: string;
   readonly project: string;
-  /** The base of its session names. */
+  /** The title of its sessions, unique in the root but for a project named like another's role. */
   readonly base: string;
   /** The absolute path of the role's own instructions, null when there are none. */
   readonly instructions: string | null;
@@ -33,8 +33,10 @@ export interface RoleEntry extends Directories {
 
 /** A session. Its conversation identifies it: several sessions share one directory. */
 export interface SessionEntry extends Directories {
-  /** Unique in the root. It names the tmux window, the Claude title and the Codex thread. */
+  /** The key of the session, unique in the root. No text shows it. */
   readonly name: string;
+  /** What its harness and its tmux window call it: the base of its role. */
+  readonly title: string;
   /** The address of its role. */
   readonly address: string;
   readonly project: string;

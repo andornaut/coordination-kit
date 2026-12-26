@@ -201,7 +201,6 @@ describe("msg send", () => {
       ["--to", TECH_ADDRESS, "--key", "k".repeat(257), "--body", "x"],
       ["--to", TECH_ADDRESS, "--body", "x", "--id", ID],
       [ID, "--to", TECH_ADDRESS, "--body", "x"],
-      ["--to", TECH_ADDRESS, "--session", "archie-tech", "--body", "x"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await shell("msg", "send", ...argv);
@@ -398,7 +397,7 @@ describe("store message commands", () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = textAt(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const empty = `No messages for archie-tech of ${TECH_ADDRESS}\n`;
+    const empty = `No messages for ${TECH_ADDRESS} (claude)\n`;
     expect(await tech("msg", "list")).toBe(empty);
     const send = async (...argv: string[]) => {
       const sent = await coordinator("msg", "send", "--to", TECH_ADDRESS, ...argv);
@@ -409,12 +408,12 @@ describe("store message commands", () => {
     const second = await send("--body", "Second.");
     const listing = (next: string) =>
       [
-        `2 messages for archie-tech of ${TECH_ADDRESS}`,
+        `2 messages for ${TECH_ADDRESS} (claude)`,
         "",
         "Message 1 of 2",
         `ID: ${first}`,
-        "From: game-coordinator (verified)",
-        "Reply: msg send --session game-coordinator --body TEXT",
+        "From: game-coordinator (claude), verified",
+        "Reply: msg send --to game-coordinator --harness claude --body TEXT",
         expect.stringMatching(/^Sent: \d{4}-\S+Z$/u),
         "Links: pr:7, work:ck-0017",
         "Body:",
@@ -426,8 +425,8 @@ describe("store message commands", () => {
         "",
         "Message 2 of 2",
         `ID: ${second}`,
-        "From: game-coordinator (verified)",
-        "Reply: msg send --session game-coordinator --body TEXT",
+        "From: game-coordinator (claude), verified",
+        "Reply: msg send --to game-coordinator --harness claude --body TEXT",
         expect.stringMatching(/^Sent: /u),
         "Body:",
         "    Second.",
@@ -491,7 +490,7 @@ describe("store message commands", () => {
     expect((await operator("status")).json).toMatchObject({ unread: [] });
     withStore(layout, (store) => expect(store.index.rows("wakes")).toEqual([]));
 
-    const session = ["--session", "archie-tech", "--body", "Yours."];
+    const session = ["--to", TECH_ADDRESS, "--harness", "claude", "--body", "Yours."];
     expect((await operator("msg", "send", "--fyi", ...session)).json).toMatchObject({
       message: { fyi: true, session: "archie-tech" },
       wake: { status: "none" },

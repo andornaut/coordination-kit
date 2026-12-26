@@ -32,14 +32,14 @@ test("a session gets its instructions whole once, and then only what changed", a
   assert.equal((await run(start, "--harness", "claude")).code, 0);
   const whole = body();
   assert.match(whole, /^This session was started or resumed\. These are your startup/);
-  assert.match(whole, /\nSession ada of role ada[^]*Share each report\./);
+  assert.match(whole, /\nYou are the session ada \(claude\)\.[^]*Share each report\./);
   const first = key();
 
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   assert.deepEqual([key(), body()], [first, whole], "an unchanged text is the same message");
 
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   const changed = body();
   assert.match(
     changed,
@@ -53,20 +53,20 @@ test("a session gets its instructions whole once, and then only what changed", a
   // A text that differs only in its spacing is the same message again.
   const [last, count] = [key(), sent.length];
   writeFileSync(file, "Share each report.\n\n\n");
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   assert.deepEqual([key(), body(), sent.length], [last, changed, count + 1]);
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   assert.equal(key(), last);
 
   writeFileSync(file, "Share no report.\n");
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   assert.match(body(), /\n## Project instructions: [^]*Share no report\./);
   assert.doesNotMatch(body(), /work items/);
 
   // A text that comes back is a new message.
   writeFileSync(file, "Share each report.\n");
   state.work = {};
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   assert.notEqual(key(), first);
   assert.match(body(), /Now:\n- Your work items: none/);
 });
@@ -77,7 +77,7 @@ test("after a change of the instructions, /clear in a running Claude session sti
   ]);
   await run(start);
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
-  await run(instruct, "--session", "ada");
+  await run(instruct, "--name", "ada");
   const file = join(root, `.coordination-kit/launch/session-frontends/${id(1)}.settings.json`);
   const { hooks } = JSON.parse(readFileSync(file, "utf8")) as {
     hooks: { SessionStart: { hooks: { command: string }[] }[] };
@@ -106,8 +106,8 @@ test("instructions that cannot be read cost only their session, and start still 
   assert.deepEqual(
     report.problems.map(({ code: found, subject }: any) => [found, subject]),
     [
-      ["session-blocked", "ada-2"],
-      ["instructions-not-sent", "ada"],
+      ["session-blocked", "ada (codex)"],
+      ["instructions-not-sent", "ada (claude)"],
     ],
   );
   assert.equal(report.sessions.find(({ name }: any) => name === "ops").state, "live");
@@ -119,7 +119,7 @@ test("after a restart the message names the restart and the changed mode", async
   ]);
   await run(start);
   writeSettings(root, { mode: "bypass" });
-  const { code, report } = await run(restart, "--session", "ada");
+  const { code, report } = await run(restart, "--name", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = sent.at(-1)!;
   const body = args.body;
@@ -141,7 +141,7 @@ test("start tells a running session that its role has another one, once", async 
   const args = toAda().at(-1)!;
   const body = args.body;
   assert.match(body, /^The sessions of your role changed\. /);
-  assert.match(body, /Now:\n- Other sessions of the role: ada-2 \(codex\)\.\n\nEnd of/);
+  assert.match(body, /Now:\n- Other sessions of the role: ada \(codex\)\.\n\nEnd of/);
   assert.equal(toAda().length, 2);
   await run(start);
   assert.equal(toAda().length, 2);

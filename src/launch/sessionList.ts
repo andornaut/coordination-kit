@@ -1,5 +1,5 @@
 // Look up sessions and roles in a session list, and decide what a session check allows.
-import { unknownAddress, unknownSession } from "../core/address.ts";
+import { sessionArgs, unknownAddress, unknownSession } from "../core/address.ts";
 import type {
   RoleEntry,
   SessionCheckEntry,
@@ -34,9 +34,8 @@ export function sessionEntry(sessionList: SessionList, name: string): SessionEnt
 }
 
 /** The refusal of ADDRESS, which names no role. */
-function noRole({ roles, sessions }: SessionList, address: string): Refusal {
-  const reason = unknownAddress(address, Object.keys(roles), Object.values(sessions));
-  return new Refusal("address-unknown", reason);
+function noRole({ roles }: SessionList, address: string): Refusal {
+  return new Refusal("address-unknown", unknownAddress(address, Object.keys(roles)));
 }
 
 /** The entry of the role ADDRESS, or a refusal. */
@@ -118,7 +117,7 @@ export function workOf({ sessions }: SessionCheckReport, name: string): Work {
  */
 export function launchDecision(
   entry: SessionCheckEntry | undefined,
-  { conversation, harness, name }: SessionEntry,
+  { address, conversation, harness }: SessionEntry,
   fresh: boolean,
 ): { create: boolean } | { reason: string } {
   if (entry?.conversation !== conversation || entry.harness !== harness) {
@@ -131,7 +130,7 @@ export function launchDecision(
     return {
       reason:
         `Codex has no conversation ${conversation}. ` +
-        `Run session remove ${name}, then session start to create another session`,
+        `Run session remove ${sessionArgs({ address, harness })}, then session start to create another session`,
     };
   }
   // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes

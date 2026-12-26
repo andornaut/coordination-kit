@@ -3,6 +3,7 @@
 // not tell is unknown in it. It exits 1 when a source could not be read, whatever the report found.
 import { existsSync } from "node:fs";
 
+import { sessionArgs } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler, Io, Problem } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -78,9 +79,9 @@ function nextSteps(
   );
   const replaced = startable
     .filter(({ name }) => lost.has(name))
-    .flatMap(({ address, name }) => [
-      `session remove ${name}`,
-      `session start ${address} --harness codex`,
+    .flatMap((session) => [
+      `session remove ${sessionArgs(session)}`,
+      `session start ${sessionArgs(session)}`,
     ]);
   const started = startable.some(({ name }) => !lost.has(name))
     ? [["session start", ...addresses].join(" ")]

@@ -46,6 +46,7 @@ const roles = (root: string) => [
 
 const session = (): Session => ({
   name: "ada",
+  title: "ada",
   address: "ada",
   lead: true,
   harness: "codex",
@@ -143,7 +144,7 @@ test("a new window takes its alphabetical place and existing windows stay put", 
   const launchInto = (windows: string) => {
     const calls: string[][] = [];
     launchSession(
-      { ...session(), name: "coordinator" },
+      { ...session(), title: "coordinator" },
       "/managed/socket",
       (args) => {
         calls.push(args);

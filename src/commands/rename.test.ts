@@ -129,7 +129,11 @@ describe("project rename and role rename", () => {
     writeFileSync(join(work, "adw-0001.md"), owned("tech"));
     writeFileSync(join(work, "adw-0002.md"), owned("art"));
     expect((await operator("msg", "send", "--to", OLD_TECH, "--body", "Go.")).code).toBe(EXIT_OK);
-    const alone = await operator("msg", "send", "--session", "archie-tech", "--body", "Only you.");
+    const alone = await operator(
+      ...["msg", "send", "--to", OLD_TECH, "--harness", "claude"],
+      "--body",
+      "Only you.",
+    );
     expect(alone.code, alone.err).toBe(EXIT_OK);
     append({ conversation: TECH, address: OLD_TECH }, [
       {
@@ -319,7 +323,7 @@ describe("project rename and role rename", () => {
     );
     await runningServer(layout, "archie-tech");
     expect((await operator(...rename(OLD_TECH, `${GAME}/qa`))).err).toBe(
-      '{"error":"session-running","reason":"archie-tech"}\n',
+      `{"error":"session-running","reason":"${OLD_TECH} (claude)"}\n`,
     );
     expect(readFileSync(configFile, "utf8")).toBe(config);
   });

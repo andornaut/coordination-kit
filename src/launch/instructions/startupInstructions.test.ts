@@ -22,6 +22,7 @@ const ID = "12345678-1234-1234-1234-123456789abc";
 
 const session = (): Session => ({
   name: "ada",
+  title: "ada",
   address: "ada",
   lead: true,
   harness: "codex",
@@ -154,9 +155,9 @@ test("instructions state the facts, the command of the kit, and the project and 
   assert.equal(
     codex,
     [
-      "Session ada-tech of role ada/tech, on codex. It has joined the role: do not run session join.",
+      "You are the session ada/tech (codex). It has joined the role: do not run session join.",
       "You lead the role: its messages come to you, unless they name another session or its item.",
-      "Other sessions of the role: ada-tech-2 (claude).",
+      "Other sessions of the role: ada/tech (claude).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       `The Codex app lists this conversation under ${root}. Work only in the working directory.`,
@@ -166,9 +167,9 @@ test("instructions state the facts, the command of the kit, and the project and 
   assert.equal(
     claude,
     [
-      "Session ada-tech-2 of role ada/tech, on claude. It has joined the role: do not run session join.",
-      "ada-tech leads the role, and the role's messages go there.",
-      "Other sessions of the role: ada-tech (codex, lead).",
+      "You are the session ada/tech (claude). It has joined the role: do not run session join.",
+      "ada/tech (codex) leads the role, and the role's messages go there.",
+      "Other sessions of the role: ada/tech (codex, lead).",
       `Working directory: ${root}/ada`,
       "Permission mode: auto.",
       ...shared,

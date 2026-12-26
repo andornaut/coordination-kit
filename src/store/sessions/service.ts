@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
-import { unknownSession } from "../../core/address.ts";
+import { sessionLabel } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -20,12 +20,12 @@ import {
   sessionWithConversation,
 } from "../../registry/sessions.ts";
 import { updateRegistry } from "../../registry/store.ts";
-import { registeredRecipient } from "../addresses.ts";
+import { oneSession, registeredRecipient } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
 import { type Members, membersAt, takeMessages } from "../messages/messages.ts";
 import { wakeRecipient } from "../messages/wake.ts";
-import { ReasonedStoreError, reasonLine, StoreError } from "../types.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
   callerUnbound,
@@ -69,9 +69,11 @@ export interface JoinOutput {
 /** What `session remove` prints. */
 export interface SessionRemoveOutput {
   readonly schema: 2;
+  /** The key that the session had. */
   readonly session: string;
   readonly address: string;
-  /** The role's lead afterwards, or null. */
+  readonly harness: Harness;
+  /** The key of the role's lead afterwards, or null. */
   readonly lead: string | null;
 }
 
@@ -150,7 +152,7 @@ async function addSession(
     if (reachable((await sessionStates(context, [holder])).get(holder.name)!)) {
       throw new ReasonedStoreError(
         "session-running",
-        `${holder.name} is the ${harness} session of ${address}, which has one per harness; ` +
+        `${sessionLabel(holder)} is the session of the role, which has one per harness; ` +
           "end it first or join another role",
       );
     }
@@ -429,40 +431,41 @@ export async function storeRecordJoin(
 }
 
 /**
- * `session remove [SESSION]`: remove the calling session, or the named one. A session may name
- * itself; naming another needs the operator or a session of the project at `.`. The store records
+ * `session remove [ADDRESS]`: remove the calling session, or the one of a role; see `oneSession`. A
+ * session may name itself; naming another needs the operator or a session of the project at `.`. The store records
  * the removal, which closes the messages sent to that session alone, returns what it had taken and
  * passes its pending questions to the lead; a running session of the role is woken for the returned
  * messages.
  */
 export async function storeSessionRemove(
   context: StoreServiceContext,
-  request: { readonly name?: string },
+  request?: { readonly address: string; readonly harness?: Harness },
 ): Promise<SessionRemoveOutput> {
   const registered = registry(context);
   const actor = identifyCaller(registered, context.env, context.layout);
-  let name = request.name;
-  if (name === undefined) {
-    if (isOperator(actor)) {
-      throw new ReasonedStoreError(
-        "session-required",
-        "name the session, as session list prints it: session remove SESSION",
-      );
-    }
-    name = (actor as SessionActor).session;
+  if (request === undefined && isOperator(actor)) {
+    throw new ReasonedStoreError(
+      "session-required",
+      "name the session: session remove ADDRESS --harness HARNESS",
+    );
   }
+  const record =
+    request === undefined
+      ? sessionNamed(registered, (actor as SessionActor).session)!
+      : oneSession(
+          registered,
+          registeredRecipient(context.layout, request.address, "address-unknown"),
+          request.harness,
+        );
+  const { name } = record;
   // Removing another session needs the operator or a session of the project at `.`, and that it
   // stops.
   const other = isOperator(actor) || (actor as SessionActor).session !== name;
   if (other) {
     rootCaller(context.layout, actor);
   }
-  const record = sessionNamed(registered, name);
-  if (record === undefined) {
-    throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(name)));
-  }
   if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
-    throw new ReasonedStoreError("session-running", name);
+    throw new ReasonedStoreError("session-running", sessionLabel(record));
   }
   const lead =
     registered.sessions.find(
@@ -486,7 +489,7 @@ export async function storeSessionRemove(
     removeWakeFiles(context, name);
     await wakeRecipient({ ...context, store }, record.address);
   });
-  return { address: record.address, lead, schema: 2, session: name };
+  return { address: record.address, harness: record.harness, lead, schema: 2, session: name };
 }
 
 /**

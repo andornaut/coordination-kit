@@ -21,11 +21,10 @@ goes to one of:
   lead;
 - an item, `--to PROJECT:WORK_ID`: it goes to the role that owns the open item and is offered to the
   item's assignee, else the lead;
-- one session, `--session NAME`: it is offered to and wakes only that session, of any role. Any
+- one session, `--to PROJECT/ROLE --harness HARNESS`, or `--to PROJECT` for the default role: it is offered to and wakes
+  only the role's session on that harness, whether it leads or not. Any
   caller may send it, also to another session of its own role. While that session does not run, the
-  message waits for it; to reach whoever runs, send to the role;
-- one session by its harness, `--to PROJECT/ROLE --harness HARNESS`, or `--to PROJECT` for the default role: the role's
-  one session on that harness, whether it leads or not. The message is to that session, as with `--session`.
+  message waits for it; to reach whoever runs, send to the role.
 
 When the session a role or item message is offered to does not run, the first session
 of the role that runs, in the order of `session list`, may take it.
@@ -37,7 +36,7 @@ Each message reports `senderVerification`:
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
 
-`fromSession` is the name of the session that sent a message, in the root it was sent from, null for
+`fromSession` is the [key](commands.md#sessions) of the session that sent a message, in the root it was sent from, null for
 a `declared` sender without that session, the operator, the watchdog and a message stored before
 release 30.2.0. `fromConversation` is the conversation that sent a `verified` message, null for a
 `declared` one and for the watchdog. `fromRoot` is the root of the other workspace whose role `from`
@@ -54,13 +53,13 @@ attempts the wake there under that root's registry and [wake pause](commands.md#
 list or configuration names the workspaces, and nothing checks the sender. A PATH in a linked
 worktree means the same folder of the primary checkout, as for any [root](commands.md#root).
 
-- It takes `--session NAME`, a session there, or an optional `--to ADDRESS`, also with `--harness`, where `PROJECT` means the
-  project's default role. Without either, the message goes to the default role, or only role, of the project
+- It takes an optional `--to ADDRESS`, also with `--harness`, where `PROJECT` means the
+  project's default role. Without it, the message goes to the default role, or only role, of the project
   at `.` there; without one project at `.` it is `recipient-required`, which lists the roles.
 - From a registered session, the sender is that session's role and its own root: the target stores
   `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
   beside it, so no reader there takes the role for one of its own. `msg list` and `msg show` print
-  `From: SESSION of ADDRESS in PATH` and the reply command, and JSON gives `from`, `fromSession` and
+  `From: ADDRESS (HARNESS) in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
 - A send is never refused for its sender. A session whose role cannot be found, for any reason
@@ -93,7 +92,7 @@ close it. Until then it is an open message, which `project remove` reports.
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
 `.`, `_`, `:`, `-`. The message ID is the UUIDv5, in the URL namespace, of
 `coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role address, also with
-`--session`; from another workspace it is the JSON array `["ROOT","ADDRESS"]` for a session, with the
+`--harness`; from another workspace it is the JSON array `["ROOT","ADDRESS"]` for a session, with the
 resolved root, and `[null,"coordination-kit/operator"]` for the operator. So:
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
@@ -112,7 +111,7 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, not exactly one of `--to` and `--session` without `--workspace` and an unreadable
+or key, no `--to` without `--workspace` and an unreadable
 `--body-file`; 3 for a refusal;
 and 1 for a transient failure before the message is stored, such as `journal-busy` or
 `registry-unavailable`, which a retry may clear. A wake that fails after that does not change the
@@ -126,7 +125,6 @@ The refusal codes for exit 3 include:
 | `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.               |
 | `project-unknown`            | `--to PROJECT:WORK_ID` names a project that is not configured.                |
 | `owner-unresolved`           | The `role` in that item's work file names no role of its project.             |
-| `session-unknown`            | `--session` names no session.                                                 |
 | `session-missing`            | The role has no session of `--harness`.                                       |
 | `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project.     |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                     |
@@ -190,7 +188,7 @@ An answer wakes each session of the role that has messages offered to it.
 
 ## Wake notices
 
-`msg send` wakes the role. A wake outcome never changes message state. A send with `--session`
+`msg send` wakes the role. A wake outcome never changes message state. A send with `--harness`
 wakes that session alone; any other wakes each session of the role that has messages offered to
 it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a
 Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which its

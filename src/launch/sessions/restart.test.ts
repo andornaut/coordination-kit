@@ -67,7 +67,7 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
   const { frontends, run, state } = world(t);
   await run(start);
   const before = structuredClone(state.roles[0]!.sessions.map(({ conversation }) => conversation));
-  const { code, report } = await run(restart, "--session", "ada", "--session", "ada-3");
+  const { code, report } = await run(restart, "--name", "ada", "--name", "ada-3");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(
     report.sessions.map(({ action, endedBy, name, state: shown }: any) => [
@@ -84,7 +84,7 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
   assert.deepEqual(
     frontends
       .filter(({ running }) => running)
-      .map(({ pane }) => pane.window)
+      .map(({ pane }) => pane.name)
       .sort(),
     ["ada", "ada-2", "ada-3"],
   );
@@ -103,14 +103,14 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   assert.deepEqual(all.report.wakes, { paused: false, resumed: true });
   ports.pid = frontend("ada").process.pid!;
   tmuxCalls.length = 0;
-  const own = await run(restart, "--session", "ada");
+  const own = await run(restart, "--name", "ada");
   assert.deepEqual(actions(own.report), [["ada", undefined]]);
   assert.equal(own.report.sessions[0].state, "scheduled");
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(own.report.detachedOutput, output);
   assert.ok(
-    scheduled![2]!.endsWith(`session restart --session ada >${output} 2>&1`),
+    scheduled![2]!.endsWith(`session restart ada --harness claude >${output} 2>&1`),
     scheduled![2],
   );
   assert.ok(frontend("ada").running);
@@ -152,7 +152,7 @@ test("restart --all leaves the wakes to the detached restart of its caller", asy
   );
   assert.deepEqual([report.wakes.paused, state.paused], [true, true]);
   ports.pid = 1;
-  const detached = await run(restart, "--session", "ada");
+  const detached = await run(restart, "--name", "ada");
   assert.deepEqual(detached.report.wakes, { paused: false, resumed: true });
 });
 
@@ -177,7 +177,7 @@ test("restart stops nothing when its start would refuse a notify address", async
   const { frontend, root, run } = world(t);
   await run(start);
   writeSettings(root, { tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } });
-  await assert.rejects(run(restart, "--session", "ada"), /no role or project nobody/);
+  await assert.rejects(run(restart, "--name", "ada"), /no role or project nobody/);
   assert.ok(frontend("ada").running);
 });
 
@@ -187,12 +187,12 @@ test("a restart whose start fails says that the sessions are stopped", async (t)
   ck.sessionCheck = async () => {
     throw new Error("store locked");
   };
-  const failure = await run(restart, "--session", "ada").catch(String);
+  const failure = await run(restart, "--name", "ada").catch(String);
   assert.match(
     String(failure),
     /^Error: The sessions were stopped, but the start failed: .*store locked\. Run node /,
   );
-  assert.ok(String(failure).endsWith(` --root ${root} session start --session ada`));
+  assert.ok(String(failure).endsWith(` --root ${root} session start ada --harness claude`));
   assert.equal(frontend("ada").running, false);
 });
 
@@ -210,7 +210,7 @@ test("restart takes the lock once, so no other command runs between its stop and
   );
   vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
   t.onTestFinished(() => void vi.unstubAllEnvs());
-  const { code, report } = await run(restart, "--session", "ada");
+  const { code, report } = await run(restart, "--name", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
 });
@@ -223,7 +223,7 @@ test("a session that does not stop is reported as blocked, although it still run
     throw new Error("not permitted");
   };
   ["C-c", "C-d"].forEach((key) => found.ignored.add(key));
-  const { code, report } = await run(restart, "--session", "ada");
+  const { code, report } = await run(restart, "--name", "ada");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /not permitted/);

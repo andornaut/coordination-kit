@@ -1,12 +1,11 @@
 // The `status` report: what waits for the user or a role, the sessions, the work of each project
 // and what could not be read. What the launch layer and Delivery Kit show comes in as data.
-import { resolveTargetList, splitAddress } from "../core/address.ts";
+import { resolveTargetList, sessionArgs, sessionLabel, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
 import { roleAddresses } from "../core/configuration/config.ts";
 import { type Layout, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import type { GitRunner } from "../core/git.ts";
-import { readRegistry } from "../registry/store.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import { projectOfRole } from "../work/projects.ts";
@@ -71,7 +70,7 @@ export function selectedRoles(layout: Layout, addresses: readonly string[]): str
   const { config } = layout;
   return addresses.length === 0
     ? roleAddresses(config).sort()
-    : resolveTargetList(config.projects, addresses, () => readRegistry(layout).sessions);
+    : resolveTargetList(config.projects, addresses);
 }
 
 /**
@@ -128,7 +127,6 @@ export function collectStatus(
   const projects = new Set(roles.map((address) => splitAddress(address).project));
   const inventory = collectInventory(git, layout.root, { projects, storeWork });
   const { unread, work } = readProjectWork(git, inventory, parts.deliveries);
-  const names = new Set(parts.sessions.map(({ name }) => name));
   const problems: Problem[] = [
     ...(attention.store.status === "unavailable"
       ? [
@@ -140,14 +138,14 @@ export function collectStatus(
         ]
       : []),
     ...parts.problems,
-    ...staleServers
-      .filter(({ session }) => names.has(session))
-      .map(({ session }) => ({
+    ...parts.sessions
+      .filter(({ name }) => staleServers.some(({ session }) => session === name))
+      .map((session) => ({
         code: "wake-server-stale",
         message:
           "its wake server runs a version of the kit that is no longer installed. " +
-          `Reconnect /mcp in the session, or run session restart --session ${session}`,
-        subject: session,
+          `Reconnect /mcp in the session, or run session restart ${sessionArgs(session)}`,
+        subject: sessionLabel(session),
       })),
     ...unread.map(({ project, reason }) => ({
       code: "work-unavailable",

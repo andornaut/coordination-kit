@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { sessionLabel } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { codexTitleMatches } from "../codex/title.ts";
@@ -36,7 +37,6 @@ export function managedPane(
   conversations: ReadonlySet<string>,
 ): boolean {
   return (
-    pane.window === name &&
     pane.name === name &&
     pane.harness === harness &&
     typeof pane.conversation === "string" &&
@@ -66,7 +66,10 @@ export function movePathReason(cwd: string): string | null {
         "200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`";
 }
 
-type LaunchTarget = Pick<Session, "conversation" | "cwd" | "harness" | "mode" | "name"> &
+type LaunchTarget = Pick<
+  Session,
+  "conversation" | "cwd" | "address" | "harness" | "mode" | "title"
+> &
   Partial<Session>;
 
 /** The command-line option that requests each permission mode, per harness that has them. */
@@ -116,12 +119,12 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
   }
   if (session.harness === "pi") {
     if (session.extension === undefined) {
-      throw new Error(`${session.name}: Pi needs Coordination Kit's extension`);
+      throw new Error(`${sessionLabel(session)}: Pi needs Coordination Kit's extension`);
     }
     // The option reopens the conversation in the working directory, or creates it.
     return [
       "pi",
-      ...["--session-id", session.conversation, "--name", session.name],
+      ...["--session-id", session.conversation, "--name", session.title],
       ...["--extension", session.extension],
       ...modelArgs(session),
     ];
@@ -132,19 +135,19 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
 
   const reason = session.launchCwd === undefined ? null : movePathReason(session.cwd);
   if (reason) {
-    throw new Error(`${session.name}: ${reason}`);
+    throw new Error(`${sessionLabel(session)}: ${reason}`);
   }
   const args = [
     "claude",
     session.create ? "--session-id" : "--resume",
     session.conversation,
     "--name",
-    session.name,
+    session.title,
     ...MODE_ARGS.claude[session.mode],
     ...modelArgs(session),
   ];
   if (session.remoteControl) {
-    args.push("--remote-control", session.name);
+    args.push("--remote-control", session.title);
   }
   if (session.settingsFile) {
     args.push("--settings", session.settingsFile);
@@ -175,14 +178,10 @@ export const harnessMode = (
  */
 export function unappliedSetting(
   settings: SessionSettings,
-  {
-    harness,
-    name,
-    remoteRequested,
-    requestedMode,
-  }: Pick<Session, "harness" | "name" | "remoteRequested" | "requestedMode">,
+  session: Pick<Session, "address" | "harness" | "remoteRequested" | "requestedMode">,
 ): string | null {
-  const restart = `run ${restartCommand(name)}`;
+  const { harness, remoteRequested, requestedMode } = session;
+  const restart = `run ${restartCommand(session)}`;
   if (harness === "claude" && settings.claude.remoteControl && !remoteRequested) {
     return `runs without Remote Control, which the launch settings turn on. To apply it, ${restart}`;
   }
@@ -217,6 +216,7 @@ const INTERNAL_FIELDS = new Set([
   "requestedMode",
   "shell",
   "threadTitleConfigured",
+  "title",
   "work",
 ]);
 
@@ -344,7 +344,8 @@ interface PlanOptions {
 
 /**
  * Plan each of the sessions NAMES from PANES and PROCESSES. A session is identified by its
- * conversation and its name, never by its directory, which it shares with the others of its role.
+ * conversation and its name, never by its directory or its title, which it shares with the others
+ * of its role.
  */
 export function plan(
   sessionList: SessionList,
@@ -359,14 +360,15 @@ export function plan(
 
 /** Which panes and processes belong to the session ENTRY, whose window is in TMUX-SESSION. */
 function sessionMatcher(entry: SessionEntry, tmuxSession: string, panes: Pane[]) {
-  const { conversation, cwd, harness, name } = entry;
+  const { conversation, cwd, harness, name, title } = entry;
   const lineage = conversationsOf(entry);
   const own = (candidate: string | null | undefined): boolean =>
     typeof candidate === "string" && lineage.has(candidate);
+  // A project can have the title of another project's role, so the marker decides when there is one.
   const inWindow = (pane: Pane): boolean =>
-    pane.tmuxSession === tmuxSession && pane.window === name;
+    pane.tmuxSession === tmuxSession && pane.window === title && (!pane.name || pane.name === name);
   const managed = (pane: Pane): boolean =>
-    inWindow(pane) && managedPane(pane, name, harness, lineage);
+    pane.tmuxSession === tmuxSession && managedPane(pane, name, harness, lineage);
   // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
   // command line says.
   const needsProof = harness === "vibe" || harness === "pi";
@@ -472,7 +474,7 @@ function sessionOutcome(
       return {
         ...blocked(
           `The session runs in ${stranded}, not in its working directory ${cwd}. ` +
-            `Run ${startCommand(name)}`,
+            `Run ${startCommand(entry)}`,
         ),
         problemCode: "working-directory-not-reached",
       };
@@ -533,7 +535,7 @@ function planSession(
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session {
-  const { address, claudeLaunchCwd, conversation, cwd, harness, lead, name } = entry;
+  const { address, claudeLaunchCwd, conversation, cwd, harness, lead, name, title } = entry;
   const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
   const tmuxSession = `${harness}-${settings.tmuxSessionSuffix}`;
   const matcher = sessionMatcher(entry, tmuxSession, panes);
@@ -564,6 +566,7 @@ function planSession(
   const verified = result.state === "live" || result.problemCode !== undefined;
   return {
     name,
+    title,
     address,
     lead,
     harness,
@@ -588,8 +591,12 @@ function planSession(
           remoteRequested: frontend?.remoteRequested === true,
           requestedMode: frontend?.mode ?? null,
           ...(frontend?.threadTitleConfigured ? { threadTitleConfigured: true as const } : {}),
-          // Markers that name an earlier conversation are repaired to the current one.
-          missingMarkers: live.name !== name || !live.harness || live.conversation !== conversation,
+          // Markers that name an earlier conversation, and an earlier title, are repaired.
+          missingMarkers:
+            live.name !== name ||
+            !live.harness ||
+            live.conversation !== conversation ||
+            live.window !== title,
         }
       : {}),
     ...(pane ? { pane: pane.pane } : {}),

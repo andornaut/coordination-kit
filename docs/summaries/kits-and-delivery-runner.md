@@ -28,7 +28,7 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
   by the startup receipt and its lock (wk-0003). A stop counts only with a receipt that says
   that the runner stopped, else the runner is `blocked` (`stopManagedRunner` in
   [`src/launch/delivery/deliveryRunner.ts`](../../src/launch/delivery/deliveryRunner.ts)).
-- Only a `session start` without ADDRESS or `--session`, `session stop --all` and `session restart --all` start or
+- Only a `session start` without ADDRESS, `session stop --all` and `session restart --all` start or
   stop a managed runner ([delivery](../guides/delivery.md#who-does-what)).
 
 ### Wakes

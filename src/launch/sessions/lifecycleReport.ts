@@ -1,4 +1,5 @@
 // The report that start, stop and restart share.
+import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import type { Json } from "../../core/validate.ts";
 import type { LeadChange } from "../coordination.ts";
 import type { RunnerResult } from "../delivery/deliveryRunner.ts";
@@ -48,12 +49,11 @@ const UNEXPLAINED = "The session could not be verified. Inspect its pane";
 
 /** A problem for each blocked session and for a blocked runner. */
 export function blockedProblems(
-  sessions: {
-    name: string;
+  sessions: (SessionIdentity & {
     state?: string | undefined;
     reason?: string | undefined;
     problemCode?: ProblemCode | undefined;
-  }[],
+  })[],
   runner: RunnerResult | null,
 ): Problem[] {
   return [
@@ -63,7 +63,7 @@ export function blockedProblems(
         problem(
           session.problemCode ?? "session-blocked",
           session.reason ?? UNEXPLAINED,
-          session.name,
+          sessionLabel(session),
         ),
       ),
     ...(runner?.action === "blocked"

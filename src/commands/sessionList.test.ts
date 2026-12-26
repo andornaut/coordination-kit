@@ -211,8 +211,8 @@ describe("session list", () => {
     expect(await run(sessionListCommand, root, "archie-tech")).toMatchObject({
       code: 3,
       err:
-        '{"error":"address-unknown","reason":"archie-tech is a session at archies-dog-walks/tech: ' +
-        'give that address, or --session archie-tech where the command takes it"}\n',
+        '{"error":"address-unknown","reason":"there is no project archie-tech; ' +
+        'session list prints the addresses"}\n',
     });
   });
 

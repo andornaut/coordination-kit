@@ -180,7 +180,7 @@ describe("wake serve options", () => {
         await poll();
         expect(lines).toHaveLength(1);
       });
-      await storeSessionRemove(context, {});
+      await storeSessionRemove(context);
       await storeJoin(context, { address, version: "0.0.0" });
       expect(readRegistry(layout).sessions.map((session) => session.name)).toContain(name);
       // The new session's wake file starts at seq 1 again, below the seq already announced.

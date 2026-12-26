@@ -184,7 +184,7 @@ describe("role remove", () => {
     expect(JSON.parse(refused.err)).toMatchObject({
       address: ART,
       blockers: [
-        { id: "archie-art", kind: "session" },
+        { id: `${ART} (claude)`, kind: "session" },
         { id: `${GAME}:adw-0001`, kind: "work" },
       ],
       error: "remove-blocked",
@@ -192,8 +192,8 @@ describe("role remove", () => {
     const text = await runCli(root, env, ["--root", root, "role", "remove", ART]);
     expect(text.err.split("\n")).toEqual([
       "coordination-kit: it has a session that runs or may run, or started work: " +
-        `session archie-art; work ${GAME}:adw-0001 (remove-blocked)`,
-      "  session archie-art: end the session archie-art",
+        `session ${ART} (claude); work ${GAME}:adw-0001 (remove-blocked)`,
+      `  session ${ART} (claude): session stop ${ART} --harness claude`,
       `  work ${GAME}:adw-0001: work close ${GAME}:adw-0001`,
       "",
     ]);

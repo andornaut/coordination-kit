@@ -321,10 +321,14 @@ describe("project remove with work open", () => {
     expect(JSON.parse(refused.err)).toEqual({
       project: GAME,
       blockers: [
-        { id: "archie-gameplay", kind: "session", settle: "end the session archie-gameplay" },
+        {
+          id: `${GAME}/gameplay (claude)`,
+          kind: "session",
+          settle: `session stop ${GAME}/gameplay --harness claude`,
+        },
       ],
       error: "remove-blocked",
-      reason: "it has a session that runs or may run, or started work: session archie-gameplay",
+      reason: `it has a session that runs or may run, or started work: session ${GAME}/gameplay (claude)`,
     });
     expect({
       config: readFileSync(layout.configFile, "utf8"),
@@ -361,11 +365,15 @@ describe("project remove with work open", () => {
       throw new Error("not refused");
     };
     expect(await blockers(() => Promise.resolve(client([ART])))).toEqual([
-      { id: "archie-art", kind: "session", settle: "end the session archie-art" },
+      {
+        id: `${GAME}/art (codex)`,
+        kind: "session",
+        settle: `session stop ${GAME}/art --harness codex`,
+      },
     ]);
     expect(await blockers(() => Promise.reject(new Error("ECONNREFUSED")))).toEqual([
       {
-        id: "archie-art",
+        id: `${GAME}/art (codex)`,
         kind: "session-unknown",
         settle: "start the Codex app server at CODEX_CONTROL_SOCKET and run this again",
       },

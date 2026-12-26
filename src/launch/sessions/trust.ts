@@ -34,7 +34,7 @@ export function terminalQuestion(
 export class Trust {
   readonly #ask: SystemPorts["ask"];
   readonly #entry: Pick<SystemPorts, "entry">;
-  readonly #request: StartRequest;
+  readonly #request: Omit<StartRequest, "names">;
   readonly #harness: Harness;
   #needed: string[];
   readonly #named: Set<string>;
@@ -44,7 +44,7 @@ export class Trust {
   constructor(
     ask: SystemPorts["ask"],
     entry: Pick<SystemPorts, "entry">,
-    request: StartRequest,
+    request: Omit<StartRequest, "names">,
     harness: Harness,
     directories: string[],
   ) {
@@ -95,11 +95,10 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, harness, names, root } = this.#request;
+    const { addresses, harness, root } = this.#request;
     const args = [
       "session start",
       ...addresses,
-      ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
       ...this.#needed.map((path) => `--trust ${shellWord(path)}`),
     ].join(" ");
