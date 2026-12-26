@@ -40,10 +40,15 @@ describe("addresses", () => {
   it("parses PROJECT and PROJECT/ROLE only", () => {
     expect(parseAddress("dogs")).toEqual({ project: "dogs", role: null });
     expect(parseAddress("dogs/tech")).toEqual({ project: "dogs", role: "tech" });
-    expect(() => parseAddress("dogs/*")).toThrow('role "*" in address dogs/*');
-    expect(() => parseAddress("a/b/c")).toThrow("must be PROJECT or PROJECT/ROLE");
-    expect(() => parseAddress("Dogs/tech")).toThrow('project ID "Dogs" in address Dogs/tech');
+    expect(() => parseAddress("dogs/*")).toThrow("address must be PROJECT or PROJECT/ROLE: role");
+    expect(() => parseAddress("a/b/c")).toThrow("address must be PROJECT or PROJECT/ROLE");
+    expect(() => parseAddress("Dogs/tech")).toThrow(
+      "address must be PROJECT or PROJECT/ROLE: project ID contains an uppercase letter",
+    );
     expect(() => parseAddress("dogs/te ch")).toThrow("contains whitespace");
+    expect(() => parseAddress("DO_NOT_PRINT")).toThrow(
+      "address must be PROJECT or PROJECT/ROLE: project ID contains an uppercase letter",
+    );
   });
 
   it("targets every role of a project for PROJECT and one role for PROJECT/ROLE", () => {

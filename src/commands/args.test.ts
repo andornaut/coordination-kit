@@ -243,11 +243,19 @@ describe("the verb wrapper", () => {
 });
 
 describe("isoInstant", () => {
-  it("reads a bare date as midnight UTC and refuses a time without a timezone", () => {
+  it("reads a bare date as midnight UTC and refuses an invalid date or a time without a timezone", () => {
     expect(isoInstant("2026-12-17")).toBe("2026-12-17T00:00:00.000Z");
     expect(isoInstant("2026-12-17T10:30+02:00")).toBe("2026-12-17T08:30:00.000Z");
     expect(isoInstant("2026-12-17T10:30:05.250Z")).toBe("2026-12-17T10:30:05.250Z");
-    for (const value of ["2026-12-17T10:30", "2026-12-17T10:30:00", "yesterday", "2026-13-40"]) {
+    expect(isoInstant("2028-02-29")).toBe("2028-02-29T00:00:00.000Z");
+    for (const value of [
+      "2026-12-17T10:30",
+      "2026-12-17T10:30:00",
+      "yesterday",
+      "2026-13-40",
+      "2026-02-29",
+      "2026-02-31T10:30Z",
+    ]) {
       expect(() => isoInstant(value), value).toThrow(Usage);
     }
   });

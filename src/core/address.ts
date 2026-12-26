@@ -94,25 +94,24 @@ export interface Address {
   readonly role: string | null;
 }
 
-/** Parse `PROJECT` or `PROJECT/ROLE`. Throws a malformed AddressError naming the bad value. */
+/** Parse `PROJECT` or `PROJECT/ROLE`. A malformed AddressError names the bad part, not its value. */
 export function parseAddress(value: string): Address {
+  const form = "address must be PROJECT or PROJECT/ROLE";
   const parts = value.split("/");
   if (parts.length > 2) {
-    throw new AddressError(`address ${JSON.stringify(value)} must be PROJECT or PROJECT/ROLE`);
+    throw new AddressError(form);
   }
   const [project, role] = parts as [string, string | undefined];
   const projectProblem = slugProblem(project);
   if (projectProblem !== null) {
-    throw new AddressError(
-      `project ID ${JSON.stringify(project)} in address ${value} ${projectProblem}`,
-    );
+    throw new AddressError(`${form}: project ID ${projectProblem}`);
   }
   if (role === undefined) {
     return { project, role: null };
   }
   const roleProblem = slugProblem(role);
   if (roleProblem !== null) {
-    throw new AddressError(`role ${JSON.stringify(role)} in address ${value} ${roleProblem}`);
+    throw new AddressError(`${form}: role ${roleProblem}`);
   }
   return { project, role };
 }

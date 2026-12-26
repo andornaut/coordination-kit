@@ -451,10 +451,18 @@ const SINCE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d
  * ordered comparison. A time without a timezone is a usage error rather than local time.
  */
 export function isoInstant(value: string, option = "--since"): string {
-  if (!SINCE.test(value) || !Number.isFinite(Date.parse(value))) {
+  const time = SINCE.test(value) ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(time) || !calendarDate(value)) {
     throw new Usage(`${option} needs an ISO date or timestamp with a timezone`);
   }
-  return new Date(value).toISOString();
+  return new Date(time).toISOString();
+}
+
+/** Whether the date portion is a real calendar date, rather than one Date.parse normalizes. */
+function calendarDate(value: string): boolean {
+  const date = value.slice(0, 10);
+  const time = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
 }
 
 /**

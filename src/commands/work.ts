@@ -116,6 +116,9 @@ function workRef(what: string, value: string): string {
   return wellFormed(what, value, isWorkRef, "[PROJECT:]ID, such as ck-0001");
 }
 
+const WORK_NEW_FORM =
+  "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001";
+
 /** A verb over the work-file item its one positional names. */
 function verb<Result>(
   command: string,
@@ -190,7 +193,7 @@ function ownerOf(project: Project, value: string | undefined): string {
   }
   const problem = slugProblem(value);
   if (problem !== null) {
-    throw new Usage(`--role takes the name of a role: ${JSON.stringify(value)} ${problem}`);
+    throw new Usage(`--role takes the name of a role: ${problem}`);
   }
   const owner = roleAddress(project, value);
   ensure(owner !== null, "project-owner-unconfigured");
@@ -202,14 +205,10 @@ export const workNew = work(
   WORK_NEW_OPTIONS,
   async (context, values, [value]) => {
     // `PROJECT:` alone names the project and leaves the ID to the kit.
-    const alone = value === undefined || /^[^:]+:$/.test(value);
+    const alone =
+      value === undefined || (/^[^:]+:$/.test(value) && slugProblem(value.slice(0, -1)) === null);
     if (!alone) {
-      wellFormed(
-        "WORK",
-        value,
-        isWorkRef,
-        "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
-      );
+      wellFormed("WORK", value, isWorkRef, WORK_NEW_FORM);
     }
     const { cwd, git, projects } = context;
     const item = alone

@@ -4,6 +4,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
+import { slugProblem } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, type Worktree, worktreeAt } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
@@ -307,7 +308,10 @@ export function selectProject(
 /** Whether `value` has the form of a work reference: `ID` or `PROJECT:ID`. */
 export function isWorkRef(value: string): boolean {
   const at = value.indexOf(":");
-  return at !== 0 && WORK_ID.test(value.slice(at + 1));
+  return (
+    (at < 0 || (at > 0 && slugProblem(value.slice(0, at)) === null)) &&
+    WORK_ID.test(value.slice(at + 1))
+  );
 }
 
 export interface ItemRef {

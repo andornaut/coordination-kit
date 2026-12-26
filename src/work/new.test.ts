@@ -50,7 +50,18 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     expect(
       await run(repo, "work", "new", "sample-0001", "--role", "sample/reviewer", ...scope),
     ).toMatchObject({ code: 2 });
-    // A malformed work ID or parent is a usage error that names the accepted form.
+    const unprinted = await run(
+      repo,
+      "work",
+      "new",
+      "sample-0001",
+      "--role",
+      "DO_NOT_PRINT",
+      ...scope,
+    );
+    expect(unprinted.code).toBe(2);
+    expect(unprinted.err).not.toContain("DO_NOT_PRINT");
+    // A malformed work ID, project or parent is a usage error that names the accepted form.
     const usage = async (form: string, ...argv: string[]) => {
       const result = await run(repo, "work", ...argv);
       expect(result, argv.join(" ")).toMatchObject({ code: 2, json: null });
@@ -60,6 +71,9 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     await usage(`WORK must be [PROJECT:]PREFIX-NNNN: ${newForm}`, "new", "other", ...scope);
     await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "Not A Ref");
     await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "sample");
+    await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "Bad:sample-0001");
+    await usage("WORK must be [PROJECT:]ID, such as ck-0001", "show", "bad/project:sample-0001");
+    await usage(`WORK must be [PROJECT:]PREFIX-NNNN: ${newForm}`, "new", "Bad:", ...scope);
     await usage(
       "--parent must be [PROJECT:]ID, such as ck-0001",
       ...["take", "sample-0001", "--parent", ":x"],
