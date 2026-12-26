@@ -4,12 +4,11 @@
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
-import { unknownProject } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, outsideRepository, type Worktree, worktreeAt } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import type { Renames } from "../store/renames.ts";
-import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { projectUnknown, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
 /** The IDs a work file may carry; a store record needs a work ID. */
@@ -237,7 +236,7 @@ export function projectNamed<T extends Pick<Project, "id" | "renames">>(
     projects.find((project) => project.id === name) ??
     projects.find((project) => project.renames?.()?.project(name) === project.id);
   if (found === undefined) {
-    throw new ReasonedStoreError("project-unknown", reasonLine(unknownProject(name)));
+    throw projectUnknown(name);
   }
   return found;
 }

@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync }
 import { dirname, join, resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
-import { parseAddress, RESERVED_ADDRESSES, splitAddress } from "../core/address.ts";
+import { parseAddress, RESERVED_ADDRESSES, splitAddress, unknownAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
@@ -34,7 +34,13 @@ import {
 } from "../store/renames.ts";
 import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
-import { type Actor, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import {
+  type Actor,
+  projectUnknown,
+  ReasonedStoreError,
+  reasonLine,
+  StoreError,
+} from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
@@ -111,7 +117,11 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
           : [{ from, to }];
       return { from, kind, project: kind === "project" ? to : project, resumed: true, roles, to };
     }
-    throw new ReasonedStoreError(kind === "role" ? "address-unknown" : "project-unknown", from);
+    if (kind === "project") {
+      throw projectUnknown(from);
+    }
+    const all = Object.values(config.projects).flatMap(({ roles }) => roles);
+    throw new ReasonedStoreError("address-unknown", reasonLine(unknownAddress(from, all, [])));
   }
   // History under a name stays its own: a project or role removed from the configuration keeps it.
   if (configured(to) || former(steps, to) || ownsProjectionRows(store.index, kind, to)) {

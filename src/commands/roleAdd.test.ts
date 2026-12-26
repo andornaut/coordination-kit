@@ -300,7 +300,7 @@ describe("role add", () => {
   it("refuses an unknown project, and a project without a role name as a usage error", async () => {
     const { operator } = setup();
     expect((await operator("role", "add", "nope/review")).err).toBe(
-      '{"error":"project-unknown","reason":"nope"}\n',
+      '{"error":"project-unknown","reason":"there is no project nope; session list prints the projects"}\n',
     );
     expect((await operator("role", "add", PROJECT)).code).toBe(EXIT_USAGE);
   });

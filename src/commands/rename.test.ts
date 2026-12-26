@@ -407,7 +407,7 @@ describe("rename sequences and races", () => {
       });
     });
     expect((await operator(...rename("art-kit", "brush-kit"))).err).toBe(
-      '{"error":"project-unknown","reason":"art-kit"}\n',
+      '{"error":"project-unknown","reason":"there is no project art-kit; session list prints the projects"}\n',
     );
   });
 

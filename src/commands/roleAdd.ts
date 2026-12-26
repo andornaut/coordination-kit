@@ -18,7 +18,7 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import { ownsProjectionRows, renameEventKey } from "../store/renames.ts";
-import { ReasonedStoreError } from "../store/types.ts";
+import { projectUnknown, ReasonedStoreError } from "../store/types.ts";
 import { Usage } from "./args.ts";
 import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { authorize, renameNames } from "./rename.ts";
@@ -95,7 +95,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     throw new Usage("role add takes PROJECT/NEW");
   }
   if (!Object.hasOwn(layout.config.projects, project)) {
-    throw new ReasonedStoreError("project-unknown", project);
+    throw projectUnknown(project);
   }
   const entry = layout.config.projects[project]!;
   const [key, main] = [`${project}/${role}`, `${project}/${MAIN}`];

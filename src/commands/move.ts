@@ -66,7 +66,13 @@ import {
 } from "../store/moves.ts";
 import { callerIn, OPERATOR_ACTOR, rootCaller } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
-import { type Actor, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import {
+  type Actor,
+  projectUnknown,
+  ReasonedStoreError,
+  reasonLine,
+  StoreError,
+} from "../store/types.ts";
 import { withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { workspaceFolders } from "./setup/instructions.ts";
 import { applyInstructions, instructionsPlan } from "./setup/scaffold.ts";
@@ -470,7 +476,7 @@ function movedProjects(
   }
   const unknown = projects.find((project) => !Object.hasOwn(config.projects, project));
   if (unknown !== undefined) {
-    throw new ReasonedStoreError("project-unknown", unknown);
+    throw projectUnknown(unknown);
   }
   return projects;
 }

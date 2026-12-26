@@ -25,7 +25,13 @@ import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { refusePendingMove } from "../store/moves.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
-import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import {
+  DetailedStoreError,
+  projectUnknown,
+  ReasonedStoreError,
+  reasonLine,
+  StoreError,
+} from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
 import { summarizedItems } from "../work/committed.ts";
 import { listProjects } from "../work/projects.ts";
@@ -112,7 +118,7 @@ export async function removeProject(
   }
   // A project removed from the configuration by hand still loses the sessions the registry holds.
   if (!configured && sessions.length === 0) {
-    throw new ReasonedStoreError("project-unknown", project);
+    throw projectUnknown(project);
   }
   rootCaller(layout, callerIn(registry, context.env, layout));
   const roles = configured

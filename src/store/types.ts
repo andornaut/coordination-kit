@@ -1,5 +1,5 @@
 // Shared store types and errors.
-import { ADDRESS_PATTERN } from "../core/address.ts";
+import { ADDRESS_PATTERN, unknownProject } from "../core/address.ts";
 import type { Actor } from "../registry/schema.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 
@@ -42,6 +42,10 @@ export class ReasonedStoreError extends StoreError {
     this.reason = reason;
   }
 }
+
+/** The refusal of NAME, which names no project. */
+export const projectUnknown = (name: string): ReasonedStoreError =>
+  new ReasonedStoreError("project-unknown", reasonLine(unknownProject(name)));
 
 /** A refusal whose line adds fields after its reason, such as the blockers it names. */
 export class DetailedStoreError extends ReasonedStoreError {

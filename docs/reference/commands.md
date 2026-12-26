@@ -28,7 +28,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
-| [`session end`](#session-end), [`observe`](#session-observe)               | Run by hooks                                                       |
+| [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
 | [`msg send`](#msg-send), [`inbox`](#msg-inbox), [`show`](#msg-show)                                     | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |

@@ -174,7 +174,7 @@ describe("project remove", () => {
     });
     expect(await operator("project", "remove", SAMPLE)).toMatchObject({
       code: EXIT_REFUSED,
-      err: `{"error":"project-unknown","reason":"${SAMPLE}"}\n`,
+      err: `{"error":"project-unknown","reason":"there is no project ${SAMPLE}; session list prints the projects"}\n`,
     });
 
     // The project registers in a second root, then is configured again in the first.
@@ -212,10 +212,10 @@ describe("project remove", () => {
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json!.items).toEqual([]);
     expect((await operator("project", "rename", KIT, "brush-kit")).err).toBe(
-      `{"error":"project-unknown","reason":"${KIT}"}\n`,
+      `{"error":"project-unknown","reason":"there is no project ${KIT}; session list prints the projects"}\n`,
     );
     expect((await operator("project", "remove", KIT)).err).toBe(
-      `{"error":"project-unknown","reason":"${KIT}"}\n`,
+      `{"error":"project-unknown","reason":"there is no project ${KIT}; session list prints the projects"}\n`,
     );
   });
 
@@ -228,7 +228,7 @@ describe("project remove", () => {
     });
     expect(await operator("project", "remove", "nope")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"project-unknown","reason":"nope"}\n',
+      err: '{"error":"project-unknown","reason":"there is no project nope; session list prints the projects"}\n',
     });
     expect((await operator("project", "remove", `${GAME}/tech`)).code).toBe(EXIT_USAGE);
     expect(await cli(root, TECH)("project", "remove", "art-kit")).toMatchObject({
@@ -445,7 +445,7 @@ describe("project remove interruptions", () => {
     ]);
     expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
     expect((await operator("project", "remove", GAME)).err).toBe(
-      `{"error":"project-unknown","reason":"${GAME}"}\n`,
+      `{"error":"project-unknown","reason":"there is no project ${GAME}; session list prints the projects"}\n`,
     );
   });
 

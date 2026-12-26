@@ -355,7 +355,7 @@ describe("moving projects refusals", () => {
     expect(await refusal(move(old, old, [GAME]))).toEqual({ error: "move-same-workspace" });
     expect(await refusal(move(old, hub, ["nope"]))).toEqual({
       error: "project-unknown",
-      reason: "nope",
+      reason: "there is no project nope; session list prints the projects",
     });
     expect(await refusal(move(old, hub, ["game-coordinator"]))).toMatchObject({
       error: "move-blocked",
