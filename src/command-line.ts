@@ -388,11 +388,12 @@ export function helpText(command?: string): string {
 
 /**
  * Find the indexes of the first word and of `--version` before `--`, skipping the value of each option
- * that takes one, and -1 for one that is missing.
+ * that takes one, and -1 for one that is missing. ROOT is the value of the last --root.
  */
-function scan(argv: string[]): { word: number; version: number } {
+export function scan(argv: string[]): { word: number; version: number; root: string | undefined } {
   let word = -1;
   let version = -1;
+  let root: string | undefined;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] as string;
     if (arg === "--") {
@@ -400,15 +401,18 @@ function scan(argv: string[]): { word: number; version: number } {
     }
     if (arg === "--version") {
       version = version === -1 ? index : version;
+    } else if (arg.startsWith("--root=")) {
+      root = arg.slice("--root=".length);
     } else if (arg.startsWith("--") && !arg.includes("=")) {
       if (options[arg.slice(2)]?.type === "string") {
         index++;
+        root = arg === "--root" ? argv[index] : root;
       }
     } else if (!arg.startsWith("-")) {
       word = word === -1 ? index : word;
     }
   }
-  return { word, version };
+  return { word, version, root };
 }
 
 type ParsedValues = Record<string, string | boolean | (string | boolean)[] | undefined>;

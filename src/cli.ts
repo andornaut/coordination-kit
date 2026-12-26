@@ -1,6 +1,6 @@
 // Dispatch workspace-kit commands. Reports go to stdout; usage errors, refusals and failures to stderr.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { runCheck } from "./check.ts";
@@ -11,9 +11,12 @@ import {
   EXIT_USAGE,
   helpText,
   parseCommandLine,
+  scan,
   UsageError,
+  workspaceRoot,
 } from "./command-line.ts";
 import { runInit } from "./init.ts";
+import { installedCli, kitVersions, olderVersion, workspaceCli } from "./installed-kits.ts";
 import { runInstruct } from "./instruct.ts";
 import { runRebind } from "./rebind.ts";
 import { Refusal } from "./refusal.ts";
@@ -22,6 +25,7 @@ import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStatus } from "./status.ts";
 import { runStop } from "./stop.ts";
+import type { Env } from "./types.ts";
 import { errorMessage } from "./values.ts";
 
 /**
@@ -36,6 +40,30 @@ function printVersion(json: boolean, entry: string): number {
   const distSha256 = createHash("sha256").update(readFileSync(entry)).digest("hex");
   console.log(JSON.stringify({ schema: 1, version: workspacePackage.version, distSha256 }));
   return EXIT_OK;
+}
+
+/**
+ * The CLI of the Workspace Kit installed at the root that ARGS name, when it is to run them instead of
+ * ENTRY, the executing CLI file. So a copy on PATH runs the version that each workspace pins. `init`
+ * goes there only for a newer version, because the `init` of a newer release upgrades the root. ARGS can
+ * be ones that only the installed version knows, so they are not checked here.
+ */
+export function pinnedCli(args: string[], entry: string, env: Env): string | undefined {
+  try {
+    const { root: given, word } = scan(args);
+    const init = args[word] === "init";
+    // As in `init`, COORDINATION_KIT_ROOT does not name its root.
+    const root = workspaceRoot(init ? {} : env, { root: given });
+    const found = installedCli(root, workspaceCli);
+    if (!("cli" in found) || realpathSync(found.cli) === realpathSync(entry)) {
+      return undefined;
+    }
+    const { installed, running } = kitVersions(root);
+    return init && !olderVersion(running, installed.workspaceKit ?? "") ? undefined : found.cli;
+  } catch {
+    // The executing CLI reports what is wrong with the root.
+    return undefined;
+  }
 }
 
 /**

@@ -55,6 +55,33 @@ test("--version prints the package version, and --format json adds the CLI diges
   });
 });
 
+test("the version installed at the root runs the command, and a newer init runs itself", (t) => {
+  const { root } = workspace(t);
+  const elsewhere = workspace(t).root;
+  const pin = (version: string) =>
+    writeFileSync(
+      installKit(root, "workspace-kit", version),
+      "console.log('pinned', ...process.argv.slice(2)); process.exitCode = 7;",
+    );
+  const env = { ...process.env, COORDINATION_KIT_ROOT: "" };
+  const pinned = (args: string[], options: Parameters<typeof spawned>[1] = {}) => {
+    const { status, stdout } = spawned(args, { cwd: elsewhere, env, ...options });
+    return status === 7 && stdout === `pinned ${args.join(" ")}\n`;
+  };
+
+  pin("0.0.1");
+  assert.ok(pinned(["status", "--root", root]));
+  assert.ok(pinned([`--root=${root}`, "future-command", "--future-option"]));
+  assert.ok(pinned(["--version"], { cwd: root }));
+  assert.ok(pinned(["status"], { env: { ...env, COORDINATION_KIT_ROOT: root } }));
+  assert.ok(!pinned(["--version"]));
+  assert.ok(!pinned(["init", "--help"], { cwd: root }));
+
+  pin("999.0.0");
+  assert.ok(pinned(["init", "--app", "a"], { cwd: root }));
+  assert.ok(!pinned(["init", "--help"], { env: { ...env, COORDINATION_KIT_ROOT: root } }));
+});
+
 test("usage errors print the message and a help hint on stderr and exit 2", async () => {
   const usage = (message: string, command?: string) =>
     `workspace-kit: ${message}\nHint: run workspace-kit ${command ? `${command} ` : ""}--help\n`;

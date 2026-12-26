@@ -107,7 +107,7 @@ function instructionsOf({ instructions }: Record<string, unknown>, name: string)
   throw invalidCrewList(`${name}: invalid instructions path`);
 }
 
-/** The session MEMBER of CREW, the one at INDEX in joining order. */
+/** The session MEMBER of CREW, the one at INDEX of its sessions. */
 function crewSession(crew: CrewEntry, member: unknown, index: number): SessionEntry {
   const { address, app, claudeLaunchCwd, codexNativeCwd, cwd } = crew;
   const frontend = isObject(member) ? frontendProof(member.frontend) : undefined;

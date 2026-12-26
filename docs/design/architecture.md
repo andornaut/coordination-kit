@@ -626,12 +626,18 @@ root, outside its peer range, of another interface or unreadable; see
 set before changing it; see
 [Change the package set](../guides/operations.md#change-the-package-set).
 
+### A copy on `PATH`
+
+A Workspace Kit that is not the root's own hands over to the one in the root's
+`node_modules`, in the same process, so that a workspace runs one version. See
+[Root](../reference/commands.md#root).
+
 ### Upgrades
 
 `init` installs Coordination Kit and Workspace Kit at the versions of its own
 release when the workspace root has older ones, and then runs `check`. It never
-downgrades: a newer Coordination Kit in the peer range stays, and `init` refuses
-to run in a root with a newer Workspace Kit. It also refuses an upgrade while a
+downgrades: a newer Coordination Kit in the peer range stays, and an installed
+newer Workspace Kit runs `init` itself. It refuses an upgrade while a
 session of the workspace or the root runner runs, which it asks the installed
 Workspace Kit, or when that gives no answer. A failed
 install, such as for a peer conflict with Delivery Kit, leaves `package.json` and

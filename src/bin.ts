@@ -1,7 +1,17 @@
 #!/usr/bin/env node
 // The workspace-kit executable: run the CLI with this process's arguments and streams.
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { main } from "./cli.ts";
+import { main, pinnedCli } from "./cli.ts";
 
-process.exitCode = await main(process.argv.slice(2), fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const entry = fileURLToPath(import.meta.url);
+const pinned = pinnedCli(args, entry, process.env);
+
+if (pinned === undefined) {
+  process.exitCode = await main(args, entry);
+} else {
+  // The workspace's own copy runs in this process, with the same arguments and streams.
+  // eslint-disable-next-line no-restricted-syntax -- the path is known only at run time
+  await import(pathToFileURL(pinned).href);
+}

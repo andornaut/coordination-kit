@@ -57,7 +57,7 @@ export interface CrewEntry extends Directories {
   base: string;
   /** The absolute path of the crew's own instructions, `null` when there are none. */
   instructions: string | null;
-  /** The names of its sessions in joining order; the first is the lead. */
+  /** The names of its sessions; the first is the lead. */
   sessions: string[];
 }
 

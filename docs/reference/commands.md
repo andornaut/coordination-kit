@@ -38,6 +38,10 @@ The root is `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working directo
 directory in a linked worktree means the same directory of the primary checkout. Every command
 except [`init`](#init) reads [`workspace-kit.json`](configuration.md) at the root.
 
+When the root has Workspace Kit in its own `node_modules`, that copy runs the command, whichever copy was
+called. A kit on `PATH` thus runs the version that each workspace pins, `--version` and help included.
+`init` runs the newer of the two, because the one of a newer release [upgrades](#upgrade) the root.
+
 ### Selection
 
 ```text
@@ -259,8 +263,9 @@ replaces it. The version is the installed one, or without an install the one tha
 Run the `init` of the new release through `npx`, as in
 [Getting started](../guides/getting-started.md), because the installed one is the old release.
 
-- It installs no older version. A newer Coordination Kit that this release reads stays, and a newer
-  Workspace Kit is refused.
+- It installs no older version. A newer Coordination Kit that this release reads stays. A newer
+  Workspace Kit that is installed [runs `init` itself](#root), and one that only `package.json` names is
+  refused.
 - It changes no setting, and leaves Delivery Kit alone. When the new kits do not accept the installed
   Delivery Kit, npm refuses the install with its own message.
 - A failed install leaves `package.json`, `package-lock.json` and the other files of the root as they
@@ -289,15 +294,15 @@ root without an installed Workspace Kit there is nothing to ask, and `init` goes
 
 `init` exits 3 before it changes anything with one of these refusals:
 
-| Error                  | Meaning                                                                                                                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkout-not-primary` | The root or a PATH is not the top of a primary Git checkout                                                                                                          |
-| `config-invalid`       | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`                                                                              |
-| `app-id-unavailable`   | Another app has the ID, or the directory's name gives none. Add the app to the file yourself                                                                         |
-| `crew-alone`           | A new app got one `--crew`. Name at least two, or none                                                                                                               |
-| `kit-unsupported`      | An installed kit is unreadable, or is one that `init` does not upgrade: outside the [peer ranges](../design/architecture.md#compatibility), or a newer Workspace Kit |
-| `workspace-running`    | An upgrade is needed, and sessions or the delivery runner run. The reason names them and the command that stops them                                                 |
-| `running-unknown`      | An upgrade is needed, and the installed Workspace Kit does not say whether anything runs. The reason says why                                                        |
+| Error                  | Meaning                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout-not-primary` | The root or a PATH is not the top of a primary Git checkout                                                                                                                                                     |
+| `config-invalid`       | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`                                                                                                                         |
+| `app-id-unavailable`   | Another app has the ID, or the directory's name gives none. Add the app to the file yourself                                                                                                                    |
+| `crew-alone`           | A new app got one `--crew`. Name at least two, or none                                                                                                                                                          |
+| `kit-unsupported`      | An installed kit is unreadable, or is one that `init` does not upgrade: outside the [peer ranges](../design/architecture.md#compatibility). Or `package.json` names a newer Workspace Kit that is not installed |
+| `workspace-running`    | An upgrade is needed, and sessions or the delivery runner run. The reason names them and the command that stops them                                                                                            |
+| `running-unknown`      | An upgrade is needed, and the installed Workspace Kit does not say whether anything runs. The reason says why                                                                                                   |
 
 ## check
 

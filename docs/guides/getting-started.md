@@ -37,6 +37,20 @@ To keep it as the skill `workspace-kit-setup`, save the file as
 
 In a clone of a configured workspace, run `npm ci` instead.
 
+### Install on PATH
+
+To call the kit by name in any workspace, install a release globally as well:
+
+```sh
+npm install --global --ignore-scripts --legacy-peer-deps \
+  https://github.com/andornaut/workspace-kit/releases/download/v12.1.0/workspace-kit-12.1.0.tgz
+workspace-kit status --root /path/to/workspace
+```
+
+It works on the workspace at `--root`, else in the working directory, and runs
+[the version that is installed there](../reference/commands.md#root). `workspace-kit` then replaces
+`npx --no-install workspace-kit` on this page, and in a new root its `init` replaces the `npx` command with the URL.
+
 ## Examples
 
 ### One project
