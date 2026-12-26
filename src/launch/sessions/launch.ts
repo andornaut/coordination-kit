@@ -424,9 +424,20 @@ interface LaunchRequest {
   settle?: () => Promise<Session | undefined>;
 }
 
+/** The last lines that a frontend left in PANE, as a sentence: a harness prints there why it ended. */
+function lastWords(tmux: Tmux, pane: string): string {
+  const lines = tmux(["capture-pane", "-p", "-J", "-t", pane])
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("Pane is dead"));
+  return lines.length
+    ? `Its pane ends with: ${lines.slice(-3).join(" ").slice(-400).replace(/\.$/u, "")}. `
+    : "";
+}
+
 /** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
-const endedReason = (name: string, pane: string | undefined): string =>
-  `The session ended right after its launch. ${pane ? "Read its pane, then run" : "Run"} ${startCommand(name)}`;
+const endedReason = (name: string, pane: string | undefined, said: string): string =>
+  `The session ended right after its launch. ${said}${pane ? "Read its pane, then run" : "Run"} ${startCommand(name)}`;
 
 /**
  * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it.
@@ -450,6 +461,7 @@ export async function launchPlanned(
   if (problems.length) {
     throw launchRefusal(problems);
   }
+  const { model } = settings[planned.harness];
   let target = planned;
   let work = owedInstructions(stateDir, planned.conversation);
   // Pi Roam creates a session running.
@@ -463,7 +475,7 @@ export async function launchPlanned(
       ? planned
       : wakeServer({ root, stateDir }, ports, true, {
           ...planned,
-          ...(create ? { create } : {}),
+          ...(create ? { create, ...(model === undefined ? {} : { model }) } : {}),
           ...(extension ? { extension } : {}),
         });
     work = await ports.coordination.joinSession(planned);
@@ -496,7 +508,12 @@ export async function launchPlanned(
       : undefined;
   const ended = launched && observed !== undefined && isStopped(observed);
   const reason = ended
-    ? endedReason(name, observed.pane)
+    ? endedReason(
+        name,
+        observed.pane,
+        // It can have refused the model.
+        observed.pane && target.model !== undefined ? lastWords(tmux, observed.pane) : "",
+      )
     : ((observed && namePrompt(tmux, observed, true).reason) ??
       "The session could not be verified after launch");
   const reported: Session = {

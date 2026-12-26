@@ -81,6 +81,10 @@ const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<PermissionMod
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
 
+/** The option that gives a new conversation its model. A resumed one keeps its own. */
+const modelArgs = ({ model }: LaunchTarget): string[] =>
+  model === undefined ? [] : ["--model", model];
+
 // The harnesses start without --add-dir: an added directory in another repository raises a Claude
 // directory-trust prompt, and Codex resume rejects the flag.
 export function launchArgs(session: LaunchTarget, socket: string): string[] {
@@ -105,6 +109,7 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
       session.create ? "--session-id" : "--resume",
       session.conversation,
       ...MODE_ARGS.vibe[session.mode],
+      ...modelArgs(session),
       "--workdir",
       session.cwd,
     ];
@@ -118,6 +123,7 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
       "pi",
       ...["--session-id", session.conversation, "--name", session.name],
       ...["--extension", session.extension],
+      ...modelArgs(session),
     ];
   }
   if (session.harness !== "claude") {
@@ -135,6 +141,7 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
     "--name",
     session.name,
     ...MODE_ARGS.claude[session.mode],
+    ...modelArgs(session),
   ];
   if (session.remoteControl) {
     args.push("--remote-control", session.name);

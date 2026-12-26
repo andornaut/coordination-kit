@@ -8,14 +8,26 @@ const read = (launch: unknown) =>
 it("gives each absent launch key its default", () => {
   const defaults = {
     delivery: { managed: false, notify: [] },
-    harnesses: { claude: { remoteControl: false }, "pi-roam": { server: "default" } },
+    harnesses: {
+      claude: { remoteControl: false },
+      codex: {},
+      pi: {},
+      "pi-roam": { server: "default" },
+      vibe: {},
+    },
     mode: "auto",
   };
   expect(read({})).toEqual(defaults);
   expect(read({ delivery: {}, harnesses: { claude: {}, "pi-roam": {} } })).toEqual(defaults);
   const all = {
     delivery: { managed: true, notify: ["ada"] },
-    harnesses: { claude: { remoteControl: true }, "pi-roam": { server: "games" } },
+    harnesses: {
+      claude: { model: "opus", remoteControl: true },
+      codex: { model: "gpt" },
+      pi: { model: "anthropic/opus:high" },
+      "pi-roam": { model: "opus", server: "games" },
+      vibe: { model: "devstral" },
+    },
     mode: "bypass",
     tmuxSessionSuffix: "games",
   };
@@ -29,7 +41,9 @@ it.each([
   [{ mode: "full-auto" }, "/launch/mode: must be one of auto, bypass"],
   [{ tmuxSessionSuffix: "my.project" }, "/launch/tmuxSessionSuffix: must match"],
   [{ tmuxSessionSuffix: 4 }, "/launch/tmuxSessionSuffix: must be a non-empty string"],
-  [{ harnesses: { codex: {} } }, "/launch/harnesses/codex: unknown key"],
+  [{ harnesses: { gemini: {} } }, "/launch/harnesses/gemini: unknown key"],
+  [{ harnesses: { codex: { model: "" } } }, "/launch/harnesses/codex/model: must be a non-empty"],
+  [{ harnesses: { pi: { model: "a\nb" } } }, "/launch/harnesses/pi/model: must not contain"],
   [{ harnesses: { claude: null } }, "/launch/harnesses/claude: must be an object"],
   [{ harnesses: { claude: { mode: "auto" } } }, "/launch/harnesses/claude/mode: unknown key"],
   [

@@ -13,7 +13,7 @@ import { callsOf, role } from "../testing/coordinationKit.ts";
 import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { writeSettings } from "../testing/settings.ts";
-import { codes, id, SOCKET, workspace } from "../testing/workspace.ts";
+import { codes, id, shellWords, SOCKET, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
 import { blockedProblems } from "./lifecycleReport.ts";
 import { runRegroup } from "./regroup.ts";
@@ -350,6 +350,59 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
     }
   });
 }
+
+test("the configured model goes to a new conversation only", async (t) => {
+  const model = "it's $(a) model";
+  const harnesses = Object.fromEntries(
+    ["claude", "codex", "pi", "pi-roam", "vibe"].map((harness) => [harness, { model }]),
+  );
+  for (const harness of ["claude", "pi", "vibe"]) {
+    const { frontend, launches, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
+      harnesses,
+    });
+    const given = () => {
+      const words = shellWords(launches().at(-1)!.at(-1)!);
+      return words.includes("--model") ? words[words.indexOf("--model") + 1] : undefined;
+    };
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal((await run(start, "--harness", harness)).code, 0);
+    assert.equal(given(), model, harness);
+    frontend("ada").exit();
+    state.roles[0]!.sessions[0]!.frontend = null;
+    // eslint-disable-next-line no-await-in-loop
+    assert.equal((await run(start)).code, 0);
+    assert.deepEqual([launches().length, given()], [2, undefined], harness);
+  }
+  const { launches, ports, roam, run } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
+    harnesses,
+  });
+  const asked: (string | undefined)[] = [];
+  ports.codexThreadStart = async (_socket, _cwd, _name, named) => {
+    asked.push(named);
+    return id(7);
+  };
+  await run(start, ...CODEX);
+  await run(start, "--harness", "pi-roam");
+  const created = roam.asked.find(({ op }) => op === "create") as { model?: string };
+  assert.deepEqual([...asked, created.model], [model, model]);
+  assert.ok(!launches()[0]!.at(-1)!.includes("--model"));
+});
+
+test("a model that Pi refuses is reported in its words", async (t) => {
+  const { onLaunch, run } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
+    harnesses: { pi: { model: "nope" } },
+  });
+  onLaunch((launched) => {
+    launched.dialog = 'Error: Model "nope" not found.\n\nPane is dead (status 1)';
+    launched.exit();
+  });
+  const refused = await run(start, "--harness", "pi");
+  assert.equal(refused.code, 1);
+  assert.match(
+    refused.report.problems[0].message,
+    /its launch\. Its pane ends with: Error: Model "nope" not found\. Read its pane/,
+  );
+});
 
 test("a Claude session that ends right after its launch is blocked without a wait for its prompt", async (t) => {
   const { clock, onLaunch, run } = workspace(t, (dir) => [

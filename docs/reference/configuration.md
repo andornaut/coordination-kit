@@ -147,6 +147,7 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 | -------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
 | `mode`                           | `auto`                    | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
 | `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
+| `harnesses.HARNESS.model`        | The harness's own         | The [model](#model) of the sessions that `session start` creates on that harness.      |
 | `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control NAME`.                                   |
 | `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
 | `delivery.managed`               | `false`                   | `true` when `session start` and `session stop --all` also run the delivery runner.     |
@@ -157,8 +158,7 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
   `workspace`.
 - A Pi Roam server serves one workspace, because its plugin belongs to one root. Its name has lower-case
   letters, digits, `-` and `_`.
-- Set the Claude model in Claude's own settings, and Codex Remote Control on the Codex app-server daemon,
-  which serves every Codex session of the machine.
+- Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 
 ### Permission mode
 
@@ -171,6 +171,37 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 workspace-write sandbox. `bypass` disables the prompts, and for Codex also the sandbox, so the session runs
 every command without confirmation. Pi and Pi Roam have no permission prompts, so their sessions always run
 in `bypass`.
+
+### Model
+
+```json
+"launch": { "harnesses": { "claude": { "model": "opus" }, "pi": { "model": "anthropic/claude-opus-5-6" } } }
+```
+
+`harnesses.HARNESS.model` is a nonempty line, for each of `claude`, `codex`, `pi`, `pi-roam` and `vibe`. A new
+conversation starts with it, and a resumed one keeps the model that it has, also one that you chose inside the
+session. A changed setting therefore applies to new sessions only. Without the key the harness uses its own default.
+
+| Harness   | Value                                               | Passed as                              |
+| --------- | --------------------------------------------------- | -------------------------------------- |
+| `claude`  | An alias or a model name                            | `--model`                              |
+| `codex`   | A model name                                        | `model` of the app server's new thread |
+| `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                              |
+| `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`       |
+| `vibe`    | An alias from Vibe's configuration                  | `--model`                              |
+
+For Pi Roam, `PROVIDER` is the provider's name on the server's page, and the model runs at the thinking level of the
+Session defaults, else `medium`.
+
+The kit does not check the value. When Pi Roam refuses it, or a harness ends because of it, as Pi does,
+`session start` reports the harness's message. Claude and Codex accept any name and show the error in the
+session at its first turn.
+
+Pi Roam saves the model at once, and the other harnesses with the first turn. A session that stops before that can
+resume with the default of the harness. So does a Pi session whose first start failed, as after a refused model.
+Claude also chooses the model again at a resume in the cases that
+[its documentation](https://code.claude.com/docs/en/model-config) lists, such as a retired model or a provider with
+its own model IDs.
 
 ### Settings of a live session
 

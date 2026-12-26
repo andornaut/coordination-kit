@@ -57,7 +57,7 @@ export function readTrust(
 }
 
 /**
- * Create a conversation in CWD without a model turn and return its ID. Codex saves a thread only
+ * Create a conversation in CWD, on MODEL if given, without a model turn and return its ID. Codex saves a thread only
  * once it has content, which its name gives it. A read of the turns fails while the thread is not
  * saved. `thread/start` trusts CWD without asking, so the caller must know that Codex trusts it.
  */
@@ -67,10 +67,13 @@ export function createThread(
   socket: string,
   cwd: string,
   name: string,
+  model?: string,
 ): Promise<string> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
-    const { id: threadId } = threadOf(await client.call("thread/start", { cwd }));
+    const { id: threadId } = threadOf(
+      await client.call("thread/start", { cwd, ...(model === undefined ? {} : { model }) }),
+    );
     if (typeof threadId !== "string" || !CONVERSATION_ID_PATTERN.test(threadId)) {
       throw new Error("Codex returned no conversation ID");
     }
@@ -141,8 +144,12 @@ export function startCodexServer(env: Env): void {
   }
 }
 
-export const startCodexThread = (socket: string, cwd: string, name: string): Promise<string> =>
-  createThread(codexProxy, 15000, socket, cwd, name);
+export const startCodexThread = (
+  socket: string,
+  cwd: string,
+  name: string,
+  model?: string,
+): Promise<string> => createThread(codexProxy, 15000, socket, cwd, name, model);
 
 export const codexTrust = (socket: string, directory: string, grant: boolean): Promise<boolean> =>
   readTrust(codexProxy, 10000, socket, directory, grant);

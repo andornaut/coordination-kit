@@ -29,7 +29,7 @@ const methods = ({ messages }: ReturnType<typeof controlSocket>) =>
 test("a new conversation is named and read back without a turn", async () => {
   const fixture = server({
     "thread/start": (params) => {
-      assert.deepEqual(params, { cwd: "/ada" });
+      assert.deepEqual(params, { cwd: "/ada", model: "gpt" });
       return { thread: { id: threadId } };
     },
     "thread/name/set": (params) => {
@@ -38,7 +38,10 @@ test("a new conversation is named and read back without a turn", async () => {
     },
     "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
   });
-  assert.equal(await createThread(() => fixture.transport, 1000, socket, "/ada", "ada"), threadId);
+  assert.equal(
+    await createThread(() => fixture.transport, 1000, socket, "/ada", "ada", "gpt"),
+    threadId,
+  );
   assert.deepEqual(methods(fixture), ["thread/start", "thread/name/set", "thread/read"]);
   assert.ok(fixture.closed());
 });

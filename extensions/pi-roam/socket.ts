@@ -4,9 +4,11 @@
 // {"ok":false,"error"}.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
-//                                               PROJECT, with its default model or the server's;
-//                                               refused without one. A new project lies in the
-//                                               optional absolute "projectFolder", else in FOLDER
+//                                               PROJECT, with the optional "model", MODEL or
+//                                               PROVIDER/MODEL, else the default model of the
+//                                               project or the server; refused without one. A new
+//                                               project lies in the optional absolute
+//                                               "projectFolder", else in FOLDER
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
@@ -28,6 +30,7 @@ import {
   type SessionId,
   sessionOf,
   sleep,
+  until,
   untilAborted,
   withTicks,
   Workspace,
@@ -35,6 +38,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import {
   makeWorkspace,
   OneThing,
@@ -92,6 +97,45 @@ async function projects(pi: WorkspaceId, ctx: Root) {
   }
 }
 
+/**
+ * The model that NAMED, `MODEL` or `PROVIDER/MODEL`, names among those that new sessions in
+ * WORKSPACE are offered. The provider is its name on the server's page, in any case, or its ID.
+ */
+async function offeredModel(
+  named: string,
+  workspace: WorkspaceId,
+  ctx: Root,
+): Promise<Pick<ModelChoice, "model" | "provider">> {
+  const offered = withTicks(await ctx.get(SessionModels, { agents: "new", workspace }), "worker");
+  if (!offered) {
+    throw new Error("the server does not list its models");
+  }
+  await until(offered.complete, (complete) => complete, ctx);
+  const matches = (await offered.list({}, ctx)).flatMap(
+    ({ models, name, provider, providerName }) =>
+      models
+        .filter(
+          ({ model }) =>
+            model === named ||
+            [name, provider, providerName].some(
+              (each) =>
+                named.endsWith(`/${model}`) &&
+                named.slice(0, -model.length - 1).toLowerCase() === each.toLowerCase(),
+            ),
+        )
+        .map(({ model }) => ({ choice: { model, provider }, label: `${name}/${model}` })),
+  );
+  const [match, other] = matches;
+  if (!match) {
+    throw new Error(`no provider of the server offers the model ${named}`);
+  }
+  if (other) {
+    const labels = matches.map(({ label }) => label).join(", ");
+    throw new Error(`several providers offer the model ${named}: ${labels}`);
+  }
+  return match.choice;
+}
+
 async function create(request: Request, ctx: Root) {
   const folder = text(request, "folder");
   const name = text(request, "name");
@@ -108,9 +152,16 @@ async function create(request: Request, ctx: Root) {
   const found = (await projects(pi, ctx)).find((row) => row.name === project && row.parent === pi);
   // A project keeps the default model of the time when it was made, which can be none. A session
   // without a model takes its inputs and never answers.
-  const model =
+  const preset =
     (found && (await nearestDefaults(found.workspace, ctx)).model) ??
     (await nearestDefaults(pi, ctx)).model;
+  const model =
+    request.model === undefined
+      ? preset
+      : {
+          ...(await offeredModel(text(request, "model"), found?.workspace ?? pi, ctx)),
+          thinking: preset?.thinking ?? ("medium" as const),
+        };
   if (!model) {
     throw new Error(
       "the server has no default model: sign in to a provider and choose a model in its Session defaults",

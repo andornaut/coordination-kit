@@ -43,9 +43,13 @@ export interface SessionSettings {
   tmuxSessionSuffix: string;
   /** The permission mode of every harness that has permission prompts; see harnessMode. */
   mode: PermissionMode;
-  claude: { remoteControl: boolean };
+  /** MODEL is that of the sessions that `start` creates. Absent, the harness chooses. */
+  claude: { remoteControl: boolean; model?: string };
+  codex: { model?: string };
+  pi: { model?: string };
   /** SERVER is the name of the server that runs the Pi Roam sessions. */
-  "pi-roam": { server: string };
+  "pi-roam": { server: string; model?: string };
+  vibe: { model?: string };
 }
 
 /** The `launch` settings of a root with every default applied. */
@@ -155,6 +159,8 @@ export interface Session {
   shell?: boolean;
   marker?: string;
   create?: boolean;
+  /** Claude, Pi and Vibe only: the model of a conversation that the launch creates. */
+  model?: string;
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
@@ -274,7 +280,14 @@ export type CodexThreadNamePort = (
 /** A request to the socket of Coordination Kit's plugin in a Pi Roam server. */
 export type RoamRequest =
   /** PROJECT-FOLDER is that of a project that the request makes, FOLDER that of the session. */
-  | { op: "create"; project: string; projectFolder: string; folder: string; name: string }
+  | {
+      op: "create";
+      project: string;
+      projectFolder: string;
+      folder: string;
+      name: string;
+      model?: string;
+    }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "archive" | "restore"; session: string };
@@ -316,7 +329,7 @@ export interface SystemPorts {
   /** Start the Codex app server unless it runs; see startCodexServer. */
   codexServerStart?: (env: Env) => void;
   /** Create a Codex conversation; see startCodexThread. */
-  codexThreadStart?: (socket: string, cwd: string, name: string) => Promise<string>;
+  codexThreadStart?: (socket: string, cwd: string, name: string, model?: string) => Promise<string>;
   /** Whether Codex trusts a directory; see readTrust. */
   codexTrust?: (socket: string, directory: string, grant: boolean) => Promise<boolean>;
   /** Ask the user a question at the terminal. Undefined when there is none. */

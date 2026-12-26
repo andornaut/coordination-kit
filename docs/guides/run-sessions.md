@@ -57,10 +57,10 @@ starts the wait again.
 ## Configure Vibe's identity hooks
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
-(qualified with version 3.2.7) and configure its model in Vibe's own
-configuration. `session start` passes `COORDINATION_KIT_ROOT` and
-`COORDINATION_KIT_VIBE_ADDRESS` to the session and leaves the user's model and tool
-settings to Vibe.
+(qualified with version 3.2.7) and configure its models in Vibe's own
+configuration. [`harnesses.vibe.model`](../reference/configuration.md#model) can choose
+one of them for new sessions. `session start` passes `COORDINATION_KIT_ROOT` and
+`COORDINATION_KIT_VIBE_ADDRESS` to the session and leaves the other settings to Vibe.
 
 Add the following entries to Vibe's existing user `hooks.toml` (normally
 `~/.vibe/hooks.toml`, or under `VIBE_HOME` if set). Keep existing entries.
@@ -105,9 +105,9 @@ within the working directory is supported.
    [`harnesses.pi-roam.server`](../reference/configuration.md#launch) to
    another name.
 2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
-   model provider there, and choose a model in the server's Session defaults. Pi
-   Roam does not use the sign-ins of the `pi` program. Without a default model,
-   `start` creates no session.
+   model provider there, and choose a model in the server's Session defaults or in
+   [`harnesses.pi-roam.model`](../reference/configuration.md#model). Without either,
+   `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
 3. Install the plugin from the root:
 
    ```sh

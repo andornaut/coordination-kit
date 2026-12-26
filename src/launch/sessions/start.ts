@@ -153,6 +153,7 @@ async function addSession(
       sessionList.codexControlSocket,
       codexNativeCwd,
       base,
+      settings.codex.model,
     );
   }
   const join = async () =>
@@ -160,12 +161,14 @@ async function addSession(
   if (harness === "pi-roam") {
     const entry = roleEntry(sessionList, address);
     const ask = (request: RoamRequest) => piRoam(ports, sessionList, settings, request);
+    const { model } = settings["pi-roam"];
     const { session } = ask({
       op: "create",
       project: roamProject(sessionList, entry),
       projectFolder: entry.codexNativeCwd,
       folder: entry.cwd,
       name: entry.base,
+      ...(model === undefined ? {} : { model }),
     });
     conversation = String(session);
     try {

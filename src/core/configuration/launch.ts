@@ -10,12 +10,20 @@ import {
   type Json,
 } from "../validate.ts";
 
+/** MODEL is that of the sessions that the kit creates. Absent, the harness chooses. */
+interface ModelConfig {
+  readonly model?: string;
+}
+
 /** The `launch` object with the default of each absent key. */
 export interface LaunchConfig {
   readonly delivery: { readonly managed: boolean; readonly notify: readonly string[] };
   readonly harnesses: {
-    readonly claude: { readonly remoteControl: boolean };
-    readonly "pi-roam": { readonly server: string };
+    readonly claude: ModelConfig & { readonly remoteControl: boolean };
+    readonly codex: ModelConfig;
+    readonly pi: ModelConfig;
+    readonly "pi-roam": ModelConfig & { readonly server: string };
+    readonly vibe: ModelConfig;
   };
   readonly mode: "auto" | "bypass";
   /** Absent, the root's directory name gives it. */
@@ -35,6 +43,22 @@ function section(issues: Issues, at: string, optional: readonly string[], value:
     : {};
 }
 
+/** The settings of HARNESS in HARNESSES: its model and the keys OPTIONAL. */
+function harnessSection(
+  issues: Issues,
+  harness: string,
+  optional: readonly string[],
+  harnesses: Json,
+): { model: ModelConfig; settings: Json } {
+  const at = `/launch/harnesses/${harness}`;
+  const settings = section(issues, at, ["model", ...optional], harnesses[harness]);
+  const { model } = settings;
+  return {
+    model: model !== undefined && checkString(issues, `${at}/model`, null, model) ? { model } : {},
+    settings,
+  };
+}
+
 /** Validate `launch` and return it with its defaults, which hold only without an issue. */
 export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
   const at = "/launch";
@@ -46,20 +70,13 @@ export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
     checkString(issues, `${at}/tmuxSessionSuffix`, TMUX_NAME, tmuxSessionSuffix);
   }
 
-  const { claude, "pi-roam": piRoam } = section(
-    issues,
-    `${at}/harnesses`,
-    ["claude", "pi-roam"],
-    launch.harnesses,
-  );
-  const { remoteControl = false } = section(
-    issues,
-    `${at}/harnesses/claude`,
-    ["remoteControl"],
-    claude,
-  );
+  const names = ["claude", "codex", "pi", "pi-roam", "vibe"];
+  const harnesses = section(issues, `${at}/harnesses`, names, launch.harnesses);
+  const claude = harnessSection(issues, "claude", ["remoteControl"], harnesses);
+  const piRoam = harnessSection(issues, "pi-roam", ["server"], harnesses);
+  const { remoteControl = false } = claude.settings;
   checkBoolean(issues, `${at}/harnesses/claude/remoteControl`, remoteControl);
-  const { server = "default" } = section(issues, `${at}/harnesses/pi-roam`, ["server"], piRoam);
+  const { server = "default" } = piRoam.settings;
   checkString(issues, `${at}/harnesses/pi-roam/server`, SERVER_NAME, server);
 
   const { managed = false, notify = [] } = section(
@@ -76,7 +93,13 @@ export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
   }
   return {
     delivery: { managed, notify },
-    harnesses: { claude: { remoteControl }, "pi-roam": { server } },
+    harnesses: {
+      claude: { remoteControl, ...claude.model },
+      codex: harnessSection(issues, "codex", [], harnesses).model,
+      pi: harnessSection(issues, "pi", [], harnesses).model,
+      "pi-roam": { server, ...piRoam.model },
+      vibe: harnessSection(issues, "vibe", [], harnesses).model,
+    },
     mode,
     ...(tmuxSessionSuffix === undefined ? {} : { tmuxSessionSuffix }),
   } as LaunchConfig;

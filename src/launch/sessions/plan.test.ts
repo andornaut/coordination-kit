@@ -26,7 +26,10 @@ const workspaceDefaults: SessionSettings = {
   tmuxSessionSuffix: "workspace",
   mode: "auto",
   claude: { remoteControl: false },
+  codex: {},
+  pi: {},
   "pi-roam": { server: "default" },
+  vibe: {},
 };
 const read = (...roles: FixtureRole[]) =>
   coordinationKit({ revision: 3, root, codexControlSocket: socket, roles }).sessionList();
