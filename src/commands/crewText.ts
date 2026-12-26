@@ -10,6 +10,7 @@ import type {
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
+import type { MoveOutput } from "./move.ts";
 import type { RenameOutput } from "./rename.ts";
 import type { RetireOutput } from "./retire.ts";
 
@@ -122,6 +123,29 @@ export function crewAddText(result: CrewAddOutput): string {
     ...workFiles.map(({ path }) => `Updated ${path}`),
     "Next: init, for the instructions of the crews and AGENTS.md",
     `Next: commit ${config}${workFiles.length === 0 ? "" : " and the work files"}`,
+  ]);
+}
+
+export function moveText(result: MoveOutput): string {
+  const { apps, config, copied, from, history, instructions, sessions, to } = result;
+  const { messages, next, questions, removedConfig, resumed, unavailable, work } = result;
+  const names = apps.map(({ app }) => app).join(", ");
+  return textOf([
+    `${resumed ? "Finished moving" : "Moved"} ${names} from ${from} to ${to}`,
+    ...(sessions.length === 0 ? [] : [`Sessions: ${sessions.join(", ")}`]),
+    ...(messages.length === 0 ? [] : [`Unread messages: ${messages.join(", ")}`]),
+    ...(questions.length === 0 ? [] : [`Pending questions: ${questions.join(", ")}`]),
+    ...(work.length === 0 ? [] : [`Work in progress: ${work.join(", ")}`]),
+    ...copied.map((path) => `Copied ${path}`),
+    ...instructions
+      .filter(({ action }) => action === "create" || action === "update")
+      .map(({ path }) => `Updated ${path}`),
+    ...unavailable.map((app) => `No instructions for ${app}: its checkout cannot be read`),
+    `Older history stays in ${from}: ${history}`,
+    ...next.map((command) => `Next: ${command}`),
+    removedConfig === null
+      ? `Next: commit ${config.join(" and ")}`
+      : `Next: commit ${config.join(" and ")}, and the removal of ${removedConfig}`,
   ]);
 }
 

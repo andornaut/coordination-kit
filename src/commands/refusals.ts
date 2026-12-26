@@ -17,6 +17,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "instructions-not-ignored":
     "a .gitignore rule such as !/AGENTS.md overrides .git/info/exclude; remove the rule",
   "journal-busy": "another process is writing to the store; run the command again",
+  "move-same-workspace": "the apps are already in this workspace",
   "name-reserved": "coordination-kit/operator and coordination-kit/watchdog are reserved",
   "options-invalid": "give 1 to 8 options, each one line of at most 200 characters",
   "owner-mismatch":

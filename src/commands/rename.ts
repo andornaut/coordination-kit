@@ -18,6 +18,7 @@ import type { Registry } from "../registry/schema.ts";
 import { renameRegistry, writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
+import { refusePendingMove } from "../store/moves.ts";
 import {
   ownsProjectionRows,
   RENAME_KIND,
@@ -286,6 +287,7 @@ export async function renameNames(
   const configBytes = readFileSync(layout.configFile);
   let recorded: { readonly actor: Actor; readonly step: RenameStep } | undefined;
   const output = await withStore(context, async (store) => {
+    refusePendingMove(layout, store);
     const planned = change.plan(store);
     const { from, to } = planned;
     // A resumed rename reads a registry that may still hold the former keys.

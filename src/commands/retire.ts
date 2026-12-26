@@ -20,6 +20,7 @@ import type { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
+import { refusePendingMove } from "../store/moves.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
@@ -27,7 +28,7 @@ import { readWorkRecords } from "../store/work-records/work.ts";
 import { listApps } from "../work/apps.ts";
 import { summarizedItems } from "../work/committed.ts";
 import { Usage } from "./args.ts";
-import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { exists, withoutApps, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { retireText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -120,8 +121,16 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
     apps.some((entry) => entry.id === name && covers(entry, id));
   const found = await withStore(
     context,
-    (store) =>
-      openItems(store, app, crews, (id) => Object.hasOwn(layout.config.apps, id), summarized),
+    (store) => {
+      refusePendingMove(layout, store);
+      return openItems(
+        store,
+        app,
+        crews,
+        (id) => Object.hasOwn(layout.config.apps, id),
+        summarized,
+      );
+    },
     { existingOnly: true },
   );
   const open = found.filter(({ kind }) => kind !== "work");
@@ -156,11 +165,7 @@ export async function retireApp(context: StoreServiceContext, app: string): Prom
     }
     const revised = retireRegistry(context.clock, layout, registry?.revision, app, { held: lock });
     if (configured) {
-      const apps = raw.apps as Record<string, unknown>;
-      const next = {
-        ...raw,
-        apps: Object.fromEntries(Object.entries(apps).filter(([id]) => id !== app)),
-      };
+      const next = withoutApps(raw, [app]);
       validateConfig(next, layout.configFile);
       writeConfig(layout, next);
     }

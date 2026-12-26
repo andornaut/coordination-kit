@@ -1,4 +1,4 @@
-// The configuration edits of `app rename`, `crew rename`, `crew add` and `app retire`: each
+// The configuration edits of `app rename`, `crew rename`, `crew add`, `app retire` and a move: each
 // rewrites coordination-kit.json and the registry under the registry lock, once the file is as it
 // was read.
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
@@ -33,6 +33,15 @@ export function withUnchangedConfig<T>(
   } finally {
     lock.release();
   }
+}
+
+/** The raw configuration without `apps`. */
+export function withoutApps(
+  raw: Record<string, unknown>,
+  apps: readonly string[],
+): Record<string, unknown> {
+  const kept = Object.entries(raw.apps as object).filter(([id]) => !apps.includes(id));
+  return { ...raw, apps: Object.fromEntries(kept) };
 }
 
 /** Write the configuration `next`, keeping the file's mode. */
