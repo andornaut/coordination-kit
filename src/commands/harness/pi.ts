@@ -1,9 +1,6 @@
 // `wake stream` and `harness extension`, for the harnesses whose own code relays wakes: the Pi
 // extension and the Pi Roam plugin, which the package ships, start `wake stream` for their
 // session and pass each line it prints to the session.
-import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-
 import { type FrontendProcess, processFrontend } from "../../adapters/shared/process.ts";
 import { wakeText } from "../../adapters/shared/wakeFile.ts";
 import { command } from "../../core/cli/command.ts";
@@ -11,31 +8,15 @@ import { EXIT_OK, type Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
+import { errorMessage } from "../../core/errors.ts";
 import { sessionWithConversation } from "../../registry/crews.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { StoreError } from "../../store/types.ts";
-import {
-  conversationId,
-  errorMessage,
-  fail,
-  parseOptions,
-  required,
-  Usage,
-  wellFormed,
-} from "../args.ts";
+import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
+import { extensionPath, RELAY_HARNESSES, type RelayHarness } from "./extension.ts";
 import { type AskWaiting, type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
-
-/** The harnesses whose sessions relay wakes through `wake stream`. */
-const RELAY_HARNESSES = ["pi", "pi-roam"] as const;
-type RelayHarness = (typeof RELAY_HARNESSES)[number];
-
-/** What each harness loads, relative to the package root. */
-const EXTENSIONS: Readonly<Record<RelayHarness, string>> = {
-  pi: "extensions/pi.ts",
-  "pi-roam": "extensions/pi-roam",
-};
 
 const POLL_MS = 2000;
 
@@ -53,13 +34,7 @@ function relayHarness(value: string, name = "HARNESS"): RelayHarness {
 export function harnessExtension(io: Io, _root: string, args: string[]): number {
   try {
     const { positionals } = parseOptions(SPECS["harness extension"].options, args, ["HARNESS"]);
-    const harness = relayHarness(positionals[0]!);
-    const path =
-      io.entry === undefined ? null : resolve(dirname(io.entry), "..", EXTENSIONS[harness]);
-    if (path === null || !existsSync(path)) {
-      throw new StoreError("extension-unavailable");
-    }
-    io.out(`${path}\n`);
+    io.out(`${extensionPath(io, relayHarness(positionals[0]!))}\n`);
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, "harness extension");

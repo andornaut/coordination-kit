@@ -13,7 +13,7 @@ import {
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
 import { holdLock, LockBusy } from "../../core/files/lock.ts";
-import { sha256Hex } from "../../core/ids.ts";
+import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { moveSession } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -25,7 +25,7 @@ import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { StoreError } from "../types.ts";
 import { sendMessage, takeInbox } from "./messages.ts";
-import { keyedMessageId, storeInbox, storePeekMessage, storeSend } from "./service.ts";
+import { storeInbox, storePeekMessage, storeSend } from "./service.ts";
 import { takeAll } from "./testInbox.ts";
 import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
 import { messageWake, staleServers } from "./wakeEvidence.ts";

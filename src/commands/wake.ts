@@ -7,7 +7,7 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../core/configuration/workspaceWake.ts";
-import { withStore } from "../store/context.ts";
+import { type StoreServiceContext, withStore } from "../store/context.ts";
 import { Store } from "../store/db.ts";
 import { wakeOwner } from "../store/messages/service.ts";
 import { storeVerb } from "./store/context.ts";
@@ -47,33 +47,30 @@ export const wakePause: Handler = storeVerb(
  * Resume workspace wakes, then wake each crew's sessions that have messages waiting. The store
  * opens first, so a store that cannot be opened leaves wakes paused.
  */
-export const wakeResume: Handler = storeVerb(
-  "wake resume",
-  {},
-  async (context) => {
-    const { layout } = context;
-    const resume = async () => {
-      await setWorkspaceWakePaused(layout, false);
-      return workspaceWakePaused(layout);
-    };
-    // Without a store no message waits.
-    const existing = Store.readLayout(layout);
-    existing?.close();
-    if (existing === null) {
-      return { paused: await resume(), wakes: [] };
-    }
-    return withStore(context, async (store) => {
-      const paused = await resume();
-      const wakes = [];
-      for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
-        // eslint-disable-next-line no-await-in-loop
-        const wake = await wakeOwner(context, store, crew);
-        if (wake.status !== "none") {
-          wakes.push({ crew, ...wake });
-        }
+export async function resumeWakes(context: StoreServiceContext) {
+  const { layout } = context;
+  const resume = async () => {
+    await setWorkspaceWakePaused(layout, false);
+    return workspaceWakePaused(layout);
+  };
+  // Without a store no message waits.
+  const existing = Store.readLayout(layout);
+  existing?.close();
+  if (existing === null) {
+    return { paused: await resume(), wakes: [] };
+  }
+  return withStore(context, async (store) => {
+    const paused = await resume();
+    const wakes = [];
+    for (const crew of paused ? [] : crewKeys(layout.config).sort()) {
+      // eslint-disable-next-line no-await-in-loop
+      const wake = await wakeOwner(context, store, crew);
+      if (wake.status !== "none") {
+        wakes.push({ crew, ...wake });
       }
-      return { paused, wakes };
-    });
-  },
-  resumeText,
-);
+    }
+    return { paused, wakes };
+  });
+}
+
+export const wakeResume: Handler = storeVerb("wake resume", {}, resumeWakes, resumeText);

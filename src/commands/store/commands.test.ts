@@ -7,10 +7,10 @@ import { runningServer } from "../../adapters/claude/testFixture.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { sha256Hex } from "../../core/ids.ts";
+import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
-import { keyedMessageId, storeWaiting } from "../../store/messages/service.ts";
+import { storeWaiting } from "../../store/messages/service.ts";
 import {
   ART,
   COORDINATOR,

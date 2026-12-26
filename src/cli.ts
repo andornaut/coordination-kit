@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { errorMessage, fail, optionName, Usage, usage } from "./commands/args.ts";
+import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { crewAdd } from "./commands/crewAdd.ts";
 import { crewCheckCommand } from "./commands/crewCheck.ts";
@@ -52,6 +52,7 @@ import { installedCopy } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { rootAt } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
+import { errorMessage } from "./core/errors.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,

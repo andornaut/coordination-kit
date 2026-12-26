@@ -19,6 +19,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
+import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
@@ -296,10 +297,6 @@ export function duration(
   return milliseconds;
 }
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Refusal codes a retry may clear: a busy, unavailable or concurrently changed store, registry or
  * forge, a failed Git read of an app's checkout, CI still running on a candidate, or a report that
@@ -366,7 +363,7 @@ function domainRefusal(error: unknown): Refusal | undefined {
     return { code: "registry-conflict" };
   }
   if (error instanceof LaunchRefusal) {
-    return { code: error.code, reason: reasonLine(error.message) };
+    return { code: error.code, details: error.detail, reason: reasonLine(error.message) };
   }
   if (error instanceof ForgeError) {
     return { code: error.code };

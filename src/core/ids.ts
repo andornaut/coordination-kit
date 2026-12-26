@@ -32,6 +32,11 @@ export function uuid5(namespace: string, name: string): string {
   ].join("-");
 }
 
+/** The message ID that `key` gives a message of `sender`. */
+export function keyedMessageId(sender: string, key: string): string {
+  return uuid5(NAMESPACE_URL, `coordination-kit:msg:${sender}:${key}`);
+}
+
 /** The lowercase hex SHA-256 of bytes, or of a string's UTF-8 encoding. */
 export function sha256Hex(data: string | Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { Layout } from "../../core/configuration/layout.ts";
+import { keyedMessageId } from "../../core/ids.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, withStore } from "../testStore.ts";
-import { keyedMessageId, storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
+import { storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
 
 const ART_CREW = "archies-dog-walks/art";
 const TECH_CREW = "archies-dog-walks/tech";

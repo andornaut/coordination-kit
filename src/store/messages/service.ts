@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE } from "../../core/address.ts";
-import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
+import { keyedMessageId } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { harnessSession, registeredRecipient, senderAddress } from "../addresses.ts";
@@ -41,11 +41,6 @@ import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
 export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
-
-/** The message ID a sender's key derives. */
-export function keyedMessageId(sender: string, key: string): string {
-  return uuid5(NAMESPACE_URL, `coordination-kit:msg:${sender}:${key}`);
-}
 
 /**
  * The sending actor. Without `from` it is the caller: the session or the operator. With

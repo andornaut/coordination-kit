@@ -3,6 +3,7 @@
 // subagent shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
+import { CONVERSATION_VARIABLES, withoutCaller } from "../../adapters/shared/caller.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
 import { vibeAncestor, vibeSession } from "../../adapters/vibe/session.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
@@ -11,21 +12,15 @@ import { sessionWithConversation } from "../../registry/crews.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 
-/** The environment variable each harness sets to the running conversation's conversation ID. */
-const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
-  claude: "CLAUDE_CODE_SESSION_ID",
-  codex: "CODEX_THREAD_ID",
-  pi: "PI_SESSION_ID",
-  "pi-roam": "PI_ROAM_SESSION_ID",
-};
+/** Marks the environment of `withoutSession`. A copy keeps it, and a child process never gets it. */
+const operator = Symbol("operator");
 
-/** `env` without the variables that name a calling session, so it reads as the operator's. */
+/**
+ * `env` as the operator's: without the variables that name a calling session, and marked, because a
+ * Vibe session is also known by the processes above this one.
+ */
 export function withoutSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const rest = { ...env };
-  for (const name of [...Object.values(CONVERSATION_VARIABLES), "VIBE_SESSION"]) {
-    delete rest[name];
-  }
-  return rest;
+  return Object.assign(withoutCaller(env), { [operator]: true });
 }
 
 /** Coordination Kit's own sender writes as the watchdog, with no conversation ID and no worker. */
@@ -72,6 +67,9 @@ export function sessionOf(
   layout?: Layout,
   verifiedHook?: Frontend & { readonly crew: string },
 ): { readonly harness: Harness; readonly conversation: string; readonly crew?: string } | null {
+  if (operator in env) {
+    return null;
+  }
   const entries = sessionIds(env);
   const ancestor = vibeAncestor();
   if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
