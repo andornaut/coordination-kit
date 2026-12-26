@@ -9,6 +9,7 @@ import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { listQuestions, openQuestion } from "../../store/decisions/questions.ts";
+import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import { ART, GAME, storeFixture, TECH, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { takeAs } from "../../store/work-records/testWork.ts";
 import { readWorkRecord } from "../../store/work-records/work.ts";
@@ -79,13 +80,23 @@ function setup(address = ADDRESS) {
       ...env,
     })(...args);
   const rebind = (from = ART, to = NEW, env: NodeJS.ProcessEnv = {}) =>
-    run(["session", "rebind", name, "--from", from, "--to", to], env);
+    storeSessionRebind(
+      {
+        clock: TEST_CLOCK,
+        env: { CODEX_CONTROL_SOCKET: "/fixture/control.sock", PATH: process.env.PATH, ...env },
+        layout: fixture.layout,
+      },
+      { from, name, to, version: "1.0.0" },
+    ).then(
+      (json) => ({ code: 0, err: "", json }),
+      (error: unknown) => ({ code: 3, err: String(error), json: null }),
+    );
   const read = <T>(fn: (store: Store) => T): T => withStore(fixture.layout, fn);
   const session = () => sessionNamed(readRegistry(fixture.layout), name)!;
   return { ...fixture, native, read, rebind, run, session };
 }
 
-describe("session rebind", () => {
+describe("the rebind of a Codex reset", () => {
   it("rebinds once and retains the role's state and native question provenance", async () => {
     const { layout, native, read, rebind, run, session } = setup();
     const actor = { address: ADDRESS, conversation: ART };
@@ -318,9 +329,6 @@ describe("session rebind", () => {
     const { layout, native, rebind } = setup();
     const before = readRegistry(layout);
     expect((await rebind(NEXT, NEW)).err).toContain("rebind-source-mismatch");
-    expect((await rebind(ART, "bad")).err).toContain(
-      "--to must be a conversation ID, a lowercase UUID",
-    );
     expect((await rebind(ART, ART)).err).toContain("conversation-id-invalid");
     expect((await rebind(ART, TECH_CODEX)).err).toContain("caller-bound");
     expect((await rebind(ART, NEW, { CLAUDE_CODE_SESSION_ID: TECH })).err).toContain(

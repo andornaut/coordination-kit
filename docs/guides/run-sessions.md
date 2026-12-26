@@ -10,6 +10,7 @@
 | Create a session of a harness at each address without one              | `coordination-kit session start --harness H`                   |
 | Start the sessions of one project or role                              | `coordination-kit session start ADDRESS`                       |
 | Hand the lead to another harness, and start its session                | `coordination-kit project transfer ADDRESS --harness H`        |
+| Stop the former lead, which a transfer keeps running                   | `coordination-kit session stop ADDRESS --harness OLD`          |
 | Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                    |
 | Stop everything before a reboot                                        | `coordination-kit session stop --all`                          |
 | Remove a stopped session for good                                      | `coordination-kit session leave NAME`                          |

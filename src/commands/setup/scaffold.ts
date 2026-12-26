@@ -118,6 +118,24 @@ export function assertIgnored(git: GitRunner, root: string, installs: boolean): 
   }
 }
 
+/** The work folder of the project at `path`, and the empty file that keeps a new one in Git. */
+export function workFolder(path: string) {
+  const folder = join(path, "docs", "work");
+  return {
+    folder,
+    keep: join(folder, ".gitkeep"),
+    missing: lstatSync(folder, { throwIfNoEntry: false }) === undefined,
+  };
+}
+
+export function ensureWorkFolder({ folder, keep, missing }: ReturnType<typeof workFolder>): void {
+  ensureDirectory(dirname(folder));
+  ensureDirectory(folder);
+  if (missing) {
+    writeDurable(keep, "", { mode: 0o644 });
+  }
+}
+
 /** Refuse a registry whose configuration is gone. */
 export function assertNoRegistry(varDir: string): void {
   if (regularFile(join(varDir, "registry.json"))) {

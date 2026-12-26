@@ -130,10 +130,12 @@ describe("text output", () => {
       `Wakes are on\n${TECH_ADDRESS} sees its messages at its next inbox check\n`,
     );
     const config = join(root, "coordination-kit.json");
-    expect(await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`)).toBe(
+    const renamed = await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`);
+    expect(renamed).toContain(
       `Renamed role ${TECH_ADDRESS} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
-        `Session archie-tech-pi is now archie-eng-pi\nNext: commit ${config}\n`,
+        `Session archie-tech-pi is now archie-eng-pi\nCreated ${join(root, "AGENTS.md")}\n`,
     );
+    expect(renamed.endsWith(`\nNext: commit ${config}\n`)).toBe(true);
     expect(await tech("session", "leave")).toBe(
       `archie-eng left ${GAME}/eng\nThe role's lead is archie-eng-pi\n`,
     );
@@ -280,6 +282,7 @@ describe("text output", () => {
     // What init skipped is a warning on stderr; stdout lists what it did.
     expect(
       initWorkspaceText({
+        commit: [],
         configFile: "/w/coordination-kit.json",
         instructions: [],
         kit: null,

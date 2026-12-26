@@ -7,9 +7,11 @@ import { runningServer } from "../adapters/claude/testFixture.ts";
 import { connectControl } from "../adapters/codex/rpc.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { sessionNamed } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
+import { storeSessionRebind } from "../store/sessions/rebind.ts";
 import { COORDINATOR, GAME, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { workTake } from "../work/live.ts";
@@ -74,10 +76,19 @@ describe("role add", () => {
     expect(added.json).toEqual({
       config: join(root, "coordination-kit.json"),
       address: REVIEW,
-      files: ["main", "review"].map((name) => ({
-        action: "create",
-        path: join(root, "docs", "roles", `${name}.md`),
-      })),
+      commit: [
+        join(root, "coordination-kit.json"),
+        ...["main", "review"].map((name) => join(root, "docs", "roles", `${name}.md`)),
+      ],
+      files: [
+        ...["main", "review"].map((name) => ({
+          action: "create",
+          path: join(root, "docs", "roles", `${name}.md`),
+        })),
+        { action: "create", path: join(root, "AGENTS.md") },
+        { action: "update", path: join(root, ".git", "info", "exclude") },
+      ],
+      next: [`coordination-kit --root ${root} session start ${REVIEW} --harness HARNESS`],
       registry: { revision: 2 },
       renamed: { from: PROJECT, to: MAIN },
       resumed: false,
@@ -156,11 +167,14 @@ describe("role add", () => {
         : { data: [to], nextCursor: null },
     );
     vi.mocked(connectControl).mockResolvedValueOnce({ call, close: vi.fn() });
-    const rebound = await cliAt(root, root, {
-      CODEX_CONTROL_SOCKET: "/fixture/control.sock",
-      PATH: process.env.PATH,
-    })("session", "rebind", "game-kit", "--from", from, "--to", to);
-    expect(rebound.code, rebound.err).toBe(EXIT_OK);
+    await storeSessionRebind(
+      {
+        clock: TEST_CLOCK,
+        env: { CODEX_CONTROL_SOCKET: "/fixture/control.sock", PATH: process.env.PATH },
+        layout: loadLayout(root),
+      },
+      { from, name: "game-kit", to, version: "1.0.0" },
+    );
     expect(sessionNamed(readRegistry(loadLayout(root)), "game-kit")).toMatchObject({
       conversation: to,
       address: "game-kit/main",
@@ -169,39 +183,45 @@ describe("role add", () => {
 
   it("prints what the add changed and the next steps", async () => {
     const { configFile, root } = setup();
+    const [main, review] = ["main", "review"].map((name) => join(root, `docs/roles/${name}.md`));
     const env = { HOME: "/home/fixture", PATH: process.env.PATH };
     expect((await runCli(root, env, ["--root", root, "role", "add", REVIEW])).out).toBe(
       `Added role ${REVIEW}\nRole ${PROJECT} is now ${MAIN}; its sessions keep their names\n` +
-        `Created ${join(root, "docs/roles/main.md")}\nCreated ${join(root, "docs/roles/review.md")}\n` +
-        `Next: init, for AGENTS.md\nNext: commit ${configFile}\n`,
+        `Created ${main}\nCreated ${review}\nCreated ${join(root, "AGENTS.md")}\n` +
+        `Updated ${join(root, ".git/info/exclude")}\n` +
+        `Next: commit ${configFile}, ${main} and ${review}, then run:\n` +
+        `    coordination-kit --root ${root} session start ${REVIEW} --harness HARNESS\n`,
     );
   });
 
   it("gives roles without instructions a file in the project's checkout, and keeps what is there", async () => {
-    const { base, config, operator } = setup();
+    const { base, config, configFile, operator } = setup();
     const roles = join(base, "game-kit", "docs", "roles");
     mkdirSync(roles, { recursive: true });
     writeFileSync(join(roles, "main.md"), "Plan.\n");
     const file = (name: string) => join(roles, `${name}.md`);
     const first = await operator("role", "add", "game-kit/review");
     expect(first.code, first.err).toBe(EXIT_OK);
-    expect(first.json).toMatchObject({ files: [{ action: "create", path: file("review") }] });
+    expect(first.json).toMatchObject({ commit: [configFile, file("review")] });
     expect(config().projects["game-kit"].instructionsRoot).toBe("../game-kit/docs/roles");
     expect(readFileSync(file("main"), "utf8")).toBe("Plan.\n");
     expect(readFileSync(file("review"), "utf8")).toMatch(/^# game-kit\/review\n/u);
     expect((await operator("role", "add", "game-kit/qa")).json).toMatchObject({
-      files: [{ action: "create", path: file("qa") }],
+      commit: [configFile, file("qa")],
     });
   });
 
   it("leaves the instructions root of a project that has instructions of its own", async () => {
-    const { base, config, operator, root } = setup();
+    const { base, config, configFile, operator, root } = setup();
     mkdirSync(join(base, "game-kit"));
     mkdirSync(join(root, "docs", "roles"), { recursive: true });
     writeFileSync(join(root, "docs", "roles", "game-kit.md"), "Rules.\n");
     const added = await operator("role", "add", "game-kit/review");
     expect(added.json).toMatchObject({
-      files: ["main", "review"].map((name) => ({ path: join(root, `docs/roles/${name}.md`) })),
+      commit: [
+        configFile,
+        ...["main", "review"].map((name) => join(root, `docs/roles/${name}.md`)),
+      ],
     });
     expect(config().projects["game-kit"]).not.toHaveProperty("instructionsRoot");
   });

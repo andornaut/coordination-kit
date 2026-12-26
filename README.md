@@ -21,7 +21,7 @@ npx --no-install coordination-kit session start --harness claude
 ```
 
 `init` makes the repository a workspace with itself as its first project, and `session start` creates a Claude session and
-prints how to open it. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`.
+prints how to open it. Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
 Give the project roles, each with its own session and messages, or add another project:
 

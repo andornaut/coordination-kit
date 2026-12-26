@@ -13,7 +13,6 @@ import { KIT_ROOT } from "../lib/workspace.ts";
 
 const TECH = "00000000-0000-4000-8000-0000000000a2";
 const ART = "00000000-0000-4000-8000-0000000000a3";
-const RESET = "00000000-0000-4000-8000-0000000000a4";
 const JOINED = "00000000-0000-4000-8000-0000000000a5";
 /** UUIDv5 of `coordination-kit:msg:coordination-kit/operator:interface` in the URL namespace. */
 const KEYED = "61908736-69bd-5fef-89fe-c7aba8759494";
@@ -48,7 +47,7 @@ it("prints every field that interface 5 covers", async () => {
   socket.on("thread/read", ({ threadId }: Record<string, unknown>) => ({
     thread: { ...thread, id: threadId, source: "cli", status: { type: "idle" } },
   }));
-  socket.on("thread/loaded/list", { data: [RESET], nextCursor: null });
+  socket.on("thread/loaded/list", { data: [ART], nextCursor: null });
   ws.env.CODEX_CONTROL_SOCKET = socket.path;
   /** Run `words` and expect exit `code` and the `fields` of its JSON document. */
   const covers = async (
@@ -80,13 +79,6 @@ it("prints every field that interface 5 covers", async () => {
     await covers(
       ["session", "join", art, "--harness", "pi", "--conversation", JOINED],
       ["address", "items", "lost", ...inSession(session, "session")],
-    );
-    await covers(
-      ["session", "rebind", "fixture-art", "--from", ART, "--to", RESET],
-      [
-        ...["harness", "session", "address", "conversation", "bound", "duplicate"],
-        ...["registry.revision", "replaced.from", "replaced.revision"],
-      ],
     );
     writeFileSync(join(ws.coordinator, "body.md"), "Start.\n");
     const send = ["msg", "send", "--key", "interface", "--body-file", "body.md"];

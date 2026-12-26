@@ -28,7 +28,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
 | [`session list`](#session-list), [`check`](#session-check)                                              | Show the registered sessions                                       |
-| [`session end`](#session-end), [`rebind`](#session-rebind), [`observe`](#session-observe)               | Run by hooks                                                       |
+| [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
 | [`msg send`](#msg-send), [`inbox`](#msg-inbox), [`show`](#msg-show)                                     | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |
@@ -251,8 +251,6 @@ command without another note exits 0 and prints JSON, with its `schema`, for `--
   `name`, `address`, `harness`, `conversation`, `exists`, `running`, `socket`, `items`, `lost`.
 - [session join](#session-join) with `--harness` and `--conversation`, also for a member: `address`,
   `session` with `name`, `harness` and `conversation`, `items`, `lost`.
-- [session rebind](#session-rebind): `harness`, `session`, `address`, `conversation`, `bound`,
-  `duplicate`, `registry`, `replaced`.
 - [check](#check), exit 0 or 1: `ok`, `problems`, `warnings`.
 - Each problem and warning of `check` and `session check`: `code`, `message` and the optional `path`,
   `line` and `subject`.
@@ -290,7 +288,7 @@ In a repository without `coordination-kit.json` it creates:
   with other characters as `-`. An ID over eight characters gets a `short`, unless `--short` gives one.
   `--name` sets its [display name](configuration.md#projects-and-roles). `--role`, given at least twice, names
   its roles, the first as the default one;
-- `docs/work/`, and `docs/roles/ROLE.md` for each named role, for you to
+- `docs/work/.gitkeep`, and `docs/roles/ROLE.md` for each named role, for you to
   [fill in](configuration.md#instructions);
 - the managed `coordination-kit: standalone` section of `AGENTS.md`, unless Git tracks that file. It gives agents the
   exact command, `node ENTRY --root ROOT`, since a shell function does not persist between their commands,
@@ -302,18 +300,19 @@ exclude lines of the root and of each project's checkout, and each checkout's
 [workspace link](configuration.md#one-workspace-per-project). Projects that share a checkout share one section. In a workspace of
 several projects the options above are `init-options-unsupported`.
 
-The text has one line per file, `Created`, `Updated` or `Kept`, and then the next commands. The JSON is,
+The text has one line per file, `Created`, `Updated` or `Kept`, and then the files to commit and the next
+commands. The JSON is,
 for a workspace of one project and for one of several:
 
 ```text
-{schema, project, roles, defaultRole, configFile, registryFile, revision, duplicate, kit,
+{schema, project, roles, defaultRole, configFile, registryFile, revision, duplicate, kit, commit,
  scaffold: {workDirectory, createWorkDirectory, roleInstructions: [{address, path, action}],
             instructions: {action, content, path}, localExclude, next}}
-{schema, projects, configFile, registryFile, revision, duplicate: true, kit,
+{schema, projects, configFile, registryFile, revision, duplicate: true, kit, commit,
  instructions: [{projects, action, content, path, link, localExclude}], unavailable: [{project, reason}]}
 ```
 
-`kit` is `{files, from, to}` after an install, else null. An `action` is `create`, `update`, `preserve` or
+`kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. An `action` is `create`, `update`, `preserve` or
 `preserve-tracked`. `unavailable` names each project whose checkout cannot be read, where nothing is written.
 
 | Refusal                    | Meaning                                                                                                               |
@@ -399,8 +398,8 @@ what `init` creates in the root's, with the [workspace link](configuration.md#on
 Only the operator or a session of the project at `.` may run it. It works while sessions run, and commits nothing.
 
 One that is here already changes nothing. The JSON is
-`{schema, projects: [{project, path, duplicate}], config, duplicate, files, moved, next}`, where `files` lists what to
-commit, `next` the commands to run, and `moved` is null without `--move`.
+`{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next}`, where `files` lists
+what it did with each file, `commit` the files to commit, `next` the commands to run, and `moved` is null without `--move`.
 
 - `project-root-conflict`: the project is in another workspace, which the reason names. Add `--move` to bring it
   over.
@@ -543,12 +542,11 @@ and the markers of its Vibe sessions follow the rename.
   error.
 
 It creates the [instructions file](configuration.md#instructions) of the new role, and of `main`, for you to
-fill in, and refreshes the managed `AGENTS.md` section. Then commit `coordination-kit.json` and the
-instructions, and start a session with
-`session start PROJECT/NEW --harness HARNESS`. A command that stopped
+fill in, and refreshes the managed `AGENTS.md` sections. The output names the files to commit and the command that
+starts a session. A command that stopped
 part way finishes when repeated, with `resumed: true`, while a session or a store record is still
 under `PROJECT`; without one the repeat is `role-exists` and writes nothing. The JSON is
-`{schema, address, renamed: {from, to} | null, config, files, registry: {revision} | null, resumed}`.
+`{schema, address, renamed: {from, to} | null, config, files, commit, next, registry: {revision} | null, resumed}`.
 
 ### project rename and role rename
 
@@ -568,9 +566,12 @@ Renames a project, or one role of a project, everywhere in one step:
   they recorded and read under the new ones: messages, questions, sessions, work records, their
   owners and assignees, and `OLD:WORK_ID` references in links.
 - For a role, each work file in the project's working tree whose `role` names the former one.
+- The [instructions file](configuration.md#instructions) of the project or role, `OLD.md`, becomes `NEW.md`. It is
+  copied instead when another project or role has it too.
+- The managed sections of `AGENTS.md`.
 
-Other kits' state folders keep their paths. Commit `coordination-kit.json` and the rewritten work
-files afterwards. Until then, a committed work file's `role` that has the former name
+Other kits' state folders keep their paths. Commit the files that the output names
+afterwards. Until then, a committed work file's `role` that has the former name
 resolves to the new one through the store's renames. The former name addresses nothing and is
 never configured again.
 
@@ -584,14 +585,15 @@ never configured again.
   is configured, is a former name or owned work records, questions, received messages or sessions
   in the store, as a [removed](#project-remove) project did; `session-name-taken` with the
   name as `reason`, a session at another address has a new session name; `session-running` with the
-  names as `reason`, a session to rename is known to run or its state is unknown.
+  names as `reason`, a session to rename is known to run or its state is unknown; `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
 The configuration is written first and the journal last. When the command stops in between, run
-it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files and the
-journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, roles: [{from, to}],
-sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH], resumed}`.
+it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files, the
+instructions and the journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, roles: [{from, to}],
+sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH],
+instructions: {action: move | copy, from, to} | null, files, commit, resumed}`.
 
 ## Status
 
@@ -677,7 +679,7 @@ coordination-kit session join --instructions
 Adds the calling session to an address, or resumes its membership without one, then records
 the session start. It prints whether the session joined or was already a member, what waits for the session, the
 next command and, under `For agents:`, the rules for its work. `--instructions` prints only the rules and reads
-nothing else, for a session that a launcher joined or whose context was compacted; its JSON is
+nothing else, for a session that `session start` joined or whose context was compacted; its JSON is
 `{schema: 1, instructions}`. The JSON of a join is
 
 ```text
@@ -698,7 +700,7 @@ nothing else, for a session that a launcher joined or whose context was compacte
 - A Claude session whose transcript proves its `/clear` from a member's conversation keeps that
   membership: its first command records the new conversation, and when that command is `session join`
   the JSON adds `cleared: {from}`.
-- With `--harness` and `--conversation`, a launcher joins a session before it starts, and the join
+- With `--harness` and `--conversation`, a caller joins another session, also before it starts, and the join
   counts as its start, also for a member. Only the operator or a session of the project at `.` may;
   another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its project's directory in the primary
@@ -749,27 +751,6 @@ process, address and conversation marker inactive, keeping it for a later clear.
 another conversation has no effect. The JSON is `{schema: 2, address, conversation, retired}`, with
 `retired` true only when an active marker changed.
 
-### session rebind
-
-```text
-coordination-kit session rebind SESSION --from OLD_UUID --to NEW_UUID
-```
-
-Moves a Codex session to the thread a reset (`/clear` or `/new`) started, after a launcher has
-proved the reset in the session's managed pane. Run as the operator or the session itself. The two
-IDs must be canonical UUIDs (a usage error otherwise) and differ (`conversation-id-invalid`). The source must be the session's current conversation, and
-the target an unnamed, loaded root thread no other session has. Coordination Kit reads both threads,
-each in the role's checkout or the root, then verifies the target with
-`thread/loaded/list` before changing the registry under its revision lock. A target with a native
-Codex project must match that of the source.
-
-The JSON is `{schema, session, address, harness, conversation, bound, replaced: {from, revision},
-registry: {revision}, seq, duplicate}`. A change has `bound: true`, `duplicate: false`; an exact
-retry has `bound: false`, `duplicate: true` and the recorded session sequence. A session of
-another harness is `rebind-not-codex`, an unproved thread `rebind-thread-unverified`, an
-unavailable native probe `rebind-native-unavailable` and a changed source
-`rebind-source-mismatch`.
-
 ### session list
 
 ```text
@@ -798,12 +779,12 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 - `cwd` is where the role works, its project's directory in the project's primary checkout
   ([working directories](configuration.md#working-directories)), reported whether or not it exists.
   `codexNativeCwd` is the directory used for Codex grouping: `root` for a project with one role and
-  `cwd` for a project with several. `claudeLaunchCwd` follows the same rule and is where a launcher
+  `cwd` for a project with several. `claudeLaunchCwd` follows the same rule and is where the kit
   starts a Claude session, so the Claude app groups it by workspace.
 - A project's `instructions` are its [project instructions](configuration.md#instructions), which apply
   to every role of the project; a role's are its own, null for the role of a project without `roles`.
   Each is null when the file is missing.
-- `codexControlSocket` is the control socket path, so a launcher can start the first Codex session;
+- `codexControlSocket` is the control socket path, with which `session start` starts the first Codex session;
   an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
   `stateDir` is reported before the state folder exists, and a root without a registry reads as
   revision 0 with no sessions.
@@ -811,7 +792,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
   the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Vibe session
   exactly one live active marker matching it, for a Pi session the Pi process its live wake relay
-  recorded for its current conversation; else null. A launcher uses it to find a session's terminal. A project's `branch` is its checkout's
+  recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### session check
@@ -909,7 +890,7 @@ user answers it. A Pi session must prove itself within 30 seconds, and a Vibe se
 ### session stop
 
 ```text
-coordination-kit session stop ADDRESS... [--session NAME]... [--harness HARNESS] [--now]
+coordination-kit session stop [ADDRESS...] [--session NAME]... [--harness HARNESS] [--now]
 coordination-kit session stop --all [--now]
 ```
 
@@ -933,7 +914,7 @@ A session with several processes, or with one that cannot be read, is `blocked` 
 ### session restart
 
 ```text
-coordination-kit session restart ADDRESS... [--session NAME]... [--harness HARNESS] [--now]
+coordination-kit session restart [ADDRESS...] [--session NAME]... [--harness HARNESS] [--now]
 coordination-kit session restart --all [--now]
 ```
 
@@ -946,7 +927,7 @@ that starts the stopped sessions.
 ### session regroup
 
 ```text
-coordination-kit session regroup ADDRESS... [--session NAME]... [--harness HARNESS] [--when-idle]
+coordination-kit session regroup [ADDRESS...] [--session NAME]... [--harness HARNESS] [--when-idle]
 coordination-kit session regroup --all [--when-idle]
 ```
 
@@ -965,7 +946,7 @@ when a session is `skipped` or `failed`, or its startup instructions were not se
 ### session instruct
 
 ```text
-coordination-kit session instruct ADDRESS... [--session NAME]... [--harness HARNESS]
+coordination-kit session instruct [ADDRESS...] [--session NAME]... [--harness HARNESS]
 coordination-kit session instruct --all
 ```
 
@@ -983,7 +964,7 @@ coordination-kit session observe --pane %ID
 
 Records the thread that a Codex session runs after `/clear` or `/new`. You do not run it: `session start`
 installs a tmux hook on the title of each Codex pane that runs it. It verifies the pane, its process and the new
-thread, records the thread as [`session rebind`](#session-rebind) does, repairs the thread's name and group,
+thread, records the thread in the [registry](registry.md#how-sessions-change), repairs the thread's name and group,
 and sends the new thread its startup instructions.
 
 | `state`      | Meaning                                                  | Exit |

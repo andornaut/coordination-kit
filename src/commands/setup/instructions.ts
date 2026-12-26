@@ -1,5 +1,6 @@
-// The managed `coordination-kit: standalone` section of AGENTS.md, in a single-project root or the
-// root and each project checkout of a workspace of several projects. Only `init` writes it.
+// The managed `coordination-kit: standalone` section of AGENTS.md, in a single-project root or in the
+// root and each project checkout of a workspace of several projects. `init` writes it, and
+// so does each command that changes the projects or roles of a workspace.
 import { existsSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 

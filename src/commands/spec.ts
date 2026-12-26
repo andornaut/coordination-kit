@@ -21,7 +21,7 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
+import { JOIN_OPTIONS } from "./store/session.ts";
 import { SUMMARY_CLOSE_OPTIONS, SUMMARY_START_OPTIONS } from "./summary.ts";
 import {
   WORK_BLOCK_OPTIONS,
@@ -64,9 +64,7 @@ const INBOX = {
     "msg close once handled; --peek lists them without taking them",
 } as const satisfies CommandSpec;
 const STOP_FORMS = [
-  ["ADDRESS...", "session?", "harness?", "now?"],
-  ["session", "harness?", "now?"],
-  ["harness", "now?"],
+  ["[ADDRESS...]", "session?", "harness?", "now?"],
   ["all", "now?"],
 ] as const;
 /** Commands by their words: a noun group and its verb. */
@@ -115,15 +113,16 @@ export const SPECS = {
   "project rename": {
     forms: [["PROJECT", "NEW"]],
     options: {},
-    summary: "rename a project in the configuration, the registry and the store's history",
+    summary:
+      "rename a project in the configuration, the registry, the store's history and AGENTS.md, and its " +
+      "instructions file",
   },
   "project transfer": {
     forms: [["ADDRESS...", "harness"]],
     options: HARNESS_OPTIONS,
     summary:
       "make the session of a harness the lead in every role of each project (PROJECT) and in each role " +
-      "(PROJECT/ROLE) named; it starts the session in a role that has none, when the root has launch " +
-      "settings",
+      "(PROJECT/ROLE) named; it starts the session in a role that has none",
     values: { harness: HARNESS_NAMES },
   },
   "project remove": {
@@ -145,8 +144,8 @@ export const SPECS = {
     forms: [["PROJECT/OLD", "PROJECT/NEW"]],
     options: {},
     summary:
-      "rename a role of a project in the configuration, the registry, the store's history and the " +
-      "project's work files",
+      "rename a role of a project in the configuration, the registry, the store's history, the " +
+      "project's work files and AGENTS.md, and its instructions file",
   },
   "session join": {
     forms: [
@@ -204,39 +203,35 @@ export const SPECS = {
     summary:
       "end sessions once their turn ends or its time is over, keeping their conversations; --now " +
       "interrupts a turn; --all also pauses wakes and stops a managed delivery runner; a session " +
-      "that stops itself is stopped by a process of its own",
+      "that stops itself is stopped by a process of its own; needs ADDRESS, --session, --harness or --all",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session restart": {
     forms: STOP_FORMS,
     options: STOP_OPTIONS,
-    summary: "stop sessions as session stop does, and start the same ones",
+    summary:
+      "stop sessions as session stop does, and start the same ones; takes the same selection",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session regroup": {
     forms: [
-      ["ADDRESS...", "session?", "harness?", "when-idle?"],
-      ["session", "harness?", "when-idle?"],
-      ["harness", "when-idle?"],
+      ["[ADDRESS...]", "session?", "harness?", "when-idle?"],
       ["all", "when-idle?"],
     ],
     options: REGROUP_OPTIONS,
     summary:
       "put live sessions under their repository in the Claude or Codex app, without a restart; " +
-      "--when-idle waits up to 10 minutes for each session to be idle",
+      "--when-idle waits up to 10 minutes for each session to be idle; takes the same selection as " +
+      "session stop",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session instruct": {
-    forms: [["ADDRESS...", "session?", "harness?"], ["session", "harness?"], ["harness"], ["all"]],
+    forms: [["[ADDRESS...]", "session?", "harness?"], ["all"]],
     options: INSTRUCT_OPTIONS,
-    summary: "send live sessions their startup instructions, or what changed in them",
+    summary:
+      "send live sessions their startup instructions, or what changed in them; takes the same " +
+      "selection as session stop",
     values: { harness: HARNESS_NAMES, session: "NAME" },
-  },
-  "session rebind": {
-    forms: [["SESSION", "from", "to"]],
-    options: REBIND_OPTIONS,
-    summary: "move a Codex session to the thread a verified reset started",
-    values: { from: "OLD_UUID", to: "NEW_UUID" },
   },
   "session observe": {
     forms: [["pane"]],

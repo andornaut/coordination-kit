@@ -27,7 +27,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { sessionEnd, sessionJoin, sessionLeave, sessionRebind } from "./commands/store/session.ts";
+import { sessionEnd, sessionJoin, sessionLeave } from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -126,7 +126,7 @@ const USAGE = [
   "  Maintenance         store",
   "",
   "Run by harnesses, not by hand:",
-  "  session rebind, session observe, session end, wake serve, wake stream, harness extension",
+  "  session observe, session end, wake serve, wake stream, harness extension",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -169,7 +169,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "session leave": sessionLeave,
   "session list": sessionListCommand,
   "session observe": sessionObserve,
-  "session rebind": sessionRebind,
   "session regroup": sessionRegroup,
   "session restart": sessionRestart,
   "session start": sessionStart,

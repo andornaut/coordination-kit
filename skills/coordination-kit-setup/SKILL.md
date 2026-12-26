@@ -129,12 +129,9 @@ checked delivery.
 
 ## Upgrade
 
-1. Read the notes of each [release](https://github.com/andornaut/coordination-kit/releases) after the installed one, and
-   tell the user which configuration changes and stops they need.
-2. A restart ends every running session, also yours if it belongs to this workspace. In that case, give the user the
+1. A restart ends every running session, also yours if it belongs to this workspace. In that case, give the user the
    commands to run in a terminal instead. Otherwise ask for the user's yes.
-3. In the folder that holds the workspace, run the `init` of the new release, make the configuration changes of its
-   notes, and restart:
+2. In the folder that holds the workspace, run the `init` of the new release, and restart:
 
    ```sh
    npx --yes --ignore-scripts \
@@ -143,7 +140,11 @@ checked delivery.
    npx --no-install coordination-kit session restart --all
    ```
 
-   If `init` refuses or fails, report the reason as it is. It leaves Delivery Kit alone, so it fails when the release
+   When `init` refuses the configuration with `config-invalid`, the release changed its format, and nothing was changed.
+   The change is in that release's `docs/reference/configuration.md` and its work file. Convert the configuration, commit
+   it and run `init` again.
+
+   If `init` refuses for another reason or fails, report the reason as it is. It leaves Delivery Kit alone, so it fails when the release
    needs a newer one.
 
-4. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
+3. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.

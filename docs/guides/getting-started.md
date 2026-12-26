@@ -38,7 +38,7 @@ In the project's primary checkout, not a linked worktree:
    npx --no-install coordination-kit check
    ```
 
-4. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`.
+4. Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
 In a clone of a project that is set up, run `npm ci` and `init`.
 
@@ -95,7 +95,8 @@ coordination-kit session join my-project
 
 It prints what waits for the session and the rules for its work. Without a [wake](../reference/messages.md#wake-channel)
 connection such a session collects its messages with `msg inbox`. For Claude,
-[this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) connects it;
+[this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
+`--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;
 for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
 
 A plain shell is the operator, which may act on any record.
@@ -156,8 +157,7 @@ coordination-kit session start my-project/review --harness claude
 ```
 
 The project's present role becomes `my-project/main`, and its sessions keep running under their names. Describe each
-role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `coordination-kit.json` and the changed
-work files. `my-project` alone now means the default role where one is needed, as in `msg send --to my-project`, and
+role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `coordination-kit.json`. `my-project` alone now means the default role where one is needed, as in `msg send --to my-project`, and
 both roles elsewhere, as in `status my-project`.
 
 ```sh

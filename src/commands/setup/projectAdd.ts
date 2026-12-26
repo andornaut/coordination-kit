@@ -2,8 +2,8 @@
 // new projects first and coordination-kit.json last, so a rerun finishes an interrupted add. The
 // operator or a session of the project at `.` may add. With `--move` it brings over the projects
 // that another workspace has; see move.ts.
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
 import type { Handler } from "../../core/cli/io.ts";
@@ -11,8 +11,7 @@ import { textOf } from "../../core/cli/text.ts";
 import { validateConfig, type WorkspaceConfig } from "../../core/configuration/config.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { repositoryTop, workspaceOf } from "../../core/configuration/workspaceLink.ts";
-import { writeDurable } from "../../core/files/durable.ts";
-import { type GitRunner, systemGit } from "../../core/git.ts";
+import { systemGit } from "../../core/git.ts";
 import { type Json, ValidationError } from "../../core/validate.ts";
 import { writtenRegistry } from "../../registry/store.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
@@ -20,21 +19,22 @@ import { callerIn, rootCaller } from "../../store/sessions/identity.ts";
 import { Usage, type Values } from "../args.ts";
 import { withUnchangedConfig, writeConfig } from "../configEdit.ts";
 import { interruptedMove, type MoveOutput, moveProjects, projectsAt } from "../move.ts";
-import { moveText } from "../sessionText.ts";
+import { moveCommit, moveText } from "../sessionText.ts";
 import { storeVerb } from "../store/context.ts";
 import { workspaceLayout } from "../store/messages.ts";
 import { INIT_OPTIONS } from "./init.ts";
-import { type File, fileLine, nextLines } from "./initText.ts";
+import { type File, fileLine, nextSteps, writtenPaths } from "./initText.ts";
 import { lastingEntry } from "./pin.ts";
 import { type AddedProject, optionProblem, planProjects } from "./projects.ts";
 import {
-  applyInstructions,
   assertIgnored,
+  ensureWorkFolder,
   projectCheckout,
   roleInstructionsPlan,
+  workFolder,
   writeRoleInstructions,
 } from "./scaffold.ts";
-import { workspacePlans } from "./workspace.ts";
+import { planSections } from "./workspace.ts";
 
 export const PROJECT_ADD_OPTIONS = {
   ...INIT_OPTIONS,
@@ -46,6 +46,8 @@ interface ProjectAddOutput {
   readonly schema: 1;
   readonly projects: readonly AddedProject[];
   readonly config: string;
+  /** The changed files that Git tracks. */
+  readonly commit: readonly string[];
   /** Whether the workspace had every project already, so that nothing changed. */
   readonly duplicate: boolean;
   /** What it did with each file outside the configuration that it wrote or that Git tracks. */
@@ -70,44 +72,27 @@ function validated(next: Json, project: string, values: Values): WorkspaceConfig
 }
 
 /**
- * Plan the files of the projects `added` to the root `root`, which refuses, and return their
- * writer.
+ * Plan the files of the projects `added` to the workspace, which refuses, and return their writer.
  */
 function planFiles(
-  git: GitRunner,
-  entry: string | undefined,
-  { config, root }: { config: WorkspaceConfig; root: string },
+  context: StoreServiceContext,
+  config: WorkspaceConfig,
   added: readonly AddedProject[],
-): () => File[] {
-  const work = added
-    .map(({ path }) => join(path, "docs", "work"))
-    .filter((path) => !existsSync(path));
+): () => { readonly commit: readonly string[]; readonly files: readonly File[] } {
+  const work = added.map(({ path }) => workFolder(path)).filter(({ missing }) => missing);
   const roles = added.flatMap(({ project }) => config.projects[project]!.roles);
-  const instructions = roleInstructionsPlan(root, config, roles);
-  const { plans } = workspacePlans(git, entry, { config, root });
+  const instructions = roleInstructionsPlan(realpathSync(context.layout.root), config, roles);
+  const writeSections = planSections(context, config);
   return () => {
-    for (const path of work) {
-      mkdirSync(path, { recursive: true });
-      writeDurable(join(path, ".gitkeep"), "", { mode: 0o644 });
-    }
+    work.forEach(ensureWorkFolder);
     writeRoleInstructions(instructions);
-    for (const { plan } of plans) {
-      applyInstructions(git, plan);
-    }
-    return [
-      ...work.map((path) => ({ action: "create", path: join(path, ".gitkeep") })),
-      ...[
-        ...instructions,
-        ...plans.flatMap(({ plan: { instructions: section, link } }) =>
-          link === null ? [section] : [section, link],
-        ),
-      ]
-        .filter(({ action }) => action !== "preserve")
+    const tracked = [
+      ...work.map(({ keep }) => ({ action: "create", path: keep })),
+      ...instructions
+        .filter(({ action }) => action === "create")
         .map(({ action, path }) => ({ action, path })),
-      ...plans.flatMap(({ plan: { localExclude } }) =>
-        localExclude === null ? [] : [{ action: "update", path: localExclude }],
-      ),
     ];
+    return { commit: writtenPaths(tracked), files: [...tracked, ...writeSections()] };
   };
 }
 
@@ -137,13 +122,13 @@ function addProjects(
   const added = results.filter(({ duplicate }) => !duplicate);
   const report = { config: resolve(layout.configFile), projects: results, schema: 1 as const };
   if (added.length === 0) {
-    return { ...report, duplicate: true, files: [], moved: null, next: [] };
+    return { ...report, commit: [], duplicate: true, files: [], moved: null, next: [] };
   }
   const next = { ...raw, projects };
   const config = validated(next, added[0]!.project, values);
   const entry = lastingEntry(root, context.entry);
-  const write = planFiles(git, entry, { config, root }, added);
-  const files = withUnchangedConfig(layout, before, () => {
+  const write = planFiles(context, config, added);
+  const { commit, files } = withUnchangedConfig(layout, before, () => {
     const written = write();
     writeConfig(layout, next);
     return written;
@@ -151,6 +136,7 @@ function addProjects(
   const names = added.map(({ project }) => project).join(" ");
   return {
     ...report,
+    commit: [report.config, ...commit],
     duplicate: false,
     files,
     moved: null,
@@ -200,6 +186,7 @@ async function bringProjects(
   const moving = (source: Layout, projects: readonly string[]) =>
     moveProjects(target, source, projects);
   const report = (moved: MoveOutput): ProjectAddOutput => ({
+    commit: moveCommit(moved),
     config: resolve(layout.configFile),
     duplicate: false,
     files: [],
@@ -235,6 +222,7 @@ async function bringProjects(
   const added = addProjects({ ...context, layout: loadLayout(root) }, {}, rest);
   return {
     ...added,
+    commit: [...new Set([...brought.commit, ...added.commit])],
     duplicate: false,
     moved,
     next: [...moved.next, ...added.next],
@@ -263,7 +251,7 @@ function projectAddText(result: ProjectAddOutput): string {
 }
 
 const addedText = ({
-  config,
+  commit,
   duplicate: unchanged,
   files,
   next,
@@ -276,7 +264,7 @@ const addedText = ({
         : `Added project ${project}, ${path}`,
     ),
     ...files.map(fileLine),
-    ...(unchanged ? [] : [`Next: commit ${config}, then run:`, ...nextLines(next)]),
+    ...(unchanged ? [] : nextSteps(commit, next)),
   ]);
 
 export const projectAdd: Handler = storeVerb(

@@ -192,16 +192,74 @@ describe("project rename and role rename", () => {
     ]);
   });
 
+  it("moves the instructions file with the name and refreshes AGENTS.md, or refuses before it writes", async () => {
+    const { configFile, operator, root } = setup();
+    const roles = join(root, "docs", "roles");
+    const file = (name: string) => join(roles, `${name}.md`);
+    mkdirSync(roles, { recursive: true });
+    writeFileSync(file(OLD), "Coordinate.\n");
+    writeFileSync(file(NEW), "Other.\n");
+    const before = readFileSync(configFile, "utf8");
+    expect(JSON.parse((await operator(...rename(OLD, NEW))).err).error).toBe(
+      "instructions-conflict",
+    );
+    expect(readFileSync(configFile, "utf8")).toBe(before);
+    expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
+
+    rmSync(file(NEW));
+    const renamed = await operator(...rename(OLD, NEW));
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+    expect(renamed.json).toMatchObject({
+      commit: [configFile, file(OLD), file(NEW)],
+      files: [{ action: "create", path: join(root, "AGENTS.md") }, { action: "update" }],
+      instructions: { action: "move", from: file(OLD), to: file(NEW) },
+    });
+    expect(existsSync(file(OLD))).toBe(false);
+    expect(readFileSync(file(NEW), "utf8")).toBe("Coordinate.\n");
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain(`session join ${NEW}`);
+  });
+
+  it("copies role instructions that a role of another project has too", async () => {
+    const { configFile, operator, root } = setup();
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    config.projects["art-kit"] = {
+      ...config.projects["art-kit"],
+      defaultRole: "tech",
+      roles: ["tech", "qa"],
+    };
+    writeFileSync(configFile, JSON.stringify(config));
+    const file = (name: string) => join(root, "docs", "roles", `${name}.md`);
+    mkdirSync(join(root, "docs", "roles"), { recursive: true });
+    writeFileSync(file("tech"), "Build.\n");
+    const copied = { action: "copy", from: file("tech"), to: file("eng") };
+    expect((await operator(...rename(OLD_TECH, NEW_TECH))).json).toMatchObject({
+      commit: [configFile, file("eng")],
+      instructions: copied,
+    });
+    expect(["tech", "eng"].map((name) => readFileSync(file(name), "utf8"))).toEqual([
+      "Build.\n",
+      "Build.\n",
+    ]);
+    // A repeat finds the copy.
+    expect((await operator(...rename(OLD_TECH, NEW_TECH))).json).toMatchObject({
+      instructions: null,
+      resumed: true,
+    });
+  });
+
   it("finishes the registry of a rename the configuration already names", async () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     const { [OLD]: entry, ...projects } = config.projects;
     const recorded = { projects: { ...projects, [NEW]: entry } };
     writeFileSync(configFile, `${JSON.stringify({ ...config, ...recorded }, null, 2)}\n`);
+    mkdirSync(join(root, "docs", "roles"), { recursive: true });
+    writeFileSync(join(root, "docs", "roles", `${OLD}.md`), "Coordinate.\n");
     const resumed = await operator(...rename(OLD, NEW));
     expect(resumed.code, resumed.err).toBe(EXIT_OK);
     expect(resumed.json).toMatchObject({ registry: { revision: 2 }, resumed: true });
     expect(readRegistry(loadLayout(root)).sessions.map(({ address }) => address)).toContain(NEW);
+    expect(existsSync(join(root, "docs", "roles", `${NEW}.md`))).toBe(true);
     expect((await operator(...rename(OLD, NEW))).json).toMatchObject({
       registry: { revision: 2 },
     });

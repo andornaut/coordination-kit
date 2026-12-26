@@ -413,7 +413,7 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   environment of that shell, and `pi-roam apply` and `pi-roam plugin update` keep the running
   plugin code. Other commands use a changed `dist/cli.js` at once, but each relay keeps the
   `wake stream` process it started with until that restart.
-- The plugin also serves a private socket for a session launcher:
+- The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, "root", ...}` with the root or null, or `{"ok": false, "error"}`.
   The requests are `create` (`project`, `folder`, `name`, optional `projectFolder`; gives

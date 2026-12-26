@@ -1,6 +1,5 @@
 // The text forms of the role, session and project commands.
 import { counted, nextLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
-import type { storeSessionRebind } from "../store/sessions/rebind.ts";
 import type {
   JoinOutput,
   LeaveOutput,
@@ -13,7 +12,7 @@ import type { RenameOutput } from "./rename.ts";
 import type { RoleAddOutput } from "./roleAdd.ts";
 import type { SessionCheck } from "./sessionCheck.ts";
 import type { SessionList } from "./sessionList.ts";
-import { fileLine } from "./setup/initText.ts";
+import { fileLine, nextSteps } from "./setup/initText.ts";
 
 export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
   const { address, cleared, counts, instructions, items, joined, lost, next, replaced, session } =
@@ -57,13 +56,6 @@ export function transferText({ roles }: TransferOutput): string {
   );
 }
 
-export function rebindText({
-  duplicate,
-  session,
-}: Awaited<ReturnType<typeof storeSessionRebind>>): string {
-  return `${session} ${duplicate ? "already has" : "moved to"} the conversation of the reset\n`;
-}
-
 export function endText({ address, retired }: ReturnType<typeof storeVibeEnd>): string {
   return retired
     ? `Ended the Vibe session of ${address}\n`
@@ -105,27 +97,39 @@ export function sessionCheckText({ problems, sessions, warnings }: SessionCheck)
 }
 
 export function renameText(result: RenameOutput): string {
-  const { config, from, kind, resumed, sessions, to, workFiles } = result;
+  const { commit, files, from, instructions, kind, resumed, sessions, to, workFiles } = result;
   return textOf([
     `${resumed ? "Finished renaming" : "Renamed"} ${kind} ${from} to ${to}`,
     ...sessions.map((session) => `Session ${session.from} is now ${session.to}`),
     ...workFiles.map((path) => `Updated ${path}`),
-    `Next: commit ${config}${workFiles.length === 0 ? "" : " and the work files"}`,
+    ...(instructions === null
+      ? []
+      : [
+          `${instructions.action === "copy" ? "Copied" : "Moved"} ${instructions.from} to ${instructions.to}`,
+        ]),
+    ...files.map(fileLine),
+    ...nextSteps(commit),
   ]);
 }
 
 export function roleAddText(result: RoleAddOutput): string {
-  const { address, config, files, renamed, resumed } = result;
+  const { address, commit, files, next, renamed, resumed } = result;
   return textOf([
     `${resumed ? "Finished adding" : "Added"} role ${address}`,
     ...(renamed === null
       ? []
       : [`Role ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
     ...files.map(fileLine),
-    "Next: init, for AGENTS.md",
-    `Next: commit ${config}`,
+    ...nextSteps(commit, next),
   ]);
 }
+
+/** What to commit after a move, the removed configuration included. */
+export const moveCommit = ({ config, copied, removedConfig }: MoveOutput): string[] => [
+  ...config,
+  ...copied,
+  ...(removedConfig === null ? [] : [removedConfig]),
+];
 
 export function moveText(result: MoveOutput): string {
   const { config, copied, from, history, instructions, projects, sessions, to } = result;
@@ -144,9 +148,11 @@ export function moveText(result: MoveOutput): string {
     ...unavailable.map((project) => `No instructions for ${project}: its checkout cannot be read`),
     `Older history stays in ${from}: ${history}`,
     ...next.map((command) => `Next: ${command}`),
-    removedConfig === null
-      ? `Next: commit ${config.join(" and ")}`
-      : `Next: commit ${config.join(" and ")}, and the removal of ${removedConfig}`,
+    ...nextSteps([
+      ...config,
+      ...copied,
+      ...(removedConfig === null ? [] : [`the removal of ${removedConfig}`]),
+    ]),
   ]);
 }
 

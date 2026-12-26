@@ -1,4 +1,4 @@
-// Moving a session to another conversation: `session rebind` for a Codex reset and the Pi relay's
+// Moving a session to another conversation: for a Codex reset and the Pi relay's
 // rebind after `/new`.
 import { realpathSync } from "node:fs";
 
@@ -89,13 +89,13 @@ async function requireResetThread(
 }
 
 /**
- * `session rebind SESSION --from ID --to ID`: move a Codex session to the thread a reset started,
- * after the launcher that manages its pane has observed the reset.
+ * Move a Codex session to the thread that a reset started, after `session observe` saw the reset in
+ * its pane.
  */
 export async function storeSessionRebind(context: StoreServiceContext, request: RebindRequest) {
   const { from, name, to } = request;
   if (from === to) {
-    throw new ReasonedStoreError("conversation-id-invalid", "--from and --to must differ");
+    throw new ReasonedStoreError("conversation-id-invalid", "the two conversations must differ");
   }
   const registered = registry(context);
   const record = sessionNamed(registered, name);

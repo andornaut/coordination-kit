@@ -1,10 +1,9 @@
-// `session join`, `session leave`, `session rebind` and `session end`. A refusal prints one stderr
+// `session join`, `session leave` and `session end`. A refusal prints one stderr
 // line and exits 3, a transient failure exits 1 and a usage error exits 2.
 import { readFileSync } from "node:fs";
 
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
   type JoinOutput,
   storeJoin,
@@ -13,9 +12,9 @@ import {
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import { conversationId, harnessName, required, text, Usage, verbFamily } from "../args.ts";
+import { conversationId, harnessName, text, Usage, verbFamily } from "../args.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
-import { endText, joinText, leaveText, rebindText } from "../sessionText.ts";
+import { endText, joinText, leaveText } from "../sessionText.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -24,7 +23,6 @@ export const JOIN_OPTIONS = {
   instructions: { type: "boolean" },
   "vibe-hook": { type: "boolean" },
 } as const;
-export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
 /**
  * `session join [ADDRESS]` adds the calling session to a role or resumes its membership; a plain
@@ -101,19 +99,4 @@ export const sessionEnd: Handler = storeVerb(
   (context, _values, [address]) => storeVibeEnd(context, address!, hookInput()),
   endText,
   ["ADDRESS"],
-);
-
-/** `session rebind SESSION`: the exact Codex reset transition, observed by a launcher. */
-export const sessionRebind: Handler = storeVerb(
-  "session rebind",
-  REBIND_OPTIONS,
-  (context, values, [name]) =>
-    storeSessionRebind(context, {
-      from: conversationId("--from", required(values, "from")),
-      name: name!,
-      to: conversationId("--to", required(values, "to")),
-      version: VERSION,
-    }),
-  rebindText,
-  ["SESSION"],
 );

@@ -3,15 +3,20 @@
 // in the store's journal, renames the registry's addresses and the sessions of each role whose
 // session base changes, and for a role rewrites the `role` of its project's work files. Store history
 // recorded under a former name, session names included, reads under the new one. The operator or a
-// session of the project may rename, while none of the renamed sessions runs.
-import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+// session of the project may rename, while none of the renamed sessions runs. The instructions file
+// of the renamed project or role follows, and the managed sections of AGENTS.md name the result.
+import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress, RESERVED_ADDRESSES, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import {
+  projectInstructionsPath,
+  roleInstructionsPath,
+} from "../core/configuration/instructions.ts";
+import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import type { Registry } from "../registry/schema.ts";
 import { sessionBase } from "../registry/sessions.ts";
@@ -29,11 +34,13 @@ import {
 } from "../store/renames.ts";
 import { authorizeCaller, callerIn } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
-import { type Actor, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { type Actor, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
-import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { renameText } from "./sessionText.ts";
+import type { File } from "./setup/initText.ts";
+import { planSections } from "./setup/workspace.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Plan extends RenameStep {
@@ -211,6 +218,50 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
   return next;
 }
 
+/** What the rename does with the instructions file of the renamed project or role. */
+interface InstructionsMove {
+  /** `copy` when another project or role has the former file too. */
+  readonly action: "copy" | "move";
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * The move of the instructions file that `config`, which names the result, expects under the new
+ * name, or null without one. A file that is there already refuses, unless an interrupted rename
+ * put it there.
+ */
+function instructionsMove(
+  { root }: Layout,
+  config: WorkspaceConfig,
+  { from: former, kind, resumed, to: name }: Plan,
+): InstructionsMove | null {
+  const oldName = kind === "project" ? former : splitAddress(former).role;
+  const to =
+    kind === "project"
+      ? projectInstructionsPath(root, config, name)
+      : roleInstructionsPath(root, config, name);
+  if (oldName === null || to === null) {
+    return null;
+  }
+  const from = join(dirname(to), `${oldName}.md`);
+  if (!exists(from) || (resumed && exists(to))) {
+    return null;
+  }
+  if (exists(to)) {
+    throw new ReasonedStoreError(
+      "instructions-conflict",
+      reasonLine(`${to} exists: move what it needs from ${from} there and delete that one first`),
+    );
+  }
+  const shared = Object.entries(config.projects).some(
+    ([id, { roles }]) =>
+      projectInstructionsPath(root, config, id) === from ||
+      roles.some((address) => roleInstructionsPath(root, config, address) === from),
+  );
+  return { action: shared ? "copy" : "move", from, to };
+}
+
 /** Write each rewritten work file, keeping its mode. */
 function writeOwnerEdits(edits: ReturnType<typeof renamedOwners>): void {
   for (const { path, text } of edits) {
@@ -271,6 +322,11 @@ export interface RenameOutput {
   readonly registry: { readonly revision: number } | null;
   /** The absolute paths of the work files whose `role` the rename rewrote. */
   readonly workFiles: readonly string[];
+  readonly instructions: InstructionsMove | null;
+  /** What the rename did with the managed sections. */
+  readonly files: readonly File[];
+  /** The changed files that Git tracks. */
+  readonly commit: readonly string[];
   readonly resumed: boolean;
 }
 
@@ -315,10 +371,11 @@ export async function renameNames(
               newRole,
             );
       return withUnchangedConfig(layout, configBytes, (raw, lock) => {
-        let config = layout.config;
-        if (!step.resumed) {
-          const next = change.config(raw, step);
-          config = validateConfig(next, layout.configFile);
+        const next = step.resumed ? undefined : change.config(raw, step);
+        const config = next === undefined ? layout.config : validateConfig(next, layout.configFile);
+        const instructions = instructionsMove(layout, config, step);
+        const writeSections = planSections(context, config);
+        if (next !== undefined) {
           writeConfig(layout, next);
         }
         const written = renameRegistry(
@@ -332,15 +389,29 @@ export async function renameNames(
           { held: lock },
         );
         writeOwnerEdits(edits);
+        if (instructions !== null) {
+          const place = instructions.action === "copy" ? copyFileSync : renameSync;
+          place(instructions.from, instructions.to);
+        }
         change.applied?.();
         for (const { from: name } of sessions) {
           for (const path of sessionWakeFiles(layout, name)) {
             rmSync(path, { force: true });
           }
         }
+        const workFiles = edits.map(({ path }) => path);
+        const moved =
+          instructions === null
+            ? []
+            : instructions.action === "copy"
+              ? [instructions.to]
+              : [instructions.from, instructions.to];
         return {
+          commit: [resolve(layout.configFile), ...workFiles, ...moved],
           config: resolve(layout.configFile),
+          files: writeSections(),
           from,
+          instructions,
           kind: step.kind,
           registry: written === undefined ? null : { revision: written.revision },
           resumed: step.resumed,
@@ -348,7 +419,7 @@ export async function renameNames(
           schema: 2 as const,
           sessions,
           to,
-          workFiles: edits.map(({ path }) => path),
+          workFiles,
         };
       });
     });

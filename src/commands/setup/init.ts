@@ -1,7 +1,6 @@
 // `init`: make the repository a workspace with itself as the first project, or refresh a workspace.
 // Every refusal comes before the first write, and a repeat changes only what is missing.
-import { lstatSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
@@ -22,7 +21,7 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
-import { initText } from "./initText.ts";
+import { initText, writtenPaths } from "./initText.ts";
 import { singleProjectScope } from "./instructions.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
 import { directoryId, optionConflicts, optionProblem, shortName } from "./projects.ts";
@@ -30,12 +29,13 @@ import {
   applyInstructions,
   assertNoRegistry,
   CONFIG_CHANGED,
-  ensureDirectory,
+  ensureWorkFolder,
   instructionsPlan,
   primaryCheckout,
   regularFile,
   roleInstructionsPlan,
   withInitLock,
+  workFolder,
   writeRoleInstructions,
 } from "./scaffold.ts";
 import { initWorkspace } from "./workspace.ts";
@@ -102,20 +102,21 @@ function scaffoldPlan(
   config: SingleProjectSettings,
 ) {
   const plan = instructionsPlan(git, entry, repo, singleProjectScope(repo, config));
-  const workDirectory = join(repo, "docs", "work");
+  const work = workFolder(repo);
   return {
     plan,
     report: {
-      createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
+      createWorkDirectory: work.missing,
       instructions: plan.instructions,
       localExclude: plan.localExclude,
       next: [
-        ...config.project.roles.map((role) => command(entry, repo, `session join ${role}`)),
-        command(entry, repo, "work list"),
+        command(entry, repo, "check"),
+        command(entry, repo, "session start --harness HARNESS"),
       ],
       roleInstructions: roleInstructionsPlan(repo, config, config.project.roles),
-      workDirectory,
+      workDirectory: work.folder,
     },
+    work,
   };
 }
 
@@ -125,12 +126,14 @@ function applyScaffold(
   repo: string,
   config: SingleProjectSettings,
 ) {
-  const { plan, report } = scaffoldPlan(git, entry, repo, config);
-  ensureDirectory(dirname(report.workDirectory));
-  ensureDirectory(report.workDirectory);
+  const { plan, report, work } = scaffoldPlan(git, entry, repo, config);
+  ensureWorkFolder(work);
   writeRoleInstructions(report.roleInstructions);
   applyInstructions(git, plan);
-  return report;
+  return {
+    commit: [...(work.missing ? [work.keep] : []), ...writtenPaths(report.roleInstructions)],
+    report,
+  };
 }
 
 /** `init` of the repository as the one project of its root. */
@@ -162,10 +165,15 @@ function initProject(
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);
-    const scaffold = applyScaffold(git, lastingEntry(repo, io.entry), repo, config);
+    const { commit, report } = applyScaffold(git, lastingEntry(repo, io.entry), repo, config);
     print(
       io,
       {
+        commit: [
+          ...writtenPaths(kit?.files ?? []),
+          ...(existing === undefined ? [configFile] : []),
+          ...commit,
+        ],
         configFile,
         defaultRole: config.projects[config.project.id]!.defaultRole,
         duplicate: existing !== undefined,
@@ -174,7 +182,7 @@ function initProject(
         registryFile: layout.registryFile,
         revision: registry.revision,
         roles: config.project.roles,
-        scaffold,
+        scaffold: report,
         schema: 2,
       },
       initText,

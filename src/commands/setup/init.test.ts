@@ -145,7 +145,7 @@ describe("single-project init", () => {
     expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
   });
 
-  it("infers the project ID and points the next steps at session join and work", async () => {
+  it("infers the project ID and points the next steps at check and session start", async () => {
     const root = join(fixture(true), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
@@ -165,8 +165,8 @@ describe("single-project init", () => {
         roles: [project],
         scaffold: {
           next: [
-            `coordination-kit --root ${root} session join ${project}`,
-            `coordination-kit --root ${root} work list`,
+            `coordination-kit --root ${root} check`,
+            `coordination-kit --root ${root} session start --harness HARNESS`,
           ],
         },
       },
@@ -192,8 +192,8 @@ describe("single-project init", () => {
       [],
     );
     expect(JSON.parse(out).scaffold.next).toEqual([
-      `${ck} --root ${root} session join ${project}`,
-      `${ck} --root ${root} work list`,
+      `${ck} --root ${root} check`,
+      `${ck} --root ${root} session start --harness HARNESS`,
     ]);
     // Agent shells lose shell functions between commands, so the section names exact prefixes.
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(
@@ -437,6 +437,11 @@ describe("single-project init", () => {
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
       json: {
+        commit: [
+          "coordination-kit.json",
+          "docs/work/.gitkeep",
+          ...["maintainer", "reviewer"].map((name) => `docs/roles/${name}.md`),
+        ].map((path) => join(root, path)),
         project: "sample-project",
         defaultRole: "sample-project/maintainer",
         duplicate: false,
@@ -462,7 +467,7 @@ describe("single-project init", () => {
     const before = [layout.configFile, ignore].map((path) => readFileSync(path));
     expect(await run(init, root, "--project", "sample-project")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: true, revision: 0 },
+      json: { commit: [], duplicate: true, revision: 0 },
     });
     expect(await run(init, root, "--project", "different")).toMatchObject({
       code: EXIT_REFUSED,
@@ -536,7 +541,7 @@ describe("single-project init", () => {
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: true, revision: 0 },
+      json: { commit: [join(root, "docs/work/.gitkeep")], duplicate: true, revision: 0 },
     });
     expect(readFileSync(configPath, "utf8")).toBe(config);
 

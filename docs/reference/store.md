@@ -230,7 +230,7 @@ is a root thread and takes direct input (`input-unavailable`) and waits on no qu
 refusal is logged as `refused` and leaves nothing outstanding.
 
 A wake never changes a Codex session's conversation; only
-[`session rebind`](commands.md#session-rebind) does. Archiving a thread unloads it, so its session
+[`session observe`](commands.md#session-observe) does, after a reset. Archiving a thread unloads it, so its session
 does not run and the wake is `session-not-running`.
 
 An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
@@ -331,8 +331,8 @@ of the project. An absent store reads as empty.
 
 ## Sessions
 
-[`session join`](commands.md#session-join) runs at a session's startup or resume, unless a launcher
-joined the session with `--harness` and `--conversation`. Each join appends `session.started`
+[`session join`](commands.md#session-join) runs at a session's startup or resume, unless `session start`
+joined the session. Each join appends `session.started`
 (address, session name, harness, conversation and CLI version, plus `replaced`, the previous
 conversation, after a `/clear` or a Codex reset). The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
 `work list`, `status ADDRESS` and the reasons of blocked items.
@@ -362,7 +362,7 @@ output adds `cleared` with the old ID.
 
 ### Codex reset rebind
 
-`session rebind SESSION --from OLD_UUID --to NEW_UUID` records a `session.started` event with
+When a Codex session goes from thread `OLD_UUID` to `NEW_UUID`, `session observe` records a `session.started` event with
 `replaced` and key `session.started:rebind:NEW_UUID`. The registry's bounded `codexResetFrom`
 chain records the old ID alongside the conversation update, under the same registry revision
 check. The exact source thread supplies its Codex project membership. The target must have the

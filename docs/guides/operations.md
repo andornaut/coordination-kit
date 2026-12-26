@@ -63,11 +63,11 @@ settings can only make the value stricter (`hold` or `refuse`). See Claude Code'
 ## Rename a project or a role
 
 [`project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`](../reference/commands.md#project-rename-and-role-rename) rename it in
-the configuration, the registry, the history and the work files.
+the configuration, the registry, the history, the work files, `AGENTS.md` and the name of the instructions file in `docs/roles`.
 
 1. Stop its sessions, since their names can change.
 2. Run the rename from a plain shell or a session of the project.
-3. Commit `coordination-kit.json` and the rewritten work files.
+3. Commit the files that the command names.
 4. Update scripts, instructions and other configuration that name the former address: it no longer addresses anything.
 5. Run `session start`.
 
@@ -102,10 +102,7 @@ Run every command from a plain shell outside the workspace's sessions.
 
 ## Upgrade
 
-Read the release notes first: they list the changes that your configuration needs.
-
-1. When the notes ask for downtime, run `coordination-kit session stop --all`. A running
-   [managed runner](delivery.md) has to stop in any case.
+1. With a [managed runner](delivery.md), run `coordination-kit session stop --all`: it has to stop.
 2. Run the `init` of the new release in the root. It replaces the pinned one and refreshes what the kit manages. Read
    [Upgrade](../reference/commands.md#upgrade) for its refusals.
 
@@ -117,7 +114,11 @@ Read the release notes first: they list the changes that your configuration need
    When Delivery Kit has to change with it, npm refuses: install both together with
    `npm install --save-dev --strict-peer-deps --ignore-scripts NEW_RELEASE_URL DELIVERY_KIT_URL`, then run `init`.
 
-3. Make the configuration changes of the notes, and run `check`.
+   When `init` refuses the configuration with `config-invalid`, the release changed its format, and nothing was changed.
+   Read the new format in that release's `docs/reference/configuration.md` and in its work file. Convert the
+   configuration, commit it and run `init` again.
+
+3. Run `check`.
 4. Run `session restart --all`, or `session start` after a stop. A wake server
    [replaces itself](../reference/messages.md#replacement-after-an-install), but Pi keeps the extension that it
    loaded. For Pi Roam also run `pi-roam restart`, or `systemctl --user restart UNIT` when a unit runs it.
@@ -138,7 +139,7 @@ Its conversations stay in their harnesses, and its work files and instructions i
 
 1. Run `coordination-kit session stop PROJECT`.
 2. When Delivery Kit delivers the project, follow its
-   [Remove a project](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-an-project), and
+   [Remove a project](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-a-project), and
    remove the project's addresses from `launch.delivery.notify`.
 3. From a plain shell, run [`coordination-kit project remove PROJECT`](../reference/commands.md#project-remove). It refuses while the
    project has started work and says how to clear each item. Settle the open questions and messages that it lists.

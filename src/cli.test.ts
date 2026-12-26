@@ -38,7 +38,7 @@ describe("dispatcher", () => {
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
     // The commands that a harness runs are listed apart from the topics.
     expect(help.out).toContain(
-      "Run by harnesses, not by hand:\n  session rebind, session observe, session end, wake serve,",
+      "Run by harnesses, not by hand:\n  session observe, session end, wake serve, wake stream,",
     );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());

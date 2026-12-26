@@ -42,8 +42,24 @@ function kitLines(kit: Kit | null): string[] {
   ];
 }
 
-export const nextLines = (next: readonly string[]): string[] =>
-  next.map((command) => `    ${command}`);
+/** The paths of the files that a command created or updated. */
+export const writtenPaths = (files: readonly File[]): string[] =>
+  files.filter(({ action }) => action === "create" || action === "update").map(({ path }) => path);
+
+/** What to do after a command: the files to commit and the commands to run. */
+export function nextSteps(commit: readonly string[], next: readonly string[] = []): string[] {
+  const files = [commit.slice(0, -1).join(", "), ...commit.slice(-1)]
+    .filter((part) => part !== "")
+    .join(" and ");
+  const committing = files === "" ? "" : ` commit ${files}`;
+  if (next.length === 0) {
+    return committing === "" ? [] : [`Next:${committing}`];
+  }
+  return [
+    `Next:${committing}${committing === "" ? "" : ", then run:"}`,
+    ...next.map((command) => `    ${command}`),
+  ];
+}
 
 /** A managed AGENTS.md section, and the exclude file of what Git should ignore. */
 function instructionsLines(file: File, localExclude: string | null, link?: File | null): string[] {
@@ -56,11 +72,13 @@ function instructionsLines(file: File, localExclude: string | null, link?: File 
 
 /** `init` of a single-project root. */
 export function initText({
+  commit,
   configFile,
   duplicate,
   kit,
   scaffold,
 }: {
+  readonly commit: readonly string[];
   readonly configFile: string;
   readonly duplicate: boolean;
   readonly kit: Kit | null;
@@ -85,18 +103,19 @@ export function initText({
     }),
     ...roleInstructions.map(fileLine),
     ...instructionsLines(instructions, localExclude),
-    "Next, in an agent session:",
-    ...nextLines(next),
+    ...nextSteps(commit, next),
   ]);
 }
 
 /** `init` of a workspace of several projects. */
 export function initWorkspaceText({
+  commit,
   configFile,
   instructions,
   kit,
   unavailable,
 }: {
+  readonly commit: readonly string[];
   readonly configFile: string;
   readonly instructions: readonly (File & {
     readonly link: File | null;
@@ -110,6 +129,7 @@ export function initWorkspaceText({
       ...kitLines(kit),
       fileLine({ action: "preserve", path: configFile }),
       ...instructions.flatMap((file) => instructionsLines(file, file.localExclude, file.link)),
+      ...nextSteps(commit),
     ],
     unavailable.map(({ project, reason }) =>
       problemLine("warning", project, "skipped: its checkout is unavailable", reason),

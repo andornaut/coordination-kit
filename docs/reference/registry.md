@@ -30,7 +30,7 @@
 Vibe session by a `clear` start, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
 was launched with after `/clear`, so a wake server whose launch ID is the session's conversation or
 in this list serves that session. `codexResetFrom` records proven Codex reset predecessors from
-[session rebind](commands.md#session-rebind) the same way; its last entry proves the source of an
+[session observe](commands.md#session-observe) the same way; its last entry proves the source of an
 exact retry.
 
 ## How sessions change
@@ -38,7 +38,7 @@ exact retry.
 Configuration and events name addresses, never conversation IDs. Only these write the registry:
 
 - [`session join`](commands.md#session-join) adds a session, or with `--harness` and `--conversation`
-  adds one for a launcher. It replaces the record of a stopped session on the same harness, keeping its name and place.
+  adds another session, as `session start` does. It replaces the record of a stopped session on the same harness, keeping its name and place.
 - The first command of a Claude conversation whose transcript proves its `/clear` from a session's
   conversation, directly or through several `/clear`s, moves that session to it and appends the old IDs
   to `clearedFrom`.
@@ -46,7 +46,7 @@ Configuration and events name addresses, never conversation IDs. Only these writ
   `clearedFrom`.
 - A Pi `/new` moves the session whose wake relay runs in the same Pi process, proven by its
   recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
-- [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
+- [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
 - [`session leave`](commands.md#session-leave) removes a session.
 - [`project transfer`](commands.md#project-transfer) moves a session before the others of its role, which makes it the lead.
 - [`project rename` and `role rename`](commands.md#project-rename-and-role-rename) change each session's

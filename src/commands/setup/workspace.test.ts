@@ -126,6 +126,11 @@ it("adds each checkout as a project, with its files, sections and next commands"
       { project: "ada", duplicate: false, path: join(dir, "ada") },
       { project: "dog-walks", duplicate: false, path: join(dir, "Dog.Walks") },
     ],
+    commit: [
+      join(root, "coordination-kit.json"),
+      join(dir, "ada/docs/work/.gitkeep"),
+      join(dir, "Dog.Walks/docs/work/.gitkeep"),
+    ],
     config: join(root, "coordination-kit.json"),
     duplicate: false,
     files: [
