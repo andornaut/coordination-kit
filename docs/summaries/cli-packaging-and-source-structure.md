@@ -41,8 +41,8 @@ services, `commands/` and the entry points.
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
 - `coordination-kit.json` has schema 3 (ck-0251). Unknown keys are refused as `config-invalid`, so a
   new key is a schema decision of this kit alone (ck-0232).
-- What an agent has to do is in the commands and in the managed `AGENTS.md` section that `init`
-  writes and `crew join` refreshes. The package ships no skills (ck-0251).
+- What an agent has to do is in the commands. The managed `AGENTS.md` section names only the command prefix and
+  `crew join`, which prints the rules, and only `init` writes it (ck-0284). The package ships no skills (ck-0251).
 - `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the

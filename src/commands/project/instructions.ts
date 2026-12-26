@@ -1,38 +1,17 @@
 // The managed `coordination-kit: standalone` section of AGENTS.md, in a standalone root or in the
-// root and each app checkout of a workspace of several apps: `init` writes it, and `crew join`
-// refreshes an existing one.
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// root and each app checkout of a workspace of several apps. Only `init` writes it.
+import { existsSync, realpathSync } from "node:fs";
+import { basename, resolve } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
-import {
-  type Layout,
-  type ProjectSettings,
-  projectSettings,
-} from "../../core/configuration/layout.ts";
-import { writeDurable } from "../../core/files/durable.ts";
+import type { Layout, ProjectSettings } from "../../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../../core/git.ts";
-import { isRecord } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 
 export const INSTRUCTIONS = "AGENTS.md";
 const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 const FARAMIR_MARKER = /^<!-- (?:BEGIN|END) faramir:/;
-
-/** The `description` of the package in `directory`, or null. */
-function descriptionOf(directory: string): string | null {
-  try {
-    const value = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as unknown;
-    if (isRecord(value) && typeof value.description === "string") {
-      return value.description;
-    }
-  } catch {
-    // An unreadable package names no purpose.
-  }
-  return null;
-}
 
 /** What one managed section names: its title, the crews that join there and the root. */
 export interface SectionScope {
@@ -47,21 +26,10 @@ export function standaloneScope(root: string, config: ProjectSettings): SectionS
   return { crews: config.project.crews, root, title: config.project.id };
 }
 
-/** The line that names Coordination Kit: its purpose and the running entry's command prefix. */
-function kitLines(entry: string | undefined, root: string): string[] {
-  const own =
-    entry === undefined
-      ? fileURLToPath(new URL("../../..", import.meta.url))
-      : dirname(dirname(entry));
-  const description = descriptionOf(own);
-  return description === null
-    ? []
-    : [
-        `- Coordination Kit: ${description} Run \`${command(entry, root, "COMMAND")}\`; ` +
-          "`help` lists the commands.",
-      ];
-}
-
+/**
+ * What a session has to know before it runs the kit: the exact command, how to join and where the
+ * rules are. The rules themselves come from the command, so they match the version that runs.
+ */
 function projectInstructions(entry: string | undefined, scope: SectionScope): string {
   const { crews } = scope;
   const joining =
@@ -71,32 +39,14 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
   return [
     `## Coordination Kit for ${scope.title}`,
     "",
-    "Run each command with its exact prefix, also from linked worktrees:",
+    `Run \`${command(entry, scope.root, "COMMAND")}\` with this exact prefix, also from linked worktrees. ` +
+      "`help` lists the commands.",
     "",
-    ...kitLines(entry, scope.root),
-    "",
-    `In each new session, run ${joining} once. A session that restarts, resumes or compacts its`,
-    "context stays joined. `help TOPIC` lists a topic's commands.",
-    "",
-    "- Act within the scope the user approved, and do not ask again for what they approved, also",
-    "  when another agent passes the approval on. Commit and push approved work without asking. Ask",
-    "  the user only when the scope is unclear, or before an unapproved action that destroys data,",
-    "  exposes sensitive data, changes a running service or publishes something.",
-    "- Changes without a work item are normal, the user's own included. Build on commits. Never",
-    "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
-    "  and ask only when they conflict with its intent.",
-    "- Use a work item when work gets its own branch, goes to another agent or must survive a",
-    "  restart. A small fix the user asks for needs none. Stricter rules of this project win.",
-    "- An item goes through `work new`, `work take`, `work ready` and `work close`. Commit its work file",
-    "  on the default branch; set `status: done` there with the finished change.",
-    "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
-    "  merged or abandoned.",
-    "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
-    "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
-    "- Never answer or cancel another crew's question.",
-    "- Message another workspace on this machine with",
-    "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
-    "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
+    `- In each new session, run ${joining} once. It prints the rules for working here. A session that`,
+    "  restarts, resumes or compacts its context stays joined.",
+    "- If you are already joined, or your context was compacted, read the rules with",
+    "  `crew join --instructions`.",
+    "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
     "",
   ].join("\n");
 }
@@ -227,91 +177,4 @@ export function workspaceFolders(
     },
   }));
   return { folders, unavailable };
-}
-
-/** What `crew join` did to a managed section. */
-export interface InstructionsRefresh {
-  readonly path: string;
-  /**
-   * `update` or `unchanged`; `skipped` for a missing or tracked file or one without the section;
-   * `markers-invalid` when its markers are not one valid pair.
-   */
-  readonly action: "markers-invalid" | "skipped" | "unchanged" | "update";
-}
-
-/**
- * Refresh the managed sections `crew join` keeps for `crew` with the content `init` writes: the
- * root's untracked AGENTS.md, and in a workspace of several apps also the one in the checkout of
- * the crew's app. Only the lines between the markers change; it never creates a file or a section
- * and never touches a tracked file. Invalid markers are reported, not refused.
- */
-export function refreshInstructions(
-  git: GitRunner,
-  entry: string | undefined,
-  layout: Layout,
-  crew: string,
-): InstructionsRefresh[] {
-  const config = projectSettings(layout);
-  if (config !== undefined) {
-    const repo = realpathSync(layout.root);
-    return [refreshFolder(git, entry, repo, standaloneScope(repo, config))];
-  }
-  const app = Object.keys(layout.config.apps).find((id) =>
-    layout.config.apps[id]!.crews.includes(crew),
-  );
-  const { folders } = workspaceFolders(git, layout);
-  return folders
-    .filter(({ apps }, at) => at === 0 || (app !== undefined && apps.includes(app)))
-    .map(({ folder, scope }) => refreshFolder(git, entry, folder, scope));
-}
-
-/** Whether Git tracks AGENTS.md in `folder`; a failing Git counts as tracked, so nothing changes. */
-function tracked(git: GitRunner, folder: string): boolean {
-  try {
-    return git(folder, ["ls-files", "--", INSTRUCTIONS]) !== "";
-  } catch {
-    return true;
-  }
-}
-
-/** Refresh the managed section of the untracked AGENTS.md in `folder`. */
-function refreshFolder(
-  git: GitRunner,
-  entry: string | undefined,
-  folder: string,
-  scope: SectionScope,
-): InstructionsRefresh {
-  const path = join(folder, INSTRUCTIONS);
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat?.isFile() !== true || tracked(git, folder)) {
-    return { action: "skipped", path };
-  }
-  const existing = readFileSync(path, "utf8");
-  const lines = existing.split(/(?<=\n)/);
-  let updated: string;
-  try {
-    if (sectionRange(lines) === null) {
-      return { action: "skipped", path };
-    }
-    updated = withSection(existing, managedSection(entry, scope, newlineOf(existing)));
-  } catch (error) {
-    if (error instanceof ReasonedStoreError && error.code === "instructions-markers-invalid") {
-      return { action: "markers-invalid", path };
-    }
-    throw error;
-  }
-  if (updated === existing) {
-    return { action: "unchanged", path };
-  }
-  writeDurable(path, updated, {
-    mode: stat.mode & 0o777,
-    onStage(stage) {
-      const current = stage === "synced" ? readFileSync(path, "utf8") : existing;
-      // Another join of the workspace may have written the same content.
-      if (current !== existing && current !== updated) {
-        throw new Error(`${INSTRUCTIONS} changed during crew join`);
-      }
-    },
-  });
-  return { action: "update", path };
 }

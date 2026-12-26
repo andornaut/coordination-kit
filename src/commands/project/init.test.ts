@@ -98,7 +98,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("lists a topic's commands.");
+    expect(first).toContain("lists the commands.");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
     expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
     expect(await run(init, root, "--app", "sample")).toMatchObject({
@@ -202,39 +202,27 @@ describe("standalone init", () => {
         "",
         `## Coordination Kit for ${project}`,
         "",
-        "Run each command with its exact prefix, also from linked worktrees:",
+        `Run \`${ck} --root ${root} COMMAND\` with this exact prefix, also from linked worktrees. ` +
+          "`help` lists the commands.",
         "",
-        `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
-          "lists the commands.",
-        "",
-        `In each new session, run \`crew join ${project}\` once. A session that restarts, resumes or ` +
-          "compacts its",
-        "context stays joined. `help TOPIC` lists a topic's commands.",
-        "",
-        "- Act within the scope the user approved, and do not ask again for what they approved, also",
-        "  when another agent passes the approval on. Commit and push approved work without asking. Ask",
-        "  the user only when the scope is unclear, or before an unapproved action that destroys data,",
-        "  exposes sensitive data, changes a running service or publishes something.",
-        "- Changes without a work item are normal, the user's own included. Build on commits. Never",
-        "  commit, stash, revert or tidy uncommitted changes you did not make. Adapt your work to them,",
-        "  and ask only when they conflict with its intent.",
-        "- Use a work item when work gets its own branch, goes to another agent or must survive a",
-        "  restart. A small fix the user asks for needs none. Stricter rules of this project win.",
-        "- An item goes through `work new`, `work take`, `work ready` and `work close`. Commit its work file",
-        "  on the default branch; set `status: done` there with the finished change.",
-        "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
-        "  merged or abandoned.",
-        "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
-        "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
-        "- Never answer or cancel another crew's question.",
-        "- Message another workspace on this machine with",
-        "  `msg send --workspace PATH --to CREW --body TEXT`, PATH being the folder of its",
-        "  coordination-kit.json. Without `--to` it goes to that root's own crew.",
+        `- In each new session, run \`crew join ${project}\` once. It prints the rules for working ` +
+          "here. A session that",
+        "  restarts, resumes or compacts its context stays joined.",
+        "- If you are already joined, or your context was compacted, read the rules with",
+        "  `crew join --instructions`.",
+        "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
         "",
         "<!-- END coordination-kit: standalone -->",
         "",
       ].join("\n"),
     );
+    // An old section is replaced by the next init.
+    const current = readFileSync(join(root, "AGENTS.md"), "utf8");
+    const stale = current.replace(/^Run [\s\S]*?(?=\n<!-- END)/mu, "Old section.\n");
+    expect(stale).not.toBe(current);
+    writeFileSync(join(root, "AGENTS.md"), stale);
+    await init({ cwd: root, entry, env: {}, err: () => {}, out: () => {} }, root, []);
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(current);
     // The section is Markdown as the repository's formatter writes it.
     const section = readFileSync(join(root, "AGENTS.md"), "utf8");
     expect(await format(section, { parser: "markdown", printWidth: 100 })).toBe(section);
@@ -686,72 +674,6 @@ it("refuses a linked worktree whose primary checkout moved, instead of reading i
   expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
 });
 
-describe("crew join refreshes the managed instructions", () => {
-  const BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
-  const END = "<!-- END coordination-kit: standalone -->";
-  const stale = (text: string) =>
-    text.replace(/(<!-- BEGIN[^\n]*\r?\n)[\s\S]*?(\r?\n<!-- END)/u, "$1Old section.$2");
-
-  async function joined(root: string) {
-    const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
-    expect(result.code, result.err).toBe(EXIT_OK);
-    return (result.json as { instructions: { action: string; path: string }[] }).instructions[0];
-  }
-
-  it("refreshes a stale section in the file's newline style, then leaves it unchanged", async () => {
-    const root = fixture();
-    await run(init, root, "--app", "sample");
-    const path = join(root, "AGENTS.md");
-    const current = `# Local\r\n\r\n${readFileSync(path, "utf8").replaceAll("\n", "\r\n")}Tail.\r\n`;
-    writeFileSync(path, stale(current));
-    expect(readFileSync(path, "utf8")).toContain("Old section.");
-    expect(await joined(root)).toEqual({
-      action: "update",
-      path: join(realpathSync(root), "AGENTS.md"),
-    });
-    expect(readFileSync(path, "utf8")).toBe(current);
-    expect(await joined(root)).toMatchObject({ action: "unchanged" });
-    expect(readFileSync(path, "utf8")).toBe(current);
-  });
-
-  it("skips a tracked file and one without the section, and reports invalid markers", async () => {
-    const root = fixture();
-    await run(init, root, "--app", "sample");
-    const path = join(root, "AGENTS.md");
-    const untouched = async (text: string, action: string) => {
-      writeFileSync(path, text);
-      expect(await joined(root)).toMatchObject({ action });
-      expect(readFileSync(path, "utf8")).toBe(text);
-    };
-    await untouched("# Local\n", "skipped");
-    await untouched(`${BEGIN}\nOld section.\n${BEGIN}\n${END}\n`, "markers-invalid");
-    await untouched(`${END}\nOld section.\n${BEGIN}\n`, "markers-invalid");
-    // In text the join prints on stdout, and the section it left alone as a warning on stderr.
-    const text = { err: "", out: "" };
-    const io = {
-      cwd: root,
-      env: { CODEX_THREAD_ID: MAINTAINER },
-      err: (line: string) => (text.err += line),
-      out: (line: string) => (text.out += line),
-    };
-    expect(await main(io, ["--root", root, "crew", "join", "sample"])).toBe(EXIT_OK);
-    expect(text.out).toMatch(/^Already a member of sample as /u);
-    expect(text.err).toBe(
-      `warning: ${path}: left as it is: its managed section needs one valid pair of markers ` +
-        "(instructions-markers-invalid)\n",
-    );
-    const tracked = stale(`${BEGIN}\nNew.\n${END}\n`);
-    writeFileSync(path, tracked);
-    git(root, ["add", "-f", "AGENTS.md"]);
-    expect(await joined(root)).toMatchObject({ action: "skipped" });
-    expect(readFileSync(path, "utf8")).toBe(tracked);
-    git(root, ["rm", "-q", "--cached", "AGENTS.md"]);
-    rmSync(path);
-    expect(await joined(root)).toMatchObject({ action: "skipped" });
-    expect(existsSync(path)).toBe(false);
-  });
-});
-
 describe("workspace init", () => {
   /**
    * A workspace root with an app at `.` and one inside it, an outside checkout of two apps, one
@@ -854,29 +776,21 @@ describe("workspace init", () => {
     expect(existsSync(join(root, "docs"))).toBe(false);
     const ada = read(join(base, "ada", "AGENTS.md"));
     // Only Coordination Kit is named, whatever else the root has installed.
-    expect(ada.split("\n").slice(0, 11)).toEqual([
+    expect(ada.split("\n").slice(0, 7)).toEqual([
       "<!-- BEGIN coordination-kit: standalone -->",
       "",
       "## Coordination Kit for ada, ada-docs",
       "",
-      "Run each command with its exact prefix, also from linked worktrees:",
+      `Run \`${ck} --root ${root} COMMAND\` with this exact prefix, also from linked worktrees. ` +
+        "`help` lists the commands.",
       "",
-      `- Coordination Kit: Crews and messages. Run \`${ck} --root ${root} COMMAND\`; \`help\` ` +
-        "lists the commands.",
-      "",
-      "In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +
-        "A session that restarts, resumes or compacts its",
-      "context stays joined. `help TOPIC` lists a topic's commands.",
-      "",
+      "- In each new session, run `crew join CREW` with your crew (ada/art, ada/tech, ada-docs) once. " +
+        "It prints the rules for working here. A session that",
     ]);
-    // The rules are those of a standalone root.
-    const rules = (text: string) => text.slice(text.indexOf("- Act within"));
     const games = read(join(root, "AGENTS.md"));
     expect(games).toContain("## Coordination Kit for games, tools\n");
     expect(games).not.toContain("Delivery Kit:");
     expect(games).toContain("your crew (games/lead, games/tech, tools) once.");
-    expect(rules(games)).toBe(rules(ada));
-    expect(rules(ada)).toContain("- Message another workspace on this machine");
     expect(read(join(base, "archie", "AGENTS.md"))).toBe("# Archie\n");
     // A tracked AGENTS.md stays out of the exclude file; the worker worktrees never show.
     expect(read(exclude(join(base, "archie")))).not.toContain("AGENTS.md");
@@ -907,35 +821,5 @@ describe("workspace init", () => {
       code: EXIT_REFUSED,
       err: refusalLine("init-options-unsupported"),
     });
-  });
-
-  it("refreshes the root's section and the joining crew's checkout on crew join", async () => {
-    const { base, entry, initAt, root } = workspace();
-    await initAt();
-    const paths = ["games", "ada"].map((name) =>
-      join(name === "games" ? root : join(base, name), "AGENTS.md"),
-    );
-    const current = paths.map(read);
-    const stale = (text: string) => text.replace(/^## Coordination Kit for .*$/mu, "Old section.");
-    for (const [at, path] of paths.entries()) {
-      writeFileSync(path, `# Local\n\n${stale(current[at]!)}`);
-    }
-    const joined = await run(
-      (io, _root, argv) =>
-        main({ ...io, entry, env: { CODEX_THREAD_ID: MAINTAINER } }, ["--format=json", ...argv]),
-      join(base, "ada"),
-      "--root",
-      root,
-      "crew",
-      "join",
-      "ada/art",
-    );
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({
-      instructions: paths.map((path) => ({ action: "update", path })),
-    });
-    for (const [at, path] of paths.entries()) {
-      expect(read(path)).toBe(`# Local\n\n${current[at]!}`);
-    }
   });
 });

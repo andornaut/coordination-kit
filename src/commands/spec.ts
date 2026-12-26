@@ -133,11 +133,17 @@ export const SPECS = {
     values: { state: "pending|answered|cancelled" },
   },
   "crew join": {
-    forms: [["[CREW]"], ["CREW", "vibe-hook"], ["CREW", "harness", "conversation"]],
+    forms: [
+      ["[CREW]"],
+      ["CREW", "vibe-hook"],
+      ["CREW", "harness", "conversation"],
+      ["instructions"],
+    ],
     options: JOIN_OPTIONS,
     summary:
-      "join this session to a crew or resume its membership, refresh the managed AGENTS.md " +
-      "sections and record its start; with --harness and --conversation, join another session",
+      "join this session to a crew or resume its membership, record its start and print the rules " +
+      "for its work; with --harness and --conversation, join another session; --instructions " +
+      "prints only the rules",
     values: { conversation: "ID", harness: "claude|codex|pi|pi-roam|vibe" },
   },
   "crew leave": {

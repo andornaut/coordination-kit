@@ -4,9 +4,8 @@
 import { readFileSync } from "node:fs";
 
 import { resolveTargetList } from "../../core/address.ts";
-import type { Handler, Io } from "../../core/cli/io.ts";
+import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { systemGit } from "../../core/git.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
@@ -20,12 +19,13 @@ import {
 } from "../../store/sessions/service.ts";
 import { conversationId, required, text, Usage, verbFamily, wellFormed } from "../args.ts";
 import { endText, joinText, leaveText, promoteText, rebindText } from "../crewText.ts";
-import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
-import { storeContext, storeVerb } from "./context.ts";
+import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
+import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
   harness: { type: "string" },
+  instructions: { type: "boolean" },
   "vibe-hook": { type: "boolean" },
 } as const;
 export const PROMOTE_OPTIONS = {
@@ -44,24 +44,15 @@ function harnessName(value: string): Harness {
   ) as Harness;
 }
 
-const joinVerb = verbFamily((io: Io, root: string) => ({
-  ...storeContext(io, root),
-  io,
-}));
-
 /**
  * `crew join [CREW]` adds the calling session to a crew or resumes its membership; a plain shell is
- * `session-required`. `crew join CREW --harness HARNESS --conversation ID` does the same for another
- * session.
+ * `session-required`. The joining session gets the rules for its work. `crew join CREW --harness
+ * HARNESS --conversation ID` joins another session, which gets them when it asks.
  */
-export const crewJoin: Handler = joinVerb(
+const joinCrew = storeVerb(
   "crew join",
   JOIN_OPTIONS,
-  async (
-    context,
-    values,
-    [address],
-  ): Promise<JoinOutput & { instructions?: InstructionsRefresh[] }> => {
+  async (context, values, [address]): Promise<JoinOutput & { instructions?: string }> => {
     const vibeHook = values["vibe-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
@@ -82,28 +73,26 @@ export const crewJoin: Handler = joinVerb(
         version: VERSION,
       });
     }
-    // The managed instructions refresh before the join writes.
-    const refreshed: { value?: InstructionsRefresh[] } = {};
-    const request = {
-      prepare: (crew: string) => {
-        refreshed.value = refreshInstructions(
-          systemGit(context.env),
-          context.io.entry,
-          context.layout,
-          crew,
-        );
-      },
-      version: VERSION,
-      ...(address === undefined ? {} : { address }),
-    };
+    const request = { version: VERSION, ...(address === undefined ? {} : { address }) };
     const joined = vibeHook
       ? await storeVibeJoin(context, { ...request, address: address! }, hookInput())
       : await storeJoin(context, request);
-    return refreshed.value === undefined ? joined : { ...joined, instructions: refreshed.value };
+    return { ...joined, instructions: JOIN_INSTRUCTIONS };
   },
   joinText,
   ["[CREW]"],
 );
+
+/** `crew join --instructions` reads nothing else, so any session can read the rules again. */
+const joinInstructions = verbFamily(() => null)(
+  "crew join",
+  { instructions: JOIN_OPTIONS.instructions },
+  () => ({ instructions: JOIN_INSTRUCTIONS, schema: 1 }),
+  ({ instructions }) => instructions,
+);
+
+export const crewJoin: Handler = (io, root, args) =>
+  (args.includes("--instructions") ? joinInstructions : joinCrew)(io, root, args);
 
 /** `crew leave [SESSION]`: remove the calling session or the named one from its crew. */
 export const crewLeave: Handler = storeVerb(

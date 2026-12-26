@@ -235,8 +235,6 @@ export async function storeJoin(
     /** The join comes from the Vibe start hook. */
     readonly vibeHook?: boolean;
     readonly version: string;
-    /** Runs with the crew once it is known and before the join writes anything; a throw refuses it. */
-    readonly prepare?: (crew: string) => void;
   },
   session = sessionOf(context.env, context.layout),
 ): Promise<JoinOutput> {
@@ -257,7 +255,6 @@ export async function storeJoin(
   const current = callerSession(context, crews, session);
   if (current !== undefined) {
     refuseOtherCrew(current, target);
-    request.prepare?.(current.crew);
     return startSession(context, crews, current.name, request, {
       joined: false,
       ...(crews.cleared === undefined ? {} : { cleared: crews.cleared }),
@@ -267,7 +264,6 @@ export async function storeJoin(
     request.vibePrevious === undefined ? undefined : sessionNamed(crews, request.vibePrevious);
   if (moved !== undefined) {
     refuseOtherCrew(moved, target);
-    request.prepare?.(moved.crew);
     const next = writeRegistry(context, crews, (draft) => {
       moveSession(draft, moved.name, session.conversation, {
         field: "clearedFrom",
@@ -282,7 +278,6 @@ export async function storeJoin(
   if (target === null) {
     throw callerUnbound();
   }
-  request.prepare?.(target);
   const { name, next } = addSession(context, target, session.harness, session.conversation);
   return startSession(context, next, name, request, { joined: true });
 }

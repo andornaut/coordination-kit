@@ -249,12 +249,12 @@ With several crews it also writes placeholder [crew instructions](configuration.
 `docs/crews/<crew>.md`, in the default instructions root, for each crew that has none; a
 single-crew app gets none. `scaffold.crewInstructions` lists each file as
 `{crew, path, action}`, where `action` is `create` or `preserve`; an existing file is never
-changed. The managed section is Markdown, with a blank line inside each marker. It gives
-Coordination Kit's purpose, from its package `description`, its exact command prefix,
-`node <entry> --root <root>` with the running CLI entry and the absolute root, because a shell
-function such as `ck` does not persist between an agent's commands, `crew join`, the order of the
-`work` commands and the rules that need judgement. Each [crew join](#crew-join) refreshes an existing section,
-so it follows a kit upgrade without rerunning `init`.
+changed. The managed section is Markdown, with a blank line inside each marker. It gives the exact command
+prefix, `node <entry> --root <root>` with the running CLI entry and the absolute root, because a shell
+function such as `ck` does not persist between an agent's commands. It then names [crew join](#crew-join),
+which prints the rules for the work, and `crew join --instructions`, and keeps one rule for sessions that read no
+others: to leave uncommitted changes of others alone. Only `init` writes the section, so run it again when the
+section changes, after `crew add` or an upgrade.
 
 In a root whose `coordination-kit.json` already has several apps, `init` leaves the configuration
 alone and writes the same section to the `AGENTS.md` of the root and of each app's checkout, under
@@ -387,11 +387,14 @@ that show it.
 coordination-kit crew join [CREW]
 coordination-kit crew join CREW --harness claude|codex|pi|pi-roam|vibe --conversation ID
 coordination-kit crew join CREW --vibe-hook
+coordination-kit crew join --instructions
 ```
 
 Adds the calling session to the crew, or resumes its membership without an address, then records
-the session start. It prints whether the session joined or was already a member, whether the join
-updated a managed `AGENTS.md` section, what waits for the session and the next command. The JSON is
+the session start. It prints whether the session joined or was already a member, what waits for the session, the
+next command and, under `For agents:`, the rules for its work. `--instructions` prints only the rules and reads
+nothing else, for a session that a launcher joined or whose context was compacted; its JSON is
+`{schema: 1, instructions}`. The JSON of a join is
 
 ```text
 {schema: 1, joined, crew, session: {name, harness, conversation, lead, joinedAt},
@@ -419,13 +422,7 @@ updated a managed `AGENTS.md` section, what waits for the session and the next c
 - The registry stores no directory for a session: it works in its app's directory in the primary
   checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
-- `crew join` refreshes the managed `coordination-kit: standalone` section of the root's untracked
-  `AGENTS.md` with the content [init](#init) writes, and in a workspace of several apps also the
-  one in the checkout of the joining crew's app. Only the lines between the markers change. It
-  never creates a file or a section, never changes a tracked file and never edits
-  `.git/info/exclude`. `instructions` lists each file as `{path, action}`, with `update`,
-  `unchanged`, `skipped` (no file, no section or a tracked file) or `markers-invalid` (left as they
-  are; the join proceeds).
+- `instructions` is the text of the rules. A join writes no `AGENTS.md`; see [init](#init).
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 

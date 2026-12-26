@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -30,6 +23,7 @@ import {
 } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
 import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
+import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -94,7 +88,7 @@ describe("crew join", () => {
     const { coordinator, kit, read, root } = setup();
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // The root's managed section of a workspace refreshes on each join.
+    // A join leaves AGENTS.md to init and the user.
     const managed = [
       "<!-- BEGIN coordination-kit: standalone -->",
       "Old section.",
@@ -104,11 +98,11 @@ describe("crew join", () => {
     writeFileSync(join(root, "AGENTS.md"), managed);
     const first = await kit("crew", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("## Coordination Kit for ");
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
     expect(first.json).toEqual({
       counts: { inbox: 1, questions: 1 },
       crew: KIT,
-      instructions: [{ action: "update", path: join(realpathSync(root), "AGENTS.md") }],
+      instructions: JOIN_INSTRUCTIONS,
       items: [],
       joined: false,
       lost: [],
@@ -205,11 +199,14 @@ describe("crew join", () => {
   it("joins beside a session that joined since the registry was read", async () => {
     const { layout } = setup();
     const env = { CLAUDE_CODE_SESSION_ID: STRANGER, PATH: process.env.PATH };
-    const joined = await storeJoin(
-      { clock: TEST_CLOCK, env, layout },
-      {
-        address: CHIBI,
-        prepare: () => {
+    // The other session joins once this one has read the registry, before it writes its own entry.
+    let raced = false;
+    const context = {
+      env,
+      layout,
+      get clock() {
+        if (!raced) {
+          raced = true;
           updateRegistry(TEST_CLOCK, layout, null, ({ sessions }) => {
             sessions.push({
               conversation: FRESH_CODEX,
@@ -219,10 +216,14 @@ describe("crew join", () => {
               name: "chibi-tech",
             });
           });
-        },
-        version: "0.0.0",
+        }
+        return TEST_CLOCK;
       },
-    );
+    };
+    const joined = await storeJoin(context, {
+      address: CHIBI,
+      version: "0.0.0",
+    });
     expect(joined).toMatchObject({ joined: true, session: { lead: false, name: "chibi-tech-2" } });
     expect(readRegistry(layout).sessions.slice(-2)).toMatchObject([
       { conversation: FRESH_CODEX, name: "chibi-tech" },

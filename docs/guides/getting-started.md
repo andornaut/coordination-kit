@@ -70,9 +70,8 @@ ck init
 `init` writes a schema 3 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--app ID`. For an app with several crews, pass `--crew CREW` once
 per crew; [`crew add`](standalone.md#add-a-second-agent) adds one later. It creates `docs/work/` and adds a managed section to an
-untracked `AGENTS.md` that gives agent sessions each installed kit's exact command prefix, `crew join`
-and the rules that need judgement; each `crew join`
-refreshes that section, so it follows kit upgrades. With several crews
+untracked `AGENTS.md` that gives agent sessions the exact command prefix and `crew join`, which prints the rules for
+their work. With several crews
 it also writes placeholder [crew instructions](../reference/configuration.md#instructions) for
 each crew in the default instructions root, such as `docs/crews/maintainer.md`; a single-crew
 project needs none.
@@ -105,9 +104,8 @@ primary checkout as the root.
 Once `coordination-kit.json` lists the apps, run `ck init` in the workspace's primary checkout. It
 leaves the configuration alone and writes the managed section to the untracked `AGENTS.md` of the
 root and of each app's checkout, naming the crews that work there and the command with the workspace's
-`--root`. An app whose checkout is missing is listed in `unavailable`. Each
-`crew join` refreshes the root's section and that of the joining crew's checkout
-([init](../reference/commands.md#init)).
+`--root`. An app whose checkout is missing is listed in `unavailable`.
+See [init](../reference/commands.md#init).
 
 ## Start or resume a registered session
 
@@ -141,7 +139,7 @@ ck crew join ops
 
 The first join adds the session to the crew under its own name and records the session start.
 Later, run `crew join` alone to resume the membership. It prints the session, the crew's counts of
-open messages and questions, and the next command. Every crew works in the app's directory
+open messages and questions, the next command and the rules for its work. Every crew works in the app's directory
 in its primary checkout ([crew directories](../reference/configuration.md#crew-directories)).
 After Claude `/clear`, the session's next command records the new conversation when its
 transcript proves the `/clear`.

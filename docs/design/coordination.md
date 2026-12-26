@@ -21,6 +21,7 @@ See [instructions](../reference/configuration.md#instructions).
 ## Output for agents
 
 - No command needs an installed skill. The package ships its instructions for agents.
+- `AGENTS.md` holds only what a session needs before its first command, so it does not go stale with the kit's version.
 - An agent gets instructions when a session joins, when it asks with a command, or as the next step
   in a result or an error, so none arrive that it did not need.
 - They come from the package or from files that Git tracks in the project. Text from others, such as
@@ -30,7 +31,7 @@ See [instructions](../reference/configuration.md#instructions).
 - A command that exists for agents, such as `summary start`, always prints them. One that people also
   run only names the flag below.
 - `--instructions` prints only the instructions and reads nothing else, on each command that has
-  separate ones, as `work review` does. `--help` lists the flag, and text for a joining session names
+  separate ones, as `work review` and `crew join` do. `--help` lists the flag, and text for a joining session names
   the command instead of repeating them.
 
 ## Checks and lists

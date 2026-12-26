@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
 import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
+import { JOIN_INSTRUCTIONS } from "./joinInstructions.ts";
 import { initWorkspaceText } from "./project/initText.ts";
 import { closeText, listText, otherApps } from "./workText.ts";
 
@@ -92,14 +93,14 @@ describe("text output", () => {
 
   it("prints memberships, crews, renames, wakes and the store without registry internals", async () => {
     const { coordinator, operator, root, stranger, tech } = setup();
-    const unchanged = `No managed section to update in ${join(root, "AGENTS.md")}\n`;
+    const rules = `\nFor agents:\n${JOIN_INSTRUCTIONS}`;
     expect(await tech("crew", "join")).toBe(
-      `Already a member of ${TECH_CREW} as archie-tech, its lead\n${unchanged}`,
+      `Already a member of ${TECH_CREW} as archie-tech, its lead\n${rules}`,
     );
     await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
     expect(await tech("crew", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
     expect(await stranger("crew", "join", TECH_CREW)).toBe(
-      `Joined ${TECH_CREW} as archie-tech-2\n${unchanged}Waiting: 1 message\nNext: msg inbox\n`,
+      `Joined ${TECH_CREW} as archie-tech-2\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
     );
     // Sessions of one crew write to each other, and the reply names the session.
     await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");

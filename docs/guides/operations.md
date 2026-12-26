@@ -95,8 +95,8 @@ An app belongs to [one root](../reference/configuration.md#one-root-per-app). To
 1. Install the new release as in the [README](../../README.md#get-started), step 1, and commit
    `package.json` and `package-lock.json`. `ck --version` prints the new version.
 2. Run `ck store verify` to verify the journal under the new version.
-3. Run `ck crew join` in each session: it refreshes the managed `AGENTS.md` section. A running
-   wake server [replaces itself](../reference/messages.md#replacement-after-an-install).
+3. Run `ck init`, which updates the managed `AGENTS.md` sections. A running session reads the current rules with
+   `ck crew join --instructions`, and a running wake server [replaces itself](../reference/messages.md#replacement-after-an-install).
 4. Restart each running Pi session and Pi Roam, with `pi-roam restart` or, where Pi Roam runs as a
    systemd user unit, `systemctl --user restart pi-roam.service`: they keep the extension
    code they loaded, and its relay ends when the new version no longer knows its command. Messages

@@ -1,13 +1,5 @@
 // The text forms of the crew, session and app commands.
-import type { Rendered } from "../core/cli/io.ts";
-import {
-  counted,
-  nextLine,
-  problemCount,
-  problemLine,
-  textOf,
-  withCauses,
-} from "../core/cli/text.ts";
+import { counted, nextLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
 import type { storeSessionRebind } from "../store/sessions/rebind.ts";
 import type {
   JoinOutput,
@@ -18,54 +10,26 @@ import type {
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
-import type { InstructionsRefresh } from "./project/instructions.ts";
 import type { RenameOutput } from "./rename.ts";
 import type { RetireOutput } from "./retire.ts";
 
-/** What the join did to the managed AGENTS.md sections. */
-function instructionsLines(files: readonly InstructionsRefresh[]): string[] {
-  const lines = files.flatMap(({ action, path }) =>
-    action === "update"
-      ? [`Updated the managed section of ${path}`]
-      : action === "skipped"
-        ? [`No managed section to update in ${path}`]
-        : [],
-  );
-  return lines.length > 0 || files.some(({ action }) => action === "markers-invalid")
-    ? lines
-    : ["AGENTS.md needed no update"];
-}
-
-export function joinText(
-  result: JoinOutput & { readonly instructions?: readonly InstructionsRefresh[] },
-): Rendered {
+export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
   const { cleared, counts, crew, instructions, items, joined, lost, next, session } = result;
   const open = [
     ...(counts.inbox === 0 ? [] : [counted(counts.inbox, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
   ];
-  return withCauses(
-    [
-      `${joined ? "Joined" : "Already a member of"} ${crew} as ${session.name}${session.lead ? ", its lead" : ""}`,
-      ...(cleared === undefined ? [] : ["The session continues after /clear"]),
-      ...(instructions === undefined ? [] : instructionsLines(instructions)),
-      ...(open.length === 0 ? [] : [`Waiting: ${open.join(", ")}`]),
-      ...(items.length === 0 ? [] : [`Your work items: ${items.join(", ")}`]),
-      ...lost.map((entry) => `${entry.session} took over ${entry.item}`),
-      ...nextLine(next),
-    ],
-    // The join succeeded; a section it could not refresh is a warning.
-    (instructions ?? [])
-      .filter(({ action }) => action === "markers-invalid")
-      .map(({ path }) =>
-        problemLine(
-          "warning",
-          path,
-          "left as it is: its managed section needs one valid pair of markers",
-          "instructions-markers-invalid",
-        ),
-      ),
-  );
+  return textOf([
+    `${joined ? "Joined" : "Already a member of"} ${crew} as ${session.name}${session.lead ? ", its lead" : ""}`,
+    ...(cleared === undefined ? [] : ["The session continues after /clear"]),
+    ...(open.length === 0 ? [] : [`Waiting: ${open.join(", ")}`]),
+    ...(items.length === 0 ? [] : [`Your work items: ${items.join(", ")}`]),
+    ...lost.map((entry) => `${entry.session} took over ${entry.item}`),
+    ...nextLine(next),
+    ...(instructions === undefined
+      ? []
+      : ["", "For agents:", ...instructions.trimEnd().split("\n")]),
+  ]);
 }
 
 export function leaveText({ crew, lead, session }: LeaveOutput): string {
