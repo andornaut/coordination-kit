@@ -842,7 +842,7 @@ after its turn. The `state` is then `scheduled`, `detachedOutput` names the file
 
 ```text
 coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
-coordination-kit session start ADDRESS... --harness HARNESS --lead [--trust PATH]...
+coordination-kit session start [ADDRESS...] --harness HARNESS --lead [--trust PATH]...
 coordination-kit session start [ADDRESS...] --session NAME... [--trust PATH]...
 ```
 
@@ -852,7 +852,8 @@ that harness. Running sessions stay as they are, so it is also the command after
 
 With `--lead` each of those sessions that is live then becomes the lead of its role, as [`session lead`](#session-lead)
 does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
-`lead-not-changed`. Without `--lead` no lead changes.
+`lead-not-changed`. Without `ADDRESS` it does so for every role.
+Without `--lead` no lead changes.
 
 Without `ADDRESS` or `--session` it takes every address, and also starts the delivery runner when the
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,

@@ -3,22 +3,23 @@
 `coordination-kit` stands for the command [on `PATH`](getting-started.md#install-on-path).
 [Commands](../reference/commands.md#run-sessions) has each command's options and report.
 
-| To                                                                     | Run                                                            |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------- |
-| See questions, messages, sessions, work and what to do next            | `coordination-kit status`, or `status PROJECT` for one project |
-| Resume every session, such as after a reboot or a power loss           | `coordination-kit session start`                               |
-| Create a session of a harness at each address without one              | `coordination-kit session start --harness H`                   |
-| Start the sessions of one project or role                              | `coordination-kit session start ADDRESS`                       |
-| Make another harness the lead, and start its session                   | `coordination-kit session start ADDRESS --harness H --lead`    |
-| Make another harness the lead whose session exists                     | `coordination-kit session lead ADDRESS --harness H`            |
-| Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`          |
-| Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                    |
-| Stop everything before a reboot                                        | `coordination-kit session stop --all`                          |
-| Remove a stopped session for good                                      | `coordination-kit session remove NAME`                         |
-| Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `--session NAME`  |
-| Send a session the changes of its instructions                         | `coordination-kit session instruct --session NAME`             |
-| Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup --session NAME`              |
-| Finish the start of a session that did not reach its working directory | `coordination-kit session start --session NAME`                |
+| To                                                                     | Run                                                                                    |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| See questions, messages, sessions, work and what to do next            | `coordination-kit status`, or `status PROJECT` for one project                         |
+| Resume every session, such as after a reboot or a power loss           | `coordination-kit session start`                                                       |
+| Create a session of a harness at each address without one              | `coordination-kit session start --harness H`                                           |
+| Start the sessions of one project or role                              | `coordination-kit session start ADDRESS`                                               |
+| Make another harness the lead, and start its session                   | `coordination-kit session start ADDRESS --harness H --lead`                            |
+| Make another harness the lead whose session exists                     | `coordination-kit session lead ADDRESS --harness H`                                    |
+| Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`                                  |
+| Move the whole workspace to another harness                            | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
+| Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                                            |
+| Stop everything before a reboot                                        | `coordination-kit session stop --all`                                                  |
+| Remove a stopped session for good                                      | `coordination-kit session remove NAME`                                                 |
+| Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `--session NAME`                          |
+| Send a session the changes of its instructions                         | `coordination-kit session instruct --session NAME`                                     |
+| Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup --session NAME`                                      |
+| Finish the start of a session that did not reach its working directory | `coordination-kit session start --session NAME`                                        |
 
 Each harness has a tmux session, such as `claude-my-project`, with one window for each of its sessions.
 `session start` prints how to open it.

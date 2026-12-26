@@ -130,6 +130,18 @@ it("makes the sessions that it starts the leads with --lead", async () => {
   );
 });
 
+it("makes the harness the lead of every role with --lead and no ADDRESS", async () => {
+  const { layout, run } = setup();
+  const { code, json } = await run("sessionStart", ["--harness", "pi-roam", "--lead"]);
+  expect(json.problems).toEqual([]);
+  expect(code).toBe(EXIT_OK);
+  const addresses = Object.values(layout.config.projects).flatMap(({ roles }) => roles);
+  expect(json.leads.map((change: { address: string }) => change.address)).toEqual(addresses);
+  const registry = readRegistry(layout);
+  const leads = addresses.map((address) => sessionsAt(registry, address)[0]?.harness);
+  expect(new Set(leads)).toEqual(new Set(["pi-roam"]));
+});
+
 it("keeps the lead when the session does not start", async () => {
   const { names, roam, run } = setup();
   roam.failure = "its socket does not answer";
@@ -151,8 +163,7 @@ it("starts a missing session in a root without launch settings", async () => {
 it.each([
   ["sessionStart", ["--session", "archie-tech", "--harness", "claude"], /cannot be combined/u],
   ["sessionStart", ["--session", "archie-tech", "--lead"], /--lead cannot be combined/u],
-  ["sessionStart", [ADDRESS, "--lead"], /--lead needs ADDRESS and --harness/u],
-  ["sessionStart", ["--harness", "claude", "--lead"], /--lead needs ADDRESS and --harness/u],
+  ["sessionStart", [ADDRESS, "--lead"], /--lead needs --harness/u],
   ["sessionStop", [], /ADDRESS, --session, --harness or --all is required/u],
   ["sessionRestart", ["--now"], /is required/u],
   ["sessionRegroup", ["--all", ADDRESS], /--all cannot be combined/u],

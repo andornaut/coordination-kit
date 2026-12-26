@@ -143,8 +143,8 @@ export function sessionCommands(system: SystemPorts = {}) {
       if (lead && selected.names.length > 0) {
         throw new Usage("--lead cannot be combined with --session");
       }
-      if (lead && (selected.harness === undefined || addresses.length === 0)) {
-        throw new Usage("--lead needs ADDRESS and --harness");
+      if (lead && selected.harness === undefined) {
+        throw new Usage("--lead needs --harness");
       }
       if (selected.harness !== undefined && selected.names.length > 0) {
         throw new Usage(
