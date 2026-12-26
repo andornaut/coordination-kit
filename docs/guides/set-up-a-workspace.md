@@ -6,8 +6,8 @@
 - A Git repository for the workspace root and a primary Git checkout of each app. Sessions start without a
   Git remote, but `check` then warns with `remote-missing`.
 - For Vibe, its
-  [identity hooks](operations.md#configure-vibes-identity-hooks), and for Pi Roam a server with
-  [Coordination Kit's plugin](operations.md#set-up-pi-roam).
+  [identity hooks](run-sessions.md#configure-vibes-identity-hooks), and for Pi Roam a server with
+  [Coordination Kit's plugin](run-sessions.md#set-up-pi-roam).
 
 ## Set up with your agent
 
@@ -29,7 +29,7 @@ To keep it as the skill `workspace-kit-setup`, save the file as
 
 1. Choose the workspace root. For one app, use the app's primary checkout. For a shared workspace, use a
    repository of its own beside the apps.
-2. In the root, run [`init`](../reference/commands.md#init) as in the [examples](#examples). It installs
+2. In the root, run [`init`](../reference/launch-commands.md#init) as in the [examples](#examples). It installs
    Coordination Kit and Workspace Kit, writes the configuration and runs `check`. `--legacy-peer-deps`
    keeps `npx` from looking for Coordination Kit in the npm registry.
 3. Commit the files that the report lists under "Changed files", each in its own
@@ -48,7 +48,7 @@ workspace-kit status --root /path/to/workspace
 ```
 
 It works on the workspace at `--root`, else in the working directory, and runs
-[the version that is installed there](../reference/commands.md#root). `workspace-kit` then replaces
+[the version that is installed there](../reference/launch-commands.md#root). `workspace-kit` then replaces
 `npx --no-install workspace-kit` on this page, and in a new root its `init` replaces the `npx` command with the URL.
 
 ## Examples
@@ -107,9 +107,9 @@ npx --no-install workspace-kit start ada --harness codex
 The first `start` creates a session only for a crew that has none of that harness. The second gives `ada` a
 Codex session next to its Claude session, and tells the Claude session about it.
 
-[Coordination Kit's configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md)
-and [`workspace-kit.json`](../reference/configuration.md) list every setting, such as names and the
-[permission mode](../reference/configuration.md#permission-mode).
+[Coordination Kit's configuration](../reference/configuration.md)
+and [`workspace-kit.json`](../reference/launch-settings.md) list every setting, such as names and the
+[permission mode](../reference/launch-settings.md#permission-mode).
 
 ## Check, start and stop
 
@@ -121,7 +121,7 @@ npx --no-install workspace-kit check --root .
 ```
 
 Start a session of the harness in each crew. Each session runs in its app's
-[working directory](../design/architecture.md#working-directories).
+[working directory](../design/launch.md#working-directories).
 
 ```sh
 npx --no-install workspace-kit start --harness claude --root .
@@ -131,8 +131,8 @@ npx --no-install workspace-kit start --harness claude --root .
 a session is stopped, waits for your answer or is blocked in a pane, or the wakes are paused, it ends with the
 commands to run next.
 `npx --no-install workspace-kit stop --all --root .` pauses wakes and stops the workspace, and the next
-verified `start` resumes both. See [Operations](operations.md) for daily use, and
-[Commands](../reference/commands.md) for every command and report.
+verified `start` resumes both. See [Operations](run-sessions.md) for daily use, and
+[Commands](../reference/launch-commands.md) for every command and report.
 
 ## Upgrade
 
@@ -152,7 +152,7 @@ The [README](https://github.com/andornaut/workspace-kit#get-started) has the URL
 installs the versions of Coordination Kit and Workspace Kit that belong to that release, never an older one,
 and refuses while a session or the delivery runner runs. It changes no settings. It also leaves Delivery Kit alone,
 and fails when the new release needs a newer one: then
-[change the package set](operations.md#change-the-package-set). Commit the files that the report lists
+[change the package set](run-sessions.md#change-the-package-set). Commit the files that the report lists
 under "Changed files".
 
 ## Add delivery
@@ -161,7 +161,7 @@ under "Changed files".
 delivery. Follow
 [its guide for a workspace](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md#a-workspace)
 to install it and to give an app a `delivery-kit.json`. For a runner that Workspace Kit starts and stops, also
-set [`delivery.managed`](../reference/configuration.md#delivery) to `true`.
+set [`delivery.managed`](../reference/launch-settings.md#delivery) to `true`.
 
 [Remove Delivery Kit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-delivery-kit)
 gives the steps to take it out again.

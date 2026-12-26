@@ -1,8 +1,8 @@
 # Operations
 
 Run these commands from the workspace root, where `workspace-kit` stands for
-`npx --no-install workspace-kit`; see [Usage](../reference/commands.md#usage).
-[Commands](../reference/commands.md) defines each command's options, report and
+`npx --no-install workspace-kit`; see [Usage](../reference/launch-commands.md#usage).
+[Commands](../reference/launch-commands.md) defines each command's options, report and
 exit status. `workspace-kit status` ends with the next command when sessions are stopped, wakes are
 paused or a session waits for you in a pane.
 
@@ -114,7 +114,7 @@ within the working directory is supported.
 
 1. Choose the server. `default` is the one that plain `pi-roam` starts. A server
    that already serves another workspace cannot serve this one: set
-   [`harnesses.pi-roam.server`](../reference/configuration.md#pi-roam-server) to
+   [`harnesses.pi-roam.server`](../reference/launch-settings.md#pi-roam-server) to
    another name.
 2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
    model provider there, and choose a model in the server's Session defaults. Pi
@@ -174,8 +174,8 @@ downtime. Each release's notes list its required changes.
    runner that the workspace manages. Stop an external runner with
    `delivery-kit runner stop --root ROOT`.
 2. Without Delivery Kit, or with one that the new Workspace Kit
-   [accepts](../design/architecture.md#compatibility), run the new release's `init` in the root. It
-   installs Coordination Kit and Workspace Kit; see [Upgrade](../reference/commands.md#upgrade).
+   [accepts](../design/launch.md#compatibility), run the new release's `init` in the root. It
+   installs Coordination Kit and Workspace Kit; see [Upgrade](../reference/launch-commands.md#upgrade).
 
    ```sh
    npx --yes --legacy-peer-deps WORKSPACE_KIT_URL init --root ROOT

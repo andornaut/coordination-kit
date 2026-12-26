@@ -36,7 +36,7 @@ The kits are installed in the workspace root, so `workspace-kit` stands for
 
 The root is `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working directory. A
 directory in a linked worktree means the same directory of the primary checkout. Every command
-except [`init`](#init) reads [`workspace-kit.json`](configuration.md) at the root.
+except [`init`](#init) reads [`workspace-kit.json`](launch-settings.md) at the root.
 
 When the root has Workspace Kit in its own `node_modules`, that copy runs the command, whichever copy was
 called. A kit on `PATH` thus runs the version that each workspace pins, `--version` and help included.
@@ -50,7 +50,7 @@ called. A kit on `PATH` thus runs the version that each workspace pins, `--versi
 
 - `ADDRESS` is a crew, `APP` or `APP/CREW`, as `coordination-kit crew list` prints it. `APP` alone
   means every crew of the app.
-- `--session NAME` is one session, by its [name](../design/architecture.md#session-names). It adds
+- `--session NAME` is one session, by its [name](../design/launch.md#session-names). It adds
   to the crews that ADDRESS selects.
 - `--harness HARNESS` keeps only the sessions of that harness: `claude`, `codex`, `vibe`, `pi`
   or `pi-roam`. For `start` it also [creates](#start) missing ones, so it does not go with
@@ -127,7 +127,7 @@ with the fields below.
 | `session-unknown` | `session` | No session has the name                                                                             |
 | `kit-missing`     |           | A kit that the command needs is not installed                                                       |
 | `kit-unreadable`  |           | A needed kit's `package.json` cannot be read                                                        |
-| `kit-unsupported` |           | A needed kit is outside the [versions](../design/architecture.md#compatibility) that this one reads |
+| `kit-unsupported` |           | A needed kit is outside the [versions](../design/launch.md#compatibility) that this one reads |
 
 [`init`](#init) has its own refusals.
 
@@ -143,7 +143,7 @@ with the fields below.
 
 In the `status` and `instruct` reports, each `sessions` entry has the session's `name`, `crew`,
 `lead`, `harness`, `conversation`, `state`, tmux session and pane, working directory `cwd`,
-[permission mode](configuration.md#permission-mode) `mode` and, for a Claude session that launches
+[permission mode](launch-settings.md#permission-mode) `mode` and, for a Claude session that launches
 elsewhere, `launchCwd`. The `state` is `live`, `stopped` for a session that does not run, or
 `blocked` with a `reason`. A stopped session with a `pane` left one behind, which its next start uses
 again. A live Claude session that shows a question to the
@@ -173,7 +173,7 @@ error: ada:docs/work/ada-0001.md:3: MESSAGE (CODE)
 ```
 
 `check` lists the problems and warnings of
-[`coordination-kit check`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#check),
+[`coordination-kit check`](../reference/commands.md#check),
 and `status` those of `coordination-kit crew check`, as Coordination Kit reports them, with
 Coordination Kit's codes. `check` also lists the
 [problems](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/commands.md#problems)
@@ -193,14 +193,14 @@ entry, the app ID as `subject`. `init` lists what `check` does, and `restart` wh
 | `delivery-check-failed`          | `check`                                | `delivery-kit check` did not run.                                                                                                                                                                                                                                                              |
 | `working-directory-missing`      | `check`, `status`, `instruct`          | A working directory is missing.                                                                                                                                                                                                                                                                |
 | `working-directory-unsupported`  | `check`, `status`, `instruct`, `start` | `/cd` cannot safely name the working directory. Its path must have at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                                                                                   |
-| `claude-settings-invalid`        | `check`, `status`, `instruct`, `start` | A Claude settings file of the user or the working directory that a [launch from the root](../design/architecture.md#claude-launch-directory) needs is unreadable or invalid, or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. The message names the file, not its contents. |
+| `claude-settings-invalid`        | `check`, `status`, `instruct`, `start` | A Claude settings file of the user or the working directory that a [launch from the root](../design/launch.md#claude-launch-directory) needs is unreadable or invalid, or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. The message names the file, not its contents. |
 | `remote-control-origin-rejected` | `check`, `status`                      | Claude Remote Control is on, a Claude session launches in the workspace root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                                                                                       |
-| `settings-not-applied`           | `status`, `instruct`                   | A live session runs without a [setting](configuration.md#settings-of-a-live-session). The message names the setting, and the `restart` that applies it.                                                                                                                                        |
+| `settings-not-applied`           | `status`, `instruct`                   | A live session runs without a [setting](launch-settings.md#settings-of-a-live-session). The message names the setting, and the `restart` that applies it.                                                                                                                                        |
 | `wake-server-invalid`            | `status`, `instruct`                   | A session's wake server cannot be configured.                                                                                                                                                                                                                                                  |
 | `tmux-unavailable`               | `status`                               | tmux inspection failed, so each selected session is blocked.                                                                                                                                                                                                                                   |
 | `pi-roam-unavailable`            | `status`, `instruct`                   | The Pi Roam server cannot be asked, or reports a state that this version does not know, so the state of the Pi Roam session is unknown. The message gives the reason.                                                                                                                          |
 | `session-blocked`                | `status`, `instruct`, `start`, `stop`  | A session is blocked, or ended right after its launch. The message gives the reason, names a prompt that waits in the pane, and gives the command that goes on.                                                                                                                                |
-| `working-directory-not-reached`  | `status`, `instruct`, `start`          | A Claude session launched in the workspace root is not in its [working directory](../design/architecture.md#claude-launch-directory).                                                                                                                                                          |
+| `working-directory-not-reached`  | `status`, `instruct`, `start`          | A Claude session launched in the workspace root is not in its [working directory](../design/launch.md#claude-launch-directory).                                                                                                                                                          |
 | `crew-check-unavailable`         | `status`                               | `coordination-kit crew check` did not run.                                                                                                                                                                                                                                                     |
 | `wakes-unavailable`              | `status`                               | The wake pause could not be read.                                                                                                                                                                                                                                                              |
 | `work-unavailable`               | `status`                               | The [work](#work) of an app, or the whole work list, could not be read.                                                                                                                                                                                                                        |
@@ -212,7 +212,7 @@ entry, the app ID as `subject`. `init` lists what `check` does, and `restart` wh
 | `lead-not-changed`               | `start`                                | `--lead` left the lead of the crew as it was, because the session is not live or Coordination Kit refused. The message gives the reason.                                                                                                                                                       |
 | `directory-not-trusted`          | `start`                                | The harness does not trust a directory of a session, and the user has not [agreed](#trust) to it. The other sessions still start.                                                                                                                                                              |
 | `instructions-not-sent`          | `start`, `regroup`, `instruct`         | A session's startup instructions were not sent. After `start` and `regroup` the session is live. `instruct` leaves it out for a session with another problem, which is the reason.                                                                                                             |
-| `group-unverified`               | `status`, `start`                      | Workspace Kit cannot verify the [group](../design/architecture.md#session-groups) of a live session in the Claude or Codex app. The session works.                                                                                                                                             |
+| `group-unverified`               | `status`, `start`                      | Workspace Kit cannot verify the [group](../design/launch.md#session-groups) of a live session in the Claude or Codex app. The session works.                                                                                                                                             |
 | `regroup-skipped`                | `regroup`                              | A session was not ready, and nothing was changed. The message gives the reason.                                                                                                                                                                                                                |
 | `regroup-failed`                 | `regroup`, `start`                     | A step failed. The message names the step, where the session is and how to finish. After `start`, the regroup of a busy session could not be scheduled.                                                                                                                                        |
 | `codex-pane-hook-failed`         | `start`                                | A Codex title event hook could not be installed. The live session is preserved.                                                                                                                                                                                                                |
@@ -233,7 +233,7 @@ is `--root` or the working directory. `COORDINATION_KIT_ROOT` is not read,
 because in an agent's session it names that session's workspace.
 
 `--crew CREW` says that the app of the one `--app` is to have this
-[crew](../design/architecture.md#crews-and-sessions). It can be given more than once. A new app
+[crew](../design/launch.md#crews-and-sessions). It can be given more than once. A new app
 needs at least two, and the first is its default. An app that is already registered gets the ones it
 lacks through `coordination-kit crew add`, and its only crew is then called `main`.
 
@@ -251,7 +251,7 @@ lacks through `coordination-kit crew add`, and its only crew is then called `mai
 - creates `docs/crews/CREW.md` in the app for each crew without instructions, for you to
   fill in. An `instructionsRoot` that the configuration has is kept;
 - runs `coordination-kit init`, which writes Coordination Kit's
-  [section](../design/architecture.md#startup-instructions) of each app's `AGENTS.md`, and adds
+  [section](../design/launch.md#startup-instructions) of each app's `AGENTS.md`, and adds
   `/.worktrees/` to the `.git/info/exclude` of each checkout that does not ignore it;
 - runs [`check`](#check).
 
@@ -262,7 +262,7 @@ It commits nothing, starts no session and answers no trust prompt.
 When the root has an older Coordination Kit or Workspace Kit than this release installs, `init`
 replaces it. The version is the installed one, or without an install the one that `package.json` names.
 Run the `init` of the new release through `npx`, as in
-[Getting started](../guides/getting-started.md), because the installed one is the old release.
+[Getting started](../guides/set-up-a-workspace.md), because the installed one is the old release.
 
 - It installs no older version. A newer Coordination Kit that this release reads stays. A newer
   Workspace Kit that is installed [runs `init` itself](#root), and one that only `package.json` names is
@@ -301,7 +301,7 @@ root without an installed Workspace Kit there is nothing to ask, and `init` goes
 | `config-invalid`       | A JSON file in the root cannot be read, or `coordination-kit.json` has another `schema`                                                                                                                         |
 | `app-id-unavailable`   | Another app has the ID, or the directory's name gives none. Add the app to the file yourself                                                                                                                    |
 | `crew-alone`           | A new app got one `--crew`. Name at least two, or none                                                                                                                                                          |
-| `kit-unsupported`      | An installed kit is unreadable, or is one that `init` does not upgrade: outside the [peer ranges](../design/architecture.md#compatibility). Or `package.json` names a newer Workspace Kit that is not installed |
+| `kit-unsupported`      | An installed kit is unreadable, or is one that `init` does not upgrade: outside the [peer ranges](../design/launch.md#compatibility). Or `package.json` names a newer Workspace Kit that is not installed |
 | `workspace-running`    | An upgrade is needed, and sessions or the delivery runner run. The reason names them and the command that stops them                                                                                            |
 | `running-unknown`      | An upgrade is needed, and the installed Workspace Kit does not say whether anything runs. The reason says why                                                                                                   |
 
@@ -312,11 +312,11 @@ workspace-kit check [--root DIR]
 ```
 
 Checks configuration. It validates `workspace-kit.json`, including its
-[`tmuxSessionSuffix`](configuration.md#tmuxsessionsuffix), and checks that:
+[`tmuxSessionSuffix`](launch-settings.md#tmuxsessionsuffix), and checks that:
 
 - Coordination Kit and Workspace Kit are installed and readable at the workspace root and inside the
-  [peer ranges](../design/architecture.md#compatibility), and Delivery Kit too when it is installed
-  or [delivery is configured](configuration.md#delivery);
+  [peer ranges](../design/launch.md#compatibility), and Delivery Kit too when it is installed
+  or [delivery is configured](launch-settings.md#delivery);
 - the working directory of each crew exists;
 - each Claude session that launches in the workspace root has a working directory and Claude
   settings that the launch can use, and the root's `origin` is one that Remote Control accepts when it is on;
@@ -329,7 +329,7 @@ state: no process, pane, conversation or Coordination Kit store. `status` report
 | Field      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kits`     | `running`, the version of the Workspace Kit that runs; `installed`, each kit's installed version; `coordinationInterface`, the interface number of the installed Coordination Kit or `null`; `unreadable`; and `peerRanges`, the Coordination Kit and Delivery Kit peer ranges. An install whose `package.json` exists but cannot be read, parsed or matched to its package has version `null` and is listed in `unreadable` as `PATH: REASON`. |
-| `delivery` | `managed`; `configuredBy`, what [configures delivery](configuration.md#delivery); and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when delivery is not configured or the kit is not installed.                                                                                                                                                                                                               |
+| `delivery` | `managed`; `configuredBy`, what [configures delivery](launch-settings.md#delivery); and `check`: Delivery Kit's check output, `{error}` when the call fails, or `null` when delivery is not configured or the kit is not installed.                                                                                                                                                                                                               |
 
 Delivery Kit exits 0 or 1 with a check report, or 1 without one on a runtime
 error, which is the failed call.
@@ -344,7 +344,7 @@ workspace-kit status --instructions
 Reports runtime only and changes nothing: each selected session's tmux pane,
 conversation and group, `coordination-kit crew check` with its problems, the
 workspace wake pause, each crew's [coordination counts](#coordination-counts) when
-[delivery is configured](configuration.md#delivery), `delivery-kit status --root ROOT` for the runner
+[delivery is configured](launch-settings.md#delivery), `delivery-kit status --root ROOT` for the runner
 and each delivery app, and the [work](#work) of each app that has a selected crew.
 
 Each delivery app reports its configured `deliveryMode` (`scheduled` or `one-off`),
@@ -380,9 +380,9 @@ Each of these also adds a problem. When `workspace-kit.json` or
 `coordination-kit crew list` cannot be read, `status` prints no report and
 exits 3 when Workspace Kit refuses, or else 1.
 
-A live session also adds a problem when it runs without a [setting](configuration.md#settings-of-a-live-session), when its
-[wake server](../design/architecture.md#stale-wake-servers) is stale, and when its
-[group](../design/architecture.md#session-groups) is not verified.
+A live session also adds a problem when it runs without a [setting](launch-settings.md#settings-of-a-live-session), when its
+[wake server](../design/launch.md#stale-wake-servers) is stale, and when its
+[group](../design/launch.md#session-groups) is not verified.
 
 Each session has a `group`:
 
@@ -420,7 +420,7 @@ The text shows at most 10 commits and 10 branches of an app.
 for the user, is live, ships next, is in progress and is planned. The agent adds what only its conversation
 shows. It reads nothing, takes no selection, and with `--format json` prints `{schema, instructions}`. The last
 line of the `status` text names it, and so do the
-[startup instructions](../design/architecture.md#startup-instructions).
+[startup instructions](../design/launch.md#startup-instructions).
 
 ### Coordination counts
 
@@ -459,11 +459,11 @@ Kit does not read prompts from panes.
 workspace-kit instruct [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--root DIR]
 ```
 
-Writes the [startup instructions](../design/architecture.md#startup-instructions) of each selected
+Writes the [startup instructions](../design/launch.md#startup-instructions) of each selected
 session, and reports their path and hash, or `null` for a session whose instructions file cannot be
-read or written. It sends them, or [what changed](../design/architecture.md#startup-instructions)
+read or written. It sends them, or [what changed](../design/launch.md#startup-instructions)
 since the last copy, to each session that is live and verified and runs with its
-[settings](configuration.md#settings-of-a-live-session). Any other session reports its `startupMessage`
+[settings](launch-settings.md#settings-of-a-live-session). Any other session reports its `startupMessage`
 with the `state` `not-sent` and the reason. When the send itself fails, it is unknown whether the
 message was stored, and the `state` is `unverified`. Both exit 1.
 
@@ -478,11 +478,11 @@ conversations, each on its own harness. It creates none, and fails when the sele
 crews have no session.
 
 With `--harness` it takes only the sessions of that harness, and
-[creates](../design/architecture.md#new-conversations) one in each crew that has none.
+[creates](../design/launch.md#new-conversations) one in each crew that has none.
 This sets up a crew, and brings a second harness into a running one.
 
 With `--lead` as well, the session of that harness then becomes the
-[lead](../design/architecture.md#crews-and-sessions) of each selected crew, through
+[lead](../design/launch.md#crews-and-sessions) of each selected crew, through
 `coordination-kit crew transfer`. A crew whose session is not live keeps its lead, which is the problem
 `lead-not-changed`. The report then has `leads`, with the `crew`, its `lead` and the `previous` one, which is the
 same when the session led already. To change the lead without a start, run `crew transfer` yourself.
@@ -495,21 +495,21 @@ starts Codex sessions, unless that runs. When a harness's server does not start,
 It deletes the private files of conversations that no session has.
 
 Without `ADDRESS` or `--session` it selects every crew, also starts the workspace's Delivery Kit
-runner when the workspace [manages it](../design/architecture.md#runner-lifecycle)
+runner when the workspace [manages it](../design/launch.md#runner-lifecycle)
 and it is not running. With either it leaves the runner alone. Either way it
 resumes paused wakes after verifying every selected session.
 
 | Step                               | Behaviour                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Live session                       | Kept. One that runs without a [setting](configuration.md#settings-of-a-live-session) is reported as blocked, and wakes stay paused.                                                                                                                                                                                                                                          |
+| Live session                       | Kept. One that runs without a [setting](launch-settings.md#settings-of-a-live-session) is reported as blocked, and wakes stay paused.                                                                                                                                                                                                                                          |
 | Guard                              | Runs `coordination-kit crew check` once before the launches. A session that fails it, or whose working directory is missing, is blocked without a launch.                                                                                                                                                                                                                    |
 | Join                               | Runs `coordination-kit crew join` just before each launch, which gives the session's work items for its instructions.                                                                                                                                                                                                                                                        |
-| Launch                             | In the crew's [working directory](../design/architecture.md#working-directories), or for Claude its [launch directory](../design/architecture.md#claude-launch-directory), in a tmux window with the session's [name](../design/architecture.md#session-names) and the option of its [permission mode](configuration.md#permission-mode).                                    |
+| Launch                             | In the crew's [working directory](../design/launch.md#working-directories), or for Claude its [launch directory](../design/launch.md#claude-launch-directory), in a tmux window with the session's [name](../design/launch.md#session-names) and the option of its [permission mode](launch-settings.md#permission-mode).                                    |
 | Window placement                   | A new window goes before the first window, in index order, whose name sorts after it, or after the last window. Existing windows are never moved or renumbered.                                                                                                                                                                                                              |
 | Claude prompt                      | Watches each launched Claude pane for up to 60 seconds for Claude's development-channels warning ("Loading development channels"). When the warning names exactly the `coordination-kit` server and has the local-development option selected, sends Enter to confirm it.                                                                                                    |
-| Claude group and working directory | With Remote Control on, verifies the [group](../design/architecture.md#session-groups) of each launched session, reconnects it when needed and reports `group`. A session launched in the workspace root then moves to its [working directory](../design/architecture.md#claude-launch-directory). One that does not arrive is blocked with `working-directory-not-reached`. |
-| Codex thread                       | Gives each launched or kept thread the session's [name](../design/architecture.md#codex-thread-names), and reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`. Puts the thread under its [group](../design/architecture.md#session-groups) and reports `group`. A launched thread that runs a turn gets it from a scheduled [`regroup`](#regroup).      |
-| Instructions                       | Sends each launched session its [startup instructions](../design/architecture.md#startup-instructions) once it is verified. Also tells the live sessions of the selected crews when their crew's other sessions changed.                                                                                                                                                     |
+| Claude group and working directory | With Remote Control on, verifies the [group](../design/launch.md#session-groups) of each launched session, reconnects it when needed and reports `group`. A session launched in the workspace root then moves to its [working directory](../design/launch.md#claude-launch-directory). One that does not arrive is blocked with `working-directory-not-reached`. |
+| Codex thread                       | Gives each launched or kept thread the session's [name](../design/launch.md#codex-thread-names), and reports `nameStatus`: `set`, `unchanged`, or `failed` with `nameReason`. Puts the thread under its [group](../design/launch.md#session-groups) and reports `group`. A launched thread that runs a turn gets it from a scheduled [`regroup`](#regroup).      |
+| Instructions                       | Sends each launched session its [startup instructions](../design/launch.md#startup-instructions) once it is verified. Also tells the live sessions of the selected crews when their crew's other sessions changed.                                                                                                                                                     |
 
 Under "Next", the text names how to open each tmux session that has a selected live session, from a
 plain terminal and from inside tmux. For Pi Roam sessions it points to the page of their server.
@@ -534,7 +534,7 @@ not trust, and only `y` or `yes` agrees. Without a terminal the session is not s
 `directory-not-trusted` gives the command to run once the user agrees, in the form that works from any
 directory. A PATH that no selected
 session uses is a usage error. Vibe and Pi Roam ask nothing, so they take no `--trust`. See the
-[decision](../design/architecture.md#directory-trust).
+[decision](../design/launch.md#directory-trust).
 
 ### Prompts and report
 
@@ -544,16 +544,16 @@ pane shows any other prompt, when the pane is unavailable, or when the warning d
 appear, or is still shown, after 60 seconds.
 
 A session of any harness that ends right after its launch is blocked, and the reason names the
-command that starts it again. A Pi session is blocked when it does not [prove itself](../design/architecture.md#pi-sessions)
+command that starts it again. A Pi session is blocked when it does not [prove itself](../design/launch.md#pi-sessions)
 within 30 seconds. A Vibe session is live only when its
-[hook](../guides/operations.md#configure-vibes-identity-hooks) has proven it. It gets no
+[hook](../guides/run-sessions.md#configure-vibes-identity-hooks) has proven it. It gets no
 wake, so the report says to have the session run `coordination-kit msg inbox`.
 
 `runner` has the `action` `kept`, `started` or `blocked`, the last with a
 `reason`, or is `null` when `start` left the runner alone.
 
 For Pi Roam sessions it first starts the workspace's
-[Pi Roam server](configuration.md#pi-roam-server) unless it runs. The sessions have no `pane`. A
+[Pi Roam server](launch-settings.md#pi-roam-server) unless it runs. The sessions have no `pane`. A
 created or restored one is live once the server reports it, and an archived one is restored.
 
 ## regroup
@@ -562,7 +562,7 @@ created or restored one is live once the server reports it, and an archived one 
 workspace-kit regroup [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [--when-idle] [--root DIR]
 ```
 
-Puts live sessions under their [group](../design/architecture.md#session-groups)
+Puts live sessions under their [group](../design/launch.md#session-groups)
 in the Claude or Codex app. It never launches, stops or restarts a session, and handles
 up to four at once. Each entry of `sessions` has an `action`:
 
@@ -575,7 +575,7 @@ up to four at once. Each entry of `sessions` has an `action`:
 | `scheduled` | The session runs the command itself. A detached `regroup --when-idle` in the tmux server regroups it once it is idle, for up to 10 minutes, and [`status`](#status) shows the outcome.           |
 
 A session that an interrupted `start` or `regroup` left outside its working directory is
-[finished from there](../design/architecture.md#session-groups). Its entry adds
+[finished from there](../design/launch.md#session-groups). Its entry adds
 the `startupMessage` with its startup instructions.
 
 When a session is `scheduled`, `detachedOutput` names the file with the output of
@@ -593,8 +593,8 @@ workspace-kit stop [ADDRESS...] [--session NAME]... [--harness HARNESS]|--all [-
 ```
 
 Ends the selected sessions at the same time, in at most about a minute and a half
-with the default [`stopTimeoutSeconds`](configuration.md#stoptimeoutseconds).
-[Stopping a session](../design/architecture.md#stopping-a-session) describes the
+with the default [`stopTimeoutSeconds`](launch-settings.md#stoptimeoutseconds).
+[Stopping a session](../design/launch.md#stopping-a-session) describes the
 steps and their limits. The sessions stay in their crews, and the next `start` resumes their
 conversations. No model turn is needed, so it works without quota.
 

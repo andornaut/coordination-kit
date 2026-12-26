@@ -10,7 +10,7 @@ A crew is one role in an app, and its sessions are conversations of one harness 
 keeps the crews, sessions, names and conversations, and Workspace Kit reads them with `crew list`.
 Workspace Kit finds each session's process and tmux pane, or asks the Pi Roam server, and reports the
 session as `live`, `stopped` or `blocked`. See
-[crews and sessions](../design/architecture.md#crews-and-sessions).
+[crews and sessions](../design/launch.md#crews-and-sessions).
 
 ## Decisions
 
@@ -31,24 +31,24 @@ session as `live`, `stopped` or `blocked`. See
 ### Names
 
 - A session has one name in tmux, the Claude app, Codex, Pi and Pi Roam (wk-0016, wk-0022). Vibe has only
-  the window name ([session names](../design/architecture.md#session-names)).
+  the window name ([session names](../design/launch.md#session-names)).
 - The first session has the crew's plain name, and later ones add a number (wk-0020). A name has no
   workspace prefix, because the Claude app groups sessions by workspace already (wk-0015).
 - Coordination Kit owns the names and their limits (wk-0009). A session keeps its name through a restart
   (wk-0028).
 - The suffix of the tmux sessions is `tmuxSessionSuffix` (wk-0010), else it is derived from the root's
-  directory name ([tmuxSessionSuffix](../reference/configuration.md#tmuxsessionsuffix)). The user decided
+  directory name ([tmuxSessionSuffix](../reference/launch-settings.md#tmuxsessionsuffix)). The user decided
   to keep this default (wk-0038).
 
 ### Identity
 
 - A directory never identifies a session, because the sessions of a crew share one. For Claude and Codex,
   the command line must name the conversation, or one that the session was cleared or reset from, and the
-  pane must agree ([session identity](../design/architecture.md#session-identity)). The other harnesses
+  pane must agree ([session identity](../design/launch.md#session-identity)). The other harnesses
   are in [their summary](codex-vibe-pi-and-pi-roam.md).
 - A session that cannot be verified is `blocked`
-  ([session identity](../design/architecture.md#session-identity)). `stop` can still end it, when exactly
-  one process has its conversation ([stopping a session](../design/architecture.md#stopping-a-session)).
+  ([session identity](../design/launch.md#session-identity)). `stop` can still end it, when exactly
+  one process has its conversation ([stopping a session](../design/launch.md#stopping-a-session)).
 - Only the outermost harness process in a pane is its frontend, because an agent can run another harness,
   such as in a test. Two frontends beside each other stay ambiguous (wk-0033).
 - A live Claude session that shows its question dialog is `live` with `waitsForAnswer`, which is no

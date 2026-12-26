@@ -1,11 +1,11 @@
 # Configuration
 
 `workspace-kit.json` at the workspace root holds all Workspace Kit
-configuration. Every command except [`init`](commands.md#init) reads it, and a
-missing file exits 3; see [exit status](commands.md#output-and-exit-status). Apps, crews, short names
+configuration. Every command except [`init`](launch-commands.md#init) reads it, and a
+missing file exits 3; see [exit status](launch-commands.md#output-and-exit-status). Apps, crews, short names
 and the instructions directory, `instructionsRoot`, are set in
 `coordination-kit.json`; see Coordination Kit's
-[configuration](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md).
+[configuration](../reference/configuration.md).
 
 ## Example
 
@@ -53,11 +53,11 @@ settings error, which `check` reports. Without `tmuxSessionSuffix`, Workspace Ki
 takes the root's directory name and replaces every other character with a
 hyphen, so `my.app` becomes `my-app`. It uses `workspace` when the result does
 not start with a letter or digit. The windows are named after the
-[sessions](../design/architecture.md#session-names).
+[sessions](../design/launch.md#session-names).
 
 ### stopTimeoutSeconds
 
-A whole number from 0 to 3600: how long [`stop`](commands.md#stop) waits for a
+A whole number from 0 to 3600: how long [`stop`](launch-commands.md#stop) waits for a
 running turn to end before it interrupts the turn. The steps after it take up to
 25 seconds more, and for Codex another 10. `stop --now` does not wait.
 
@@ -65,10 +65,10 @@ running turn to end before it interrupts the turn. The steps after it take up to
 
 `harnesses` holds one object for each harness that has settings of its own, `claude` and `pi-roam`.
 `harnesses.claude.remoteControl: true` adds `--remote-control NAME` to each Claude launch, with the
-name described under [Session names](../design/architecture.md#session-names). A live
+name described under [Session names](../design/launch.md#session-names). A live
 session keeps the setting of its launch; see
 [Settings of a live session](#settings-of-a-live-session). When a session's
-[launch directory](../design/architecture.md#claude-launch-directory) is the workspace root, the
+[launch directory](../design/launch.md#claude-launch-directory) is the workspace root, the
 root's `origin` URL must not have a path segment named `.git`.
 
 Workspace Kit does not configure:
@@ -83,7 +83,7 @@ Workspace Kit does not configure:
 takes it: lower-case letters, digits, `-` and `_`. A server serves one workspace,
 because Coordination Kit's plugin in it belongs to one root. Give each further
 workspace its own server. Each server has its own data, plugins, sign-ins and
-page. See [Set up Pi Roam](../guides/operations.md#set-up-pi-roam).
+page. See [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam).
 
 ### Permission mode
 
@@ -106,13 +106,13 @@ see [Settings of a live session](#settings-of-a-live-session).
 
 Delivery is configured when an app's checkout has a `delivery-kit.json`, or when `delivery.managed`
 is `true` or `delivery.notify` has an entry. The workspace then needs
-[Delivery Kit](../guides/getting-started.md#add-delivery), and `check` reports a missing one with
+[Delivery Kit](../guides/set-up-a-workspace.md#add-delivery), and `check` reports a missing one with
 the files that configure delivery. Without configured delivery, every command and the startup
 instructions leave Delivery Kit out.
 
 Set `delivery.managed` to `true` for a runner that Workspace Kit starts and
 stops, or leave it `false` for a runner managed elsewhere or no runner; see
-[Runner lifecycle](../design/architecture.md#runner-lifecycle). Each
+[Runner lifecycle](../design/launch.md#runner-lifecycle). Each
 `delivery.notify` entry must be an app or crew address in `crew list`, and
 `check` reports any other.
 

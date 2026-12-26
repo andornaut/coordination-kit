@@ -9,7 +9,7 @@ modules.
 
 | Owner            | Owns                                                                                                                                                                                                                                                                               |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coordination Kit | Crews and their sessions, the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md), messages, questions, wake delivery and [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#work-records). |
+| Coordination Kit | Crews and their sessions, the [registry](../reference/registry.md), messages, questions, wake delivery and [work records](../reference/store.md#work-records). |
 | Delivery Kit     | The [root runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                                      |
 | Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                 |
 
@@ -43,7 +43,7 @@ The kits share these rules:
 - What a session is told at its start names the commands, not their instructions.
 
 Workspace Kit has the startup instructions and
-[`status --instructions`](../reference/commands.md#work), which says how to report the work to the user.
+[`status --instructions`](../reference/launch-commands.md#work), which says how to report the work to the user.
 
 ## Crews and sessions
 
@@ -54,7 +54,7 @@ All sessions of a crew work in the same
 [working directory](#working-directories).
 
 A session is one conversation of one harness. It keeps its crew while it is
-stopped, and [`start`](../reference/commands.md#start) resumes it. A work item
+stopped, and [`start`](../reference/launch-commands.md#start) resumes it. A work item
 belongs to a session only while that session runs, so another session can take
 the items of one that stopped or crashed. Coordination Kit decides that, and
 Workspace Kit does nothing about items when it stops or starts a session.
@@ -96,7 +96,7 @@ through a restart and after an earlier session of the crew leaves.
 
 The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX`
 or `pi-SUFFIX`, with the suffix from
-[`tmuxSessionSuffix`](../reference/configuration.md#tmuxsessionsuffix). It is
+[`tmuxSessionSuffix`](../reference/launch-settings.md#tmuxsessionsuffix). It is
 also the Claude launch and Remote Control title, the Codex thread name and the
 Pi session name. With the suffix `games`, the Claude session `ada-tech` runs in
 the window `ada-tech` of `claude-games`, and the Codex session `ada-tech-2` in
@@ -119,7 +119,7 @@ The launch settings of every Claude session hold a `SessionStart` hook for
 conversation, as Workspace Kit last wrote them for the conversation that the
 session was launched with. The kits' commands print the current work items.
 
-A Codex reset is recorded by [`rebind`](../reference/commands.md#rebind), which
+A Codex reset is recorded by [`rebind`](../reference/launch-commands.md#rebind), which
 a pane hook runs, and `crew list` reports the earlier IDs in `codexResetFrom`.
 Such a session is verified only when the pane's title and markers also show the
 current conversation.
@@ -181,7 +181,7 @@ another name.
 Codex launches request `tui.terminal_title=["thread-title","thread-id"]`.
 An unnamed `/clear` or `/new` target emits its full UUID and the independent
 29-character ID prefix. A named thread emits its name and prefix. The
-[rebind command](../reference/commands.md#rebind) uses the complete unnamed
+[rebind command](../reference/launch-commands.md#rebind) uses the complete unnamed
 UUID for a reset and lets Coordination Kit verify native ownership.
 
 ### Vibe native sessions
@@ -194,7 +194,7 @@ of the current ID, PID, process start time and working directory, as well as the
 exact managed tmux pane and the frontend's process directory. A launch argument
 alone is insufficient, including after `/clear`. The native end hook invalidates
 old proof before a replacement is accepted. See
-[Vibe hook setup](../guides/operations.md#configure-vibes-identity-hooks).
+[Vibe hook setup](../guides/run-sessions.md#configure-vibes-identity-hooks).
 
 ### Pi sessions
 
@@ -311,8 +311,8 @@ Each harness decides under which group its app, such as the Claude or Codex app,
 shows a session. Workspace Kit handles all harnesses behind one interface,
 `src/session-grouping.ts`, which reads a session's group and corrects it.
 `status` and
-[`regroup`](../reference/commands.md#regroup) use only that interface. The
-`start` of a Claude session and [`rebind`](../reference/commands.md#rebind) call
+[`regroup`](../reference/launch-commands.md#regroup) use only that interface. The
+`start` of a Claude session and [`rebind`](../reference/launch-commands.md#rebind) call
 the harness's own module.
 
 | Harness | Group                                                                         | Correction                                                                                                        |
@@ -341,7 +341,7 @@ disconnects Remote Control and connects it again in the launch directory. A
 session whose group it cannot verify still moves, works and gets its
 instructions, and `start` reports `group-unverified` and exits 1. When a turn
 that a wake started was the cause, `start` also schedules a
-[`regroup --when-idle`](../reference/commands.md#regroup) for the session. `start`
+[`regroup --when-idle`](../reference/launch-commands.md#regroup) for the session. `start`
 reports the `group` of a Codex session in the same form.
 
 `regroup` does the same in a live session, in its pane:
@@ -389,7 +389,7 @@ message key keeps them from being sent twice.
 sessions at the same time, so the limits below bound the whole command.
 
 1. Wait for a running turn to end, for up to
-   [`stopTimeoutSeconds`](../reference/configuration.md#stoptimeoutseconds), or
+   [`stopTimeoutSeconds`](../reference/launch-settings.md#stoptimeoutseconds), or
    not at all with `--now`.
 2. Interrupt a turn that still runs, and exit the frontend with its own keys.
 3. After 10 seconds, send SIGTERM to the frontend.
@@ -448,7 +448,7 @@ earlier process left behind blocks it:
 `start` writes the startup instructions of each session that it launches and
 sends them once the session is verified. `instruct` sends them to a
 live session on request. Both send only to a frontend that runs with the
-configured [settings](../reference/configuration.md#settings-of-a-live-session).
+configured [settings](../reference/launch-settings.md#settings-of-a-live-session).
 
 Just before each launch, Workspace Kit runs
 `coordination-kit crew join CREW --harness H --conversation ID`, which counts as
@@ -461,7 +461,7 @@ The instructions are in
 - the session's name, crew and harness, which session leads, and the crew's
   other sessions with their harnesses;
 - its working directory and
-  [permission mode](../reference/configuration.md#permission-mode);
+  [permission mode](../reference/launch-settings.md#permission-mode);
 - the work items that it holds, and those that others took since its last start;
 - one line for each kit: its purpose and exact command, the command that prints
   the rules for its work, and the `status` commands that answer a user
@@ -477,7 +477,7 @@ section of each app's `AGENTS.md`, which `coordination-kit init` writes and
 `workspace-kit init` runs, has only what a session needs before that.
 
 Coordination Kit resolves and checks the instructions files; see its
-[instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/configuration.md#instructions).
+[instructions](../reference/configuration.md#instructions).
 A reported file that cannot be read fails the startup instructions of its app's
 or crew's sessions.
 
@@ -496,7 +496,7 @@ same key. A Vibe session collects its messages itself.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs Coordination Kit's
-[`wake serve`](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/commands.md#wake-serve).
+[`wake serve`](../reference/commands.md#wake-serve).
 The server takes its session from the Claude conversation that starts it.
 Workspace Kit writes the launch configuration under `.workspace-kit/`. The
 channel survives the [move to the working directory](#claude-launch-directory).
@@ -525,10 +525,10 @@ server that has not been replaced and lists it under `staleServers` in its
 ## Runner lifecycle
 
 Delivery Kit is an optional add-on. A workspace with
-[configured delivery](../reference/configuration.md#delivery) has one Delivery
+[configured delivery](../reference/launch-settings.md#delivery) has one Delivery
 Kit runner, which schedules every delivery app. Delivery Kit decides which apps
 deliver: the `crew list` apps whose checkout has a `delivery-kit.json`. With
-[`delivery.managed`](../reference/configuration.md#delivery) `true`, Workspace
+[`delivery.managed`](../reference/launch-settings.md#delivery) `true`, Workspace
 Kit starts and stops the runner; otherwise it is managed elsewhere.
 
 Delivery Kit requires Coordination Kit. Install the exact Delivery Kit archive
@@ -565,8 +565,8 @@ reports the runner as `blocked` and keeps a wake pause.
   command. A stop that Delivery Kit blocks, such as for an invalid deployment
   receipt, is reported as `blocked` with each problem it reports.
 
-The runner reports are described under [status](../reference/commands.md#status),
-[start](../reference/commands.md#start) and [stop](../reference/commands.md#stop).
+The runner reports are described under [status](../reference/launch-commands.md#status),
+[start](../reference/launch-commands.md#start) and [stop](../reference/launch-commands.md#stop).
 
 ## Coordination Kit interface
 
@@ -624,16 +624,16 @@ root. It runs Coordination Kit only inside the peer range and with that
 interface, so commands and startup instructions fail with a missing or
 out-of-range install. `check` reports a kit that is missing at the workspace
 root, outside its peer range, of another interface or unreadable; see
-[check](../reference/commands.md#check). Commands that run an unreadable kit,
+[check](../reference/launch-commands.md#check). Commands that run an unreadable kit,
 `status` included, fail or report it with that reason. Qualify the exact package
 set before changing it; see
-[Change the package set](../guides/operations.md#change-the-package-set).
+[Change the package set](../guides/run-sessions.md#change-the-package-set).
 
 ### A copy on `PATH`
 
 A Workspace Kit that is not the root's own hands over to the one in the root's
 `node_modules`, in the same process, so that a workspace runs one version. See
-[Root](../reference/commands.md#root).
+[Root](../reference/launch-commands.md#root).
 
 ### Upgrades
 
