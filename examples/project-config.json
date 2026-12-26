@@ -4,7 +4,7 @@
     "dashboard": {
       "name": "Dashboard",
       "short": "dash",
-      "path": "../dashboard",
+      "path": ".",
       "roles": ["planner", "builder"],
       "defaultRole": "planner"
     }

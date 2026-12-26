@@ -1,14 +1,14 @@
 # Registry
 
-The [registry](../reference/registry.md) lists the sessions at each address: a harness, a conversation ID
-and a name unique in the root. Configuration and events name addresses and sessions, never conversation
-IDs, so a new conversation changes no other record. Each wake resolves its target from the current
-registry, so a change applies to the next send.
+The [registry](../reference/registry.md) lists the sessions at each address: a harness, a conversation ID and a
+name unique in the root. The configuration names only addresses, and messages, questions and work items refer to
+a session by its name, so a new conversation changes no other record. Each wake resolves its target from the
+current registry, so a change applies to the next send.
 
 A session joins with `session join`, or `session start` joins it before the launch.
 A Claude `/clear` gives the session a new conversation ID; the session's first command records it
 once the transcript proves the lineage. A session stays a member when it stops, so its next start
-resumes; only `session remove` removes it.
+resumes; only `session remove`, or the removal or move of its project, removes it.
 
 An address has at most one session per harness, so an address and a harness name one session. Parallel work
 in one harness goes to its subagents, or to another role when it is a role of its own. A new conversation

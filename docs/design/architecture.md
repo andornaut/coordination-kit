@@ -51,15 +51,14 @@ The kit reads its settings only from its own JSON files, never from `AGENTS.md` 
 
 - **Delivery.** Coordination Kit records no deployment: an item is done once `work close` sees it released.
   [Delivery Kit](../guides/delivery.md) is an optional add-on with its own configuration and state. It reads the
-  projects through `session list` and sends notices with `msg send --from NAME --key KEY`. Coordination Kit starts
-  and stops its runner when `launch.delivery.managed` says so, and reads its state only through its CLI. It
-  removes the SSH agent, the kit roots and the caller's session IDs from the runner's environment, so pushes use
-  the repository's SSH configuration.
-- **Compatibility.** Other programs use the CLI and its JSON, within the numbered
-  [interface](../reference/commands.md#interface). The kit accepts the Delivery Kit versions `>=33.0.0 <34.0.0`,
-  which `check` verifies.
-- **The user's decisions.** The kit commits nothing, creates no worktree or branch of an item, and answers no
-  trust prompt without the user's yes.
+  projects through `session list`, reads their work files and sends notices with
+  `msg send --from NAME --key KEY`. Coordination Kit starts and stops its runner when `launch.delivery.managed`
+  says so, and reads its state only through its CLI. It removes the SSH agent, the kit roots
+  and the caller's session IDs from the runner's environment, so pushes use the repository's SSH configuration.
+- **Compatibility.** Delivery Kit uses only what the numbered [interface](../reference/commands.md#interface)
+  lists. The kit accepts the Delivery Kit versions `>=33.0.0 <34.0.0`, which `check` verifies.
+- **The user's decisions.** The kit commits only to the journal branch of `work sync`, creates no worktree or
+  branch of an item, and answers no trust prompt without the user's yes.
 
 ## Source layers
 
@@ -68,10 +67,10 @@ The kit reads its settings only from its own JSON files, never from `AGENTS.md` 
 ```text
 src/*.ts       the process: bin.ts and cli.ts
 commands/      options, parsing and output of each command
-status/ work/  the status report; work verbs, review and Git sync
+status/ work/  the status report; work verbs, summaries and Git sync
 store/         the journal, its projections, messages, questions, wakes
 launch/        tmux, processes, trust, startup instructions, groups, the runner
-adapters/      Claude, Codex, Pi, Vibe and forge transports
+adapters/      Claude, Codex, Vibe and forge transports, wake files
 workfiles/     the work-file convention and its checks
 registry/      sessions, locked updates, resolution
 core/          configuration, addresses, files, locks, Git reads

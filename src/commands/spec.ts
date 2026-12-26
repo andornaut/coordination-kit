@@ -189,7 +189,7 @@ export const SPECS = {
       "and resume their conversations, or keep those that run; --harness starts only its sessions " +
       "and creates one in each role that has none; --lead then makes those the leads, and a former lead " +
       "keeps running until session stop [ADDRESS...] --harness OLD; --trust agrees that the harness trusts a " +
-      "directory; without a selection it also starts a managed delivery runner",
+      "directory; without ADDRESS or --session it also starts a managed delivery runner",
     values: { harness: HARNESS_NAMES, session: "NAME", trust: "PATH" },
   },
   "session stop": {

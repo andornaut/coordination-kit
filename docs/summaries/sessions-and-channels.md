@@ -45,8 +45,8 @@ session, and `status` diagnoses sessions. A session's wake file is
   start outside their project folder (ck-0278 D12).
 - One wake server serves a session. Another one for the same session waits while the first lives
   (ck-0251).
-- `status` reports whether each session's conversation exists, whether it runs and whether the
-  Codex control socket answers. Only an unavailable socket is a problem that exits 1 (ck-0251).
+- `status` reports whether each session's conversation exists and whether it runs (ck-0251). A Codex
+  control socket that exists but does not answer makes it exit 1, and a missing one is a warning.
 
 ## Limits
 

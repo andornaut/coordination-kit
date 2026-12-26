@@ -96,10 +96,11 @@ Project IDs and role names are slugs: lowercase letters, digits, dashes and unde
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
 an uppercase letter or a leading dash or underscore is refused with an error naming the value.
 
-The addresses `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no project may
-declare, bind or send as them. A plain shell writes as the
-[operator](commands.md#identity), and the watchdog sends the store's own reports. A project with the
-ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
+The addresses `coordination-kit/operator`, `coordination-kit/watchdog` and `coordination-kit/workspace`
+are reserved: no project may declare, bind or send as them. A plain shell writes as the
+[operator](commands.md#identity), the watchdog sends the store's own reports, and `workspace` is the
+stored sender of a [message from another workspace](messages.md#messages-to-another-workspace).
+A project with the ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
 ### Working directories
 
@@ -215,6 +216,7 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                            |
 | `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                         |
 | `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and channel status files.                       |
+| `vibe-sessions/`, `vibe-sessions.lock`                       | Ignored | [Vibe session markers](store.md#vibe-harness) and their lock.                        |
 | `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.               |
 | `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                     |
 | `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.              |

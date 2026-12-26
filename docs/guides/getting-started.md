@@ -42,8 +42,8 @@ In the project's primary checkout, not a linked worktree:
 
 In a clone of a project that is set up, run `npm ci` and `init`.
 
-A project without a Git remote works, with the warning `remote-missing` from `check`. After `git remote add`, run
-`git remote set-head origin --auto`, so that the
+A project without a Git remote works, with the warning `remote-missing` from `check`. After `git remote add`, push the
+branch and run `git remote set-head origin --auto`, so that the
 [default branch](../reference/configuration.md#remote-and-default-branch) is known.
 
 An agent can do all of this. Tell it:
@@ -104,22 +104,22 @@ A plain shell is the operator, which may act on any record.
 ## Do a piece of work
 
 A small fix that you ask for needs no record. Use a work item when work gets its own branch, goes to another agent or
-must survive a restart. The agent usually runs these commands.
+must survive a restart. The agent usually runs these commands; in a plain shell, `work take` needs `--session NAME`.
 
 1. Write the item and commit its [work file](../reference/work-files.md). It exists once the file is on the default
-   branch. `work new` picks its ID and prints it, such as `ops-0001`.
+   branch. `work new` picks its ID and prints it, such as `my-0001`.
 
    ```sh
    coordination-kit work new --title "Validate service settings" \
      --scope "Reject a blank service name and cover it with a test." --approved "user, 2026-12-18"
-   git add docs/work/ops-0001.md && git commit -m "Add ops-0001"
+   git add docs/work/my-0001.md && git commit -m "Add my-0001"
    ```
 
 2. Take it, and create its worktree with the command that `work take` prints.
 
    ```sh
-   coordination-kit work take ops-0001
-   git worktree add -b ops-0001 .worktrees/ops-0001 main
+   coordination-kit work take my-0001
+   git worktree add -b my-0001 .worktrees/my-0001 main
    ```
 
 3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
@@ -129,20 +129,20 @@ must survive a restart. The agent usually runs these commands.
    takes no action in the forge.
 
    ```sh
-   git merge --ff-only ops-0001 && git push origin main
+   git merge --ff-only my-0001 && git push origin main
    ```
 
 5. Close it. [`work close`](../reference/commands.md#work-close) waits until the commit is on the remote's default
    branch and its CI runs passed. When a run failed, the item stays open: fix forward and close again.
 
    ```sh
-   coordination-kit work close ops-0001
+   coordination-kit work close my-0001
    ```
 
    It then prints the command that removes the item's worktree and branch. Run it yourself.
 
-`work list` shows the open items, and `work list "blank name"` finds one by its words, closed ones included. To hand an
-item to another session of its role, use `work take ID --session NAME`, which also sends that session a message. To make
+`work list` shows the open items, and `work list "service settings"` finds one by its ID or title, closed ones
+included. To hand an item to another session of its role, use `work take ID --session NAME`, which also sends that session a message. To make
 an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
 default branch and run `work close`.
 
@@ -161,7 +161,7 @@ role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `c
 both roles elsewhere, as in `status my-project`.
 
 ```sh
-coordination-kit msg send --to my-project/review --body "Please review ops-0002."
+coordination-kit msg send --to my-project/review --body "Please review my-0002."
 ```
 
 The receiving session reads it with `msg list` and closes it with `msg close ID` once it is handled.

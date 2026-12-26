@@ -26,12 +26,12 @@ calls or names Delivery Kit.
 
 ## Who does what
 
-| Command                                 | With a managed runner                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `session start` without an address      | Starts the runner when it does not run. A refusal is `runner-blocked`, and wakes wait.         |
-| `session stop --all`                    | Stops the runner after the sessions, once every project is idle, for which it waits 15 minutes |
-| `session restart --all`                 | Does both                                                                                      |
-| Any of these with an address or session | Leaves the runner alone                                                                        |
+| Command                                           | With a managed runner                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `session start` without an address or `--session` | Starts the runner when it does not run. A refusal is `runner-blocked`, and wakes wait.         |
+| `session stop --all`                              | Stops the runner after the sessions, once every project is idle, for which it waits 15 minutes |
+| `session restart --all`                           | Does both                                                                                      |
+| Any other selection                               | Leaves the runner alone                                                                        |
 
 `status` reports the runner and what is live, ships next and is scheduled for each project, whether the runner is managed or
 not. Start and stop an unmanaged runner with `delivery-kit runner start` and `delivery-kit runner stop`.

@@ -7,11 +7,9 @@ updated: 2026-12-26
 ## Current state
 
 The Claude and Codex apps group sessions by directory. The sessions of a project with one role belong under
-the workspace, and those of a project with several under the project. For a project with several roles, the
-kit launches Claude in the working directory. For a project with one role it launches Claude in the root,
-waits for Remote Control to register, and then moves the session to its working directory with `/cd`. A
-Codex conversation has its own directory for the group, and its frontend runs in the working directory.
+the workspace, and those of a project with several under the project.
 `status` reports each group, and `session regroup` corrects the group of a live session. See
+[working and launch directories](../design/architecture.md#working-and-launch-directories) and
 [session groups](../design/architecture.md#session-groups).
 
 ## Decisions
@@ -29,11 +27,8 @@ Codex conversation has its own directory for the group, and its frontend runs in
   [launch directory](../design/architecture.md#working-and-launch-directories) section has the exceptions.
 - A session gets its startup instructions only once its process directory is the working directory. One
   that did not get there is reported (wk-0014).
-- Wakes of a session that launched in the root are held until it has left, because a turn there would run
-  with the root's instructions and permissions ([wakes](../design/architecture.md#wakes)).
 - `session start` and `session regroup` type the command of each step once, only in a verified session at an empty prompt
-  (wk-0017, [session groups](../design/architecture.md#session-groups)). They do not clear a draft
-  ([launch directory](../design/architecture.md#working-and-launch-directories)).
+  (wk-0017, [session groups](../design/architecture.md#session-groups)).
 
 ### Verified groups
 
