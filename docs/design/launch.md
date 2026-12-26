@@ -22,7 +22,7 @@ conversations, working directories and instructions files from Coordination
 Kit's `crew list`.
 
 Every action is a command. Daily use needs no agent skill. The one skill of this
-repository, [`workspace-kit-setup`](../../skills/workspace-kit-setup/SKILL.md),
+repository, [`workspace-kit-setup`](https://github.com/andornaut/coordination-kit/blob/main/skills/workspace-kit-setup/SKILL.md),
 only guides the setup, and the [startup instructions](#startup-instructions)
 name each kit's command.
 
@@ -650,13 +650,11 @@ its lockfile as they were.
 ## Topics
 
 - The summaries hold the decisions, their reasons and the known gaps:
-  [sessions and crews](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/sessions-and-crews.md),
-  [start, stop and recovery](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/start-stop-and-recovery.md),
-  [session groups and working directories](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/session-groups-and-working-directories.md),
-  [Codex, Vibe, Pi and Pi Roam](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/codex-vibe-pi-and-pi-roam.md),
-  [startup instructions](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/startup-instructions.md),
-  [kits and delivery runner](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/kits-and-delivery-runner.md)
+  [sessions and crews](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/sessions-and-crews.md),
+  [start, stop and recovery](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/start-stop-and-recovery.md),
+  [session groups and working directories](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/session-groups-and-working-directories.md),
+  [Codex, Vibe, Pi and Pi Roam](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/codex-vibe-pi-and-pi-roam.md),
+  [startup instructions](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/startup-instructions.md),
+  [kits and delivery runner](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/kits-and-delivery-runner.md)
   and
-  [setup, commands and docs](https://github.com/andornaut/workspace-kit/blob/main/docs/summaries/setup-commands-and-docs.md).
-- [Work tracking](work-tracking.md) records where the kit's approved work and
-  its progress live.
+  [setup, commands and docs](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/setup-commands-and-docs.md).
