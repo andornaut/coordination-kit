@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../store/testStore.ts";
 import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
-import { JOIN_INSTRUCTIONS } from "./joinInstructions.ts";
 import { initWorkspaceText } from "./setup/initText.ts";
+import { WORK_INSTRUCTIONS } from "./workInstructions.ts";
 import { closeText, listText, otherProjects } from "./workText.ts";
 
 const TECH_ADDRESS = `${GAME}/tech`;
@@ -97,7 +97,7 @@ describe("text output", () => {
 
   it("prints memberships, roles, renames, wakes and the store without registry internals", async () => {
     const { coordinator, operator, root, stranger, tech } = setup();
-    const rules = `\nFor agents:\n${JOIN_INSTRUCTIONS}`;
+    const rules = `\nFor agents:\n${WORK_INSTRUCTIONS}`;
     expect(await tech("session", "join")).toBe(
       `Already a member of ${TECH_ADDRESS} as archie-tech, its lead\n${rules}`,
     );

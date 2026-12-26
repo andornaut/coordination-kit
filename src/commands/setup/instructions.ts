@@ -47,7 +47,7 @@ function projectInstructions(entry: string | undefined, scope: SectionScope): st
     `- In each new session, run ${joining} once. It prints the rules for working here. A session that`,
     "  restarts, resumes or compacts its context stays joined.",
     "- If you are already joined, or your context was compacted, read the rules with",
-    "  `session join --instructions`.",
+    "  `instructions show work`.",
     "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
     "",
   ].join("\n");

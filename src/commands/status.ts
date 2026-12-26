@@ -17,7 +17,6 @@ import { statusSessions } from "../status/sessions.ts";
 import { verbFamily } from "./args.ts";
 import { coordinationOf } from "./launch/coordination.ts";
 import { sessionChecks } from "./sessionCheck.ts";
-import { STATUS_INSTRUCTIONS, STATUS_OPTIONS } from "./statusInstructions.ts";
 import { statusText } from "./statusText.ts";
 
 /** What `source` found, or `without` it and the problem `code`. */
@@ -96,7 +95,7 @@ export type Status = StatusReport & {
 
 /** The handler, with `system` in place of the real processes, tmux and harnesses in a test. */
 export function statusCommand(system: SystemPorts = {}): Handler {
-  const report = verbFamily((io, root) => ({ io, root }))(
+  return verbFamily((io, root) => ({ io, root }))(
     "status",
     {},
     async ({ io, root }, _values, addresses): Promise<Status> => {
@@ -139,7 +138,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
       });
       return {
         ...collected,
-        instructions: `To report this to the user, run ${command(io.entry, layout.root, "status --instructions")}`,
+        instructions: `To report this to the user, run ${command(io.entry, layout.root, "instructions show status")}`,
         next: nextSteps(
           io,
           collected,
@@ -157,14 +156,4 @@ export function statusCommand(system: SystemPorts = {}): Handler {
     ["[ADDRESS...]"],
     ({ complete }) => (complete ? undefined : "problems"),
   );
-  return (io, root, args) =>
-    (args.includes("--instructions") ? statusInstructions : report)(io, root, args);
 }
-
-/** `status --instructions` reads nothing, so it answers in any directory. */
-const statusInstructions = verbFamily(() => null)(
-  "status",
-  STATUS_OPTIONS,
-  () => ({ instructions: STATUS_INSTRUCTIONS, schema: 1 }),
-  ({ instructions }) => instructions,
-);

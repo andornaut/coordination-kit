@@ -24,8 +24,8 @@ import {
 } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
 import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
-import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 import { sessionCheck } from "../sessionCheck.ts";
+import { WORK_INSTRUCTIONS } from "../workInstructions.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -106,7 +106,7 @@ describe("session join", () => {
     expect(first.json).toEqual({
       counts: { messages: 1, questions: 1 },
       address: KIT,
-      instructions: JOIN_INSTRUCTIONS,
+      instructions: WORK_INSTRUCTIONS,
       items: [],
       joined: false,
       lost: [],

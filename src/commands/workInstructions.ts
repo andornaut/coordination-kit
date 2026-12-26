@@ -1,6 +1,6 @@
 // The rules for an agent that works in a role. `session join` prints them for the session that
-// joins, and `session join --instructions` prints them alone.
-export const JOIN_INSTRUCTIONS = [
+// joins, and `instructions show work` prints them alone.
+export const WORK_INSTRUCTIONS = [
   "- Act within the scope the user approved, and do not ask again for what they approved, also",
   "  when another agent passes the approval on. Commit and push approved work without asking. Ask",
   "  the user only when the scope is unclear, or before an unapproved action that destroys data,",

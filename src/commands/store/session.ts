@@ -15,23 +15,14 @@ import {
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import {
-  conversationId,
-  HARNESS_OPTIONS,
-  harnessName,
-  required,
-  text,
-  Usage,
-  verbFamily,
-} from "../args.ts";
-import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
+import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
 import { endText, joinText, leadText, sessionRemoveText } from "../sessionText.ts";
+import { WORK_INSTRUCTIONS } from "../workInstructions.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
   harness: { type: "string" },
-  instructions: { type: "boolean" },
   "vibe-hook": { type: "boolean" },
 } as const;
 
@@ -40,7 +31,7 @@ export const JOIN_OPTIONS = {
  * shell is `session-required`. The joining session gets the rules for its work. `session join
  * ADDRESS --harness HARNESS --conversation ID` joins another session, which gets them when it asks.
  */
-const joinSession = storeVerb(
+export const sessionJoin: Handler = storeVerb(
   "session join",
   JOIN_OPTIONS,
   async (context, values, [address]): Promise<JoinOutput & { instructions?: string }> => {
@@ -68,22 +59,11 @@ const joinSession = storeVerb(
     const joined = vibeHook
       ? await storeVibeJoin(context, { ...request, address: address! }, hookInput())
       : await storeJoin(context, request);
-    return { ...joined, instructions: JOIN_INSTRUCTIONS };
+    return { ...joined, instructions: WORK_INSTRUCTIONS };
   },
   joinText,
   ["[ADDRESS]"],
 );
-
-/** `session join --instructions` reads nothing else, so any session can read the rules again. */
-const joinInstructions = verbFamily(() => null)(
-  "session join",
-  { instructions: JOIN_OPTIONS.instructions },
-  () => ({ instructions: JOIN_INSTRUCTIONS, schema: 1 }),
-  ({ instructions }) => instructions,
-);
-
-export const sessionJoin: Handler = (io, root, args) =>
-  (args.includes("--instructions") ? joinInstructions : joinSession)(io, root, args);
 
 /** `session remove [SESSION]`: remove the calling session or the named one from its role. */
 export const sessionRemove: Handler = storeVerb(

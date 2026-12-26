@@ -12,7 +12,6 @@ import {
 } from "./launch/options.ts";
 import { INIT_OPTIONS } from "./setup/init.ts";
 import { PROJECT_ADD_OPTIONS } from "./setup/projectAdd.ts";
-import { STATUS_OPTIONS } from "./statusInstructions.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import { MSG_HISTORY_OPTIONS, MSG_LIST_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
 import {
@@ -28,7 +27,6 @@ import {
   WORK_CLOSE_OPTIONS,
   WORK_LIST_OPTIONS,
   WORK_NEW_OPTIONS,
-  WORK_REVIEW_OPTIONS,
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
@@ -81,12 +79,11 @@ export const SPECS = {
     values: { project: "ID", name: "NAME", short: "SHORT" },
   },
   status: {
-    forms: [["[ADDRESS...]"], ["instructions"]],
-    options: STATUS_OPTIONS,
+    forms: [["[ADDRESS...]"]],
+    options: {},
     summary:
       "pending questions, unread messages, sessions, the delivery runner, and what is live, " +
-      "in progress and next, of every project, or of the projects (PROJECT) and roles (PROJECT/ROLE) named; " +
-      "--instructions prints only how an agent reports it",
+      "in progress and next, of every project, or of the projects (PROJECT) and roles (PROJECT/ROLE) named",
   },
   check: {
     forms: [["[PROJECT...]"]],
@@ -148,19 +145,13 @@ export const SPECS = {
       "project's work files and AGENTS.md, and its instructions file",
   },
   "session join": {
-    forms: [
-      ["[ADDRESS]"],
-      ["ADDRESS", "vibe-hook"],
-      ["ADDRESS", "harness", "conversation"],
-      ["instructions"],
-    ],
+    forms: [["[ADDRESS]"], ["ADDRESS", "vibe-hook"], ["ADDRESS", "harness", "conversation"]],
     options: JOIN_OPTIONS,
     summary:
       "join this session to a role, which has one session per harness, or resume its membership; " +
       "for a session that you opened yourself, since session start joins those it starts; " +
       "it records the start and prints the rules " +
-      "for its work; with --harness and --conversation, join another session; --instructions " +
-      "prints only the rules",
+      "for its work; with --harness and --conversation, join another session",
     values: { conversation: "ID", harness: HARNESS_NAMES },
   },
   "session remove": {
@@ -310,6 +301,18 @@ export const SPECS = {
       "the projects (PROJECT) and roles (PROJECT/ROLE) named",
     values: { state: "pending|answered|cancelled" },
   },
+  "instructions list": {
+    forms: [[]],
+    options: {},
+    summary: "list the instructions for agents with one line each; reads nothing",
+  },
+  "instructions show": {
+    forms: [["NAME"]],
+    options: {},
+    summary:
+      "print the instructions for agents that NAME names: work, the rules for work in a role; status, how " +
+      "to report the status to the user; review, how to review a change; reads nothing and needs no session",
+  },
   "work list": {
     forms: [
       ["[TEXT]", "all?"],
@@ -366,11 +369,6 @@ export const SPECS = {
     forms: [["WORK"]],
     options: {},
     summary: "clear a work-file item's open block",
-  },
-  "work review": {
-    forms: [["instructions"]],
-    options: WORK_REVIEW_OPTIONS,
-    summary: "print how an agent reviews a change; it reads nothing else",
   },
   "work close": {
     forms: [["WORK", "ci-timeout?"]],

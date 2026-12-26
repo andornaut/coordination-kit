@@ -209,7 +209,7 @@ describe("single-project init", () => {
           "here. A session that",
         "  restarts, resumes or compacts its context stays joined.",
         "- If you are already joined, or your context was compacted, read the rules with",
-        "  `session join --instructions`.",
+        "  `instructions show work`.",
         "- Never commit, stash, revert or tidy uncommitted changes you did not make.",
         "",
         "<!-- END coordination-kit: standalone -->",

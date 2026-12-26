@@ -9,6 +9,7 @@ import { check } from "./commands/check.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
 import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
+import { instructionsList, instructionsShow } from "./commands/instructions.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
 import { projectRemove } from "./commands/remove.ts";
 import { projectRename, roleRename } from "./commands/rename.ts";
@@ -37,7 +38,6 @@ import {
   workHistory,
   workList,
   workNew,
-  workReview,
   workShow,
   workTake,
   workUnblock,
@@ -121,7 +121,7 @@ const USAGE = [
   "  Workspace           init, status, check",
   "  Structure           project, role",
   "  Sessions            session, wake",
-  "  Coordination        msg, question",
+  "  Coordination        msg, question, instructions",
   "  Work                work, summary",
   "  Maintenance         store",
   "",
@@ -146,6 +146,8 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
   "harness extension": harnessExtension,
   init,
+  "instructions list": instructionsList,
+  "instructions show": instructionsShow,
   "msg close": msgClose,
   "msg history": msgHistory,
   "msg list": msgList,
@@ -187,7 +189,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work history": workHistory,
   "work list": workList,
   "work new": workNew,
-  "work review": workReview,
   "work show": workShow,
   "work sync": workSync,
   "work take": workTake,

@@ -28,10 +28,10 @@ See [instructions](../reference/configuration.md#instructions).
 - In a result they come last, under the line `For agents:`. The JSON field is `instructions`, with
   the same text.
 - A command that exists for agents, such as `summary start`, always prints them. One that people also
-  run only names the flag below.
-- `--instructions` prints only the instructions and reads nothing else, on each command that has
-  separate ones, as `work review`, `status` and `session join` do. `--help` lists the flag, and text for a joining session names
-  the command instead of repeating them.
+  run only names the command below.
+- `instructions show NAME` prints separate ones and reads nothing, and `instructions list` names them: `work`, which
+  `session join` also prints, `status` and `review`. Text for a joining session names the command instead of
+  repeating them.
 
 ## Checks and lists
 

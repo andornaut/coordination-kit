@@ -238,7 +238,7 @@ A launch joins the session, so it does not join by itself, and sends its startup
 once it is verified. They have the facts of the session (name, address, lead, the other sessions there, working
 directory, permission mode, items held and lost), the commands of the kits, and then the project and role
 [instructions](../reference/configuration.md#instructions) verbatim. They repeat no general rules, which
-`session join --instructions` prints.
+`instructions show work` prints.
 
 The first message of a conversation has the whole text, and a later one only what changed. The message key
 derives from the text, so a retry sends nothing twice. A session that lost the text to a context compaction

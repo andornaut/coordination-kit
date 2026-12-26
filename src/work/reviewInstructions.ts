@@ -1,4 +1,4 @@
-// What `work review --instructions` prints: how an agent reviews a change.
+// What `instructions show review` prints: how an agent reviews a change.
 export const REVIEW_INSTRUCTIONS = `# Work review
 
 ## Scope

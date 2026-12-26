@@ -18,9 +18,8 @@ import { Store } from "../store/db.ts";
 import { openQuestion } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
-import { cliAt, runCli } from "../testCli.ts";
+import { cliAt } from "../testCli.ts";
 import { type Status, statusCommand } from "./status.ts";
-import { STATUS_INSTRUCTIONS } from "./statusInstructions.ts";
 import { statusText } from "./statusText.ts";
 
 vi.mock("../adapters/codex/rpc.ts", async (original) => {
@@ -308,16 +307,6 @@ describe("status", () => {
     }
   });
 
-  it("prints how an agent reports it without reading anything", async () => {
-    const text = await runCli("/nonexistent", {}, ["status", "--instructions"]);
-    expect(text).toMatchObject({ code: EXIT_OK, out: STATUS_INSTRUCTIONS });
-    expect(STATUS_INSTRUCTIONS).toMatch(/one table: Work, State, Next step/u);
-    expect((await cli("/nonexistent", "--instructions")).out).toBe(
-      `${JSON.stringify({ schema: 1, instructions: STATUS_INSTRUCTIONS })}\n`,
-    );
-    expect((await cli(fixture, KIT, "--instructions")).code).toBe(EXIT_USAGE);
-  });
-
   it("scopes the store sections by address", async () => {
     const tech = await report(fixture, TECH_ADDRESS);
     expect(tech.addresses).toEqual([TECH_ADDRESS]);
@@ -414,7 +403,7 @@ describe("status", () => {
       "1 warning",
       "",
       "For agents:",
-      `To report this to the user, run ${kit} status --instructions`,
+      `To report this to the user, run ${kit} instructions show status`,
       "",
     ]);
   });

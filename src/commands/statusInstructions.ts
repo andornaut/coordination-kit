@@ -1,7 +1,5 @@
-// How an agent reports the status to the user. The report does not cover what the agent knows
-// itself.
-export const STATUS_OPTIONS = { instructions: { type: "boolean" } } as const;
-
+// What `instructions show status` prints: how an agent reports the status to the user. The report
+// does not cover what the agent knows itself.
 export const STATUS_INSTRUCTIONS = [
   "When the user asked for the status, answer with one table: Work, State, Next step.",
   "- States, in this order: waiting for you, live, ships next, in progress, planned.",

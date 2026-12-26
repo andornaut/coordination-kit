@@ -134,10 +134,10 @@ test("instructions state the facts, the command of the kit, and the project and 
     "Your work items: none.",
     "",
     `Coordination Kit, for messages, questions, work items and sessions: ${kit} help`,
-    `For the rules of your work, run ${kit} session join --instructions, ` +
+    `For the rules of your work, run ${kit} instructions show work, ` +
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
-      `${kit} status ada, and for how to report it, ${kit} status --instructions.`,
+      `${kit} status ada, and for how to report it, ${kit} instructions show status.`,
     "",
     `## Project instructions: ${join(documents, "ada.md")}`,
     "",

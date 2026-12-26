@@ -43,7 +43,6 @@ import {
   resolveItem,
   selectProject,
 } from "../work/projects.ts";
-import { REVIEW_INSTRUCTIONS } from "../work/reviewInstructions.ts";
 import { roleAddress } from "../workfiles/owner.ts";
 import {
   duration,
@@ -86,7 +85,6 @@ export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
   reason: { type: "string" },
 } as const;
-export const WORK_REVIEW_OPTIONS = { instructions: { type: "boolean" } } as const;
 export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
@@ -269,19 +267,6 @@ export const workUnblock = transition(
   {},
   (context, _values, item) => unblockFile(context, item),
   unblockText,
-);
-
-/** `work review --instructions` reads nothing, so an agent can use them for any review. */
-export const workReview = verbFamily(() => null)(
-  "work review",
-  WORK_REVIEW_OPTIONS,
-  (_context, values) => {
-    if (values.instructions !== true) {
-      throw new Usage("--instructions is required");
-    }
-    return { instructions: REVIEW_INSTRUCTIONS, schema: 1 };
-  },
-  ({ instructions }) => instructions,
 );
 
 export const workClose = transition(

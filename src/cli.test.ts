@@ -65,18 +65,27 @@ describe("dispatcher", () => {
   });
 
   it.each([
-    [["work", "review"], /^# Work review\n/u],
-    [["session", "join"], /^- Act within the scope the user approved/u],
-  ])(
-    "prints the instructions of %j in both formats, without a configuration",
-    async (words, start) => {
-      const text = await dispatch(...words, "--instructions");
-      expect(text).toMatchObject({ code: EXIT_OK, err: "" });
-      expect(text.out).toMatch(start);
-      const json = await dispatch("--format=json", ...words, "--instructions");
-      expect(JSON.parse(json.out)).toEqual({ instructions: text.out, schema: 1 });
-    },
-  );
+    ["review", /^# Work review\n/u],
+    ["status", /one table: Work, State, Next step/u],
+    ["work", /^- Act within the scope the user approved/u],
+  ])("prints the %s instructions in both formats, without a configuration", async (name, body) => {
+    expect((await dispatch("instructions", "list")).out).toMatch(new RegExp(`^${name}: `, "mu"));
+    const text = await dispatch("instructions", "show", name);
+    expect(text).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(text.out).toMatch(body);
+    const json = await dispatch("--format=json", "instructions", "show", name);
+    expect(JSON.parse(json.out)).toEqual({ instructions: text.out, schema: 1 });
+  });
+
+  it("refuses an unknown name of instructions as usage, naming the known ones", async () => {
+    expect(await dispatch("instructions", "show", "nope")).toEqual({
+      code: EXIT_USAGE,
+      err:
+        "coordination-kit: NAME must be work, status or review\n" +
+        "Hint: run coordination-kit instructions show --help\n",
+      out: "",
+    });
+  });
 
   it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
     const work = await dispatch("work", "--help");

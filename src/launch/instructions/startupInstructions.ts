@@ -102,10 +102,10 @@ export function startupInstructions(
     ...(delivery !== null && "cli" in delivery
       ? [`Delivery Kit, for delivery: ${command(delivery.cli, root, "help")}`]
       : []),
-    `For the rules of your work, run ${kit("session join --instructions")}, ` +
+    `For the rules of your work, run ${kit("instructions show work")}, ` +
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
-      `${kit(`status ${role.project}`)}, and for how to report it, ${kit("status --instructions")}.`,
+      `${kit(`status ${role.project}`)}, and for how to report it, ${kit("instructions show status")}.`,
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg list."] : []),
     "",
   ].join("\n");

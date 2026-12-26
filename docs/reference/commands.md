@@ -33,11 +33,11 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |
 | [`question cancel`](#question-cancel), [`list`](#question-list)                                         | Cancel or list questions                                           |
+| [`instructions list`](#instructions-list), [`show`](#instructions-show)                                 | Print the texts that tell an agent how to work                     |
 | [`work list`](#work-list), [`show`](#work-show), [`history`](#work-history)                             | Read work items                                                    |
 | [`work new`](#work-new), [`take`](#work-take), [`drop`](#work-drop)                                     | Create an item, and take or give it up                             |
 | [`work block`](#work-block), [`unblock`](#work-unblock)                                                 | Record what an item waits for                                      |
 | [`work close`](#work-close)                                                                             | Closes an item once it is released                                 |
-| [`work review`](#work-review)                                                                           | Prints how an agent reviews a change                               |
 | [`work sync`](#work-sync)                                                                               | Shares work through Git                                            |
 | [`summary start`](#summary-start), [`close`](#summary-close)                                            | Replace old work files with summaries                              |
 | [`store verify`](#store-verify), [`prune`](#store-prune)                                                | Check and shorten the journal                                      |
@@ -599,7 +599,6 @@ instructions: {action: move | copy, from, to} | null, files, commit, resumed}`.
 
 ```text
 coordination-kit status [ADDRESS...]
-coordination-kit status --instructions
 ```
 
 Read-only report of every project, or of the projects and roles named: pending questions, unread messages (without
@@ -607,8 +606,8 @@ those [for information only](messages.md#messages-for-information-only)), sessio
 and what to do next. It uses no network and changes nothing. A source that does not answer within five
 seconds counts as unreadable.
 
-The last line of the text names `status --instructions`, which tells an agent how to report the status to the
-user. It reads nothing else, and its JSON is `{schema, instructions}`. The JSON of the report is schema 7:
+The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
+status to the user. The JSON of the report is schema 7:
 
 ```text
 root, addresses   the root, and the addresses given
@@ -677,14 +676,12 @@ socket does not answer. The kit checks this only when it is needed.
 coordination-kit session join [ADDRESS]
 coordination-kit session join ADDRESS --harness claude|codex|pi|pi-roam|vibe --conversation ID
 coordination-kit session join ADDRESS --vibe-hook
-coordination-kit session join --instructions
 ```
 
 Adds the calling session to an address, or resumes its membership without one, then records
 the session start. It is for a session that you opened yourself: [`session start`](#session-start) joins those it starts. It prints whether the session joined or was already a member, what waits for the session, the
-next command and, under `For agents:`, the rules for its work. `--instructions` prints only the rules and reads
-nothing else, for a session that `session start` joined or whose context was compacted; its JSON is
-`{schema: 1, instructions}`. The JSON of a join is
+next command and, under `For agents:`, the rules for its work. [`instructions show work`](#instructions-show) prints only
+the rules, for a session that `session start` joined or whose context was compacted. The JSON of a join is
 
 ```text
 {schema: 2, joined, address, session: {name, harness, conversation, lead, joinedAt},
@@ -1260,6 +1257,33 @@ Lists questions in opening order, optionally only those of the projects and role
 one with its answer. The JSON is `{schema: 2, questions: [{id, address, session, state, ...}]}`, with `address`
 and `session` as in [status](#status).
 
+## Instructions
+
+The texts that tell an agent how to work. Both commands read nothing, so they run in any directory and without a
+session.
+
+### instructions list
+
+```text
+coordination-kit instructions list
+```
+
+Prints each name with one line. The JSON is `{schema, instructions: [{name, summary}]}`.
+
+### instructions show
+
+```text
+coordination-kit instructions show NAME
+```
+
+Prints one text. The JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error.
+
+| `NAME`   | Tells                                                                           |
+| -------- | ------------------------------------------------------------------------------- |
+| `work`   | The rules for work in a role, which [`session join`](#session-join) also prints |
+| `status` | How to report the [`status`](#status) to the user                               |
+| `review` | How to review a change, with or without a work item                             |
+
 ## Work
 
 A work item is described by its work file on the project's default branch (see
@@ -1469,15 +1493,6 @@ coordination-kit work unblock WORK
 
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
 took, else `work close PROJECT:WORK_ID`.
-
-### work review
-
-```text
-coordination-kit work review --instructions
-```
-
-Prints the instructions for an agent that reviews a change, with or without a work item. It reads nothing and runs in
-any directory. The JSON is `{schema, instructions}`, with the same text.
 
 ### work close
 
