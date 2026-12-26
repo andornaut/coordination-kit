@@ -13,7 +13,7 @@ import {
 import { namePrompt } from "./panes/prompt.ts";
 import { tmuxWithin } from "./panes/tmux.ts";
 import { askPiRoam } from "./pi/roam.ts";
-import { type Problem, problem } from "./problems.ts";
+import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { attachLine } from "./report.ts";
 import { selectedSessions } from "./sessionList.ts";
 import { requestContext, type SessionContext } from "./sessions/context.ts";
@@ -21,9 +21,18 @@ import { inspectGroup, readLastRegroup, unverifiedGroupProblems } from "./sessio
 import { sessionProblems } from "./sessions/launch.ts";
 import { inspectPanes, observeSessions, readProcesses } from "./sessions/observation.ts";
 import { OUTSIDE_PANE, reportedSession } from "./sessions/plan.ts";
+import { lifecycleBusy } from "./sessions/workspaceLifecycle.ts";
 import type { Pane, Ports, ProcessInfo, Request, Session, SystemPorts } from "./types.ts";
 
 const STATUS_MS = 5000;
+
+/** The problems that a session has for a moment while a command starts, stops or regroups it. */
+const PASSING: ReadonlySet<string> = new Set<ProblemCode>([
+  "group-unverified",
+  "session-blocked",
+  "settings-not-applied",
+  "working-directory-not-reached",
+]);
 
 /** A session as its pane, processes or server show it. */
 export interface ObservedSession extends Omit<Session, "state"> {
@@ -31,6 +40,8 @@ export interface ObservedSession extends Omit<Session, "state"> {
 }
 
 export interface Observation {
+  /** A command that changes sessions is at work, so the problems that it causes are left out. */
+  changing: boolean;
   sessions: ObservedSession[];
   runner: DeliveryRunner;
   /** What Delivery Kit says about each project, or null when it did not answer. */
@@ -113,6 +124,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
   const context = requestContext(boundedPorts(ports), request);
   const { sessionList, settings } = context;
   const { root } = sessionList;
+  const busyBefore = await lifecycleBusy(context);
   // Delivery Kit runs as a child process, so it starts before the reads that block this one.
   const asked = deliverySources(root, sessionList, settings).length
     ? observeDelivery(ports, root, STATUS_MS)
@@ -121,22 +133,33 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     context,
     selectedSessions(sessionList, request),
   );
+  // The command can also begin or end while the sessions are read.
+  const changing = busyBefore || (await lifecycleBusy(context));
+  const passes = ({ problemCode, state }: Session): boolean =>
+    changing && state === "blocked" && PASSING.has(problemCode ?? "session-blocked");
   const delivery = (await asked) ?? { runner: { status: "not configured" as const }, projects: [] };
   const unanswered = delivery.runner.status === "unavailable";
   const waiting = sessions.filter(
-    ({ pane, state, waitsForAnswer }) => pane && (waitsForAnswer || state === "blocked"),
+    (session) =>
+      session.pane && (session.waitsForAnswer || (session.state === "blocked" && !passes(session))),
   );
   return {
-    sessions: sessions.map((session) => observedSession(session, failure)),
+    changing,
+    sessions: sessions.map((session) => {
+      const { reason, ...observed } = observedSession(session, failure);
+      return reason === undefined || passes(session) ? observed : { ...observed, reason };
+    }),
     runner: delivery.runner,
     deliveries: unanswered ? null : delivery.projects,
     open: [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))].map(attachLine),
     problems: [
       ...(failure === undefined ? [] : [problem("tmux-unavailable", failure, "tmux")]),
-      ...sessions
-        .filter(({ reason }) => reason !== OUTSIDE_PANE)
-        .flatMap((session) => sessionProblems(context, session)),
-      ...unverifiedGroupProblems(sessions),
+      ...[
+        ...sessions
+          .filter(({ reason }) => reason !== OUTSIDE_PANE)
+          .flatMap((session) => sessionProblems(context, session)),
+        ...unverifiedGroupProblems(sessions),
+      ].filter(({ code }) => !changing || !PASSING.has(code)),
       ...remoteOriginProblems(
         settings,
         root,

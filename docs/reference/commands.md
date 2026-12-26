@@ -450,8 +450,8 @@ the registry keeps its sessions has those sessions removed.
   `caller-unauthorized`. `PROJECT/ROLE` is a usage error.
 - Refusals (exit 3): `project-unknown`, `PROJECT` is not configured and the registry has no session of
   it; `root-project-protected`, `PROJECT` is the project at `.`.
-- `remove-blocked` (exit 3) names everything that keeps the project. `reason` lists
-  each blocker as `KIND ID`, and the line adds `project` and `blockers`, each `{id, kind, settle}`
+- `remove-blocked` (exit 3) names everything that keeps the project. `reason` says why and lists
+  each blocker as `KIND ID`. The text adds a line `KIND ID: SETTLE` for each, and the JSON adds `project` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
 
   | Kind              | ID                | Blocks while                                                                                                                         |
@@ -467,7 +467,7 @@ the registry keeps its sessions has those sessions removed.
   ```json
   {
     "error": "remove-blocked",
-    "reason": "session game-tech; work game:g-0001",
+    "reason": "it has a session that runs or may run, or started work: session game-tech; work game:g-0001",
     "project": "game",
     "blockers": [
       { "id": "game-tech", "kind": "session", "settle": "end the session game-tech" },
@@ -616,6 +616,7 @@ store             {status: available | absent | unavailable, reason?}
 pendingQuestions  [{id, address, session, title, work, options, state, openedAt, ...}], or null
 unread            [{id, from, fromRoot, to, session, wake}], or null
 wakes             {paused}
+changing          whether a command that changes sessions is at work
 runner            {status: running | not running | not configured | unavailable, reason?, runnerLockHeld,
                   idle, notify, identityStatus, deliveryKitVersion}
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
@@ -631,6 +632,11 @@ instructions      the command that prints how to report this
 
 - A role without a session is no problem. Only when the workspace has no session at all does `next` name
   `session start --harness HARNESS`.
+- While `changing` is true, as during a [`session restart`](#session-restart), the text says so in one line. `next`
+  names no start and no `wake resume`, and the problems `session-blocked`, `working-directory-not-reached`,
+  `settings-not-applied` and `group-unverified` are left out, because the command can cause them. Run `status` again
+  when it ends. A command that only waits for sessions to be idle does not count: with `--all` its wakes are paused
+  meanwhile, and `next` can name `wake resume`.
 - Null means unknown. In `live`, all fields null means that nothing is deployed or tagged.
 - `session` of a question is the asker, or the lead it passed to when the asker left; of a message, the
   session it was sent to with `--session`, else null.

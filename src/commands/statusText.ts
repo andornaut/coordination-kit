@@ -103,10 +103,15 @@ function workLines(work: ProjectWork): string[] {
 }
 
 export function statusText(report: Status): string {
-  const { addresses, instructions, next, problems, rolesWithoutSession, runner } = report;
+  const { addresses, changing, instructions, next, problems, rolesWithoutSession, runner } = report;
   const { sessions, wakes, warnings, work } = report;
   return textOf([
     `Status of ${addresses.join(", ") || "every project"}`,
+    ...(changing
+      ? [
+          "A command that changes sessions, such as a restart, is at work. Run status again when it ends",
+        ]
+      : []),
     ...(wakes.paused ? ["Wakes are paused"] : []),
     ...storeLines(report),
     ...section("Sessions:", [

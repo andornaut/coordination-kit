@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { holdLockAsync, LockBusy, withLock } from "../../core/files/lock.ts";
+import { holdLockAsync, LockBusy, LockMissing, withLock } from "../../core/files/lock.ts";
 import type { Layout } from "../types.ts";
 
 /** How long a command waits for the lock. A Codex title hook holds it for a moment. */
@@ -12,9 +12,28 @@ export const LONG_WAIT_SECONDS = 7200;
 
 type State = Pick<Layout, "stateDir">;
 
-function lockPath({ stateDir }: State): string {
-  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  return resolve(stateDir, "lifecycle.lock");
+const lockFile = ({ stateDir }: State): string => resolve(stateDir, "lifecycle.lock");
+
+function lockPath(state: State): string {
+  mkdirSync(state.stateDir, { recursive: true, mode: 0o700 });
+  return lockFile(state);
+}
+
+/** Whether a command holds the lock now. It waits for nothing and creates no file. */
+export async function lifecycleBusy(state: State): Promise<boolean> {
+  try {
+    const options = { nonBlocking: true, readOnly: true, shared: true };
+    (await holdLockAsync(lockFile(state), options)).release();
+    return false;
+  } catch (error) {
+    if (error instanceof LockMissing) {
+      return false;
+    }
+    if (error instanceof LockBusy) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /** Another command holds the lock. */

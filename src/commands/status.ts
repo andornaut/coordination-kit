@@ -35,6 +35,7 @@ async function read<T extends { readonly problems: readonly Problem[] }>(
 
 /** What is left when the launch layer fails: the runner and what is live are unknown. */
 const UNOBSERVED: LaunchObservation = {
+  changing: false,
   deliveries: null,
   open: [],
   problems: [],
@@ -59,15 +60,18 @@ const noCodexServer = ({ code, subject = "" }: Problem): boolean =>
 /**
  * The commands that follow from the report. `lost` names the Codex sessions without a conversation,
  * which `session start` refuses: another session replaces each. `unused` says that the workspace has
- * no session yet.
+ * no session yet. While another command changes sessions, it may do these itself.
  */
 function nextSteps(
   io: Io,
   { addresses, root, sessions, wakes }: StatusReport,
-  open: readonly string[],
+  { changing, open }: LaunchObservation,
   lost: ReadonlySet<string>,
   unused: boolean,
 ): string[] {
+  if (changing) {
+    return [...open];
+  }
   // A start opens a terminal for a Codex conversation that only the app server has.
   const startable = sessions.filter(
     ({ harness, state }) => state === "stopped" || (state === "unknown" && harness === "codex"),
@@ -89,6 +93,8 @@ function nextSteps(
 
 /** A report with the next commands and, for an agent, the command that says how to report it. */
 export type Status = StatusReport & {
+  /** Whether a command that changes sessions is at work. */
+  readonly changing: boolean;
   readonly next: readonly string[];
   readonly instructions: string;
 };
@@ -138,11 +144,12 @@ export function statusCommand(system: SystemPorts = {}): Handler {
       });
       return {
         ...collected,
+        changing: seen.changing,
         instructions: `To report this to the user, run ${command(io.entry, layout.root, "instructions show status")}`,
         next: nextSteps(
           io,
           collected,
-          seen.open,
+          seen,
           new Set(
             checks.sessions
               .filter(({ exists, record }) => record.harness === "codex" && exists === false)

@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { observeDelivery } from "./delivery/deliveryRunner.ts";
 import { runStart } from "./sessions/start.ts";
+import { withWorkspaceLifecycle } from "./sessions/workspaceLifecycle.ts";
 import { observeStatus } from "./status.ts";
 import { command } from "./testing/command.ts";
 import { role } from "./testing/coordinationKit.ts";
@@ -14,6 +15,7 @@ import { installKit } from "./testing/installedKit.ts";
 import { writeSettings } from "./testing/settings.ts";
 import { id, workspace } from "./testing/workspace.ts";
 import type { ProcessInfo } from "./types.ts";
+import { workspaceLayout } from "./workspace.ts";
 
 const readStatus = command(observeStatus);
 const start = command(runStart);
@@ -163,6 +165,22 @@ test("status names how to open what waits for the user", async (t) => {
   assert.deepEqual(await open(), [
     "tmux attach -t claude-fixture (inside tmux: tmux switch-client -t claude-fixture)",
   ]);
+});
+
+test("status leaves out what a command that changes sessions causes, while it holds the lock", async (t) => {
+  const { frontend, root, run } = workspace(t, roles);
+  await run(start);
+  frontend("ada-tech-2").dialog = "Do you trust the files in this folder?";
+  const seen = async () => {
+    const { changing, open, problems, sessions } = (await run(readStatus)).report;
+    const { reason, state } = sessions.find(({ name }: any) => name === "ada-tech-2");
+    return [changing, open.length, problems.map(({ code }: any) => code), state, Boolean(reason)];
+  };
+  const alone = [false, 1, ["session-blocked"], "blocked", true];
+  assert.deepEqual(await seen(), alone);
+  const during = await withWorkspaceLifecycle(workspaceLayout({ root }), seen);
+  assert.deepEqual(during, [true, 0, [], "blocked", false]);
+  assert.deepEqual(await seen(), alone);
 });
 
 test("status names the command that goes on at each prompt", async (t) => {

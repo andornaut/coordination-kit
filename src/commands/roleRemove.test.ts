@@ -174,7 +174,7 @@ describe("role remove", () => {
   });
 
   it("refuses a running session and started work, and changes nothing", async () => {
-    const { layout, operator, startWork } = setup();
+    const { env, layout, operator, root, startWork } = setup();
     startWork("adw-0001", ART);
     startWork("adw-0002", TECH_ROLE);
     await runningServer(layout, "archie-art");
@@ -189,6 +189,14 @@ describe("role remove", () => {
       ],
       error: "remove-blocked",
     });
+    const text = await runCli(root, env, ["--root", root, "role", "remove", ART]);
+    expect(text.err.split("\n")).toEqual([
+      "coordination-kit: it has a session that runs or may run, or started work: " +
+        `session archie-art; work ${GAME}:adw-0001 (remove-blocked)`,
+      "  session archie-art: end the session archie-art",
+      `  work ${GAME}:adw-0001: work close ${GAME}:adw-0001`,
+      "",
+    ]);
     expect([layout.configFile, layout.registryFile].map((path) => readFileSync(path))).toEqual(
       before,
     );

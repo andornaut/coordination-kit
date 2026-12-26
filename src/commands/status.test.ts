@@ -12,6 +12,8 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
 import type { SystemPorts } from "../launch/index.ts";
+import { withWorkspaceLifecycle } from "../launch/sessions/workspaceLifecycle.ts";
+import { workspaceLayout } from "../launch/workspace.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { Store } from "../store/db.ts";
@@ -168,7 +170,15 @@ describe("status", () => {
   it("reports each fact once under one schema", async () => {
     const status = await report(fixture);
     expect(Object.keys(status).sort()).toEqual([
-      ...["addresses", "complete", "instructions", "next", "pendingQuestions", "problems"],
+      ...[
+        "addresses",
+        "changing",
+        "complete",
+        "instructions",
+        "next",
+        "pendingQuestions",
+        "problems",
+      ],
       ...[
         "rolesWithoutSession",
         "root",
@@ -184,6 +194,7 @@ describe("status", () => {
     ]);
     expect(status).toMatchObject({
       addresses: [],
+      changing: false,
       runner: { status: "not configured" },
       schema: 7,
       store: { status: "available" },
@@ -267,6 +278,16 @@ describe("status", () => {
     expect(paused.wakes).toEqual({ paused: true });
     expect(paused.next).toEqual([`node ${ENTRY} --root ${root} wake resume`]);
     expect((await report(root)).next).toEqual([start]);
+  });
+
+  it("says that a command changes sessions, and names no command that it may run itself", async () => {
+    const root = buildFixture();
+    await setWorkspaceWakePaused(loadLayout(root), true);
+    const { out } = await withWorkspaceLifecycle(workspaceLayout({ root }), () =>
+      run(root, [], IDLE, "text"),
+    );
+    expect(out).toContain("\nA command that changes sessions, such as a restart, is at work. ");
+    expect(out).not.toContain("\nNext:\n");
   });
 
   it("names the roles without a session, and starts one only in a workspace without any", async () => {

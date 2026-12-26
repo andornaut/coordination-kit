@@ -21,7 +21,7 @@ import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
-import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../registry/store.ts";
@@ -404,15 +404,18 @@ export function classify(error: unknown): Failure {
 
 /**
  * Print a refusal on stderr and return 3: `coordination-kit: REASON (CODE)`, or
- * `coordination-kit: CODE` without a reason, and for `--format json` the one line
- * `{"error":CODE,...}`.
+ * `coordination-kit: CODE` without a reason, then a line for each of its `blockers`. For
+ * `--format json` it is the one line `{"error":CODE,...}`.
  */
 function refuse(io: Io, code: string, details: JsonObject = {}): number {
   if (io.format === "json") {
     io.err(`${JSON.stringify({ error: code, ...details })}\n`);
   } else {
-    const { reason } = details;
+    const { blockers, reason } = details;
     io.err(`coordination-kit: ${typeof reason === "string" ? `${reason} (${code})` : code}\n`);
+    for (const { id, kind, settle } of Array.isArray(blockers) ? blockers.filter(isRecord) : []) {
+      io.err(`  ${String(kind)} ${String(id)}: ${String(settle)}\n`);
+    }
   }
   return EXIT_REFUSED;
 }

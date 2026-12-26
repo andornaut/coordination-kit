@@ -324,7 +324,7 @@ describe("project remove with work open", () => {
         { id: "archie-gameplay", kind: "session", settle: "end the session archie-gameplay" },
       ],
       error: "remove-blocked",
-      reason: "session archie-gameplay",
+      reason: "it has a session that runs or may run, or started work: session archie-gameplay",
     });
     expect({
       config: readFileSync(layout.configFile, "utf8"),

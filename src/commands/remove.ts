@@ -139,9 +139,10 @@ export async function leftOpen(
   });
   blockers.push(...found.filter(({ kind }) => kind === "work"));
   if (blockers.length > 0) {
+    const names = blockers.map(({ id, kind }) => `${kind} ${id}`).join("; ");
     throw new DetailedStoreError(
       "remove-blocked",
-      reasonLine(blockers.map(({ id, kind }) => `${kind} ${id}`).join("; ")),
+      reasonLine(`it has a session that runs or may run, or started work: ${names}`),
       { blockers: blockers.map(({ id, kind, settle }) => ({ id, kind, settle })), ...details },
     );
   }
