@@ -135,7 +135,8 @@ export function placePiRoam(
   } catch (error) {
     return (
       `The session may get no wakes: ${errorMessage(error)}. ` +
-      `On the server's page, set the session's location to ${folder}`
+      `A session belongs to one workspace: run session remove here if it has a role in another one, ` +
+      `else set its location on the server's page to ${folder}`
     );
   }
 }

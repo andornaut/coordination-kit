@@ -13,7 +13,8 @@
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
 //   {"op":"move","session","folder"}            the session works in FOLDER from its next turn, unless
-//                                               its folder is in the same workspace already
+//                                               its folder is in the same workspace already; refused
+//                                               when it is in another one that has the session
 //   {"op":"archive","session"}                  stops its turn first
 //   {"op":"restore","session"}
 import { randomBytes } from "node:crypto";
@@ -48,7 +49,7 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
-import { workspaceRoot } from "./root.ts";
+import { hasSession, workspaceRoot } from "./root.ts";
 
 const MAX_REQUEST = 64 * 1024;
 const REQUEST_MS = 60_000;
@@ -280,6 +281,9 @@ async function move(request: Request, ctx: Root) {
   const root = now === null ? null : workspaceRoot(now.folder);
   if (root !== null && root === workspaceRoot(folder)) {
     return {};
+  }
+  if (root !== null && hasSession(root, [session])) {
+    throw new Error(`session ${session} is registered in the workspace ${root}`);
   }
   const held = withTicks(agent, "configure");
   if (!held) {

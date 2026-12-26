@@ -386,7 +386,9 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   folder, that holds a `coordination-kit.json` or a
   [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
   left alone. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
-  Pi Roam's default scratch folder, to its project's folder. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and
+  Pi Roam's default scratch folder, to its project's folder. It does not move a
+  session that also has a role in the workspace of its folder: a session belongs to one workspace, and a second one can
+  get no relay for it. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and
   keeps one relay per `pi-roam` session of the root that exists on the server and is not archived. Servers that share a
   root each relay only their own sessions. A session with a relay stays with its root when it moves to another folder,
   until the server restarts. A
@@ -421,7 +423,8 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   The requests are `create` (`project`, `folder`, `name`, optional `projectFolder` and `model`;
   gives `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
   `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `move`
-  (`session`, `folder`; from its next turn the session works in `folder`, unless its folder is in the same workspace), `archive`
+  (`session`, `folder`; from its next turn the session works in `folder`, unless its folder is in the same workspace;
+  refused when its folder is in another workspace whose registry has the session), `archive`
   (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
   project with it). `create` uses the live Pi Roam project of that name below the Pi, which keeps its
   folder, unless that folder is in another workspace than `projectFolder`. Otherwise it makes one in `projectFolder`, an absolute path, else in `folder`, one request at a time;
