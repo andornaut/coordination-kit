@@ -218,7 +218,7 @@ describe("dispatcher", () => {
 describe("crew check", () => {
   it("refuses an unknown app or crew with exit 3 and a malformed address as usage", async () => {
     const { root } = makeFixture();
-    expect((await run(root, "crew", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "crew", "check", "--harness", "emacs")).code).toBe(EXIT_USAGE);
     expect((await run(root, "crew", "check", "Bad App")).code).toBe(EXIT_USAGE);
     const unknown = await run(root, "crew", "check", "nobody");
     expect(unknown).toEqual({

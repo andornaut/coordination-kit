@@ -38,16 +38,18 @@ workspace
 
 Each command is a noun and a verb:
 
-| To                                                            | Run                                 |
-| ------------------------------------------------------------- | ----------------------------------- |
-| Set up a workspace, or a project as an app                    | `init`                              |
-| Rename or remove an app                                       | `app rename`, `app retire`          |
-| Give an app another role, or rename one                       | `crew add`, `crew rename`           |
-| Add a session to a crew, or remove it                         | `crew join`, `crew leave`           |
-| See the crews of app X, their sessions and what harness leads | `crew list X`                       |
-| Make the Claude session lead app X, in every role             | `crew promote X --harness claude`   |
-| Make the Claude session lead role Y of app X                  | `crew promote X/Y --harness claude` |
-| Make one session lead its crew                                | `crew promote --session NAME`       |
+| To                                                            | Run                                              |
+| ------------------------------------------------------------- | ------------------------------------------------ |
+| Set up a workspace, or a project as an app                    | `init`                                           |
+| Rename or remove an app                                       | `app rename`, `app retire`                       |
+| Give an app another role, or rename one                       | `crew add`, `crew rename`                        |
+| Add a session to a crew, or remove it                         | `crew join`, `crew leave`                        |
+| See the crews of app X, their sessions and what harness leads | `crew list X`                                    |
+| Make the Claude session lead app X, in every role             | `crew promote X --harness claude`                |
+| Make the Claude session lead role Y of app X                  | `crew promote X/Y --harness claude`              |
+| Message the Claude session of role Y of app X                 | `msg send --to X/Y --harness claude --body TEXT` |
+| See every Codex session                                       | `crew list --harness codex`                      |
+| Make one session lead its crew                                | `crew promote --session NAME`                    |
 
 ## Where records live
 

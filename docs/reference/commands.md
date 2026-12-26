@@ -502,10 +502,10 @@ unavailable native probe `rebind-native-unavailable` and a changed source
 ### crew list
 
 ```text
-coordination-kit crew list [ADDRESS...]
+coordination-kit crew list [ADDRESS...] [--harness HARNESS]
 ```
 
-Prints every configured crew, or those of the apps (`APP`) and the crews (`APP/CREW`) named, with its launch facts and sessions, from the
+Prints every configured crew, or those of the apps (`APP`) and the crews (`APP/CREW`) named, with its launch facts and sessions, and with `--harness` only that harness's sessions and the crews that have one, from the
 [registry](registry.md). Needs no session. `revision` is the registry revision. `root` and
 `stateDir`, Coordination Kit's own state folder, are absolute paths with links resolved; other
 kits derive their state folders from `root` as `<root>/.<kit>/`
@@ -546,12 +546,12 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 ### crew check
 
 ```text
-coordination-kit crew check [CREW...]
+coordination-kit crew check [CREW...] [--harness HARNESS]
 ```
 
 Checks each session of every crew, or of the addressed crews: does its harness have its
 conversation (a Claude transcript, a Codex thread read through the control socket, or a Vibe
-live marker), does it run, and does the Codex control socket answer. Sends nothing and needs no
+live marker), does it run (with `--harness`, only the sessions of that harness), and does the Codex control socket answer. Sends nothing and needs no
 session. The JSON is
 
 ```text
@@ -803,8 +803,8 @@ installs as a plugin (`pi-roam`), inside the installed package. A package withou
 ### msg send
 
 ```text
-coordination-kit msg send (--to ADDRESS|APP:WORK_ID | --session NAME) [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS | --session NAME] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send (--to ADDRESS|APP:WORK_ID | --session NAME) [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS | --session NAME] [--harness HARNESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a crew, an item or one session, then attempts its wake.
@@ -813,8 +813,9 @@ Stores a message for a crew, an item or one session, then attempts its wake.
 [messages to another workspace](messages.md#messages-to-another-workspace) covers `--workspace`.
 
 - `--to` takes one crew, as [addresses](#addresses) define it, or `APP:WORK_ID` for the crew that
-  owns the open item. `--session` takes one session of any crew, as `crew list` prints it. The
-  message records `session` and `item`.
+  owns the open item. `--session` takes one session of any crew, as `crew list` prints it. `--to`
+  with `--harness` takes the crew's first session of that harness, and is refused with `session-missing` when it has
+  none. The message records `session` and `item`.
 - The sender is the calling session's crew, the operator at a plain shell, or the address `--from`
   names, which need not be configured or registered: a configured app's address must name one of its
   crews, `APP` alone being its default crew, and any other well-formed address except a reserved

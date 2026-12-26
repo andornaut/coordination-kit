@@ -20,7 +20,7 @@ import {
   shownRunning,
 } from "../store/sessions/running.ts";
 import { sessionWork } from "../store/work-records/work.ts";
-import { fail, parseOptions, usage } from "./args.ts";
+import { fail, HARNESS_OPTIONS, harnessName, parseOptions, usage } from "./args.ts";
 import { crewCheckText } from "./crewText.ts";
 
 interface CrewProblem {
@@ -106,7 +106,7 @@ function socketPath(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Check every session of the selected crews, or of every crew: does its harness have the
+ * Check every session of the selected crews, or of every crew, on `harness` alone when given: does its harness have the
  * conversation, and does it run. The Codex control socket is contacted only for a Codex session.
  */
 export async function crewCheck(
@@ -114,6 +114,7 @@ export async function crewCheck(
   layout: Layout,
   registry: Registry,
   addresses: readonly string[],
+  harness?: Harness,
 ): Promise<CrewCheck> {
   const crews =
     addresses.length === 0
@@ -124,7 +125,7 @@ export async function crewCheck(
   const sessions: SessionRecord[] = [];
   for (const crew of crews) {
     const members = crewSessions(registry, crew);
-    if (members.length === 0) {
+    if (members.length === 0 && harness === undefined) {
       warnings.push({
         code: "crew-empty",
         kind: "crew",
@@ -132,7 +133,9 @@ export async function crewCheck(
         subject: crew,
       });
     }
-    sessions.push(...members);
+    sessions.push(
+      ...members.filter((session) => harness === undefined || session.harness === harness),
+    );
   }
   const context = { env, layout };
   const client = sessions.some(({ harness }) => harness === "codex")
@@ -202,15 +205,18 @@ export async function crewCheck(
 }
 
 /**
- * The `CREW...` positionals of `crew check`: a malformed address is a usage error, reported before
- * the workspace is read.
+ * The `CREW...` positionals and `--harness` of `crew check`: a malformed one is a usage error,
+ * reported before the workspace is read.
  */
-function crewAddresses(args: readonly string[]): string[] {
-  const { positionals } = parseOptions({}, args, ["[CREW...]"]);
+function selection(args: readonly string[]): { addresses: string[]; harness?: Harness } {
+  const { positionals, values } = parseOptions(HARNESS_OPTIONS, args, ["[CREW...]"]);
   for (const address of positionals) {
     parseAddress(address);
   }
-  return positionals;
+  return {
+    addresses: positionals,
+    ...(values.harness === undefined ? {} : { harness: harnessName(values.harness) }),
+  };
 }
 
 /**
@@ -218,16 +224,22 @@ function crewAddresses(args: readonly string[]): string[] {
  * `address-unknown`; a malformed address is usage.
  */
 export const crewCheckCommand: Handler = async (io, root, args) => {
-  let positionals: string[];
+  let selected: ReturnType<typeof selection>;
   try {
-    positionals = crewAddresses(args);
+    selected = selection(args);
   } catch (error) {
     return usage(io, "crew check", error);
   }
   let result: CrewCheck;
   try {
     const layout = loadLayout(root);
-    result = await crewCheck(io.env, layout, readRegistry(layout), positionals);
+    result = await crewCheck(
+      io.env,
+      layout,
+      readRegistry(layout),
+      selected.addresses,
+      selected.harness,
+    );
   } catch (error) {
     return fail(io, error, "crew check");
   }

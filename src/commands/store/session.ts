@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
   type JoinOutput,
@@ -17,7 +16,7 @@ import {
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import { conversationId, required, text, Usage, verbFamily, wellFormed } from "../args.ts";
+import { conversationId, harnessName, required, text, Usage, verbFamily } from "../args.ts";
 import { endText, joinText, leaveText, promoteText, rebindText } from "../crewText.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 import { storeVerb } from "./context.ts";
@@ -33,16 +32,6 @@ export const PROMOTE_OPTIONS = {
   session: { type: "string" },
 } as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
-
-/** The harness that `--harness` names. */
-function harnessName(value: string): Harness {
-  return wellFormed(
-    "--harness",
-    value,
-    (name) => (HARNESSES as readonly string[]).includes(name),
-    HARNESSES.join(", "),
-  ) as Harness;
-}
 
 /**
  * `crew join [CREW]` adds the calling session to a crew or resumes its membership; a plain shell is

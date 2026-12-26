@@ -20,6 +20,7 @@ import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 import { SYNC_TRANSIENT_CODES } from "../work/journalSync.ts";
@@ -119,6 +120,19 @@ export function wellFormed(
     throw new Usage(`${what} must be ${form}`);
   }
   return value;
+}
+
+/** The option of commands that show only the sessions of one harness. */
+export const HARNESS_OPTIONS = { harness: { type: "string" } } as const;
+
+/** The harness that `--harness` names. */
+export function harnessName(value: string): Harness {
+  return wellFormed(
+    "--harness",
+    value,
+    (name) => (HARNESSES as readonly string[]).includes(name),
+    HARNESSES.join(", "),
+  ) as Harness;
 }
 
 /** A conversation ID given as `what`: a lowercase UUID. */

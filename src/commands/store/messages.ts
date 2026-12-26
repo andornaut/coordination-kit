@@ -42,6 +42,7 @@ import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "..
 import { openWorkTarget } from "../../work/live.ts";
 import {
   fail,
+  harnessName,
   isoInstant,
   parseOptions,
   refuseBlankValues,
@@ -60,6 +61,7 @@ export const MSG_SEND_OPTIONS = {
   "body-file": { type: "string" },
   from: { type: "string" },
   fyi: { type: "boolean" },
+  harness: { type: "string" },
   key: { type: "string" },
   link: { multiple: true, type: "string" },
   session: { type: "string" },
@@ -127,6 +129,10 @@ function sendRequest(args: readonly string[]) {
   if (to === undefined && session === undefined && workspace === undefined) {
     throw new Usage("give exactly one of --to or --session");
   }
+  const harness = text(values, "harness");
+  if (harness !== undefined && (to === undefined || to.includes(":"))) {
+    throw new Usage("--harness needs --to with an app or crew");
+  }
   const linked = links(values);
   // A work item lives in the sender's root, which the other workspace's commands do not read.
   if (
@@ -142,7 +148,10 @@ function sendRequest(args: readonly string[]) {
       ? { session }
       : to === undefined
         ? undefined
-        : { to: to.includes(":") ? to : wellFormedAddress(to) };
+        : {
+            to: to.includes(":") ? to : wellFormedAddress(to),
+            ...(harness === undefined ? {} : { harness: harnessName(harness) }),
+          };
   return {
     body,
     file,

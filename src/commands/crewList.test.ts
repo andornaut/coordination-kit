@@ -197,6 +197,14 @@ describe("crew list", () => {
     const names = (rows: Record<string, string>[], key: string) => rows.map((row) => row[key]);
     expect(names(json.crews, "address")).toEqual(["archies-dog-walks/tech", "game-coordinator"]);
     expect(names(json.apps, "app")).toEqual(["archies-dog-walks", "game-coordinator"]);
+    const codex = await run(crewListCommand, root, "--harness", "codex");
+    expect(codex.json.crews).toMatchObject([
+      { address: "archies-dog-walks/tech", sessions: [{ lead: false, name: "archie-tech-2" }] },
+    ]);
+    expect(names(codex.json.apps, "app")).toEqual(["archies-dog-walks"]);
+    expect((await run(crewListCommand, root, "--harness", "emacs")).code).toBe(2);
+    const checked = await run(crewCheckCommand, root, "--harness", "claude");
+    expect(names(checked.json.sessions, "name")).toEqual(["archie-tech", "game-coordinator"]);
     const whole = await run(crewListCommand, root, "archies-dog-walks");
     expect(whole.json.crews.length).toBeGreaterThan(1);
     expect(await run(crewListCommand, root, "nobody")).toMatchObject({

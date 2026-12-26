@@ -467,6 +467,36 @@ describe("crew leave", () => {
   });
 });
 
+describe("msg send --harness", () => {
+  it("sends to the crew's first session of the harness, whichever leads", async () => {
+    const { codex, kit, operator } = setup();
+    const send = (...to: string[]) => operator("msg", "send", ...to, "--body", "Hello.");
+    expect((await send("--to", KIT, "--harness", "codex")).json).toMatchObject({
+      message: { session: "art-kit-2", to: KIT },
+    });
+    expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [] });
+    expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
+      messages: [{ body: "Hello." }],
+    });
+    // APP is its default crew.
+    expect((await send("--to", GAME, "--harness", "claude")).json).toMatchObject({
+      message: { session: "archie-tech", to: TECH_CREW },
+    });
+    expect(await send("--to", KIT, "--harness", "vibe")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"session-missing","reason":"art-kit has no vibe session"}\n',
+    });
+    for (const wrong of [
+      ["--session", KIT, "--harness", "codex"],
+      ["--to", `${KIT}:ak-0001`, "--harness", "codex"],
+      ["--to", KIT, "--harness", "emacs"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await send(...wrong)).code).toBe(EXIT_USAGE);
+    }
+  });
+});
+
 describe("crew promote", () => {
   const leads = (layout: ReturnType<typeof setup>["layout"], crew: string) =>
     readRegistry(layout)

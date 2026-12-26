@@ -99,6 +99,10 @@ describe("msg send --workspace", () => {
     expect((await shell(...toSession, session, "--body", "x")).json).toMatchObject({
       message: { session, to: TECH_CREW },
     });
+    const toHarness = ["--to", TECH_CREW, "--harness", "claude", "--body", "x"];
+    expect((await shell(...toSession.slice(0, -1), ...toHarness)).json).toMatchObject({
+      message: { session, to: TECH_CREW },
+    });
     expect(await shell(...toSession, "nobody", "--body", "x")).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"session-unknown","reason":"nobody"}\n',

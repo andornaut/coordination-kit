@@ -6,8 +6,8 @@ import { randomUUID } from "node:crypto";
 import { ELSEWHERE } from "../../core/address.ts";
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { sessionNamed } from "../../registry/crews.ts";
-import type { Registry } from "../../registry/schema.ts";
-import { registeredRecipient, senderAddress } from "../addresses.ts";
+import type { Harness, Registry } from "../../registry/schema.ts";
+import { harnessSession, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession, OPERATOR_ACTOR } from "../sessions/identity.ts";
@@ -70,9 +70,9 @@ function senderActor(context: StoreServiceContext, crews: Registry, from?: strin
     : { conversation: null, crew };
 }
 
-/** Exactly one addressee: a crew, an item of a crew or one session. */
+/** Exactly one addressee: a crew, an item of a crew or one session, by name or by crew and harness. */
 export type Addressee =
-  | { readonly to: string }
+  | { readonly to: string; readonly harness?: Harness }
   | { readonly crew: string; readonly item: string }
   | { readonly session: string };
 
@@ -112,7 +112,10 @@ function addressed(context: StoreServiceContext, crews: Registry, request: Addre
   if ("item" in request) {
     return { item: request.item, to: request.crew };
   }
-  return { to: registeredRecipient(layout, request.to, "recipient-unknown") };
+  const to = registeredRecipient(layout, request.to, "recipient-unknown");
+  return request.harness === undefined
+    ? { to }
+    : { session: harnessSession(crews, to, request.harness).name, to };
 }
 
 /**

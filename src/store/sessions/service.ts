@@ -10,7 +10,6 @@ import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import {
   crewLead,
-  crewSessions,
   moveSession,
   nextSessionName,
   promoteSession,
@@ -19,7 +18,7 @@ import {
 } from "../../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
 import { updateRegistry } from "../../registry/store.ts";
-import { registeredRecipient } from "../addresses.ts";
+import { harnessSession, registeredRecipient } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
 import { type CrewState, crewState, takeInbox } from "../messages/messages.ts";
@@ -457,13 +456,7 @@ function promoted(
     return [record];
   }
   const { harness } = request;
-  return request.crews.map((crew) => {
-    const record = crewSessions(crews, crew).find((session) => session.harness === harness);
-    if (record === undefined) {
-      throw new ReasonedStoreError("session-missing", `${crew} has no ${harness} session`);
-    }
-    return record;
-  });
+  return request.crews.map((crew) => harnessSession(crews, crew, harness));
 }
 
 /**

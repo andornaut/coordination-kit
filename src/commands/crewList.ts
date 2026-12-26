@@ -22,6 +22,7 @@ import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listApps } from "../work/apps.ts";
+import { HARNESS_OPTIONS, harnessName, text } from "./args.ts";
 import { crewListText } from "./crewText.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -106,12 +107,15 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
   }
 }
 
-/** Each configured crew, or those `addresses` name, with its launch facts and its sessions. */
+/**
+ * Each configured crew, or those `addresses` name, with its launch facts and its sessions. With
+ * `harness`, only its sessions and the crews that have one.
+ */
 function crewList(
   layout: Layout,
   registry: Registry,
   env: NodeJS.ProcessEnv,
-  addresses: readonly string[],
+  { addresses, harness }: { addresses: readonly string[]; harness: Harness | undefined },
 ): CrewList {
   const root = realpathSync(layout.root);
   const { apps } = layout.config;
@@ -119,8 +123,7 @@ function crewList(
   const branches = new Map(listApps(git, layout).map((app) => [app.id, app.branch]));
   const keys =
     addresses.length === 0 ? crewKeys(layout.config).sort() : resolveTargetList(apps, addresses);
-  const listed = new Set(keys.map((key) => splitCrewKey(key).app));
-  const crews = keys.map((key): CrewListEntry => {
+  const all = keys.map((key): CrewListEntry => {
     const { app, crew } = splitCrewKey(key);
     const entry = apps[app]!;
     return {
@@ -146,9 +149,19 @@ function crewList(
       short: entry.short,
     };
   });
+  const crews =
+    harness === undefined
+      ? all
+      : all
+          .map((crew) => ({
+            ...crew,
+            sessions: crew.sessions.filter((session) => session.harness === harness),
+          }))
+          .filter(({ sessions }) => sessions.length > 0);
+  const listed = new Set(crews.map(({ app }) => app));
   return {
     apps: Object.keys(apps)
-      .filter((app) => addresses.length === 0 || listed.has(app))
+      .filter((app) => (addresses.length === 0 && harness === undefined) || listed.has(app))
       .sort()
       .map((app) => ({
         app,
@@ -173,8 +186,14 @@ function crewList(
 
 export const crewListCommand: Handler = storeVerb(
   "crew list",
-  {},
-  ({ env, layout }, _values, addresses) => crewList(layout, readRegistry(layout), env, addresses),
+  HARNESS_OPTIONS,
+  ({ env, layout }, values, addresses) => {
+    const harness = text(values, "harness");
+    return crewList(layout, readRegistry(layout), env, {
+      addresses,
+      harness: harness === undefined ? undefined : harnessName(harness),
+    });
+  },
   crewListText,
   ["[ADDRESS...]"],
 );

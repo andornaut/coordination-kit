@@ -1,6 +1,8 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
+import { HARNESSES } from "../registry/schema.ts";
+import { HARNESS_OPTIONS } from "./args.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
@@ -23,6 +25,7 @@ import {
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
 const BINARY = "coordination-kit";
+const HARNESS_NAMES = HARNESSES.join("|");
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
   app: "ID",
@@ -68,16 +71,22 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to|session", "from?", "key?", "body|body-file", "link?", "fyi?"],
-      ["workspace", "to=ADDRESS|session?", "key?", "body|body-file", "link?", "fyi?"],
+      ["to|session", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"],
+      ["workspace", "to=ADDRESS|session?", "harness?", "key?", "body|body-file", "link?", "fyi?"],
     ],
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your crew, the operator or --from to a crew, an item or one session, " +
-      "then attempt its wake; --fyi marks it as information only, which wakes nobody and closes " +
+      "then attempt its wake; --to with --harness means the crew's first " +
+      "session of that harness; --fyi marks it as information only, which wakes nobody and closes " +
       "when read; --workspace sends to the root at PATH on this machine, by default to the " +
       "default crew of its app at the root; --body-file - reads stdin; exit 3 is a permanent refusal",
-    values: { session: "NAME", to: "ADDRESS|APP:WORK_ID", workspace: "PATH" },
+    values: {
+      harness: HARNESS_NAMES,
+      session: "NAME",
+      to: "ADDRESS|APP:WORK_ID",
+      workspace: "PATH",
+    },
   },
   "msg inbox": INBOX,
   "msg show": {
@@ -144,7 +153,7 @@ export const SPECS = {
       "join this session to a crew or resume its membership, record its start and print the rules " +
       "for its work; with --harness and --conversation, join another session; --instructions " +
       "prints only the rules",
-    values: { conversation: "ID", harness: "claude|codex|pi|pi-roam|vibe" },
+    values: { conversation: "ID", harness: HARNESS_NAMES },
   },
   "crew leave": {
     forms: [["[SESSION]"]],
@@ -157,21 +166,23 @@ export const SPECS = {
     summary:
       "make a session the lead of its crew; with --harness, the first session of that harness in " +
       "every crew of each app (APP) and in each crew (APP/CREW) named",
-    values: { harness: "claude|codex|pi|pi-roam|vibe", session: "NAME" },
+    values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "crew list": {
-    forms: [["[ADDRESS...]"]],
-    options: {},
+    forms: [["[ADDRESS...]", "harness?"]],
+    options: HARNESS_OPTIONS,
     summary:
       "list crews with their sessions, each session's harness and which one leads; of every crew, " +
-      "or of the apps (APP) and crews (APP/CREW) named; needs no session",
+      "or of the apps (APP) and crews (APP/CREW) named; --harness lists only its sessions; needs no session",
+    values: { harness: HARNESS_NAMES },
   },
   "crew check": {
-    forms: [["[CREW...]"]],
-    options: {},
+    forms: [["[CREW...]", "harness?"]],
+    options: HARNESS_OPTIONS,
     summary:
-      "show whether each session's conversation exists on its harness and whether it runs; exit 1 " +
-      "only when the Codex control socket does not answer",
+      "show whether each session's conversation exists on its harness and whether it runs, for " +
+      "--harness only its sessions; exit 1 only when the Codex control socket does not answer",
+    values: { harness: HARNESS_NAMES },
   },
   "crew add": {
     forms: [["APP/NEW"]],
