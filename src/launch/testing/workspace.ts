@@ -268,8 +268,9 @@ export function workspace(
   };
   return {
     ck,
-    /** The frontend of the session NAME. */
-    frontend: (name: string) => frontends.findLast(({ pane }) => pane.window === name)!,
+    /** The frontend of the session NAME, by the marker of its pane. */
+    frontend: (name: string) =>
+      frontends.findLast(({ pane }) => (pane.name || pane.window) === name)!,
     frontends,
     clock,
     launches: () =>

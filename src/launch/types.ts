@@ -113,6 +113,8 @@ export interface StartupMessage {
 /** One planned or observed session. */
 export interface Session {
   name: string;
+  /** What its harness and its tmux window call it. */
+  title: string;
   address: string;
   lead: boolean;
   harness: Harness;

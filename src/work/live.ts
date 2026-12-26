@@ -3,12 +3,12 @@
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
 import type { ForgeCi } from "../adapters/forge/index.ts";
-import { unknownSession } from "../core/address.ts";
+import { sessionNamer } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import type { GitRunner } from "../core/git.ts";
-import type { Registry } from "../registry/schema.ts";
+import type { Harness, Registry } from "../registry/schema.ts";
 import { leadAt, sessionNamed } from "../registry/sessions.ts";
-import { registeredRecipient } from "../store/addresses.ts";
+import { oneSession, registeredRecipient } from "../store/addresses.ts";
 import { openStore, registry, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { wakeOwner } from "../store/messages/service.ts";
@@ -263,55 +263,42 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
 }
 
 /**
- * The session a take assigns the item to: the caller, or the one `--session` names for the
- * operator, a session of the project at `.` or one of the owner role.
+ * The session a take assigns the item to: the caller. For the operator, and with `harness` also for
+ * a session of the project at `.` or of the owner role, a session of the owner role; see
+ * `oneSession`.
  */
 function taker(
   context: WorkContext,
   at: Target,
-  name: string | undefined,
+  harness: Harness | undefined,
 ): {
   readonly actor: Actor;
   readonly session: Taker;
 } {
-  if (name === undefined) {
-    const actor = callerFor(context, at);
-    if (isOperator(actor)) {
-      throw new ReasonedStoreError(
-        "session-required",
-        "run work take in an agent session, or name one from a plain shell with --session NAME",
-      );
-    }
-    const { session } = actor as SessionActor;
+  const actor = identifyCaller(at.registry, context.env, context.layout);
+  if (harness === undefined && !isOperator(actor)) {
+    const { session } = callerFor(context, at) as SessionActor;
     return { actor, session: sessionNamed(at.registry, session)! };
   }
-  const actor = identifyCaller(at.registry, context.env, context.layout);
   if (actor.address !== at.owner) {
     rootCaller(context.layout, actor);
   }
-  const session = sessionNamed(at.registry, name);
-  if (session === undefined) {
-    throw new ReasonedStoreError("session-unknown", reasonLine(unknownSession(name)));
-  }
-  if (session.address !== at.owner) {
-    throw new StoreError("owner-mismatch");
-  }
-  return { actor, session };
+  return { actor, session: oneSession(at.registry, at.owner, harness) };
 }
 
 /**
- * `work take`: assign a proposed or approved item to the caller, or to the session `--session`
- * names. The first take starts the item and approves a proposed one. An item another session has is
+ * `work take`: assign a proposed or approved item to the caller, or to the owner role's session on
+ * `harness`. The first take starts the item and approves a proposed one. An item another session has is
  * `work-taken` while that session runs and `work-assignee-unknown` when that cannot be told;
  * `reassign` takes it anyway.
  */
 export async function workTake(
   context: WorkContext,
   item: ItemRef,
-  input: { readonly parent?: string; readonly session?: string; readonly reassign?: boolean } = {},
+  input: { readonly parent?: string; readonly harness?: Harness; readonly reassign?: boolean } = {},
 ) {
   const at = target(context, item);
-  const { actor, session } = taker(context, at, input.session);
+  const { actor, session } = taker(context, at, input.harness);
   requireStatus(at, OPEN_STATUSES, "work-not-open");
   let parent: { id: string; project: Project } | null = null;
   if (input.parent !== undefined) {
@@ -335,7 +322,7 @@ export async function workTake(
     if (mayHold(running)) {
       throw new ReasonedStoreError(
         running === null ? "work-assignee-unknown" : "work-taken",
-        reasonLine(holder.session),
+        reasonLine(sessionNamer(at.registry.sessions)(holder.session)),
       );
     }
   }
@@ -386,7 +373,8 @@ export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
       !isOperator(actor) &&
       holder.session !== (actor as SessionActor).session
     ) {
-      throw new ReasonedStoreError("work-taken", reasonLine(holder.session));
+      const holding = sessionNamer(at.registry.sessions)(holder.session);
+      throw new ReasonedStoreError("work-taken", reasonLine(holding));
     }
     return output(at, dropWork(store, actor, { ref: at.ref }));
   });

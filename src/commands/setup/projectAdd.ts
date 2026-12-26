@@ -19,6 +19,7 @@ import { callerIn, rootCaller } from "../../store/sessions/identity.ts";
 import { Usage, type Values } from "../args.ts";
 import { withUnchangedConfig, writeConfig } from "../configEdit.ts";
 import { interruptedMove, type MoveOutput, moveProjects, projectsAt } from "../move.ts";
+import type { SessionLookup } from "../sessionLookup.ts";
 import { moveCommit, moveText } from "../sessionText.ts";
 import { storeVerb } from "../store/context.ts";
 import { workspaceLayout } from "../store/messages.ts";
@@ -230,7 +231,7 @@ async function bringProjects(
   };
 }
 
-function projectAddText(result: ProjectAddOutput): string {
+function projectAddText(result: ProjectAddOutput, find: SessionLookup): string {
   const { moved, projects } = result;
   if (moved === null) {
     return addedText(result);
@@ -239,7 +240,7 @@ function projectAddText(result: ProjectAddOutput): string {
     ({ project }) => !moved.projects.some((other) => other.project === project),
   );
   return (
-    moveText(moved) +
+    moveText(moved, find) +
     (rest.length === 0
       ? ""
       : addedText({

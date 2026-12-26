@@ -11,6 +11,7 @@ import type {
   workTake,
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
+import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
 /** Whether `work list` left out items of other projects; kept out of the JSON report. */
 export const otherProjects = Symbol("otherProjects");
@@ -78,8 +79,7 @@ function syncCauses(project: string, sync: SyncNote | null): string[] {
     : unsyncedCauses(project, sync);
 }
 
-const noticeLine = ({ recipient, session }: NonNullable<Written["notice"]>) =>
-  `Sent ${session ?? recipient} a message about it`;
+const noticeLine = (recipient: string) => `Sent ${recipient} a message about it`;
 
 /** The text of a change: its line, then the notice, the sync and the next command. */
 function changed(result: Written, line: string): Rendered {
@@ -87,7 +87,7 @@ function changed(result: Written, line: string): Rendered {
   return withCauses(
     [
       line,
-      ...(notice === undefined ? [] : [noticeLine(notice)]),
+      ...(notice === undefined ? [] : [noticeLine(notice.recipient)]),
       ...syncLines(sync),
       ...nextLine(next),
     ],
@@ -124,12 +124,16 @@ function afterChange(next: string | null, { path }: { readonly path: string }): 
     : next;
 }
 
-export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): Rendered {
+export function takeText(
+  result: Awaited<ReturnType<typeof workTake>> & Synced,
+  find: SessionLookup,
+): Rendered {
   const { assignee, duplicate, next, notice, project, sync, workFile } = result;
+  const taker = shownSession(find, assignee!.session);
   return withCauses(
     [
-      `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
-      ...(notice === undefined ? [] : [noticeLine(notice)]),
+      `${taker} ${duplicate ? "already has" : "has"} ${name(result)}`,
+      ...(notice === undefined ? [] : [noticeLine(taker)]),
       ...worktreeLines(result),
       ...syncLines(sync),
       ...nextLine(afterChange(next, workFile)),
@@ -195,7 +199,10 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
   );
 }
 
-export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
+export function showText(
+  result: Awaited<ReturnType<typeof workShow>>,
+  find: SessionLookup,
+): string {
   const { assignee, owner, record, workFile } = result;
   const title = workFile?.title ?? null;
   const running = { false: ", which is stopped", null: ", which may be running", true: "" };
@@ -219,7 +226,9 @@ export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
           ...(record.block.owner === null ? [] : [`For ${record.block.owner} to clear`]),
         ]),
     ...(record?.parent == null ? [] : [`Parent: ${record.parent.repository}:${record.parent.id}`]),
-    ...(assignee === null ? [] : [`Session: ${assignee.session}${running[`${assignee.running}`]}`]),
+    ...(assignee === null
+      ? []
+      : [`Session: ${shownSession(find, assignee.session)}${running[`${assignee.running}`]}`]),
     ...worktreeLines(result),
   ]);
 }
@@ -227,13 +236,20 @@ export function showText(result: Awaited<ReturnType<typeof workShow>>): string {
 /** The payload fields of the work events that say more than the event's kind, in this order. */
 const EVENT_FIELDS = ["session", "status", "successors", "reason", "summary", "evidence"];
 
-export function historyText(result: Awaited<ReturnType<typeof workHistoryOf>>): string {
+export function historyText(
+  result: Awaited<ReturnType<typeof workHistoryOf>>,
+  find: SessionLookup,
+): string {
   return textOf([
     `${counted(result.events.length, "event")} of ${name(result)}`,
     ...result.events.map(({ actor, at, kind, payload }) => {
       const details = EVENT_FIELDS.flatMap((field) => {
         const value = payload[field];
-        return value == null ? [] : [Array.isArray(value) ? value.join(", ") : String(value)];
+        if (value == null) {
+          return [];
+        }
+        const said = Array.isArray(value) ? value.join(", ") : String(value);
+        return [field === "session" ? shownSession(find, said) : said];
       });
       const by = actor === null ? "" : ` by ${actor}`;
       const said = details.length === 0 ? "" : `: ${oneLine(details.join("; "))}`;
@@ -291,7 +307,7 @@ interface Listing {
  * The count, with the TEXT the items match, one line per item, then what could not be read and
  * whether other projects are left out.
  */
-export function listText(result: Listing): string {
+export function listText(result: Listing, find: SessionLookup): string {
   const matching = result.query == null ? "" : ` matching ${JSON.stringify(result.query)}`;
   return textOf([
     `${counted(result.items.length, "work item")}${matching}`,
@@ -303,7 +319,9 @@ export function listText(result: Listing): string {
         ...(blocked ? ["blocked"] : []),
         ...(assignee === null
           ? []
-          : [`${assignee.session}${assignee.running === false ? " (stopped)" : ""}`]),
+          : [
+              `${shownSession(find, assignee.session)}${assignee.running === false ? ", stopped" : ""}`,
+            ]),
       ];
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),

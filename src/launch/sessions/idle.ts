@@ -1,9 +1,11 @@
 // The one rule by which `session stop`, `session restart` and `session regroup` wait for sessions:
 // each is acted on as soon as it is idle, and one that stays busy is left alone.
+import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { idleObstacle, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
 import { classifyPane, PROMPT_REASONS } from "../panes/prompt.ts";
+import { sessionEntry } from "../sessionList.ts";
 import type { Ports, Session, WorkspaceSettings } from "../types.ts";
 import { type SessionContext, sessionContext } from "./context.ts";
 import { CODEX_NOT_IDLE, codexTarget, DETACHED } from "./grouping.ts";
@@ -234,7 +236,7 @@ export async function actWhenIdle<T>(
       if (waited >= NOTICE_MS) {
         for (const name of pending().filter((other) => !noticed.has(other))) {
           noticed.add(name);
-          ports.notice?.(`waiting for ${name}`);
+          ports.notice?.(`waiting for ${sessionLabel(sessionEntry(context.sessionList, name))}`);
         }
       }
       await clock.sleep(POLL_MS);

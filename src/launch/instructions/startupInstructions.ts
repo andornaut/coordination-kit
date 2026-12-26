@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { OPERATOR } from "../../core/address.ts";
+import { OPERATOR, sessionLabel, sessionNamer } from "../../core/address.ts";
 import { command } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
@@ -51,8 +51,8 @@ export function sessionsLine(sessionList: SessionList, name: string): string | n
   const others = roleEntry(sessionList, sessionEntry(sessionList, name).address)
     .sessions.filter((other) => other !== name)
     .map((other) => {
-      const { harness, lead } = sessionEntry(sessionList, other);
-      return `${other} (${harness}${lead ? ", lead" : ""})`;
+      const { address, harness, lead } = sessionEntry(sessionList, other);
+      return `${address} (${harness}${lead ? ", lead" : ""})`;
     });
   return others.length ? `${SESSIONS_LINE}${others.join(", ")}.` : null;
 }
@@ -72,18 +72,19 @@ export function startupInstructions(
 ): StartupInstructions {
   const { root, stateDir } = workspaceLayout(sessionList);
   const { conversation, cwd, harness, lead, name } = session;
+  const labelOf = sessionNamer(Object.values(sessionList.sessions));
   const role = roleEntry(sessionList, session.address);
   const kit = (args: string) => kitCommand(root, ports, args);
   const delivery = deliverySources(root, sessionList, settings).length
     ? installedCli(root, deliveryCli)
     : null;
   const others = sessionsLine(sessionList, name);
-  const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
+  const taken = lost.map(({ item, session: taker }) => `${item} by ${labelOf(taker)}`);
   const facts = [
-    `Session ${name} of role ${role.address}, on ${harness}. It has joined the role: do not run session join.`,
+    `You are the session ${sessionLabel(session)}. It has joined the role: do not run session join.`,
     lead
       ? "You lead the role: its messages come to you, unless they name another session or its item."
-      : `${role.sessions[0]} leads the role, and the role's messages go there.`,
+      : `${labelOf(role.sessions[0]!)} leads the role, and the role's messages go there.`,
     ...(others === null ? [] : [others]),
     `Working directory: ${cwd}`,
     `Permission mode: ${harnessMode(settings, harness)}.`,
@@ -94,9 +95,7 @@ export function startupInstructions(
         ]
       : []),
     `Your work items: ${items.join(", ") || "none"}.`,
-    ...(taken.length
-      ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
-      : []),
+    ...(taken.length ? [`Taken from you since your last start: ${taken.join(", ")}.`] : []),
     "",
     `Coordination Kit, for messages, questions, work items and sessions: ${kit("help")}`,
     ...(delivery !== null && "cli" in delivery

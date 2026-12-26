@@ -301,7 +301,7 @@ export function takeWork(
       return { duplicate: true, record: existing! };
     }
     if ((holder?.session ?? null) !== input.holder) {
-      throw new ReasonedStoreError("work-taken", reasonLine(holder?.session ?? "nobody"));
+      throw new ReasonedStoreError("work-taken", "its session changed meanwhile; run it again");
     }
     if (existing?.startedAt == null) {
       store.record({

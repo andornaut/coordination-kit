@@ -124,11 +124,12 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       ),
       sessions: Object.fromEntries(
         state.roles.flatMap(
-          ({ address, claudeLaunchCwd, codexNativeCwd, cwd, project, sessions }) =>
+          ({ address, base, claudeLaunchCwd, codexNativeCwd, cwd, project, sessions }) =>
             sessions.map((member, index) => [
               member.name,
               {
                 ...structuredClone(member),
+                title: base,
                 address,
                 project,
                 lead: index === 0,

@@ -1,5 +1,6 @@
 // `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
+import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
@@ -18,7 +19,7 @@ import type { Report } from "../report.ts";
 import { selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
-import { callersOf, detachedCli, runDetached } from "./grouping.ts";
+import { callersOf, detachedCli, runDetachedFor } from "./grouping.ts";
 import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
@@ -317,15 +318,15 @@ export const byName = <S extends { name: string }>(results: S[]): Map<string, S>
   new Map(results.map((result) => [result.name, result]));
 
 /** A problem for each of SESSIONS whose Codex turn was not interrupted. */
-export const turnProblems = (sessions: Pick<StopResult, "name" | "turnReason">[]): Problem[] =>
-  sessions.flatMap(({ name, turnReason }) =>
-    turnReason === undefined
+export const turnProblems = (sessions: StopResult[]): Problem[] =>
+  sessions.flatMap((session) =>
+    session.turnReason === undefined
       ? []
       : [
           problem(
             "codex-turn-not-interrupted",
-            `a turn can still run in the Codex app server: ${turnReason}`,
-            name,
+            `a turn can still run in the Codex app server: ${session.turnReason}`,
+            sessionLabel(session),
           ),
         ],
   );
@@ -356,7 +357,7 @@ interface Ending<S> {
  * that neither waits for a lock that the other one holds, or for a turn that this command keeps
  * running.
  */
-export async function endSessions<S extends { name: string; state?: string }>(
+export async function endSessions<S extends SessionIdentity & { name: string; state?: string }>(
   context: SessionContext,
   verb: "restart" | "stop",
   request: StopRequest,
@@ -397,15 +398,14 @@ export async function endSessions<S extends { name: string; state?: string }>(
       ),
   });
   const finished = await finish(others, own.length > 0);
-  const sessions = byName<{ name: string; state?: string }>(results);
+  const sessions = byName<SessionIdentity & { name: string; state?: string }>(results);
   let { detachedOutput } = finished;
-  if (own.length) {
-    const args = ["session", verb, ...own.flatMap((name) => ["--session", name])];
+  for (const name of own) {
     try {
-      detachedOutput = runDetached(ports, root, [...args, ...(request.now ? ["--now"] : [])]);
-      own.forEach((name) => sessions.set(name, { ...labelOf(name), state: "scheduled" }));
+      detachedOutput = runDetachedFor(context, verb, name, ...(request.now ? ["--now"] : []));
+      sessions.set(name, { ...labelOf(name), state: "scheduled" });
     } catch (error) {
-      own.forEach((name) => sessions.set(name, blocked(name, errorMessage(error))));
+      sessions.set(name, blocked(name, errorMessage(error)));
     }
   }
   const all = names.map((name) => sessions.get(name)!);

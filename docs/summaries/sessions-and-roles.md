@@ -30,11 +30,12 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 
 ### Names
 
-- A session has one name in tmux, the Claude app, Codex, Pi and Pi Roam (wk-0016, wk-0022). Vibe has only
-  the window name ([session names](../design/architecture.md#session-identity)).
-- The first session has the role's plain name, and later ones add their harness (ck-0287). A name has no
+- A session has one title in tmux, the Claude app, Codex, Pi and Pi Roam (wk-0016, wk-0022). Vibe has only
+  the window title ([session names](../design/architecture.md#session-identity)).
+- The title is the role's plain name. A role has one session per harness, so commands and text name a session by role
+  and harness, and the registry's unique key stays internal (ck-0291). A title has no
   workspace prefix, because the Claude app groups sessions by workspace already (wk-0015).
-- A session keeps its name through a restart
+- A session keeps its key through a restart
   (wk-0028).
 - The suffix of the tmux sessions is `tmuxSessionSuffix` (wk-0010), else it is derived from the root's
   directory name ([tmuxSessionSuffix](../reference/configuration.md#launch)). The user decided

@@ -133,28 +133,41 @@ export function splitAddress(key: string): Address {
     : { project: key.slice(0, at), role: key.slice(at + 1) };
 }
 
-/** A session as the refusal of its name given for an address needs it. */
-interface NamedSession {
-  readonly name: string;
+/**
+ * What identifies a session for a reader: a role has at most one session of each harness. The name
+ * of a session in the registry is an internal key.
+ */
+export interface SessionIdentity {
   readonly address: string;
+  readonly harness: string;
 }
+
+/** A session as texts show it, such as `ada/art (codex)`. */
+export const sessionLabel = ({ address, harness }: SessionIdentity): string =>
+  `${address} (${harness})`;
+
+/**
+ * How texts show the session that has a key of `sessions`. A session that left its role shows as
+ * its key, all that the record of it holds.
+ */
+export function sessionNamer(
+  sessions: readonly (SessionIdentity & { readonly name: string })[],
+): (name: string) => string {
+  return (name) => {
+    const session = sessions.find((entry) => entry.name === name);
+    return session === undefined ? name : sessionLabel(session);
+  };
+}
+
+/** The arguments that name a session on a command line. */
+export const sessionArgs = ({ address, harness }: SessionIdentity): string =>
+  `${address} --harness ${harness}`;
 
 /**
  * Why `address`, which is well formed, names none of `roles`, the configured roles, and what to
- * give instead. Agents often give the name of one of `sessions`.
+ * give instead.
  */
-export function unknownAddress(
-  address: string,
-  roles: readonly string[],
-  sessions: readonly NamedSession[],
-): string {
-  const session = sessions.find(({ name }) => name === address);
-  if (session !== undefined) {
-    return (
-      `${address} is a session at ${session.address}: give that address, ` +
-      `or --session ${address} where the command takes it`
-    );
-  }
+export function unknownAddress(address: string, roles: readonly string[]): string {
   const { project, role } = splitAddress(address);
   const own = roles.filter((key) => splitAddress(key).project === project);
   if (own.length === 0) {
@@ -181,17 +194,16 @@ export function unknownSession(name: string): string {
 /**
  * The addresses an address targets: `PROJECT` is every role of the project, `PROJECT/ROLE` that one
  * role. Throws a malformed AddressError for a bad value and an unknown one for an unknown project
- * or role, which reads `sessions` to say so of the name of a session.
+ * or role.
  */
 export function resolveTargets(
   projects: Readonly<Record<string, ProjectRoles>>,
   address: string,
-  sessions: () => readonly NamedSession[],
 ): string[] {
   const { project, role } = parseAddress(address);
   const unknown = () => {
     const roles = Object.values(projects).flatMap((entry) => entry.roles);
-    return new AddressError(unknownAddress(address, roles, sessions()), "unknown");
+    return new AddressError(unknownAddress(address, roles), "unknown");
   };
   if (!Object.hasOwn(projects, project)) {
     throw unknown();
@@ -211,9 +223,8 @@ export function resolveTargets(
 export function resolveTargetList(
   projects: Readonly<Record<string, ProjectRoles>>,
   addresses: readonly string[],
-  sessions: () => readonly NamedSession[],
 ): string[] {
-  return [...new Set(addresses.flatMap((address) => resolveTargets(projects, address, sessions)))];
+  return [...new Set(addresses.flatMap((address) => resolveTargets(projects, address)))];
 }
 
 /**
@@ -224,9 +235,8 @@ export function resolveTargetList(
 export function resolveRecipient(
   projects: Readonly<Record<string, ProjectRoles>>,
   address: string,
-  sessions: () => readonly NamedSession[],
 ): string {
-  const [role] = resolveTargets(projects, address, sessions);
+  const [role] = resolveTargets(projects, address);
   const { project, role: named } = parseAddress(address);
   return named === null ? projects[project]!.defaultRole : role!;
 }

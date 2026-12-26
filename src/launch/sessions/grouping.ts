@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
@@ -140,19 +141,19 @@ export async function inspectGroup(context: SessionContext, session: Session): P
 
 /** A problem for each of SESSIONS whose group is not verified. */
 export function unverifiedGroupProblems(
-  sessions: Pick<Session, "group" | "name" | "regroup">[],
+  sessions: Pick<Session, "address" | "group" | "harness" | "regroup">[],
 ): Problem[] {
   return sessions
     .filter(({ group }) => group?.state === "unverified")
-    .map(({ group, name, regroup }) =>
+    .map(({ address, group, harness, regroup }) =>
       problem(
         "group-unverified",
         `the session's group in its project is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run session regroup --session ${name}`
+            : `Run session regroup ${sessionArgs({ address, harness })}`
         }`,
-        name,
+        sessionLabel({ address, harness }),
       ),
     );
 }
@@ -216,7 +217,7 @@ export function detachedCli(ports: SessionContext["ports"], root: string): strin
  * file that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached
  * shell runs it.
  */
-export function runDetached(ports: SessionContext["ports"], root: string, args: string[]): string {
+function runDetached(ports: SessionContext["ports"], root: string, args: string[]): string {
   const cli = detachedCli(ports, root);
   const output = detachedOutput(root);
   // The shell truncates this file, which is private from here on.
@@ -248,9 +249,17 @@ export function runDetached(ports: SessionContext["ports"], root: string, args: 
   return output;
 }
 
-/** Regroup the session NAME in a detached process, once it is idle. */
-export const scheduleRegroup = ({ ports, sessionList }: SessionContext, name: string): string =>
-  runDetached(ports, sessionList.root, ["session", "regroup", "--session", name]);
+/** Run `session VERB` with ARGS for the session NAME in a detached process. */
+export function runDetachedFor(
+  { ports, sessionList }: SessionContext,
+  verb: "regroup" | "restart" | "stop",
+  name: string,
+  ...args: string[]
+): string {
+  const { address, harness } = sessionEntry(sessionList, name);
+  const command = ["session", verb, address, "--harness", harness, ...args];
+  return runDetached(ports, sessionList.root, command);
+}
 
 /**
  * Whether SESSION is verified outside its working directory, where an interrupted command left it.

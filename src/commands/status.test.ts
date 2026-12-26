@@ -21,6 +21,7 @@ import { openQuestion } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { StoreError } from "../store/types.ts";
 import { cliAt } from "../testCli.ts";
+import { sessionLookup } from "./sessionLookup.ts";
 import { type Status, statusCommand } from "./status.ts";
 import { statusText } from "./statusText.ts";
 
@@ -318,7 +319,7 @@ describe("status", () => {
       const { out } = await run(root, [], IDLE, undefined, { CODEX_CONTROL_SOCKET: socket });
       const kit = `node ${ENTRY} --root ${root} session`;
       expect((JSON.parse(out) as Status).next).toEqual([
-        `${kit} remove sample-art`,
+        `${kit} remove ${GAME}/art --harness codex`,
         `${kit} start ${GAME}/art --harness codex`,
         `${kit} start`,
       ]);
@@ -396,7 +397,8 @@ describe("status", () => {
     const [message] = status.unread!;
     const wake = { ...message!.wake, outcome: "refused", reason: "session-not-running" } as const;
     const from = "coordination-kit/workspace";
-    const text = statusText({ ...status, unread: [{ ...message!, from, fromRoot: "/w", wake }] });
+    const unread = [{ ...message!, from, fromRoot: "/w", wake }];
+    const text = statusText({ ...status, unread }, sessionLookup(fixture));
     expect(text).toContain(
       `- ${UNREAD} from unknown session in /w to ${TECH_ADDRESS}, wake refused (session-not-running)\n`,
     );
@@ -415,12 +417,12 @@ describe("status", () => {
       "1 unread message",
       `- ${UNREAD} from SENDER to ${TECH_ADDRESS}`,
       "Sessions:",
-      `- sample-tech (claude, ${TECH_ADDRESS}, lead): stopped`,
+      `- ${TECH_ADDRESS} (claude, lead): stopped`,
       "Work:",
       `- ${GAME}: nothing deployed or tagged`,
       "Next:",
       `  ${kit} session start ${TECH_ADDRESS}`,
-      "warning: sample-tech: its harness has no such conversation (conversation-missing)",
+      `warning: ${TECH_ADDRESS} (claude): its harness has no such conversation (conversation-missing)`,
       "1 warning",
       "",
       "For agents:",
@@ -438,14 +440,28 @@ describe("status", () => {
       name: KIT,
     } as const;
     const branch = { at: "2026-12-25T11:00:00Z", worktree: null };
-    const text = statusText({
+    const shown: Status = {
       ...status,
       problems: [{ code: "delivery-unavailable", message: "no answer", subject: "delivery-kit" }],
       runner: { reason: "no answer", status: "unavailable" },
       sessions: [
         { ...facts, lead: true, pane: "%5", state: "live", waitsForAnswer: true },
-        { ...facts, lead: false, name: "kit-2", reason: "It runs elsewhere", state: "live" },
-        { ...facts, lead: false, name: "kit-3", reason: "A prompt waits", state: "blocked" },
+        {
+          ...facts,
+          lead: false,
+          harness: "codex",
+          name: "kit-2",
+          reason: "It runs elsewhere",
+          state: "live",
+        },
+        {
+          ...facts,
+          lead: false,
+          harness: "vibe",
+          name: "kit-3",
+          reason: "A prompt waits",
+          state: "blocked",
+        },
       ],
       wakes: { paused: true },
       work: [
@@ -485,7 +501,8 @@ describe("status", () => {
           shipsNext: null,
         },
       ],
-    });
+    };
+    const text = statusText(shown, sessionLookup(fixture));
     expect(text.split("\n").slice(0, -4)).toEqual([
       `Status of ${KIT}`,
       "Wakes are paused",
@@ -493,8 +510,8 @@ describe("status", () => {
       "No unread messages",
       "Sessions:",
       `- ${KIT} (claude, lead, pane %5): live, waits for the user's answer`,
-      `- kit-2 (claude, ${KIT}): live (It runs elsewhere)`,
-      `- kit-3 (claude, ${KIT}): blocked`,
+      `- ${KIT} (codex): live (It runs elsewhere)`,
+      `- ${KIT} (vibe): blocked`,
       `- ${KIT}: no session`,
       "Delivery runner: unknown",
       "Work:",

@@ -1,5 +1,6 @@
 // `session regroup`: put live sessions under their group in the Claude or Codex app, without a
 // restart.
+import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { namePrompt } from "../panes/prompt.ts";
@@ -15,7 +16,7 @@ import {
   isStranded,
   readLastRegroup,
   recordRegroup,
-  scheduleRegroup,
+  runDetachedFor,
 } from "./grouping.ts";
 import { actWhenIdle, busyReason, dialogReason } from "./idle.ts";
 import { instructMoved, NOT_RUNNING, unsentProblems } from "./launch.ts";
@@ -30,7 +31,7 @@ interface Outcome extends Regrouped {
   startupMessage?: StartupMessage;
 }
 
-interface Result extends Outcome {
+interface Result extends Outcome, SessionIdentity {
   name: string;
   harness: Harness;
 }
@@ -61,13 +62,13 @@ const skipped = (reason: string, group: Group): Regrouped => ({ action: "skipped
 /** Name the result, and record it for status unless nothing was to do. */
 function finish(context: SessionContext, name: string, regrouped: Outcome): Result {
   const { ports, sessionList, stateDir } = context;
-  const { conversation, harness } = sessionEntry(sessionList, name);
+  const { address, conversation, harness } = sessionEntry(sessionList, name);
   const { action, reason } = regrouped;
   const at = new Date(ports.now()).toISOString();
   if (action !== "unchanged" || readLastRegroup(stateDir, conversation)) {
     recordRegroup(stateDir, conversation, { at, action, ...(reason ? { reason } : {}) });
   }
-  return { name, harness, ...regrouped };
+  return { name, address, harness, ...regrouped };
 }
 
 /** The group of SESSION, which is live or stranded, when it has to be corrected, else its result. */
@@ -117,7 +118,7 @@ async function regroupSession(
   }
   const { group } = found;
   if (own) {
-    scheduleRegroup(context, name);
+    runDetachedFor(context, "regroup", name);
     const reason = "This session runs the command, so it is regrouped once it is idle";
     return { action: "scheduled", reason, group };
   }
@@ -147,11 +148,11 @@ async function regroup(context: SessionContext, name: string, own = false): Prom
 }
 
 function regroupProblems(results: Result[]): Problem[] {
-  return results.flatMap(({ action, name, reason, startupMessage }) => [
+  return results.flatMap(({ action, address, harness, reason, startupMessage }) => [
     ...(action === "skipped" || action === "failed"
-      ? [problem(`regroup-${action}`, String(reason), name)]
+      ? [problem(`regroup-${action}`, String(reason), sessionLabel({ address, harness }))]
       : []),
-    ...unsentProblems(name, startupMessage),
+    ...unsentProblems({ address, harness }, startupMessage),
   ]);
 }
 

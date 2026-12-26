@@ -83,14 +83,14 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   session!.state = "working";
   const began = clock.now();
   clock.at(began + 5000, () => (session!.state = "idle"));
-  const stopped = await run(stop, "--session", "ada");
+  const stopped = await run(stop, "--name", "ada");
   assert.equal(stopped.code, 0, JSON.stringify(stopped.report.problems));
   assert.ok(clock.now() - began >= 5000);
   assert.deepEqual(stopped.report.sessions, [
     { name: "ada", address: "ada", harness: "pi-roam", state: "stopped", endedBy: "archive" },
   ]);
   assert.equal(session!.state, "archived");
-  assert.equal((await run(stop, "--session", "ada")).report.sessions[0].action, "already-stopped");
+  assert.equal((await run(stop, "--name", "ada")).report.sessions[0].action, "already-stopped");
 
   session!.name = "renamed by the user";
   const restored = await run(start, ...ROAM);
@@ -99,7 +99,7 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   assert.ok(sent.length >= 1);
 
   session!.state = "working";
-  const now = await run(stop, "--session", "ada", "--now");
+  const now = await run(stop, "--name", "ada", "--now");
   assert.equal(now.report.sessions[0].interrupted, true);
 });
 
@@ -114,7 +114,7 @@ test("a server that is down or missing blocks the session", async (t) => {
     down.report.problems[0].message,
     /pi-roam plugin install "\$\(node \S+ --root \S+ harness extension pi-roam\)" --pi games$/,
   );
-  assert.equal((await run(stop, "--session", "ada")).code, 1);
+  assert.equal((await run(stop, "--name", "ada")).code, 1);
   roam.failure = "missing";
   const missing = (await run(readStatus)).report.problems[0].message;
   assert.match(

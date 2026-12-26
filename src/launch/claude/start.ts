@@ -25,8 +25,7 @@ import { FrontendExited, type PanePorts, StepFailed } from "./pane.ts";
 /** The outcome of an answered channels prompt. */
 const CONFIRMED = "channel prompt confirmed";
 
-interface PromptItem {
-  name: string;
+interface PromptItem extends Pick<StartResult, "address" | "harness" | "name"> {
   pane: string;
   /**
    * Answer the directory-trust prompt, or throw why not. Without it, the prompt blocks the session.
@@ -62,9 +61,7 @@ async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptIte
       return { ...item, done: true, blocked: errorMessage(error), problemCode };
     }
   }
-  return kind === "none"
-    ? item
-    : { ...item, done: true, blocked: promptReason(kind, item.name, true) };
+  return kind === "none" ? item : { ...item, done: true, blocked: promptReason(kind, item, true) };
 }
 
 export async function confirmChannelPrompts(
@@ -205,10 +202,14 @@ async function reachWorkingDirectory(
           : (ownCode ?? pane.session?.problemCode ?? "session-blocked"),
       reason: exited
         ? `The session ended before it ${launchCwd ? "reached its working directory" : "was ready"}. ` +
-          `Run ${startCommand(name)}`
+          `Run ${startCommand(result)}`
         : ownCode
           ? errorMessage(error)
-          : joinReasons(name, pane.session?.reason, unfinishedReason(errorMessage(error), name)),
+          : joinReasons(
+              result,
+              pane.session?.reason,
+              unfinishedReason(errorMessage(error), result),
+            ),
     };
   }
   const moved = { ...result };
@@ -237,7 +238,7 @@ export async function settleClaude(
   const prompts = await confirmChannelPrompts(
     context.ports,
     60000,
-    launched.flatMap(({ action, harness, launchCwd, name, pane, prompt, state }) => {
+    launched.flatMap(({ action, address, harness, launchCwd, name, pane, prompt, state }) => {
       const launching = ["continued", "created", "started"].includes(String(action));
       if (!launching || prompt !== undefined || harness !== "claude" || !pane) {
         return [];
@@ -248,9 +249,9 @@ export async function settleClaude(
         return [];
       }
       const directory = launchCwd ?? sessionEntry(sessionList, name).cwd;
-      const claude = openPane(context, { name, pane });
+      const claude = openPane(context, { address, harness, name, pane });
       const answerTrust = () => claude.answerTrust(trusts.get(harness)!, directory);
-      return [{ name, pane, answerTrust }];
+      return [{ address, harness, name, pane, answerTrust }];
     }),
   );
   return Promise.all(

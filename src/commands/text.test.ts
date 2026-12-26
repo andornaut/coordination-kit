@@ -53,13 +53,15 @@ describe("text output", () => {
       ),
     );
     await tech("msg", "list");
-    expect(await coordinator("msg", "show", id)).toContain("\nState: taken by archie-tech\n");
+    expect(await coordinator("msg", "show", id)).toContain(
+      `\nState: taken by ${TECH_ADDRESS} (claude)\n`,
+    );
     await tech("msg", "close", id);
     const history = await tech("msg", "history", TECH_ADDRESS);
     expect(history).toMatch(/^5 events\n/u);
-    expect(history).toContain(` game-coordinator sent ${id} to ${TECH_ADDRESS}\n`);
-    expect(history).toContain(` archie-tech took ${id}, `);
-    expect(history).toContain(` archie-tech closed ${id}\n`);
+    expect(history).toContain(` game-coordinator (claude) sent ${id} to ${TECH_ADDRESS}\n`);
+    expect(history).toContain(` ${TECH_ADDRESS} (claude) took ${id}, `);
+    expect(history).toContain(` ${TECH_ADDRESS} (claude) closed ${id}\n`);
   });
 
   it("prints questions on lines that recorded text cannot break", async () => {
@@ -99,23 +101,21 @@ describe("text output", () => {
     const { coordinator, operator, root, stranger, tech } = setup();
     const rules = `\nFor agents:\n${WORK_INSTRUCTIONS}`;
     expect(await tech("session", "join")).toBe(
-      `Already a member of ${TECH_ADDRESS} as archie-tech, its lead\n${rules}`,
+      `Already a member of ${TECH_ADDRESS} as its claude session, the lead\n${rules}`,
     );
     await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Go.");
     expect(await tech("session", "join")).toContain("\nWaiting: 1 message\nNext: msg list\n");
     expect(await stranger("session", "join", TECH_ADDRESS)).toBe(
-      `Joined ${TECH_ADDRESS} as archie-tech-pi\nWaiting: 1 message\nNext: msg list\n${rules}`,
+      `Joined ${TECH_ADDRESS} as its pi session\nWaiting: 1 message\nNext: msg list\n${rules}`,
     );
     // Sessions of one role write to each other, and the reply names the session.
-    await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");
+    await stranger("msg", "send", "--to", TECH_ADDRESS, "--harness", "claude", "--body", "Ready?");
     expect(await tech("msg", "list", "--peek")).toContain(
-      `\nFrom: archie-tech-pi of ${TECH_ADDRESS} (verified)\n` +
-        "Reply: msg send --session archie-tech-pi --body TEXT\n",
+      `\nFrom: ${TECH_ADDRESS} (pi), verified\n` +
+        `Reply: msg send --to ${TECH_ADDRESS} --harness pi --body TEXT\n`,
     );
     const roles = await operator("session", "list");
-    expect(roles).toContain(
-      `- ${TECH_ADDRESS}, default: archie-tech (claude, lead), archie-tech-pi (pi)\n`,
-    );
+    expect(roles).toContain(`- ${TECH_ADDRESS}, default: claude (lead), pi\n`);
     expect(roles).not.toMatch(UUID);
     expect(await operator("wake", "pause")).toBe(
       "Wakes are paused; messages are still stored\nNext: wake resume\n",
@@ -124,16 +124,18 @@ describe("text output", () => {
     expect(await operator("wake", "resume")).toBe(
       `Wakes are on\n${TECH_ADDRESS} sees its messages when it next reads them\n`,
     );
+    await tech("msg", "list");
     const config = join(root, "coordination-kit.json");
     const renamed = await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`);
     expect(renamed).toContain(
-      `Renamed role ${TECH_ADDRESS} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
-        `Session archie-tech-pi is now archie-eng-pi\nCreated ${join(root, "AGENTS.md")}\n`,
+      `Renamed role ${TECH_ADDRESS} to ${GAME}/eng\nCreated ${join(root, "AGENTS.md")}\n`,
     );
     expect(renamed.endsWith(`\nNext: commit ${config}\n`)).toBe(true);
     expect(await tech("session", "remove")).toBe(
-      `Removed session archie-eng from ${GAME}/eng\nThe role's lead is archie-eng-pi\n`,
+      `Removed the session ${GAME}/eng (claude)\nThe lead is ${GAME}/eng (pi)\n`,
     );
+    // Of a session that left, the events hold only its key.
+    expect(await operator("msg", "history", `${GAME}/eng`)).toContain(" archie-eng took ");
     expect(await operator("project", "remove", "art-kit")).toBe(
       `Removed project art-kit\nNext: commit ${config}\n`,
     );
@@ -179,13 +181,16 @@ describe("text output", () => {
       status: reason === null ? "available" : "unavailable",
     });
     expect(
-      listText({
-        projects: [project("sample-game", null), project("sample-kit", "project-path-missing")],
-        complete: false,
-        items: [],
-        [otherProjects]: false,
-        store: { reason: "journal-corrupt", status: "unavailable" },
-      }),
+      listText(
+        {
+          projects: [project("sample-game", null), project("sample-kit", "project-path-missing")],
+          complete: false,
+          items: [],
+          [otherProjects]: false,
+          store: { reason: "journal-corrupt", status: "unavailable" },
+        },
+        () => undefined,
+      ),
     ).toBe(
       "No work items\n" +
         "Incomplete: could not read sample-kit (project-path-missing), the store (journal-corrupt)\n",
@@ -216,16 +221,18 @@ describe("text output", () => {
       `1 work item matching "An item"\n- ${item} approved: An item\n${hint}`,
     );
     expect(await work("take", "sk-0001", "--parent", "sample-game:sg-0001")).toMatch(
-      new RegExp(`^${KIT} has ${item}\\nNext: git -C \\S+ worktree add `),
+      new RegExp(`^${KIT} \\(claude\\) has ${item}\\nNext: git -C \\S+ worktree add `),
     );
-    expect(await work("take", "sk-0001")).toMatch(new RegExp(`^${KIT} already has ${item}\\n`));
+    expect(await work("take", "sk-0001")).toMatch(
+      new RegExp(`^${KIT} \\(claude\\) already has ${item}\\n`),
+    );
     expect(await work("block", "sk-0001", "--reason", "Waits", "--owner", parent)).toBe(
       `${item} is blocked: Waits\nSent ${parent} a message about it\nNext: work unblock ${item}\n`,
     );
     expect(await work("show", "sk-0001")).toBe(
       `${item}: An item\nWork file: docs/work/sk-0001.md, approved\nOwner: ${KIT}\n` +
         `State: blocked\nBlocked: Waits\nFor ${parent} to clear\nParent: sample-game:sg-0001\n` +
-        `Session: ${KIT}, which is stopped\n`,
+        `Session: ${KIT} (claude), which is stopped\n`,
     );
     const close =
       "Next: push status: done in docs/work/sk-0001.md on the default branch, " +

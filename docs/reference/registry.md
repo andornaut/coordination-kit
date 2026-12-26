@@ -14,7 +14,7 @@
 - `address` is `PROJECT` for a project with one role and `PROJECT/ROLE` otherwise. It must be that of a
   [configured role](configuration.md#projects-and-roles) (`registry-role-unconfigured` otherwise,
   naming it). The [reserved addresses](configuration.md#projects-and-roles) are refused.
-- `name` is the role's base, else `BASE-HARNESS` when another session has that. The base is the project ID for a
+- `name` is the session's [key](commands.md#sessions): the role's base, else `BASE-HARNESS` when another session has that. The base is the project ID for a
   project with one role and `SHORT-ROLE` for a project with several. It stays until the session is removed
   or a rename changes the base.
 - A session's working directory is derived from the configuration, never stored; see

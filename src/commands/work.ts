@@ -46,6 +46,7 @@ import {
 import { roleAddress } from "../workfiles/owner.ts";
 import {
   duration,
+  harnessName,
   incompleteFailure,
   isoInstant,
   type Outcome,
@@ -57,6 +58,7 @@ import {
   verbFamily,
   wellFormed,
 } from "./args.ts";
+import type { SessionLookup } from "./sessionLookup.ts";
 import {
   blockText,
   closeText,
@@ -77,9 +79,9 @@ export const WORK_NEW_OPTIONS = {
   title: { type: "string" },
 } as const;
 export const WORK_TAKE_OPTIONS = {
+  harness: { type: "string" },
   parent: { type: "string" },
   reassign: { type: "boolean" },
-  session: { type: "string" },
 } as const;
 export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
@@ -119,7 +121,7 @@ function verb<Result>(
   command: string,
   options: Options,
   action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
-  render: (result: Result) => string | Rendered,
+  render: (result: Result, find: SessionLookup) => string | Rendered,
   outcome?: (result: Result) => Outcome,
 ) {
   return work(
@@ -131,7 +133,7 @@ function verb<Result>(
         values,
         resolveItem(context.git, context.projects, context.cwd, workRef("WORK", id!)),
       ),
-    render as (result: unknown) => string | Rendered,
+    render as (result: unknown, find: SessionLookup) => string | Rendered,
     ["WORK"],
     outcome,
   );
@@ -147,7 +149,7 @@ function transition<Result extends object>(
   command: string,
   options: Options,
   action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
-  render: (result: Result & Synced) => string | Rendered,
+  render: (result: Result & Synced, find: SessionLookup) => string | Rendered,
   outcome?: (result: Result) => Outcome,
 ) {
   return verb<Result & Synced>(
@@ -232,11 +234,11 @@ export const workTake = transition(
   WORK_TAKE_OPTIONS,
   (context, values, item) => {
     const parent = text(values, "parent");
-    const session = text(values, "session");
+    const harness = text(values, "harness");
     return takeFile(context, item, {
+      ...(harness === undefined ? {} : { harness: harnessName(harness) }),
       ...(parent === undefined ? {} : { parent: workRef("--parent", parent) }),
       reassign: values.reassign === true,
-      ...(session === undefined ? {} : { session }),
     });
   },
   takeText,

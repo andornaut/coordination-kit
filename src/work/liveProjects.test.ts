@@ -68,14 +68,7 @@ describe("projects sharing one checkout", () => {
       [KIT, ""],
     ]);
     const io = liveIo(fixture, join(fixture.root, "projects/alpha"));
-    const taken = await main(io, [
-      "--format=json",
-      "work",
-      "take",
-      "al-0001",
-      "--session",
-      "alpha",
-    ]);
+    const taken = await main(io, ["--format=json", "work", "take", "al-0001"]);
     expect(taken, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toMatchObject({
       project: "alpha",
@@ -88,9 +81,7 @@ describe("projects sharing one checkout", () => {
       '{"error":"work-file-missing","reason":"projects/beta/docs/work/al-0001.md is not committed ' +
         'on branch main of project beta; a work file counts once it is committed there"}\n',
     );
-    expect(
-      (await workTake(alpha, itemOf(alpha, "beta", "be-0001"), { session: "beta" })).project,
-    ).toBe("beta");
+    expect((await workTake(alpha, itemOf(alpha, "beta", "be-0001"))).project).toBe("beta");
     commit(fixture.root, "Finish al-0001", {
       "projects/alpha/docs/work/al-0001.md": workFile("al-0001", "Alpha item", "done"),
     });

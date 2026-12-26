@@ -260,7 +260,13 @@ test("markers name the session and its conversation", () => {
 });
 
 test("launches each harness in its mode, with explicit Claude features", () => {
-  const session = { name: "ada-tech", conversation: id(1), cwd, mode: "auto" as const };
+  const session = {
+    title: "ada-tech",
+    address: "ada/tech",
+    conversation: id(1),
+    cwd,
+    mode: "auto" as const,
+  };
   const codex = (mode: string[]) => [
     "codex",
     "-c",
@@ -354,8 +360,8 @@ test("identity reads the permission mode from the frontend command line", () => 
     for (const requestedMode of ["auto", "bypass", null] as const) {
       assert.equal(
         unappliedSetting(workspaceDefaults, {
+          address: "ada",
           harness,
-          name: "ada",
           remoteRequested: true,
           requestedMode,
         }) === null,
@@ -376,6 +382,8 @@ test("Remote Control is a setting of Claude sessions only", () => {
 test("Vibe launch uses its native ID and supported approval mode without Remote Control", () => {
   const target = {
     name: "ops",
+    title: "ops",
+    address: "ops",
     harness: "vibe" as const,
     mode: "auto" as const,
     conversation: id(1),
@@ -440,7 +448,14 @@ test("Vibe argv is a candidate until exact native pane, process start and cwd ar
 });
 
 test("a Pi session is identified only by the proof of its process", () => {
-  const target = { name: "ada", harness: "pi" as const, mode: "bypass" as const, cwd };
+  const target = {
+    name: "ada",
+    title: "ada",
+    address: "ada",
+    harness: "pi" as const,
+    mode: "bypass" as const,
+    cwd,
+  };
   assert.deepEqual(
     launchArgs({ ...target, conversation: id(1), extension: "/kit/pi.js" }, socket),
     ["pi", "--session-id", id(1), "--name", "ada", "--extension", "/kit/pi.js"],

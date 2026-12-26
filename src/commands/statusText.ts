@@ -6,6 +6,7 @@ import type { StatusReport } from "../status/collect.ts";
 import type { ProjectWork } from "../status/projectWork.ts";
 import type { StatusSession } from "../status/sessions.ts";
 import type { UnreadMessage } from "../store/types.ts";
+import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import type { Status } from "./status.ts";
 import { questionLines } from "./store/questionText.ts";
 
@@ -35,7 +36,7 @@ function wakeText({ outcome, reason }: UnreadMessage["wake"]): string {
     : `, wake ${outcome}${reason === null ? "" : ` (${oneLine(reason)})`}`;
 }
 
-function storeLines({ pendingQuestions, unread }: StatusReport): string[] {
+function storeLines({ pendingQuestions, unread }: StatusReport, find: SessionLookup): string[] {
   if (pendingQuestions === null || unread === null) {
     return ["Pending questions and unread messages: unknown"];
   }
@@ -43,24 +44,21 @@ function storeLines({ pendingQuestions, unread }: StatusReport): string[] {
     counted(pendingQuestions.length, "pending question"),
     ...pendingQuestions.flatMap(questionLines),
     counted(unread.length, "unread message"),
-    ...unread.map(
-      (message) =>
-        `- ${message.id} from ${senderName(message)} to ${message.session ?? message.to}${wakeText(message.wake)}`,
-    ),
+    ...unread.map((message) => {
+      const { id, session, to, wake } = message;
+      const recipient = session === null ? to : shownSession(find, session);
+      return `- ${id} from ${senderName(message)} to ${recipient}${wakeText(wake)}`;
+    }),
   ];
 }
 
 function sessionLine(session: StatusSession): string {
-  const { address, harness, lead, name, pane, reason, state, waitsForAnswer } = session;
-  const place = words(
-    harness,
-    address !== name && address,
-    lead && "lead",
-    pane !== undefined && `pane ${pane}`,
-  );
+  const { address, harness, lead, pane, reason, state, waitsForAnswer } = session;
+  const place = words(harness, lead && "lead", pane !== undefined && `pane ${pane}`);
   // The reason of a blocked session is its problem.
   const why = state !== "blocked" && reason !== undefined && ` (${oneLine(reason)})`;
-  return `- ${name} (${place}): ${state}${why || ""}${waitsForAnswer === true ? ", waits for the user's answer" : ""}`;
+  const waits = waitsForAnswer === true ? ", waits for the user's answer" : "";
+  return `- ${address} (${place}): ${state}${why || ""}${waits}`;
 }
 
 function liveText({ live }: ProjectWork): string {
@@ -73,7 +71,7 @@ function liveText({ live }: ProjectWork): string {
 }
 
 /** The work of a project, which says so when there is nothing or when it is unknown. */
-function workLines(work: ProjectWork): string[] {
+function workLines(work: ProjectWork, find: SessionLookup): string[] {
   const { branches, delivery, items, project, shipsNext } = work;
   return [
     `- ${project}: ${liveText(work)}`,
@@ -93,16 +91,18 @@ function workLines(work: ProjectWork): string[] {
       ),
     ),
     ...(items === null ? ["    Items: unknown"] : []),
-    ...(items ?? []).map(
-      ({ blocked, id, milestone, session, title }) =>
-        `    Item ${id} (${words(milestone ?? "progress unknown", blocked === true && "blocked", session)})${
-          title === null ? "" : `: ${oneLine(title)}`
-        }`,
-    ),
+    ...(items ?? []).map(({ blocked, id, milestone, session, title }) => {
+      const facts = words(
+        milestone ?? "progress unknown",
+        blocked === true && "blocked",
+        session !== null && shownSession(find, session),
+      );
+      return `    Item ${id} (${facts})${title === null ? "" : `: ${oneLine(title)}`}`;
+    }),
   ];
 }
 
-export function statusText(report: Status): string {
+export function statusText(report: Status, find: SessionLookup): string {
   const { addresses, changing, instructions, next, problems, rolesWithoutSession, runner } = report;
   const { sessions, wakes, warnings, work } = report;
   return textOf([
@@ -113,7 +113,7 @@ export function statusText(report: Status): string {
         ]
       : []),
     ...(wakes.paused ? ["Wakes are paused"] : []),
-    ...storeLines(report),
+    ...storeLines(report, find),
     ...section("Sessions:", [
       ...sessions.map(sessionLine),
       ...rolesWithoutSession.map((address) => `- ${address}: no session`),
@@ -121,7 +121,10 @@ export function statusText(report: Status): string {
     ...(runner.status === "not configured"
       ? []
       : [`Delivery runner: ${runner.status === "unavailable" ? "unknown" : runner.status}`]),
-    ...section("Work:", work.flatMap(workLines)),
+    ...section(
+      "Work:",
+      work.flatMap((project) => workLines(project, find)),
+    ),
     ...section(
       "Next:",
       next.map((line) => `  ${line}`),

@@ -1,5 +1,6 @@
 // `session start`, `session stop`, `session restart`, `session regroup`, `session instruct` and
 // `session observe`.
+import { sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import {
@@ -35,16 +36,12 @@ import {
   STOP_OPTIONS,
 } from "./options.ts";
 
-const list = (values: Values, key: string): string[] => [
-  ...new Set((values[key] as string[] | undefined) ?? []),
-];
-
 /** The sessions that the arguments select; none means every one. */
 function selection(values: Values, addresses: readonly string[]): Selection {
   const harness = text(values, "harness");
   return {
     addresses: [...new Set(addresses)],
-    names: list(values, "session"),
+    names: [],
     ...(harness === undefined ? {} : { harness: harnessName(harness) }),
   };
 }
@@ -52,13 +49,12 @@ function selection(values: Values, addresses: readonly string[]): Selection {
 /** As `selection`, for a command that needs `--all` to select every session. */
 function explicitSelection(values: Values, addresses: readonly string[]): Selection {
   const selected = selection(values, addresses);
-  const { harness, names } = selected;
-  const some = addresses.length > 0 || names.length > 0 || harness !== undefined;
+  const some = addresses.length > 0 || selected.harness !== undefined;
   if (values.all === true && some) {
-    throw new Usage("--all cannot be combined with ADDRESS, --session or --harness");
+    throw new Usage("--all cannot be combined with ADDRESS or --harness");
   }
   if (values.all !== true && !some) {
-    throw new Usage("ADDRESS, --session, --harness or --all is required");
+    throw new Usage("ADDRESS, --harness or --all is required");
   }
   return selected;
 }
@@ -124,7 +120,8 @@ export function sessionCommands(system: SystemPorts = {}) {
           pane: wellFormed("--pane", required(values, "pane"), /^%\d+$/u, "a tmux pane ID, %N"),
           root,
         }),
-      ({ pane, session, state }) => `${session ?? pane}: ${state}\n`,
+      ({ address, pane, state }) =>
+        `${address === undefined ? pane : sessionLabel({ address, harness: "codex" })}: ${state}\n`,
       [],
       ({ state }) => (state === "unverified" ? "problems" : undefined),
     ),
@@ -137,18 +134,11 @@ export function sessionCommands(system: SystemPorts = {}) {
     sessionStart: sessions("session start", START_OPTIONS, (ports, root, values, addresses) => {
       const selected = selection(values, addresses);
       const lead = values.lead === true;
-      if (lead && selected.names.length > 0) {
-        throw new Usage("--lead cannot be combined with --session");
-      }
       if (lead && selected.harness === undefined) {
         throw new Usage("--lead needs --harness");
       }
-      if (selected.harness !== undefined && selected.names.length > 0) {
-        throw new Usage(
-          "--harness creates sessions in a role, so it cannot be combined with --session",
-        );
-      }
-      return runStart(ports, { ...selected, lead, root, trust: list(values, "trust") });
+      const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
+      return runStart(ports, { ...selected, lead, root, trust });
     }),
     sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>
       runStop(ports, stopRequest(root, values, addresses)),

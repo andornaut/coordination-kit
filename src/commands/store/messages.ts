@@ -53,6 +53,7 @@ import {
   type Values,
   wellFormed,
 } from "../args.ts";
+import { sessionLookup } from "../sessionLookup.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
 import { closeText, historyText, messageListText, sendText, showText } from "./messageText.ts";
 
@@ -64,7 +65,6 @@ export const MSG_SEND_OPTIONS = {
   harness: { type: "string" },
   key: { type: "string" },
   link: { multiple: true, type: "string" },
-  session: { type: "string" },
   to: { type: "string" },
   workspace: { type: "string" },
 } as const;
@@ -122,12 +122,8 @@ function sendRequest(args: readonly string[]) {
   const from = text(values, "from");
   const workspace = text(values, "workspace");
   const to = text(values, "to");
-  const session = text(values, "session");
-  if (to !== undefined && session !== undefined) {
-    throw new Usage("give only one of --to or --session");
-  }
-  if (to === undefined && session === undefined && workspace === undefined) {
-    throw new Usage("give exactly one of --to or --session");
+  if (to === undefined && workspace === undefined) {
+    throw new Usage("--to is required");
   }
   const harness = text(values, "harness");
   if (harness !== undefined && (to === undefined || to.includes(":"))) {
@@ -140,18 +136,16 @@ function sendRequest(args: readonly string[]) {
     (from !== undefined || to?.includes(":") === true || linked.some(isWork))
   ) {
     throw new Usage(
-      "--workspace takes an optional --to ADDRESS or --session, and no --from, PROJECT:WORK_ID or work link",
+      "--workspace takes an optional --to ADDRESS, and no --from, PROJECT:WORK_ID or work link",
     );
   }
   const target: Addressee | undefined =
-    session !== undefined
-      ? { session }
-      : to === undefined
-        ? undefined
-        : {
-            to: to.includes(":") ? to : wellFormedAddress(to),
-            ...(harness === undefined ? {} : { harness: harnessName(harness) }),
-          };
+    to === undefined
+      ? undefined
+      : {
+          to: to.includes(":") ? to : wellFormedAddress(to),
+          ...(harness === undefined ? {} : { harness: harnessName(harness) }),
+        };
   return {
     body,
     file,
@@ -339,7 +333,7 @@ export const msgSend: Handler = async (io, root, args) => {
             body,
             elsewhere,
           });
-          print(io, result, sendText);
+          print(io, result, (sent) => sendText(sent, sessionLookup(layout.root)));
           return EXIT_OK;
         } catch (error) {
           throw fromWorkspace(path, error);
@@ -354,7 +348,7 @@ export const msgSend: Handler = async (io, root, args) => {
       ...addressee(context, request.target ?? { to: rootRecipient(context.layout) }),
       body,
     });
-    print(io, result, sendText);
+    print(io, result, (sent) => sendText(sent, sessionLookup(here)));
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, "msg send");

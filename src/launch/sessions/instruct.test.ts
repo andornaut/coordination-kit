@@ -28,9 +28,9 @@ const roles = (root: string) => [
 ];
 const CODEX = ["--harness", "codex"];
 
-test("instruct --session reaches only a session that is live as its settings say", async (t) => {
+test("instruct reaches only a session that is live as its settings say", async (t) => {
   const { ck, frontend, run, sent, state, tmuxCalls } = workspace(t, roles);
-  const send = () => run(instruct, "--session", "ada-tech");
+  const send = () => run(instruct, "--name", "ada-tech");
   const missing = await send();
   assert.equal(missing.code, 1);
   assert.equal(missing.report.sessions[0].startupMessage.state, "not-sent");
@@ -40,8 +40,8 @@ test("instruct --session reaches only a session that is live as its settings say
       code: "instructions-not-sent",
       message:
         "startup instructions not sent: the session does not run. " +
-        "Run session start --session ada-tech, which sends them",
-      subject: "ada-tech",
+        "Run session start ada/tech --harness codex, which sends them",
+      subject: "ada/tech (codex)",
     },
   ]);
   assert.equal(missing.report.sessions[0].startupMessage.reason, "The session does not run");
@@ -74,7 +74,7 @@ test("instruct --session reaches only a session that is live as its settings say
   assert.equal(failed.report.sessions[0].startupMessage.state, "unverified");
   assert.match(
     failed.report.problems[0].message,
-    /: It is unknown whether the message was stored: .*store locked\. Run session instruct --session ada-tech$/,
+    /: It is unknown whether the message was stored: .*store locked\. Run session instruct ada\/tech --harness codex$/,
   );
   // The session's record changes after the command has read it.
   ck.sendMessage = sendMessage;

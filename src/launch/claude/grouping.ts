@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import { sessionArgs } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 import { sessionEntry } from "../sessionList.ts";
@@ -118,9 +119,9 @@ const unverified = (reason: string, directory: string | null = null): Group => (
 
 export function openPane(
   { observe, ports }: SessionContext,
-  { name, pane }: Pick<Session, "name" | "pane">,
+  session: Pick<Session, "address" | "harness" | "name" | "pane">,
 ): ClaudePane {
-  return new ClaudePane(ports, name, String(pane), () => observe(name));
+  return new ClaudePane(ports, session, String(session.pane), () => observe(session.name));
 }
 
 export function inspectClaude(context: SessionContext, session: Session): Group {
@@ -352,7 +353,7 @@ async function reconnect(
 }
 
 export async function applyClaude(context: SessionContext, session: Session): Promise<Regrouped> {
-  const { cwd, name } = session;
+  const { cwd, name, title } = session;
   const directory = launchDirectory(session);
   const pane = openPane(context, session);
   const skipped = (reason: string): Regrouped => ({
@@ -380,7 +381,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
       return skipped(unsupported);
     }
     if (reconnects) {
-      await reconnect(context, pane, session, 0, via, name);
+      await reconnect(context, pane, session, 0, via, title);
       group = { state: "verified", directory };
     }
     returning = true;
@@ -407,7 +408,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run session regroup --session ${name} once it is idle`;
+      `To finish, run session regroup ${sessionArgs(session)} once it is idle`;
     const now = context.observe(name);
     return {
       action: "failed",

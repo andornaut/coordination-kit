@@ -4,6 +4,7 @@
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
+import { sessionLabel } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
@@ -135,6 +136,7 @@ export async function sessionChecks(
     const running = await sessionStates(context, sessions, client ?? null);
     for (const session of sessions) {
       const { harness, name } = session;
+      const subject = sessionLabel(session);
       // One serial call per session over the shared connection.
       // eslint-disable-next-line no-await-in-loop
       const exists = await conversationExists(env, layout, client ?? null, session);
@@ -143,7 +145,7 @@ export async function sessionChecks(
         warnings.push({
           code: "conversation-missing",
           message: "its harness has no such conversation",
-          subject: name,
+          subject,
         });
       } else if (
         exists === null &&
@@ -153,7 +155,7 @@ export async function sessionChecks(
         warnings.push({
           code: "conversation-unknown",
           message: "whether its harness has the conversation cannot be read",
-          subject: name,
+          subject,
         });
       }
       checked.push({

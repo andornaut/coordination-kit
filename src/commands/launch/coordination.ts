@@ -32,8 +32,16 @@ function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   );
   const sessions = roles.flatMap((role) =>
     role.sessions.map((session): SessionEntry => {
-      const { address, claudeLaunchCwd, codexNativeCwd, cwd, project } = role;
-      return { ...session, address, claudeLaunchCwd, codexNativeCwd, cwd, project };
+      const { address, base, claudeLaunchCwd, codexNativeCwd, cwd, project } = role;
+      return {
+        ...session,
+        address,
+        claudeLaunchCwd,
+        codexNativeCwd,
+        cwd,
+        project,
+        title: base,
+      };
     }),
   );
   return {

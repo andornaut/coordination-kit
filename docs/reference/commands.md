@@ -130,12 +130,11 @@ and `--parent`. A work file's `role` and `work new --role` are the name of a rol
 
 ### Selection
 
-The commands that [run sessions](#run-sessions) take `[ADDRESS...] [--session NAME]... [--harness HARNESS]`:
+The commands that [run sessions](#run-sessions) take `[ADDRESS...] [--harness HARNESS]`:
 
 - `ADDRESS` selects the sessions at an address, and `PROJECT` those of every role of the project.
-- `--session NAME` adds one session by its name, as `session list` prints it, and may repeat. A name is never
-  an ADDRESS; the refusal then gives the `--session` form.
-- `--harness HARNESS` keeps only the sessions of `claude`, `codex`, `vibe`, `pi` or `pi-roam`.
+- `--harness HARNESS` keeps only the sessions of `claude`, `codex`, `vibe`, `pi` or `pi-roam`. An address has at
+  most one session per harness, so `ADDRESS --harness HARNESS` is one session.
 - `--all` is every session and excludes the others. `session stop`, `restart`, `regroup` and `instruct` need
   it or another selection.
 
@@ -418,7 +417,7 @@ copied, instructions, unavailable, history, config, removedConfig, next, resumed
 | `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.          |
 | `move-same-workspace`   | The projects are in this workspace already.                                                                          |
 | `name-taken`            | A project here has the ID or short name, or had it.                                                                  |
-| `session-name-taken`    | A session here has the name.                                                                                         |
+| `session-name-taken`    | A session here has the [key](#sessions) of one.                                                                      |
 | `item-taken`            | This store has a message, question or work item with the ID.                                                         |
 | `instructions-conflict` | Another instructions file is where one would be copied.                                                              |
 
@@ -456,8 +455,8 @@ the registry keeps its sessions has those sessions removed.
 
   | Kind              | ID                | Blocks while                                                                                                                         |
   | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-  | `session`         | session name      | A session of the project is known to run.                                                                                            |
-  | `session-unknown` | session name      | The Codex control socket does not answer, so whether the session runs is unknown.                                                    |
+  | `session`         | ADDRESS (HARNESS) | A session of the project is known to run.                                                                                            |
+  | `session-unknown` | ADDRESS (HARNESS) | The Codex control socket does not answer, so whether the session runs is unknown.                                                    |
   | `work`            | `PROJECT:WORK_ID` | A work item of the project, or owned by one of its roles, is started and unfinished, and no summary on the default branch covers it. |
 
   `work close` reads the item's work file through its configured project, so started work is settled
@@ -467,10 +466,14 @@ the registry keeps its sessions has those sessions removed.
   ```json
   {
     "error": "remove-blocked",
-    "reason": "it has a session that runs or may run, or started work: session game-tech; work game:g-0001",
+    "reason": "it has a session that runs or may run, or started work: session game/tech (claude); work game:g-0001",
     "project": "game",
     "blockers": [
-      { "id": "game-tech", "kind": "session", "settle": "end the session game-tech" },
+      {
+        "id": "game/tech (claude)",
+        "kind": "session",
+        "settle": "session stop game/tech --harness claude"
+      },
       {
         "id": "game:g-0001",
         "kind": "work",
@@ -556,10 +559,9 @@ coordination-kit role rename PROJECT/OLD PROJECT/NEW
 Renames a project, or one role of a project, everywhere in one step:
 
 - `coordination-kit.json`: the project key, or the role in `roles` and `defaultRole`.
-- The registry: each session's address, and the name of each session whose session base
-  changes, keeping its harness: `bob-codex` becomes `robert-codex`. The renamed sessions' wake files,
-  wake server files and wake locks are removed, and their outstanding wakes settled, so the next
-  message wakes each under its new name.
+- The registry: each session's address, and the [key](#sessions) of each session whose role's base changes. The
+  wake files, wake server files and wake locks of those sessions are removed, and their outstanding wakes settled,
+  so the next message wakes each under its new key. Their titles change at the next `session start`.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, sessions, work records, their
   owners and assignees, and `OLD:WORK_ID` references in links.
@@ -582,8 +584,8 @@ never configured again.
   configured, or was renamed to another name; `name-taken` with `NEW` as `reason`, `NEW`
   is configured, is a former name or owned work records, questions, received messages or sessions
   in the store, as a [removed](#project-remove) project did; `session-name-taken` with the
-  name as `reason`, a session at another address has a new session name; `session-running` with the
-  names as `reason`, a session to rename is known to run or its state is unknown; `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
+  key as `reason`, a session at another address has the new [key](#sessions) of one; `session-running` with the
+  sessions as `reason`, a session to rename is known to run or its state is unknown; `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
@@ -639,7 +641,7 @@ instructions      the command that prints how to report this
   meanwhile, and `next` can name `wake resume`.
 - Null means unknown. In `live`, all fields null means that nothing is deployed or tagged.
 - `session` of a question is the asker, or the lead it passed to when the asker left; of a message, the
-  session it was sent to with `--session`, else null.
+  session it was sent to with `--harness`, else null.
 - `live` is what Delivery Kit deployed last, else the newest tag on the default branch, and `shipsNext` has the
   subjects of the commits after it. `delivery` is null for a project without Delivery Kit. `branches` lists the
   local branches with their own commits or worktree. Git is read without a fetch.
@@ -662,10 +664,17 @@ session whose wake server runs an uninstalled release: reconnect it with `/mcp`,
 ## Sessions
 
 A session is a harness and a conversation ID. It works at one [address](#addresses), which has at most one
-session per harness, and has a name unique in the workspace: the base name of its role, else `BASE-HARNESS`
-when another session has that. The base is the project ID for a project with one role and `SHORT-ROLE` for a project with
-several. The name stays until the session is removed, through `/clear`, a Codex reset and a restart. The lead is
-the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
+session per harness, so its role and harness name it: commands take `ADDRESS --harness HARNESS`, and text shows
+`ADDRESS (HARNESS)`. Its [title](../design/architecture.md#session-identity) in tmux and in the harness is the base of
+its role: the project ID for a project with one role and `SHORT-ROLE` for a project with several.
+
+JSON output also has a key for each session, in `name`, `session`, `lead`, `takenBy` and similar fields: the base, else
+`BASE-HARNESS` when another session has that. It is unique in the workspace and stays until the session is removed or a
+rename changes the base. No command takes it, and [`session list`](#session-list) maps it to the role and harness. Text
+shows the key only for a session that is gone. A key that another role's session has is refused with
+`session-name-taken`.
+
+The lead is the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
 not remove it, so its next start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
@@ -715,11 +724,9 @@ the rules, for a session that `session start` joined or whose context was compac
   from.
 - `instructions` is the text of the rules. A join writes no `AGENTS.md`; see [init](#init).
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that
-  has stopped: it keeps the session's name, lead, messages, items and questions, and the JSON adds
+  has stopped: it keeps the session's key, lead, messages, items and questions, and the JSON adds
   `replaced: {from}`. While the session runs, or a Codex session may run, the join is `session-running`. A Claude
   session only assumed to run hands over, and its next command is `caller-unbound`.
-- The first session of a role is named after it, and any other also after its harness, such as `dash-codex`. When a
-  session at another address has that name, the join is `session-name-taken`.
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
@@ -733,18 +740,18 @@ conversation blocks identity until the ambiguity clears.
 ### session remove
 
 ```text
-coordination-kit session remove [SESSION]
+coordination-kit session remove [ADDRESS] [--harness HARNESS]
 ```
 
-Removes the calling session, or the named one, from its address and removes its wake file, wake server file and wake lock. The store
+Removes the calling session, or that of `ADDRESS`, from its address and removes its wake file, wake server file and wake lock. The store
 records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
-`{schema: 2, session, address, lead}`, where `lead` is the role's lead afterwards or null. A session
+`{schema: 2, session, address, harness, lead}`, where `lead` is the role's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the project at `.`
 (`caller-unauthorized`), and another session known to run, not only assumed to, is
-`session-running`. The operator must name a session (`session-required`); an unknown name is
-`session-unknown`. A removal that stopped part way finishes when repeated.
+`session-running`. The operator must give an address (`session-required`). An address with several
+sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
 
 ### session end
 
@@ -779,7 +786,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
                       frontend}]}]}
 ```
 
-- `role` is null for a project's only role. `base` is the base of its session names. `sessions` has
+- `role` is null for a project's only role. `base` is the title of its sessions. `sessions` has
   the lead first; it is empty for a role without sessions.
 - `short` and `name` are the project's configured
   [short and display names](configuration.md#projects-and-roles), each defaulting to its ID.
@@ -837,7 +844,7 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 act on each as soon as it is. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
 or has a [pending question](#questions). Only Claude shows a draft, and dialogs of Vibe and Pi are not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
-`waiting for NAME` for each busy session, in text format only.
+`waiting for ADDRESS (HARNESS)` for each busy session, in text format only.
 
 `session start`, `stop`, `restart` and `regroup` hold one lock while they act, but not while they wait for a session.
 `start` waits up to 10 seconds for another command and then fails. The others wait 60, and then report the
@@ -854,7 +861,6 @@ detached process in the tmux server does that one, by the same rule. Its `state`
 ```text
 coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
 coordination-kit session start [ADDRESS...] --harness HARNESS --lead [--trust PATH]...
-coordination-kit session start [ADDRESS...] --session NAME [--session NAME]... [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
@@ -866,7 +872,7 @@ does, and the report adds the same `leads`. A role whose session is not live kee
 `lead-not-changed`. Without `ADDRESS` it does so for every role.
 Without `--lead` no lead changes.
 
-Without `ADDRESS` or `--session` it takes every address, and also starts the delivery runner when the
+Without `ADDRESS` it takes every address, and also starts the delivery runner when the
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,
 and gives each launched session its [startup instructions](../design/architecture.md#startup-instructions).
 
@@ -894,7 +900,7 @@ user answers it. A Pi session must prove itself within 30 seconds, and a Vibe se
 ### session stop
 
 ```text
-coordination-kit session stop [ADDRESS...] [--session NAME]... [--harness HARNESS] [--now]
+coordination-kit session stop [ADDRESS...] [--harness HARNESS] [--now]
 coordination-kit session stop --all [--now]
 ```
 
@@ -918,7 +924,7 @@ A session with several processes, or with one that cannot be read, is `blocked` 
 ### session restart
 
 ```text
-coordination-kit session restart [ADDRESS...] [--session NAME]... [--harness HARNESS] [--now]
+coordination-kit session restart [ADDRESS...] [--harness HARNESS] [--now]
 coordination-kit session restart --all [--now]
 ```
 
@@ -931,7 +937,7 @@ that starts the stopped sessions.
 ### session regroup
 
 ```text
-coordination-kit session regroup [ADDRESS...] [--session NAME]... [--harness HARNESS]
+coordination-kit session regroup [ADDRESS...] [--harness HARNESS]
 coordination-kit session regroup --all
 ```
 
@@ -949,7 +955,7 @@ without a launch or a stop, each once it is [idle](#run-sessions). It exits 1 wh
 ### session instruct
 
 ```text
-coordination-kit session instruct [ADDRESS...] [--session NAME]... [--harness HARNESS]
+coordination-kit session instruct [ADDRESS...] [--harness HARNESS]
 coordination-kit session instruct --all
 ```
 
@@ -1098,8 +1104,8 @@ installs as a plugin (`pi-roam`), inside the installed package. A package withou
 ### msg send
 
 ```text
-coordination-kit msg send (--to ADDRESS|PROJECT:WORK_ID | --session NAME) [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS | --session NAME] [--harness HARNESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --to ADDRESS|PROJECT:WORK_ID [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
+coordination-kit msg send --workspace PATH [--to ADDRESS [--harness HARNESS]] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a role, an item or one session, then attempts its wake.
@@ -1108,7 +1114,7 @@ Stores a message for a role, an item or one session, then attempts its wake.
 [messages to another workspace](messages.md#messages-to-another-workspace) covers `--workspace`.
 
 - `--to` takes one role, as [addresses](#addresses) define it, or `PROJECT:WORK_ID` for the role that
-  owns the open item. `--session` takes one session of any role, as `session list` prints it. `--to`
+  owns the open item. `--to ADDRESS`
   with `--harness` takes the role's session on that harness, and is refused with `session-missing` when it has
   none. The message records `session` and `item`.
 - The sender is the calling session's role, the operator at a plain shell, or the address `--from`
@@ -1138,12 +1144,12 @@ failure streak for the role. `--peek` prints the same listing and takes nothing,
 Prints the messages, or one line when there are none:
 
 ```text
-1 message for dashboard-builder of dashboard/builder
+1 message for dashboard/builder (claude)
 
 Message 1 of 1
 ID: 00000000-0000-4000-8000-000000000001
-From: dashboard-reviewer of dashboard/reviewer (verified)
-Reply: msg send --session dashboard-reviewer --body TEXT
+From: dashboard/reviewer (claude), verified
+Reply: msg send --to dashboard/reviewer --harness claude --body TEXT
 Sent: 2026-11-04T03:00:00.000Z
 Item: dashboard:dash-0017
 Links: pr:42, work:dashboard:dash-0017
@@ -1151,7 +1157,7 @@ Body:
     The whole body, each line indented by four spaces.
 
 Other open messages of the role:
-00000000-0000-4000-8000-000000000002 from release-runner, taken by dashboard-builder-codex
+00000000-0000-4000-8000-000000000002 from release-runner, taken by dashboard/builder (codex)
 
 Next, once handled: msg close 00000000-0000-4000-8000-000000000001
 ```
@@ -1160,10 +1166,10 @@ Only the listing itself has unindented lines, so a body cannot imitate another m
 CR, VT, FF, NEL, LS and PS become line breaks, and other control characters except the tab print as
 `\xNN`, which looks the same as those four characters written in the body; `--format json` has the
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
-registered session of this root reads `From: SESSION of ADDRESS`, or the one name both have, followed
-by `Reply: msg send --session SESSION --body TEXT`. A message from a session of another workspace
-reads `From: SESSION of ADDRESS in PATH`, followed by `Reply: msg send --workspace PATH --session
-SESSION --body TEXT`. A message that records no session names the role alone in both lines. One
+registered session of this root reads `From: ADDRESS (HARNESS)`, followed
+by `Reply: msg send --to ADDRESS --harness HARNESS --body TEXT`. A message from a session of another workspace
+reads `From: ADDRESS (HARNESS) in PATH`, followed by `Reply: msg send --workspace PATH --to ADDRESS
+--harness HARNESS --body TEXT`. The reply to a session that is gone, or that the message does not record, goes to the role. One
 from a session whose role is unknown reads `From: unknown session in PATH` and the reply with `--to
 ADDRESS` for a role to name there.
 
@@ -1450,7 +1456,7 @@ date, not by message ID.
 ### work take
 
 ```text
-coordination-kit work take WORK [--parent [PROJECT:]WORK_ID] [--session NAME] [--reassign]
+coordination-kit work take WORK [--parent [PROJECT:]WORK_ID] [--harness HARNESS] [--reassign]
 ```
 
 Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the
@@ -1462,14 +1468,14 @@ is `parent-conflict`.
 
 An item another session has is `work-taken`, whose `reason` names that session, while that session
 runs, and `work-assignee-unknown` when that cannot be told. An item whose session does not run is
-taken over, and the session that has an item may give it away with `--session`. `--reassign` takes
+taken over, and the session that has an item may give it away with `--harness`. `--reassign` takes
 it in every case. The session that had it moves to `previous`, and the next `session join` of that session lists the item under `lost`.
 
-`--session NAME` assigns the item to the named session of the owner role, for the operator, a
+`--harness HARNESS` assigns the item to the session of the owner role on that harness, for the operator, a
 session of that role or one of the project at `.` (`caller-unauthorized`). A session given an item by
-another caller gets one message about it, which `notice` names as `{id, recipient, session}`. An
-unknown name is `session-unknown`, and a
-session of another role is `owner-mismatch`. The operator without `--session` is `session-required`.
+another caller gets one message about it, which `notice` names as `{id, recipient, session}`. A role
+without such a session is `session-missing`. A session of another role that takes the item is `owner-mismatch`. The
+operator needs `--harness` only when the role has several sessions (`harness-required`).
 
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,

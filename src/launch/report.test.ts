@@ -36,7 +36,7 @@ const report = {
   detachedOutput: "/s/detached-output.log",
   wakes: { paused: false },
   runner: { status: "running" },
-  problems: [{ code: "session-blocked", message: "a prompt waits", subject: "ada-tech" }],
+  problems: [{ code: "session-blocked", message: "a prompt waits", subject: "ada/tech (pi)" }],
   warnings: [],
 };
 
@@ -44,14 +44,14 @@ const text = (fields: object) => causeText({ schema: 1, ok: true, ...fields } as
 
 const TEXT = [
   "Sessions:",
-  "  ada (claude, lead, ada, pane %5): live, waits for the user's answer, busy",
-  "  ada-2 (vibe, ada): live, instructions sent, collect it",
-  "  ada-tech (pi, ada/tech): blocked",
+  "  ada (claude, lead, pane %5): live, waits for the user's answer, busy",
+  "  ada (vibe): live, instructions sent, collect it",
+  "  ada/tech (pi): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Wakes: running",
   "Delivery runner: running",
 ];
-const ERROR = "error: ada-tech: a prompt waits (session-blocked)";
+const ERROR = "error: ada/tech (pi): a prompt waits (session-blocked)";
 
 test("problems are the cause of an action that was not done", () => {
   assert.deepEqual(text(report), {
@@ -85,7 +85,9 @@ test("a start names each tmux session that has a live session, and the page of P
 test("a regroup says why nothing is left to do", () => {
   const line = (action: string, reason?: string) =>
     text({
-      sessions: [{ name: "ada", harness: "claude", action, ...(reason ? { reason } : {}) }],
+      sessions: [
+        { name: "ada", address: "ada", harness: "claude", action, ...(reason ? { reason } : {}) },
+      ],
       problems: [],
       warnings: [],
     }).out.split("\n")[1];

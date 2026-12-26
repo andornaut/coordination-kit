@@ -138,20 +138,13 @@ describe("work verbs on work-file items", () => {
     const operator = live(fixture);
     const sk = itemOf(operator, KIT, "sk-0001");
     expect(await refusal(() => workTake(live(fixture, IDS.tech), sk))).toBe("owner-mismatch");
-    // The operator, the root and the owner role name a session; another role does not.
-    expect(await refusal(() => workTake(operator, sk))).toBe("session-required");
-    const plain = liveIo(fixture, fixture.kit);
-    expect(await main(plain, ["work", "take", "sk-0001"])).toBe(EXIT_REFUSED);
-    expect(plain.output().err).toBe(
-      "coordination-kit: run work take in an agent session, or name one from a plain shell with " +
-        "--session NAME (session-required)\n",
+    // The operator, the root and the owner role choose a session of it; another role does not.
+    const fromTech = () => workTake(live(fixture, IDS.tech), sk, { harness: "claude" });
+    expect(await refusal(fromTech)).toBe("caller-unauthorized");
+    expect(await refusal(() => workTake(operator, sk, { harness: "vibe" }))).toBe(
+      "session-missing",
     );
-    const fromTech = (session: string) => workTake(live(fixture, IDS.tech), sk, { session });
-    expect(await refusal(() => fromTech(KIT))).toBe("caller-unauthorized");
-    const named = (session: string) => workTake(operator, sk, { session });
-    expect(await refusal(() => named("nobody"))).toBe("session-unknown");
-    expect(await refusal(() => named("sample-tech"))).toBe("owner-mismatch");
-    expect(await named(KIT)).toMatchObject({
+    expect(await workTake(operator, sk)).toMatchObject({
       project: KIT,
       duplicate: false,
       owner: KIT,
@@ -205,7 +198,7 @@ describe("work verbs on work-file items", () => {
     expect(reassigned.record).not.toHaveProperty("assignee");
     expect(reassigned).not.toHaveProperty("notice");
     // The holder gives the item to another session of its role, which gets one message about it.
-    const given = await workTake(other, sk, { session: KIT });
+    const given = await workTake(other, sk, { harness: "claude" });
     expect(given.notice).toMatchObject({ recipient: KIT, session: KIT });
     const notice = () => {
       const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -231,7 +224,8 @@ describe("work verbs on work-file items", () => {
       `${KIT}-pi`,
     ]);
     // A Codex assignee whose running cannot be told keeps the item until it is reassigned.
-    await workTake(operator, sk, { session: `${KIT}-codex` });
+    expect(await refusal(() => workTake(operator, sk))).toBe("harness-required");
+    await workTake(operator, sk, { harness: "codex" });
     expect(await refusal(() => workTake(kit, sk))).toBe("work-assignee-unknown");
     const listing = liveIo(fixture, fixture.kit);
     expect(await main(listing, ["--format=json", "work", "list"])).toBe(EXIT_OK);
@@ -329,7 +323,7 @@ describe("work verbs on work-file items", () => {
     const fixture = kitFixture();
     const kit = live(fixture, undefined, fixture.kit);
     const item = itemOf(kit, KIT, "sk-0001");
-    await workTake(kit, item, { session: KIT });
+    await workTake(kit, item);
     // A bare PROJECT as the owner is the project's default role.
     const blocked = await workBlock(kit, item, { owner: GAME, reason: "Needs a pin" });
     expect(blocked.record).toMatchObject({
@@ -360,7 +354,7 @@ describe("work verbs on work-file items", () => {
     const kit = live(fixture);
     const item = itemOf(kit, KIT, "sk-0001");
     const verify = () => workClose(kit, item, NO_CI);
-    await workTake(kit, item, { session: KIT });
+    await workTake(kit, item);
     expect(await refusal(verify)).toBe("work-not-done");
 
     const sha = commit(fixture.kit, "Finish sk-0001", {
@@ -452,31 +446,31 @@ describe("work verbs on work-file items", () => {
     const path = "docs/work/sk-0001.md";
     const approved = readFileSync(join(fixture.kit, path), "utf8");
     commit(fixture.kit, "No front matter", { [path]: "Just prose\n" });
-    expect(await reasonOf(() => workTake(kit, item, { session: KIT }))).toBe(
+    expect(await reasonOf(() => workTake(kit, item))).toBe(
       `work-file-invalid: ${path} on refs/heads/main: no front matter`,
     );
     commit(fixture.kit, "Bad front matter", { [path]: "---\nid: sk-0001\nnot a field\n---\n" });
-    expect(await reasonOf(() => workTake(kit, item, { session: KIT }))).toBe(
+    expect(await reasonOf(() => workTake(kit, item))).toBe(
       `work-file-invalid: ${path} on refs/heads/main: line 3: expected "key: value"`,
     );
     commit(fixture.kit, "Quoted status", {
       [path]: approved.replace("status: approved", 'status: "approved"'),
     });
-    expect(await reasonOf(() => workTake(kit, item, { session: KIT }))).toBe(
+    expect(await reasonOf(() => workTake(kit, item))).toBe(
       `work-file-invalid: ${path} on refs/heads/main: line 4: status must not be quoted: write status: approved`,
     );
     commit(fixture.kit, "Another ID", { [path]: approved.replace("id: sk-0001", "id: sk-0009") });
-    expect(await reasonOf(() => workTake(kit, item, { session: KIT }))).toBe(
+    expect(await reasonOf(() => workTake(kit, item))).toBe(
       `work-file-invalid: ${path} on refs/heads/main: id is sk-0009, not sk-0001`,
     );
     commit(fixture.kit, "A directory", { [path]: null, [`${path}/inner.md`]: approved });
-    expect(await reasonOf(() => workTake(kit, item, { session: KIT }))).toBe(
+    expect(await reasonOf(() => workTake(kit, item))).toBe(
       `work-file-invalid: ${path} on refs/heads/main: not a regular file`,
     );
     rmSync(join(fixture.kit, path), { recursive: true });
     commit(fixture.kit, "Restore", { [path]: approved });
-    expect((await workTake(kit, item, { session: KIT })).record.state).toBe("started");
-    expect(await refusal(() => workTake(kit, itemOf(kit, KIT, "sk-0099"), { session: KIT }))).toBe(
+    expect((await workTake(kit, item)).record.state).toBe("started");
+    expect(await refusal(() => workTake(kit, itemOf(kit, KIT, "sk-0099")))).toBe(
       "work-file-missing",
     );
     // A Git failure reading the file is not a missing file.
@@ -526,7 +520,7 @@ describe("work verbs on work-file items", () => {
       });
       const kit = live(fixture, undefined, fixture.kit);
       const item = itemOf(kit, KIT, "sk-0011");
-      await workTake(kit, item, { session: KIT });
+      await workTake(kit, item);
       commit(fixture.kit, "Close sk-0011", {
         "docs/work/sk-0011.md": workFile("sk-0011", "Replaced item", status),
       });

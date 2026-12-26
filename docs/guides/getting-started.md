@@ -104,7 +104,7 @@ A plain shell is the operator, which may act on any record.
 ## Do a piece of work
 
 A small fix that you ask for needs no record. Use a work item when work gets its own branch, goes to another agent or
-must survive a restart. The agent usually runs these commands; in a plain shell, `work take` needs `--session NAME`.
+must survive a restart. The agent usually runs these commands; in a plain shell, `work take` gives the item to a session of its role.
 
 1. Write the item and commit its [work file](../reference/work-files.md). It exists once the file is on the default
    branch. `work new` picks its ID and prints it, such as `my-0001`.
@@ -142,7 +142,7 @@ must survive a restart. The agent usually runs these commands; in a plain shell,
    It then prints the command that removes the item's worktree and branch. Run it yourself.
 
 `work list` shows the open items, and `work list "service settings"` finds one by its ID or title, closed ones
-included. To hand an item to another session of its role, use `work take ID --session NAME`, which also sends that session a message. To make
+included. To hand an item to another session of its role, use `work take ID --harness HARNESS`, which also sends that session a message. To make
 an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
 default branch and run `work close`.
 

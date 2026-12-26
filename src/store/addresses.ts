@@ -11,8 +11,7 @@ import {
 } from "../core/address.ts";
 import { type Layout, rootProject } from "../core/configuration/layout.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
-import { sessionOnHarness } from "../registry/sessions.ts";
-import { readRegistry } from "../registry/store.ts";
+import { sessionOnHarness, sessionsAt } from "../registry/sessions.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "./types.ts";
 
 /**
@@ -30,14 +29,9 @@ function refusing<T>(code: string, resolve: () => T): T {
   }
 }
 
-/** The sessions of `layout`, read only to explain an unknown address. */
-const sessionsOf = (layout: Layout) => () => readRegistry(layout).sessions;
-
 /** The distinct configured addresses `values` target; an unknown project or role is `code`. */
 export function selectedRoles(layout: Layout, values: readonly string[], code: string): string[] {
-  return refusing(code, () =>
-    resolveTargetList(layout.config.projects, values, sessionsOf(layout)),
-  );
+  return refusing(code, () => resolveTargetList(layout.config.projects, values));
 }
 
 /** The project of the reserved identities, which only its configured roles may use as a sender. */
@@ -73,7 +67,7 @@ export function senderAddress(layout: Layout, value: string, code: string): stri
 
 /** The one configured recipient role `value` names; see `resolveRecipient`. */
 export function registeredRecipient(layout: Layout, value: string, code: string): string {
-  return refusing(code, () => resolveRecipient(layout.config.projects, value, sessionsOf(layout)));
+  return refusing(code, () => resolveRecipient(layout.config.projects, value));
 }
 
 /** The one session that a role and a harness name together. */
@@ -87,6 +81,32 @@ export function harnessSession(
     throw new ReasonedStoreError("session-missing", `${address} has no ${harness} session`);
   }
   return record;
+}
+
+/**
+ * The one session that a role and, when it has several, a harness name. Without `harness` a role
+ * with sessions on several harnesses is `harness-required`.
+ */
+export function oneSession(
+  registry: Registry,
+  address: string,
+  harness: Harness | undefined,
+): SessionRecord {
+  if (harness !== undefined) {
+    return harnessSession(registry, address, harness);
+  }
+  const [session, ...others] = sessionsAt(registry, address);
+  if (session === undefined) {
+    throw new ReasonedStoreError("session-missing", `${address} has no session`);
+  }
+  if (others.length > 0) {
+    const harnesses = [session, ...others].map((record) => record.harness).join(", ");
+    throw new ReasonedStoreError(
+      "harness-required",
+      `${address} has sessions on ${harnesses}: name one with --harness`,
+    );
+  }
+  return session;
 }
 
 /**

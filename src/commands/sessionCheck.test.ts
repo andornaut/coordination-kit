@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { writeTranscript } from "../adapters/claude/testFixture.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
+import { sessionLabel } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   CLAUDE_COORDINATOR,
@@ -95,9 +96,9 @@ const check = (env: NodeJS.ProcessEnv, input: Registry, addresses: readonly stri
 
 /** Each session's name and the code of its warning, or null. */
 function sessionWarnings({ sessions, warnings }: Awaited<ReturnType<typeof check>>) {
-  return sessions.map(({ record: { name } }) => [
+  return sessions.map(({ record: { address, harness, name } }) => [
     name,
-    warnings.find(({ subject }) => subject === name)?.code ?? null,
+    warnings.find(({ subject }) => subject === sessionLabel({ address, harness }))?.code ?? null,
   ]);
 }
 

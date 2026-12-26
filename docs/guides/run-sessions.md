@@ -15,11 +15,11 @@
 | Move the whole workspace to another harness                            | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
 | Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                                            |
 | Stop everything before a reboot                                        | `coordination-kit session stop --all`                                                  |
-| Remove a stopped session for good                                      | `coordination-kit session remove NAME`                                                 |
-| Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `--session NAME`                          |
-| Send a session the changes of its instructions                         | `coordination-kit session instruct --session NAME`                                     |
-| Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup --session NAME`                                      |
-| Finish the start of a session that did not reach its working directory | `coordination-kit session start --session NAME`                                        |
+| Remove a stopped session for good                                      | `coordination-kit session remove ADDRESS --harness H`                                  |
+| Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `ADDRESS --harness H`                     |
+| Send a session the changes of its instructions                         | `coordination-kit session instruct ADDRESS --harness H`                                |
+| Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup ADDRESS --harness H`                                 |
+| Finish the start of a session that did not reach its working directory | `coordination-kit session start ADDRESS --harness H`                                   |
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each session to be idle, so they interrupt no turn and
 lose no question. Answer what a session asks, or add `--now` to `stop` or `restart`.
@@ -40,7 +40,8 @@ The kit does not do these, because each is a decision or happens in a program th
   cannot identify.
 - **A session that worked in the workspace root.** It has loaded the root's instruction files. Only a new
   conversation drops them.
-- **An old title in the Claude app.** Run `/rename NAME` in the session.
+- **An old title in the Claude app.** A session gets its new title when it is launched again. Until then, run
+  `/rename NAME` in the session.
 - **A root whose `origin` URL has a path segment named `.git`.** Claude Remote Control refuses it. Set another URL.
 - **Vibe messages.** Vibe has no transport for wakes, so the session collects its messages with
   `coordination-kit msg list`.

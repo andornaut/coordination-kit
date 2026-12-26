@@ -371,7 +371,7 @@ describe("moving projects refusals", () => {
     });
     expect(await refusal(move(old, hub, [GAME]))).toEqual({
       error: "session-running",
-      reason: "archie-gameplay",
+      reason: `${GAME}/gameplay (codex)`,
     });
   });
 });

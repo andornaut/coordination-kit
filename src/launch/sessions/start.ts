@@ -3,6 +3,7 @@
 // wakes resume once every started session and the runner are verified.
 import { randomUUID } from "node:crypto";
 
+import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -54,7 +55,7 @@ import {
   CODEX_NOT_IDLE,
   detachedOutput,
   recordRegroup,
-  scheduleRegroup,
+  runDetachedFor,
   unverifiedGroupProblems,
 } from "./grouping.ts";
 import { launchPlanned, sendInstructions, unsentProblems } from "./launch.ts";
@@ -268,7 +269,7 @@ async function tellSessions(
   for (const name of names) {
     // eslint-disable-next-line no-await-in-loop
     const sent = await sendInstructions(context, name, workOf(check, name), "roster");
-    problems.push(...unsentProblems(name, sent));
+    problems.push(...unsentProblems(sessionEntry(sessionList, name), sent));
   }
   return problems;
 }
@@ -282,7 +283,7 @@ const notices = (
 ): Problem[] =>
   results.flatMap((result) => {
     const found = reason(result);
-    return found === undefined ? [] : [problem(code, `${text}: ${found}`, result.name)];
+    return found === undefined ? [] : [problem(code, `${text}: ${found}`, sessionLabel(result))];
   });
 
 /**
@@ -300,7 +301,7 @@ function scheduleBusy(context: SessionContext, result: StartResult): StartResult
     reason: result.harness === "codex" ? CODEX_NOT_IDLE : "The session was busy during start",
   };
   try {
-    scheduleRegroup(context, result.name);
+    runDetachedFor(context, "regroup", result.name);
     recordRegroup(stateDir, sessionEntry(sessionList, result.name).conversation, regroup);
     return { ...result, regroup };
   } catch (error) {
@@ -353,11 +354,19 @@ async function serveHarnesses(
   directoriesOf: (harness: Harness) => string[],
 ): Promise<{ trusts: Map<Harness, Trust>; unserved: Map<Harness, string> }> {
   const env = ports.env ?? process.env;
+  /** REQUEST as a command line gives it, which has no names of sessions. */
+  const askedOf = (harness: Harness) => {
+    const named = request.names.map((name) => sessionEntry(before, name));
+    const own = named.filter((session) => session.harness === harness);
+    return named.length
+      ? { ...request, addresses: own.map(({ address }) => address), harness }
+      : request;
+  };
   const ask = "ask" in ports ? ports.ask : terminalQuestion();
   const trusts = new Map<Harness, Trust>();
   const unserved = new Map<Harness, string>();
   for (const harness of harnesses) {
-    const trust = new Trust(ask, ports, request, harness, directoriesOf(harness));
+    const trust = new Trust(ask, ports, askedOf(harness), harness, directoriesOf(harness));
     trusts.set(harness, trust);
     try {
       startServer(ports, settings, harness, env);
@@ -389,10 +398,12 @@ function startProblems(
     ...blockedProblems(report, runner),
     ...report
       .filter(({ state }) => state === "live")
-      .flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
+      .flatMap((session) => unsentProblems(session, session.startupMessage)),
     ...report
       .filter(({ regroup }) => regroup?.action === "failed")
-      .map(({ name, regroup }) => problem("regroup-failed", String(regroup?.reason), name)),
+      .map((session) =>
+        problem("regroup-failed", String(session.regroup?.reason), sessionLabel(session)),
+      ),
     ...unverifiedGroupProblems(
       // A Codex session that ran before, and whose turn keeps it from its group, is not this
       // start's.

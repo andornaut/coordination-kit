@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { moveProblem, writeLaunchSettings } from "../claude/launch.ts";
@@ -121,11 +122,11 @@ export function markPane(session: Session, tmux: Tmux): void {
 }
 
 /**
- * Where `new-window` puts a window named `name` in an existing tmux session: before the first
+ * Where `new-window` puts a window named `title` in an existing tmux session: before the first
  * window, in index order, whose name sorts after it, else after the last window. Existing
  * windows keep their places.
  */
-function windowPlacement(tmux: Tmux, tmuxSession: string, name: string): string[] {
+function windowPlacement(tmux: Tmux, tmuxSession: string, title: string): string[] {
   const windows = tmux(["list-windows", "-t", tmuxSession, "-F", "#{window_id} #{window_name}"])
     .split("\n")
     .filter(Boolean)
@@ -134,7 +135,7 @@ function windowPlacement(tmux: Tmux, tmuxSession: string, name: string): string[
       const space = line.indexOf(" ");
       return { id: line.slice(0, space), window: line.slice(space + 1) };
     });
-  const next = windows.find(({ window }) => window > name);
+  const next = windows.find(({ window }) => window > title);
   const last = windows.at(-1);
   if (next) {
     return ["-b", "-t", next.id];
@@ -208,7 +209,7 @@ function openWindow(session: Session, tmux: Tmux, command: string): string {
     }
     tmuxSessions = [];
   }
-  const { name, tmuxSession = "" } = session;
+  const { title, tmuxSession = "" } = session;
   const existing = tmuxSessions.includes(tmuxSession);
   return tmux([
     existing ? "new-window" : "new-session",
@@ -216,9 +217,9 @@ function openWindow(session: Session, tmux: Tmux, command: string): string {
     "-P",
     "-F",
     "#{pane_id}",
-    ...(existing ? windowPlacement(tmux, tmuxSession, name) : ["-s", tmuxSession]),
+    ...(existing ? windowPlacement(tmux, tmuxSession, title) : ["-s", tmuxSession]),
     "-n",
-    name,
+    title,
     "-c",
     session.launchCwd ?? session.cwd,
     command,
@@ -234,6 +235,7 @@ export function launchSession(
   if (session.state === "live") {
     if (session.missingMarkers) {
       markPane(session, tmux);
+      tmux(["rename-window", "-t", String(session.pane), session.title]);
     }
     const hookReason =
       session.harness === "codex" && session.threadTitleConfigured && session.pane
@@ -246,7 +248,7 @@ export function launchSession(
     };
   }
   if (!isStopped(session)) {
-    throw new Error(`${session.name}: ${session.reason}`);
+    throw new Error(`${sessionLabel(session)}: ${session.reason}`);
   }
   const command = launchCommand(session, socket, hook.root);
   let pane = String(session.pane);
@@ -261,7 +263,7 @@ export function launchSession(
       session.launchCwd ?? session.cwd,
       command,
     ]);
-    tmux(["rename-window", "-t", pane, session.name]);
+    tmux(["rename-window", "-t", pane, session.title]);
   } else {
     pane = openWindow(session, tmux, command);
   }
@@ -301,25 +303,26 @@ export function sessionProblems(
   { ports, sessionList, settings, stateDir }: SessionContext,
   session: Session,
 ): Problem[] {
-  const { cwd, launchCwd, name, state } = session;
+  const { cwd, launchCwd, state } = session;
+  const label = sessionLabel(session);
   const problems: Problem[] = [];
   if (state === "blocked") {
-    problems.push(problem(session.problemCode ?? "session-blocked", String(session.reason), name));
+    problems.push(problem(session.problemCode ?? "session-blocked", String(session.reason), label));
   }
   const unapplied = state === "live" ? unappliedSetting(settings, session) : null;
   if (unapplied !== null) {
-    problems.push(problem("settings-not-applied", unapplied, name));
+    problems.push(problem("settings-not-applied", unapplied, label));
   }
   if (!existsSync(cwd)) {
-    problems.push(problem("working-directory-missing", `working directory missing: ${cwd}`, name));
+    problems.push(problem("working-directory-missing", `working directory missing: ${cwd}`, label));
   }
   if (state !== "live") {
     try {
       wakeServer({ root: sessionList.root, stateDir }, ports, false, session);
     } catch (error) {
-      problems.push(problem("wake-server-invalid", errorMessage(error), name));
+      problems.push(problem("wake-server-invalid", errorMessage(error), label));
     }
-    const found = launchCwd ? moveProblem(name, cwd, ports.env ?? process.env) : null;
+    const found = launchCwd ? moveProblem(label, cwd, ports.env ?? process.env) : null;
     if (found) {
       problems.push(found);
     }
@@ -374,10 +377,10 @@ const isUnsent = (startupMessage: StartupMessage | undefined): boolean =>
   startupMessage !== undefined && ["not-sent", "unverified"].includes(startupMessage.state);
 
 /**
- * The problem of the session NAME when its instructions were not stored. A repeat sends them once.
+ * The problem of SESSION when its instructions were not stored. A repeat sends them once.
  */
 export function unsentProblems(
-  name: string,
+  session: SessionIdentity,
   startupMessage: StartupMessage | undefined,
 ): Problem[] {
   if (!isUnsent(startupMessage)) {
@@ -386,9 +389,15 @@ export function unsentProblems(
   const reason = String(startupMessage?.reason);
   const rest =
     reason === NOT_RUNNING
-      ? `the session does not run. Run ${startCommand(name)}, which sends them`
-      : `${reason}. Run session instruct --session ${name}`;
-  return [problem("instructions-not-sent", `startup instructions not sent: ${rest}`, name)];
+      ? `the session does not run. Run ${startCommand(session)}, which sends them`
+      : `${reason}. Run session instruct ${sessionArgs(session)}`;
+  return [
+    problem(
+      "instructions-not-sent",
+      `startup instructions not sent: ${rest}`,
+      sessionLabel(session),
+    ),
+  ];
 }
 
 const INSTRUCTION_ATTEMPTS = 30;
@@ -436,8 +445,10 @@ function lastWords(tmux: Tmux, pane: string): string {
 }
 
 /** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
-const endedReason = (name: string, pane: string | undefined, said: string): string =>
-  `The session ended right after its launch. ${said}${pane ? "Read its pane, then run" : "Run"} ${startCommand(name)}`;
+const endedReason = (session: SessionIdentity, pane: string | undefined, said: string): string => {
+  const read = pane ? "Read its pane, then run" : "Run";
+  return `The session ended right after its launch. ${said}${read} ${startCommand(session)}`;
+};
 
 /**
  * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it.
@@ -509,7 +520,7 @@ export async function launchPlanned(
   const ended = launched && observed !== undefined && isStopped(observed);
   const reason = ended
     ? endedReason(
-        name,
+        planned,
         observed.pane,
         // It can have refused the model.
         observed.pane && target.model !== undefined ? lastWords(tmux, observed.pane) : "",

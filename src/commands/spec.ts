@@ -62,7 +62,7 @@ const MSG_LIST = {
     "msg close once handled; --peek lists them without taking them",
 } as const satisfies CommandSpec;
 const STOP_FORMS = [
-  ["[ADDRESS...]", "session?", "harness?", "now?"],
+  ["[ADDRESS...]", "harness?", "now?"],
   ["all", "now?"],
 ] as const;
 /** Commands by their words: a noun group and its verb. */
@@ -126,8 +126,8 @@ export const SPECS = {
     options: {},
     summary:
       "add a role to a project; the only role of a project takes the role name it had before, else " +
-      "PROJECT/main, in the configuration, the registry and the store's history, and its sessions keep " +
-      "their names; roles without instructions get a file to fill in",
+      "PROJECT/main, in the configuration, the registry and the store's history; " +
+      "roles without instructions get a file to fill in",
   },
   "role remove": {
     forms: [["PROJECT/ROLE"]],
@@ -155,9 +155,12 @@ export const SPECS = {
     values: { conversation: "ID", harness: HARNESS_NAMES },
   },
   "session remove": {
-    forms: [["[SESSION]"]],
-    options: {},
-    summary: "remove this session, or the named one, from its role",
+    forms: [["[ADDRESS]", "harness?"]],
+    options: HARNESS_OPTIONS,
+    summary:
+      "remove this session, or that of the role at ADDRESS, from its role; --harness says which " +
+      "when the role has several",
+    values: { harness: HARNESS_NAMES },
   },
   "session list": {
     forms: [["[ADDRESS...]", "harness?"]],
@@ -181,7 +184,6 @@ export const SPECS = {
     forms: [
       ["[ADDRESS...]", "harness?", "trust?"],
       ["[ADDRESS...]", "harness", "lead", "trust?"],
-      ["[ADDRESS...]", "session", "trust?"],
     ],
     options: START_OPTIONS,
     summary:
@@ -189,8 +191,8 @@ export const SPECS = {
       "and resume their conversations, or keep those that run; --harness starts only its sessions " +
       "and creates one in each role that has none; --lead then makes those the leads, and a former lead " +
       "keeps running until session stop [ADDRESS...] --harness OLD; --trust agrees that the harness trusts a " +
-      "directory; without ADDRESS or --session it also starts a managed delivery runner",
-    values: { harness: HARNESS_NAMES, session: "NAME", trust: "PATH" },
+      "directory; without ADDRESS it also starts a managed delivery runner",
+    values: { harness: HARNESS_NAMES, trust: "PATH" },
   },
   "session stop": {
     forms: STOP_FORMS,
@@ -199,8 +201,8 @@ export const SPECS = {
       "end sessions, keeping their conversations; waits up to 10 minutes for each to be idle and " +
       "leaves one that stays busy running; --now does not wait and interrupts a turn; --all also " +
       "pauses wakes first and stops a managed delivery runner; a session that stops itself is " +
-      "stopped by a process of its own; needs ADDRESS, --session, --harness or --all",
-    values: { harness: HARNESS_NAMES, session: "NAME" },
+      "stopped by a process of its own; needs ADDRESS, --harness or --all",
+    values: { harness: HARNESS_NAMES },
   },
   "session restart": {
     forms: STOP_FORMS,
@@ -208,24 +210,24 @@ export const SPECS = {
     summary:
       "stop sessions as session stop does, and start the same ones; waits as it does, and --now " +
       "does not; takes the same selection",
-    values: { harness: HARNESS_NAMES, session: "NAME" },
+    values: { harness: HARNESS_NAMES },
   },
   "session regroup": {
-    forms: [["[ADDRESS...]", "session?", "harness?"], ["all"]],
+    forms: [["[ADDRESS...]", "harness?"], ["all"]],
     options: REGROUP_OPTIONS,
     summary:
       "put live sessions under their repository in the Claude or Codex app, without a restart; " +
       "waits up to 10 minutes for each to be idle and skips one that stays busy; takes the same " +
       "selection as session stop",
-    values: { harness: HARNESS_NAMES, session: "NAME" },
+    values: { harness: HARNESS_NAMES },
   },
   "session instruct": {
-    forms: [["[ADDRESS...]", "session?", "harness?"], ["all"]],
+    forms: [["[ADDRESS...]", "harness?"], ["all"]],
     options: INSTRUCT_OPTIONS,
     summary:
       "send live sessions their startup instructions, or what changed in them; takes the same " +
       "selection as session stop",
-    values: { harness: HARNESS_NAMES, session: "NAME" },
+    values: { harness: HARNESS_NAMES },
   },
   "session observe": {
     forms: [["pane"]],
@@ -242,8 +244,8 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to|session", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"],
-      ["workspace", "to=ADDRESS|session?", "harness?", "key?", "body|body-file", "link?", "fyi?"],
+      ["to", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"],
+      ["workspace", "to=ADDRESS?", "harness?", "key?", "body|body-file", "link?", "fyi?"],
     ],
     options: MSG_SEND_OPTIONS,
     summary:
@@ -254,7 +256,6 @@ export const SPECS = {
       "default role of its project at the root; --body-file - reads stdin; exit 3 is a permanent refusal",
     values: {
       harness: HARNESS_NAMES,
-      session: "NAME",
       to: "ADDRESS|PROJECT:WORK_ID",
       workspace: "PATH",
     },
@@ -346,12 +347,12 @@ export const SPECS = {
     values: { approved: "REF", scope: "TEXT" },
   },
   "work take": {
-    forms: [["WORK", "parent?", "session?", "reassign?"]],
+    forms: [["WORK", "parent?", "harness?", "reassign?"]],
     options: WORK_TAKE_OPTIONS,
     summary:
-      "assign open work to the calling session, or to the one --session names; the " +
-      "first take starts it and approves a proposed item",
-    values: { parent: "[PROJECT:]WORK_ID", session: "NAME" },
+      "assign open work to the calling session, or from a plain shell to the session of its role, " +
+      "which --harness chooses among several; the first take starts it and approves a proposed item",
+    values: { harness: HARNESS_NAMES, parent: "[PROJECT:]WORK_ID" },
   },
   "work drop": {
     forms: [["WORK"]],

@@ -48,10 +48,10 @@ test("sessions are selected by role, project, session name and harness, by defau
   assert.deepEqual(select({ harness: "claude" }), ["ada-tech", "ada-tech-2", "games"]);
   assert.throws(() => select({ names: ["ada/tech"] }), { code: "session-unknown" });
   assert.throws(() => select({ addresses: ["nobody"] }), { code: "address-unknown" });
-  // A session name is no address, and the refusal says how to give one.
+  // The registry's key of a session is no address.
   assert.throws(() => select({ addresses: ["ada-tech-2"] }), {
     code: "address-unknown",
-    message: /^ada-tech-2 is a session at ada\/tech: .*--session ada-tech-2 where/,
+    message: "there is no project ada-tech-2; session list prints the addresses",
   });
   const roles = (selection: Partial<Parameters<typeof selectedRoles>[1]>) =>
     selectedRoles(found, { addresses: [], names: [], ...selection }).map(({ address }) => address);
@@ -122,7 +122,10 @@ test("a session launches only when the session check knows its conversation", ()
     launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true);
   assert.deepEqual(decideCodex({}), { create: false });
   refused(decideCodex({ socket: false }), /control socket does not answer/);
-  refused(decideCodex({ exists: false }), /session remove ada-tech-3, then session start/);
+  refused(
+    decideCodex({ exists: false }),
+    /session remove ada\/tech --harness codex, then session start/,
+  );
   // Vibe proves a conversation only while its frontend runs.
   const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(

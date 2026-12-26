@@ -31,7 +31,7 @@ report form, which [commands](../reference/commands.md) defines.
 
 ### Commands
 
-- Addresses, `--session NAME` and `--harness HARNESS` select sessions. `session stop`, `session restart`, `session regroup` and
+- Addresses and `--harness HARNESS` select sessions. `session stop`, `session restart`, `session regroup` and
   `session instruct` need a selection or `--all` (wk-0030).
 - `check` takes projects, and without one also checks what sessions need and Delivery Kit
   ([check](../reference/commands.md#check)).

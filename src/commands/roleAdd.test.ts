@@ -186,7 +186,7 @@ describe("role add", () => {
     const [main, review] = ["main", "review"].map((name) => join(root, `docs/roles/${name}.md`));
     const env = { HOME: "/home/fixture", PATH: process.env.PATH };
     expect((await runCli(root, env, ["--root", root, "role", "add", REVIEW])).out).toBe(
-      `Added role ${REVIEW}\nRole ${PROJECT} is now ${MAIN}; its sessions keep their names\n` +
+      `Added role ${REVIEW}\nRole ${PROJECT} is now ${MAIN}\n` +
         `Created ${main}\nCreated ${review}\nCreated ${join(root, "AGENTS.md")}\n` +
         `Updated ${join(root, ".git/info/exclude")}\n` +
         `Next: commit ${configFile}, ${main} and ${review}, then run:\n` +

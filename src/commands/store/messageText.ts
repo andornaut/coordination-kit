@@ -1,5 +1,11 @@
 // The text forms of the `msg` verbs.
-import { ELSEWHERE, RESERVED_ADDRESSES, senderName } from "../../core/address.ts";
+import {
+  ELSEWHERE,
+  RESERVED_ADDRESSES,
+  senderName,
+  sessionArgs,
+  sessionLabel,
+} from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf } from "../../core/cli/text.ts";
 import type {
@@ -9,16 +15,17 @@ import type {
   storeSend,
 } from "../../store/messages/service.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
+import { type SessionLookup, shownSession } from "../sessionLookup.ts";
 
 type Sender = Pick<MessageView, "from" | "fromRoot" | "fromSession">;
 
 /** A session elsewhere whose role is unknown. */
 const unknown = ({ from }: Sender) => from === ELSEWHERE;
 
-/** The sender as `senderName` names it, with its session where that has another name. */
-function sender({ from, fromRoot, fromSession }: Sender): string {
-  const name = fromSession === null || fromSession === from ? from : `${fromSession} of ${from}`;
-  return senderName({ from: name, fromRoot });
+/** The sender as `senderName` names it, with the harness of a session that its root still has. */
+function sender({ from, fromRoot, fromSession }: Sender, find: SessionLookup): string {
+  const session = fromSession === null ? undefined : find(fromSession, fromRoot);
+  return senderName({ from: session === undefined ? from : sessionLabel(session), fromRoot });
 }
 
 /**
@@ -26,16 +33,19 @@ function sender({ from, fromRoot, fromSession }: Sender): string {
  * for an unknown session of another workspace. A reserved sender and a declared one of this root,
  * such as a delivery runner, may have no role to answer.
  */
-function reply({
-  from,
-  fromRoot,
-  fromSession,
-  senderVerification,
-}: Sender & Pick<MessageView, "senderVerification">): string[] {
-  const to =
-    fromSession !== null
-      ? `--session ${fromSession}`
-      : `--to ${from === ELSEWHERE ? "ADDRESS" : from}`;
+function reply(
+  {
+    from,
+    fromRoot,
+    fromSession,
+    senderVerification,
+  }: Sender & Pick<MessageView, "senderVerification">,
+  find: SessionLookup,
+): string[] {
+  const session = fromSession === null ? undefined : find(fromSession, fromRoot);
+  const to = `--to ${
+    session !== undefined ? sessionArgs(session) : from === ELSEWHERE ? "ADDRESS" : from
+  }`;
   if (fromRoot === null) {
     return senderVerification === "verified" && !RESERVED_ADDRESSES.includes(from)
       ? [`Reply: msg send ${to} --body TEXT`]
@@ -44,7 +54,11 @@ function reply({
   return [`Reply: msg send --workspace ${shellWord(fromRoot)} ${to} --body TEXT`];
 }
 
-function messageLines(message: MessageView, position: string | null): string[] {
+function messageLines(
+  message: MessageView,
+  position: string | null,
+  find: SessionLookup,
+): string[] {
   const links = message.links.map(({ kind, ref }) => `${kind}:${ref}`);
   return [
     "",
@@ -53,9 +67,9 @@ function messageLines(message: MessageView, position: string | null): string[] {
     }`,
     `ID: ${message.id}`,
     message.fromRoot === null && !unknown(message)
-      ? `From: ${sender(message)} (${message.senderVerification})`
-      : `From: ${sender(message)}`,
-    ...reply(message),
+      ? `From: ${sender(message, find)}, ${message.senderVerification}`
+      : `From: ${sender(message, find)}`,
+    ...reply(message, find),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
     ...(links.length === 0 ? [] : [`Links: ${links.join(", ")}`]),
@@ -77,11 +91,14 @@ function nextLines(messages: readonly MessageView[]): string[] {
     : ["", `Next, once handled: msg close ${handle.length === 1 ? handle[0]!.id : "ID [ID...]"}`];
 }
 
-export function messageListText({ address, messages, others, session }: MessageListOutput): string {
+export function messageListText(
+  { messages, others, session }: MessageListOutput,
+  find: SessionLookup,
+): string {
   const count = messages.length;
   const lines = [
-    `${counted(count, "message")} for ${session} of ${address}`,
-    ...messages.flatMap((message, at) => messageLines(message, `${at + 1} of ${count}`)),
+    `${counted(count, "message")} for ${shownSession(find, session)}`,
+    ...messages.flatMap((message, at) => messageLines(message, `${at + 1} of ${count}`, find)),
   ];
   if (others.length > 0) {
     lines.push("", "Other open messages of the role:");
@@ -89,11 +106,13 @@ export function messageListText({ address, messages, others, session }: MessageL
       const { fyi, id, session, takenBy } = other;
       const holder =
         takenBy !== null
-          ? `taken by ${takenBy}`
+          ? `taken by ${shownSession(find, takenBy)}`
           : session !== null
-            ? `for ${session}`
+            ? `for ${shownSession(find, session)}`
             : "not taken";
-      lines.push(`${id} from ${sender(other)}, ${holder}${fyi ? ", for information only" : ""}`);
+      lines.push(
+        `${id} from ${sender(other, find)}, ${holder}${fyi ? ", for information only" : ""}`,
+      );
     }
   }
   lines.push(...nextLines(messages));
@@ -101,14 +120,14 @@ export function messageListText({ address, messages, others, session }: MessageL
 }
 
 /** Who has the message, or how its recipient gets it. */
-function deliveryLine(message: MessageView, wake: string): string {
+function deliveryLine(message: MessageView, wake: string, find: SessionLookup): string {
   const { fyi, session, state, takenBy, to } = message;
-  const recipient = session ?? to;
+  const recipient = session === null ? to : shownSession(find, session);
   if (state === "closed") {
     return "closed";
   }
   if (state === "taken") {
-    return `taken by ${takenBy}`;
+    return `taken by ${shownSession(find, takenBy!)}`;
   }
   if (fyi) {
     return `for information only; ${recipient} sees it when it next reads its messages`;
@@ -123,33 +142,29 @@ function deliveryLine(message: MessageView, wake: string): string {
   }
 }
 
-export function sendText({
-  duplicate,
-  message,
-  wake,
-}: Awaited<ReturnType<typeof storeSend>>): string {
+export function sendText(
+  { duplicate, message, wake }: Awaited<ReturnType<typeof storeSend>>,
+  find: SessionLookup,
+): string {
   const { id, item, session, to } = message;
-  const recipient = `${session === null ? to : `${session} of ${to}`}${item === null ? "" : `, for ${item}`}`;
+  const recipient = `${session === null ? to : shownSession(find, session)}${item === null ? "" : `, for ${item}`}`;
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
-    `Delivery: ${deliveryLine(message, wake.status)}`,
+    `Delivery: ${deliveryLine(message, wake.status, find)}`,
   ]);
 }
 
 /** One message with its body, its state and the outcome of its wake. */
-export function showText({
-  message,
-  wake,
-}: {
-  readonly message: MessageView;
-  readonly wake: MessageWakeView;
-}): string {
-  const lines = messageLines(message, null).slice(1);
+export function showText(
+  { message, wake }: { readonly message: MessageView; readonly wake: MessageWakeView },
+  find: SessionLookup,
+): string {
+  const lines = messageLines(message, null, find).slice(1);
   const { outcome, reason } = wake;
   lines.splice(
     lines.indexOf("Body:"),
     0,
-    `State: ${deliveryLine(message, outcome)}`,
+    `State: ${deliveryLine(message, outcome, find)}`,
     // Without evidence of a wake there is nothing to report.
     ...(outcome === "unknown" ? [] : [`Wake: ${outcome}${reason === null ? "" : ` (${reason})`}`]),
   );
@@ -167,16 +182,16 @@ type HistoryDetail = Awaited<ReturnType<typeof storeHistory>>["events"][number][
 /**
  * Who sent a message, from its event: the session, else the role, with the root of one elsewhere.
  */
-function historySender({
-  bySession,
-  from,
-  fromAddress,
-  fromRoot,
-  fromSession,
-}: HistoryDetail): string {
+function historySender(
+  { bySession, from, fromAddress, fromRoot, fromSession }: HistoryDetail,
+  find: SessionLookup,
+): string {
+  const root = (fromRoot as string | undefined) ?? null;
+  const session = (bySession ?? fromSession) as string | undefined;
   return senderName({
-    from: (bySession ?? fromSession ?? fromAddress ?? from) as string,
-    fromRoot: (fromRoot as string | undefined) ?? null,
+    from:
+      session === undefined ? ((fromAddress ?? from) as string) : shownSession(find, session, root),
+    fromRoot: root,
   });
 }
 
@@ -184,18 +199,23 @@ function historySender({
  * One line per event: what happened to which messages, and who did it. The first line says how many
  * older events the limit left out.
  */
-export function historyText({ events, omitted }: Awaited<ReturnType<typeof storeHistory>>): string {
+export function historyText(
+  { events, omitted }: Awaited<ReturnType<typeof storeHistory>>,
+  find: SessionLookup,
+): string {
+  const named = (session: unknown) =>
+    typeof session === "string" ? shownSession(find, session) : undefined;
   const older = omitted === 0 ? "" : `, ${omitted} older not shown: raise --limit`;
   return textOf([
     `${counted(events.length, "event")}${older}`,
     ...events.map(({ actor, at, detail, kind }) => {
       switch (kind) {
         case "msg.sent":
-          return `- ${at} ${historySender(detail)} sent ${detail.id} to ${detail.session ?? detail.to}`;
+          return `- ${at} ${historySender(detail, find)} sent ${detail.id} to ${named(detail.session) ?? detail.to}`;
         case "msg.taken":
-          return `- ${at} ${detail.session} took ${(detail.messages as string[]).join(", ")}`;
+          return `- ${at} ${named(detail.session)} took ${(detail.messages as string[]).join(", ")}`;
         default:
-          return `- ${at} ${detail.bySession ?? actor.address} closed ${detail.id}`;
+          return `- ${at} ${named(detail.bySession) ?? actor.address} closed ${detail.id}`;
       }
     }),
   ]);

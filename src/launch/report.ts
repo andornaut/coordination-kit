@@ -28,10 +28,9 @@ const outcomeReason = (action: unknown, reason: unknown): string =>
     ? reason.replace(/^Th(?=e |is )/, "th")
     : "";
 
-/** SESSION as one line. CROWDED, when the report has others of its role, makes it name the role. */
-function sessionLine(session: Row, crowded: boolean): string {
-  const { action, address, busy, draftLost, endedBy, harness, instructions, interrupted, name } =
-    session;
+/** SESSION as one line. */
+function sessionLine(session: Row): string {
+  const { action, address, busy, draftLost, endedBy, harness, instructions, interrupted } = session;
 
   const startupMessage = isRow(session.startupMessage) ? session.startupMessage : {};
   const facts = words(
@@ -50,10 +49,9 @@ function sessionLine(session: Row, crowded: boolean): string {
   const place = words(
     harness,
     session.lead === true ? "lead" : "",
-    address === name && !crowded ? "" : address,
     typeof session.pane === "string" ? `pane ${session.pane}` : "",
   );
-  return `  ${String(name)} (${place}): ${facts}`;
+  return `  ${String(address)} (${place}): ${facts}`;
 }
 
 /** How to open the tmux session NAME, from a plain terminal and from inside tmux. */
@@ -114,12 +112,7 @@ function reportText(report: Row): string {
     ...(Array.isArray(report.sessions) && !report.sessions.length ? ["Sessions: none"] : []),
     ...section(
       "Sessions:",
-      sessions.map((session) =>
-        sessionLine(
-          session,
-          sessions.filter(({ address }) => address === session.address).length > 1,
-        ),
-      ),
+      sessions.map((session) => sessionLine(session)),
     ),
     ...(typeof report.detachedOutput === "string"
       ? [`Output of the detached command: ${report.detachedOutput}`]

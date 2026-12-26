@@ -122,7 +122,7 @@ async function removeRole(
   if (pending === undefined && !entry.roles.includes(address)) {
     throw new ReasonedStoreError(
       "address-unknown",
-      reasonLine(unknownAddress(address, entry.roles, [])),
+      reasonLine(unknownAddress(address, entry.roles)),
     );
   }
   const rest = entry.roles.filter((each) => each !== address);

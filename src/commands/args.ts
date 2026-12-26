@@ -28,6 +28,7 @@ import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 import { SYNC_TRANSIENT_CODES } from "../work/journalSync.ts";
 import { REASONS } from "./refusals.ts";
+import { type SessionLookup, sessionLookup } from "./sessionLookup.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -217,7 +218,8 @@ export type Outcome = "problems" | Error | undefined;
 
 /**
  * The one wrapper of the verbs. It parses with `parseOptions`, also refusing a blank option value
- * or positional, builds the context and runs `action`. The result prints as `render` gives it, or
+ * or positional, builds the context and runs `action`. The result prints as `render` gives it,
+ * which can look up the sessions that the result names by key, or
  * as one JSON line for `--format json`. It exits 0, or by its `outcome`: 1 with nothing on stderr
  * for `"problems"`, or an error reported by `fail`. A `Usage` error prints through `usage` and
  * exits 2; any other error goes to `fail`.
@@ -228,7 +230,7 @@ export function verbFamily<C>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
-  render: (result: Awaited<Result>) => string | Rendered,
+  render: (result: Awaited<Result>, find: SessionLookup) => string | Rendered,
   positionals?: readonly string[],
   outcome?: (result: Awaited<Result>) => Outcome,
 ) => Handler {
@@ -247,7 +249,7 @@ export function verbFamily<C>(
           parsed.values as Values,
           parsed.positionals,
         );
-        print(io, result, render);
+        print(io, result, (value) => render(value, sessionLookup(root)));
         const after = outcome?.(result);
         if (after === undefined) {
           return EXIT_OK;

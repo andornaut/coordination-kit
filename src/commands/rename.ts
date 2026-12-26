@@ -10,7 +10,13 @@ import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync }
 import { dirname, join, resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
-import { parseAddress, RESERVED_ADDRESSES, splitAddress, unknownAddress } from "../core/address.ts";
+import {
+  parseAddress,
+  RESERVED_ADDRESSES,
+  sessionLabel,
+  splitAddress,
+  unknownAddress,
+} from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
@@ -127,7 +133,7 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
       throw projectUnknown(from);
     }
     const all = Object.values(config.projects).flatMap(({ roles }) => roles);
-    throw new ReasonedStoreError("address-unknown", reasonLine(unknownAddress(from, all, [])));
+    throw new ReasonedStoreError("address-unknown", reasonLine(unknownAddress(from, all)));
   }
   // History under a name stays its own: a project or role removed from the configuration keeps it.
   if (configured(to) || former(steps, to) || ownsProjectionRows(store.index, kind, to)) {
@@ -206,7 +212,7 @@ async function checkSessions(
     sessions.filter(({ name }) => named.has(name)),
   );
   // Only a session known to run, or whose state is unknown, refuses; one assumed to run does not.
-  const busy = [...states].filter(([, state]) => reachable(state)).map(([name]) => name);
+  const busy = sessions.filter(({ name }) => reachable(states.get(name)!)).map(sessionLabel);
   if (busy.length > 0) {
     throw new ReasonedStoreError("session-running", busy.join(", "));
   }
