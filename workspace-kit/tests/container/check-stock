@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run a Makefile target (check, lint, shellcheck, test or build) in stock containers.
+set -euo pipefail
+checkout=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+# shellcheck source=tests/container/stock
+source "${checkout}/tests/container/stock"
+: "${NODE_IMAGE:?}" "${SHELLCHECK_IMAGE:?}"
+target=${1:-check}
+stock_begin "${checkout}"
+node_image=
+shellcheck_image=
+if [[ ${target} == check || ${target} == lint || ${target} == shellcheck ]]; then
+    stock_image shellcheck_image "${SHELLCHECK_IMAGE}"
+    sh "${checkout}/tests/container/admit"
+    stock_readonly "${shellcheck_image}" /bin/shellcheck -x -P SCRIPTDIR \
+        tests/container/stock tests/container/check-stock tests/container/node-check \
+        tests/container/admit tests/container/pack
+fi
+if [[ ${target} == shellcheck ]]; then
+    stock_finish
+    exit 0
+fi
+stock_image node_image "${NODE_IMAGE}"
+sh "${checkout}/tests/container/admit"
+STOCK_NETWORK=bridge stock_run "${node_image}" -- sh tests/container/node-check "${target}"
+stock_finish

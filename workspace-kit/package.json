@@ -1,0 +1,79 @@
+{
+  "name": "@andornaut/workspace-kit",
+  "version": "12.2.0",
+  "description": "Workspace orchestration for apps using Coordination Kit",
+  "license": "MIT",
+  "repository": "github:andornaut/workspace-kit",
+  "type": "module",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "bin": {
+    "workspace-kit": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "docs/README.md",
+    "docs/guides/README.md",
+    "docs/guides/getting-started.md",
+    "docs/guides/operations.md",
+    "docs/guides/development.md",
+    "docs/reference/README.md",
+    "docs/reference/commands.md",
+    "docs/reference/configuration.md",
+    "docs/design/README.md",
+    "docs/design/architecture.md",
+    "docs/design/work-tracking.md",
+    "skills/workspace-kit-setup/SKILL.md",
+    "SOURCE_COMMIT"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node node_modules/typescript-7/bin/tsc",
+    "format": "prettier --write . && eslint --fix .",
+    "lint": "npm run lint:node && npm run lint:markdown && npm run lint:docs",
+    "lint:docs": "node scripts/docs-check.ts",
+    "lint:markdown": "markdownlint-cli2",
+    "lint:node": "prettier --check . && eslint --max-warnings 0 .",
+    "prepare": "husky",
+    "test": "vitest run --maxWorkers=4",
+    "verify": "make check",
+    "package:check": "node scripts/package-check.ts"
+  },
+  "peerDependencies": {
+    "@andornaut/coordination-kit": ">=32.2.0",
+    "@andornaut/delivery-kit": ">=31.0.0 <33.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@andornaut/delivery-kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v33.1.0/coordination-kit-33.1.0.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v31.0.0/delivery-kit-31.0.0.tgz",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "4.20.4",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "eslint-plugin-sort-destructure-keys": "^3.0.0",
+    "globals": "^17.15.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "markdownlint-cli2": "0.25.0",
+    "prettier": "^3.10.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@^7.1.2",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "markdownlint-cli2": {
+      "katex": "0.19.1"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+   Moving to a new directory:
+   /workspace/ada
+   This session hasn't worked here before. Is this a directory you created or
+   one you trust?
+   Claude Code'll be able to read, edit, and execute files here.
+   Files here can run code and change settings without asking. Learn more
+   ❯ No, stay put
+     Yes, move here
+   enter to confirm · esc to cancel

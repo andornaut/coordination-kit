@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build the release archive of the exact commit COMMIT into the new directory OUT, offline in the pinned
+# Node image. The npm cache volume is filled first from that commit's lockfile.
+set -euo pipefail
+: "${NODE_IMAGE:?}"
+if [[ $# -ne 2 || -z $1 || $2 != /* ]]; then
+    echo "usage: make pack COMMIT=SHA OUT=NEW_ABSOLUTE_DIRECTORY" >&2
+    exit 2
+fi
+commit=$(git rev-parse --verify "$1^{commit}")
+out=$2
+mkdir -- "${out}"
+volume=workspace-kit-npm-check
+work=$(mktemp -d)
+container=
+finish() {
+    if [[ -n ${container} ]]; then docker rm --force "${container}" >/dev/null; fi
+    rm -rf -- "${work}"
+}
+trap finish EXIT
+chmod 0755 "${work}"
+git archive -o "${work}/source.tar" "${commit}"
+chmod 0644 "${work}/source.tar"
+limits=(--cpus 4 --memory 4g --user 19001:19001 --env HOME=/tmp --workdir /tmp)
+source=(--mount "type=bind,src=${work}/source.tar,dst=/source.tar,readonly")
+docker run --rm "${limits[@]}" "${source[@]}" \
+    --mount "type=volume,src=${volume},dst=/var/tmp" "${NODE_IMAGE}" sh -ec \
+    'tar -x -f /source.tar package.json package-lock.json
+      npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+container=$(docker create --network none "${limits[@]}" "${source[@]}" \
+    --env npm_config_cache=/tmp/npm-cache \
+    --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "${commit}")" \
+    --env SOURCE_REVISION="${commit}" \
+    --mount "type=volume,src=${volume},dst=/var/tmp,readonly" "${NODE_IMAGE}" sh -ec \
+    'umask 022
+      mkdir /tmp/package /tmp/out
+      tar -x -f /source.tar -C /tmp/package
+      cd /tmp/package
+      printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
+      cp -R /var/tmp/npm /tmp/npm-cache
+      npm ci --offline --ignore-scripts --no-audit --no-fund
+      node scripts/build.mjs
+      node scripts/release-package.mjs /tmp/release /tmp/out
+      node scripts/package-check.ts "/tmp/out/workspace-kit-$(cat VERSION).tgz"')
+docker start --attach "${container}"
+docker cp --quiet "${container}:/tmp/out/." "${out}/"

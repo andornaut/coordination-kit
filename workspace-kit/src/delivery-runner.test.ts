@@ -1,0 +1,371 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { test } from "vitest";
+
+import {
+  deliveryCheck,
+  deliveryDiagnostics,
+  startManagedRunner,
+  stopManagedRunner,
+  workspaceDk,
+} from "./delivery-runner.ts";
+import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "./testing/delivery-kit.ts";
+import type { DkPort } from "./types.ts";
+
+// Real Delivery Kit 31.0.0 output, with Coordination Kit 32.2.0, for one throwaway root at
+// /workspace whose app qual at /workspace/app delivers. dk-check-problem and
+// dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without delivery-kit.json
+// and dk-check-kit-missing at a root without Coordination Kit.
+const captured = JSON.parse(
+  readFileSync(new URL("testing/delivery-kit.json", import.meta.url), "utf8"),
+) as Record<string, { status: number; stdout: string; stderr: string }>;
+const root = "/workspace";
+const env = { PATH: "/bin" };
+
+function replay(...names: string[]): { calls: string[][]; dk: DkPort } {
+  const calls: string[][] = [];
+  return {
+    calls,
+    dk: (args) => {
+      calls.push(args);
+      const name = names.shift();
+      assert.ok(name, `unexpected Delivery Kit call: ${args.join(" ")}`);
+      return captured[name]!;
+    },
+  };
+}
+
+test("check carries Delivery Kit's problems with each app as subject, and a runtime error", () => {
+  const passed = deliveryCheck({ ...replay("dk-check"), env }, root);
+  assert.deepEqual(passed, {
+    report: JSON.parse(captured["dk-check"]!.stdout),
+    problems: [],
+    warnings: [],
+  });
+  const problems = (name: string) => {
+    const check = deliveryCheck({ ...replay(name), env }, root);
+    return "error" in check ? check : check.problems;
+  };
+  assert.deepEqual(problems("dk-check-no-apps"), [
+    {
+      code: "apps-none",
+      message: "lists no delivery apps: no listed app checkout holds delivery-kit.json",
+      path: "/workspace",
+    },
+  ]);
+  assert.deepEqual(problems("dk-check-problem"), [
+    {
+      code: "config-invalid",
+      message: "/loadLimit: must be a number above 0",
+      subject: "qual",
+      path: "/workspace/app/delivery-kit.json",
+    },
+  ]);
+  assert.deepEqual(deliveryCheck({ ...replay("dk-check-kit-missing"), env }, root), {
+    error: `${JSON.parse(captured["dk-check-kit-missing"]!.stderr).reason} (kit-missing)`,
+  });
+  const report = JSON.parse(captured["dk-check"]!.stdout);
+  for (const result of [
+    captured["dk-unknown"]!,
+    { status: 1, stdout: captured["dk-check"]!.stdout },
+    { status: 0, stdout: captured["dk-check-problem"]!.stdout },
+    { status: 0, stdout: JSON.stringify({ ...report, ok: false }) },
+    { status: 0, stdout: JSON.stringify({ ...report, warnings: undefined }) },
+    { status: 0, stdout: JSON.stringify({ ...report, apps: [{ appId: "qual", problems: [] }] }) },
+    { status: 0, stdout: JSON.stringify({ ...report, schema: 2 }) },
+    { status: 0, stdout: "" },
+  ]) {
+    assert.ok("error" in deliveryCheck({ dk: () => result, env }, root), result.stdout);
+  }
+});
+
+test("status reads the runner with idle, notify and the version it runs", () => {
+  assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-running"), env }, root), {
+    runner: {
+      status: "running",
+      runnerLockHeld: true,
+      idle: true,
+      notify: ["ws"],
+      identityStatus: "current",
+      deliveryKitVersion: "31.0.0",
+    },
+    apps: [
+      {
+        app: "qual",
+        deliveryMode: "scheduled",
+        initialEnabled: true,
+        desiredState: "enabled",
+        nextDelivery: "2027-01-01T00:00:00Z",
+      },
+    ],
+  });
+  assert.deepEqual(deliveryDiagnostics({ ...replay("dk-status-stopped"), env }, root).runner, {
+    status: "not running",
+    runnerLockHeld: false,
+    idle: true,
+    notify: null,
+    identityStatus: "absent",
+    deliveryKitVersion: null,
+  });
+  // The version counts only for the root runner whose identity is current.
+  const stale = JSON.parse(captured["dk-status-running"]!.stdout);
+  stale.runner.identityStatus = "stale";
+  const result = { status: 0, stdout: JSON.stringify(stale), stderr: "" };
+  const { runner } = deliveryDiagnostics({ dk: () => result, env }, root);
+  assert.deepEqual([runner.identityStatus, runner.deliveryKitVersion], ["stale", null]);
+  // A malformed notify is not passed on.
+  for (const notify of ["ws", [1]]) {
+    stale.runner.notify = notify;
+    const malformed = { status: 0, stdout: JSON.stringify(stale) };
+    assert.equal(deliveryDiagnostics({ dk: () => malformed, env }, root).runner.notify, null);
+  }
+});
+
+test("status reports the last push's CI and deployment, and only known states", () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  const pushSha = "a".repeat(40);
+  const lastDeployedSha = "b".repeat(40);
+  const outcome = (delivery: unknown) => {
+    status.apps[0].delivery = delivery;
+    const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
+    return deliveryDiagnostics({ dk: () => result, env }, root).apps;
+  };
+  assert.deepEqual(outcome({ pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha }), [
+    {
+      app: "qual",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      desiredState: "enabled",
+      nextDelivery: "2027-01-01T00:00:00Z",
+      outcome: { pushSha, ci: "superseded", deployment: "skipped", lastDeployedSha },
+    },
+  ]);
+  assert.deepEqual(outcome({ pushSha, ci: "success", deployment: "disabled" }), [
+    {
+      app: "qual",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      desiredState: "enabled",
+      nextDelivery: "2027-01-01T00:00:00Z",
+      outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null },
+    },
+  ]);
+});
+
+test("status distinguishes configured delivery from persisted runtime controls", () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  status.apps = [
+    {
+      appId: "scheduled",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      control: { desired: { state: "paused" } },
+    },
+    {
+      appId: "resumed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      control: { desired: { state: "enabled" } },
+    },
+    {
+      appId: "unclaimed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      control: { desired: null },
+    },
+    {
+      appId: "invalid",
+      deliveryMode: "unknown",
+      initialEnabled: "false",
+      control: { desired: { state: "unknown" } },
+    },
+  ];
+  const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
+  assert.deepEqual(deliveryDiagnostics({ dk: () => result, env }, root).apps, [
+    {
+      app: "scheduled",
+      deliveryMode: "scheduled",
+      initialEnabled: true,
+      desiredState: "paused",
+      nextDelivery: null,
+    },
+    {
+      app: "resumed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      desiredState: "enabled",
+      nextDelivery: null,
+    },
+    {
+      app: "unclaimed",
+      deliveryMode: "one-off",
+      initialEnabled: false,
+      desiredState: null,
+      nextDelivery: null,
+    },
+    {
+      app: "invalid",
+      deliveryMode: null,
+      initialEnabled: null,
+      desiredState: null,
+      nextDelivery: null,
+    },
+  ]);
+});
+
+test("start starts a stopped runner, keeps a running one and reports the refusals", () => {
+  const ports = {
+    ...replay("dk-status-stopped", "dk-runner-start", "dk-status-running"),
+    env,
+  };
+  assert.deepEqual(startManagedRunner(ports, root, ["ws"]), { pid: 220, action: "started" });
+  assert.deepEqual(ports.calls, [
+    ["status", "--root", root],
+    ["runner", "start", "--root", root, "--notify", "ws"],
+    ["status", "--root", root],
+  ]);
+  // A runner is kept also while it delivers.
+  const busy = JSON.parse(captured["dk-status-running"]!.stdout);
+  busy.runner.idle = false;
+  for (const running of [captured["dk-status-running"]!, { stdout: JSON.stringify(busy) }]) {
+    const dk: DkPort = (args) => {
+      assert.equal(args[0], "status");
+      return { status: 0, stdout: running.stdout };
+    };
+    assert.deepEqual(startManagedRunner({ dk, env }, root, ["ws"]), { pid: 220, action: "kept" });
+  }
+  // A runner that starts between status and runner start makes Delivery Kit refuse.
+  assert.deepEqual(
+    startManagedRunner({ ...replay("dk-status-stopped", "dk-runner-start-again"), env }, root, [
+      "ws",
+    ]),
+    {
+      action: "blocked",
+      reason:
+        "Delivery Kit refused to start: a root runner holds the root's lock " +
+        "(the root runner is already running; nothing started)",
+    },
+  );
+  // Another refusal, such as Coordination Kit's, names its code.
+  const refused = { status: 3, stdout: "", stderr: '{"error":"config-missing"}\n' };
+  assert.deepEqual(
+    startManagedRunner(
+      { dk: (args) => (args[0] === "runner" ? refused : captured["dk-status-stopped"]!), env },
+      root,
+      ["ws"],
+    ),
+    {
+      action: "blocked",
+      reason: "Delivery Kit refused to start: config-missing",
+    },
+  );
+  // Delivery Kit exits 1 and starts nothing while its root check reports a problem.
+  assert.deepEqual(
+    startManagedRunner(
+      { ...replay("dk-status-stopped", "dk-runner-start-check-problem"), env },
+      root,
+      ["ws"],
+    ),
+    {
+      action: "blocked",
+      reason: `delivery-kit runner start failed: ${captured["dk-runner-start-check-problem"]!.stderr.trim()}`,
+    },
+  );
+});
+
+test("stop accepts the signal and none receipts and reports its problems", () => {
+  const signal = replay("dk-runner-stop-signal");
+  assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 220, action: "stopped" });
+  assert.deepEqual(signal.calls, [["runner", "stop", "--root", root]]);
+  assert.deepEqual(stopManagedRunner({ ...replay("dk-runner-stop-none"), env }, root), {
+    action: "already-stopped",
+  });
+  const receipt = {
+    schema: 1,
+    method: "none",
+    pid: null,
+    problems: [
+      {
+        code: "deploy-receipt-invalid",
+        message: "deploy/prepared.json is invalid",
+        path: "/workspace/.delivery-kit/apps/qual/bus/deploy/prepared.json",
+        subject: "qual",
+      },
+    ],
+    stopped: false,
+    warnings: [],
+  };
+  const blocked = { status: 1, stdout: JSON.stringify(receipt), stderr: "" };
+  assert.deepEqual(stopManagedRunner({ dk: () => blocked, env }, root), {
+    action: "blocked",
+    reason:
+      "Delivery Kit did not verify an idle stop (qual: deploy/prepared.json is invalid). " +
+      "Check delivery-kit status before retrying",
+  });
+});
+
+test("startup refuses ambiguous lock state before spawning", () => {
+  for (const status of [
+    { ...RUNNER, identity: null },
+    { ...RUNNER, identityStatus: "unattested" },
+    { ...RUNNER, identityStatus: "stale", runnerLockHeld: false },
+    { ...STOPPED.runner, runnerLockHeld: undefined },
+    { ...STOPPED.runner, status: "running" },
+    // Delivery Kit reports status and no running boolean.
+    { ...STOPPED.runner, status: undefined, running: false },
+  ]) {
+    const ports = runnerPorts([{ runner: status }]);
+    assert.equal(startManagedRunner(ports, root, ["ws"]).action, "blocked");
+    assert.equal(ports.calls.length, 1);
+  }
+});
+
+test("startup requires an exact receipt and the same running PID with its lock", () => {
+  const scenarios: [unknown, unknown, RegExp][] = [
+    [{ ...START_RECEIPT, started: false }, RUNNING, /exact startup receipt/],
+    [{ ...START_RECEIPT, method: "other" }, RUNNING, /exact startup receipt/],
+    [START_RECEIPT, { apps: [] }, /did not describe the runner/],
+    [START_RECEIPT, { runner: { ...RUNNER, identity: { pid: 5152 } } }, /PID differs/],
+    [START_RECEIPT, { runner: { ...RUNNER, runnerLockHeld: false } }, /runner lock/],
+    [
+      START_RECEIPT,
+      { runner: { ...RUNNER, identityStatus: "unattested" } },
+      /identity is not current/,
+    ],
+  ];
+  for (const [startReceipt, status, reason] of scenarios) {
+    const ports = runnerPorts([STOPPED, startReceipt, status]);
+    const result = startManagedRunner(ports, root, ["ws"]);
+    assert.equal(result.action, "blocked");
+    assert.match(String(result.reason), reason);
+    assert.ok(ports.calls.length <= 3, "startup must never retry on ambiguity");
+  }
+});
+
+test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  const dk = workspaceDk(dir, 30000);
+  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
+  const kit = join(dir, "node_modules/@andornaut/delivery-kit");
+  mkdirSync(join(kit, "dist"), { recursive: true });
+  writeFileSync(join(kit, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
+  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
+  writeFileSync(
+    join(kit, "package.json"),
+    JSON.stringify({
+      name: "@andornaut/delivery-kit",
+      version: "15.0.0",
+      bin: { "delivery-kit": "dist/cli.js" },
+    }),
+  );
+  const result = dk(["status", "--root", dir], {});
+  assert.deepEqual(JSON.parse(String(result.stdout)), [
+    "--format",
+    "json",
+    ...["status", "--root", dir],
+  ]);
+});
