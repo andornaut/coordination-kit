@@ -25,13 +25,7 @@ import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { refusePendingMove } from "../store/moves.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { sessionStates } from "../store/sessions/running.ts";
-import {
-  DetailedStoreError,
-  projectUnknown,
-  ReasonedStoreError,
-  reasonLine,
-  StoreError,
-} from "../store/types.ts";
+import { DetailedStoreError, projectUnknown, reasonLine, StoreError } from "../store/types.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
 import { summarizedItems } from "../work/committed.ts";
 import { listProjects } from "../work/projects.ts";
