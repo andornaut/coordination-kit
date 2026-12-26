@@ -89,7 +89,6 @@ describe("layout", () => {
               },
             ]),
           ),
-          schema: 3,
         },
       });
     for (const path of [".", "./", "apps/..", "./apps/../"]) {
@@ -111,7 +110,6 @@ describe("layout", () => {
               workSync: false,
             },
           },
-          schema: 3,
         },
       }),
     ).toBe("only");

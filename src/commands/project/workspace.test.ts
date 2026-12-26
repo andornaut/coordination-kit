@@ -23,6 +23,7 @@ import {
 } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import type { SystemPorts } from "../../launch/index.ts";
+import { runCli } from "../../testCli.ts";
 import { shortName } from "./apps.ts";
 import { initWith } from "./init.ts";
 
@@ -66,6 +67,9 @@ function repositories(...names: string[]) {
     launch: {} as SystemPorts,
     version: VERSION,
   };
+  /** Name the kit in package.json as `spec`. */
+  const name = (spec: string, field = "devDependencies") =>
+    write("package.json", `${JSON.stringify({ [field]: { [PACKAGE]: spec }, name: "games" })}\n`);
   const run = async (handler: Handler, args: string[], env: NodeJS.ProcessEnv = {}) => {
     let out = "";
     let err = "";
@@ -82,15 +86,18 @@ function repositories(...names: string[]) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return { code, err, json: (out === "" ? null : JSON.parse(out)) as any, refusal };
   };
+  const cli = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+    run((io) => main(io, ["--root", root, "--format=json", ...args]), [], env);
   return {
-    cli: (env: NodeJS.ProcessEnv, ...args: string[]) =>
-      run((io) => main(io, ["--root", root, "--format=json", ...args]), [], env),
+    add: (...args: string[]) => cli({}, "app", "add", ...args),
+    cli,
     dir,
     file,
     init: (...args: string[]) => run((io, at, argv) => initWith(ports)(io, at, argv), args),
     installed,
     installs,
-    json: (name: string) => JSON.parse(read(name)),
+    json: (path: string) => JSON.parse(read(path)),
+    name,
     ports,
     read,
     root,
@@ -98,120 +105,103 @@ function repositories(...names: string[]) {
   };
 }
 
-it("sets up an empty repository as a workspace, and a repeat changes nothing", async () => {
-  const { dir, file, init, installs, json, read, root } = repositories("games", "ada", "Dog.Walks");
-  const first = await init("ada", "Dog.Walks");
-  expect(first.code, first.err).toBe(EXIT_OK);
+it("adds each checkout as an app, with its files, sections and next commands", async () => {
+  const { add, dir, init, json, read, root } = repositories("games", "ada", "Dog.Walks");
+  expect((await init()).code).toBe(EXIT_OK);
+  expect(json("coordination-kit.json")).toEqual({ apps: { games: { path: "." } }, schema: 3 });
+  const { code, err, json: report } = await add("ada", "Dog.Walks", "ada");
+  expect(code, err).toBe(EXIT_OK);
   expect(json("coordination-kit.json")).toEqual({
-    apps: { ada: { path: "../ada" }, "dog-walks": { path: "../Dog.Walks", short: "dog" } },
-    launch: {},
+    apps: {
+      ada: { path: "../ada" },
+      "dog-walks": { path: "../Dog.Walks", short: "dog" },
+      games: { path: "." },
+    },
     schema: 3,
   });
-  expect(read(".gitignore")).toBe(IGNORE);
-  expect(json("package.json")).toEqual({
-    devDependencies: { [PACKAGE]: archive(VERSION) },
-    private: true,
-  });
-  expect(existsSync(join(dir, "ada/docs/work/.gitkeep"))).toBe(true);
-  // The sections name the copy that the root pins, not the one that npx ran.
-  const prefix = `node ${file(`node_modules/${PACKAGE}/dist/cli.js`)} --root ${root}`;
+  const prefix = `node /npx/dist/cli.js --root ${root}`;
   expect(readFileSync(join(dir, "ada/AGENTS.md"), "utf8")).toContain(`\`${prefix} COMMAND\``);
-  expect(first.json).toMatchObject({
-    apps: ["ada", "dog-walks"],
-    changes: [
-      { action: "added", app: "ada", path: join(dir, "ada") },
-      { action: "added", app: "dog-walks", path: join(dir, "Dog.Walks") },
+  expect(report).toEqual({
+    apps: [
+      { app: "ada", duplicate: false, path: join(dir, "ada") },
+      { app: "dog-walks", duplicate: false, path: join(dir, "Dog.Walks") },
     ],
+    config: join(root, "coordination-kit.json"),
     duplicate: false,
-    kit: { from: null, next: null, to: VERSION },
-    next: [`${prefix} check`, `${prefix} crew start --harness HARNESS`],
+    files: [
+      { action: "create", path: join(dir, "ada/docs/work/.gitkeep") },
+      { action: "create", path: join(dir, "Dog.Walks/docs/work/.gitkeep") },
+      { action: "create", path: join(dir, "ada/AGENTS.md") },
+      { action: "create", path: join(dir, "ada/.coordination-kit/workspace.json") },
+      { action: "create", path: join(dir, "Dog.Walks/AGENTS.md") },
+      { action: "create", path: join(dir, "Dog.Walks/.coordination-kit/workspace.json") },
+      { action: "update", path: join(dir, "ada/.git/info/exclude") },
+      { action: "update", path: join(dir, "Dog.Walks/.git/info/exclude") },
+    ],
+    moved: null,
+    next: [`${prefix} check`, `${prefix} crew start ada dog-walks --harness HARNESS`],
+    schema: 1,
   });
-  const again = await init("ada", "Dog.Walks");
-  expect(again.json).toMatchObject({
-    changes: [{ action: "unchanged" }, { action: "unchanged" }],
-    duplicate: true,
-    files: [],
-    kit: null,
-    next: [`${prefix} check`],
-  });
-  expect(installs).toEqual([VERSION]);
+  const link = join(dir, "ada/.coordination-kit/workspace.json");
+  expect(JSON.parse(readFileSync(link, "utf8"))).toEqual({ root: "../games", schema: 1 });
+  expect(git(join(dir, "ada"), ["status", "--porcelain"])).toBe("?? docs/\n");
+  expect(existsSync(join(root, ".coordination-kit/workspace.json"))).toBe(false);
+  expect(read(".gitignore")).toBe(IGNORE);
+  expect(existsSync(join(root, "package.json"))).toBe(false);
+  // Init of the workspace refreshes the sections and keeps its apps.
+  expect((await init()).json).toMatchObject({ apps: ["games", "ada", "dog-walks"], kit: null });
 });
 
-it("adds another app and keeps what the user wrote", async () => {
-  const { dir, init, json, read, write } = repositories("games", "ada", "bob");
+it("keeps what the user wrote, and gives the app of a single path the options", async () => {
+  const { add, dir, json, write } = repositories("games", "ada", "bob");
   const written = {
     apps: { navigator: { name: "Ada", path: "../ada" } },
     launch: { mode: "bypass" },
     schema: 3,
   };
   write("coordination-kit.json", JSON.stringify(written));
-  write(".gitignore", "node_modules\n.*-kit");
-  const { json: report } = await init("ada", "bob", "games");
+  mkdirSync(join(dir, "bob/docs/crews"), { recursive: true });
+  writeFileSync(join(dir, "bob/docs/crews/art.md"), "Draw.\n");
+  const crews = ["--crew", "tech", "--crew", "art"];
+  const { code, err } = await add(
+    "bob",
+    "--app",
+    "chess",
+    "--short",
+    "ch",
+    "--name",
+    "B",
+    ...crews,
+  );
+  expect(code, err).toBe(EXIT_OK);
   expect(json("coordination-kit.json")).toEqual({
     ...written,
-    apps: { ...written.apps, bob: { path: "../bob" }, games: { path: "." } },
+    apps: {
+      ...written.apps,
+      chess: {
+        crews: ["tech", "art"],
+        defaultCrew: "tech",
+        instructionsRoot: "../bob/docs/crews",
+        name: "B",
+        path: "../bob",
+        short: "ch",
+      },
+    },
   });
-  expect(report.changes.map(({ action, app }: Record<string, string>) => [app, action])).toEqual([
-    ["navigator", "unchanged"],
-    ["bob", "added"],
-    ["games", "added"],
-  ]);
-  expect(read(".gitignore")).toBe("node_modules\n.*-kit");
-  expect(existsSync(join(dir, "ada/docs"))).toBe(false);
+  const instructions = (crew: string) =>
+    readFileSync(join(dir, `bob/docs/crews/${crew}.md`), "utf8");
+  expect(instructions("tech")).toMatch(/^# chess\/tech\n/);
+  expect(instructions("art")).toBe("Draw.\n");
 });
 
-it("lets a single project start sessions with its own path, and names its app with the options", async () => {
-  const { init, json } = repositories("games");
-  const first = await init("games", "--app", "chess", "--short", "ch", "--name", "Chess");
-  expect(first.code, first.err).toBe(EXIT_OK);
-  const config = {
-    apps: { chess: { name: "Chess", path: ".", short: "ch" } },
-    launch: {},
-    schema: 3,
-  };
-  expect(json("coordination-kit.json")).toEqual(config);
-  expect((await init()).json).toMatchObject({ app: "chess", duplicate: true });
-  expect((await init("games", "--app", "other")).refusal?.error).toBe("init-config-conflict");
-  expect(json("coordination-kit.json")).toEqual(config);
-});
-
-it("gives an app its crews, each with instructions in the app's checkout", async () => {
-  const { cli, dir, init, json } = repositories("games", "ada", "bob");
-  const instructions = (app: string, crew: string) => join(dir, app, `docs/crews/${crew}.md`);
-  const crews = (app: string, ...names: string[]) =>
-    init(app, ...names.flatMap((name) => ["--crew", name]));
-  expect((await crews("ada", "tech", "art")).code).toBe(EXIT_OK);
-  expect(json("coordination-kit.json").apps.ada).toEqual({
-    crews: ["tech", "art"],
-    defaultCrew: "tech",
-    instructionsRoot: "../ada/docs/crews",
-    path: "../ada",
+it("refuses an app before it writes anything", async () => {
+  const { add, cli, dir, init, read, write } = repositories("games", "ada", "other", "own");
+  expect((await add("ada")).refusal).toMatchObject({
+    error: "config-missing",
+    reason: expect.stringContaining("run init"),
   });
-  expect(readFileSync(instructions("ada", "art"), "utf8")).toMatch(/^# ada\/art\n/);
-  writeFileSync(instructions("ada", "art"), "Draw.\n");
-  expect((await crews("ada", "tech", "art")).json.files).toEqual([]);
-  expect(readFileSync(instructions("ada", "art"), "utf8")).toBe("Draw.\n");
-
-  // An app with one crew keeps it, and its sessions, as main.
-  await init("bob");
-  const session = { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" };
-  expect((await cli(session, "crew", "join", "bob")).code).toBe(EXIT_OK);
-  expect((await crews("bob", "main")).json.changes[0].action).toBe("unchanged");
-  const added = await crews("bob", "review", "test");
-  expect(added.json, added.err).toMatchObject({ changes: [{ action: "crews-added" }] });
-  expect(json("coordination-kit.json").apps.bob).toEqual({
-    crews: ["main", "review", "test"],
-    defaultCrew: "main",
-    instructionsRoot: "../bob/docs/crews",
-    path: "../bob",
-  });
-  expect(existsSync(instructions("bob", "main"))).toBe(true);
-  const { json: listed } = await cli({}, "crew", "list", "bob");
-  expect(listed.crews[0]).toMatchObject({ address: "bob/main", sessions: [{ name: "bob" }] });
-});
-
-it("refuses before it writes anything", async () => {
-  const { dir, file, init, installs, root, write } = repositories("games", "ada", "other");
+  await init();
+  const before = read("coordination-kit.json");
   const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
   git(join(dir, "ada"), [...identity, "commit", "-q", "--allow-empty", "-m", "x"]);
   git(join(dir, "ada"), ["worktree", "add", "-q", join(dir, "linked")]);
@@ -221,147 +211,244 @@ it("refuses before it writes anything", async () => {
   git(join(dir, "other/ada"), ["init", "-q"]);
   for (const path of ["none", "plain", "ada/inner", "linked"]) {
     // eslint-disable-next-line no-await-in-loop
-    expect((await init(path)).refusal).toEqual({
+    expect((await add(path)).refusal).toEqual({
       error: "checkout-not-primary",
       reason: `${join(dir, path)} is not the top of a primary Git checkout`,
     });
   }
-  expect((await init("ada", "other/ada")).refusal).toMatchObject({
-    error: "app-id-unavailable",
-    reason: expect.stringContaining("app ID ada is taken; run init for it alone with --app ID"),
-  });
-  expect(await init("ada", "other", "--app", "x")).toMatchObject({
-    code: EXIT_USAGE,
-    err: expect.stringContaining("need a single PATH"),
-  });
-  expect(await init("ada", "--crew", "review")).toMatchObject({
-    code: EXIT_USAGE,
-    err: expect.stringContaining("--crew CREW: must list at least two crews"),
-  });
-  for (const [name, content] of [
-    ["coordination-kit.json", '{"schema":2,"apps":{}}'],
-    ["coordination-kit.json", "{"],
-    ["package.json", "{"],
+  writeFileSync(join(dir, "own/coordination-kit.json"), "{}");
+  const refused = async (error: string, reason: string, ...args: string[]) =>
+    expect((await add(...args)).refusal).toEqual({ error, reason });
+  await refused(
+    "app-root-conflict",
+    `${join(dir, "own")} is in the workspace ${join(dir, "own")}: add --move to bring it over`,
+    "ada",
+    "own",
+  );
+  expect((await add("games", "--name", "Games")).refusal?.error).toBe("init-config-conflict");
+  await refused(
+    "app-id-unavailable",
+    `${join(dir, "other/ada")}: app ID ada is taken; add it alone with --app ID`,
+    "ada",
+    "other/ada",
+  );
+  for (const [args, reason] of [
+    [["ada", "other", "--app", "x"], "need a single PATH"],
+    [["ada", "--crew", "review"], "--crew CREW: must list at least two crews"],
+    [["ada", "--short", "games"], "--short SHORT: "],
+    [[], "PATH"],
   ] as const) {
-    write(name, content);
     // eslint-disable-next-line no-await-in-loop
-    expect((await init("ada")).refusal?.error).toBe("config-invalid");
-    rmSync(file(name));
-  }
-  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
-  expect(installs).toEqual([]);
-});
-
-it("names every line that .gitignore lacks in one refusal, and never writes the file", async () => {
-  const { file, init, installed, installs, read, root, write } = repositories("games", "ada");
-  const refused = async (lines: string, ...args: string[]) =>
-    expect((await init(...args)).refusal).toEqual({
-      error: "state-not-ignored",
-      reason: `add ${lines} to .gitignore`,
+    expect(await add(...args)).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining(reason),
     });
-  rmSync(file(".gitignore"));
-  await refused("/.coordination-kit/ and /node_modules/", "ada");
-  expect(readdirSync(root)).toEqual([".git"]);
-  write(".gitignore", "/.*-kit/");
-  await refused("/node_modules/", "ada");
+  }
   write(".gitignore", "/node_modules/");
-  await refused("/.coordination-kit/", "ada");
-  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
-  expect(read(".gitignore")).toBe("/node_modules/");
+  await refused("state-not-ignored", "add /.coordination-kit/ to .gitignore", "ada");
+  write(".gitignore", IGNORE);
+  expect(read("coordination-kit.json")).toBe(before);
+  expect(readdirSync(join(dir, "ada"))).toEqual([".git", "inner"]);
 
-  // Without an installation, node_modules is not init's concern; an upgrade makes it one.
-  write(".gitignore", "/.*-kit/");
-  expect((await init()).code).toBe(EXIT_OK);
-  installed("33.1.0");
-  await refused("/node_modules/");
-  expect(installs).toEqual([]);
-  expect(read(".gitignore")).toBe("/.*-kit/");
+  // Only the operator and the root's own app add apps.
+  expect((await add("ada")).code).toBe(EXIT_OK);
+  const session = { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" };
+  await cli(session, "crew", "join", "ada");
+  expect((await cli(session, "app", "add", "other")).refusal?.error).toBe("caller-unauthorized");
 });
 
-it("refuses a root that still has Workspace Kit", async () => {
-  const { init, write } = repositories("games");
-  write("package.json", '{"dependencies":{"@andornaut/workspace-kit":"12.2.0"}}');
-  for (const paths of [[], ["games"]]) {
-    // eslint-disable-next-line no-await-in-loop
-    expect((await init(...paths)).refusal).toMatchObject({
-      error: "workspace-kit-merged",
-      reason: expect.stringContaining("remove @andornaut/workspace-kit from package.json"),
-    });
-  }
+it("leaves an app that it has as it is, and adds the others", async () => {
+  const { add, init, json, read } = repositories("games", "ada", "bob");
+  await init();
+  await add("ada");
+  const before = read("coordination-kit.json");
+  const again = await add("ada", "games");
+  expect(again.code, again.err).toBe(EXIT_OK);
+  expect(again.json).toMatchObject({
+    apps: [
+      { app: "ada", duplicate: true },
+      { app: "games", duplicate: true },
+    ],
+    duplicate: true,
+    files: [],
+    next: [],
+  });
+  expect(read("coordination-kit.json")).toBe(before);
+  const { json: report } = await add("ada", "bob");
+  expect(report).toMatchObject({
+    apps: [
+      { app: "ada", duplicate: true },
+      { app: "bob", duplicate: false },
+    ],
+    duplicate: false,
+  });
+  expect(report.next[1]).toContain("crew start bob --harness");
+  expect(Object.keys(json("coordination-kit.json").apps)).toEqual(["games", "ada", "bob"]);
 });
 
-it("installs nothing in a project that starts no sessions, and upgrades its older copy", async () => {
-  const { init, installed, installs, json } = repositories("games");
-  expect((await init()).json).toMatchObject({ kit: null });
-  expect(installs).toEqual([]);
+it("keeps a checkout in one workspace, which its confirmed link names", async () => {
+  const { add, dir, init, json, read, root, write } = repositories("games", "ada", "other");
+  await init();
+  await add("ada");
+  const other = join(dir, "other");
+  writeFileSync(join(other, ".gitignore"), IGNORE);
+  const at = (path: string, ...argv: string[]) =>
+    runCli(dir, { HOME: dir, PATH: process.env.PATH }, ["--root", path, ...argv]);
+  expect((await at(other, "init")).code).toBe(EXIT_OK);
+  const ada = join(dir, "ada");
+  expect((await at(other, "app", "add", ada)).err).toContain(
+    `${ada} is in the workspace ${root}: add --move to bring it over (app-root-conflict)`,
+  );
+  expect((await at(ada, "init")).err).toContain(
+    `${ada} is in the workspace ${root}: run app remove APP there first (app-root-conflict)`,
+  );
+
+  // A workspace that cannot be read may still have the checkout.
+  const config = read("coordination-kit.json");
+  write("coordination-kit.json", "{");
+  expect((await at(other, "app", "add", ada)).err).toContain(
+    `cannot read the workspace ${root} of ${ada}`,
+  );
+  // Without the app in its configuration, the link is stale, and the other workspace replaces it.
+  const { apps, ...rest } = JSON.parse(config);
+  write("coordination-kit.json", JSON.stringify({ ...rest, apps: { games: apps.games } }));
+  expect((await at(other, "app", "add", ada)).code).toBe(EXIT_OK);
+  const link = join(ada, ".coordination-kit/workspace.json");
+  expect(JSON.parse(readFileSync(link, "utf8"))).toEqual({ root: "../other", schema: 1 });
+
+  // Init leaves out a checkout that another workspace has, and restores a missing link.
+  write("coordination-kit.json", config);
+  expect((await init()).json.unavailable).toEqual([{ app: "ada", reason: "app-root-conflict" }]);
+  rmSync(link);
+  expect((await init()).json).toMatchObject({
+    instructions: [{ link: null }, { link: { action: "create", path: link } }],
+    unavailable: [],
+  });
+  expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
+});
+
+it("installs nothing where package.json does not name the kit", async () => {
+  const { init, installed, installs, read, root, write } = repositories("games");
+  expect((await init()).json).toMatchObject({ app: "games", kit: null });
+  expect(existsSync(join(root, "package.json"))).toBe(false);
+  write("package.json", '{"private":true}');
   installed("33.1.0");
-  const { json: report } = await init();
-  expect(report.kit).toMatchObject({ from: "33.1.0", next: null, to: VERSION });
-  expect(json("package.json").devDependencies).toEqual({ [PACKAGE]: archive(VERSION) });
   expect((await init()).json.kit).toBeNull();
+  expect(read("package.json")).toBe('{"private":true}');
+  expect(installs).toEqual([]);
 });
 
-it("keeps the place and format of the package.json entry it upgrades", async () => {
-  const { init, installs, json, read, write } = repositories("games", "ada");
+it("upgrades the copy that package.json names, in place and once", async () => {
+  const { file, init, installed, installs, json, read, write } = repositories("games");
   const dependencies = { zod: "1.0.0", [PACKAGE]: archive("33.1.0") };
   write("package.json", JSON.stringify({ name: "games", dependencies }, null, "\t"));
-  expect((await init("ada")).json.kit).toMatchObject({ from: "33.1.0", to: VERSION });
+  installed("33.1.0");
+  expect((await init()).json.kit).toEqual({
+    files: [
+      { action: "update", path: file("package.json") },
+      { action: "create", path: file("package-lock.json") },
+    ],
+    from: "33.1.0",
+    to: VERSION,
+  });
   expect(json("package.json")).toEqual({
     dependencies: { [PACKAGE]: archive(VERSION), zod: "1.0.0" },
     name: "games",
   });
   expect(read("package.json")).toMatch(/^\{\n\t"name": "games",\n/);
+  // The section names the copy that the root pins, not the one that npx ran.
+  expect(read("AGENTS.md")).toContain(file(`node_modules/${PACKAGE}/dist/cli.js`));
+  expect((await init()).json.kit).toBeNull();
+  expect(installs).toEqual([VERSION]);
+});
+
+it("installs the version that package.json names when there is no copy", async () => {
+  const { init, installs, name } = repositories("games");
+  name(archive(VERSION));
+  expect((await init()).json.kit).toMatchObject({ from: null, to: VERSION });
   expect(installs).toEqual([VERSION]);
 });
 
 it("never downgrades the copy that the root names or has", async () => {
-  const { file, init, installed, installs, write } = repositories("games", "ada");
-  write("package.json", JSON.stringify({ devDependencies: { [PACKAGE]: archive("35.0.0") } }));
-  expect((await init("ada")).refusal?.error).toBe("kit-newer");
+  const { file, init, installed, installs, name } = repositories("games");
+  name(archive("35.0.0"));
+  expect((await init()).refusal?.error).toBe("kit-newer");
   expect(existsSync(file("coordination-kit.json"))).toBe(false);
   installed("35.0.0");
-  expect((await init("ada")).json.kit).toBeNull();
+  expect((await init()).json.kit).toBeNull();
   expect(installs).toEqual([]);
 });
 
-it("refuses an upgrade when it cannot tell whether the root's sessions run", async () => {
-  const { cli, init, installed, installs, ports, read } = repositories("games", "ada");
-  await init("ada");
-  await cli({ CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" }, "crew", "join", "ada");
+it("upgrades from a session of the root, and not while the managed runner may run", async () => {
+  const { cli, init, installed, installs, json, name, ports, read, write } = repositories("games");
+  await init();
+  const session = { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" };
+  await cli(session, "crew", "join", "games");
+  name(archive("33.1.0"));
   installed("33.1.0");
-  installs.length = 0;
+  const config = json("coordination-kit.json");
+  const managed = { ...config, launch: { delivery: { managed: true } } };
+  write("coordination-kit.json", JSON.stringify(managed));
+  ports.launch = { dk: () => ({ status: 1, stderr: "no answer", stdout: "" }) };
   const before = read("package.json");
-  ports.launch = {
-    panes: () => {
-      throw new Error("no answer from tmux");
-    },
-    processes: () => [],
-  };
-  expect((await init()).refusal).toEqual({
-    error: "running-unknown",
-    reason: "cannot tell whether sessions run: no answer from tmux",
+  expect((await init()).refusal).toMatchObject({
+    error: "runner-unknown",
+    reason: expect.stringContaining("no answer"),
   });
   expect([installs, read("package.json")]).toEqual([[], before]);
-  ports.launch = { panes: () => [], processes: () => [] };
-  const { json } = await init();
-  expect(json.kit).toMatchObject({ from: "33.1.0", to: VERSION });
-  expect(json.kit.next).toMatch(/ crew start$/);
+  write("coordination-kit.json", JSON.stringify(config));
+  ports.launch = {
+    panes: () => {
+      throw new Error("an upgrade does not look for sessions");
+    },
+  };
+  expect((await init()).json.kit).toMatchObject({ from: "33.1.0", to: VERSION });
+});
+
+it("names every line that .gitignore lacks in one refusal, and never writes the file", async () => {
+  const { file, init, installs, name, read, root, write } = repositories("games");
+  const refused = async (lines: string) =>
+    expect((await init()).refusal).toEqual({
+      error: "state-not-ignored",
+      reason: `add ${lines} to .gitignore`,
+    });
+  rmSync(file(".gitignore"));
+  await refused("/.coordination-kit/");
+  name(archive("33.1.0"));
+  await refused("/.coordination-kit/ and /node_modules/");
+  expect(readdirSync(root)).toEqual([".git", "package.json"]);
+  write(".gitignore", "/.*-kit/");
+  await refused("/node_modules/");
+  expect(read(".gitignore")).toBe("/.*-kit/");
+  expect(installs).toEqual([]);
+});
+
+it("refuses a root that still has Workspace Kit or an invalid package.json", async () => {
+  const { init, root, write } = repositories("games");
+  write("package.json", '{"dependencies":{"@andornaut/workspace-kit":"12.2.0"}}');
+  expect((await init()).refusal).toMatchObject({
+    error: "workspace-kit-merged",
+    reason: expect.stringContaining("remove @andornaut/workspace-kit from package.json"),
+  });
+  write("package.json", "{");
+  expect((await init()).refusal?.error).toBe("config-invalid");
+  expect(readdirSync(root)).toEqual([".git", ".gitignore", "package.json"]);
 });
 
 it("leaves the files of the root as they were when npm fails", async () => {
-  const { file, init, ports, root, write } = repositories("games", "ada");
+  const { file, init, name, ports, read, root } = repositories("games");
+  name(archive("33.1.0"));
+  const before = read("package.json");
   ports.install = () => {
     writeFileSync(file("package-lock.json"), "broken");
     throw new Error("npm install failed with exit 1; its message is above");
   };
-  expect(await init("ada")).toMatchObject({
+  expect(await init()).toMatchObject({
     code: EXIT_INVALID,
     err: expect.stringContaining("package.json and package-lock.json are as they were"),
   });
-  expect(readdirSync(root)).toEqual([".git", ".gitignore"]);
-  write("package.json", '{"private":true, "name":"games"}');
-  await init("ada");
-  expect(readFileSync(file("package.json"), "utf8")).toBe('{"private":true, "name":"games"}');
+  expect(readdirSync(root)).toEqual([".git", ".gitignore", "package.json"]);
+  expect(read("package.json")).toBe(before);
 });
 
 it("derives short names of at most eight characters that tell the apps apart", () => {

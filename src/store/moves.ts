@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 
 import { ELSEWHERE, RESERVED_CREWS, splitCrewKey } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
+import { repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
 import type { SessionRecord } from "../registry/schema.ts";
 import type { Store } from "./db.ts";
@@ -56,11 +57,22 @@ export function pendingMove(layout: Layout, store: Store): MovePlan | undefined 
 }
 
 export function movePending({ entries, to }: MovePlan): ReasonedStoreError {
-  const paths = Object.values(entries).map(({ path }) => resolve(to, path as string));
+  const paths = new Set(
+    Object.values(entries).map(({ path }) => {
+      const folder = resolve(to, path as string);
+      return repositoryTop(folder) ?? folder;
+    }),
+  );
   return new ReasonedStoreError(
     "move-pending",
-    reasonLine(`finish it first in ${to}: app add ${paths.join(" ")} --move`),
+    reasonLine(`finish it first in ${to}: app add ${[...paths].join(" ")} --move`),
   );
+}
+
+/** The roots that apps moved from into this store. */
+export function arrivalRoots(store: Store): string[] {
+  const roots = store.events({ kinds: [MOVE_KIND] }).map(({ payload }) => payload.from);
+  return [...new Set(roots)].filter((root) => typeof root === "string");
 }
 
 /** Refuse while a move out of `layout` is interrupted. */

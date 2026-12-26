@@ -292,17 +292,13 @@ describe("text output", () => {
     // What init skipped is a warning on stderr; stdout lists what it did.
     expect(
       initWorkspaceText({
-        changes: [],
         configFile: "/w/coordination-kit.json",
-        duplicate: true,
-        files: [],
         instructions: [],
         kit: null,
-        next: [],
         unavailable: [{ app: "gone", reason: "app-path-missing" }],
       }),
     ).toEqual({
-      err: "warning: gone: skipped: its checkout cannot be read (app-path-missing)\n",
+      err: "warning: gone: skipped: its checkout is unavailable (app-path-missing)\n",
       out: "Kept /w/coordination-kit.json\n",
     });
     // Nothing was closed: the causes go to stderr, and stdout keeps what was recorded.

@@ -1,0 +1,95 @@
+// The link of an app's primary checkout to its workspace, `.coordination-kit/workspace.json`. It names
+// only the workspace, whose coordination-kit.json says which apps the checkout has, so it counts only
+// while that file lists the checkout. An app inside the root's own repository needs none.
+import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+
+import { readJsonIfExists, writeJsonDurable } from "../files/durable.ts";
+import { checkObject, checkRelativePath, Issues } from "../validate.ts";
+import { CONFIG_FILE_NAME, STATE_DIR_NAME, type WorkspaceConfig } from "./config.ts";
+import { readConfig } from "./layout.ts";
+
+/** A checkout whose link does not say which workspace has it. */
+export class WorkspaceUnknown extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = "WorkspaceUnknown";
+  }
+}
+
+export const linkFile = (checkout: string): string =>
+  join(checkout, STATE_DIR_NAME, "workspace.json");
+
+/** The workspace that the link of `checkout` names, whether or not it has the checkout, or null. */
+export function linkedWorkspace(checkout: string): string | null {
+  const file = linkFile(checkout);
+  try {
+    const value = readJsonIfExists(file);
+    if (value === undefined) {
+      return null;
+    }
+    const issues = new Issues();
+    if (checkObject(issues, "", { required: ["root", "schema"] }, value)) {
+      checkRelativePath(issues, "/root", value.root);
+      if (value.schema !== 1) {
+        issues.add("/schema", "must be 1");
+      }
+    }
+    issues.throwIfAny(file);
+    return resolve(checkout, (value as { root: string }).root);
+  } catch (error) {
+    throw new WorkspaceUnknown(`${(error as Error).message}: fix or delete the file`, error);
+  }
+}
+
+/** The nearest folder at or above `path` that holds a `.git` entry, or null. */
+export function repositoryTop(path: string): string | null {
+  for (let folder = resolve(path); ; folder = dirname(folder)) {
+    if (lstatSync(join(folder, ".git"), { throwIfNoEntry: false }) !== undefined) {
+      return folder;
+    }
+    if (folder === dirname(folder)) {
+      return null;
+    }
+  }
+}
+
+/** Whether an app of `config` at `root` is in the checkout `checkout`, a real path. */
+function lists(root: string, config: WorkspaceConfig, checkout: string): boolean {
+  return Object.values(config.apps).some((app) => {
+    const path = resolve(root, app.path);
+    return existsSync(path) && repositoryTop(realpathSync(path)) === checkout;
+  });
+}
+
+/**
+ * The root of the workspace that has the primary checkout `checkout`: the checkout itself with a
+ * coordination-kit.json of its own, else the one that its link names, once that workspace lists it. Null
+ * without one. When the workspace that the link names cannot be read, it throws WorkspaceUnknown.
+ */
+export function workspaceOf(checkout: string): string | null {
+  const real = realpathSync(checkout);
+  if (existsSync(join(real, CONFIG_FILE_NAME))) {
+    return real;
+  }
+  const linked = linkedWorkspace(real);
+  if (linked === null) {
+    return null;
+  }
+  try {
+    const root = realpathSync(linked);
+    return lists(root, readConfig(join(root, CONFIG_FILE_NAME)), real) ? root : null;
+  } catch (error) {
+    throw new WorkspaceUnknown(
+      `cannot read the workspace ${linked} of ${real}: restore it, or delete ${linkFile(real)}`,
+      error,
+    );
+  }
+}
+
+/** Link `checkout` to the workspace at `root`, both real paths. */
+export function writeLink(checkout: string, root: string): void {
+  const file = linkFile(checkout);
+  mkdirSync(dirname(file), { mode: 0o700, recursive: true });
+  writeJsonDurable(file, { root: relative(checkout, root), schema: 1 });
+}

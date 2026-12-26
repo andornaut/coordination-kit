@@ -1,5 +1,5 @@
-// The configuration edits of `app rename`, `crew rename`, `crew add`, `app retire` and a move: each
-// rewrites coordination-kit.json and the registry under the registry lock, once the file is as it
+// The configuration edits of `app add`, `app rename`, `crew rename`, `crew add`, `app retire` and a move:
+// each rewrites coordination-kit.json and the registry under the registry lock, once the file is as it
 // was read.
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 

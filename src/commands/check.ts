@@ -4,7 +4,8 @@
 // coordination-kit.json is a finding: an app belongs to exactly one root. So is a crew the app
 // declares in `crews` without its instructions file, or whose file is also an app's instructions.
 // So is a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout
-// without a remote is a warning. Without APP, it also checks what the `launch` settings need.
+// without a remote is a warning. Without APP, it also checks what the sessions need to launch
+// and, with `launch.delivery` set, Delivery Kit.
 // Exits 0 when there is no problem, else 1 after its report.
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -219,9 +220,6 @@ function checkText(result: {
 /** The problems and warnings of the root's `launch` settings, from files only. */
 function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   const { config } = layout;
-  if (config.launch === undefined) {
-    return { problems: [], warnings: [] };
-  }
   const root = realpathSync(layout.root);
   const directories = (crew: string) => ({
     claudeLaunchCwd: claudeLaunchDirectory(root, config, crew),

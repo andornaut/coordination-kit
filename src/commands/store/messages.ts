@@ -191,7 +191,7 @@ const isFolder = (path: string) =>
   statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 /** The layout of the root at `path`: `workspace-missing` without one there. */
-function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
+export function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
   const missing = () =>
     new ReasonedStoreError(
       "workspace-missing",

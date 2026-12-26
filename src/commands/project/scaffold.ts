@@ -17,6 +17,7 @@ import {
   STATE_DIR_NAME,
   type WorkspaceConfig,
 } from "../../core/configuration/layout.ts";
+import { linkedWorkspace, linkFile, writeLink } from "../../core/configuration/workspaceLink.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, outsideRepository } from "../../core/git.ts";
@@ -173,7 +174,8 @@ const WORKTREES = ".worktrees/";
 /**
  * The managed section of the AGENTS.md in `folder`: unless Git tracks the file, its section is
  * created or updated. `excluded` are the lines for the repository's exclude file `localExclude`:
- * that file and the folder of the worker worktrees, unless Git already ignores them.
+ * that file and the folder of the worker worktrees, unless Git already ignores them. A checkout other
+ * than the root also gets its link to the workspace, in a state folder that Git is to ignore.
  */
 export function instructionsPlan(
   git: GitRunner,
@@ -186,10 +188,23 @@ export function instructionsPlan(
   const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
   const content = managedSection(entry, scope, newlineOf(existing));
   const updated = withSection(existing, content);
+  const { root } = scope;
+  const linked = folder === root ? null : linkedWorkspace(folder);
+  const link =
+    folder === root
+      ? null
+      : {
+          action: linked === null ? "create" : linked === root ? "preserve" : "update",
+          path: linkFile(folder),
+          root,
+        };
   const excluded = [
     ...(tracked || isIgnored(git, folder, INSTRUCTIONS) ? [] : [`/${INSTRUCTIONS}`]),
     ...(isIgnored(git, folder, WORKTREES) ? [] : [`/${WORKTREES}`]),
   ];
+  if (link !== null && !isIgnored(git, folder, `${STATE_DIR_NAME}/`)) {
+    excluded.push(`/${STATE_DIR_NAME}/`);
+  }
   const localExclude =
     excluded.length === 0
       ? null
@@ -214,6 +229,7 @@ export function instructionsPlan(
       content,
       path,
     },
+    link,
     localExclude,
     tracked,
     updated,
@@ -222,7 +238,7 @@ export function instructionsPlan(
 
 /** Write what `instructionsPlan` planned, refusing a file Git still does not ignore. */
 export function applyInstructions(git: GitRunner, plan: ReturnType<typeof instructionsPlan>): void {
-  const { excluded, existing, folder, localExclude, tracked, updated } = plan;
+  const { excluded, existing, folder, link, localExclude, tracked, updated } = plan;
   if (localExclude !== null) {
     ensureDirectory(dirname(localExclude));
     const previous = regularFile(localExclude) ? readFileSync(localExclude, "utf8") : "";
@@ -230,6 +246,9 @@ export function applyInstructions(git: GitRunner, plan: ReturnType<typeof instru
     const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
     const lines = excluded.map((pattern) => `${pattern}${line}`).join("");
     appendFileSync(localExclude, `${prefix}${lines}`, { mode: 0o644 });
+  }
+  if (link !== null && link.action !== "preserve") {
+    writeLink(folder, link.root);
   }
   if (tracked) {
     return;

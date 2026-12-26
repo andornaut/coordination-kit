@@ -14,8 +14,6 @@ export interface Kit {
   readonly files: readonly File[];
   /** The version it replaced, or null without one. */
   readonly from: string | null;
-  /** The command that starts the sessions stopped for an upgrade. */
-  readonly next: string | null;
   readonly to: string;
 }
 
@@ -25,7 +23,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   update: "Updated",
 };
 
-function fileLine({ action, path }: File): string {
+export function fileLine({ action, path }: File): string {
   return action === "preserve-tracked"
     ? `Kept ${path}, which Git tracks: add its section yourself, from init --format json`
     : `${ACTIONS[action]} ${path}`;
@@ -35,22 +33,23 @@ function kitLines(kit: Kit | null): string[] {
   if (kit === null) {
     return [];
   }
-  const { files, from, next, to } = kit;
+  const { files, from, to } = kit;
   return [
     from === null
       ? `Installed coordination-kit ${to}`
       : `Upgraded coordination-kit from ${from} to ${to}`,
     ...files.map(fileLine),
-    ...(next === null ? [] : [`Start its sessions again: ${next}`]),
   ];
 }
 
-const nextLines = (next: readonly string[]): string[] => next.map((command) => `    ${command}`);
+export const nextLines = (next: readonly string[]): string[] =>
+  next.map((command) => `    ${command}`);
 
 /** A managed AGENTS.md section, and the exclude file of what Git should ignore. */
-function instructionsLines(file: File, localExclude: string | null): string[] {
+function instructionsLines(file: File, localExclude: string | null, link?: File | null): string[] {
   return [
     fileLine(file),
+    ...(link == null ? [] : [fileLine(link)]),
     ...(localExclude === null ? [] : [fileLine({ action: "update", path: localExclude })]),
   ];
 }
@@ -91,47 +90,29 @@ export function initText({
   ]);
 }
 
-const CHANGES: Readonly<Record<string, string>> = {
-  added: "Added app",
-  "crews-added": "Added crews to app",
-  unchanged: "Kept app",
-};
-
-/** `init` of a workspace: `changes` are the apps of its PATHs. */
+/** `init` of a workspace of several apps. */
 export function initWorkspaceText({
-  changes,
   configFile,
-  duplicate,
-  files,
   instructions,
   kit,
-  next,
   unavailable,
 }: {
-  readonly changes: readonly {
-    readonly action: string;
-    readonly app: string;
-    readonly path: string;
-  }[];
   readonly configFile: string;
-  readonly duplicate: boolean;
-  readonly files: readonly File[];
-  readonly instructions: readonly (File & { readonly localExclude: string | null })[];
+  readonly instructions: readonly (File & {
+    readonly link: File | null;
+    readonly localExclude: string | null;
+  })[];
   readonly kit: Kit | null;
-  readonly next: readonly string[];
   readonly unavailable: readonly { readonly app: string; readonly reason: string }[];
 }): Rendered {
   return withCauses(
     [
       ...kitLines(kit),
-      ...changes.map(({ action, app, path }) => `${CHANGES[action]} ${app}, ${path}`),
-      ...(duplicate ? [fileLine({ action: "preserve", path: configFile })] : []),
-      ...files.map(fileLine),
-      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude)),
-      ...(next.length === 0 ? [] : ["Next:", ...nextLines(next)]),
+      fileLine({ action: "preserve", path: configFile }),
+      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude, file.link)),
     ],
     unavailable.map(({ app, reason }) =>
-      problemLine("warning", app, "skipped: its checkout cannot be read", reason),
+      problemLine("warning", app, "skipped: its checkout is unavailable", reason),
     ),
   );
 }

@@ -81,6 +81,10 @@ describe("crew add", () => {
     expect(added.json).toEqual({
       config: join(root, "coordination-kit.json"),
       crew: REVIEW,
+      files: ["main", "review"].map((name) => ({
+        action: "create",
+        path: join(root, "docs", "crews", `${name}.md`),
+      })),
       registry: { revision: 2 },
       renamed: { from: APP, to: MAIN },
       resumed: false,
@@ -187,8 +191,38 @@ describe("crew add", () => {
     const env = { HOME: "/home/fixture", PATH: process.env.PATH };
     expect((await runCli(root, env, ["--root", root, "crew", "add", REVIEW])).out).toBe(
       `Added crew ${REVIEW}\nCrew ${APP} is now ${MAIN}; its sessions keep their names\n` +
-        `Next: init, for the instructions of the crews and AGENTS.md\nNext: commit ${configFile}\n`,
+        `Created ${join(root, "docs/crews/main.md")}\nCreated ${join(root, "docs/crews/review.md")}\n` +
+        `Next: init, for AGENTS.md\nNext: commit ${configFile}\n`,
     );
+  });
+
+  it("gives crews without instructions a file in the app's checkout, and keeps what is there", async () => {
+    const { base, config, operator } = setup();
+    const crews = join(base, "game-kit", "docs", "crews");
+    mkdirSync(crews, { recursive: true });
+    writeFileSync(join(crews, "main.md"), "Plan.\n");
+    const file = (name: string) => join(crews, `${name}.md`);
+    const first = await operator("crew", "add", "game-kit/review");
+    expect(first.code, first.err).toBe(EXIT_OK);
+    expect(first.json).toMatchObject({ files: [{ action: "create", path: file("review") }] });
+    expect(config().apps["game-kit"].instructionsRoot).toBe("../game-kit/docs/crews");
+    expect(readFileSync(file("main"), "utf8")).toBe("Plan.\n");
+    expect(readFileSync(file("review"), "utf8")).toMatch(/^# game-kit\/review\n/u);
+    expect((await operator("crew", "add", "game-kit/qa")).json).toMatchObject({
+      files: [{ action: "create", path: file("qa") }],
+    });
+  });
+
+  it("leaves the instructions root of an app that has instructions of its own", async () => {
+    const { base, config, operator, root } = setup();
+    mkdirSync(join(base, "game-kit"));
+    mkdirSync(join(root, "docs", "crews"), { recursive: true });
+    writeFileSync(join(root, "docs", "crews", "game-kit.md"), "Rules.\n");
+    const added = await operator("crew", "add", "game-kit/review");
+    expect(added.json).toMatchObject({
+      files: ["main", "review"].map((name) => ({ path: join(root, `docs/crews/${name}.md`) })),
+    });
+    expect(config().apps["game-kit"]).not.toHaveProperty("instructionsRoot");
   });
 
   it("appends a crew to an app with several, for a session of the app only", async () => {

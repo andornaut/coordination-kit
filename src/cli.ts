@@ -13,6 +13,7 @@ import { wakeServe } from "./commands/harness/channel.ts";
 import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
 import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
+import { appAdd } from "./commands/project/appAdd.ts";
 import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
@@ -103,13 +104,17 @@ const USAGE = [
   "usage: coordination-kit [GLOBAL] COMMAND [options]",
   "",
   "Examples:",
-  "  coordination-kit init               Set up this Git repository as an app",
+  "  coordination-kit init               Make this repository a workspace, or refresh and",
+  "                                      upgrade it",
   "  coordination-kit crew join CREW     Join this agent session to a crew",
   "  coordination-kit crew start         Start the crews' agent sessions in tmux",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files, crew instructions and remotes",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention",
+  "",
+  "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
+  "noun, such as crew start or app add, acts on something in it.",
   "",
   "Topics:",
   "  Setup               init",
@@ -137,6 +142,7 @@ const {
   sessionObserve,
 } = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
+  "app add": appAdd,
   "app rename": appRename,
   "app retire": appRetire,
   check,

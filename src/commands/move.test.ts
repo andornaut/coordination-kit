@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { EXIT_OK } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   coordinatorConfig,
@@ -360,6 +360,82 @@ describe("moving apps refusals", () => {
       error: "session-running",
       reason: "archie-gameplay",
     });
+  });
+});
+
+describe("app add --move", () => {
+  const add = (root: string, ...argv: string[]) => at(root)("app", "add", ...argv);
+  const link = (checkout: string) =>
+    JSON.parse(readFileSync(join(checkout, ".coordination-kit", "workspace.json"), "utf8"));
+
+  it("brings over the app of a checkout and links it to its new workspace", async () => {
+    const { base, game, hub, old } = workspaces();
+    const ids = await openItems(old);
+    const fresh = join(base, "fresh");
+    repository(fresh);
+    await ok(at(old)("init"));
+    expect(link(game)).toEqual({ root: "../old", schema: 1 });
+    const added = await ok(add(hub, game, fresh, "--move"));
+    expect(added).toMatchObject({
+      apps: [
+        { app: GAME, duplicate: false },
+        { app: "fresh", duplicate: false },
+      ],
+      moved: { apps: [{ app: GAME, path: game }], from: old, to: hub },
+    });
+    expect(link(game)).toEqual({ root: "../hub", schema: 1 });
+    await expectMoved(old, hub, ids);
+    expect(await ok(add(hub, game, "--move"))).toMatchObject({ duplicate: true, moved: null });
+  });
+
+  it("brings over every app of a workspace, its root included", async () => {
+    const { hub, old } = workspaces();
+    await ok(at(old)("init"));
+    const text = await runCli(hub, ENV, ["app", "add", "--move", "--workspace", "../old"]);
+    expect(text.code, text.err).toBe(EXIT_OK);
+    expect(text.out).toContain(`Moved ${GAME}, art-kit, game-coordinator from ${old} to ${hub}\n`);
+    expect(text.out).toContain("/old/.coordination-kit/moved msg history\n");
+    expect(link(old)).toEqual({ root: "../hub", schema: 1 });
+    const { problems } = (await at(hub)("check")).json as { problems: { code: string }[] };
+    expect(problems.map(({ code }) => code)).not.toContain("app-root-conflict");
+  });
+
+  it.each(["source journal", "target journal", "AGENTS.md", "source configuration"])(
+    "finishes a move interrupted after the %s when it runs again",
+    async (step) => {
+      const { game, hub, old } = workspaces();
+      const ids = await openItems(old);
+      await ok(at(old)("init"));
+      const stop = (wrote: string) => {
+        if (wrote === step) {
+          throw new Error("interrupted");
+        }
+      };
+      await expect(move(old, hub, [GAME], { wrote: stop })).rejects.toThrow("interrupted");
+      expect(await ok(add(hub, game, "--move"))).toMatchObject({ moved: { resumed: true } });
+      expect(existsSync(moveFile(loadLayout(old)))).toBe(false);
+      expect(link(game)).toEqual({ root: "../hub", schema: 1 });
+      await expectMoved(old, hub, ids);
+    },
+  );
+
+  it("refuses options that a move does not take, and PATHs of two workspaces", async () => {
+    const { base, game, hub, old } = workspaces();
+    await ok(at(old)("init"));
+    const third = join(base, "third");
+    repository(third);
+    await ok(at(third)("init"));
+    for (const argv of [
+      ["--move"],
+      ["--workspace", old],
+      [game, "--move", "--workspace", old],
+      [game, "--move", "--short", "game"],
+      [game, third, "--move"],
+      [],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await add(hub, ...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
+    }
   });
 });
 

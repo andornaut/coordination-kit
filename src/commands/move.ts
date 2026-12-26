@@ -24,10 +24,12 @@ import { appInstructionsPath, crewInstructionsPath } from "../core/configuration
 import {
   CONFIG_FILE_NAME,
   type Layout,
+  loadLayout,
   STATE_DIR_NAME,
   validateConfig,
   type WorkspaceConfig,
 } from "../core/configuration/layout.ts";
+import { repositoryTop } from "../core/configuration/workspaceLink.ts";
 import { fsyncDirectory, writeJsonDurable } from "../core/files/durable.ts";
 import type { LockHandle } from "../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
@@ -47,6 +49,7 @@ import {
 } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import {
+  arrivalRoots,
   arriveApps,
   departApps,
   hasMove,
@@ -137,7 +140,7 @@ function checkSeparable(git: GitRunner, { layout, root }: Side, apps: readonly s
   if (staying.length === 0) {
     return;
   }
-  const notified = config.launch?.delivery.notify.find((address) =>
+  const notified = config.launch.delivery.notify.find((address) =>
     apps.includes(parseAddress(address).app),
   );
   if (notified !== undefined) {
@@ -344,7 +347,7 @@ function applyMove(
   const plan = pending ?? planMove(git, source, sides.target, apps, sessions);
   const raw = withEntries(sides.target.raw, plan.entries);
   const config = validateConfig(raw, sides.target.layout.configFile);
-  const { folders, unavailable } = workspaceFolders(git, { config, root: plan.to });
+  const { folders, unavailable } = workspaceFolders(git, { config, root: plan.to }, plan.from);
   const sections = folders
     .filter(({ apps: ids }) => ids.some((id) => apps.includes(id)))
     .map(({ folder, scope }) => instructionsPlan(git, context.entry, folder, scope));
@@ -415,7 +418,7 @@ function applyMove(
     history: command(context.entry, history, "msg history"),
     instructions: sections.map(({ instructions: { action, path } }) => ({ action, path })),
     messages: ids("messages"),
-    next: [command(context.entry, plan.to, "crew start")],
+    next: [command(context.entry, plan.to, `crew start ${apps.join(" ")}`)],
     questions: ids("questions"),
     removedConfig: empty ? configFile : null,
     resumed: pending !== undefined,
@@ -446,6 +449,43 @@ function movedApps(
     throw new ReasonedStoreError("app-unknown", unknown);
   }
   return apps;
+}
+
+/**
+ * The interrupted move into the workspace of `context` that brings an app of one of `checkouts`. Its
+ * checkouts may already name this workspace, whose store names the ones that apps came from.
+ */
+export async function interruptedMove(
+  context: StoreServiceContext,
+  checkouts: readonly string[],
+): Promise<{ readonly apps: readonly string[]; readonly source: Layout } | undefined> {
+  const roots = await withStore(context, (store) => arrivalRoots(store), { existingOnly: true });
+  for (const root of roots.filter((path) => existsSync(join(path, CONFIG_FILE_NAME)))) {
+    const source = loadLayout(root);
+    // eslint-disable-next-line no-await-in-loop -- the first match ends the search
+    const plan = await withStore(
+      { ...context, layout: source },
+      (store) => pendingMove(source, store),
+      { existingOnly: true },
+    );
+    const apps = plan === undefined ? [] : appsAt(plan.to, plan.entries, checkouts);
+    if (plan?.to === realpathSync(context.layout.root) && apps.length > 0) {
+      return { apps, source };
+    }
+  }
+  return undefined;
+}
+
+/** The IDs of the `apps` of the workspace at `root` that are in one of `checkouts`, real paths. */
+export function appsAt(
+  root: string,
+  apps: Readonly<Record<string, { readonly path?: unknown }>>,
+  checkouts: readonly string[],
+): string[] {
+  return Object.keys(apps).filter((app) => {
+    const top = repositoryTop(realPath(root, apps[app]!.path as string));
+    return top !== null && checkouts.includes(top);
+  });
 }
 
 /**

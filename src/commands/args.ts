@@ -19,6 +19,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
+import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
@@ -347,6 +348,9 @@ function domainRefusal(error: unknown): Refusal | undefined {
       code: "config-missing",
       reason: reasonLine(`${error.path} does not exist; run init, or name the root with --root`),
     };
+  }
+  if (error instanceof WorkspaceUnknown) {
+    return { code: "workspace-unknown", reason: reasonLine(error.message) };
   }
   if (error instanceof ConfigInvalid) {
     return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };

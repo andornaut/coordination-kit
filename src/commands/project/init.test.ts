@@ -243,10 +243,10 @@ describe("standalone init", () => {
       });
     }
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
-      apps: { [id]: { path: "." } },
+      apps: { [id]: { path: ".", short: "aaaaaaaa" } },
       schema: 3,
     });
-    expect(loadLayout(root).config.apps[id]).toMatchObject({ name: id, short: id });
+    expect(loadLayout(root).config.apps[id]).toMatchObject({ name: id, short: "aaaaaaaa" });
   });
 
   it("limits explicit short and display names and preserves them on retry", async () => {
@@ -336,19 +336,11 @@ describe("standalone init", () => {
     expect(await checked(single)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
   });
 
-  it("validates the inferred name and reuses an existing explicit app ID", async () => {
+  it("validates the options and reuses an existing explicit app ID", async () => {
     const root = join(fixture(true), "Invalid Project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
-    expect(await run(init, root)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining(
-        "--app ID: the app ID defaults to the checkout directory's name, and app ID " +
-          '"Invalid Project" contains whitespace; pass an ID of lowercase letters, digits, dashes ' +
-          "and underscores",
-      ),
-    });
     const noFile = expect.not.stringContaining("coordination-kit.json");
     expect(await run(init, root, "--app", "Sample")).toMatchObject({
       code: EXIT_USAGE,
@@ -365,6 +357,28 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: { app: "sample", duplicate: true },
     });
+  });
+
+  it("derives a valid app ID and short name, and asks for an ID only when the name gives none", async () => {
+    const derived = async (name: string, ...args: string[]) => {
+      const root = join(fixture(true), name);
+      mkdirSync(root);
+      git(root, ["init", "-q", "-b", "main"]);
+      writeFileSync(join(root, ".gitignore"), IGNORE);
+      const { code, err } = await run(init, root, ...args);
+      return code === EXIT_OK
+        ? (readJson(join(root, "coordination-kit.json")) as { apps: object }).apps
+        : { code, err };
+    };
+    expect(await derived("Dog Walks.App")).toEqual({
+      "dog-walks-app": { path: ".", short: "dog" },
+    });
+    expect(await derived("ada")).toEqual({ ada: { path: "." } });
+    expect(await derived("___")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("--app ID: the app ID comes from the checkout directory's name"),
+    });
+    expect(await derived("___", "--app", "walks")).toEqual({ walks: { path: "." } });
   });
 
   it("refuses the options of a new root in a workspace of several apps", async () => {

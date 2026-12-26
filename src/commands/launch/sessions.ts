@@ -149,8 +149,7 @@ export function sessionCommands(system: SystemPorts = {}) {
         const missing = crews.filter(
           (crew) => !crewSessions(registry, crew).some((session) => session.harness === harness),
         );
-        // Without launch settings, the transfer refuses a crew that has no session of the harness.
-        if (missing.length === 0 || config.launch === undefined) {
+        if (missing.length === 0) {
           return storeTransfer(context, { crews, harness });
         }
         const { leads, report } = await runTransfer(ports, { addresses: missing, harness, root });
