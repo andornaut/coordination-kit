@@ -209,7 +209,7 @@ export function collectInventory(git: GitRunner, root: string): WorkInventory {
     reports.flatMap(({ items }) => items.map(({ app, id }) => `${app}\n${id}`)),
   );
   // A record whose work file left the default branch without a summary that covers it, or whose app
-  // cannot be read or is not configured. An app that is not configured, as after `app retire`, lists
+  // cannot be read or is not configured. An app that is not configured, as after `app remove`, lists
   // only its started and unfinished records.
   const summarized = summarizedItems(git);
   const recordOnly = [...storeWork.records.values()].flatMap((record) => {

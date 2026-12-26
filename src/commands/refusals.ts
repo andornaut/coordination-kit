@@ -35,7 +35,7 @@ export const REASONS: Readonly<Record<string, string>> = {
     "the folder has a registry in .coordination-kit but no coordination-kit.json; " +
     "restore coordination-kit.json, or move .coordination-kit away to start anew",
   "remote-missing": "add a Git remote to the app's checkout",
-  "root-app-protected": "the app at the root cannot be retired",
+  "root-app-protected": "the app at the root cannot be removed",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",
   "state-not-ignored": "add /.coordination-kit/ to .gitignore",

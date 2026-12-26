@@ -110,7 +110,7 @@ export function readRegistry(layout: Layout): Registry {
 }
 
 /**
- * The registry as written, without the configuration check, which a rename or retirement in
+ * The registry as written, without the configuration check, which a rename or removal in
  * progress may fail; undefined without a registry file.
  */
 export function writtenRegistry(layout: Layout): Registry | undefined {
@@ -255,7 +255,7 @@ export function appKey(app: string, key: string): boolean {
 }
 
 /** Remove the sessions of an app's crews under the registry lock; see `rewriteRegistry`. */
-export function retireRegistry(
+export function removeFromRegistry(
   clock: Clock,
   layout: Layout,
   expectedRevision: number | undefined,

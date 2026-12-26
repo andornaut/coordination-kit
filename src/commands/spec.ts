@@ -290,19 +290,19 @@ export const SPECS = {
       "given at least twice, names the app's crews",
     values: { app: "ID", name: "NAME", short: "SHORT" },
   },
+  "app remove": {
+    forms: [["APP"]],
+    options: {},
+    summary:
+      "remove an app without running sessions or started work from the configuration and the " +
+      "registry, keeping its store history, and list what it leaves open",
+  },
   "app rename": {
     forms: [["APP", "NEW"]],
     options: {},
     summary:
       "rename an app in the configuration, the registry, the store's history and the work " +
       "files' crews",
-  },
-  "app retire": {
-    forms: [["APP"]],
-    options: {},
-    summary:
-      "remove an app without running sessions or started work from the configuration and the " +
-      "registry, keeping its store history, and list what it leaves open",
   },
   "wake pause": {
     forms: [[]],

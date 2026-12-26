@@ -357,6 +357,25 @@ it("finds the workspace of the app's checkout that a command runs in", async () 
   expect((await status(ada)).err).toContain('"error":"workspace-unknown"');
 });
 
+it("removes the link of a checkout with its last app", async () => {
+  const { add, cli, dir, init, json, root, write } = repositories("games", "mono");
+  await init();
+  await add("mono");
+  mkdirSync(join(dir, "mono/bob"));
+  const config = json("coordination-kit.json");
+  const apps = { ...config.apps, bob: { path: "../mono/bob" } };
+  write("coordination-kit.json", JSON.stringify({ ...config, apps }));
+  const link = join(dir, "mono/.coordination-kit/workspace.json");
+  expect((await cli({}, "app", "remove", "mono")).json).toMatchObject({ removed: [] });
+  expect(existsSync(link)).toBe(true);
+  expect((await cli({}, "app", "remove", "bob")).json).toMatchObject({ removed: [link] });
+  expect(existsSync(link)).toBe(false);
+  // The checkout is free for a workspace of its own.
+  writeFileSync(join(dir, "mono/.gitignore"), IGNORE);
+  const at = ["--root", join(dir, "mono"), "init"];
+  expect((await runCli(root, { HOME: dir, PATH: process.env.PATH }, at)).code).toBe(EXIT_OK);
+});
+
 it("installs nothing where package.json does not name the kit", async () => {
   const { init, installed, installs, read, root, write } = repositories("games");
   expect((await init()).json).toMatchObject({ app: "games", kit: null });

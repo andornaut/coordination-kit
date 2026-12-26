@@ -327,18 +327,18 @@ describe("summary start and close", () => {
       collectInventory(kit.git, fixture.root)
         .items.filter(({ app }) => app === KIT)
         .map(({ id, milestone }) => `${id} ${milestone}`);
-    const retire = async () => {
+    const remove = async () => {
       const io = liveIo(fixture, fixture.root);
-      return { code: await main(io, ["app", "retire", KIT]), err: io.output().err };
+      return { code: await main(io, ["app", "remove", KIT]), err: io.output().err };
     };
     expect(listed()).toContain("sk-0004 in-progress");
-    expect((await retire()).err).toContain("sk-0004");
+    expect((await remove()).err).toContain("sk-0004");
     summarized(fixture, "sk-0003 to sk-0004", {
       "docs/summaries/rules.md": summary("- A rule (sk-0003).\n"),
     });
     expect(listed()).toEqual(["sk-0001 done", "sk-0002 cancelled"]);
     expect(await text(fixture, "close")).toEqual({ code: EXIT_OK, out: nothingToClose(fixture) });
-    expect(await retire()).toEqual({ code: EXIT_OK, err: "" });
+    expect(await remove()).toEqual({ code: EXIT_OK, err: "" });
   });
 
   it("deletes nothing while a problem remains and names each one", async () => {

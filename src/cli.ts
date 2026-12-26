@@ -15,8 +15,8 @@ import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
 import { appAdd } from "./commands/project/appAdd.ts";
 import { init } from "./commands/project/init.ts";
+import { appRemove } from "./commands/remove.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
-import { appRetire } from "./commands/retire.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
@@ -144,8 +144,8 @@ const {
 } = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   "app add": appAdd,
+  "app remove": appRemove,
   "app rename": appRename,
-  "app retire": appRetire,
   check,
   "crew add": crewAdd,
   "crew check": crewCheckCommand,

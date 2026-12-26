@@ -54,12 +54,14 @@ export function repositoryTop(path: string): string | null {
   }
 }
 
-/** Whether an app of `config` at `root` is in the checkout `checkout`, a real path. */
-function lists(root: string, config: WorkspaceConfig, checkout: string): boolean {
-  return Object.values(config.apps).some((app) => {
-    const path = resolve(root, app.path);
-    return existsSync(path) && repositoryTop(realpathSync(path)) === checkout;
-  });
+/** The real path of the checkout of each app of `config` at `root`, or null without one. */
+function checkouts(root: string, config: WorkspaceConfig): Map<string, string | null> {
+  return new Map(
+    Object.entries(config.apps).map(([id, app]) => {
+      const path = resolve(root, app.path);
+      return [id, existsSync(path) ? repositoryTop(realpathSync(path)) : null];
+    }),
+  );
 }
 
 /**
@@ -78,7 +80,8 @@ export function workspaceOf(checkout: string): string | null {
   }
   try {
     const root = realpathSync(linked);
-    return lists(root, readConfig(join(root, CONFIG_FILE_NAME)), real) ? root : null;
+    const config = readConfig(join(root, CONFIG_FILE_NAME));
+    return [...checkouts(root, config).values()].includes(real) ? root : null;
   } catch (error) {
     throw new WorkspaceUnknown(
       `cannot read the workspace ${linked} of ${real}: restore it, or delete ${linkFile(real)}`,
@@ -92,4 +95,14 @@ export function writeLink(checkout: string, root: string): void {
   const file = linkFile(checkout);
   mkdirSync(dirname(file), { mode: 0o700, recursive: true });
   writeJsonDurable(file, { root: relative(checkout, root), schema: 1 });
+}
+
+/** The link to `root` that goes with `app`: that of its checkout, unless another app is there too. */
+export function lastLink(root: string, config: WorkspaceConfig, app: string): string | null {
+  const all = checkouts(root, config);
+  const checkout = all.get(app) ?? null;
+  const last = [...all.values()].filter((other) => other === checkout).length === 1;
+  return checkout !== null && last && linkedWorkspace(checkout) === root
+    ? linkFile(checkout)
+    : null;
 }
