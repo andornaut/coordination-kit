@@ -20,6 +20,7 @@ import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { CONVERSATION_ID_PATTERN } from "../core/validate.ts";
+import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { RegistryCrewUnconfigured, RegistryInvalid, RevisionConflict } from "../registry/store.ts";
 import { DetailedStoreError, type JsonObject, reasonLine, StoreError } from "../store/types.ts";
@@ -363,6 +364,9 @@ function domainRefusal(error: unknown): Refusal | undefined {
   }
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };
+  }
+  if (error instanceof LaunchRefusal) {
+    return { code: error.code, reason: reasonLine(error.message) };
   }
   if (error instanceof ForgeError) {
     return { code: error.code };

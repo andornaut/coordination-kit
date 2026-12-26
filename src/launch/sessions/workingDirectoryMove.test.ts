@@ -8,7 +8,9 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { runCheck } from "../check.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
+import { checkSessions } from "../check.ts";
+import { readCrewList } from "../coordinationCli.ts";
 import { runInstruct } from "./instruct.ts";
 import { trustSelection } from "../panes/prompt.ts";
 import { runRegroup } from "./regroup.ts";
@@ -19,8 +21,15 @@ import { coordinationKit, crew, type FixtureState } from "../testing/coordinatio
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import { writeSettings } from "../testing/settings.ts";
 
-const check = command(runCheck, "check");
+/** What `check` reports about the sessions. */
+const check = (ports: Ports, argv: string[]): number => {
+  const root = argv.at(-1)!;
+  const report = checkSessions(ports, readCrewList(ports, root), loadLayout(root).config.launch!);
+  ports.output!(JSON.stringify(report));
+  return report.problems.length ? 1 : 0;
+};
 const regroup = command(runRegroup, "regroup");
 const instruct = command(runInstruct, "instruct");
 const readStatus = command(runStatus, "status");
@@ -60,14 +69,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   installKit(root);
   const configure = (remoteControl: boolean) =>
-    writeFileSync(
-      join(root, "workspace-kit.json"),
-      JSON.stringify({
-        schema: 7,
-        tmuxSessionSuffix: "fixture",
-        harnesses: { claude: { remoteControl } },
-      }),
-    );
+    writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses: { claude: { remoteControl } } });
   configure(false);
   const state: FixtureState = {
     revision: 1,

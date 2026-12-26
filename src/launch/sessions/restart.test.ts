@@ -10,6 +10,7 @@ import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, id, workspace } from "../testing/workspace.ts";
+import { writeSettings } from "../testing/settings.ts";
 
 const start = command(runStart, "start");
 const restart = command(runRestart, "restart");
@@ -137,10 +138,7 @@ test("restart with a selection that matches no session starts and stops nothing"
 test("restart stops nothing when its start would refuse a notify address", async (t) => {
   const { frontend, root, run } = world(t);
   await run(start);
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 7, tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } }),
-  );
+  writeSettings(root, { tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } });
   await assert.rejects(run(restart, "--session", "ada"), /no crew or app nobody/);
   assert.ok(frontend("ada").running);
 });

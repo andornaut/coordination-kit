@@ -17,10 +17,6 @@ import type {
   SessionState,
 } from "../types.ts";
 
-/** A tmux session or window name Workspace Kit accepts: no `.` or `:`, which tmux targets use. */
-export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
-export const TMUX_NAME_RULE = "use letters, digits, hyphens or underscores";
-
 /** The marker of a pane that Workspace Kit launched for this session and conversation. */
 export function marker(name: string, harness: string, conversation: string): string {
   return `session-${createHash("sha256")

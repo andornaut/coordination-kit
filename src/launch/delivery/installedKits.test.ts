@@ -1,21 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { installKit } from "../testing/installedKit.ts";
+import { emptyRoot } from "../testing/workspace.ts";
 import {
   coordinationCli,
   deliveryCli,
+  deliveryKitProblem,
   type InstalledCli,
   installedCli,
   installedMessaging,
   kitCommands,
-  kitProblems,
-  kitVersions,
 } from "./installedKits.ts";
-import { installKit } from "../testing/installedKit.ts";
-import { emptyRoot } from "../testing/workspace.ts";
 
 const codeOf = (found: InstalledCli) => ("code" in found ? found.code : null);
 
@@ -36,10 +35,6 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   }
   installKit(root, "coordination-kit", "33.0.0", 5);
   assert.equal(codeOf(installedMessaging(root)), "kit-unsupported");
-  assert.deepEqual(
-    kitProblems(kitVersions(root), []).filter(({ code }) => code === "kit-unsupported").length,
-    1,
-  );
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=24.4.0 <25.0.0" };
   for (const [version, code] of [
@@ -52,54 +47,32 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   }
 });
 
-test("an install whose package.json exists but cannot be read is unreadable, not missing", (t) => {
+test("a Delivery Kit is missing, unreadable or outside the accepted versions", (t) => {
   const root = emptyRoot(t);
-  const missing = kitVersions(root);
-  assert.deepEqual(missing.unreadable, {});
-  assert.equal(codeOf(installedMessaging(root)), "kit-missing");
-
-  installKit(root);
-  const metadata = join(root, "node_modules/@andornaut/coordination-kit/package.json");
+  assert.equal(deliveryKitProblem(root, []), null);
+  assert.equal(deliveryKitProblem(root, ["delivery-kit.json"])?.code, "kit-missing");
+  for (const [version, code] of [
+    ["30.2.0", "kit-unsupported"],
+    ["31.0.0", undefined],
+    ["32.9.1", undefined],
+    ["32.0.0-rc.1", "kit-unsupported"],
+    ["33.0.0", "kit-unsupported"],
+  ] as const) {
+    installKit(root, "delivery-kit", version);
+    assert.equal(deliveryKitProblem(root, [])?.code, code, version);
+  }
+  const metadata = join(root, "node_modules/@andornaut/delivery-kit/package.json");
   writeFileSync(metadata, "{");
-  // A directory in place of package.json cannot be read as a file.
-  mkdirSync(join(root, "node_modules/@andornaut/delivery-kit/package.json"), { recursive: true });
-  const kits = kitVersions(root);
-  assert.equal(kits.installed.coordinationKit, null);
-  assert.equal(kits.installed.deliveryKit, null);
-  assert.match(String(kits.unreadable.coordinationKit), /package\.json: invalid JSON: /);
-  assert.equal(
-    kits.unreadable.deliveryKit,
-    `${join(root, "node_modules/@andornaut/delivery-kit/package.json")}: EISDIR`,
-  );
-  assert.equal(kits.unreadable.workspaceKit, undefined);
-  assert.deepEqual(kitProblems(kits, []), [
-    {
-      code: "kit-missing",
-      message: "not installed at the workspace root",
-      subject: "workspace-kit",
-    },
-    {
-      code: "kit-unreadable",
-      message: `install unreadable: ${kits.unreadable.coordinationKit}`,
-      subject: "coordination-kit",
-    },
-    {
-      code: "kit-unreadable",
-      message: `install unreadable: ${kits.unreadable.deliveryKit}`,
-      subject: "delivery-kit",
-    },
-  ]);
-  assert.deepEqual(installedMessaging(root), {
-    code: "kit-unreadable",
-    reason: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
-  });
+  assert.match(deliveryKitProblem(root, [])!.message, /package\.json: invalid JSON: /);
   assert.equal(codeOf(installedCli(root, deliveryCli)), "kit-unreadable");
-
-  writeFileSync(metadata, JSON.stringify({ name: "other", version: "20.3.2" }));
-  assert.equal(
-    kitVersions(root).unreadable.coordinationKit,
-    `${metadata}: not @andornaut/coordination-kit package metadata with a version`,
-  );
+  writeFileSync(metadata, JSON.stringify({ name: "other", version: "31.0.0" }));
+  assert.deepEqual(deliveryKitProblem(root, []), {
+    code: "kit-unreadable",
+    message:
+      `install unreadable: ${metadata}: ` +
+      "not @andornaut/delivery-kit package metadata with a version",
+    subject: "delivery-kit",
+  });
 });
 
 test("the installed kits give one line each with their exact command", (t) => {

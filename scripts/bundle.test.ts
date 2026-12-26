@@ -75,6 +75,14 @@ describe("dist/cli.js", () => {
         3,
         "pinned status\n",
       ]);
+      // Only init of a newer copy runs itself, so that it can upgrade the root.
+      const pin = (version: string) =>
+        writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));
+      pin("1.0.0");
+      expect(run(project, ["init"])[1]).not.toContain("pinned");
+      expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
+      pin("999.0.0");
+      expect(run(project, ["init"])).toEqual([3, "pinned init\n"]);
       // Without a pinned copy, and as that copy itself, it runs.
       expect(run(base, ["--version"])[0]).toBe(0);
       copyFileSync(cli, join(pinned, "dist/cli.js"));

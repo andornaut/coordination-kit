@@ -15,12 +15,11 @@ import {
 import { coordinationKit, crew, type FixtureCrew } from "../testing/coordinationKit.ts";
 import { id } from "../testing/workspace.ts";
 import type { Harness, Pane, ProcessInfo, Session, SessionSettings } from "../types.ts";
-import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const cwd = "/fixture/ada";
-// Resolved settings, as readWorkspaceSettings returns them for a root named "workspace".
+// Resolved settings, as workspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   tmuxSessionSuffix: "workspace",
   mode: "auto",
@@ -365,9 +364,7 @@ test("identity reads the permission mode from the frontend command line", () => 
 });
 
 test("Remote Control is a setting of Claude sessions only", () => {
-  const settings = readWorkspaceSettings(root, () =>
-    JSON.stringify({ schema: 7, harnesses: { claude: { remoteControl: true } } }),
-  );
+  const settings = { ...workspaceDefaults, claude: { remoteControl: true } };
   const [claude, , codex] = plan(read(shared()), { names: NAMES, settings }, [], []);
   assert.equal(claude!.remoteControl, true);
   assert.equal(Object.hasOwn(codex!, "remoteControl"), false);

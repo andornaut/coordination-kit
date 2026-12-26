@@ -289,7 +289,7 @@ export function remoteOriginProblems(
 export function claudeLaunchProblems(
   settings: SessionSettings,
   root: string,
-  entries: SessionEntry[],
+  entries: Pick<SessionEntry, "claudeLaunchCwd" | "crew" | "cwd" | "harness">[],
   env: Env,
 ): Problem[] {
   const claude = entries.filter((entry) => entry.harness === "claude");

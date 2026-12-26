@@ -1,10 +1,12 @@
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
 import { deliveryCli, installedCli } from "./installedKits.ts";
 import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./kitProcess.ts";
 import { normaliseProblems, type Problem, problem } from "../problems.ts";
 import type {
+  CrewEntry,
   CrewList,
   DkPort,
   Env,
@@ -36,38 +38,39 @@ function present(path: string): boolean {
   }
 }
 
+/** Where the delivery settings of ROOT are. */
+const deliverySettings = (root: string): string =>
+  `${resolve(root, CONFIG_FILE_NAME)}/launch/delivery`;
+
 /**
- * What configures delivery at the workspace ROOT: the delivery settings of workspace-kit.json when they
+ * What configures delivery at the workspace ROOT: the `launch.delivery` settings when they
  * differ from the defaults, and the delivery-kit.json of each app. Delivery Kit is an add-on: without an
- * entry here, no command calls or names it. Unreadable settings or crews, null here, have their own
- * problem.
+ * entry here, no command calls or names it.
  */
 export function deliverySources(
   root: string,
-  crewList: Pick<CrewList, "crews"> | null,
-  settings: Pick<WorkspaceSettings, "deliveryManaged" | "deliveryNotify"> | null,
+  { crews }: { crews: Record<string, Pick<CrewEntry, "cwd">> },
+  settings: Pick<WorkspaceSettings, "deliveryManaged" | "deliveryNotify">,
 ): string[] {
-  const directories = new Set(Object.values(crewList?.crews ?? {}).map(({ cwd }) => cwd));
+  const directories = new Set(Object.values(crews).map(({ cwd }) => cwd));
   return [
-    ...(settings && (settings.deliveryManaged || settings.deliveryNotify.length)
-      ? [`${resolve(root, "workspace-kit.json")}/delivery`]
-      : []),
+    ...(settings.deliveryManaged || settings.deliveryNotify.length ? [deliverySettings(root)] : []),
     ...[...directories].map((cwd) => join(cwd, "delivery-kit.json")).filter(present),
   ];
 }
 
 /** A problem for each delivery.notify entry that is neither a crew address nor an app. */
-export function notifyProblems(crewList: CrewList, notify: string[]): Problem[] {
+export function notifyProblems(
+  { apps, crews, root }: { apps: object; crews: object; root: string },
+  notify: string[],
+): Problem[] {
   return notify
-    .filter(
-      (address) =>
-        !Object.hasOwn(crewList.crews, address) && !Object.hasOwn(crewList.apps, address),
-    )
+    .filter((address) => !Object.hasOwn(crews, address) && !Object.hasOwn(apps, address))
     .map((address) =>
       problem(
         "notify-address-unknown",
         `no crew or app ${address}`,
-        `${resolve(crewList.root, "workspace-kit.json")}/delivery/notify`,
+        `${deliverySettings(root)}/notify`,
       ),
     );
 }

@@ -12,7 +12,8 @@ export const REASONS: Readonly<Record<string, string>> = {
   "empty-body": "the body is empty",
   "forge-cli-unavailable": "install gh, the GitHub CLI, or put it on PATH",
   "id-conflict": "the ID already names a question with other content",
-  "init-options-unsupported": "this root has several apps; run init without options",
+  "init-options-unsupported":
+    "this root has several apps; give the options with one PATH, or run init without them",
   "instructions-not-ignored":
     "a .gitignore rule such as !/AGENTS.md overrides .git/info/exclude; remove the rule",
   "journal-busy": "another process is writing to the store; run the command again",

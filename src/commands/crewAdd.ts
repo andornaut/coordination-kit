@@ -23,7 +23,7 @@ import { authorize, renameNames, type RenameOutput } from "./rename.ts";
 import { storeVerb } from "./store/context.ts";
 
 /** The name the only crew of an app takes when the app gets a second crew. */
-const MAIN = "main";
+export const MAIN = "main";
 
 export interface CrewAddOutput {
   readonly schema: 1;
@@ -65,7 +65,10 @@ function unnamedOwners(root: string, from: string, to: string) {
 }
 
 /** Apply `crew add APP/NEW`. */
-async function addCrew(context: StoreServiceContext, address: string): Promise<CrewAddOutput> {
+export async function addCrew(
+  context: StoreServiceContext,
+  address: string,
+): Promise<CrewAddOutput> {
   const { layout } = context;
   const { app, crew } = parseAddress(address);
   if (crew === null) {

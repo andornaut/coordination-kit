@@ -147,7 +147,7 @@ interface UnavailableApp {
  */
 export function workspaceFolders(
   git: GitRunner,
-  layout: Layout,
+  layout: Pick<Layout, "config" | "root">,
 ): { folders: InstructionsFolder[]; unavailable: UnavailableApp[] } {
   const root = realpathSync(layout.root);
   const apps = new Map<string, string[]>([[root, []]]);

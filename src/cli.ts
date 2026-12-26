@@ -2,7 +2,7 @@
 // path first.
 
 import { realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { errorMessage, fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
@@ -48,9 +48,10 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
+import { installedCopy } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { rootAt } from "./core/cli/root.ts";
-import { cliIdentity, INTERFACE, VERSION } from "./core/cli/version.ts";
+import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -342,20 +343,21 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
- * hands over to it. Undefined without one, and for bad options or an unreadable root, which `main`
- * reports.
+ * hands over to it, except for the `init` of a newer one, which upgrades the root. Undefined without
+ * one, and for bad options or an unreadable root, which `main` reports.
  */
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
   argv: readonly string[],
 ): string | undefined {
   try {
-    const { root } = extractGlobals([...argv]);
+    const args = [...argv];
+    const { root } = extractGlobals(args);
     const given = rootAt(env, resolve(cwd, root ?? (env.COORDINATION_KIT_ROOT || ".")));
-    const pinned = realpathSync(
-      join(given, "node_modules/@andornaut/coordination-kit/dist/cli.js"),
-    );
-    return pinned === realpathSync(entry) ? undefined : pinned;
+    const { cli, version } = installedCopy(given)!;
+    const pinned = realpathSync(cli);
+    const upgrades = args[0] === "init" && olderVersion(version ?? "", VERSION);
+    return upgrades || pinned === realpathSync(entry) ? undefined : pinned;
   } catch {
     return undefined;
   }

@@ -383,3 +383,20 @@ it("reads the caller's linked worktree of an app's checkout and the primary chec
     { app: "beta", checkout: root, workItems: 1 },
   ]);
 });
+
+it("checks the launch settings with every app, and a missing app directory once", async () => {
+  const config = (launch?: object) =>
+    JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" }, gone: { path: "gone" } },
+      ...(launch === undefined ? {} : { launch }),
+      schema: 3,
+    });
+  const launch = { delivery: { notify: ["nobody"] } };
+  const root = fixture({ "coordination-kit.json": config(launch) });
+  const found = async (...args: string[]) =>
+    ((await check(root, ...args)).json as Printed).problems.map(({ code }) => code);
+  expect(await found()).toEqual(["app-unavailable", "notify-address-unknown", "kit-missing"]);
+  expect(await found("alpha")).toEqual([]);
+  writeFileSync(join(root, "coordination-kit.json"), config());
+  expect(await found()).toEqual(["app-unavailable"]);
+});

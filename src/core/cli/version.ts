@@ -37,3 +37,17 @@ export function cliIdentity(entry: string | undefined): CliIdentity {
   }
   return { distSha256: digest, version: VERSION };
 }
+
+/** A release: no prerelease, no build and no leading zeros. */
+const RELEASE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+/** Whether `version` names a release. */
+export const isRelease = (version: string): boolean => RELEASE.test(version);
+
+/** Whether `version` is an older release than `other`; false when either is no release. */
+export function olderVersion(version: string, other: string): boolean {
+  const numbers = (value: string) => RELEASE.exec(value)?.slice(1).map(Number);
+  const [left, right] = [numbers(version), numbers(other)];
+  const at = left?.findIndex((number, index) => number !== right?.[index]) ?? -1;
+  return at >= 0 && right !== undefined && left![at]! < right[at]!;
+}

@@ -11,6 +11,7 @@ import { runStart } from "../sessions/start.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
+import { writeSettings } from "../testing/settings.ts";
 import { id, workspace } from "../testing/workspace.ts";
 
 const instruct = command(runInstruct, "instruct");
@@ -118,7 +119,7 @@ test("after a restart the message names the restart and the changed mode", async
     crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   await run(start);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 7, mode: "bypass" }));
+  writeSettings(root, { mode: "bypass" });
   const { code, report } = await run(restart, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = sent.at(-1)!;
