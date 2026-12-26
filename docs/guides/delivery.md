@@ -6,7 +6,7 @@ by the project's own procedure.
 
 ## Add it
 
-1. Install a Delivery Kit release of major version 33 in the root, beside Coordination Kit, and give a project a
+1. Install a Delivery Kit 0.33 release in the root, beside Coordination Kit, and give a project a
    `delivery-kit.json` in its checkout, as
    [its guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md) describes. Project
    checkouts need no install.
