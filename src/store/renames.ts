@@ -57,9 +57,23 @@ export function renameStep(event: Pick<StoredEvent, "kind" | "payload">): Rename
   return { from, kind, to, ...(moves.length === 0 ? {} : { sessions: moves }) };
 }
 
-/** The journal key of a rename: one per former and current name. */
-export function renameEventKey(step: RenameStep): string {
-  return `${RENAME_KIND}:${recordedRename(step.kind)}:${step.from}:${step.to}`;
+const sameStep = (a: RenameStep, b: RenameStep) =>
+  a.kind === b.kind && a.from === b.from && a.to === b.to;
+
+/**
+ * The journal key of a rename: one per former and current name, and for a rename that `earlier`
+ * recorded already, as when a project gets a second role again, one per repeat.
+ */
+export function renameEventKey(step: RenameStep, earlier: readonly RenameStep[] = []): string {
+  const repeats = earlier.filter((each) => sameStep(each, step)).length;
+  const key = `${RENAME_KIND}:${recordedRename(step.kind)}:${step.from}:${step.to}`;
+  return repeats === 0 ? key : `${key}:${repeats + 1}`;
+}
+
+/** Whether `steps` record `step`, and none after it gave its former name to something again. */
+export function renameRecorded(steps: readonly RenameStep[], step: RenameStep): boolean {
+  const last = steps.findLastIndex((each) => sameStep(each, step));
+  return last !== -1 && !steps.slice(last + 1).some(({ to }) => to === step.from);
 }
 
 /** The renames a store reads its events under: each recorded step, for the events before it. */
@@ -94,7 +108,27 @@ export class NameHistory {
     }
   }
 
-  /** The renames an event recorded at `seq` reads under; 0 maps every recorded name. */
+  /**
+   * The current name of any recorded one, without the time of its record. A name that a rename gave
+   * back is mapped by the later steps only, so a name in use stays.
+   */
+  current(): Renames | undefined {
+    const all = this.at(0);
+    const steps = this.steps();
+    const gives = ({ kind, to }: RenameStep, name: string) =>
+      kind === "role" ? name === to : projectKey(to, name);
+    return (
+      all && {
+        ...all,
+        address: (name) =>
+          steps
+            .slice(steps.findLastIndex((step) => gives(step, name)) + 1)
+            .reduce((current, step) => renamedKey(step, current), name),
+      }
+    );
+  }
+
+  /** The renames an event recorded at `seq` reads under. */
   at(seq: number): Renames | undefined {
     const first = this.#steps.findIndex((entry) => entry.seq > seq);
     const from = first < 0 ? this.#steps.length : first;

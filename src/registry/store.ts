@@ -254,12 +254,12 @@ export function projectKey(project: string, key: string): boolean {
   return key === project || key.startsWith(`${project}/`);
 }
 
-/** Remove the sessions of a project's roles under the registry lock; see `rewriteRegistry`. */
+/** Remove the sessions whose address `leaves` under the registry lock; see `rewriteRegistry`. */
 export function removeFromRegistry(
   clock: Clock,
   layout: Layout,
   expectedRevision: number | undefined,
-  project: string,
+  leaves: (address: string) => boolean,
   options: UpdateOptions = {},
 ): Registry | undefined {
   return rewriteRegistry(
@@ -267,7 +267,7 @@ export function removeFromRegistry(
     layout,
     expectedRevision,
     (draft) => {
-      draft.sessions = draft.sessions.filter(({ address }) => !projectKey(project, address));
+      draft.sessions = draft.sessions.filter(({ address }) => !leaves(address));
     },
     options,
   );

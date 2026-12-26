@@ -1,10 +1,11 @@
-// `project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`, and the rename `role add`
-// applies to the only role of a project. A rename edits coordination-kit.json, records the rename
-// in the store's journal, renames the registry's addresses and the sessions of each role whose
-// session base changes, and for a role rewrites the `role` of its project's work files. Store history
-// recorded under a former name, session names included, reads under the new one. The operator or a
-// session of the project may rename, while none of the renamed sessions runs. The instructions file
-// of the renamed project or role follows, and the managed sections of AGENTS.md name the result.
+// `project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`, and the rename that `role add`
+// applies to the only role of a project and `role remove` to the last one. A rename edits
+// coordination-kit.json, records the rename in the store's journal, renames the registry's addresses
+// and the sessions of each role whose session base changes, and for a role rewrites the `role` of its
+// project's work files. Store history recorded under a former name, session names included, reads
+// under the new one. The operator or a session of the project may rename, while none of the renamed
+// sessions runs. The instructions file of the renamed project or role follows, and the managed
+// sections of AGENTS.md name the result.
 import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -29,6 +30,7 @@ import {
   ownsProjectionRows,
   renamedKey,
   renameEventKey,
+  renameRecorded,
   type RenameStep,
   type SessionMove,
 } from "../store/renames.ts";
@@ -72,6 +74,10 @@ interface NameChange {
   readonly applied?: () => void;
   /** The command an unauthorized caller's refusal names, when it is not a rename. */
   readonly command?: string;
+  /** The caller, once it may make the change; by default `authorize`. */
+  readonly caller?: (registry: Registry | undefined) => Actor;
+  /** Roles whose work files lose their `role` with those of a role that TO leaves without a name. */
+  readonly dropped?: readonly string[];
 }
 
 /** A former name: one the journal records, or its project. */
@@ -273,7 +279,7 @@ function instructionsMove(
 }
 
 /** Write each rewritten work file, keeping its mode. */
-function writeOwnerEdits(edits: ReturnType<typeof renamedOwners>): void {
+export function writeOwnerEdits(edits: ReturnType<typeof renamedOwners>): void {
   for (const { path, text } of edits) {
     writeDurable(path, text, { mode: lstatSync(path).mode & 0o777 });
   }
@@ -281,10 +287,14 @@ function writeOwnerEdits(edits: ReturnType<typeof renamedOwners>): void {
 
 /** Record the rename in the journal once; a repeated rename finds it recorded. */
 function recordRename(store: Store, actor: Actor, step: RenameStep): void {
+  const earlier = store.renameSteps();
+  if (renameRecorded(earlier, step)) {
+    return;
+  }
   const sessions = step.sessions ?? [];
   store.append({
     actor,
-    key: renameEventKey(step),
+    key: renameEventKey(step, earlier),
     kind: RENAME_KIND,
     payload: {
       from: step.from,
@@ -358,13 +368,15 @@ export async function renameNames(
       : existsSync(layout.registryFile)
         ? readRegistry(context)
         : undefined;
-    const actor = authorize(
-      context,
-      registry,
-      planned.project,
-      planned.roles.flatMap((move) => [move.from, move.to]),
-      change.command,
-    );
+    const actor =
+      change.caller?.(registry) ??
+      authorize(
+        context,
+        registry,
+        planned.project,
+        planned.roles.flatMap((move) => [move.from, move.to]),
+        change.command,
+      );
     const sessions = sessionMoves(layout.config, registry, planned);
     await checkSessions(context, registry, planned, sessions);
     const step = { ...planned, sessions };
@@ -373,11 +385,11 @@ export async function renameNames(
       // A work file names the role without its project, so a rename of a project changes none.
       const [oldRole, newRole] = [splitAddress(from).role, splitAddress(to).role];
       const edits =
-        oldRole === null || newRole === null
+        oldRole === null
           ? []
           : renamedOwners(
               resolve(layout.root, layout.config.projects[step.project]!.path),
-              oldRole,
+              [oldRole, ...(change.dropped ?? [])],
               newRole,
             );
       return withUnchangedConfig(layout, configBytes, (raw, lock) => {

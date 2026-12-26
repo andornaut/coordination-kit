@@ -7,9 +7,10 @@ import type {
   storeVibeEnd,
 } from "../store/sessions/service.ts";
 import type { MoveOutput } from "./move.ts";
-import type { RemoveOutput } from "./remove.ts";
+import type { Entry, RemoveOutput } from "./remove.ts";
 import type { RenameOutput } from "./rename.ts";
 import type { RoleAddOutput } from "./roleAdd.ts";
+import type { RoleRemoveOutput } from "./roleRemove.ts";
 import type { SessionList } from "./sessionList.ts";
 import { fileLine, nextSteps } from "./setup/initText.ts";
 
@@ -139,11 +140,29 @@ export function moveText(result: MoveOutput): string {
   ]);
 }
 
-export function removeText({ config, open, project }: RemoveOutput): string {
+const openLines = (open: readonly Entry[]): string[] =>
+  open.length === 0
+    ? []
+    : [
+        "Still open, with the command that settles each:",
+        ...open.map(({ id, kind, settle }) => `- ${kind} ${id}: ${settle}`),
+      ];
+
+export function roleRemoveText(result: RoleRemoveOutput): string {
+  const { address, commit, files, instructions, open, renamed, resumed, workFiles } = result;
   return textOf([
-    `Removed project ${project}`,
-    ...(open.length === 0 ? [] : ["Still open, with the command that settles each:"]),
-    ...open.map(({ id, kind, settle }) => `- ${kind} ${id}: ${settle}`),
-    `Next: commit ${config}`,
+    `${resumed ? "Finished removing" : "Removed"} role ${address}`,
+    ...(renamed === null
+      ? []
+      : [`Role ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
+    ...instructions.map((path) => `Kept ${path}, which no role reads now`),
+    ...workFiles.map((path) => `Updated ${path}`),
+    ...openLines(open),
+    ...files.map(fileLine),
+    ...nextSteps(commit),
   ]);
+}
+
+export function removeText({ config, open, project }: RemoveOutput): string {
+  return textOf([`Removed project ${project}`, ...openLines(open), `Next: commit ${config}`]);
 }

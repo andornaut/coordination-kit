@@ -332,7 +332,13 @@ function removeProjects(
     }
   }
   for (const project of projects) {
-    removeFromRegistry(context.clock, layout, undefined, project, { held: lock });
+    removeFromRegistry(
+      context.clock,
+      layout,
+      undefined,
+      (address) => projectKey(project, address),
+      { held: lock },
+    );
   }
   wrote("source registry");
   const next = withoutProjects(raw, projects);

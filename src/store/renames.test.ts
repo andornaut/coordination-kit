@@ -16,7 +16,7 @@ function recorded(...steps: RenameStep[]) {
   for (const [offset, step] of steps.entries()) {
     history.add(100 + offset, step);
   }
-  return history.at(0)!;
+  return history.current()!;
 }
 
 const renames = recorded(
@@ -196,5 +196,20 @@ describe("recorded renames", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("NameHistory.current", () => {
+  it("keeps a name in use that an earlier rename took away", () => {
+    // role add, role remove PROJECT/main: `dogs` is now the former dogs/tech.
+    const names = recorded(
+      { from: "dogs", kind: "role", to: "dogs/main" },
+      { from: "dogs/tech", kind: "role", to: "dogs" },
+    );
+    expect(["dogs", "dogs/tech", "dogs/main"].map((name) => names.address(name))).toEqual([
+      "dogs",
+      "dogs",
+      "dogs/main",
+    ]);
   });
 });

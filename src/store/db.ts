@@ -413,7 +413,7 @@ export class Store {
   /** The current name of every project ID and address the journal renamed. */
   renames(): Renames | undefined {
     this.#ensureOpen();
-    return this.#names.at(0);
+    return this.#names.current();
   }
 
   #project(index: ProjectionIndex, event: StoredEvent): void {

@@ -8,7 +8,7 @@ references.
 ## The configuration file
 
 `coordination-kit.json` sits at the [root](commands.md#root) of the workspace. [`init`](commands.md#init)
-creates it, and [`project add`](commands.md#project-add) and [`role add`](commands.md#role-add) change it. A
+creates it, and [`project add`](commands.md#project-add), [`role add`](commands.md#role-add) and [`role remove`](commands.md#role-remove) change it. A
 workspace with one project and one with many use the same file, schema 4.
 
 ```json

@@ -22,7 +22,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`status`](#status)                                                                                     | Reports questions, messages, sessions, work and the runner         |
 | `help`                                                                                                  | Prints the help of a command or topic                              |
 | [`project add`](#project-add), [`remove`](#project-remove), [`rename`](#project-rename-and-role-rename) | Change the projects                                                |
-| [`role add`](#role-add), [`rename`](#project-rename-and-role-rename)                                    | Change the roles of a project                                      |
+| [`role add`](#role-add), [`remove`](#role-remove), [`rename`](#project-rename-and-role-rename)          | Change the roles of a project                                      |
 | [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux                                               |
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
@@ -519,6 +519,32 @@ starts a session. A command that stopped
 part way finishes when repeated, with `resumed: true`, while a session or a store record is still
 under `PROJECT`; without one the repeat is `role-exists` and writes nothing. The JSON is
 `{schema, address, renamed: {from, to} | null, config, files, commit, next, registry: {revision} | null, resumed}`.
+
+### role remove
+
+```text
+coordination-kit role remove PROJECT/ROLE
+```
+
+Removes a role from a project with several: its sessions with their wake files, wake server files and wake locks from the
+state directory and the registry, and the role from `coordination-kit.json`. The caller, the blockers of
+`remove-blocked` and `open` are those of [`project remove`](#project-remove), for this role only; the refusal names the
+role in `address`. Its history stays readable. Its work files lose their `role`, so they belong to the default role. Its
+[instructions file](configuration.md#instructions) stays, and the output names it.
+
+When one role remains, it becomes the only role of the project, addressed as `PROJECT`: the reverse of
+[`role add`](#role-add). The configuration loses `roles` and `defaultRole`, the registry and the store's history follow
+as in a [role rename](#project-rename-and-role-rename), and its work files lose their `role`. Its sessions keep their
+names and may run. It reads only the project's instructions, so its own instructions file is named too.
+
+- The default role is `default-role` while several others remain: set another `defaultRole` first.
+- The only role is `only-role`: use `project remove`.
+- A later `role add` cannot give the former name of the remaining role to a new role (`name-taken`), because that name's
+  history belongs to the remaining one. It is also `name-taken` once `PROJECT/main` was removed and has history.
+
+A command that stopped part way finishes when repeated, with `resumed: true` when the configuration was written. The JSON is
+`{schema, address, renamed: {from, to} | null, config, registry: {revision} | null, removed, open, instructions,
+workFiles, files, commit, resumed}`, where `instructions` lists the instructions files that no role reads any more.
 
 ### project rename and role rename
 

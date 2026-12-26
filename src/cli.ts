@@ -13,6 +13,7 @@ import { sessionCommands } from "./commands/launch/sessions.ts";
 import { projectRemove } from "./commands/remove.ts";
 import { projectRename, roleRename } from "./commands/rename.ts";
 import { roleAdd } from "./commands/roleAdd.ts";
+import { roleRemove } from "./commands/roleRemove.ts";
 import { sessionListCommand } from "./commands/sessionList.ts";
 import { init } from "./commands/setup/init.ts";
 import { projectAdd } from "./commands/setup/projectAdd.ts";
@@ -158,6 +159,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question list": questionList,
   "question open": questionOpen,
   "role add": roleAdd,
+  "role remove": roleRemove,
   "role rename": roleRename,
   "session end": sessionEnd,
   "session instruct": sessionInstruct,

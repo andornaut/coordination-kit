@@ -1,5 +1,5 @@
-// The configuration edits of `project add`, `project rename`, `role rename`, `role add`, `project
-// remove` and a move: each rewrites coordination-kit.json and the registry under the registry lock,
+// The configuration edits of `project add`, `project rename`, `role rename`, `role add`, `role
+// remove`, `project remove` and a move: each rewrites coordination-kit.json and the registry under the registry lock,
 // once the file is as it was read.
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 
@@ -42,6 +42,19 @@ export function withoutProjects(
 ): Record<string, unknown> {
   const kept = Object.entries(raw.projects as object).filter(([id]) => !projects.includes(id));
   return { ...raw, projects: Object.fromEntries(kept) };
+}
+
+/** The raw configuration with `settings` set for `project`; an undefined one is removed. */
+export function withSettings(
+  raw: Record<string, unknown>,
+  project: string,
+  settings: Record<string, unknown>,
+): Record<string, unknown> {
+  const projects = raw.projects as Record<string, Record<string, unknown>>;
+  const entry = Object.entries({ ...projects[project], ...settings }).filter(
+    ([, value]) => value !== undefined,
+  );
+  return { ...raw, projects: { ...projects, [project]: Object.fromEntries(entry) } };
 }
 
 /** Write the configuration `next`, keeping the file's mode. */

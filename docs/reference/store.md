@@ -85,6 +85,8 @@ The committed journal is append-only.
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                                                        |
 | `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`, where `schema` is `1`.        |
 
+`role.removed` names the last role that `role remove` leaves, for a repeat after an interruption.
+
 Events hold an address in a field named `crew`, or several in `crews`, and a project in `app` or `apps`.
 
 Coordination Kit writes these kinds:
@@ -97,6 +99,7 @@ Coordination Kit writes these kinds:
 | Sessions  | `session.started`, `session.left`                                                                                                       |
 | Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.finished`, and `work.ready` of an earlier version |
 | Names     | `name.renamed`                                                                                                                          |
+| Roles     | `role.removed`                                                                                                                          |
 | Projects  | `project.moved`                                                                                                                         |
 
 A [move of a project](commands.md#projects-of-another-workspace) records `project.moved` in both journals: it ends the

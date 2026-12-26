@@ -39,18 +39,23 @@ export function workOwner(
   return project.defaultRole;
 }
 
-/** The work files under `root` whose `role` is `from`, with that line naming `to`. */
+/**
+ * The work files under `root` whose `role` is one of `from`, with that line naming `to`, or without
+ * it for null, so that they belong to the project's default role.
+ */
 export function renamedOwners(
   root: string,
-  from: string,
-  to: string,
+  from: readonly string[],
+  to: string | null,
 ): { readonly path: string; readonly text: string }[] {
   return readWorkFiles(root).flatMap(({ frontMatter, path, text }) => {
-    if (frontMatter?.fields.role !== from) {
+    const role = frontMatter?.fields.role;
+    if (typeof role !== "string" || !from.includes(role)) {
       return [];
     }
     const lines = text.split("\n");
-    lines[lines.findIndex((line) => line.startsWith("role:"))] = `role: ${to}`;
+    const at = lines.findIndex((line) => line.startsWith("role:"));
+    lines.splice(at, 1, ...(to === null ? [] : [`role: ${to}`]));
     return [{ path: join(root, path), text: lines.join("\n") }];
   });
 }

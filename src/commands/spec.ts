@@ -132,6 +132,14 @@ export const SPECS = {
       "registry and the store's history, and its sessions keep their names; roles without " +
       "instructions get a file to fill in",
   },
+  "role remove": {
+    forms: [["PROJECT/ROLE"]],
+    options: {},
+    summary:
+      "remove a role without running sessions or started work from a project with several, keeping its " +
+      "store history and instructions file, and list what it leaves open; its work files go to the " +
+      "default role, and one remaining role becomes PROJECT",
+  },
   "role rename": {
     forms: [["PROJECT/OLD", "PROJECT/NEW"]],
     options: {},

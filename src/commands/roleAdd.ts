@@ -17,10 +17,11 @@ import { projectInstructions } from "../core/configuration/instructions.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
-import { ownsProjectionRows, renameEventKey } from "../store/renames.ts";
+import type { Store } from "../store/db.ts";
+import { ownsProjectionRows, renameRecorded } from "../store/renames.ts";
 import { projectUnknown, ReasonedStoreError } from "../store/types.ts";
 import { Usage } from "./args.ts";
-import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { withSettings, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { authorize, renameNames } from "./rename.ts";
 import { roleAddText } from "./sessionText.ts";
 import { type File, writtenPaths } from "./setup/initText.ts";
@@ -52,16 +53,6 @@ export interface RoleAddOutput {
   readonly resumed: boolean;
 }
 
-/** The raw configuration with `settings` set for `project`. */
-function withSettings(
-  raw: Record<string, unknown>,
-  project: string,
-  settings: Record<string, unknown>,
-): Record<string, unknown> {
-  const projects = raw.projects as Record<string, Record<string, unknown>>;
-  return { ...raw, projects: { ...projects, [project]: { ...projects[project], ...settings } } };
-}
-
 /**
  * Plan the instructions of the declared `roles` of `project` in the configuration `next`, which
  * refuses, and return what creates the missing ones. A missing project directory gets none.
@@ -85,6 +76,16 @@ function planInstructions(
     files: plan.map(({ action, path }) => ({ action, path })),
     write: () => writeRoleInstructions(plan),
   };
+}
+
+/** The address that the history of `address` reads under now: another one when it is a former name. */
+const currentName = (store: Store, address: string) => store.renames()?.address(address) ?? address;
+
+/** Refuse a former name, whose history belongs to another role. */
+function refuseFormer(store: Store, address: string): void {
+  if (currentName(store, address) !== address) {
+    throw new ReasonedStoreError("name-taken", address);
+  }
 }
 
 /** Apply `role add PROJECT/NEW`. */
@@ -120,6 +121,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     return withStore(context, (store) => {
       const registry = existsSync(layout.registryFile) ? readRegistry(context) : undefined;
       authorize(context, registry, project, [project], "role add");
+      refuseFormer(store, key);
       return store.transaction(() =>
         withUnchangedConfig(layout, configBytes, (current) => {
           const writeSections = planSections(context, changed);
@@ -182,7 +184,7 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
       plan(store) {
         if (
           resumed &&
-          (store.event(renameEventKey(step)) !== undefined ||
+          (renameRecorded(store.renameSteps(), step) ||
             !(
               writtenRegistry(layout)?.sessions.some((session) => session.address === project) ===
                 true || ownsProjectionRows(store.index, "role", project)
@@ -190,13 +192,16 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
         ) {
           throw new ReasonedStoreError("role-exists", key);
         }
-        // History under a name stays its own, as for a rename.
-        if (
-          !resumed &&
-          (store.renameSteps().some(({ from }) => from === main) ||
-            ownsProjectionRows(store.index, "role", main))
-        ) {
-          throw new ReasonedStoreError("name-taken", main);
+        // History under a name stays its own, as for a rename. After `role remove` left the project
+        // one role, the history of PROJECT/main can be that role's own.
+        if (!resumed) {
+          if (
+            ![main, project].includes(currentName(store, main)) ||
+            ownsProjectionRows(store.index, "role", main)
+          ) {
+            throw new ReasonedStoreError("name-taken", main);
+          }
+          refuseFormer(store, key);
         }
         return { ...step, keepSessions: true, project, resumed, roles: [step] };
       },
