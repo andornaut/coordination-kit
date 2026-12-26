@@ -1,21 +1,22 @@
-// `workspace-kit stop`: end sessions within a bounded time, by the frontend's own exit, then SIGTERM, then
+// `crew stop`: end sessions within a bounded time, by the frontend's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
+import { errorMessage } from "../../core/errors.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
-import { codexSocket, readCrewList, selectedSessions, wakeControl } from "../coordinationCli.ts";
+import { selectedSessions } from "../crewList.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "../delivery/deliveryRunner.ts";
-import { blockedProblems, type LifecycleReport, printLifecycle } from "./lifecycleReport.ts";
 import { namePrompt } from "../panes/prompt.ts";
+import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
 import { problem } from "../problems.ts";
+import type { Report } from "../report.ts";
+import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { requestContext, type SessionContext, sessionContext } from "./context.ts";
 import { DETACHED, ownsCaller, runDetached } from "./grouping.ts";
+import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
 import { isStopped } from "./plan.ts";
-import { sendKeys } from "../panes/tmux.ts";
-import type { Ports, ProcessInfo, Request, Session, WorkspaceSettings } from "../types.ts";
-import { errorMessage } from "../values.ts";
 import { LONG_WAIT_SECONDS, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long the frontend's exit may take, and then SIGTERM. */
@@ -251,7 +252,7 @@ class Stopper {
     const { crewList, ports } = this.#context;
     try {
       const interrupt = ports.codexInterrupt ?? interruptCodexTurn;
-      return (await interrupt(codexSocket(crewList), conversation))
+      return (await interrupt(crewList.codexControlSocket, conversation))
         ? { ...stopped, interrupted: true }
         : stopped;
     } catch (error) {
@@ -272,24 +273,25 @@ class Stopper {
   }
 }
 
-/** Run a parsed `stop` and return its exit code. */
-export async function runStop(ports: Ports, request: Request): Promise<number> {
+/** End the sessions that REQUEST selects. */
+export async function runStop(ports: Ports, request: StopRequest): Promise<Report> {
   const context = requestContext(ports, request);
-  const { crewList, settings } = context;
-  const report = await runOrSchedule(context, request, () =>
-    stopSessions(ports, crewList.root, settings, request),
+  return lifecycleReport(
+    await runOrSchedule(context, "stop", request, () =>
+      stopSessions(ports, context.settings, request),
+    ),
   );
-  return printLifecycle(ports, request, report);
 }
 
 /**
  * Run OPERATION, which ends the sessions that REQUEST selects, under the lifecycle lock. When one of
- * them runs this command, a detached process runs the whole command instead, because the stop would end
- * it with the turn.
+ * them runs this command, a detached process runs the whole VERB instead, because the stop would end it
+ * with the turn.
  */
 export async function runOrSchedule(
   context: SessionContext,
-  request: Request,
+  verb: "restart" | "stop",
+  request: StopRequest,
   operation: () => Promise<LifecycleReport>,
 ): Promise<LifecycleReport> {
   const { crewList, ports, settings } = context;
@@ -299,8 +301,9 @@ export async function runOrSchedule(
     const detached = (ports.env ?? process.env)[DETACHED] !== undefined;
     return withWorkspaceLifecycle(context, operation, detached ? LONG_WAIT_SECONDS : undefined);
   }
-  const output = runDetached(ports.tmux, crewList.root, [
-    request.command,
+  const output = runDetached(ports, crewList.root, [
+    "crew",
+    verb,
     ...(request.all ? ["--all"] : names.flatMap((name) => ["--session", name])),
     ...(request.now ? ["--now"] : []),
   ]);
@@ -321,16 +324,16 @@ export async function runOrSchedule(
 /** Stop the sessions that a `stop` or `restart` selects. The caller holds the lifecycle lock. */
 export async function stopSessions(
   ports: Ports,
-  root: string,
   settings: WorkspaceSettings,
-  request: Request,
+  request: StopRequest,
 ): Promise<LifecycleReport<StopResult>> {
+  const { root } = request;
   const env = ports.env ?? process.env;
   if (request.all) {
-    wakeControl(ports, root).set(true);
+    await ports.coordination.setWakesPaused(true);
   }
   // Read under the lock, which a start or a Codex reset can have held.
-  const crewList = readCrewList(ports, root);
+  const crewList = ports.coordination.crewList();
   const context = sessionContext(ports, settings, crewList);
   const names = selectedSessions(crewList, request);
   const selected = observeSessions(crewList, settings, ports, names);

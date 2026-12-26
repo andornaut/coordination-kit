@@ -1,10 +1,9 @@
-// Shapes shared across Workspace Kit modules.
+// Shapes shared across the modules of the launch layer.
+import type { Harness } from "../registry/schema.ts";
+import type { Coordination, Work } from "./coordination.ts";
+import type { ProblemCode } from "./problems.ts";
 
-import type { Problem, ProblemCode } from "./problems.ts";
-
-export type Harness = "claude" | "codex" | "vibe" | "pi" | "pi-roam";
 export type Env = Record<string, string | undefined>;
-export type Json = Record<string, unknown>;
 
 /** What a child process run returns: spawnSync's result, or a test double of it. */
 export interface ProcessResult {
@@ -14,33 +13,8 @@ export interface ProcessResult {
   readonly error?: Error | undefined;
 }
 
-/** Run the workspace's Coordination Kit CLI with `--root ROOT ARGS`. */
-export type CkPort = (root: string, args: string[], env?: Env) => ProcessResult;
 /** Run the workspace's Delivery Kit CLI with ARGS. */
 export type DkPort = (args: string[], env?: Env) => ProcessResult;
-
-export interface AppEntry {
-  /** The absolute path of the app instructions, `null` when the file is missing. */
-  instructions: string | null;
-}
-
-/** The process that Coordination Kit has proven to run a conversation. */
-export interface FrontendProof {
-  conversation: string;
-  cwd: string;
-  pid: number;
-  startTime: string;
-}
-
-/** The directories of a crew's sessions. */
-interface Directories {
-  /** Where the sessions work: the app's directory in its primary checkout. */
-  cwd: string;
-  /** The directory that groups the Codex conversations: the root or `cwd`. */
-  codexNativeCwd: string;
-  /** Where a Claude session launches: the root or `cwd`. */
-  claudeLaunchCwd: string;
-}
 
 /** A Codex conversation, its working directory, the directory that groups it and the workspace root. */
 export interface CodexTarget {
@@ -48,48 +22,6 @@ export interface CodexTarget {
   cwd: string;
   nativeCwd: string;
   root: string;
-}
-
-export interface CrewEntry extends Directories {
-  address: string;
-  app: string;
-  /** The base of its session names. */
-  base: string;
-  /** The absolute path of the crew's own instructions, `null` when there are none. */
-  instructions: string | null;
-  /** The names of its sessions; the first is the lead. */
-  sessions: string[];
-}
-
-/**
- * A session that is a member of a crew. Its conversation identifies it: several sessions share one
- * directory.
- */
-export interface SessionEntry extends Directories {
-  /** Unique in the workspace. It names the tmux window, the Claude title and the Codex thread. */
-  name: string;
-  /** The address of its crew. */
-  crew: string;
-  app: string;
-  harness: Harness;
-  conversation: string;
-  lead: boolean;
-  /** The Claude conversations this one was cleared from with `/clear`, oldest first. */
-  clearedFrom: string[];
-  /** The Codex conversations this one was reset from, oldest first. */
-  codexResetFrom: string[];
-  /** The proof of a running Vibe or Pi session, whose command line does not prove it. */
-  frontend: FrontendProof | null;
-}
-
-export interface CrewList {
-  revision: number;
-  root: string;
-  stateDir: string;
-  codexControlSocket: string | null;
-  apps: Record<string, AppEntry>;
-  crews: Record<string, CrewEntry>;
-  sessions: Record<string, SessionEntry>;
 }
 
 export interface Layout {
@@ -114,11 +46,11 @@ export interface SessionSettings {
   "pi-roam": { server: string };
 }
 
-/** workspace-kit.json with every default applied. */
+/** The `launch` settings of a root with every default applied. */
 export interface WorkspaceSettings extends SessionSettings {
   /** How long `stop` waits for a running turn to end. */
   stopTimeoutSeconds: number;
-  /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
+  /** Whether the commands start and stop the root's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];
 }
@@ -145,7 +77,7 @@ export interface Pane {
   window: string;
   dead?: boolean;
   shell?: boolean;
-  /** The markers that Workspace Kit set: the session's name, harness and conversation. */
+  /** The markers that a launch set: the session's name, harness and conversation. */
   name?: string | null | undefined;
   harness?: string | null | undefined;
   conversation?: string | null | undefined;
@@ -290,69 +222,52 @@ export interface StartResult extends Pick<
   nameReason?: string;
 }
 
-/** A parsed command line. */
-export interface Request {
-  command: string;
-  help: boolean;
-  /** The selected crews: crew addresses, and apps, which mean all their crews. */
+/** The sessions that a command acts on: with neither ADDRESSES nor NAMES, every one. */
+export interface Selection {
+  /** Crew addresses, and apps, which mean all their crews. */
   addresses: string[];
-  /** The selected sessions. */
   names: string[];
   /** Keep only the sessions of one harness. */
   harness?: Harness;
-  /** Select every session. */
-  all: boolean;
-  root: string | undefined;
-  format: "text" | "json";
-  /** start: make the session of the harness the lead of each selected crew. */
-  lead: boolean;
-  /** stop and restart: interrupt a running turn at once. */
-  now: boolean;
-  /** regroup: wait until each session is idle. */
-  whenIdle: boolean;
-  /** Print only the instructions for agents. */
-  instructions: boolean;
-  /** start: the directories that the user agrees to trust. */
+}
+
+/** What a command of the root at ROOT acts on. */
+export interface Request extends Selection {
+  root: string;
+}
+
+/** `start` also creates the session of its harness in each crew that has none. */
+export interface StartRequest extends Request {
+  /** The directories that the user agrees to trust. */
   trust: string[];
-  /** init: the checkouts to register. */
-  apps: string[];
-  /** init: the crews that the one app is to have. */
-  crews: string[];
-  pane?: string;
 }
 
-/** What `start` reads of its request, and `restart` gives it. */
-export type StartRequest = Pick<Request, "addresses" | "harness" | "lead" | "names" | "trust">;
-
-export interface Work {
-  /** The work items the session has, as `APP:WORK_ID`. */
-  items: string[];
-  /** Those another session took from it since its last start. */
-  lost: { item: string; session: string }[];
-}
-
-/** What `coordination-kit crew check` reads about one session; null is unknown. */
-export interface CrewCheckEntry extends Work {
-  name: string;
-  crew: string;
+/** What `crew transfer` starts: the session of a harness in each crew of ADDRESSES, to lead it. */
+export interface TransferRequest {
+  root: string;
+  addresses: string[];
   harness: Harness;
-  conversation: string;
-  exists: boolean | null;
-  running: boolean | null;
-  socket: boolean | null;
 }
 
-/** The fields Workspace Kit reads from `coordination-kit crew check`. */
-export interface CrewCheckReport {
-  ok: boolean;
-  revision: number;
-  sessions: CrewCheckEntry[];
-  problems: Problem[];
-  warnings: Problem[];
-  [field: string]: unknown;
+export interface ObserveRequest {
+  root: string;
+  /** The ID of the tmux pane. */
+  pane: string;
 }
 
-/** `set` when Workspace Kit set a Codex thread's name, `unchanged` when the thread had it. */
+export interface StopRequest extends Request {
+  /** Select every session, and with them the wakes and the delivery runner. */
+  all: boolean;
+  /** Interrupt a running turn at once. */
+  now: boolean;
+}
+
+export interface RegroupRequest extends Request {
+  /** Wait until each session is idle. */
+  whenIdle: boolean;
+}
+
+/** `set` when the call set a Codex thread's name, `unchanged` when the thread had it. */
 export type NameStatus = "set" | "unchanged";
 
 /** Give the Codex thread THREAD-ID the name NAME through the control socket at SOCKET. */
@@ -375,16 +290,15 @@ export type Tmux = (args: string[]) => string;
 export type Sleep = (ms: number) => Promise<unknown>;
 
 /**
- * Injected collaborators. Every member is optional: each command falls back to the
- * real process, file system, tmux and kit CLIs.
+ * What a command reaches outside the root's crews. For each one that is absent it uses the real process,
+ * file system, tmux and Delivery Kit CLI.
  */
-export interface Ports {
-  ck?: CkPort;
+export interface SystemPorts {
   dk?: DkPort;
+  /** The environment of the caller, which can name its session. */
   env?: Env;
-  output?: (text: string) => void;
-  /** Prints to stderr, why an action was not done. */
-  errorOutput?: (text: string) => void;
+  /** The CLI file that runs. */
+  entry?: string;
   processes?: () => ProcessInfo[];
   panes?: (all: ProcessInfo[]) => Pane[];
   tmux?: Tmux;
@@ -395,7 +309,7 @@ export interface Ports {
   codexThreadGrouping?: (
     socket: string,
     target: CodexTarget,
-    verifyBinding: () => void,
+    verifyBinding: () => Promise<void>,
   ) => Promise<"unchanged" | "set" | "deferred">;
   /** Read where a Codex thread is and whether it is idle, without a change. */
   codexThreadGroup?: (
@@ -414,14 +328,15 @@ export interface Ports {
   ask?: ((question: string) => Promise<string>) | undefined;
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
-  /** Install kit archives at the root; see installKits. */
-  installKits?: (root: string, env: Env) => void;
-  /** The path of Coordination Kit's extension for a harness; see harnessExtension. */
-  harnessExtension?: (root: string, harness: "pi" | "pi-roam") => string;
   /** Ask a Pi Roam server; see askPiRoam. */
   piRoam?: (server: string, request: RoamRequest) => unknown;
   /** Start a Pi Roam server unless it runs; see startPiRoam. */
   piRoamStart?: (server: string, env: Env) => void;
   /** Send a signal to a process. */
   signal?: (pid: number, signal: "SIGTERM" | "SIGKILL") => void;
+}
+
+/** The collaborators of a command. */
+export interface Ports extends SystemPorts {
+  coordination: Coordination;
 }

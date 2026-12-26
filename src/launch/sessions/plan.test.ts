@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { normaliseCrewList } from "../coordinationCli.ts";
+import type { Harness } from "../../registry/schema.ts";
+import type { FrontendProof } from "../coordination.ts";
+import { coordinationKit, crew, type FixtureCrew } from "../testing/coordinationKit.ts";
+import { id } from "../testing/workspace.ts";
+import type { Pane, ProcessInfo, Session, SessionSettings } from "../types.ts";
 import { launchSession, markPane } from "./launch.ts";
 import {
   CODEX_TITLE_CONFIG,
@@ -12,13 +16,11 @@ import {
   plan,
   unappliedSetting,
 } from "./plan.ts";
-import { coordinationKit, crew, type FixtureCrew } from "../testing/coordinationKit.ts";
-import { id } from "../testing/workspace.ts";
-import type { Harness, Pane, ProcessInfo, Session, SessionSettings } from "../types.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const cwd = "/fixture/ada";
+const HOOK = { cli: "/fixture/cli.js", root };
 // Resolved settings, as workspaceSettings returns them for a root named "workspace".
 const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   tmuxSessionSuffix: "workspace",
@@ -28,12 +30,7 @@ const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
   stopTimeoutSeconds: 60,
 };
 const read = (...crews: FixtureCrew[]) =>
-  normaliseCrewList(
-    JSON.parse(
-      coordinationKit({ revision: 3, codexControlSocket: socket, crews })(root, ["crew", "list"])
-        .stdout!,
-    ),
-  );
+  coordinationKit({ revision: 3, root, codexControlSocket: socket, crews }).crewList();
 /** Two Claude sessions and one Codex session of the crew ada/tech, which share one working directory. */
 const shared = () =>
   crew(
@@ -180,7 +177,7 @@ test("a session's pane needs its exact conversation, not only its name or window
     ["an idle shell", { shell: true }, false, "dead"],
     ["an idle shell without markers", { shell: true, conversation: "" }, false, "blocked"],
     ["a dead pane", { dead: true }, false, "dead"],
-    // A crash can end the frontend before Workspace Kit marks its pane.
+    // A crash can end the frontend before the launch marks its pane.
     ["a dead pane without markers", { dead: true, name: "", conversation: "" }, false, "dead"],
     ["a dead pane that the user moved", { dead: true, window: "x" }, false, "dead"],
     [
@@ -219,7 +216,7 @@ test("a Claude session on a cleared conversation is still the session", () => {
   // A live frontend still resumed on the cleared ID is live; its markers move to the current ID.
   const live = observe([{ pane, process }], list)[0]!;
   assert.deepEqual([live.state, live.conversation, live.missingMarkers], ["live", id(5), true]);
-  assert.equal(launchSession(live, socket, tmux, root).action, "kept");
+  assert.equal(launchSession(live, socket, tmux, HOOK).action, "kept");
   assert.deepEqual(
     calls.find((args) => args.includes("@session-conversation")),
     ["set-option", "-p", "-t", "%1", "@session-conversation", id(5)],
@@ -230,9 +227,9 @@ test("a Claude session on a cleared conversation is still the session", () => {
   const dead = observe([shell], list)[0]!;
   assert.equal(dead.state, "dead");
   calls.length = 0;
-  launchSession(dead, socket, tmux, root);
+  launchSession(dead, socket, tmux, HOOK);
   assert.equal(calls[0]![0], "respawn-pane");
-  assert.match(calls[0]!.at(-1)!, new RegExp(`'--resume' '${id(5)}'`));
+  assert.match(calls[0]!.at(-1)!, new RegExp(` --resume ${id(5)} `));
   assert.ok(!calls[0]!.at(-1)!.includes(id(1)));
 });
 
@@ -407,7 +404,7 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
 test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
   const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
   const { pane, process } = run("ada", "vibe", id(1), 42);
-  const observeVibe = (frontend: unknown, runs = [{ pane, process }]) =>
+  const observeVibe = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
     observe(runs, read(crew("ada", { cwd }, { harness: "vibe", conversation: id(1), frontend })), [
       "ada",
     ])[0]?.state;
@@ -448,7 +445,7 @@ test("a Pi session is identified only by the proof of its process", () => {
   // Pi blanks its command line.
   Object.assign(process, identity(socket, ["pi"]));
   assert.equal(process.conversation, undefined);
-  const observePi = (frontend: unknown, runs = [{ pane, process }]) =>
+  const observePi = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
     observe(runs, read(crew("ada", { cwd }, { harness: "pi", conversation: id(1), frontend })), [
       "ada",
     ])[0]!;

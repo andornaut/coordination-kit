@@ -3,9 +3,9 @@
 // the next one.
 import { rmSync } from "node:fs";
 
+import { isRecord } from "../../core/validate.ts";
+import type { Work } from "../coordination.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "../sessions/privateFile.ts";
-import type { Work } from "../types.ts";
-import { isObject } from "../values.ts";
 
 const recordFile = (stateDir: string, conversation: string): string =>
   frontendFile(stateDir, conversation, "owed.json");
@@ -18,7 +18,7 @@ export function oweInstructions(stateDir: string, conversation: string, work: Wo
 /** The work that the instructions owed to CONVERSATION name, or null when it has them. */
 export function owedInstructions(stateDir: string, conversation: string): Work | null {
   const found = readPrivateJson(recordFile(stateDir, conversation));
-  return isObject(found) && Array.isArray(found.items) && Array.isArray(found.lost)
+  return isRecord(found) && Array.isArray(found.items) && Array.isArray(found.lost)
     ? (found as unknown as Work)
     : null;
 }

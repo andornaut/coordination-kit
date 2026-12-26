@@ -5,14 +5,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { frontendFile, writePrivate } from "../sessions/privateFile.ts";
+import { shellWord } from "../../core/cli/command.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { isRecord } from "../../core/validate.ts";
+import type { SessionEntry } from "../coordination.ts";
 import { type Problem, problem } from "../problems.ts";
 import { movePathReason } from "../sessions/plan.ts";
-import { quote } from "../panes/shellQuote.ts";
-import type { Env, Layout, Session, SessionEntry, SessionSettings } from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import { frontendFile, writePrivate } from "../sessions/privateFile.ts";
+import type { Env, Layout, Session, SessionSettings } from "../types.ts";
 
-/** The settings Workspace Kit reads from one file. Its other content never leaves the reader. */
+/** The settings that are read from one file. Its other content never leaves the reader. */
 interface SettingsFile {
   file: string;
   autoMemoryDirectory: unknown;
@@ -20,7 +22,7 @@ interface SettingsFile {
   sessionStart: unknown;
 }
 
-/** Errors name the file and the fault only: JSON.parse messages quote the content. */
+/** Errors name the file and the fault only: JSON.parse messages shellWord the content. */
 function readSettings(file: string): SettingsFile {
   const absent = {
     file,
@@ -45,11 +47,11 @@ function readSettings(file: string): SettingsFile {
   } catch {
     settings = undefined;
   }
-  if (!isObject(settings)) {
+  if (!isRecord(settings)) {
     throw new Error(`${file}: Claude settings are not a JSON object`);
   }
   const { autoMemoryDirectory, disableAllHooks, hooks } = settings;
-  if (hooks !== undefined && !isObject(hooks)) {
+  if (hooks !== undefined && !isRecord(hooks)) {
     throw new Error(`${file}: invalid hooks`);
   }
   return {
@@ -101,8 +103,8 @@ function hookIn(cwd: string, hook: Record<string, unknown>): Record<string, unkn
   return {
     ...hook,
     command:
-      `cd ${quote(cwd)} || exit 1\n` +
-      `export CLAUDE_PROJECT_DIR=${quote(cwd)}\n${withDirectory(command)}`,
+      `cd ${shellWord(cwd)} || exit 1\n` +
+      `export CLAUDE_PROJECT_DIR=${shellWord(cwd)}\n${withDirectory(command)}`,
   };
 }
 
@@ -120,9 +122,9 @@ function launchHooks(cwd: string, { file, sessionStart }: SettingsFile): unknown
     }
     return (sessionStart as unknown[]).flatMap((group) => {
       if (
-        !isObject(group) ||
+        !isRecord(group) ||
         !Array.isArray(group.hooks) ||
-        !(group.hooks as unknown[]).every(isObject) ||
+        !(group.hooks as unknown[]).every(isRecord) ||
         !(group.matcher === undefined || typeof group.matcher === "string")
       ) {
         throw new Error("group");
@@ -239,7 +241,7 @@ export function writeLaunchSettings<
   const settings = session.launchCwd ? launchSettings(session.cwd, env) : {};
   const show = {
     matcher: "clear",
-    hooks: [{ type: "command", command: `cat ${quote(instructions)}` }],
+    hooks: [{ type: "command", command: `cat ${shellWord(instructions)}` }],
   };
   settings.hooks = { SessionStart: [...(settings.hooks?.SessionStart ?? []), show] };
   writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);

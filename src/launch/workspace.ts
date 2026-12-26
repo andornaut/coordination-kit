@@ -1,0 +1,32 @@
+// The files of a root that the launch layer uses: its own state directory and the CLI.
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { command } from "../core/cli/command.ts";
+import { installedCopy } from "../core/cli/installed.ts";
+import { STATE_DIR_NAME } from "../core/configuration/config.ts";
+import type { Layout, SystemPorts } from "./types.ts";
+
+/** The root and the private directory of the launch layer in it. */
+export function workspaceLayout({ root }: { readonly root: string }): Layout {
+  return { root, stateDir: resolve(root, STATE_DIR_NAME, "launch") };
+}
+
+type Entry = Pick<SystemPorts, "entry">;
+
+/** The copy installed at ROOT, whose path stays, else the one that runs now. */
+const lastingCli = (root: string, { entry }: Entry): string | undefined =>
+  installedCopy(root)?.cli ?? entry;
+
+/** The CLI file for a process that ROOT starts later, which must exist. */
+export function laterCli(root: string, ports: Entry): string {
+  const cli = lastingCli(root, ports);
+  if (cli === undefined || !existsSync(cli)) {
+    throw new Error(`the CLI that would run is missing${cli === undefined ? "" : `: ${cli}`}`);
+  }
+  return cli;
+}
+
+/** The full form of the command ARGS, to copy into any directory of this machine. */
+export const kitCommand = (root: string, ports: Entry, args: string): string =>
+  command(lastingCli(root, ports), root, args);

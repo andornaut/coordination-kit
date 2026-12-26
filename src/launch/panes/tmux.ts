@@ -1,7 +1,8 @@
 // Run tmux, read what it prints, and send keys to a pane.
 import { execFileSync } from "node:child_process";
 
-import type { Harness, Tmux } from "../types.ts";
+import type { Harness } from "../../registry/schema.ts";
+import type { Tmux } from "../types.ts";
 
 export const runTmux: Tmux = (args) =>
   execFileSync("tmux", args, {

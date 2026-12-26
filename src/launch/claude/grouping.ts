@@ -1,18 +1,19 @@
 // The group of a Claude session: the repository of the directory in which it registered Remote
 // Control. Claude reports the registration only in its pane, and a resumed conversation reattaches to
-// its earlier one, so Workspace Kit records each registration that it sees created.
+// its earlier one, so each registration that a command sees created is recorded.
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./pane.ts";
-import { sessionEntry } from "../coordinationCli.ts";
-import { frontendFile, readPrivateJson, writePrivate } from "../sessions/privateFile.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { isRecord } from "../../core/validate.ts";
+import { sessionEntry } from "../crewList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import { groupDirectory, movePathReason } from "../sessions/plan.ts";
+import { frontendFile, readPrivateJson, writePrivate } from "../sessions/privateFile.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Group, Regrouped, Session } from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./pane.ts";
 
 /** How long `start` waits for Claude to report its registration. */
 const REGISTRATION_TIMEOUT_MS = 30000;
@@ -76,7 +77,7 @@ function readRecords({ crewList, stateDir }: SessionContext, session: Session): 
   const { clearedFrom } = sessionEntry(crewList, session.name);
   return [session.conversation, ...clearedFrom.toReversed()].flatMap((id) => {
     const record = readPrivateJson(frontendFile(stateDir, id, "registration.json"));
-    return isObject(record) &&
+    return isRecord(record) &&
       typeof record.registration === "string" &&
       typeof record.directory === "string" &&
       typeof record.at === "string" &&
@@ -142,7 +143,7 @@ export function inspectClaude(context: SessionContext, session: Session): Group 
     ({ pid, startTime }) => pid === session.frontendPid && startTime === session.frontendStartTime,
   );
   if (!record || (shown?.id !== undefined && shown.id !== record.registration)) {
-    return unverified("Workspace Kit has no record of where this session registered");
+    return unverified("Where this session registered is not recorded");
   }
   const { directory } = record;
   return directory === launchDirectory(session)
@@ -414,7 +415,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     }
     const reason =
       `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
-      `To finish, run workspace-kit regroup --session ${name} once it is idle`;
+      `To finish, run crew regroup --session ${name} once it is idle`;
     const now = context.observe(name);
     return {
       action: "failed",

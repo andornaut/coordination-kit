@@ -1,5 +1,5 @@
 // A scripted Claude session in a tmux pane: its screen, its Remote Control menu and the commands
-// that Workspace Kit types.
+// that the kit types.
 import type { Pane, ProcessInfo } from "../types.ts";
 
 /** Claude 2.1.356 as it asks the user a question. */

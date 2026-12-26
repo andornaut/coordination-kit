@@ -10,10 +10,10 @@ import { crew } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
 import { writeSettings } from "./testing/settings.ts";
 import { codes, id, workspace } from "./testing/workspace.ts";
-import type { CkPort, Ports, ProcessInfo } from "./types.ts";
+import type { Ports, ProcessInfo } from "./types.ts";
 
-const readStatus = command(runStatus, "status");
-const start = command(runStart, "start");
+const readStatus = command(runStatus);
+const start = command(runStart);
 
 /** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
@@ -52,8 +52,8 @@ test("status reports the sessions with the crew check, wakes and counts of their
     ["ada-tech", "ada-tech-2"],
   );
   assert.deepEqual(
-    ck.calls.map(({ args }) => args.join(" ")),
-    ["crew list", "crew check ada/tech", "status --format json", "work list --all"],
+    ck.calls.map(({ name }) => name),
+    ["crewList", "crewCheck", "store", "wakesPaused", "workList"],
   );
   const [found] = report.sessions;
   assert.deepEqual(
@@ -95,18 +95,18 @@ test("status leaves delivery out of a workspace that does not configure it", asy
 
 test("status is complete only when it read every source", async (t) => {
   const { ck, ports, run, state } = workspace(t, crews, { delivery: { managed: true } });
-  const failCk =
-    (command: string): CkPort =>
-    (dir, args, env) =>
-      args.slice(0, 2).join(" ") === command
-        ? { status: 2, stdout: "", stderr: "fixture failure" }
-        : ck(dir, args, env);
+  const fails = (name: "crewCheck") => ({
+    coordination: {
+      ...ck,
+      [name]: () => {
+        throw new Error("fixture failure");
+      },
+    },
+  });
   const working = { ...ports, dk };
   for (const [expected, failing] of [
     [[], {}],
-    [["crew-check-unavailable"], { ck: failCk("crew check") }],
-    // One failed `coordination-kit status` loses both the wake pause and the store.
-    [["wakes-unavailable", "coordination-unavailable"], { ck: failCk("status --format") }],
+    [["crew-check-unavailable"], fails("crewCheck")],
     [["delivery-unavailable"], { dk: () => ({ status: 1, stderr: "fixture failure" }) }],
     [
       ["tmux-unavailable"],
@@ -126,14 +126,14 @@ test("status is complete only when it read every source", async (t) => {
   }
   Object.assign(ports, working);
   // The store is absent when nothing is recorded yet, which is a complete read.
-  state.coordination = { store: { status: "absent" } };
+  state.store = { status: "absent" };
   assert.equal((await run(readStatus)).report.complete, true);
-  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
+  state.store = { status: "unavailable", reason: "store-unreadable" };
   const { report } = await run(readStatus, "ada/tech");
   assert.equal(report.complete, false);
   assert.deepEqual(report.coordination, {
     status: "unavailable",
-    reason: "store unavailable: store-unreadable",
+    reason: "store-unreadable",
     crews: { "ada/tech": { pendingQuestions: null, unread: null } },
   });
 });
@@ -150,7 +150,7 @@ test("status names each setting that a live session does not have, with the rest
     assert.equal(report.sessions[0].state, "live");
     return report.problems.map(({ code, message }: any) => [code, message]);
   };
-  const restart = "run workspace-kit restart --session ada-tech";
+  const restart = "run crew restart --session ada-tech";
   const mode = [
     "settings-not-applied",
     `does not run in the configured auto mode. To apply it, ${restart}`,
@@ -177,8 +177,8 @@ test("status names a Claude session without Remote Control, which a restart appl
     {
       code: "settings-not-applied",
       message:
-        "runs without Remote Control, which workspace-kit.json turns on. To apply it, " +
-        "run workspace-kit restart --session ada-tech-2",
+        "runs without Remote Control, which the launch settings turn on. To apply it, " +
+        "run crew restart --session ada-tech-2",
       subject: "ada-tech-2",
     },
   ]);
@@ -199,7 +199,8 @@ test("a session whose pane is dead or an idle shell is stopped, and its pane is 
 
 test("status names the start of what is stopped, and how to open what waits for the user", async (t) => {
   const { frontend, root, run, state } = workspace(t, crews);
-  const command = `npm --prefix '${root}' exec -- workspace-kit start --root '${root}'`;
+  const cli = join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js");
+  const command = `node ${cli} --root ${root} crew start`;
   const next = async (...args: string[]) => (await run(readStatus, ...args)).report.next;
   await run(start);
   assert.deepEqual(await next(), []);
@@ -218,7 +219,7 @@ test("status names the start of what is stopped, and how to open what waits for 
 test("status names the command that goes on at each prompt", async (t) => {
   const { frontend, run } = workspace(t, crews);
   await run(start, "--harness", "claude");
-  const command = "workspace-kit start --session ada-tech-2";
+  const command = "crew start --session ada-tech-2";
   for (const [dialog, reason] of [
     [
       "Do you trust the files in this folder?",
@@ -301,16 +302,33 @@ test("status reports the workspace's delivery runner and each app's last outcome
 
 test("a stale wake server is a problem of its session, and the counts are unchanged", async (t) => {
   const { run, state } = workspace(t, crews);
-  state.coordination = { staleServers: [{ session: "ada-tech-2", crew: "ada/tech" }] };
+  state.store = { staleServers: [{ session: "ada-tech-2" }] };
   const { report } = await run(readStatus, "ada/tech");
   assert.deepEqual(report.problems, [
     {
       code: "wake-server-stale",
       message:
-        "the wake server runs a Coordination Kit that is no longer installed; " +
-        "reconnect /mcp in the session, or run workspace-kit restart --session ada-tech-2",
+        "the wake server runs a version of the kit that is no longer installed; " +
+        "reconnect /mcp in the session, or run crew restart --session ada-tech-2",
       subject: "ada-tech-2",
     },
   ]);
   assert.deepEqual(report.coordination.crews, { "ada/tech": { pendingQuestions: 0, unread: 0 } });
+});
+
+test("status counts the open questions and unread messages of each crew", async (t) => {
+  const { run, state } = workspace(t, crews);
+  state.paused = true;
+  state.store = {
+    pendingQuestions: [{ crew: "ada/tech", session: "ada-tech" }],
+    unread: [{ to: "ada/tech" }, { to: "ada/tech" }],
+    staleServers: [{ session: "left" }],
+  };
+  const { report } = await run(readStatus);
+  assert.deepEqual(report.wakes, { paused: true });
+  assert.deepEqual(report.coordination.crews, {
+    "ada/tech": { pendingQuestions: 1, unread: 2 },
+    ops: { pendingQuestions: 0, unread: 0 },
+  });
+  assert.deepEqual(codes(report), []);
 });

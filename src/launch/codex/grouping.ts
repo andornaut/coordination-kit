@@ -2,10 +2,9 @@ import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
-import { CONVERSATION_ID } from "../coordinationCli.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import type { CodexTarget } from "../types.ts";
-import { isObject } from "../values.ts";
+import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
 
 type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -33,9 +32,9 @@ function belongs(directory: unknown, { cwd, nativeCwd, root }: CodexTarget): dir
 /** Fail unless SERVER, an `initialize` result, is the version these exchanges are tested with. */
 export function requireQualified(server: unknown): void {
   if (
-    !isObject(server) ||
+    !isRecord(server) ||
     typeof server.userAgent !== "string" ||
-    !/^(?:workspace-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
+    !/^(?:coordination-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
   ) {
     throw new Error("Codex threads require the qualified app-server 0.179.0");
   }
@@ -54,15 +53,15 @@ function withThread<T>(
     requireQualified(server);
     const read: Read = async () => {
       const result = await client.call("thread/read", { threadId, includeTurns: false });
-      const thread = isObject(result) ? result.thread : null;
+      const thread = isRecord(result) ? result.thread : null;
       if (
-        !isObject(thread) ||
+        !isRecord(thread) ||
         thread.id !== threadId ||
         thread.parentThreadId != null ||
         !["cli", "vscode", "exec", "appServer"].includes(String(thread.source)) ||
         !belongs(thread.cwd, target) ||
         (thread.projectId !== null &&
-          (typeof thread.projectId !== "string" || !CONVERSATION_ID.test(thread.projectId)))
+          (typeof thread.projectId !== "string" || !CONVERSATION_ID_PATTERN.test(thread.projectId)))
       ) {
         throw new Error(`Codex did not confirm the exact root conversation ${threadId}`);
       }
@@ -74,14 +73,14 @@ function withThread<T>(
 
 /** A thread whose last turn failed, for example on a usage limit, runs no turn either. */
 export const isIdle = ({ status }: Record<string, unknown>): boolean =>
-  isObject(status) && (status.type === "idle" || status.type === "systemError");
+  isRecord(status) && (status.type === "idle" || status.type === "systemError");
 
 export async function groupCodexThread(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
   target: CodexTarget,
-  verifyBinding: () => void,
+  verifyBinding: () => Promise<void>,
 ): Promise<"unchanged" | "set" | "deferred"> {
   const { nativeCwd, threadId } = target;
   return withThread(open, timeoutMs, socket, target, async (read, call) => {
@@ -92,7 +91,7 @@ export async function groupCodexThread(
     if (!isIdle(before)) {
       return "deferred";
     }
-    verifyBinding();
+    await verifyBinding();
     await call("thread/settings/update", { threadId, cwd: nativeCwd });
     for (let attempt = 0; attempt < 20; attempt++) {
       // Readback can lag the successful settings response.
@@ -102,7 +101,8 @@ export async function groupCodexThread(
         throw new Error(`Codex conversation ${threadId} changed projects during grouping`);
       }
       if (after.cwd === nativeCwd) {
-        verifyBinding();
+        // eslint-disable-next-line no-await-in-loop
+        await verifyBinding();
         return "set";
       }
       // eslint-disable-next-line no-await-in-loop
@@ -132,7 +132,7 @@ export function codexThreadGroup(socket: string, target: CodexTarget) {
 export function codexThreadGrouping(
   socket: string,
   target: CodexTarget,
-  verifyBinding: () => void,
+  verifyBinding: () => Promise<void>,
 ) {
   return groupCodexThread(codexProxy, 15000, socket, target, verifyBinding);
 }

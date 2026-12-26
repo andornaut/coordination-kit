@@ -1,8 +1,9 @@
 // Claude's start: answer the dialogs of the launched sessions, verify each one's group, move it to its
 // working directory and send it its startup instructions.
-import { arriveIn, establishClaude, moveSession, openPane } from "./grouping.ts";
-import { FrontendExited, type PanePorts, StepFailed } from "./pane.ts";
-import { sessionEntry } from "../coordinationCli.ts";
+import { errorMessage } from "../../core/errors.ts";
+import type { Harness } from "../../registry/schema.ts";
+import type { Work } from "../coordination.ts";
+import { sessionEntry } from "../crewList.ts";
 import { owedInstructions } from "../instructions/owedInstructions.ts";
 import {
   classifyPane,
@@ -17,8 +18,9 @@ import type { SessionContext } from "../sessions/context.ts";
 import { instructMoved } from "../sessions/launch.ts";
 import { isStopped } from "../sessions/plan.ts";
 import type { Trust } from "../sessions/trust.ts";
-import type { Harness, Regrouped, StartResult, Work } from "../types.ts";
-import { errorMessage } from "../values.ts";
+import type { Regrouped, StartResult } from "../types.ts";
+import { arriveIn, establishClaude, moveSession, openPane } from "./grouping.ts";
+import { FrontendExited, type PanePorts, StepFailed } from "./pane.ts";
 
 /** The outcome of an answered channels prompt. */
 const CONFIRMED = "channel prompt confirmed";

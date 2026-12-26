@@ -1,16 +1,14 @@
-// The problems and warnings that every report lists. Those of Coordination Kit's check and crew check and
-// of Delivery Kit's check keep their own codes, and the file path and line that they give.
-import { isObject, isText } from "./values.ts";
+// The problems and warnings that every report lists. Those of the crew check and of Delivery Kit's check
+// keep their own codes, and the file path and line that they give.
+import { isRecord, isText } from "../core/validate.ts";
 
-/** Workspace Kit's own stable problem codes. docs/reference/commands.md describes each. */
+/** The stable problem codes of this layer. docs/reference/launch-commands.md describes each. */
 export type ProblemCode =
   | "config-invalid"
-  | "crew-list-unavailable"
   | "kit-missing"
   | "kit-unreadable"
   | "kit-unsupported"
   | "notify-address-unknown"
-  | "coordination-check-failed"
   | "delivery-check-failed"
   | "working-directory-missing"
   | "working-directory-unsupported"
@@ -21,7 +19,6 @@ export type ProblemCode =
   | "tmux-unavailable"
   | "pi-roam-unavailable"
   | "crew-check-unavailable"
-  | "wakes-unavailable"
   | "work-unavailable"
   | "coordination-unavailable"
   | "delivery-unavailable"
@@ -42,20 +39,19 @@ export type ProblemCode =
   | "wakes-not-resumed";
 
 export interface Problem {
-  /** A ProblemCode, or the code of a problem that a Coordination Kit or Delivery Kit check reports. */
+  /** A ProblemCode, or the code of a problem that the crew check or Delivery Kit reports. */
   code: string;
   message: string;
   /**
-   * The most specific thing to fix: a session name, crew address, app, kit or file. Workspace Kit always
-   * gives it.
+   * The most specific thing to fix: a session name, crew address, app, kit or file. The
+   * problems of this layer always have it.
    */
   subject?: string;
   /**
-   * The file a kit's problem concerns: relative to the subject app's directory, else to the root,
-   * from Coordination Kit, and absolute from Delivery Kit.
+   * The absolute path of the file that a problem of Delivery Kit concerns.
    */
   path?: string;
-  /** Coordination Kit's 1-based line in `path`. */
+  /** The 1-based line in `path`. */
   line?: number;
 }
 
@@ -80,10 +76,10 @@ export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
   error instanceof ProblemError ? error.problemCode : undefined;
 
 /** The command that applies the settings and installed kits to the session NAME. */
-export const restartCommand = (name: string): string => `workspace-kit restart --session ${name}`;
+export const restartCommand = (name: string): string => `crew restart --session ${name}`;
 
 /** The command that starts the session NAME, or goes on with its start. */
-export const startCommand = (name: string): string => `workspace-kit start --session ${name}`;
+export const startCommand = (name: string): string => `crew start --session ${name}`;
 
 /**
  * Normalise a kit's `problems` or `warnings`: a list of `{code, message, subject?, path?, line?}`.
@@ -95,7 +91,7 @@ export function normaliseProblems(raw: unknown): Problem[] | null {
   }
   const problems: Problem[] = [];
   for (const entry of raw as unknown[]) {
-    if (!isObject(entry)) {
+    if (!isRecord(entry)) {
       return null;
     }
     const { code, line, message, path, subject } = entry;

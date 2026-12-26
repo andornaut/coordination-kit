@@ -2,10 +2,10 @@
 // It reads the local Git repository without a fetch.
 import { execFileSync } from "node:child_process";
 
-import type { WorkApp, WorkItem, WorkList } from "./coordinationCli.ts";
+import { errorMessage } from "../core/errors.ts";
+import type { WorkApp, WorkItem, WorkList } from "./coordination.ts";
 import type { AppDelivery } from "./delivery/deliveryRunner.ts";
 import { type Problem, problem } from "./problems.ts";
-import { errorMessage } from "./values.ts";
 
 /** How an agent reports the work to the user. The report does not cover what the agent knows itself. */
 export const WORK_INSTRUCTIONS = [
@@ -46,7 +46,7 @@ export interface AppWork {
   shipsNext: string[] | null;
   nextDelivery: string | null;
   branches: Branch[];
-  items: WorkItem[];
+  items: readonly WorkItem[];
 }
 
 /** The lines that Git prints in DIRECTORY, each split at its NUL characters. */
@@ -107,7 +107,7 @@ function openBranches(checkout: string, main: string): Branch[] {
 
 function appWork(
   { app, checkout, main }: WorkApp,
-  items: WorkItem[],
+  items: readonly WorkItem[],
   deliveries: AppDelivery[] | null,
 ): AppWork {
   if (main === null) {

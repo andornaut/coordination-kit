@@ -15,7 +15,7 @@ function workspace(t: TestContext) {
   const root = emptyRoot(t);
   const calls: string[][] = [];
   const delivery = { problems: [] as unknown[], warnings: [] as unknown[] };
-  const ports: Ports = {
+  const ports: Omit<Ports, "coordination"> = {
     dk: (args) => {
       calls.push(args);
       const ok = !delivery.problems.length;

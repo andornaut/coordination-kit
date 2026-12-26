@@ -13,18 +13,21 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { launchSession, wakeServer } from "./launch.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
-import type { Harness, Session } from "../types.ts";
+import type { Session } from "../types.ts";
+import { launchSession, wakeServer } from "./launch.ts";
+
+const HOOK = { cli: "/fixture/cli.js", root: "/fixture" };
 
 /** The layout of a workspace that holds nothing yet. */
 function emptyWorkspace(test: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
+  const root = mkdtempSync(join(tmpdir(), "launch-session-"));
   test.onTestFinished(() => rmSync(root, { recursive: true }));
   const coordinationDir = join(root, ".coordination-kit");
-  return { root, coordinationDir, stateDir: join(root, ".workspace-kit") };
+  return { root, coordinationDir, stateDir: join(root, ".coordination-kit/launch") };
 }
 
 /** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
@@ -51,12 +54,12 @@ const session = (): Session => ({
   marker: "fixture-marker",
 });
 
-test("only Claude sessions get a wake server, which needs the installed CLI", (t) => {
+test("only Claude sessions get a wake server, which needs a CLI that exists", (t) => {
   const layout = emptyWorkspace(t);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const codex = { ...session, harness: "codex" as Harness };
-  assert.equal(wakeServer(layout, true, codex), codex);
-  assert.throws(() => wakeServer(layout, true, session), /Workspace Coordination Kit CLI/);
+  assert.equal(wakeServer(layout, {}, true, codex), codex);
+  assert.throws(() => wakeServer(layout, {}, true, session), /the CLI that would run is missing/);
 });
 
 test("the wake server runs the exact installed CLI for the workspace root", (t) => {
@@ -64,7 +67,7 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
   const cli = installKit(layout.root);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const server = "coordination-kit";
-  const ready = wakeServer(layout, true, session);
+  const ready = wakeServer(layout, {}, true, session);
   assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
       [server]: {
@@ -73,14 +76,14 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
       },
     },
   });
-  assert.deepEqual(wakeServer(layout, false, session), ready);
+  assert.deepEqual(wakeServer(layout, {}, false, session), ready);
   // A launch replaces the configuration of an earlier release, and a report leaves it.
   const path = String(ready.channelConfig);
   const direct = readFileSync(path, "utf8");
   const moving = { ...session, launchCwd: layout.root };
-  wakeServer(layout, false, moving);
+  wakeServer(layout, {}, false, moving);
   assert.equal(readFileSync(path, "utf8"), direct);
-  wakeServer(layout, true, moving);
+  wakeServer(layout, {}, true, moving);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
     mcpServers: {
       [server]: {
@@ -94,28 +97,40 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
           "--hold-in",
           layout.root,
           "--hold-in",
-          join(layout.root, ".workspace-kit/group"),
+          join(layout.root, ".coordination-kit/launch/group"),
         ],
       },
     },
   });
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  wakeServer(layout, true, session);
+  wakeServer(layout, {}, true, session);
   assert.equal(readFileSync(path, "utf8"), direct);
   rmSync(path);
   mkdirSync(path);
-  assert.throws(() => wakeServer(layout, true, session), /not an owned file/);
+  assert.throws(() => wakeServer(layout, {}, true, session), /not an owned file/);
+});
+
+test("without an installed copy the wake server runs the CLI that runs now", (t) => {
+  const layout = emptyWorkspace(t);
+  const entry = join(layout.root, "cli.js");
+  writeFileSync(entry, "");
+  const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
+  const { channelConfig } = wakeServer(layout, { entry }, true, session);
+  assert.equal(
+    JSON.parse(readFileSync(String(channelConfig), "utf8")).mcpServers["coordination-kit"].args[0],
+    entry,
+  );
 });
 
 test("the wake server configuration never follows a link", (t) => {
   const { root } = workspace(t, crews);
-  const stateDir = join(root, ".workspace-kit");
+  const stateDir = join(root, ".coordination-kit/launch");
   mkdirSync(join(stateDir, "session-frontends"), { recursive: true });
   const original = join(root, "original.json");
   writeFileSync(original, "private fixture");
   symlinkSync(original, join(stateDir, `session-frontends/${id(2)}.mcp.json`));
   assert.throws(
-    () => wakeServer({ root, stateDir }, true, { harness: "claude", conversation: id(2) }),
+    () => wakeServer({ root, stateDir }, {}, true, { harness: "claude", conversation: id(2) }),
     /not an owned file/,
   );
   assert.equal(readFileSync(original, "utf8"), "private fixture");
@@ -138,7 +153,7 @@ test("a new window takes its alphabetical place and existing windows stay put", 
         }
         return args[0] === "new-window" ? "%9" : "";
       },
-      "/fixture",
+      HOOK,
     );
     const created = calls.find((args) => args[0] === "new-window") as string[];
     assert.equal(
@@ -170,7 +185,7 @@ test("a dead pane is respawned in its directory and stays after exit, never kill
       calls.push(args);
       return "";
     },
-    "/fixture",
+    HOOK,
   );
   assert.deepEqual(calls[0].slice(0, 5), ["respawn-pane", "-t", "%1", "-c", current.cwd]);
   assert.match(calls[0][5], /CODEX_CONTROL_SOCKET=/);

@@ -10,31 +10,28 @@ import { test, type TestContext } from "vitest";
 
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { checkSessions } from "../check.ts";
-import { readCrewList } from "../coordinationCli.ts";
-import { runInstruct } from "./instruct.ts";
 import { trustSelection } from "../panes/prompt.ts";
-import { runRegroup } from "./regroup.ts";
-import { runStart } from "./start.ts";
+import { reported } from "../report.ts";
 import { runStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { coordinationKit, crew, type FixtureState } from "../testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
-import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { writeSettings } from "../testing/settings.ts";
+import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import { runInstruct } from "./instruct.ts";
+import { runRegroup } from "./regroup.ts";
+import { runStart } from "./start.ts";
 
 /** What `check` reports about the sessions. */
-const check = (ports: Ports, argv: string[]): number => {
-  const root = argv.at(-1)!;
-  const report = checkSessions(ports, readCrewList(ports, root), loadLayout(root).config.launch!);
-  ports.output!(JSON.stringify(report));
-  return report.problems.length ? 1 : 0;
-};
-const regroup = command(runRegroup, "regroup");
-const instruct = command(runInstruct, "instruct");
-const readStatus = command(runStatus, "status");
+const check = command(async (ports, { root }) =>
+  reported(1, checkSessions(ports, ports.coordination.crewList(), loadLayout(root).config.launch!)),
+);
+const regroup = command(runRegroup);
+const instruct = command(runInstruct);
+const readStatus = command(runStatus);
 /** start for the Claude sessions of the crews in ARGV. */
-const start = command(runStart, "start", "--harness", "claude");
+const start = command(runStart, "--harness", "claude");
 
 /** The literal text that a guarded send types, or the name of its key. */
 const typedKeys = (args: string[]): string => {
@@ -72,6 +69,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses: { claude: { remoteControl } } });
   configure(false);
   const state: FixtureState = {
+    root,
     revision: 1,
     crews: [crew("app", { cwd, claudeLaunchCwd: root }, { harness: "claude", conversation: id })],
   };
@@ -121,15 +119,14 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   };
   let running = false;
   const tmuxCalls: string[][] = [];
-  const sent: { args: string[]; cwd: string | undefined }[] = [];
-  state.send = (args) => {
-    sent.push({ args, cwd: process.cwd });
-    return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
+  const sent: { cwd: string | undefined }[] = [];
+  state.send = () => {
+    sent.push({ cwd: process.cwd });
+    return undefined;
   };
-  let report: any;
   const ports: Ports = {
     env: { HOME: join(dir, "home") },
-    ck: coordinationKit(state),
+    coordination: coordinationKit(state),
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     processes: () => (running ? [process] : []),
     panes: () => (running || pane.dead ? [pane] : []),
@@ -141,7 +138,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       if (args[0] === "new-session" || args[0] === "respawn-pane") {
         running = true;
         pane.dead = false;
-        const launchedId = /'(?:--resume|--session-id)' '([^']+)'/.exec(args.at(-1)!)![1]!;
+        const launchedId = / (?:--resume|--session-id) (\S+)/.exec(args.at(-1)!)![1]!;
         process.conversation = launchedId;
         pane.conversation = launchedId;
         pane.frontends = [process];
@@ -186,7 +183,6 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       }
     },
     ask: undefined,
-    output: (text) => (report = JSON.parse(text)),
   };
   const exit = () => {
     running = false;
@@ -217,10 +213,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
       process.cwd = directory;
     }
   };
-  const run = async (
-    command: (ports: Ports, argv: string[]) => number | Promise<number>,
-    ...args: string[]
-  ) => ({ code: await command(ports, [...args, "--root", root]), report });
+  const run = (command: typeof start, ...args: string[]) => command(ports, root, args);
   const launches = () =>
     tmuxCalls.filter(([name]) => name === "new-session" || name === "respawn-pane");
   /** The keys sent to the pane after the channel dialog. */
@@ -248,9 +241,9 @@ test("start launches in the root, and instructs the session only in its working 
   assert.equal(code, 0, JSON.stringify(report.problems));
   const [launch] = launches();
   assert.equal(launch![launch!.indexOf("-c") + 1], root);
-  const settings = join(root, `.workspace-kit/session-frontends/${id}.settings.json`);
-  assert.ok(launch!.at(-1)!.includes(`'claude' '--resume' '${id}'`));
-  assert.ok(launch!.at(-1)!.includes(`'--settings' '${settings}' '--mcp-config'`));
+  const settings = join(root, `.coordination-kit/launch/session-frontends/${id}.settings.json`);
+  assert.ok(launch!.at(-1)!.includes(`claude --resume ${id} `));
+  assert.ok(launch!.at(-1)!.includes(`--settings ${settings} --mcp-config`));
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
   assert.deepEqual(typed(), [`/cd ${cwd}`, "Enter"]);
   assert.match(JSON.parse(readFileSync(settings, "utf8")).autoMemoryDirectory, /-app\/memory$/);
@@ -283,7 +276,7 @@ test("a session that stays in its launch directory is reported, preserved and no
       found.message.split(". ")[0],
       `The session runs in ${root}, not in its working directory ${cwd}`,
     );
-    assert.match(found.message, /\. Run workspace-kit start --session app(?:\. |$)/);
+    assert.match(found.message, /\. Run crew start --session app(?:\. |$)/);
     assert.equal(report.sessions[0].state, "blocked");
     assert.equal(Object.hasOwn(report.sessions[0], "problemCode"), false);
   };
@@ -316,7 +309,7 @@ test("a frontend that exits before it moves is blocked without waiting for the t
   assert.equal(report.problems[0].code, "working-directory-not-reached");
   assert.match(
     report.problems[0].message,
-    /^The session ended before it reached its working directory\. Run workspace-kit start --session app$/,
+    /^The session ended before it reached its working directory\. Run crew start --session app$/,
   );
   assert.ok(world.now < 10000);
   assert.deepEqual(sent, []);
@@ -327,9 +320,9 @@ test("a frontend that exits before it moves is blocked without waiting for the t
 
 test("a live session without its instructions is a problem that does not block it", async (t) => {
   const { ports, run } = workspace(t, { moves: true });
-  const { ck } = ports;
-  ports.ck = (root, args, env) =>
-    args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(root, args, env);
+  ports.coordination.sendMessage = async () => {
+    throw new Error("store locked");
+  };
   const { code, report } = await run(start, "app");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].state, "live");
@@ -351,14 +344,14 @@ test("a session whose launch directory is its working directory launches there w
 });
 
 test("an unusable working directory or settings file refuses the launch with its own code", async (t) => {
-  const { cwd, dir, launches, ports, root, run, state } = workspace(t);
+  const { cwd, dir, launches, run, state } = workspace(t);
   const refused = async (code: string) => {
     for (const { report } of [await run(start, "app"), await run(readStatus, "--session", "app")]) {
       assert.ok(
         report.problems.some((found: any) => found.code === code && found.subject === "app"),
       );
     }
-    assert.equal(await check(ports, ["--root", root]), 1);
+    assert.equal((await run(check)).code, 1);
     assert.deepEqual(launches(), []);
   };
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
@@ -428,7 +421,7 @@ test("a pane that is not ready is never typed in, and the reason names only the 
     [{ copyMode: true }, /in copy mode/],
     [
       { screen: "Do you trust the files in this folder?" },
-      /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run workspace-kit start /,
+      /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run crew start /,
     ],
     [{ screen: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
   ] as [Partial<ReturnType<typeof workspace>["world"]>, RegExp][]) {
@@ -532,8 +525,8 @@ test("the user's yes on the command line answers both trust dialogs, and nothing
   const { cwd, launches, root, run, sent, typed, world } = workspace(t, { moves: true });
   world.untrusted = [root, cwd];
   const command =
-    `run npm --prefix '${root}' exec -- workspace-kit start app --harness claude ` +
-    `--trust '${root}' --trust '${cwd}' --root '${root}'`;
+    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
+    `crew start app --harness claude --trust ${root} --trust ${cwd}`;
   const refused = ({ report }: { report: any }, directory: string) => {
     const [found] = report.problems;
     assert.equal(found.code, "directory-not-trusted");
@@ -612,7 +605,7 @@ test("no Enter goes to a trust dialog for another directory, or with the other o
   const other = await run(start, ...agreed);
   assert.match(
     other.report.problems[0].message,
-    /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run workspace-kit start /,
+    /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run crew start /,
   );
   assert.deepEqual(typed(), keys);
 });
@@ -679,7 +672,7 @@ test("a stranded session that is busy is not typed in", async (t) => {
   const busy = await run(start, "app");
   assert.match(
     busy.report.problems[0].message,
-    /The session is busy\. Run workspace-kit start --session app$/,
+    /The session is busy\. Run crew start --session app$/,
   );
   assert.equal(typed().length, before);
   world.screen = "Welcome back";

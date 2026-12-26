@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { controlSocket } from "../testing/controlSocket.ts";
 import { groupCodexThread, readCodexThreadGroup, requireQualified } from "./grouping.ts";
 import { decodeFrames, encodeFrame, nameCodexThread, OPCODE } from "./threadName.ts";
-import { controlSocket } from "../testing/controlSocket.ts";
 
 const socket = "/run/codex/control.sock";
 const threadId = "019a0000-0000-7000-8000-000000000001";
@@ -48,7 +48,7 @@ test.each(["idle", "systemError"])(
         1000,
         socket,
         target,
-        () => {
+        async () => {
           verifications++;
         },
       ),
@@ -144,7 +144,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
         return method === "thread/read" ? [{ id, result: { thread } }] : undefined;
       }).transport;
     const read = () => readCodexThreadGroup(open, 1000, socket, target);
-    const group = () => groupCodexThread(open, 1000, socket, target, () => {});
+    const group = () => groupCodexThread(open, 1000, socket, target, async () => {});
     if (accepted) {
       // eslint-disable-next-line no-await-in-loop
       assert.deepEqual(await read(), { directory: recorded, idle: true });
@@ -163,7 +163,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
 test("refuses a thread that is not the exact root conversation, or that changes projects", async () => {
   const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
   const exact = { id: threadId, cwd: target.cwd, source: "cli", projectId: null };
-  const group = (thread: (written: boolean) => object, verify: () => void) => {
+  const group = (thread: (written: boolean) => object, verify: () => Promise<void>) => {
     let written = false;
     const open = () =>
       controlSocket(({ id, method }) => {
@@ -198,7 +198,7 @@ test("refuses a thread that is not the exact root conversation, or that changes 
   await assert.rejects(
     group(
       (written) => ({ ...exact, projectId: written ? threadId : null }),
-      () => {},
+      async () => {},
     ),
     /changed projects during grouping/,
   );
@@ -207,7 +207,7 @@ test("refuses a thread that is not the exact root conversation, or that changes 
 // Responses shaped like InitializeResponse and ThreadReadResponse of codex-cli 0.179's
 // `codex app-server generate-json-schema`, with the fields that the client reads and a few more.
 const initialized = {
-  userAgent: "workspace-kit/0.179.0 (Linux; x86_64)",
+  userAgent: "coordination-kit/0.179.0 (Linux; x86_64)",
   codexHome: "/home/user/.codex",
   platformFamily: "unix",
   platformOs: "linux",
@@ -252,7 +252,7 @@ const handshake = [
   {
     id: 1,
     method: "initialize",
-    params: { clientInfo: { name: "workspace-kit", version: workspacePackage.version } },
+    params: { clientInfo: { name: "coordination-kit", version: workspacePackage.version } },
   },
   { method: "initialized" },
   { id: 2, method: "thread/read", params: { threadId, includeTurns: false } },
@@ -330,19 +330,19 @@ test("frames round-trip with 7-bit, 16-bit and 64-bit lengths, masked or not", (
 
 test("only the exact qualified app server is used", () => {
   for (const userAgent of [
-    "workspace-kit/0.179.0 (Debian 12.0.0; x86_64) unknown (workspace-kit; 1)",
+    "coordination-kit/0.179.0 (Debian 12.0.0; x86_64) unknown (coordination-kit; 1)",
     "codex-tui/0.179.0 (Linux; x86_64)",
   ]) {
     requireQualified({ userAgent });
   }
   for (const userAgent of [
     undefined,
-    "workspace-kit/0.179.00",
-    "workspace-kit/0.179.0-rc.1",
-    "workspace-kit/0.180.0",
+    "coordination-kit/0.179.00",
+    "coordination-kit/0.179.0-rc.1",
+    "coordination-kit/0.180.0",
     "codex-tui/0.180.0",
     "other/0.179.0",
-    "other workspace-kit/0.179.0",
+    "other coordination-kit/0.179.0",
   ]) {
     assert.throws(() => requireQualified({ userAgent }), /qualified app-server 0.179.0/);
   }

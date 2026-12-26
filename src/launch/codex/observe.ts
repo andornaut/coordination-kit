@@ -1,32 +1,33 @@
-import { codexThreadGrouping } from "./grouping.ts";
-import { ownedCodexPaneHook, setCodexThreadShort } from "./pane.ts";
-import { codexThreadName } from "./threadName.ts";
-import { codexTitleMatches, unnamedCodexTitle } from "./title.ts";
-import { EXIT_OK, EXIT_PROBLEMS, workspaceRoot } from "../commandLine.ts";
-import { ckJson, crewCheck, readCrewList, workspaceLayout } from "../coordinationCli.ts";
+// `session observe`: act on a changed title of a Codex pane, which can show that a reset replaced its
+// conversation.
+import type { CrewList, SessionEntry } from "../coordination.ts";
+import { workOf } from "../crewList.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
+import { startupInstructions } from "../instructions/startupInstructions.ts";
+import { sendStartupMessage } from "../instructions/startupMessage.ts";
+import { runTmux } from "../panes/tmux.ts";
 import { codexGroup } from "../sessions/grouping.ts";
 import { markPane } from "../sessions/launch.ts";
 import { inspectPanes, readProcesses } from "../sessions/observation.ts";
 import { conversationsOf, managedPane, marker } from "../sessions/plan.ts";
-import { startupInstructions } from "../instructions/startupInstructions.ts";
-import { sendStartupMessage } from "../instructions/startupMessage.ts";
-import { runTmux } from "../panes/tmux.ts";
+import { withWorkspaceLifecycle } from "../sessions/workspaceLifecycle.ts";
 import type {
-  CrewList,
+  Group,
+  ObserveRequest,
   Pane,
   Ports,
-  Request,
-  SessionEntry,
   StartupMessage,
   Tmux,
   WorkspaceSettings,
 } from "../types.ts";
-import { isObject } from "../values.ts";
-import { withWorkspaceLifecycle } from "../sessions/workspaceLifecycle.ts";
+import { laterCli, workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
+import { codexThreadGrouping } from "./grouping.ts";
+import { ownedCodexPaneHook, setCodexThreadShort } from "./pane.ts";
+import { codexThreadName } from "./threadName.ts";
+import { codexTitleMatches, unnamedCodexTitle } from "./title.ts";
 
-/** How long a title event waits for another Workspace Kit command. */
+/** How long a title event waits for another command. */
 const LOCK_WAIT_SECONDS = 30;
 
 interface Observation {
@@ -37,14 +38,8 @@ interface Observation {
   valid: boolean;
 }
 
-function observe(
-  ports: Ports,
-  root: string,
-  settings: WorkspaceSettings,
-  paneId: string,
-): Observation | null {
-  const crewList = readCrewList(ports, root);
-  const socket = crewList.codexControlSocket;
+function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Observation | null {
+  const crewList = ports.coordination.crewList();
   const all = readProcesses(ports, crewList);
   const panes = (ports.panes ?? inspectPanes)(all);
   const pane = panes.find((candidate) => candidate.pane === paneId);
@@ -66,7 +61,6 @@ function observe(
   const owners = all.filter((item) => item.harness === "codex" && own(item.conversation));
   const valid =
     !pane.dead &&
-    Boolean(socket) &&
     pane.frontends.length === 1 &&
     owners.length === 1 &&
     frontend?.harness === "codex" &&
@@ -97,25 +91,20 @@ function samePane(
 }
 
 /** Send the conversation that a reset started its startup instructions; see sendStartupMessage. */
-function sendInstructions(
+async function sendInstructions(
   ports: Ports,
-  root: string,
   settings: WorkspaceSettings,
   { crewList, entry }: Observation,
-): StartupMessage {
-  const work = crewCheck(ports, root, [entry.crew]).sessions.find(
-    ({ name }) => name === entry.name,
-  );
-  if (!work) {
-    throw new Error("Coordination Kit did not report the reset session");
-  }
-  const instructions = startupInstructions({ crewList, settings }, entry, work);
+): Promise<StartupMessage> {
+  const work = workOf(await ports.coordination.crewCheck([entry.crew]), entry.name);
+  const instructions = startupInstructions({ crewList, ports, settings }, entry, work);
   return sendStartupMessage(ports, crewList, entry, instructions, "clear");
 }
 
-function verifiedCurrent(ports: Ports, root: string, observed: Observation): boolean {
-  const { conversation, crew, name } = observed.entry;
-  return crewCheck(ports, root, [crew]).sessions.some(
+async function verifiedCurrent({ coordination }: Ports, { entry }: Observation): Promise<boolean> {
+  const { conversation, crew, name } = entry;
+  const { sessions } = await coordination.crewCheck([crew]);
+  return sessions.some(
     (session) =>
       session.name === name &&
       session.harness === "codex" &&
@@ -124,42 +113,15 @@ function verifiedCurrent(ports: Ports, root: string, observed: Observation): boo
   );
 }
 
-/** Whether RECEIPT confirms that `session rebind` bound the session NAME of CREW from FROM to TO. */
-function rebindConfirmed(
-  receipt: unknown,
-  { crew, name }: SessionEntry,
-  from: string,
-  to: string,
-): boolean {
-  return (
-    isObject(receipt) &&
-    receipt.schema === 1 &&
-    receipt.harness === "codex" &&
-    receipt.session === name &&
-    receipt.crew === crew &&
-    receipt.conversation === to &&
-    typeof receipt.bound === "boolean" &&
-    receipt.duplicate !== receipt.bound &&
-    typeof receipt.duplicate === "boolean" &&
-    isObject(receipt.registry) &&
-    Number.isSafeInteger(receipt.registry.revision) &&
-    (!receipt.bound ||
-      (isObject(receipt.replaced) &&
-        receipt.replaced.from === from &&
-        receipt.replaced.revision === receipt.registry.revision))
-  );
-}
-
 /**
  * Bind the session of ORIGINAL to the unnamed thread that its pane title shows. Returns the thread's
  * ID, or null when the title shows none that is free.
  */
-function rebindToTitle(
-  ports: Ports,
-  root: string,
+async function rebindToTitle(
+  { coordination }: Ports,
   stateDir: string,
   original: Observation,
-): string | null {
+): Promise<string | null> {
   const { conversation, name } = original.entry;
   const candidate = unnamedCodexTitle(original.pane.title);
   // Another session of the crew can show its conversation in the same directory.
@@ -171,18 +133,7 @@ function rebindToTitle(
   }
   // Before the registry changes, after which nothing else shows the reset.
   oweInstructions(stateDir, candidate, { items: [], lost: [] });
-  const receipt = ckJson(ports, root, [
-    "session",
-    "rebind",
-    name,
-    "--from",
-    conversation,
-    "--to",
-    candidate,
-  ]);
-  if (!rebindConfirmed(receipt, original.entry, conversation, candidate)) {
-    throw new Error("Coordination Kit did not confirm the exact Codex rebind");
-  }
+  await coordination.rebindSession({ from: conversation, name, to: candidate });
   return candidate;
 }
 
@@ -225,12 +176,12 @@ async function groupThread(
   id: string,
 ) {
   const nativeCwd = verified.entry.codexNativeCwd;
-  const verifyBinding = () => {
+  const verifyBinding = async () => {
     const latest = look();
     if (
       !samePane(original, latest, id) ||
       latest.entry.codexNativeCwd !== nativeCwd ||
-      !verifiedCurrent(ports, root, latest)
+      !(await verifiedCurrent(ports, latest))
     ) {
       throw new Error("Exact live Codex binding changed during grouping");
     }
@@ -239,7 +190,7 @@ async function groupThread(
   let startupMessage;
   try {
     const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-      verified.crewList.codexControlSocket!,
+      verified.crewList.codexControlSocket,
       { threadId: id, cwd: verified.entry.cwd, nativeCwd, root },
       verifyBinding,
     );
@@ -247,40 +198,54 @@ async function groupThread(
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {
-      startupMessage = sendInstructions(ports, root, settings, verified);
+      startupMessage = await sendInstructions(ports, settings, verified);
     }
   }
   return { group, startupMessage };
 }
 
-/** Reconcile the one pane of the request, which Workspace Kit launched, after its title changed. */
-export async function runRebind(ports: Ports, request: Request): Promise<number> {
-  const root = workspaceRoot(ports.env ?? process.env, request);
-  const paneId = request.pane!;
+/** The session of a pane, or why nothing was done with it. */
+export interface PaneReport {
+  readonly schema: 4;
+  readonly pane: string;
+  /** `unmanaged` is a pane without a session of this root, and `rebound` one whose reset was recorded. */
+  readonly state: "rebound" | "unmanaged" | "unverified" | "verified";
+  readonly session?: string;
+  readonly crew?: string;
+  readonly conversation?: string;
+  readonly group?: Group;
+  readonly startupMessage?: StartupMessage;
+}
+
+/** Reconcile the pane of the request, which a launch made, after its title changed. */
+export async function runObserve(
+  ports: Ports,
+  { pane: paneId, root }: ObserveRequest,
+): Promise<PaneReport> {
   const tmux = ports.tmux ?? runTmux;
-  const output = ports.output ?? console.log;
+  const hook = { cli: laterCli(root, ports), root };
   let settings: WorkspaceSettings | undefined;
   let managed = false;
   const hide = () => {
     if (
-      ownedCodexPaneHook(tmux, paneId, root) ||
-      (managed && settings && observe(ports, root, settings, paneId))
+      ownedCodexPaneHook(tmux, paneId, hook) ||
+      (managed && settings && observe(ports, settings, paneId))
     ) {
       setCodexThreadShort(tmux, paneId, null);
     }
   };
-  const finish = (state: string, code: number, details = {}) => {
-    output(JSON.stringify({ schema: 4, pane: paneId, state, ...details }));
-    return code;
-  };
+  const finish = (
+    state: PaneReport["state"],
+    details: Omit<PaneReport, "pane" | "schema" | "state"> = {},
+  ): PaneReport => ({ schema: 4, pane: paneId, state, ...details });
   const unverified = () => {
     hide();
-    return finish("unverified", EXIT_PROBLEMS);
+    return finish("unverified");
   };
   try {
     settings = readWorkspaceSettings(root);
     const selectedSettings = settings;
-    const look = () => observe(ports, root, selectedSettings, paneId);
+    const look = () => observe(ports, selectedSettings, paneId);
     const { stateDir } = workspaceLayout({ root });
     return await withWorkspaceLifecycle(
       { stateDir },
@@ -288,7 +253,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
         const original = look();
         if (!original) {
           hide();
-          return finish("unmanaged", EXIT_OK);
+          return finish("unmanaged");
         }
         managed = true;
         if (!original.valid) {
@@ -298,18 +263,18 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
         let id = conversation;
         if (!codexTitleMatches(original.pane.title, id)) {
           hide();
-          const candidate = rebindToTitle(ports, root, stateDir, original);
+          const candidate = await rebindToTitle(ports, stateDir, original);
           if (!candidate) {
-            return finish("unverified", EXIT_PROBLEMS);
+            return finish("unverified");
           }
           id = candidate;
         }
         const current = id === conversation ? original : look();
-        if (!samePane(original, current, id) || !verifiedCurrent(ports, root, current)) {
+        if (!samePane(original, current, id) || !(await verifiedCurrent(ports, current))) {
           return unverified();
         }
         const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
-          current.crewList.codexControlSocket!,
+          current.crewList.codexControlSocket,
           id,
           name,
           true,
@@ -320,7 +285,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
         if (
           !samePane(original, verified, id) ||
           verified.pane.conversation !== id ||
-          (changed && !verifiedCurrent(ports, root, verified))
+          (changed && !(await verifiedCurrent(ports, verified)))
         ) {
           return unverified();
         }
@@ -335,7 +300,7 @@ export async function runRebind(ports: Ports, request: Request): Promise<number>
           verified,
           id,
         );
-        return finish(id === conversation ? "verified" : "rebound", EXIT_OK, {
+        return finish(id === conversation ? "verified" : "rebound", {
           session: name,
           crew,
           conversation: id,

@@ -4,14 +4,14 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
-import { runInstruct } from "./instruct.ts";
-import { runStart } from "./start.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { codes, id, workspace } from "../testing/workspace.ts";
+import { runInstruct } from "./instruct.ts";
+import { runStart } from "./start.ts";
 
-const instruct = command(runInstruct, "instruct");
-const start = command(runStart, "start");
+const instruct = command(runInstruct);
+const start = command(runStart);
 
 /** The crew ada/tech with a Codex and a Claude session in one working directory, and ops without any. */
 const crews = (root: string) => [
@@ -26,7 +26,7 @@ const crews = (root: string) => [
 const CODEX = ["--harness", "codex"];
 
 test("instruct --session reaches only a session that is live as its settings say", async (t) => {
-  const { frontend, ports, run, sent, state, tmuxCalls } = workspace(t, crews);
+  const { ck, frontend, run, sent, state, tmuxCalls } = workspace(t, crews);
   const send = () => run(instruct, "--session", "ada-tech");
   const missing = await send();
   assert.equal(missing.code, 1);
@@ -37,7 +37,7 @@ test("instruct --session reaches only a session that is live as its settings say
       code: "instructions-not-sent",
       message:
         "startup instructions not sent: the session does not run. " +
-        "Run workspace-kit start --session ada-tech, which sends them",
+        "Run crew start --session ada-tech, which sends them",
       subject: "ada-tech",
     },
   ]);
@@ -62,24 +62,26 @@ test("instruct --session reaches only a session that is live as its settings say
   assert.equal(sent.length, 1);
   assert.ok(tmuxCalls.every(([name]) => name === "capture-pane"));
   // A failed send leaves the outcome unverified, which exits 1 like an unsent one.
-  const { ck } = ports;
-  ports.ck = (dir, args, env) =>
-    args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(dir, args, env);
+  const { crewList, sendMessage } = ck;
+  ck.sendMessage = async () => {
+    throw new Error("store locked");
+  };
   const failed = await send();
   assert.equal(failed.code, 1);
   assert.equal(failed.report.sessions[0].startupMessage.state, "unverified");
   assert.match(
     failed.report.problems[0].message,
-    /: It is unknown whether the message was stored: .*store locked\. Run workspace-kit instruct --session ada-tech$/,
+    /: It is unknown whether the message was stored: .*store locked\. Run crew instruct --session ada-tech$/,
   );
   // The session's record changes after the command has read it.
-  ports.ck = (dir, args, env) => {
-    const reply = ck!(dir, args, env);
+  ck.sendMessage = sendMessage;
+  ck.crewList = () => {
+    const list = crewList();
     state.crews[0]!.sessions[0]!.conversation = id(8);
-    return reply;
+    return list;
   };
   const changed = await send();
-  assert.match(changed.report.sessions[0].startupMessage.reason, /record .* changed; retry/);
+  assert.match(changed.report.sessions[0].startupMessage.reason, /record changed; retry/);
   assert.equal(sent.length, 1);
 });
 

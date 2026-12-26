@@ -12,6 +12,7 @@ import { crewListCommand } from "./commands/crewList.ts";
 import { wakeServe } from "./commands/harness/channel.ts";
 import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
 import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
+import { sessionCommands } from "./commands/launch/sessions.ts";
 import { init } from "./commands/project/init.ts";
 import { appRename, crewRename } from "./commands/rename.ts";
 import { appRetire } from "./commands/retire.ts";
@@ -25,13 +26,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import {
-  crewJoin,
-  crewLeave,
-  crewTransfer,
-  sessionEnd,
-  sessionRebind,
-} from "./commands/store/session.ts";
+import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -110,6 +105,7 @@ const USAGE = [
   "Examples:",
   "  coordination-kit init               Set up this Git repository as an app",
   "  coordination-kit crew join CREW     Join this agent session to a crew",
+  "  coordination-kit crew start         Start the crews' agent sessions in tmux",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files, crew instructions and remotes",
   "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
@@ -131,16 +127,30 @@ const USAGE = [
   GLOBAL_HELP,
   "",
 ].join("\n");
+const {
+  crewInstruct,
+  crewRegroup,
+  crewRestart,
+  crewStart,
+  crewStop,
+  crewTransfer,
+  sessionObserve,
+} = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   "app rename": appRename,
   "app retire": appRetire,
   check,
   "crew add": crewAdd,
   "crew check": crewCheckCommand,
+  "crew instruct": crewInstruct,
   "crew join": crewJoin,
   "crew leave": crewLeave,
   "crew list": crewListCommand,
+  "crew regroup": crewRegroup,
   "crew rename": crewRename,
+  "crew restart": crewRestart,
+  "crew start": crewStart,
+  "crew stop": crewStop,
   "crew transfer": crewTransfer,
   "harness extension": harnessExtension,
   init,
@@ -154,6 +164,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question list": questionList,
   "question open": questionOpen,
   "session end": sessionEnd,
+  "session observe": sessionObserve,
   "session rebind": sessionRebind,
   status,
   "store prune": storePruneCommand,

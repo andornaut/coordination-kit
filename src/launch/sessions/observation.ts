@@ -1,18 +1,11 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
-import { isHarness, sessionEntry } from "../coordinationCli.ts";
-import { observePiRoam } from "../pi/roam.ts";
-import { identity, plan } from "./plan.ts";
+import type { CrewList } from "../coordination.ts";
+import { sessionEntry } from "../crewList.ts";
 import { missingTmuxServer, runTmux, unquoteField } from "../panes/tmux.ts";
-import type {
-  CrewList,
-  Pane,
-  Ports,
-  ProcessInfo,
-  Session,
-  SessionSettings,
-  Tmux,
-} from "../types.ts";
+import { observePiRoam } from "../pi/roam.ts";
+import type { Pane, ProcessInfo, Session, SessionSettings, SystemPorts, Tmux } from "../types.ts";
+import { identity, plan } from "./plan.ts";
 
 const errorCode = (error: unknown): string | undefined =>
   (error as NodeJS.ErrnoException | null)?.code;
@@ -37,8 +30,7 @@ function processField<T>(path: string, read: () => T): T | null | undefined {
   }
 }
 
-// A null socket marks every Codex frontend as lacking the managed remote endpoint.
-export function processes(proc: string, socket: string | null): ProcessInfo[] {
+export function processes(proc: string, socket: string): ProcessInfo[] {
   const all: ProcessInfo[] = [];
   for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
     const path = `${proc}/${pid}`;
@@ -53,11 +45,7 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     const entry = { pid: Number(pid), ppid };
     const exited = fields[0] === "Z";
     const harness =
-      comm === "vibe-rs"
-        ? "vibe"
-        : isHarness(comm) && comm !== "vibe" && comm !== "pi-roam"
-          ? comm
-          : null;
+      comm === "vibe-rs" ? "vibe" : ["claude", "codex", "pi"].includes(comm) ? comm : null;
     if (!harness || exited) {
       all.push(entry);
       continue;
@@ -86,7 +74,7 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
 
 /** The process table now. */
 export const readProcesses = (
-  ports: Pick<Ports, "processes">,
+  ports: Pick<SystemPorts, "processes">,
   { codexControlSocket }: Pick<CrewList, "codexControlSocket">,
 ): ProcessInfo[] => (ports.processes ?? (() => processes("/proc", codexControlSocket)))();
 
@@ -179,7 +167,7 @@ export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
 export function observeSessions(
   crewList: CrewList,
   settings: SessionSettings,
-  ports: Ports,
+  ports: SystemPorts,
   names: string[],
 ): Session[] {
   if (!names.length) {

@@ -3,16 +3,18 @@
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
-import { UsageError } from "../commandLine.ts";
+import { shellWord } from "../../core/cli/command.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { ProblemError } from "../problems.ts";
-import { quote, workspaceCommand } from "../panes/shellQuote.ts";
-import type { Harness, Ports, StartRequest } from "../types.ts";
+import { Refusal } from "../refusal.ts";
+import type { StartRequest, SystemPorts } from "../types.ts";
+import { kitCommand } from "../workspace.ts";
 
 /** Ask at the terminal, or undefined unless both STDIN and STDERR are one. */
 export function terminalQuestion(
   stdin: NodeJS.ReadStream = process.stdin,
   stderr: NodeJS.WriteStream = process.stderr,
-): Ports["ask"] {
+): SystemPorts["ask"] {
   if (!stdin.isTTY || !stderr.isTTY) {
     return undefined;
   }
@@ -30,8 +32,8 @@ export function terminalQuestion(
 
 /** The user's agreement that HARNESS trusts directories. */
 export class Trust {
-  readonly #ask: Ports["ask"];
-  readonly #root: string;
+  readonly #ask: SystemPorts["ask"];
+  readonly #entry: Pick<SystemPorts, "entry">;
   readonly #request: StartRequest;
   readonly #harness: Harness;
   #needed: string[];
@@ -40,14 +42,14 @@ export class Trust {
 
   /** DIRECTORIES are those that HARNESS can ask about for the selected sessions. */
   constructor(
-    ask: Ports["ask"],
-    root: string,
+    ask: SystemPorts["ask"],
+    entry: Pick<SystemPorts, "entry">,
     request: StartRequest,
     harness: Harness,
     directories: string[],
   ) {
     this.#ask = ask;
-    this.#root = root;
+    this.#entry = entry;
     this.#request = request;
     this.#harness = harness;
     this.#needed = [...new Set(directories.map(realPath))];
@@ -59,7 +61,11 @@ export class Trust {
     const used = new Set(directories.map(realPath));
     for (const directory of trust.map(realPath)) {
       if (!used.has(directory)) {
-        throw new UsageError("--trust names a directory that no selected session uses", "start");
+        throw new Refusal(
+          "trust-unused",
+          `no selected session uses the --trust directory ${directory}`,
+          { path: directory },
+        );
       }
     }
   }
@@ -87,19 +93,18 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, harness, lead, names } = this.#request;
+    const { addresses, harness, names, root } = this.#request;
     const args = [
-      "start",
+      "crew start",
       ...addresses,
       ...names.map((name) => `--session ${name}`),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
-      ...(lead ? ["--lead"] : []),
-      ...this.#needed.map((path) => `--trust ${quote(path)}`),
+      ...this.#needed.map((path) => `--trust ${shellWord(path)}`),
     ].join(" ");
-    const command = workspaceCommand(this.#root, args);
     return new ProblemError(
       `${this.#harness} does not trust ${directory}. Ask the user whether to trust ` +
-        `${this.#needed.join(", ")}, with any skills and plugins in there. Only if they agree, run ${command}`,
+        `${this.#needed.join(", ")}, with any skills and plugins in there. ` +
+        `Only if they agree, run ${kitCommand(root, this.#entry, args)}`,
       "directory-not-trusted",
     );
   }

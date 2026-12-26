@@ -1,5 +1,6 @@
 // Drive one live Claude session through its tmux pane. Every step waits for an exact screen state,
 // and keys go only to the verified process.
+import { errorMessage } from "../../core/errors.ts";
 import {
   classifyPane,
   PROMPT,
@@ -7,11 +8,10 @@ import {
   promptReason,
   trustSelection,
 } from "../panes/prompt.ts";
-import { isStopped } from "../sessions/plan.ts";
 import { sendKeys } from "../panes/tmux.ts";
+import { isStopped } from "../sessions/plan.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Session, Sleep, Tmux } from "../types.ts";
-import { errorMessage } from "../values.ts";
 
 /** One captured character with the attributes that tell a draft from Claude's own text. */
 interface Cell {
@@ -106,7 +106,7 @@ function showsTurn(lines: string[]): boolean {
     .some((line, index) => index !== Math.min(prompt, 6) && /\besc to interrupt\b/.test(line));
 }
 
-const DRAFT = "The prompt holds a draft, which Workspace Kit does not clear";
+const DRAFT = "The prompt holds a draft, which this command does not clear";
 
 /** Why VIEW does not show an idle session with an empty prompt, or null when it does. */
 export const idleObstacle = (view: PaneView): string | null =>
@@ -324,7 +324,7 @@ export class ClaudePane {
   ): Promise<void> {
     // tmux parses the text between double quotes.
     if (!/^[A-Za-z0-9 ./_+-]+$/.test(command)) {
-      throw new StepFailed("The command has characters that Workspace Kit does not type");
+      throw new StepFailed("The command has characters that this command does not type");
     }
     let obstacle = "The session could not be verified";
     let directory: string | null = null;

@@ -4,16 +4,15 @@ import { delimiter, join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
-import { runRestart } from "./restart.ts";
-import { runStart } from "./start.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
-import { installKit } from "../testing/installedKit.ts";
-import { codes, id, workspace } from "../testing/workspace.ts";
 import { writeSettings } from "../testing/settings.ts";
+import { codes, id, workspace } from "../testing/workspace.ts";
+import { runRestart } from "./restart.ts";
+import { runStart } from "./start.ts";
 
-const start = command(runStart, "start");
-const restart = command(runRestart, "restart");
+const start = command(runStart);
+const restart = command(runRestart);
 
 /** A crew with a session of three harnesses, and one without any. */
 const world = (t: TestContext, settings = {}) =>
@@ -97,7 +96,6 @@ test("restart ends the selected sessions and resumes the same ones", async (t) =
 
 test("restart --all pauses wakes and resumes them, and one that includes its caller is detached", async (t) => {
   const { frontend, ports, root, run, tmuxCalls } = world(t);
-  installKit(root, "workspace-kit");
   await run(start);
   const all = await run(restart, "--all");
   assert.equal(all.code, 0, JSON.stringify(all.report.problems));
@@ -109,12 +107,9 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   assert.deepEqual(actions(own.report), [["ada", undefined]]);
   assert.equal(own.report.sessions[0].state, "scheduled");
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
-  const output = join(root, ".workspace-kit/detached-output.log");
+  const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(own.report.detachedOutput, output);
-  assert.ok(
-    scheduled![2]!.endsWith(`'restart' '--session' 'ada' >'${output}' 2>&1`),
-    scheduled![2],
-  );
+  assert.ok(scheduled![2]!.endsWith(`crew restart --session ada >${output} 2>&1`), scheduled![2]);
   assert.ok(frontend("ada").running);
 });
 
@@ -144,18 +139,17 @@ test("restart stops nothing when its start would refuse a notify address", async
 });
 
 test("a restart whose start fails says that the sessions are stopped", async (t) => {
-  const { ck, frontend, ports, root, run } = world(t);
+  const { ck, frontend, root, run } = world(t);
   await run(start);
-  ports.ck = (root, args, env) =>
-    args.join(" ").startsWith("crew check")
-      ? { status: 2, stdout: "", stderr: "store locked" }
-      : ck(root, args, env);
+  ck.crewCheck = async () => {
+    throw new Error("store locked");
+  };
   const failure = await run(restart, "--session", "ada").catch(String);
   assert.match(
     String(failure),
-    /^Error: The sessions were stopped, but the start failed: .*store locked\. Run workspace-kit start --session ada /,
+    /^Error: The sessions were stopped, but the start failed: .*store locked\. Run node /,
   );
-  assert.ok(String(failure).endsWith(` --root '${root}'`));
+  assert.ok(String(failure).endsWith(` --root ${root} crew start --session ada`));
   assert.equal(frontend("ada").running, false);
 });
 
@@ -175,7 +169,7 @@ test("restart takes the lock once, so no other command runs between its stop and
   t.onTestFinished(() => void vi.unstubAllEnvs());
   const { code, report } = await run(restart, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["10"]);
+  assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
 });
 
 test("a session that does not stop is reported as blocked, although it still runs", async (t) => {
@@ -200,8 +194,8 @@ test("a session that does not stop is reported as blocked, although it still run
 test("start deletes the private files of conversations that no session has", async (t) => {
   const { root, run, state } = world(t);
   state.crews[0]!.sessions[0]!.clearedFrom = [id(8)];
-  const frontends = join(root, ".workspace-kit", "session-frontends");
-  const instructions = join(root, ".workspace-kit", "startup-instructions");
+  const frontends = join(root, ".coordination-kit/launch", "session-frontends");
+  const instructions = join(root, ".coordination-kit/launch", "startup-instructions");
   for (const directory of [frontends, instructions]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
   }

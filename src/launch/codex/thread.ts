@@ -2,19 +2,19 @@
 import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
+import { processFailure } from "../delivery/kitProcess.ts";
+import type { Env } from "../types.ts";
 import { isIdle, requireQualified } from "./grouping.ts";
 import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
-import { CONVERSATION_ID } from "../coordinationCli.ts";
-import { operatorEnv, processFailure } from "../delivery/kitProcess.ts";
-import type { Env } from "../types.ts";
-import { isObject } from "../values.ts";
 
 type Open = (socket: string) => Transport;
 type Client = Parameters<Parameters<typeof withCodexControl>[4]>[0];
 
 const threadOf = (result: unknown): Record<string, unknown> => {
-  const thread = isObject(result) ? result.thread : null;
-  if (!isObject(thread)) {
+  const thread = isRecord(result) ? result.thread : null;
+  if (!isRecord(thread)) {
     throw new Error("Codex returned no thread");
   }
   return thread;
@@ -22,9 +22,9 @@ const threadOf = (result: unknown): Record<string, unknown> => {
 
 async function isTrusted(client: Client, directory: string): Promise<boolean> {
   const result = await client.call("config/read", { cwd: directory, includeLayers: false });
-  const config = isObject(result) && isObject(result.config) ? result.config : {};
-  const project = isObject(config.projects) ? config.projects[directory] : undefined;
-  return isObject(project) && project.trust_level === "trusted";
+  const config = isRecord(result) && isRecord(result.config) ? result.config : {};
+  const project = isRecord(config.projects) ? config.projects[directory] : undefined;
+  return isRecord(project) && project.trust_level === "trusted";
 }
 
 /**
@@ -71,7 +71,7 @@ export function createThread(
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
     const { id: threadId } = threadOf(await client.call("thread/start", { cwd }));
-    if (typeof threadId !== "string" || !CONVERSATION_ID.test(threadId)) {
+    if (typeof threadId !== "string" || !CONVERSATION_ID_PATTERN.test(threadId)) {
       throw new Error("Codex returned no conversation ID");
     }
     await client.call("thread/name/set", { threadId, name });
@@ -93,7 +93,7 @@ export function interruptTurn(
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
     const loaded = await client.call("thread/loaded/list", {});
-    if (!isObject(loaded) || !Array.isArray(loaded.data)) {
+    if (!isRecord(loaded) || !Array.isArray(loaded.data)) {
       throw new Error("Codex returned no list of loaded conversations");
     }
     // A list of several pages does not prove that the conversation is absent.
@@ -103,15 +103,15 @@ export function interruptTurn(
     const read = async (includeTurns: boolean) =>
       threadOf(await client.call("thread/read", { threadId, includeTurns }));
     const running = (thread: Record<string, unknown>) =>
-      !isIdle(thread) && isObject(thread.status) && thread.status.type !== "notLoaded";
+      !isIdle(thread) && isRecord(thread.status) && thread.status.type !== "notLoaded";
     if (!running(await read(false))) {
       return false;
     }
     const { turns } = await read(true);
     const turn = (Array.isArray(turns) ? (turns as unknown[]) : []).findLast(
-      (candidate) => isObject(candidate) && candidate.status === "inProgress",
+      (candidate) => isRecord(candidate) && candidate.status === "inProgress",
     );
-    if (!isObject(turn)) {
+    if (!isRecord(turn)) {
       throw new Error(`Codex names no running turn of conversation ${threadId}`);
     }
     await client.call("turn/interrupt", { threadId, turnId: turn.id });
@@ -129,7 +129,7 @@ export function interruptTurn(
 export function startCodexServer(env: Env): void {
   const result = spawnSync("codex", ["app-server", "daemon", "start"], {
     encoding: "utf8",
-    env: operatorEnv(env),
+    env: withoutCaller(env),
     stdio: ["ignore", "ignore", "pipe"],
     timeout: 30000,
   });

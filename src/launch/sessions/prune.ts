@@ -1,9 +1,10 @@
 import { readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { CONVERSATION_ID, workspaceLayout } from "../coordinationCli.ts";
+import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
+import type { CrewList } from "../coordination.ts";
+import { workspaceLayout } from "../workspace.ts";
 import { conversationsOf } from "./plan.ts";
-import type { CrewList } from "../types.ts";
 
 const ID_LENGTH = 36;
 
@@ -24,7 +25,7 @@ export function pruneConversations(crewList: CrewList): void {
     }
     for (const name of names) {
       const id = name.slice(0, ID_LENGTH);
-      if (CONVERSATION_ID.test(id) && !kept.has(id)) {
+      if (CONVERSATION_ID_PATTERN.test(id) && !kept.has(id)) {
         rmSync(resolve(path, name), { force: true });
       }
     }

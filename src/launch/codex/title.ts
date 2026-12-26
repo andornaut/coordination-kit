@@ -1,4 +1,4 @@
-import { CONVERSATION_ID } from "../coordinationCli.ts";
+import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 
 const PREFIX = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{5}\.\.\.$/;
 const SEPARATOR = " | ";
@@ -19,7 +19,7 @@ export function codexTitle(title: string | undefined): { label: string; prefix: 
 export function unnamedCodexTitle(title: string | undefined): string | null {
   const parsed = codexTitle(title);
   return parsed &&
-    CONVERSATION_ID.test(parsed.label) &&
+    CONVERSATION_ID_PATTERN.test(parsed.label) &&
     parsed.prefix === `${parsed.label.slice(0, 29)}...`
     ? parsed.label
     : null;
@@ -30,8 +30,8 @@ export function codexTitleMatches(title: string | undefined, id: string): boolea
   const parsed = codexTitle(title);
   return (
     parsed !== null &&
-    CONVERSATION_ID.test(id) &&
+    CONVERSATION_ID_PATTERN.test(id) &&
     parsed.prefix === `${id.slice(0, 29)}...` &&
-    (!CONVERSATION_ID.test(parsed.label) || parsed.label === id)
+    (!CONVERSATION_ID_PATTERN.test(parsed.label) || parsed.label === id)
   );
 }

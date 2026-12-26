@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { createThread, interruptTurn, readTrust } from "./thread.ts";
 import { controlSocket } from "../testing/controlSocket.ts";
+import { createThread, interruptTurn, readTrust } from "./thread.ts";
 
 const socket = "/run/codex/control.sock";
 const threadId = "019a0000-0000-7000-8000-000000000001";

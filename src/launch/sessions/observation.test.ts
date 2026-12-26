@@ -5,10 +5,10 @@ import { join } from "node:path";
 
 import { test, vi } from "vitest";
 
-import { inspectPanes, processes } from "./observation.ts";
-import { marker } from "./plan.ts";
 import { id } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
+import { inspectPanes, processes } from "./observation.ts";
+import { marker } from "./plan.ts";
 
 const frontend: ProcessInfo = {
   pid: 42,
@@ -115,7 +115,7 @@ test("Vibe native frontend candidate carries the Linux process start ticks", (t)
     ["vibe", "--resume", id(1), "--approval-policy", "smart-approve", ""].join("\0"),
   );
   symlinkSync("/repo", join(dir, "42/cwd"));
-  assert.deepEqual(processes(dir, null), [
+  assert.deepEqual(processes(dir, "/run/codex.sock"), [
     {
       pid: 42,
       ppid: 41,

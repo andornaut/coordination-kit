@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
 import { CodexUnreachable } from "../codex/threadName.ts";
-import { runStart } from "./start.ts";
-import { runStop } from "./stop.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, type Frontend, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
+import { runStart } from "./start.ts";
+import { runStop } from "./stop.ts";
 
-const start = command(runStart, "start");
-const stop = command(runStop, "stop");
+const start = command(runStart);
+const stop = command(runStop);
 
 /** Two Claude sessions and one Codex session that run in one working directory. */
 async function running(t: TestContext, settings: Record<string, unknown> = {}) {
@@ -69,7 +69,7 @@ test("stop exits only the selected session of a shared working directory, and st
   );
   assert.equal((await run(start, "--harness", "claude")).code, 0);
   assert.equal(launches().length, 1);
-  assert.match(launches()[0]!.at(-1)!, new RegExp(`'--resume' '${id(2)}'`));
+  assert.match(launches()[0]!.at(-1)!, new RegExp(` --resume ${id(2)} `));
 });
 
 test("stop waits for a running turn to end, and interrupts one that takes too long", async (t) => {
@@ -101,7 +101,7 @@ test("drafts, dialogs and pending questions do not delay a stop, and a lost draf
   const { began, clock, frontend, run, state } = await running(t);
   frontend("ada").draft = "SECRET";
   frontend("ada-2").dialog = "❯ 1. Yes\n  2. No";
-  state.questions = [{ id: "q-1", crew: "ada", session: "ada", state: "pending" }];
+  state.store = { pendingQuestions: [{ crew: "ada", session: "ada" }] };
   const { code, report } = await run(stop, "--harness", "claude");
   assert.equal(code, 0);
   assert.deepEqual(
@@ -258,7 +258,7 @@ test("stop finds a Vibe session by the evidence of its hook, after a reset too",
     1,
     "no evidence of the new conversation",
   );
-  member!.frontend = { ...(member!.frontend as object), conversation: id(5) };
+  member!.frontend = { ...member!.frontend!, conversation: id(5) };
   const { code, report } = await run(stop, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.equal(frontend("ada").running, false);
@@ -303,31 +303,32 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
 
 test("stop changes nothing when the wake pause fails", async (t) => {
   const { frontends, ports, run } = await running(t);
-  const { ck } = ports;
-  ports.ck = (dir, args, env) =>
-    args[0] === "wake" ? { status: 1, stderr: "wake lock busy" } : ck!(dir, args, env);
+  ports.coordination.setWakesPaused = async () => {
+    throw new Error("wake lock busy");
+  };
   await assert.rejects(run(stop, "--all"), /wake lock busy/);
   assert.ok(frontends.every((found) => found.running));
 });
 
 test("a stop that includes the caller's own session runs detached from its turn", async (t) => {
   for (const [harness, args, detached] of [
-    ["claude", ["--all", "--now"], "'stop' '--all' '--now'"],
-    ["codex", ["--harness", "codex"], "'stop' '--session' 'ada-3'"],
+    ["claude", ["--all", "--now"], "crew stop --all --now"],
+    ["codex", ["--harness", "codex"], "crew stop --session ada-3"],
   ] as [string, string[], string][]) {
     // eslint-disable-next-line no-await-in-loop
     const { frontend, frontends, ports, root, run, tmuxCalls } = await running(t);
-    const output = join(root, ".workspace-kit/detached-output.log");
+    const output = join(root, ".coordination-kit/launch/detached-output.log");
     if (harness === "claude") {
       ports.pid = frontend("ada").process.pid!;
     } else {
       ports.env = { ...ports.env, CODEX_THREAD_ID: id(3) };
     }
+    rmSync(join(root, "node_modules"), { recursive: true });
     // eslint-disable-next-line no-await-in-loop
     const refused = await run(stop, ...args).catch((error: unknown) => error);
-    assert.match(String(refused), /Not scheduled: .*missing: .*workspace-kit\/dist\/cli\.js$/);
+    assert.match(String(refused), /Not scheduled: the CLI that would run is missing/);
     assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);
-    installKit(root, "workspace-kit");
+    installKit(root);
     // eslint-disable-next-line no-await-in-loop
     const { code, report } = await run(stop, ...args);
     assert.equal(code, 0);
@@ -336,17 +337,16 @@ test("a stop that includes the caller's own session runs detached from its turn"
     assert.equal(statSync(output).mode & 0o777, 0o600);
     assert.ok(frontends.every((found) => found.running && !found.received.length));
     const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
-    assert.match(scheduled![2]!, /^'env' .*'-u' 'CODEX_THREAD_ID' .*'WORKSPACE_KIT_DETACHED=1' /);
-    assert.ok(scheduled![2]!.endsWith(`${detached} >'${output}' 2>&1`), scheduled![2]);
+    assert.match(scheduled![2]!, /^env .* -u CODEX_THREAD_ID .* COORDINATION_KIT_DETACHED=1 /);
+    assert.ok(scheduled![2]!.endsWith(`${detached} >${output} 2>&1`), scheduled![2]);
   }
 });
 
 test("a blocked session that stops itself is still recognised", async (t) => {
-  const { frontend, frontends, ports, root, run } = await running(t);
+  const { frontend, frontends, ports, run } = await running(t);
   const { process } = frontend("ada");
   process.cwd = "/elsewhere";
   ports.pid = process.pid!;
-  installKit(root, "workspace-kit");
   const { report } = await run(stop, "--session", "ada");
   assert.equal(report.sessions[0].state, "scheduled");
   assert.ok(frontends.every(({ received }) => !received.length));
@@ -376,17 +376,17 @@ test("a stopped Codex session is asked for its turn again, unless no app server 
 
 test("stop reads the sessions again under the lock", async (t) => {
   const { frontend, ports, run, state } = await running(t);
-  const { ck } = ports;
+  const { crewList } = ports.coordination;
   let reads = 0;
-  ports.ck = (root, args, env) => {
-    if (args.join(" ") === "crew list" && ++reads === 2) {
+  ports.coordination.crewList = () => {
+    if (++reads === 2) {
       // A Codex reset held the lock.
       const member = state.crews[0]!.sessions[2]!;
       member.codexResetFrom.push(member.conversation);
       member.conversation = id(33);
       frontend("ada-3").pane.title = `host | ${id(33).slice(0, 29)}...`;
     }
-    return ck!(root, args, env);
+    return crewList();
   };
   const interrupted: string[] = [];
   ports.codexInterrupt = async (_socket, conversation) => {

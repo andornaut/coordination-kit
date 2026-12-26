@@ -5,17 +5,17 @@ import { join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
-import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
 import { runStart } from "../sessions/start.ts";
-import { runStatus } from "../status.ts";
 import { runStop } from "../sessions/stop.ts";
+import { runStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { callsOf, crew } from "../testing/coordinationKit.ts";
 import { codes, workspace } from "../testing/workspace.ts";
+import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
 
-const readStatus = command(runStatus, "status");
-const start = command(runStart, "start");
-const stop = command(runStop, "stop");
+const readStatus = command(runStatus);
+const start = command(runStart);
+const stop = command(runStop);
 const ROAM = ["--harness", "pi-roam"];
 
 const world = (t: TestContext, settings = {}) =>
@@ -43,7 +43,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
 });
 
 test("the server does not inherit the identity of the session that starts it", (t) => {
-  const bin = mkdtempSync(join(tmpdir(), "workspace-kit-roam-"));
+  const bin = mkdtempSync(join(tmpdir(), "pi-roam-server-"));
   t.onTestFinished(() => rmSync(bin, { recursive: true }));
   writeFileSync(join(bin, "pi-roam"), `#!/bin/sh\nenv >'${join(bin, "env")}'\n`, { mode: 0o755 });
   const PATH = `${bin}:${process.env.PATH}`;
@@ -112,7 +112,7 @@ test("a server that is down, serves another workspace or lost the session blocks
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
-    /pi-roam plugin install '\/kit\/pi-roam' --pi games$/,
+    /pi-roam plugin install "\$\(node \S+ --root \S+ harness extension pi-roam\)" --pi games$/,
   );
   assert.equal((await run(stop, "--session", "ada")).code, 1);
   roam.failure = "missing";
@@ -125,11 +125,11 @@ test("a server that is down, serves another workspace or lost the session blocks
   roam.failure = undefined;
   roam.root = "/other";
   state.crews[0]!.sessions = [];
-  const joins = callsOf(ck, "crew join").length;
+  const joins = callsOf(ck, "joinCrew").length;
   const other = await run(start, "ada", ...ROAM);
   assert.deepEqual(codes(other.report), ["session-not-created"]);
   assert.match(other.report.problems[0].message, /serves the workspace \/other/);
-  assert.equal(callsOf(ck, "crew join").length, joins);
+  assert.equal(callsOf(ck, "joinCrew").length, joins);
 });
 
 test("a session that Pi Roam no longer has is not created again", async (t) => {
@@ -142,7 +142,7 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   assert.equal(roam.sessions.size, 0);
 });
 
-test("a state that Pi Roam reports and Workspace Kit does not know blocks the session", async (t) => {
+test("a state that Pi Roam reports and the kit does not know blocks the session", async (t) => {
   const { roam, run } = world(t);
   await run(start, ...ROAM);
   [...roam.sessions.values()][0]!.state = "starting";
@@ -153,10 +153,10 @@ test("a state that Pi Roam reports and Workspace Kit does not know blocks the se
 });
 
 test("a created session that cannot join its crew is archived", async (t) => {
-  const { ports, roam, run } = world(t);
-  const { ck } = ports;
-  ports.ck = (root, args, env) =>
-    args[1] === "join" ? { status: 1, stderr: "refused" } : ck!(root, args, env);
+  const { ck, roam, run } = world(t);
+  ck.joinCrew = async () => {
+    throw new Error("refused");
+  };
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["session-not-created"]);

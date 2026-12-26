@@ -2,15 +2,18 @@
 // instructions.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 
+import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { shellWord } from "../../core/cli/command.ts";
+import { errorMessage } from "../../core/errors.ts";
 import { moveProblem, writeLaunchSettings } from "../claude/launch.ts";
-import { installCodexPaneHook, setCodexThreadShort } from "../codex/pane.ts";
-import { harnessExtension, joinCrew } from "../coordinationCli.ts";
-import { installedMessaging } from "../delivery/installedKits.ts";
-import { IDENTITY_VARIABLES } from "../delivery/kitProcess.ts";
+import { installCodexPaneHook, type PaneHook, setCodexThreadShort } from "../codex/pane.ts";
+import type { Work } from "../coordination.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
+import { startupInstructions } from "../instructions/startupInstructions.ts";
+import { type MessageReason, sendStartupMessage } from "../instructions/startupMessage.ts";
 import { CHANNEL_SERVER, namePrompt } from "../panes/prompt.ts";
+import { missingTmuxServer } from "../panes/tmux.ts";
 import { launchPiRoam } from "../pi/roam.ts";
-import { frontendFile, writePrivate } from "./privateFile.ts";
 import {
   type Problem,
   problem,
@@ -18,15 +21,12 @@ import {
   ProblemError,
   startCommand,
 } from "../problems.ts";
+import type { Layout, Session, Sleep, StartupMessage, SystemPorts, Tmux } from "../types.ts";
+import { laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
 import { groupingFor } from "./grouping.ts";
 import { groupDirectory, isStopped, launchArgs, unappliedSetting } from "./plan.ts";
-import { quote } from "../panes/shellQuote.ts";
-import { startupInstructions } from "../instructions/startupInstructions.ts";
-import { type MessageReason, sendStartupMessage } from "../instructions/startupMessage.ts";
-import { missingTmuxServer } from "../panes/tmux.ts";
-import type { Layout, Session, Sleep, StartupMessage, Tmux, Work } from "../types.ts";
-import { errorMessage } from "../values.ts";
+import { frontendFile, writePrivate } from "./privateFile.ts";
 
 /** Observe a launched session until it is live or its pane has ended or changed, for about two seconds. */
 async function observeStartup(
@@ -52,22 +52,20 @@ async function observeStartup(
 }
 
 /**
- * The launch configuration of a Claude frontend's wake server, `coordination-kit wake serve`, which
- * holds its wakes while the session is still outside its working directory. It serves the Claude session that
- * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
+ * The launch configuration of a Claude frontend's wake server, `wake serve`, which holds its wakes
+ * while the session is still outside its working directory. It serves the Claude session that starts
+ * it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
 export function wakeServer<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
+  ports: Pick<SystemPorts, "entry">,
   write: boolean,
   session: S,
 ): S & Pick<Session, "channelConfig"> {
   if (session.harness !== "claude") {
     return session;
   }
-  const messaging = installedMessaging(root);
-  if (!("cli" in messaging)) {
-    throw new Error(messaging.reason);
-  }
+  const cli = laterCli(root, ports);
   // Its wakes would start a turn with the instructions and permissions of the launch directory.
   const { launchCwd } = session;
   const holds = launchCwd === undefined ? [] : [launchCwd, groupDirectory(launchCwd)];
@@ -78,7 +76,7 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
         [CHANNEL_SERVER]: {
           command: process.execPath,
           args: [
-            messaging.cli,
+            cli,
             "--root",
             root,
             "wake",
@@ -142,7 +140,7 @@ function windowPlacement(tmux: Tmux, tmuxSession: string, name: string): string[
 }
 
 function prepareCodexPaneHook(
-  root: string,
+  hook: PaneHook,
   pane: string,
   tmux: Tmux,
   clear: boolean,
@@ -151,7 +149,7 @@ function prepareCodexPaneHook(
     if (clear) {
       setCodexThreadShort(tmux, pane, null);
     }
-    installCodexPaneHook(tmux, pane, root);
+    installCodexPaneHook(tmux, pane, hook);
     return undefined;
   } catch (error) {
     // Keep the exact frontend even when an inherited or occupied hook prevents observation.
@@ -165,26 +163,26 @@ function prepareCodexPaneHook(
 }
 
 /** The shell command that a pane runs for SESSION. */
-function launchCommand(session: Session, socket: string | null, root: string): string {
+function launchCommand(session: Session, socket: string, root: string): string {
   const launchEnv = [
     // The tmux server can have the environment of the session that started it.
-    ...IDENTITY_VARIABLES.flatMap((name) => ["-u", name]),
+    ...CALLER_VARIABLES.flatMap((name) => ["-u", name]),
     ...{
       claude: [`CODEX_CONTROL_SOCKET=${socket}`],
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
-      vibe: [`COORDINATION_KIT_ROOT=${root}`, `WORKSPACE_KIT_VIBE_CREW=${session.crew}`],
+      vibe: [`COORDINATION_KIT_ROOT=${root}`, `COORDINATION_KIT_VIBE_CREW=${session.crew}`],
       pi: [`COORDINATION_KIT_ROOT=${root}`],
       "pi-roam": [],
     }[session.harness],
   ];
-  const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(quote).join(" ");
+  const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(shellWord).join(" ");
   // Vibe's session_start hook may run before the launcher gets its pane ID. Mark its scope
   // in the pane shell before exec so the native hook can verify the actual owner.
   const beforeLaunch =
     session.harness === "vibe"
       ? Object.entries(paneMarkers(session)).map(
           ([key, value]) =>
-            `tmux set-option -p -t "$TMUX_PANE" ${quote(`@${key}`)} ${quote(value)}`,
+            `tmux set-option -p -t "$TMUX_PANE" ${shellWord(`@${key}`)} ${shellWord(String(value))}`,
         )
       : [];
   return [
@@ -225,9 +223,9 @@ function openWindow(session: Session, tmux: Tmux, command: string): string {
 
 export function launchSession(
   session: Session,
-  socket: string | null,
+  socket: string,
   tmux: Tmux,
-  root: string,
+  hook: PaneHook,
 ): Session {
   if (session.state === "live") {
     if (session.missingMarkers) {
@@ -235,7 +233,7 @@ export function launchSession(
     }
     const hookReason =
       session.harness === "codex" && session.threadTitleConfigured && session.pane
-        ? prepareCodexPaneHook(root, session.pane, tmux, false)
+        ? prepareCodexPaneHook(hook, session.pane, tmux, false)
         : undefined;
     return {
       ...session,
@@ -246,7 +244,7 @@ export function launchSession(
   if (!isStopped(session)) {
     throw new Error(`${session.name}: ${session.reason}`);
   }
-  const command = launchCommand(session, socket, root);
+  const command = launchCommand(session, socket, hook.root);
   let pane = String(session.pane);
   if (session.state === "dead") {
     // -k ends the idle shell that the session's frontend left in its pane.
@@ -265,7 +263,7 @@ export function launchSession(
   }
   markPane({ ...session, pane }, tmux);
   const hookReason =
-    session.harness === "codex" ? prepareCodexPaneHook(root, pane, tmux, true) : undefined;
+    session.harness === "codex" ? prepareCodexPaneHook(hook, pane, tmux, true) : undefined;
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
   tmux(["set-option", "-w", "-t", pane, "allow-rename", "off"]);
   return {
@@ -310,7 +308,7 @@ export function sessionProblems(
   }
   if (state !== "live") {
     try {
-      wakeServer({ root: crewList.root, stateDir }, false, session);
+      wakeServer({ root: crewList.root, stateDir }, ports, false, session);
     } catch (error) {
       problems.push(problem("wake-server-invalid", errorMessage(error), name));
     }
@@ -322,7 +320,7 @@ export function sessionProblems(
   return problems;
 }
 
-const RECORD_CHANGED = "The session's record in Coordination Kit changed; retry";
+const RECORD_CHANGED = "The session's record changed; retry";
 /** The reason for a session that does not run. */
 export const NOT_RUNNING = "The session does not run";
 
@@ -332,25 +330,25 @@ const notSent = (reason: string): StartupMessage => ({ id: "unknown", state: "no
  * Send the session NAME its startup instructions when it is live as its settings say. A failure is the
  * reason why they were not sent, so that it does not cost the report of the other sessions.
  */
-export function sendInstructions(
+export async function sendInstructions(
   context: SessionContext,
   name: string,
   work: Work,
   reason: MessageReason,
-): StartupMessage {
+): Promise<StartupMessage> {
   try {
-    return sendVerified(context, name, work, reason);
+    return await sendVerified(context, name, work, reason);
   } catch (error) {
     return notSent(errorMessage(error));
   }
 }
 
-function sendVerified(
+async function sendVerified(
   context: SessionContext,
   name: string,
   work: Work,
   reason: MessageReason,
-): StartupMessage {
+): Promise<StartupMessage> {
   const { crewList, ports } = context;
   const session = observeCurrent(context, name);
   if (!session) {
@@ -365,7 +363,7 @@ function sendVerified(
 }
 
 /** Whether an attempt to send a session's instructions did not store them. */
-export const isUnsent = (startupMessage: StartupMessage | undefined): boolean =>
+const isUnsent = (startupMessage: StartupMessage | undefined): boolean =>
   startupMessage !== undefined && ["not-sent", "unverified"].includes(startupMessage.state);
 
 /** The problem of the session NAME when its instructions were not stored. A repeat sends them once. */
@@ -380,7 +378,7 @@ export function unsentProblems(
   const rest =
     reason === NOT_RUNNING
       ? `the session does not run. Run ${startCommand(name)}, which sends them`
-      : `${reason}. Run workspace-kit instruct --session ${name}`;
+      : `${reason}. Run crew instruct --session ${name}`;
   return [problem("instructions-not-sent", `startup instructions not sent: ${rest}`, name)];
 }
 
@@ -399,7 +397,8 @@ export async function instructMoved(
 ): Promise<StartupMessage> {
   let startupMessage: StartupMessage = { id: "unknown", state: "not-sent" };
   for (let attempt = 0; attempt < INSTRUCTION_ATTEMPTS; attempt++) {
-    startupMessage = sendInstructions(context, name, work, reason);
+    // eslint-disable-next-line no-await-in-loop
+    startupMessage = await sendInstructions(context, name, work, reason);
     if (startupMessage.state !== "not-sent") {
       break;
     }
@@ -424,7 +423,7 @@ const endedReason = (name: string, pane: string | undefined): string =>
  * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it. The
  * result is `live`, or `blocked` with a reason. A Claude session that starts in another directory or
  * registers with Remote Control gets its instructions later; see reachWorkingDirectory in
- * claude-start.ts.
+ * claude/start.ts.
  */
 export async function launchPlanned(
   context: SessionContext,
@@ -448,16 +447,16 @@ export async function launchPlanned(
   const served = planned.harness === "pi-roam";
   if (planned.state !== "live" || (served && create)) {
     // Before the join, because a launch without it cannot be verified.
-    const extension = planned.harness === "pi" ? harnessExtension(ports, root, "pi") : undefined;
+    const extension = planned.harness === "pi" ? ports.coordination.piExtension() : undefined;
     // Also before the join, so that a configuration that cannot be written leaves the crew as it was.
     const configured = served
       ? planned
-      : wakeServer({ root, stateDir }, true, {
+      : wakeServer({ root, stateDir }, ports, true, {
           ...planned,
           ...(create ? { create } : {}),
           ...(extension ? { extension } : {}),
         });
-    work = joinCrew(ports, root, planned);
+    work = await ports.coordination.joinCrew(planned);
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
@@ -472,7 +471,7 @@ export async function launchPlanned(
   }
   const result = served
     ? launchPiRoam(ports, crewList, settings, target, create)
-    : launchSession(target, codexControlSocket, tmux, root);
+    : launchSession(target, codexControlSocket, tmux, { cli: laterCli(root, ports), root });
   const launched = result.action === "started";
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
   const observe = () => observeCurrent(context, name);
@@ -482,7 +481,7 @@ export async function launchPlanned(
       : observe();
   const live = observed?.state === "live";
   const grouped =
-    live && observed.pane === result.pane && observed.harness === "codex" && codexControlSocket
+    live && observed.pane === result.pane && observed.harness === "codex"
       ? await groupingFor("codex").apply(context, observed)
       : undefined;
   const ended = launched && observed !== undefined && isStopped(observed);
@@ -500,7 +499,7 @@ export async function launchPlanned(
           work,
           startupMessage: moving
             ? notSent("The session was not ready in its working directory")
-            : sendInstructions(context, name, work, context.launchReason),
+            : await sendInstructions(context, name, work, context.launchReason),
         }
       : {}),
     ...(live ? {} : { reason }),

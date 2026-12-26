@@ -1,12 +1,12 @@
 // Pi's start. Pi blanks its command line, so only the proof that Coordination Kit's extension records
 // shows which session a pane runs, and that extension loads after Pi's question whether to trust the
 // project.
+import { errorMessage } from "../../core/errors.ts";
+import { sendKeys } from "../panes/tmux.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
 import { isStopped } from "../sessions/plan.ts";
-import { sendKeys } from "../panes/tmux.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Session } from "../types.ts";
-import { errorMessage } from "../values.ts";
 
 const TITLE = "Trust project folder?";
 const BODY =

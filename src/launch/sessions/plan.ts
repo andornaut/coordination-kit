@@ -1,23 +1,23 @@
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 
+import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { codexTitleMatches } from "../codex/title.ts";
-import { CONVERSATION_ID, sessionEntry } from "../coordinationCli.ts";
+import type { CrewList, SessionEntry } from "../coordination.ts";
+import { sessionEntry } from "../crewList.ts";
 import { CHANNEL_SERVER } from "../panes/prompt.ts";
 import { restartCommand, startCommand } from "../problems.ts";
 import type {
-  CrewList,
-  Harness,
   Pane,
   PermissionMode,
   ProcessInfo,
   Session,
-  SessionEntry,
   SessionSettings,
   SessionState,
 } from "../types.ts";
+import { workspaceLayout } from "../workspace.ts";
 
-/** The marker of a pane that Workspace Kit launched for this session and conversation. */
+/** The marker of a pane that a launch made for this session and conversation. */
 export function marker(name: string, harness: string, conversation: string): string {
   return `session-${createHash("sha256")
     .update(JSON.stringify([name, harness, conversation]))
@@ -26,7 +26,7 @@ export function marker(name: string, harness: string, conversation: string): str
 }
 
 /**
- * Whether Workspace Kit launched PANE for the session NAME. The marker can name another of its
+ * Whether a launch made PANE for the session NAME. The marker can name another of its
  * CONVERSATIONS than the pane does, when a change of the markers was cut off.
  */
 export function managedPane(
@@ -53,7 +53,7 @@ export function managedPane(
  * in this directory exclude them.
  */
 export const groupDirectory = (launchCwd: string): string =>
-  resolve(launchCwd, ".workspace-kit/group");
+  `${workspaceLayout({ root: launchCwd }).stateDir}/group`;
 
 /**
  * Why `/cd CWD` cannot name a working directory, or null. Claude documents no quoting for `/cd`, so only
@@ -83,7 +83,7 @@ export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id
 
 // The harnesses start without --add-dir: an added directory in another repository raises a Claude
 // directory-trust prompt, and Codex resume rejects the flag.
-export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
+export function launchArgs(session: LaunchTarget, socket: string): string[] {
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
     return [
@@ -176,7 +176,7 @@ export function unappliedSetting(
 ): string | null {
   const restart = `run ${restartCommand(name)}`;
   if (harness === "claude" && settings.claude.remoteControl && !remoteRequested) {
-    return `runs without Remote Control, which workspace-kit.json turns on. To apply it, ${restart}`;
+    return `runs without Remote Control, which the launch settings turn on. To apply it, ${restart}`;
   }
   if (harness === "codex" && !remoteRequested) {
     return `is not connected to the Codex control socket. To connect it, ${restart}`;
@@ -191,7 +191,7 @@ export function unappliedSetting(
 export const isStopped = ({ state }: Pick<Session, "state">): boolean =>
   state === "dead" || state === "missing";
 
-/** Session fields Workspace Kit uses internally and leaves out of reports. */
+/** The session fields that reports leave out. */
 const INTERNAL_FIELDS = new Set([
   "created",
   "busy",
@@ -249,7 +249,7 @@ function requestedMode(bypass: boolean, auto: boolean): PermissionMode | null {
  * The frontend that the command line ARGV runs, or null. Only the exact options that open a conversation
  * identify it.
  */
-export function identity(socket: string | null, argv: string[]): FrontendIdentity | null {
+export function identity(socket: string, argv: string[]): FrontendIdentity | null {
   const binary = argv[0]?.split("/").at(-1);
   if (binary === "claude") {
     const index =
@@ -272,7 +272,7 @@ export function identity(socket: string | null, argv: string[]): FrontendIdentit
     const fresh = optionValue(argv, "--session-id");
     const resume = optionValue(argv, "--resume");
     const id = fresh ?? resume;
-    if ((fresh && resume) || !id || !CONVERSATION_ID.test(id)) {
+    if ((fresh && resume) || !id || !CONVERSATION_ID_PATTERN.test(id)) {
       return null;
     }
     const approval = optionValue(argv, "--approval-policy");
@@ -463,7 +463,7 @@ function sessionOutcome(
     return blocked(
       harness === "vibe"
         ? "Vibe's identity hooks have not verified the session. Set them up as " +
-            "https://github.com/andornaut/workspace-kit/blob/main/docs/guides/operations.md says"
+            "https://github.com/andornaut/coordination-kit/blob/main/docs/guides/run-sessions.md says"
         : harness === "pi"
           ? "Coordination Kit's extension has not verified the Pi session. Inspect its pane"
           : "Live pane identity is ambiguous. Inspect the pane",

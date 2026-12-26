@@ -2,10 +2,11 @@
 // store.
 import type { LaunchConfig } from "../core/configuration/launch.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
+import type { CrewEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { type Problem, problem } from "./problems.ts";
-import type { CrewEntry, Ports, SessionEntry } from "./types.ts";
+import type { SystemPorts } from "./types.ts";
 import { workspaceSettings } from "./workspaceSettings.ts";
 
 /** What `check` knows of a root: its apps by ID, crews by address and sessions by name. */
@@ -21,7 +22,7 @@ export interface CheckedCrews {
  * addresses, and when delivery is configured, Delivery Kit's version and its own `check`.
  */
 export function checkSessions(
-  ports: Pick<Ports, "dk" | "env">,
+  ports: Pick<SystemPorts, "dk" | "env">,
   crewList: CheckedCrews,
   launch: LaunchConfig,
 ): { problems: Problem[]; warnings: Problem[] } {

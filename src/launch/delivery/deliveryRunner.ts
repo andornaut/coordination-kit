@@ -1,27 +1,21 @@
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
-import { deliveryCli, installedCli } from "./installedKits.ts";
-import { jsonArgs, kitRefusal, operatorEnv, processFailure, runKit } from "./kitProcess.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { isRecord, type Json } from "../../core/validate.ts";
+import type { CrewEntry, CrewList } from "../coordination.ts";
 import { normaliseProblems, type Problem, problem } from "../problems.ts";
-import type {
-  CrewEntry,
-  CrewList,
-  DkPort,
-  Env,
-  Json,
-  Ports,
-  ProcessResult,
-  WorkspaceSettings,
-} from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import type { DkPort, Env, ProcessResult, SystemPorts, WorkspaceSettings } from "../types.ts";
+import { deliveryCli, installedCli } from "./installedKits.ts";
+import { kitRefusal, processFailure, runKit } from "./kitProcess.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
 // no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
 // configuration.
 function runnerEnv(base: Env): Env {
-  const env = operatorEnv(base);
+  const env = withoutCaller(base);
   delete env.DELIVERY_KIT_ROOT;
   delete env.COORDINATION_KIT_ROOT;
   delete env.SSH_AUTH_SOCK;
@@ -118,7 +112,7 @@ type DeliveryCheck = { report: Json; problems: Problem[]; warnings: Problem[] } 
  * the problems of the root and its apps. Returns null for any other output.
  */
 function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | null {
-  if (!isObject(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.apps)) {
+  if (!isRecord(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.apps)) {
     return null;
   }
   const problems = normaliseProblems(raw.problems);
@@ -127,10 +121,10 @@ function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | 
     return null;
   }
   for (const app of raw.apps as unknown[]) {
-    const appProblems = isObject(app) ? normaliseProblems(app.problems) : null;
-    const appWarnings = isObject(app) ? normaliseProblems(app.warnings) : null;
+    const appProblems = isRecord(app) ? normaliseProblems(app.problems) : null;
+    const appWarnings = isRecord(app) ? normaliseProblems(app.warnings) : null;
     if (
-      !isObject(app) ||
+      !isRecord(app) ||
       typeof app.appId !== "string" ||
       appProblems === null ||
       appWarnings === null
@@ -149,7 +143,7 @@ function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | 
  * or {error} when the call fails, exits other than 0 or 1, or prints no report whose `ok`
  * matches the exit. Delivery Kit also exits 1 on a runtime error, with no report on stdout.
  */
-export function deliveryCheck(ports: Ports, root: string): DeliveryCheck {
+export function deliveryCheck(ports: Pick<SystemPorts, "dk" | "env">, root: string): DeliveryCheck {
   const dk = ports.dk ?? workspaceDk(root, 30000);
   const env = runnerEnv(ports.env ?? process.env);
   let result: ProcessResult;
@@ -177,7 +171,7 @@ function isRunnerPid(pid: unknown): pid is number {
   return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
 }
 
-/** The root runner fields Workspace Kit reads from Delivery Kit status. */
+/** The root runner fields that are read from Delivery Kit status. */
 interface RunnerStatus {
   /** Derived from the root runner's `status`, "running" or "not running". */
   running: boolean;
@@ -191,9 +185,9 @@ interface RunnerStatus {
 
 /** The root runner of the STATUS that `delivery-kit status` reports. */
 function rootRunner(status: unknown): RunnerStatus {
-  const runner = isObject(status) ? status.runner : undefined;
+  const runner = isRecord(status) ? status.runner : undefined;
   if (
-    !isObject(runner) ||
+    !isRecord(runner) ||
     (runner.status !== "running" && runner.status !== "not running") ||
     typeof runner.runnerLockHeld !== "boolean"
   ) {
@@ -203,7 +197,7 @@ function rootRunner(status: unknown): RunnerStatus {
 }
 
 function startReceiptPid(receipt: unknown): number | null {
-  return isObject(receipt) &&
+  return isRecord(receipt) &&
     receipt.schema === 1 &&
     receipt.started === true &&
     receipt.method === "spawn" &&
@@ -246,7 +240,7 @@ export interface RunnerResult {
 }
 
 function stopReceiptResult(receipt: unknown): RunnerResult | null {
-  if (!isObject(receipt) || receipt.schema !== 1 || receipt.stopped !== true) {
+  if (!isRecord(receipt) || receipt.schema !== 1 || receipt.stopped !== true) {
     return null;
   }
   if (receipt.method === "none" && receipt.pid === null) {
@@ -267,7 +261,8 @@ function currentRunnerPid(status: RunnerStatus): number | null {
 
 /** Run the Delivery Kit installed at the workspace root. A missing install fails each call. */
 export function workspaceDk(root: string, timeout = 300000): DkPort {
-  return (args, env) => runKit(installedCli(root, deliveryCli), jsonArgs(args), env, timeout);
+  return (args, env) =>
+    runKit(installedCli(root, deliveryCli), ["--format", "json", ...args], env, timeout);
 }
 
 function parseDkResult(args: string[], result: ProcessResult): unknown {
@@ -368,7 +363,7 @@ function stopProblems(result: ProcessResult): string | null {
   }
   try {
     const receipt: unknown = JSON.parse(result.stdout ?? "");
-    const problems = isObject(receipt) ? normaliseProblems(receipt.problems) : null;
+    const problems = isRecord(receipt) ? normaliseProblems(receipt.problems) : null;
     return problems?.length
       ? problems
           .map(({ message, subject }) => (subject ? `${subject}: ${message}` : message))
@@ -437,7 +432,7 @@ export interface AppDelivery {
 }
 
 function deliveryOutcome(delivery: unknown) {
-  const fields = isObject(delivery) ? delivery : {};
+  const fields = isRecord(delivery) ? delivery : {};
   const pushSha = deliverySha(fields.pushSha);
   const lastDeployedSha = deliverySha(fields.lastDeployedSha);
   if (pushSha === null && lastDeployedSha === null) {
@@ -488,7 +483,7 @@ function observeRunner(runner: RunnerStatus) {
  * {status: "unavailable", reason} when the call or its output fails.
  */
 export function deliveryDiagnostics(
-  ports: Ports,
+  ports: SystemPorts,
   root: string,
 ): { runner: Json; apps: AppDelivery[] } {
   const env = runnerEnv(ports.env ?? process.env);
@@ -496,16 +491,16 @@ export function deliveryDiagnostics(
     const status = dkStatus({ dk: ports.dk ?? workspaceDk(root, 3000) }, root, env);
     const runner = observeRunner(rootRunner(status));
     const apps: unknown[] =
-      isObject(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
+      isRecord(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
     return {
       runner,
       apps: apps
-        .filter((entry) => isObject(entry) && typeof entry.appId === "string")
+        .filter((entry) => isRecord(entry) && typeof entry.appId === "string")
         .map((entry): AppDelivery => {
           const { appId, control, delivery, deliveryMode, initialEnabled, nextDelivery } =
             entry as Json;
           const desired =
-            isObject(control) && isObject(control.desired) ? control.desired.state : null;
+            isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
           const outcome = deliveryOutcome(delivery);
           return {
             app: appId as string,

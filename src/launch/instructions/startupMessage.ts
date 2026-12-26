@@ -1,19 +1,20 @@
 // The message that carries a session's startup instructions. The first copy in a conversation is whole.
 // Later ones hold only what changed, because a resumed conversation has the earlier copy.
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
-import { workspaceLayout } from "../coordinationCli.ts";
+import { sha256Hex } from "../../core/ids.ts";
+import type { CrewList } from "../coordination.ts";
 import { writePrivate } from "../sessions/privateFile.ts";
+import type { Ports, Session, StartupInstructions, StartupMessage } from "../types.ts";
+import { workspaceLayout } from "../workspace.ts";
 import { CREW_LINE, crewLine, queueStartupMessage } from "./startupInstructions.ts";
-import type { CrewList, Ports, Session, StartupInstructions, StartupMessage } from "../types.ts";
 
 const REASONS = {
-  start: "Workspace Kit started or resumed this session.",
-  restart: "Workspace Kit restarted this session with workspace-kit restart.",
+  start: "This session was started or resumed.",
+  restart: "This session was restarted with crew restart.",
   crew: "The sessions of your crew changed.",
-  move: "Workspace Kit moved this session to its working directory.",
+  move: "This session was moved to its working directory.",
   clear: "This conversation replaced the session's earlier one.",
   request: "Sent on request to a running session. It was not restarted.",
 };
@@ -69,13 +70,13 @@ export function crewChanged(
 }
 
 /** Send SESSION its startup instructions, or the message that already carried this text. */
-export function sendStartupMessage(
+export async function sendStartupMessage(
   ports: Ports,
   crewList: CrewList,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
   reason: MessageReason,
-): StartupMessage {
+): Promise<StartupMessage> {
   const { root, stateDir } = workspaceLayout(crewList);
   const directory = resolve(stateDir, "startup-instructions");
   const { conversation } = session;
@@ -110,8 +111,8 @@ export function sendStartupMessage(
       }
     }
   }
-  const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
-  const startupMessage = queueStartupMessage(ports, root, session, { path, hash });
+  const hash = sha256Hex(readFileSync(path));
+  const startupMessage = await queueStartupMessage(ports, root, session, { path, hash });
   if (
     startupMessage.state !== "unverified" &&
     (!existsSync(sent) || readFileSync(sent, "utf8") !== text)

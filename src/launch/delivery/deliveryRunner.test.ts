@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
+import type { DkPort } from "../types.ts";
 import {
   deliveryCheck,
   deliveryDiagnostics,
@@ -12,8 +14,6 @@ import {
   stopManagedRunner,
   workspaceDk,
 } from "./deliveryRunner.ts";
-import { RUNNER, runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
-import type { DkPort } from "../types.ts";
 
 // Real Delivery Kit 31.0.0 output, with Coordination Kit 32.2.0, for one throwaway root at
 // /workspace whose app qual at /workspace/app delivers. dk-check-problem and
@@ -346,7 +346,7 @@ test("startup requires an exact receipt and the same running PID with its lock",
 });
 
 test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
+  const dir = mkdtempSync(join(tmpdir(), "delivery-kit-"));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const dk = workspaceDk(dir, 30000);
   assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);

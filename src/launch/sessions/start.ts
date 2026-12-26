@@ -1,8 +1,11 @@
-// `workspace-kit start`: resume the sessions of the selected crews, and with --harness also create the
-// missing ones. A start of the whole workspace also starts a managed Delivery Kit runner. Paused wakes
+// `crew start`: resume the sessions of the selected crews, and with --harness also create the missing
+// ones. A start of the whole workspace also starts a managed Delivery Kit runner. Paused wakes
 // resume once every started session and the runner are verified.
 import { randomUUID } from "node:crypto";
 
+import { errorMessage } from "../../core/errors.ts";
+import type { Json } from "../../core/validate.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { settleClaude, unfinishedClaude } from "../claude/start.ts";
 import {
   codexDirectories,
@@ -11,24 +14,15 @@ import {
   untrustedByCodex,
 } from "../codex/start.ts";
 import { startCodexServer, startCodexThread } from "../codex/thread.ts";
-import { workspaceRoot } from "../commandLine.ts";
+import type { CrewCheckReport, CrewList, LeadChange, SessionEntry } from "../coordination.ts";
 import {
-  codexSocket,
-  crewCheck,
   crewEntry,
-  joinCrew,
   launchDecision,
-  type LeadChange,
   namedCrews,
-  readCrewList,
   selectedSessions,
   sessionEntry,
-  transferLead,
-  type WakeControl,
-  wakeControl,
   workOf,
-  workspaceLayout,
-} from "../coordinationCli.ts";
+} from "../crewList.ts";
 import {
   assertNotifyAddresses,
   type RunnerPorts,
@@ -37,11 +31,25 @@ import {
   startManagedRunner,
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
-import { blockedProblems, type LifecycleReport, printLifecycle } from "./lifecycleReport.ts";
+import { crewChanged, type MessageReason } from "../instructions/startupMessage.ts";
 import { piRoam, roamProject, startPiRoam } from "../pi/roam.ts";
 import { settlePi } from "../pi/start.ts";
 import { type Problem, problem, type ProblemCode, problemCodeOf } from "../problems.ts";
-import { pruneConversations } from "./prune.ts";
+import type { Report } from "../report.ts";
+import type {
+  Env,
+  LastRegroup,
+  Ports,
+  RoamRequest,
+  Session,
+  SessionSettings,
+  StartRequest,
+  StartResult,
+  TransferRequest,
+  WorkspaceSettings,
+} from "../types.ts";
+import { workspaceLayout } from "../workspace.ts";
+import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { type SessionContext, sessionContext } from "./context.ts";
 import {
   CODEX_NOT_IDLE,
@@ -51,30 +59,12 @@ import {
   unverifiedGroupProblems,
 } from "./grouping.ts";
 import { launchPlanned, sendInstructions, unsentProblems } from "./launch.ts";
+import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
-import { crewChanged, type MessageReason } from "../instructions/startupMessage.ts";
+import { pruneConversations } from "./prune.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
-import type {
-  CrewCheckReport,
-  CrewList,
-  Env,
-  Harness,
-  Json,
-  LastRegroup,
-  Ports,
-  Request,
-  RoamRequest,
-  Session,
-  SessionEntry,
-  SessionSettings,
-  StartRequest,
-  StartResult,
-  WorkspaceSettings,
-} from "../types.ts";
-import { errorMessage } from "../values.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
-import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
 /**
  * Launch the session NAME, or keep it when it is live. CHECK is the crew check before the launch, and
@@ -159,10 +149,15 @@ async function addSession(
   let conversation: string = randomUUID();
   if (harness === "codex") {
     const { base, codexNativeCwd } = crewEntry(crewList, crew);
-    const socket = codexSocket(crewList);
     await trustCodex(ports, crewList, crew, trust);
-    conversation = await (ports.codexThreadStart ?? startCodexThread)(socket, codexNativeCwd, base);
+    conversation = await (ports.codexThreadStart ?? startCodexThread)(
+      crewList.codexControlSocket,
+      codexNativeCwd,
+      base,
+    );
   }
+  const join = async () =>
+    (await ports.coordination.joinCrew({ conversation, crew, harness })).name;
   if (harness === "pi-roam") {
     const entry = crewEntry(crewList, crew);
     const ask = (request: RoamRequest) => piRoam(ports, crewList, settings, request);
@@ -175,14 +170,14 @@ async function addSession(
     });
     conversation = String(session);
     try {
-      return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
+      return await join();
     } catch (error) {
       // A session outside every crew would stay in Pi Roam.
       ask({ op: "archive", session: conversation });
       throw error;
     }
   }
-  return joinCrew(ports, crewList.root, { conversation, crew, harness }).name;
+  return join();
 }
 
 /** Add a session of HARNESS to each of CREWS that has none. */
@@ -218,13 +213,12 @@ async function fillCrews(
 }
 
 /** Make the session of HARNESS the lead of each of CREWS where REPORT has it live. Others keep theirs. */
-function changeLeads(
-  ports: Ports,
-  crewList: CrewList,
+async function changeLeads(
+  { coordination }: Ports,
   crews: string[],
   harness: Harness,
   report: StartResult[],
-): { leads: LeadChange[]; problems: Problem[] } {
+): Promise<{ leads: readonly LeadChange[]; problems: Problem[] }> {
   const kept = (names: string[], reason: string) =>
     names.map((crew) =>
       problem("lead-not-changed", `the lead of the crew did not change: ${reason}`, crew),
@@ -234,28 +228,36 @@ function changeLeads(
   );
   const problems = kept(
     crews.filter((crew) => !live.includes(crew)),
-    `its ${harness} session is not live`,
+    `its ${harness} session is not live. Run crew transfer again once it is`,
   );
   if (!live.length) {
     return { leads: [], problems };
   }
   try {
-    return { leads: transferLead(ports, crewList.root, live, harness), problems };
+    return { leads: await coordination.transferLead(live, harness), problems };
   } catch (error) {
     return { leads: [], problems: [...problems, ...kept(live, errorMessage(error))] };
   }
 }
 
 /** Tell the live sessions of CREWS whose crew has other sessions than their last message named. */
-function tellCrews(context: SessionContext, crews: string[], check: CrewCheckReport): Problem[] {
+async function tellCrews(
+  context: SessionContext,
+  crews: string[],
+  check: CrewCheckReport,
+): Promise<Problem[]> {
   const { crewList } = context;
-  return crews
+  const names = crews
     .flatMap((crew) => crewEntry(crewList, crew).sessions)
     .filter((name) => crewChanged(crewList, sessionEntry(crewList, name)))
-    .filter((name) => context.observe(name)?.state === "live")
-    .flatMap((name) =>
-      unsentProblems(name, sendInstructions(context, name, workOf(check, name), "crew")),
-    );
+    .filter((name) => context.observe(name)?.state === "live");
+  const problems: Problem[] = [];
+  for (const name of names) {
+    // eslint-disable-next-line no-await-in-loop
+    const sent = await sendInstructions(context, name, workOf(check, name), "crew");
+    problems.push(...unsentProblems(name, sent));
+  }
+  return problems;
 }
 
 /** A problem, which blocks nothing, for each of RESULTS that has a REASON. */
@@ -271,10 +273,8 @@ const notices = (
   });
 
 /** Schedule the regroup of a session that a turn kept from it. A failure is reported as its regroup. */
-function scheduleBusy(
-  { crewList, ports, stateDir }: SessionContext,
-  result: StartResult,
-): StartResult {
+function scheduleBusy(context: SessionContext, result: StartResult): StartResult {
+  const { crewList, ports, stateDir } = context;
   if (!result.busy) {
     return result;
   }
@@ -285,7 +285,7 @@ function scheduleBusy(
     reason: result.harness === "codex" ? CODEX_NOT_IDLE : "The session was busy during start",
   };
   try {
-    scheduleRegroup(ports.tmux, crewList.root, result.name);
+    scheduleRegroup(context, result.name);
     recordRegroup(stateDir, sessionEntry(crewList, result.name).conversation, regroup);
     return { ...result, regroup };
   } catch (error) {
@@ -293,14 +293,27 @@ function scheduleBusy(
   }
 }
 
-/** Run a parsed `start` and return its exit code. */
-export async function runStart(ports: Ports, request: Request): Promise<number> {
-  const root = workspaceRoot(ports.env ?? process.env, request);
-  const settings = readWorkspaceSettings(root);
-  const report = await withWorkspaceLifecycle(workspaceLayout({ root }), () =>
-    startSessions(ports, root, settings, request),
+/** Start the sessions that REQUEST selects, and create those that its harness lacks. */
+export async function runStart(ports: Ports, request: StartRequest): Promise<Report> {
+  const settings = readWorkspaceSettings(request.root);
+  return lifecycleReport(
+    await withWorkspaceLifecycle(workspaceLayout(request), () =>
+      startSessions(ports, settings, request),
+    ),
   );
-  return printLifecycle(ports, request, report);
+}
+
+/** Start the session of a harness in each crew of REQUEST, and make those that are live the lead. */
+export async function runTransfer(
+  ports: Ports,
+  { addresses, harness, root }: TransferRequest,
+): Promise<{ leads: readonly LeadChange[]; report: Report }> {
+  const settings = readWorkspaceSettings(root);
+  const request = { addresses, harness, names: [], root, trust: [] };
+  const { leads = [], ...started } = await withWorkspaceLifecycle(workspaceLayout({ root }), () =>
+    startSessions(ports, settings, request, "start", harness),
+  );
+  return { leads, report: lifecycleReport(started) };
 }
 
 /** The directories of CREW that HARNESS can ask to trust. */
@@ -342,7 +355,7 @@ async function serveHarnesses(
   const trusts = new Map<Harness, Trust>();
   const unserved = new Map<Harness, string>();
   for (const harness of harnesses) {
-    const trust = new Trust(ask, before.root, request, harness, directoriesOf(harness));
+    const trust = new Trust(ask, ports, request, harness, directoriesOf(harness));
     trusts.set(harness, trust);
     try {
       startServer(ports, settings, harness, env);
@@ -427,51 +440,47 @@ async function resumeWakes(
   names: string[],
   runner: RunnerResult | null,
   runnerPorts: RunnerPorts,
-  wake: WakeControl,
 ): Promise<{ wakes: Json; problems: Problem[] }> {
   try {
     const ready = (session: Session) =>
       session.state === "live" && unappliedSetting(settings, session) === null;
-    if (!observeSessions(readCrewList(ports, root), settings, ports, names).every(ready)) {
+    if (!observeSessions(ports.coordination.crewList(), settings, ports, names).every(ready)) {
       throw new Error("Could not verify that every started session is live");
     }
     if (runner && !runnerVerified(runnerPorts, root, runner.pid)) {
       throw new Error("Could not verify the Delivery Kit runner");
     }
-    wake.set(false);
+    await ports.coordination.setWakesPaused(false);
     return { wakes: { paused: false, resumed: true }, problems: [] };
   } catch (error) {
     const reason = errorMessage(error);
     return {
       wakes: { paused: true, resumed: false, reason },
       problems: [
-        problem(
-          "wakes-not-resumed",
-          `not resumed: ${reason}. Run workspace-kit start again`,
-          "wakes",
-        ),
+        problem("wakes-not-resumed", `not resumed: ${reason}. Run crew start again`, "wakes"),
       ],
     };
   }
 }
 
 /**
- * Start the sessions that REQUEST selects, and create those that its harness lacks. The caller holds the
- * lifecycle lock. It is also the recovery after a crash, so it relies on no record of an earlier process.
+ * As runStart, under the lifecycle lock of the caller. It is also the recovery after a crash, so it
+ * relies on no record of an earlier process. The sessions of the harness LEAD become the leads.
  */
 export async function startSessions(
   ports: Ports,
-  root: string,
   settings: WorkspaceSettings,
   request: StartRequest,
   launchReason: MessageReason = "start",
-): Promise<LifecycleReport<StartResult>> {
+  lead?: Harness,
+): Promise<LifecycleReport<StartResult> & { leads?: readonly LeadChange[] }> {
+  const { coordination } = ports;
+  const { root } = request;
   const env = ports.env ?? process.env;
   // Only a start of the whole workspace manages the runner.
   const whole = !request.addresses.length && !request.names.length;
-  const wake = wakeControl(ports, root);
   // Read under the lock, so that two starts do not both add a session.
-  const before = readCrewList(ports, root);
+  const before = coordination.crewList();
   const crews = namedCrews(before, request).map(({ address }) => address);
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (crewList: CrewList) =>
@@ -501,7 +510,7 @@ export async function startSessions(
     harnesses,
     directoriesOf,
   );
-  const wakesWerePaused = wake.paused();
+  const wakesWerePaused = coordination.wakesPaused();
   const { added, problems: notCreated } =
     request.harness === undefined
       ? { added: new Set<string>(), problems: [] }
@@ -513,12 +522,12 @@ export async function startSessions(
           trusts.get(request.harness)!,
           settings,
         );
-  const crewList = added.size ? readCrewList(ports, root) : before;
+  const crewList = added.size ? coordination.crewList() : before;
   pruneConversations(crewList);
   const context = sessionContext(ports, settings, crewList, launchReason);
   const sessions = added.size ? select(crewList) : existing;
   const names = sessions.map(({ name }) => name);
-  const check = crewCheck(ports, root, crews);
+  const check = await coordination.crewCheck(crews);
   const launched = await launchSessions(context, check, sessions, added, trusts, unserved);
   const settled = await settleClaude(context, launched, trusts);
   const runnerPorts: RunnerPorts = { dk: ports.dk ?? workspaceDk(root), env };
@@ -528,17 +537,14 @@ export async function startSessions(
       : null;
   // After the launches and the runner, because a scheduled regroup waits a bounded time for the lock.
   const report = settled.map((result) => scheduleBusy(context, result));
-  const change =
-    request.lead && request.harness !== undefined
-      ? changeLeads(ports, crewList, crews, request.harness, report)
-      : null;
+  const change = lead === undefined ? null : await changeLeads(ports, crews, lead, report);
   const led = change?.leads.length
-    ? sessionContext(ports, settings, readCrewList(ports, root), launchReason)
+    ? sessionContext(ports, settings, coordination.crewList(), launchReason)
     : context;
   const problems = [
     ...startProblems(report, notCreated, runner),
     ...(change?.problems ?? []),
-    ...tellCrews(led, crews, check),
+    ...(await tellCrews(led, crews, check)),
   ];
   let wakes: Json = { paused: wakesWerePaused, resumed: false };
   const blocked =
@@ -546,12 +552,12 @@ export async function startSessions(
     report.some(({ state }) => state === "blocked") ||
     runner?.action === "blocked";
   if (wakesWerePaused && !blocked) {
-    const resumed = await resumeWakes(ports, root, settings, names, runner, runnerPorts, wake);
+    const resumed = await resumeWakes(ports, root, settings, names, runner, runnerPorts);
     wakes = resumed.wakes;
     problems.push(...resumed.problems);
   } else if (wakesWerePaused) {
     const message =
-      "still paused, so messages wake no session. Fix the other problems, then run workspace-kit start again";
+      "still paused, so messages wake no session. Fix the other problems, then run crew start again";
     problems.push(problem("wakes-not-resumed", message, "wakes"));
   }
   const scheduled = report.some(({ regroup }) => regroup?.action === "scheduled");

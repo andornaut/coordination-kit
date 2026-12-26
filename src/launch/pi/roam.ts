@@ -3,21 +3,14 @@
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 
-import { harnessExtension } from "../coordinationCli.ts";
-import { operatorEnv, processFailure } from "../delivery/kitProcess.ts";
+import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { isRecord } from "../../core/validate.ts";
+import type { CrewEntry, CrewList, SessionEntry } from "../coordination.ts";
+import { processFailure } from "../delivery/kitProcess.ts";
 import { harnessMode } from "../sessions/plan.ts";
-import { quote } from "../panes/shellQuote.ts";
-import type {
-  CrewEntry,
-  CrewList,
-  Env,
-  Ports,
-  RoamRequest,
-  Session,
-  SessionEntry,
-  SessionSettings,
-} from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
+import { kitCommand } from "../workspace.ts";
 
 const START_MS = 60_000;
 /** An archive waits up to 10 seconds for the session's turn to stop. */
@@ -81,7 +74,7 @@ export function startPiRoam(name: string, env: Env): void {
   const result = spawnSync("pi-roam", ["start", "--pi", name], {
     encoding: "utf8",
     // Its workers would pass the identity of the calling session on to their commands.
-    env: operatorEnv(env),
+    env: withoutCaller(env),
     stdio: "ignore",
     timeout: START_MS,
   });
@@ -94,7 +87,7 @@ export function startPiRoam(name: string, env: Env): void {
 
 /** The reply of the workspace's Pi Roam server to REQUEST, or an error that says what to do. */
 export function piRoam(
-  ports: Ports,
+  ports: SystemPorts,
   { root }: Pick<CrewList, "root">,
   settings: SessionSettings,
   request: RoamRequest,
@@ -107,20 +100,15 @@ export function piRoam(
     if (error instanceof MissingPiRoam) {
       throw error;
     }
-    let folder = "$(coordination-kit harness extension pi-roam)";
-    try {
-      folder = quote(harnessExtension(ports, root, "pi-roam"));
-    } catch {
-      // The command that prints the folder stays in the message.
-    }
+    const folder = kitCommand(root, ports, "harness extension pi-roam");
     throw new Error(
       `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
-        `If it lacks Coordination Kit's plugin, run pi-roam plugin install ${folder} --pi ${server}`,
+        `If it lacks Coordination Kit's plugin, run pi-roam plugin install "$(${folder})" --pi ${server}`,
       { cause: error },
     );
   }
-  if (!isObject(reply) || reply.ok !== true) {
-    const reason = isObject(reply) ? String(reply.error) : "unexpected reply";
+  if (!isRecord(reply) || reply.ok !== true) {
+    const reason = isRecord(reply) ? String(reply.error) : "unexpected reply";
     throw new Error(`Pi Roam server ${server} refused ${request.op}: ${reason}`);
   }
   if (reply.root !== root) {
@@ -134,7 +122,7 @@ export function piRoam(
 
 /** The sessions ENTRIES as their server reports them. An archived one is stopped. */
 export function observePiRoam(
-  ports: Ports,
+  ports: SystemPorts,
   crewList: CrewList,
   settings: SessionSettings,
   entries: SessionEntry[],
@@ -152,7 +140,7 @@ export function observePiRoam(
   try {
     const ids = sessions.map(({ conversation }) => conversation);
     found = piRoam(ports, crewList, settings, { op: "list", sessions: ids }).sessions;
-    if (!Array.isArray(found) || !found.every(isObject)) {
+    if (!Array.isArray(found) || !found.every(isRecord)) {
       throw new Error("Unexpected reply of the Pi Roam server");
     }
   } catch (error) {
@@ -186,7 +174,7 @@ export function observePiRoam(
           state: "blocked",
           reason:
             `Pi Roam has no session ${session.conversation}. ` +
-            `Run coordination-kit crew leave ${session.name}, then start to create another session`,
+            `Run crew leave ${session.name}, then crew start to create another session`,
         };
       default:
         return {
@@ -195,7 +183,7 @@ export function observePiRoam(
           problemCode: "pi-roam-unavailable",
           reason:
             "The session's state is unknown. " +
-            `Pi Roam reports a state that this Workspace Kit does not know: ${String(row?.state)}`,
+            `Pi Roam reports a state that this version does not know: ${String(row?.state)}`,
         };
     }
   });
@@ -206,7 +194,7 @@ export function observePiRoam(
  * just created it.
  */
 export function launchPiRoam(
-  ports: Ports,
+  ports: SystemPorts,
   crewList: CrewList,
   settings: SessionSettings,
   session: Session,

@@ -3,19 +3,20 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { PanePorts } from "../claude/pane.ts";
-import { workspaceRoot } from "../commandLine.ts";
-import { readCrewList, sameSession, workspaceLayout } from "../coordinationCli.ts";
-import { observeSessions } from "./observation.ts";
+import type { CrewList } from "../coordination.ts";
+import { sameSession } from "../crewList.ts";
 import type { MessageReason } from "../instructions/startupMessage.ts";
 import { runTmux } from "../panes/tmux.ts";
-import type { CrewList, Ports, Request, Session, WorkspaceSettings } from "../types.ts";
+import type { Ports, Request, Session, WorkspaceSettings } from "../types.ts";
+import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
+import { observeSessions } from "./observation.ts";
 
 export interface SessionContext {
   ports: Ports & PanePorts;
   settings: WorkspaceSettings;
   crewList: CrewList;
-  /** Workspace Kit's own state directory. */
+  /** The state directory of this layer in the root. */
   stateDir: string;
   /** Why the sessions that this command launches get their startup message. */
   launchReason: MessageReason;
@@ -45,17 +46,15 @@ export function sessionContext(
     launchReason,
     observe: (name) => observeSessions(crewList, settings, ports, [name])[0],
     current: (name) => {
-      const fresh = readCrewList(ports, crewList.root);
+      const fresh = ports.coordination.crewList();
       return sameSession(crewList, fresh, name) ? fresh : null;
     },
   };
 }
 
 /** The context of the workspace of REQUEST, as its settings and crew list are now. */
-export function requestContext(ports: Ports, request: Pick<Request, "root">): SessionContext {
-  const root = workspaceRoot(ports.env ?? process.env, request);
-  const settings = readWorkspaceSettings(root);
-  return sessionContext(ports, settings, readCrewList(ports, root));
+export function requestContext(ports: Ports, { root }: Pick<Request, "root">): SessionContext {
+  return sessionContext(ports, readWorkspaceSettings(root), ports.coordination.crewList());
 }
 
 /** The session NAME observed with a crew list read now, or undefined when its record changed. */

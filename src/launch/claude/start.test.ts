@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { confirmChannelPrompts } from "./start.ts";
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
 import type { Tmux } from "../types.ts";
+import { confirmChannelPrompts } from "./start.ts";
 
 function fakeClock() {
   let now = 0;

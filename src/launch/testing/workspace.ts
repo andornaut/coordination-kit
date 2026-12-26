@@ -6,20 +6,27 @@ import { join } from "node:path";
 
 import type { TestContext } from "vitest";
 
-import { MissingPiRoam } from "../pi/roam.ts";
 import { identity } from "../sessions/plan.ts";
-import { operatorMessageId } from "../instructions/startupInstructions.ts";
-import type { Pane, Ports, ProcessInfo, RoamRequest } from "../types.ts";
+import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { virtualClock } from "./clock.ts";
-import { coordinationKit, type FixtureCrew, type FixtureState } from "./coordinationKit.ts";
+import type { command as commandOf } from "./command.ts";
+import {
+  coordinationKit,
+  type FixtureCrew,
+  type FixtureState,
+  type Message,
+} from "./coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./fakeClaude.ts";
 import { installKit } from "./installedKit.ts";
+import { fakePiRoam } from "./piRoam.ts";
 import { writeSettings } from "./settings.ts";
 
 export const SOCKET = "/run/codex/control.sock";
 /** A conversation ID. */
 export const id = (index: number): string =>
   `10000000-0000-4000-8000-${`${index}`.padStart(12, "0")}`;
+
+type Command = ReturnType<typeof commandOf>;
 
 const MARKERS: Record<string, string> = {
   "@session-name": "name",
@@ -88,14 +95,19 @@ export class Frontend {
   }
 }
 
+/** The words of the shell command COMMAND, which quotes with single quotes only. */
+export const shellWords = (command: string): string[] =>
+  [...command.matchAll(/(?:[^\s'\\]|\\.|'[^']*')+/g)].map(([word]) =>
+    word.replaceAll(
+      /\\(.)|'([^']*)'/g,
+      (_all, plain?: string, quoted?: string) => plain ?? quoted ?? "",
+    ),
+  );
+
 /** The arguments of the frontend in the shell command COMMAND that a launch gives tmux. */
 const frontendArgs = (command: string): string[] => {
-  const quoted = [...command.slice(command.indexOf("exec ")).matchAll(/'((?:[^']|'\\'')*)'/g)].map(
-    ([, value = ""]) => value.replaceAll("'\\''", "'"),
-  );
-  return quoted.slice(
-    quoted.findIndex((value) => ["claude", "codex", "pi", "vibe"].includes(value)),
-  );
+  const words = shellWords(command.slice(command.indexOf("exec ")));
+  return words.slice(words.findIndex((word) => ["claude", "codex", "pi", "vibe"].includes(word)));
 };
 
 /**
@@ -107,19 +119,19 @@ export function workspace(
   crews: (root: string) => FixtureCrew[],
   settings: Record<string, unknown> = {},
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "launch-")));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeSettings(root, { tmuxSessionSuffix: "fixture", ...settings });
   installKit(root);
-  const sent: string[][] = [];
+  const sent: Message[] = [];
   const state: FixtureState = {
     revision: 1,
     codexControlSocket: SOCKET,
     crews: crews(root),
-    send: (args) => {
-      sent.push(args);
-      const id = operatorMessageId(args[args.indexOf("--key") + 1]!);
-      return { message: { id, state: "sent" }, wake: { status: "accepted" } };
+    root,
+    send: (message) => {
+      sent.push(message);
+      return undefined;
     },
   };
   for (const { cwd } of state.crews) {
@@ -133,8 +145,6 @@ export function workspace(
   const hooks: { launch?: (frontend: Frontend) => void } = {};
   let created = 0;
   let pids = 100;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let report: any;
 
   const launch = (args: string[], pane: Pane): string => {
     const argv = frontendArgs(args.at(-1)!);
@@ -163,7 +173,12 @@ export function workspace(
         .flatMap(({ sessions }) => sessions)
         .find((session) => session.conversation === conversation)!;
       const { cwd, pid, startTime } = process;
-      member.frontend = { conversation, cwd, pid, startTime };
+      member.frontend = {
+        conversation: conversation!,
+        cwd: cwd!,
+        pid: pid!,
+        startTime: startTime!,
+      };
     }
     hooks.launch?.(frontend);
     return pane.pane;
@@ -225,44 +240,11 @@ export function workspace(
     }
   };
 
-  /** The sessions of the Pi Roam server, whose requests are in `asked`. */
-  const roam = {
-    asked: [] as RoamRequest[],
-    failure: undefined as string | undefined,
-    root,
-    sessions: new Map<string, { name: string; folder: string; state: string }>(),
-  };
-  const piRoam = (_server: string, request: RoamRequest): unknown => {
-    roam.asked.push(request);
-    if (roam.failure !== undefined) {
-      throw roam.failure === "missing" ? new MissingPiRoam() : new Error(roam.failure);
-    }
-    const ok = (reply: object) => ({ ok: true, root: roam.root, ...reply });
-    if (request.op === "list") {
-      const row = (session: string) =>
-        roam.sessions.get(session) ?? { name: null, state: "missing" };
-      return ok({ sessions: request.sessions.map((session) => ({ session, ...row(session) })) });
-    }
-    if (request.op === "create") {
-      const session = id(800 + ++created);
-      roam.sessions.set(session, { name: request.name, folder: request.folder, state: "idle" });
-      return ok({ session });
-    }
-    const session = roam.sessions.get(request.session);
-    if (!session) {
-      return { ok: false, error: "no such session" };
-    }
-    if (request.op === "name") {
-      session.name = request.name;
-    } else {
-      session.state = request.op === "archive" ? "archived" : "idle";
-    }
-    return ok({});
-  };
+  const { piRoam, roam } = fakePiRoam(root);
 
   const ports: Ports = {
     env: { HOME: join(root, "home") },
-    ck,
+    coordination: ck,
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     ...clock,
     tmux,
@@ -274,7 +256,6 @@ export function workspace(
         .find((frontend) => frontend.running && frontend.process.pid === pid)!
         .receive(signal);
     },
-    harnessExtension: (_root, harness) => `/kit/${harness}`,
     piRoam,
     piRoamStart: () => {},
     codexServerStart: () => {},
@@ -284,7 +265,6 @@ export function workspace(
     codexThreadGrouping: async () => "unchanged",
     codexThreadGroup: async (_socket, { nativeCwd }) => ({ directory: nativeCwd, idle: true }),
     codexInterrupt: async () => false,
-    output: (text) => (report = JSON.parse(text)),
   };
   return {
     ck,
@@ -299,10 +279,7 @@ export function workspace(
     ports,
     roam,
     root,
-    run: async (
-      command: (ports: Ports, argv: string[]) => number | Promise<number>,
-      ...args: string[]
-    ) => ({ code: await command(ports, [...args, "--root", root]), report }),
+    run: (command: Command, ...args: string[]) => command(ports, root, args),
     sent,
     signals,
     state,
@@ -312,7 +289,7 @@ export function workspace(
 
 /** A temporary directory for a workspace root, which the end of the test T deletes. */
 export function emptyRoot(t: TestContext): string {
-  const root = mkdtempSync(join(tmpdir(), "workspace-kit-root-"));
+  const root = mkdtempSync(join(tmpdir(), "launch-root-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
   return root;
 }

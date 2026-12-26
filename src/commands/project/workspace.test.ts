@@ -22,7 +22,7 @@ import {
   type Handler,
 } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
-import type { LaunchPorts } from "../../launch/index.ts";
+import type { SystemPorts } from "../../launch/index.ts";
 import { shortName } from "./apps.ts";
 import { initWith } from "./init.ts";
 
@@ -63,7 +63,7 @@ function repositories(...names: string[]) {
       write("package-lock.json", "{}");
       installed(version);
     },
-    launch: {} as LaunchPorts,
+    launch: {} as SystemPorts,
     version: VERSION,
   };
   const run = async (handler: Handler, args: string[], env: NodeJS.ProcessEnv = {}) => {

@@ -3,6 +3,13 @@
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { HARNESSES } from "../registry/schema.ts";
 import { HARNESS_OPTIONS } from "./args.ts";
+import {
+  INSTRUCT_OPTIONS,
+  OBSERVE_OPTIONS,
+  REGROUP_OPTIONS,
+  START_OPTIONS,
+  STOP_OPTIONS,
+} from "./launch/options.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
@@ -56,6 +63,12 @@ const INBOX = {
     "crew's other open messages, closing those for information only; close each other one with " +
     "msg close once handled; --peek lists them without taking them",
 } as const satisfies CommandSpec;
+const STOP_FORMS = [
+  ["ADDRESS...", "session?", "harness?", "now?"],
+  ["session", "harness?", "now?"],
+  ["harness", "now?"],
+  ["all", "now?"],
+] as const;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
@@ -168,8 +181,56 @@ export const SPECS = {
     options: HARNESS_OPTIONS,
     summary:
       "make the session of a harness the lead in every crew of each app (APP) and in each crew " +
-      "(APP/CREW) named",
+      "(APP/CREW) named; it starts the session in a crew that has none, when the root has launch " +
+      "settings",
     values: { harness: HARNESS_NAMES },
+  },
+  "crew start": {
+    forms: [
+      ["[ADDRESS...]", "harness?", "trust?"],
+      ["[ADDRESS...]", "session", "trust?"],
+    ],
+    options: START_OPTIONS,
+    summary:
+      "start the sessions of every crew, or of the apps (APP) and crews (APP/CREW) named, in tmux " +
+      "and resume their conversations, or keep those that run; --harness starts only its sessions " +
+      "and creates one in each crew that has none; --trust agrees that the harness trusts a " +
+      "directory; without a selection it also starts a managed delivery runner",
+    values: { harness: HARNESS_NAMES, session: "NAME", trust: "PATH" },
+  },
+  "crew stop": {
+    forms: STOP_FORMS,
+    options: STOP_OPTIONS,
+    summary:
+      "end sessions once their turn ends or its time is over, keeping their conversations; --now " +
+      "interrupts a turn; --all also pauses wakes and stops a managed delivery runner; a session " +
+      "that stops itself is stopped by a process of its own",
+    values: { harness: HARNESS_NAMES, session: "NAME" },
+  },
+  "crew restart": {
+    forms: STOP_FORMS,
+    options: STOP_OPTIONS,
+    summary: "stop sessions as crew stop does, and start the same ones",
+    values: { harness: HARNESS_NAMES, session: "NAME" },
+  },
+  "crew regroup": {
+    forms: [
+      ["ADDRESS...", "session?", "harness?", "when-idle?"],
+      ["session", "harness?", "when-idle?"],
+      ["harness", "when-idle?"],
+      ["all", "when-idle?"],
+    ],
+    options: REGROUP_OPTIONS,
+    summary:
+      "put live sessions under their repository in the Claude or Codex app, without a restart; " +
+      "--when-idle waits up to 10 minutes for each session to be idle",
+    values: { harness: HARNESS_NAMES, session: "NAME" },
+  },
+  "crew instruct": {
+    forms: [["ADDRESS...", "session?", "harness?"], ["session", "harness?"], ["harness"], ["all"]],
+    options: INSTRUCT_OPTIONS,
+    summary: "send live sessions their startup instructions, or what changed in them",
+    values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "crew list": {
     forms: [["[ADDRESS...]", "harness?"]],
@@ -206,6 +267,14 @@ export const SPECS = {
     options: REBIND_OPTIONS,
     summary: "move a Codex session to the thread a verified reset started",
     values: { from: "OLD_UUID", to: "NEW_UUID" },
+  },
+  "session observe": {
+    forms: [["pane"]],
+    options: OBSERVE_OPTIONS,
+    summary:
+      "check the Codex session of a tmux pane after its title changed, and record the thread that " +
+      "a reset started; the hook of the pane runs it",
+    values: { pane: "%ID" },
   },
   "session end": {
     forms: [["CREW"]],

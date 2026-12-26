@@ -1,31 +1,15 @@
-// `workspace-kit instruct`: write the startup instructions of sessions, and send them.
-import { EXIT_OK, EXIT_PROBLEMS } from "../commandLine.ts";
-import { crewCheck, selectedSessions, workOf } from "../coordinationCli.ts";
+// `crew instruct`: write the startup instructions of sessions, and send them.
+import type { CrewCheckReport, Work } from "../coordination.ts";
+import { selectedSessions, workOf } from "../crewList.ts";
 import { owedInstructions } from "../instructions/owedInstructions.ts";
+import { startupInstructions } from "../instructions/startupInstructions.ts";
 import { namePrompt } from "../panes/prompt.ts";
-import { printReport } from "../report.ts";
+import { type Report, reported } from "../report.ts";
+import type { Ports, Request, Session, StartupInstructions } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
-import { isUnsent, sendInstructions, sessionProblems, unsentProblems } from "./launch.ts";
+import { sendInstructions, sessionProblems, unsentProblems } from "./launch.ts";
 import { observeSessions } from "./observation.ts";
 import { reportedSession } from "./plan.ts";
-import { startupInstructions } from "../instructions/startupInstructions.ts";
-import type {
-  CrewCheckReport,
-  Ports,
-  Request,
-  Session,
-  StartupInstructions,
-  Work,
-} from "../types.ts";
-
-/** Run a parsed `instruct`. It exits 1 when a session did not get its instructions. */
-export async function runInstruct(ports: Ports, request: Request): Promise<number> {
-  const report = instructReport(requestContext(ports, request), request);
-  printReport(ports, request, "cause", report);
-  return report.sessions.some(({ startupMessage }) => isUnsent(startupMessage))
-    ? EXIT_PROBLEMS
-    : EXIT_OK;
-}
 
 /** The written instructions of SESSION, or null when that failed, which its message then reports. */
 function writtenInstructions(
@@ -41,27 +25,28 @@ function writtenInstructions(
 }
 
 /** Write the startup instructions of the selected sessions, and send them. */
-function instructReport(context: SessionContext, request: Request) {
-  const { crewList, ports, settings, stateDir } = context;
-  const observed = observeSessions(
-    crewList,
-    settings,
-    ports,
-    selectedSessions(crewList, request),
-  ).map((session) => namePrompt(ports.tmux, session));
+export async function runInstruct(ports: Ports, request: Request): Promise<Report> {
+  const context = requestContext(ports, request);
+  const { crewList, settings, stateDir } = context;
+  const names = selectedSessions(crewList, request);
+  const observed = observeSessions(crewList, settings, ports, names).map((session) =>
+    namePrompt(context.ports.tmux, session),
+  );
   const crews = [...new Set(observed.map(({ crew }) => crew))];
   const check: Pick<CrewCheckReport, "sessions"> = crews.length
-    ? crewCheck(ports, crewList.root, crews)
+    ? await ports.coordination.crewCheck(crews)
     : { sessions: [] };
   const problems = observed.flatMap((session) => sessionProblems(context, session));
-  const sessions = observed.map((session): Session => {
+  const sessions: Session[] = [];
+  for (const session of observed) {
     const work = owedInstructions(stateDir, session.conversation) ?? workOf(check, session.name);
-    return {
+    sessions.push({
       ...reportedSession(session),
       instructions: writtenInstructions(context, session, work),
-      startupMessage: sendInstructions(context, session.name, work, "request"),
-    };
-  });
+      // eslint-disable-next-line no-await-in-loop
+      startupMessage: await sendInstructions(context, session.name, work, "request"),
+    });
+  }
   // After the send, so that an exit status of 1 comes with its problem. One that a session has already is
   // the reason, and names the command that solves it.
   const known = new Set(problems.map(({ subject }) => subject));
@@ -70,5 +55,5 @@ function instructReport(context: SessionContext, request: Request) {
       .filter(({ name }) => !known.has(name))
       .flatMap(({ name, startupMessage }) => unsentProblems(name, startupMessage)),
   );
-  return { schema: 6, revision: crewList.revision, sessions, problems, warnings: [] };
+  return reported(6, { revision: crewList.revision, sessions, problems, warnings: [] });
 }

@@ -1,24 +1,26 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { ckJson, crewEntry, sessionEntry, workspaceLayout } from "../coordinationCli.ts";
+import { OPERATOR } from "../../core/address.ts";
+import { command } from "../../core/cli/command.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
+import type { CrewList, Work } from "../coordination.ts";
+import { crewEntry, sessionEntry } from "../crewList.ts";
 import { deliverySources } from "../delivery/deliveryRunner.ts";
-import { kitCommands } from "../delivery/installedKits.ts";
-import { settleInstructions } from "./owedInstructions.ts";
-import { writePrivate } from "../sessions/privateFile.ts";
+import { deliveryCli, installedCli } from "../delivery/installedKits.ts";
 import { harnessMode } from "../sessions/plan.ts";
-import { kitCommand, workspaceCommand } from "../panes/shellQuote.ts";
+import { writePrivate } from "../sessions/privateFile.ts";
 import type {
-  CrewList,
   Ports,
   Session,
   StartupInstructions,
   StartupMessage,
-  Work,
+  SystemPorts,
   WorkspaceSettings,
 } from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import { kitCommand, workspaceLayout } from "../workspace.ts";
+import { settleInstructions } from "./owedInstructions.ts";
 
 /** How the line of crewLine starts. */
 export const CREW_LINE = "Other sessions of the crew: ";
@@ -55,18 +57,24 @@ export function crewLine(crewList: CrewList, name: string): string | null {
 
 /**
  * Write a session's startup instructions: facts and commands, and then the app and the crew instructions
- * verbatim, each when Coordination Kit reports it. The general rules are Coordination Kit's, whose
- * command prints them.
+ * verbatim, each when it exists. A command of the kit prints the general rules.
  */
 export function startupInstructions(
-  { crewList, settings }: { crewList: CrewList; settings: WorkspaceSettings },
+  {
+    crewList,
+    ports,
+    settings,
+  }: { crewList: CrewList; ports: SystemPorts; settings: WorkspaceSettings },
   session: Pick<Session, "conversation" | "crew" | "cwd" | "harness" | "lead" | "name">,
   { items, lost }: Work,
 ): StartupInstructions {
   const { root, stateDir } = workspaceLayout(crewList);
   const { conversation, cwd, harness, lead, name } = session;
   const crew = crewEntry(crewList, session.crew);
-  const delivery = deliverySources(root, crewList, settings).length > 0;
+  const kit = (args: string) => kitCommand(root, ports, args);
+  const delivery = deliverySources(root, crewList, settings).length
+    ? installedCli(root, deliveryCli)
+    : null;
   const others = crewLine(crewList, name);
   const taken = lost.map(({ item, session: taker }) => `${item} (${taker})`);
   const facts = [
@@ -88,12 +96,14 @@ export function startupInstructions(
       ? [`Taken by other sessions since your last start: ${taken.join(", ")}.`]
       : []),
     "",
-    ...kitCommands(root, delivery),
-    `For the rules of your work, run ${kitCommand(root, "coordination-kit", "crew join --instructions")}, ` +
+    `Coordination Kit, for messages, questions, work items and sessions: ${kit("help")}`,
+    ...(delivery !== null && "cli" in delivery
+      ? [`Delivery Kit, for delivery: ${command(delivery.cli, root, "help")}`]
+      : []),
+    `For the rules of your work, run ${kit("crew join --instructions")}, ` +
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
-      `${workspaceCommand(root, `status ${crew.app}`)}, and for how to report it, ` +
-      `${workspaceCommand(root, "status --instructions")}.`,
+      `${kit(`status ${crew.app}`)}, and for how to report it, ${kit("status --instructions")}.`,
     ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
     "",
   ].join("\n");
@@ -101,7 +111,7 @@ export function startupInstructions(
     facts +
     instructionsSection("App", crewList.apps[crew.app]?.instructions ?? null) +
     instructionsSection("Crew", crew.instructions);
-  const hash = createHash("sha256").update(text).digest("hex");
+  const hash = sha256Hex(text);
   const instructionsDir = resolve(stateDir, "startup-instructions");
   // A stable name, because the /clear hook of a running session reads it; see writeLaunchSettings.
   const path = resolve(instructionsDir, `${conversation}.md`);
@@ -113,94 +123,38 @@ export function startupInstructions(
   return { path, hash };
 }
 
-/** The `msg send --key` of the startup message for one version of a session's instructions. */
+/** The key of the startup message for one version of a session's instructions. */
 function startupMessageKey(
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: Pick<StartupInstructions, "hash">,
 ): string {
-  const digest = createHash("sha256")
-    .update(
-      JSON.stringify([
-        "startup-instructions",
-        session.name,
-        session.harness,
-        session.conversation,
-        instructions.hash,
-      ]),
-    )
-    .digest("hex");
-  return `startup-message:${digest}`;
+  const { conversation, harness, name } = session;
+  const parts = ["startup-instructions", name, harness, conversation, instructions.hash];
+  return `startup-message:${sha256Hex(JSON.stringify(parts))}`;
 }
 
-// Coordination Kit names a keyed message with the UUIDv5, in the URL namespace, of
-// `coordination-kit:msg:SENDER:KEY`. Workspace Kit sends as the operator.
-const URL_NAMESPACE = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
-
-/** The ID Coordination Kit gives an operator message sent with `--key KEY`. */
-export function operatorMessageId(key: string): string {
-  const bytes = createHash("sha1")
-    .update(URL_NAMESPACE)
-    .update(`coordination-kit:msg:coordination-kit/operator:${key}`)
-    .digest()
-    .subarray(0, 16);
-  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x50, 6);
-  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/** The Coordination Kit message ID of the startup message for one version of a session's instructions. */
-function startupMessageId(
-  session: Pick<Session, "conversation" | "harness" | "name">,
-  instructions: Pick<StartupInstructions, "hash">,
-): string {
-  return operatorMessageId(startupMessageKey(session, instructions));
-}
-
-/** Send a session its startup message as the operator, through the Coordination Kit port. */
-export function queueStartupMessage(
-  ports: Ports,
+/** Send a session its startup message as the operator. */
+export async function queueStartupMessage(
+  { coordination }: Ports,
   root: string,
   session: Pick<Session, "conversation" | "harness" | "name">,
   instructions: StartupInstructions,
-): StartupMessage {
-  const id = startupMessageId(session, instructions);
+): Promise<StartupMessage> {
+  const key = startupMessageKey(session, instructions);
   try {
-    // msg send stores the instructions before attempting the wake.
-    const sent = ckJson(ports, root, [
-      "msg",
-      "send",
-      "--session",
-      session.name,
-      "--key",
-      startupMessageKey(session, instructions),
-      "--body-file",
-      instructions.path,
-    ]);
-    const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
-    const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
-    const { state } = message;
-    if (state !== "sent" && state !== "taken" && state !== "closed") {
-      throw new Error("coordination-kit msg send did not report a stored message");
-    }
-    if (session.harness === "vibe" && message.id !== id) {
-      throw new Error(
-        "The startup message of a Vibe session did not return its exact stored message receipt",
-      );
-    }
+    const body = readFileSync(instructions.path, "utf8");
+    // It stores the message before it wakes the session.
+    const sent = await coordination.sendMessage({ body, key, session: session.name });
     settleInstructions(workspaceLayout({ root }).stateDir, session.conversation);
     return {
-      id: typeof message.id === "string" ? message.id : id,
-      state,
-      senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
-      wake: (wake.status as string | undefined) ?? "unknown",
-      ...(session.harness === "vibe" && state !== "closed" && wake.status !== "accepted"
-        ? { nextAction: "Vibe gets no wakes: tell the session to run coordination-kit msg inbox" }
+      ...sent,
+      ...(session.harness === "vibe" && sent.state !== "closed" && sent.wake !== "accepted"
+        ? { nextAction: "Vibe gets no wakes: tell the session to run msg inbox" }
         : {}),
     };
   } catch (error) {
     return {
-      id,
+      id: keyedMessageId(OPERATOR, key),
       state: "unverified",
       reason: `It is unknown whether the message was stored: ${errorMessage(error)}`,
     };

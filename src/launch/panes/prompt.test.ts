@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { classifyPane } from "./prompt.ts";
 import { CHANNELS_DIALOG } from "../testing/fakeClaude.ts";
+import { classifyPane } from "./prompt.ts";
 
 test("only the exact highlighted channel dialog is confirmable", () => {
   const exit = CHANNELS_DIALOG.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.");

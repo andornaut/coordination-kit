@@ -10,13 +10,12 @@ import { runRestart } from "../sessions/restart.ts";
 import { runStart } from "../sessions/start.ts";
 import { command } from "../testing/command.ts";
 import { crew } from "../testing/coordinationKit.ts";
-import { installKit } from "../testing/installedKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import { id, workspace } from "../testing/workspace.ts";
 
-const instruct = command(runInstruct, "instruct");
-const start = command(runStart, "start");
-const restart = command(runRestart, "restart");
+const instruct = command(runInstruct);
+const start = command(runStart);
+const restart = command(runRestart);
 
 test("a session gets its instructions whole once, and then only what changed", async (t) => {
   const { root, run, sent, state } = workspace(t, (dir) => [
@@ -24,15 +23,15 @@ test("a session gets its instructions whole once, and then only what changed", a
   ]);
   const body = () => {
     const args = sent.at(-1)!;
-    return readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
+    return args.body;
   };
-  const key = () => sent.at(-1)![sent.at(-1)!.indexOf("--key") + 1];
+  const key = () => sent.at(-1)!.key;
   const file = join(root, "ada.md");
   writeFileSync(file, "Share each report.\n");
   state.appInstructions = { ada: file };
   assert.equal((await run(start, "--harness", "claude")).code, 0);
   const whole = body();
-  assert.match(whole, /^Workspace Kit started or resumed this session\. These are your startup/);
+  assert.match(whole, /^This session was started or resumed\. These are your startup/);
   assert.match(whole, /\nSession ada of crew ada[^]*Share each report\./);
   const first = key();
 
@@ -79,7 +78,7 @@ test("after a change of the instructions, /clear in a running Claude session sti
   await run(start);
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
   await run(instruct, "--session", "ada");
-  const file = join(root, `.workspace-kit/session-frontends/${id(1)}.settings.json`);
+  const file = join(root, `.coordination-kit/launch/session-frontends/${id(1)}.settings.json`);
   const { hooks } = JSON.parse(readFileSync(file, "utf8")) as {
     hooks: { SessionStart: { hooks: { command: string }[] }[] };
   };
@@ -123,39 +122,24 @@ test("after a restart the message names the restart and the changed mode", async
   const { code, report } = await run(restart, "--session", "ada");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = sent.at(-1)!;
-  const body = readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
-  assert.match(
-    body,
-    /^Workspace Kit restarted this session with workspace-kit restart\. Your startup/,
-  );
+  const body = args.body;
+  assert.match(body, /^This session was restarted with crew restart\. Your startup/);
   assert.match(
     body,
     /\n\nNow:\n- Permission mode: bypass\.\n\nBefore:\n- Permission mode: auto\.\n\nEnd of/,
   );
 });
 
-test("another kit version sends a running session nothing new", async (t) => {
-  const { root, run, sent } = workspace(t, (dir) => [
-    crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
-  ]);
-  installKit(root, "workspace-kit", "98.0.0");
-  await run(start);
-  installKit(root, "workspace-kit", "99.0.0");
-  await run(instruct, "--session", "ada");
-  // The same key and text, which Coordination Kit stores once.
-  assert.deepEqual(sent.at(-1), sent.at(-2));
-});
-
 test("start tells a running session that its crew has another one, once", async (t) => {
   const { run, sent, state } = workspace(t, (dir) => [
     crew("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
-  const toAda = () => sent.filter((args) => args[args.indexOf("--session") + 1] === "ada");
+  const toAda = () => sent.filter((args) => args.session === "ada");
   await run(start);
   const { code, report } = await run(start, "ada", "--harness", "codex");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const args = toAda().at(-1)!;
-  const body = readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
+  const body = args.body;
   assert.match(body, /^The sessions of your crew changed\. /);
   assert.match(body, /Now:\n- Other sessions of the crew: ada-2 \(codex\)\.\n\nEnd of/);
   assert.equal(toAda().length, 2);

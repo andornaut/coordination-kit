@@ -10,14 +10,13 @@ import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import type { LaunchConfig } from "../../core/configuration/launch.ts";
-import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
-import { type LaunchPorts, normaliseCrewList, whileStopped } from "../../launch/index.ts";
-import { readRegistry } from "../../registry/store.ts";
+import { type SystemPorts, whileStopped } from "../../launch/index.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
-import { crewList } from "../crewList.ts";
+import { launchCrews } from "../launch/coordination.ts";
 import type { File, Kit } from "./initText.ts";
 import { assertIgnored } from "./scaffold.ts";
 
@@ -26,7 +25,7 @@ export interface InitPorts {
   /** The version of the running copy. */
   readonly version: string;
   readonly install: (root: string, env: NodeJS.ProcessEnv) => void;
-  readonly launch: LaunchPorts;
+  readonly launch: SystemPorts;
 }
 
 /** What `init` installs: the archive that package.json is to name, or null when it names the version. */
@@ -174,12 +173,6 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
   });
 }
 
-/** The crew list of an existing root, as the launch code reads it. */
-function launchCrews(env: NodeJS.ProcessEnv, layout: Layout) {
-  const all = { addresses: [], harness: undefined };
-  return normaliseCrewList(crewList(layout, readRegistry(layout), env, all));
-}
-
 /**
  * Plan the installation of the running copy at `repo`, which refuses before anything is written.
  * `launch` is the root's `launch` key, or `wanted` when this init adds it. The result installs, and
@@ -208,7 +201,7 @@ export function pinning(
     const files = upgrades
       ? whileStopped(
           { env: io.env, ...ports.launch },
-          launchCrews(io.env, loadLayout(repo)),
+          launchCrews(loadLayout(repo), io.env),
           launch,
           install,
         )

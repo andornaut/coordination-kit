@@ -8,8 +8,8 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { isRecord } from "../../core/validate.ts";
 import type { CodexThreadNamePort, NameStatus } from "../types.ts";
-import { isObject } from "../values.ts";
 
 /** A byte stream to the control socket. */
 export interface Transport {
@@ -258,7 +258,7 @@ class ControlClient {
     let response: Record<string, unknown> | undefined;
     const match = () => {
       const index = this.messages.findIndex(
-        (message) => isObject(message) && message.id === id && !("method" in message),
+        (message) => isRecord(message) && message.id === id && !("method" in message),
       );
       if (index >= 0) {
         response = this.messages.splice(index, 1)[0] as Record<string, unknown>;
@@ -309,7 +309,7 @@ export async function withCodexControl<T>(
     const connected = async (): Promise<T> => {
       await client.upgrade();
       const initialized = await client.call("initialize", {
-        clientInfo: { name: "workspace-kit", version: workspacePackage.version },
+        clientInfo: { name: "coordination-kit", version: workspacePackage.version },
         ...(experimentalApi ? { capabilities: { experimentalApi: true } } : {}),
       });
       client.notifyServer("initialized");

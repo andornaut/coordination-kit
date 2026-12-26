@@ -1,9 +1,8 @@
-// `crew join`, `crew leave`, `crew transfer`, `session rebind` and `session end`. A refusal prints one stderr line
+// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one stderr line
 // and exits 3, a transient failure exits 1 and a usage error
 // exits 2.
 import { readFileSync } from "node:fs";
 
-import { resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
@@ -12,20 +11,11 @@ import {
   storeJoin,
   storeLeave,
   storeRecordJoin,
-  storeTransfer,
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import {
-  conversationId,
-  HARNESS_OPTIONS,
-  harnessName,
-  required,
-  text,
-  Usage,
-  verbFamily,
-} from "../args.ts";
-import { endText, joinText, leaveText, rebindText, transferText } from "../crewText.ts";
+import { conversationId, harnessName, required, text, Usage, verbFamily } from "../args.ts";
+import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 import { storeVerb } from "./context.ts";
 
@@ -94,19 +84,6 @@ export const crewLeave: Handler = storeVerb(
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   leaveText,
   ["[SESSION]"],
-);
-
-/** `crew transfer ADDRESS... --harness HARNESS`: the harness's session leads each crew addressed. */
-export const crewTransfer: Handler = storeVerb(
-  "crew transfer",
-  HARNESS_OPTIONS,
-  (context, values, addresses) =>
-    storeTransfer(context, {
-      crews: resolveTargetList(context.layout.config.apps, addresses),
-      harness: harnessName(required(values, "harness")),
-    }),
-  transferText,
-  ["ADDRESS..."],
 );
 
 /** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */

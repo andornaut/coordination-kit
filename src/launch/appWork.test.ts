@@ -5,15 +5,14 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { type AppWork, readWork } from "./appWork.ts";
-import { readWorkList, type WorkItem } from "./coordinationCli.ts";
+import { type AppWork, readWork, WORK_INSTRUCTIONS } from "./appWork.ts";
+import type { WorkItem } from "./coordination.ts";
 import type { AppDelivery } from "./delivery/deliveryRunner.ts";
-import { printReport } from "./report.ts";
-import { runStatus } from "./status.ts";
-import { command, parseCommand } from "./testing/command.ts";
+import { answerText } from "./report.ts";
+import { runStatus, statusText } from "./status.ts";
+import { command, request } from "./testing/command.ts";
 import { crew } from "./testing/coordinationKit.ts";
 import { codes, emptyRoot, workspace } from "./testing/workspace.ts";
-import type { Ports } from "./types.ts";
 
 const item: WorkItem = {
   id: "ada-0002",
@@ -126,19 +125,18 @@ test("branches are those with commits that main lacks or with their own worktree
 test("status reports the work of the selected crews' apps, and is incomplete without a source", async (t) => {
   const { checkout, git, shas } = repository(t, "One");
   git("tag", "v1");
-  const { run, state } = workspace(t, (root) => [
+  const { ck, run, state } = workspace(t, (root) => [
     crew("ada", { cwd: join(root, "ada") }),
     crew("eve", { cwd: join(root, "eve") }),
   ]);
-  const status = command(runStatus, "status");
-  const { session, ...listed } = item;
-  const app = { checkout, main: shas[0], reason: null };
+  const status = command(runStatus);
+  const app = { checkout, main: shas[0]!, reason: null };
   state.workList = {
     apps: [
       { app: "ada", ...app },
       { app: "eve", ...app, main: null, reason: "no such folder" },
     ],
-    items: [{ ...listed, assignee: { session, running: true } }],
+    items: [item],
   };
   const ada = await run(status, "ada");
   assert.deepEqual([ada.code, ada.report.complete, ada.report.problems], [0, true, []]);
@@ -148,32 +146,20 @@ test("status reports the work of the selected crews' apps, and is incomplete wit
   assert.deepEqual(every.report.problems, [
     { code: "work-unavailable", message: "work unreadable: no such folder", subject: "eve" },
   ]);
-  state.workList = { apps: [{ app: "ada" }] };
-  const malformed = await run(status);
-  assert.deepEqual([malformed.code, codes(malformed.report)], [1, ["work-unavailable"]]);
-});
-
-test("a work list that Coordination Kit could not complete is read, and says that the store was not", () => {
-  const list = (store: string) =>
-    readWorkList(
-      {
-        ck: () => ({
-          status: 1,
-          stdout: JSON.stringify({ apps: [], items: [], store: { status: store } }),
-        }),
-      },
-      "/w",
-    ).storeRead;
-  assert.deepEqual([list("available"), list("unavailable")], [true, false]);
+  ck.workList = () => {
+    throw new Error("no such root");
+  };
+  const failed = await run(status);
+  assert.deepEqual([failed.code, codes(failed.report)], [1, ["work-unavailable"]]);
 });
 
 test("the text shows the work of each app", () => {
   const live = { commit: "c".repeat(40), tag: "v1", at: "2026-12-25T10:00:00Z" };
   const branch = { branch: "ada-0002", worktree: null, at: "2026-12-25T11:00:00Z" };
   const none = { nextDelivery: null, branches: [], items: [], shipsNext: null };
-  let text = "";
-  printReport({ output: (line) => (text += line) }, { format: "text" }, "answer", {
+  const text = answerText({
     schema: 5,
+    ok: true,
     work: [
       {
         app: "ada",
@@ -205,31 +191,12 @@ test("the text shows the work of each app", () => {
     "  eve: nothing deployed or tagged",
     "  zoe: what is live is unknown",
     "No problems",
+    "",
   ]);
 });
 
-test("status --instructions reads nothing, and the text of status only names it", async (t) => {
-  const printed: string[] = [];
-  const text = (ports: Ports, ...args: string[]) =>
-    runStatus(
-      { ...ports, output: (line) => printed.push(line) },
-      parseCommand(["status", ...args]),
-    );
-  const nothing = { ck: () => assert.fail("it reads nothing") };
-  assert.equal(await text(nothing, "--instructions"), 0);
-  assert.equal(await text(nothing, "--instructions", "--format", "json"), 0);
-  assert.match(printed[0]!, /one table: Work, State, Next step/);
-  assert.deepEqual(JSON.parse(printed[1]!), { schema: 1, instructions: printed[0] });
-  assert.throws(
-    () => parseCommand(["status", "ada", "--instructions"]),
-    /--instructions cannot be combined with ADDRESS/,
-  );
-  const { ports, root, run } = workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })]);
-  await text(ports, "--root", root);
-  assert.equal(
-    printed.at(-1),
-    "For agents: to report this to the user, run " +
-      `npm --prefix '${root}' exec -- workspace-kit status --instructions --root '${root}'`,
-  );
-  assert.ok(!("instructions" in (await run(command(runStatus, "status"))).report));
+test("the text of status names the command with the rules for its report", async (t) => {
+  const { ports, root } = workspace(t, (dir) => [crew("ada", { cwd: join(dir, "ada") })]);
+  assert.match(WORK_INSTRUCTIONS.join("\n"), /one table: Work, State, Next step/);
+  assert.match(statusText(root, ports, await runStatus(ports, request(root))), /\nFor agents: /);
 });

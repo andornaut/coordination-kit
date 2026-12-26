@@ -1,15 +1,11 @@
-// `workspace-kit regroup`: put live sessions under their group in the Claude or Codex app, without a restart.
-import { EXIT_OK, EXIT_PROBLEMS } from "../commandLine.ts";
-import {
-  crewCheck,
-  pendingQuestionSessions,
-  selectedSessions,
-  sessionEntry,
-  workOf,
-} from "../coordinationCli.ts";
+// `crew regroup`: put live sessions under their group in the Claude or Codex app, without a restart.
+import { errorMessage } from "../../core/errors.ts";
+import type { Harness } from "../../registry/schema.ts";
+import { selectedSessions, sessionEntry, workOf } from "../crewList.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { type Problem, problem } from "../problems.ts";
-import { printReport } from "../report.ts";
+import { type Report, reported } from "../report.ts";
+import type { Group, Ports, Regrouped, RegroupRequest, Session, StartupMessage } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import {
   detachedOutput,
@@ -22,16 +18,6 @@ import {
 } from "./grouping.ts";
 import { instructMoved, NOT_RUNNING, unsentProblems } from "./launch.ts";
 import { isStopped } from "./plan.ts";
-import type {
-  Group,
-  Harness,
-  Ports,
-  Regrouped,
-  Request,
-  Session,
-  StartupMessage,
-} from "../types.ts";
-import { errorMessage } from "../values.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long a scheduled regroup waits for its session to be idle. */
@@ -39,7 +25,7 @@ const IDLE_WAIT_MS = 600000;
 const IDLE_POLL_MS = 5000;
 /** How many sessions are regrouped at once. Each poll reads the whole process table. */
 const CONCURRENCY = 4;
-/** How long a scheduled regroup waits for another Workspace Kit command. */
+/** How long a scheduled regroup waits for another command. */
 const LOCK_WAIT_SECONDS = 60;
 
 interface Outcome extends Regrouped {
@@ -91,8 +77,11 @@ class Regroup {
     if (obstacle) {
       return obstacle;
     }
-    const { crewList, ports } = this.#context;
-    return pendingQuestionSessions(ports, crewList.root).has(session.name)
+    const { pendingQuestions, reason, status } = this.#context.ports.coordination.store();
+    if (status === "unavailable") {
+      throw new Error(`Whether the session has a pending question is unknown: ${reason}`);
+    }
+    return pendingQuestions.some((question) => question.session === session.name)
       ? "The session has a pending question"
       : null;
   }
@@ -119,7 +108,7 @@ class Regroup {
       return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
     }
     if (schedule && ownsCaller(this.#context, [session])) {
-      scheduleRegroup(this.#context.ports.tmux, this.#context.crewList.root, name);
+      scheduleRegroup(this.#context, name);
       const reason = "This session runs the command, so it is regrouped once it is idle";
       return { action: "scheduled", reason, group };
     }
@@ -135,8 +124,7 @@ class Regroup {
       return applied;
     }
     // An interrupted start did not send them.
-    const { crewList, ports } = this.#context;
-    const check = crewCheck(ports, crewList.root, [session.crew]);
+    const check = await this.#context.ports.coordination.crewCheck([session.crew]);
     return {
       reason: "The session was outside its working directory and moved there",
       ...applied,
@@ -203,8 +191,8 @@ function regroupProblems(results: Result[]): Problem[] {
   ]);
 }
 
-/** Run a parsed `regroup` and return its exit code. */
-export async function runRegroup(ports: Ports, request: Request): Promise<number> {
+/** Regroup the sessions that REQUEST selects. */
+export async function runRegroup(ports: Ports, request: RegroupRequest): Promise<Report> {
   const context = requestContext(ports, request);
   const names = selectedSessions(context.crewList, request);
   const regroup = new Regroup(context);
@@ -217,12 +205,10 @@ export async function runRegroup(ports: Ports, request: Request): Promise<number
     : await regroup.locked(() => pooled(names, (name) => regroup.run(name, true)));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
-  printReport(ports, request, "cause", {
-    schema: 5,
+  return reported(5, {
     sessions: results,
     ...(scheduled ? { detachedOutput: detachedOutput(context.crewList.root) } : {}),
     problems,
     warnings: [],
   });
-  return problems.length ? EXIT_PROBLEMS : EXIT_OK;
 }

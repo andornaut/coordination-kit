@@ -13,7 +13,11 @@ import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";
 const KIT_FILES = ["src/**/*.ts"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 // The shared fixtures register their cleanup with the test runner and never reach a bundle.
-const TEST_HELPERS = ["src/core/testFixtures.ts", "src/adapters/claude/testFixture.ts"];
+const TEST_HELPERS = [
+  "src/adapters/claude/testFixture.ts",
+  "src/core/testFixtures.ts",
+  "src/launch/testing/*.ts",
+];
 const CYCLE_FILES = ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"];
 
 const IMPORT_X = {
@@ -45,6 +49,18 @@ const LAYERS = [
   [""],
 ];
 
+// Folders whose use of lower layers is narrower than their place allows.
+const UNUSED_LAYERS = { launch: ["workfiles"] };
+
+// Only commands/ uses launch/, and only through its entry. A folder of commands/ is also named launch,
+// so the path that leaves commands/ depends on the depth of the file.
+const LAUNCH_USERS = "commands";
+const LAUNCH_ENTRY = "Import src/launch only from src/commands, and only its index.ts.";
+const LAUNCH_FROM = [
+  { files: ["src/commands/*.ts"], up: "\\.\\./" },
+  { files: ["src/commands/*/*.ts"], up: "\\.\\./\\.\\./" },
+];
+
 const SRC_FOLDERS = entries("src", true);
 const SRC_MODULES = entries("src", false).filter(
   (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
@@ -67,9 +83,13 @@ function escapeRegex(text) {
 
 // An import names a folder only by its path, so the pattern matches only a relative path that
 // climbs straight into a higher layer's folder (`../commands/x.ts`) or module (`../cli.ts`). A
-// folder's own subfolders are never forbidden to it.
+// folder's own subfolders are never forbidden to it. A module of src/ itself starts at `./`.
 function layerBoundary(folder, index) {
-  const higher = LAYERS.slice(index + 1).flat();
+  const higher = [
+    ...LAYERS.slice(index + 1).flat(),
+    ...(UNUSED_LAYERS[folder] ?? []),
+    ...(folder === "launch" || folder === LAUNCH_USERS ? [] : ["launch"]),
+  ];
   const own = folder === "" ? [] : entries(`src/${folder}`, true);
   const folders = higher.filter((name) => name !== "" && !own.includes(name)).map(escapeRegex);
   const modules = higher.includes("") ? SRC_MODULES.map(escapeRegex) : [];
@@ -83,28 +103,38 @@ function layerBoundary(folder, index) {
       forbidden.length === 0
         ? undefined
         : {
-            message: `src/${folder}${folder === "" ? "" : "/"} may import only its own layer or a lower one.`,
-            regex: `^(?:\\.\\./)+(?:${forbidden.join("|")})`,
+            message:
+              `src/${folder}${folder === "" ? "" : "/"} may import only its own layer or a lower ` +
+              `one. ${LAUNCH_ENTRY}`,
+            regex: `^${folder === "" ? "\\./" : "(?:\\.\\./)+"}(?:${forbidden.join("|")})`,
           },
   };
 }
 
 // A later no-restricted-imports replaces an earlier one rather than adding to it, so the configs
 // partition the non-test files of src/: one config per layer folder, listing OUTSIDE_NODE and the
-// folder's layer boundary.
+// folder's layer boundary, and for commands/ one per depth, which adds the entry of launch/.
 function boundaryConfigs() {
-  return LAYERS.flatMap((layer, index) => layer.map((folder) => layerBoundary(folder, index))).map(
-    ({ files, forbid }) => ({
-      files,
+  const boundaries = LAYERS.flatMap((layer, index) =>
+    layer.map((folder) => ({ folder, ...layerBoundary(folder, index) })),
+  );
+  return boundaries.flatMap(({ files, folder, forbid }) => {
+    const config = (own, ...patterns) => ({
+      files: own,
       ignores: [...TEST_FILES, ...TEST_HELPERS],
       rules: {
         "no-restricted-imports": [
           "error",
-          { patterns: [OUTSIDE_NODE, ...(forbid === undefined ? [] : [forbid])] },
+          { patterns: [OUTSIDE_NODE, ...(forbid === undefined ? [] : [forbid]), ...patterns] },
         ],
       },
-    }),
-  );
+    });
+    return folder === LAUNCH_USERS
+      ? LAUNCH_FROM.map(({ files: own, up }) =>
+          config(own, { message: LAUNCH_ENTRY, regex: `^${up}launch/(?!index\\.ts$)` }),
+        )
+      : [config(files)];
+  });
 }
 
 export default defineConfig(
@@ -127,6 +157,13 @@ export default defineConfig(
     },
   },
   ...boundaryConfigs(),
+  // Reports print their fields in the order in which src/launch/ writes them.
+  { files: ["src/launch/**/*.ts"], rules: { "sort-keys": "off" } },
+  // These tests read the reports as a program reads their JSON.
+  {
+    files: ["src/launch/**/*.test.ts", "src/launch/testing/*.ts"],
+    rules: { "@typescript-eslint/no-explicit-any": "off" },
+  },
   // No import cycles: a module in a cycle can run before what it imports has loaded. Type-only
   // imports are erased at build time, so they never form one. Under verbatimModuleSyntax an
   // import whose specifiers are all inline types still loads its module, so it must be written

@@ -18,24 +18,29 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { runInstruct } from "./instruct.ts";
-import { runRegroup } from "./regroup.ts";
-import { runStart } from "./start.ts";
 import { runStatus } from "../status.ts";
 import { virtualClock } from "../testing/clock.ts";
 import { command } from "../testing/command.ts";
-import { coordinationKit, crew, type FixtureState } from "../testing/coordinationKit.ts";
+import {
+  coordinationKit,
+  crew,
+  type FixtureState,
+  type Message,
+} from "../testing/coordinationKit.ts";
 import { CHANNELS_DIALOG, FakeClaude, QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { installKit } from "../testing/installedKit.ts";
-import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { writeSettings } from "../testing/settings.ts";
+import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import { runInstruct } from "./instruct.ts";
+import { runRegroup } from "./regroup.ts";
+import { runStart } from "./start.ts";
 
-const regroup = command(runRegroup, "regroup");
-const instruct = command(runInstruct, "instruct");
-const readStatus = command(runStatus, "status");
-const start = command(runStart, "start");
+const regroup = command(runRegroup);
+const instruct = command(runInstruct);
+const readStatus = command(runStatus);
+const start = command(runStart);
 /** start for the Claude sessions of the crews in ARGV. */
-const startClaude = command(runStart, "start", "--harness", "claude");
+const startClaude = command(runStart, "--harness", "claude");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
 /** A workspace with the single-crew apps NAMES, each with a Claude session that launches in the root. */
@@ -45,21 +50,20 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
   const root = join(dir, directory);
   mkdirSync(root);
   installKit(root);
-  installKit(root, "workspace-kit");
   writeSettings(root, {
     tmuxSessionSuffix: "fixture",
     harnesses: { claude: { remoteControl: true } },
   });
   const cwd = (name: string) => join(dir, name);
   const clock = virtualClock();
-  const sent: string[] = [];
+  const sent: Message[] = [];
   const state: FixtureState = {
     revision: 1,
     root,
     codexControlSocket: "/socket",
-    send: (args) => {
-      sent.push(args.join(" "));
-      return { message: { id: "m", state: "sent" }, wake: { status: "accepted" } };
+    send: (message) => {
+      sent.push(message);
+      return undefined;
     },
     crews: names.map((name, index) => {
       mkdirSync(cwd(name));
@@ -112,12 +116,11 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
     panes: [],
     processes: [],
   };
-  let report: any;
   const ports: Ports = {
     codexServerStart: () => {},
     codexTrust: async () => true,
     env: { HOME: join(dir, "home") },
-    ck: coordinationKit(state),
+    coordination: coordinationKit(state),
     dk: () => ({ status: 1, stdout: "", stderr: "unused" }),
     pid: 1,
     ...clock,
@@ -149,14 +152,13 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
       return claude!.tmux(args);
     },
     codexThreadName: async () => "unchanged",
-    output: (text) => (report = JSON.parse(text)),
   };
-  const run = async (
-    command: (ports: Ports, argv: string[]) => number | Promise<number>,
-    ...args: string[]
-  ) => ({ code: await command(ports, [...args, "--root", root]), report });
+  const run = (command: typeof start, ...args: string[]) => command(ports, root, args);
   const recordFile = (index = 0) =>
-    join(root, `.workspace-kit/session-frontends/${conversation(index)}.registration.json`);
+    join(
+      root,
+      `.coordination-kit/launch/session-frontends/${conversation(index)}.registration.json`,
+    );
   return {
     claudes,
     clock,
@@ -175,7 +177,7 @@ function workspace(t: TestContext, names = ["app"], directory = "workspace") {
 }
 
 const codes = (report: any): string[] => report.problems.map((found: any) => found.code);
-const groupDir = (root: string) => join(root, ".workspace-kit/group");
+const groupDir = (root: string) => join(root, ".coordination-kit/launch/group");
 /** The commands that regroup a session of TITLE in CWD, launched in ROOT. */
 const sequence = (root: string, title: string, cwd: string) => [
   "/remote-control",
@@ -282,9 +284,7 @@ test("a session whose group cannot be verified still moves and is instructed", a
     const busy = claudes.app!.footer.includes("interrupt");
     assert.match(
       report.problems[0].message,
-      busy
-        ? /A regroup is scheduled for when the session is idle$/
-        : /workspace-kit regroup --session app$/,
+      busy ? /A regroup is scheduled for when the session is idle$/ : /crew regroup --session app$/,
     );
     assert.equal(report.sessions[0].regroup?.action, busy ? "scheduled" : undefined);
     const scheduled = tmuxCalls.filter(([name]) => name === "run-shell");
@@ -375,8 +375,7 @@ test("regroup skips a session that is not ready, types nothing and continues wit
     [(claude) => (claude.menu = 2), /shows no Claude prompt/],
     [(claude) => (claude.process.cwd = "/elsewhere"), /identity is ambiguous/],
     [
-      (_, state) =>
-        (state.questions = [{ id: "q1", crew: "app", session: "app", state: "pending" }]),
+      (_, state) => (state.store = { pendingQuestions: [{ crew: "app", session: "app" }] }),
       /pending question/,
     ],
   ] as [(claude: FakeClaude, state: FixtureState) => unknown, RegExp][]) {
@@ -422,7 +421,7 @@ test("a failed step stops the sequence, and the session returns to its working d
     assert.match(session.reason, reason);
     const at = stays ? groupDir(root) : cwd("app");
     assert.ok(session.reason.includes(`The session is in ${at}.`), session.reason);
-    assert.match(session.reason, /run workspace-kit regroup --session app once it is idle$/);
+    assert.match(session.reason, /run crew regroup --session app once it is idle$/);
     assert.equal(app.submitted.length, submitted, app.submitted.join(", "));
     assert.equal(app.process.cwd, at);
     assert.equal(app.menu, null);
@@ -499,7 +498,7 @@ test("status does not trust a record that the live session may have left", async
   app.lines = [...lines, "  ⎿  Remote Control disconnected."];
   assert.match((await group()).reason, /is disconnected/);
   app.register();
-  assert.match((await group()).reason, /no record/);
+  assert.match((await group()).reason, /is not recorded/);
   app.process.remoteRequested = false;
   assert.equal((await group()).state, "none");
 });
@@ -525,11 +524,11 @@ test("the caller's own session is regrouped by a detached process once it is idl
   assert.deepEqual(app.submitted, []);
   const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
   assert.equal(scheduled![1], "-b");
-  const output = join(root, ".workspace-kit/detached-output.log");
+  const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(report.detachedOutput, output);
   assert.ok(
     scheduled![2]!.endsWith(
-      `'--root' '${root}' 'regroup' '--when-idle' '--session' 'app' >'${output}' 2>&1`,
+      `--root ${root} crew regroup --when-idle --session app >${output} 2>&1`,
     ),
   );
   const last = async () => (await run(readStatus, "--session", "app")).report.sessions[0].regroup;
@@ -628,7 +627,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(launched.report.sessions[0].regroup.action, "scheduled");
   assert.match(launched.report.problems.at(-1).message, /A regroup is scheduled/);
   const scheduled = tmuxCalls.filter((args) =>
-    args.at(-1)!.includes("'regroup' '--when-idle' '--session' 'codex'"),
+    args.at(-1)!.includes("crew regroup --when-idle --session codex"),
   );
   assert.equal(scheduled.length, 1);
   // The regroup that is scheduled covers a repeat while the turn runs.
@@ -644,7 +643,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
       code: "group-unverified",
       message:
         "the session's group in its app is not verified: no answer. " +
-        "Run workspace-kit regroup --session codex",
+        "Run crew regroup --session codex",
       subject: "codex",
     },
   ]);
@@ -684,13 +683,10 @@ test("a second crew leaves the first one's session live, and its next start move
   await run(startClaude, "app");
   delete state.failures;
   const old = claudes.app!.registration!;
-  // `coordination-kit crew add app/ops`, while the session runs under its name.
+  // `crew add app/ops`, while the session runs under its name.
   const [first] = state.crews;
   const work = { cwd: cwd("app") };
-  state.crews = [
-    { ...crew("app/main", { ...work, default: true }), sessions: first!.sessions },
-    crew("app/ops", work),
-  ];
+  state.crews = [{ ...crew("app/main", work), sessions: first!.sessions }, crew("app/ops", work)];
   const [live] = (await run(readStatus, "--session", "app")).report.sessions;
   assert.deepEqual([live.state, live.crew], ["live", "app/main"]);
   claudes.app!.running = false;
@@ -742,7 +738,7 @@ test("regroup finishes for a session that an interrupted command left outside it
     const at = where === "root" ? root : groupDir(root);
     app.process.cwd = at;
     prepare(app, () => {
-      mkdirSync(join(root, ".workspace-kit/session-frontends"), { recursive: true });
+      mkdirSync(join(root, ".coordination-kit/launch/session-frontends"), { recursive: true });
       const { pid } = app.process;
       const { registration } = app;
       const record = { registration, directory: root, at: "then", pid, startTime: "1" };
@@ -794,14 +790,14 @@ test("start reconnects a session where an interrupted regroup left it", async (t
 test("a recovered session without its instructions is a problem that names the command", async (t) => {
   const { live, ports, root, run } = workspace(t);
   live("app").process.cwd = root;
-  const { ck } = ports;
-  ports.ck = (dir, args, env) =>
-    args[0] === "msg" ? { status: 1, stderr: "store locked" } : ck!(dir, args, env);
+  ports.coordination.sendMessage = async () => {
+    throw new Error("store locked");
+  };
   const { code, report } = await run(regroup, "--session", "app");
   assert.equal(code, 1);
   assert.equal(report.sessions[0].action, "regrouped");
   assert.deepEqual(codes(report), ["instructions-not-sent"]);
-  assert.match(report.problems[0].message, /workspace-kit instruct --session app$/);
+  assert.match(report.problems[0].message, /crew instruct --session app$/);
 });
 
 test("a session outside its working directory is left there while it is not ready", async (t) => {
@@ -957,12 +953,13 @@ test("a start that cannot schedule the regroup of a busy session reports why", a
   launch.register = (claude: FakeClaude) => {
     claude.register();
     claude.footer = "  esc to interrupt";
+    // The copy goes away after the launch, which needs it too.
+    rmSync(join(root, "node_modules/@andornaut/coordination-kit"), { recursive: true });
   };
-  rmSync(join(root, "node_modules/@andornaut/workspace-kit"), { recursive: true });
   const { code, report } = await run(startClaude, "app");
   assert.equal(code, 1);
   assert.deepEqual(codes(report), ["regroup-failed", "group-unverified"]);
-  assert.match(report.problems[0].message, /^Not scheduled: .*dist\/cli\.js$/);
+  assert.match(report.problems[0].message, /^Not scheduled: the CLI that would run is missing/);
   assert.equal(report.sessions[0].regroup.action, "failed");
   assert.equal(report.detachedOutput, undefined);
   assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);

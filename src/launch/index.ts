@@ -1,6 +1,13 @@
 // The one entry of the launch layer: other folders import nothing else from it.
 export { type CheckedCrews, checkSessions } from "./check.ts";
-export { normaliseCrewList } from "./coordinationCli.ts";
+export { runObserve } from "./codex/observe.ts";
+export type { Coordination, CrewEntry, CrewList, SessionEntry } from "./coordination.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
+export { causeText, type Report as LaunchReport } from "./report.ts";
+export { runInstruct } from "./sessions/instruct.ts";
+export { runRegroup } from "./sessions/regroup.ts";
+export { runRestart } from "./sessions/restart.ts";
+export { runStart, runTransfer } from "./sessions/start.ts";
+export { runStop } from "./sessions/stop.ts";
 export { whileStopped } from "./stopped.ts";
-export type { Ports as LaunchPorts } from "./types.ts";
+export type { Ports as LaunchPorts, Selection, SystemPorts } from "./types.ts";

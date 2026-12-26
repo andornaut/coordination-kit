@@ -1,34 +1,31 @@
-// A Coordination Kit CLI port that serves its JSON output from a mutable state.
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// The crews, messages and work of a root in memory.
+import { OPERATOR } from "../../core/address.ts";
+import { keyedMessageId } from "../../core/ids.ts";
+import type { Harness } from "../../registry/schema.ts";
+import type {
+  Coordination,
+  CoordinationStore,
+  CrewEntry,
+  FrontendProof,
+  StoredMessage,
+  Work,
+  WorkList,
+} from "../coordination.ts";
 
-import type { CkPort, ProcessResult, Work } from "../types.ts";
-
-/** A session of a `crew list` entry. Tests may set any field, including invalid values. */
+/** A session of a crew. */
 export interface FixtureSession {
   name: string;
-  harness: string;
+  harness: Harness;
   conversation: string;
-  joinedAt: string;
   clearedFrom: string[];
   codexResetFrom: string[];
-  frontend: unknown;
+  frontend: FrontendProof | null;
 }
 
-/** A `crew list` entry. */
-export interface FixtureCrew {
-  address: string;
-  app: string;
-  short: string;
-  crew: string | null;
-  default: boolean;
-  base: string;
-  cwd: string;
-  codexNativeCwd: string;
-  claudeLaunchCwd: string;
-  instructions: string | null;
+/** A crew with its sessions, the lead first. */
+export type FixtureCrew = { -readonly [K in keyof Omit<CrewEntry, "sessions">]: CrewEntry[K] } & {
   sessions: FixtureSession[];
-}
+};
 
 const nameOf = (base: string, index: number): string => (index ? `${base}-${index + 1}` : base);
 
@@ -36,7 +33,6 @@ const session = (name: string, fields: Partial<FixtureSession>): FixtureSession 
   name,
   harness: "codex",
   conversation: "",
-  joinedAt: "2026-12-20T00:00:00.000Z",
   clearedFrom: [],
   codexResetFrom: [],
   frontend: null,
@@ -49,23 +45,19 @@ const session = (name: string, fields: Partial<FixtureSession>): FixtureSession 
  */
 export function crew(
   address: string,
-  fields: Partial<Omit<FixtureCrew, "sessions">> = {},
+  { short, ...fields }: Partial<Omit<FixtureCrew, "sessions">> & { short?: string } = {},
   ...sessions: Partial<FixtureSession>[]
 ): FixtureCrew {
   const [app = "", name = null] = address.split("/");
-  const short = fields.short ?? app;
-  const base = fields.base ?? (name === null ? app : `${short}-${name}`);
+  const base = fields.base ?? (name === null ? app : `${short ?? app}-${name}`);
   const cwd = fields.cwd ?? "/workspace";
   return {
     address,
     app,
-    crew: name,
-    default: name === null,
     codexNativeCwd: cwd,
     claudeLaunchCwd: cwd,
     instructions: null,
     ...fields,
-    short,
     base,
     cwd,
     sessions: sessions.map((entry, index) => session(entry.name ?? nameOf(base, index), entry)),
@@ -73,40 +65,33 @@ export function crew(
 }
 
 export interface FixtureState {
+  root: string;
   revision: number;
   crews: FixtureCrew[];
-  root?: string;
-  stateDir?: string;
-  codexControlSocket?: string | null;
-  /** Each listed app's instructions file by app ID; an app without an entry has none. */
+  codexControlSocket?: string;
+  /** Each app's instructions file by app ID; an app without an entry has none. */
   appInstructions?: Record<string, string | null>;
-  questions?: unknown[];
   paused?: boolean;
-  /** Problems `check` reports; it exits 1 when there are any. */
-  problems?: unknown[];
-  /** Warnings `check` reports. */
-  warnings?: unknown[];
   /** The `crew check` problem code of a session, by name. */
   failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
   /** The work items of a session, by name. */
   work?: Record<string, Work>;
-  /** What `work list` prints; defaults to no apps and no items. */
-  workList?: { apps?: unknown[]; items?: unknown[] };
-  /** What `msg send` prints; defaults to a stored message with an accepted wake. */
-  send?: (args: string[]) => unknown;
-  /** The store sections `status` prints; defaults to an available store with nothing recorded. */
-  coordination?: {
-    store?: unknown;
-    pendingQuestions?: unknown[];
-    unread?: unknown[];
-    staleServers?: unknown[];
-  };
+  /** By default no apps and no items. */
+  workList?: Partial<WorkList>;
+  /** What becomes of a message, by default stored with an accepted wake. */
+  send?: (message: Message) => Partial<StoredMessage> | undefined;
+  /** By default an available store with nothing recorded. */
+  store?: Partial<CoordinationStore>;
 }
 
-type FixturePort = CkPort & {
-  calls: { root: string; args: string[] }[];
-  state: FixtureState;
-};
+export type Message = Parameters<Coordination["sendMessage"]>[0];
+
+type Name = keyof Coordination;
+
+export interface FixtureCoordination extends Coordination {
+  readonly calls: { readonly name: Name; readonly args: readonly unknown[] }[];
+  readonly state: FixtureState;
+}
 
 const NO_WORK: Work = { items: [], lost: [] };
 const FAILURES = {
@@ -114,179 +99,143 @@ const FAILURES = {
   "conversation-missing": "its harness has no such conversation",
 };
 
-/** The arguments of each call among CALLS that starts with COMMAND. */
-export const callsOf = ({ calls }: Pick<FixturePort, "calls">, command: string): string[][] =>
-  calls.map(({ args }) => args).filter((args) => args.join(" ").startsWith(command));
-
-function crewList(state: FixtureState, root: string) {
-  const apps = state.crews.filter(
-    ({ app }, index) => state.crews.findIndex((entry) => entry.app === app) === index,
-  );
-  return {
-    schema: 1,
-    revision: state.revision,
-    root: state.root ?? root,
-    stateDir: state.stateDir ?? join(root, ".coordination-kit"),
-    codexControlSocket: state.codexControlSocket ?? null,
-    apps: apps.map(({ app, cwd, short }) => ({
-      app,
-      name: app,
-      path: cwd,
-      branch: "main",
-      short,
-      instructions: state.appInstructions?.[app] ?? null,
-    })),
-    crews: state.crews.map((entry) => ({
-      ...entry,
-      sessions: entry.sessions.map((member, index) => ({ lead: index === 0, ...member })),
-    })),
-  };
-}
-
-function crewCheck(state: FixtureState, addresses: string[]) {
-  const problems: { code: string; message: string; subject: string }[] = [];
-  const sessions = state.crews
-    .filter(({ address }) => !addresses.length || addresses.includes(address))
-    .flatMap(({ address, sessions: members }) =>
-      members.map(({ conversation, harness, name }) => {
-        const code = state.failures?.[name];
-        if (code) {
-          problems.push({ code, message: `${name}: ${FAILURES[code]}`, subject: name });
-        }
-        return {
-          name,
-          crew: address,
-          harness,
-          conversation,
-          exists:
-            ["vibe", "pi", "pi-roam"].includes(harness) || code === "codex-socket-unavailable"
-              ? null
-              : code === undefined,
-          running: null,
-          socket: harness === "codex" ? code !== "codex-socket-unavailable" : null,
-          ...(state.work?.[name] ?? NO_WORK),
-        };
-      }),
-    );
-  const ok = !problems.length;
-  return { schema: 1, ok, revision: state.revision, problems, warnings: [], sessions };
-}
-
-function crewJoin(state: FixtureState, args: string[]): unknown {
-  const [, , address, , harness, , conversation] = args as [
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-  ];
-  const { base, sessions } = state.crews.find((entry) => entry.address === address)!;
-  let member = sessions.find((entry) => entry.conversation === conversation);
-  const joined = member === undefined;
-  if (!member) {
-    const names = new Set(state.crews.flatMap((entry) => entry.sessions.map(({ name }) => name)));
-    let index = 0;
-    while (names.has(nameOf(base, index))) {
-      index++;
-    }
-    member = session(nameOf(base, index), { harness, conversation });
-    sessions.push(member);
-    state.revision++;
-  }
-  const { joinedAt, name } = member;
-  const work = state.work?.[name] ?? NO_WORK;
-  // The start of a session ends the report of what it lost before.
-  if (state.work?.[name]) {
-    state.work[name] = { ...work, lost: [] };
-  }
-  const lead = sessions[0] === member;
-  return {
-    schema: 1,
-    joined,
-    crew: address,
-    session: { name, harness, conversation, lead, joinedAt },
-    ...work,
-    counts: {},
-    next: "coordination-kit msg inbox",
-  };
-}
+/** The arguments of each call among CALLS of the method NAME. */
+export const callsOf = (
+  { calls }: Pick<FixtureCoordination, "calls">,
+  name: Name,
+): (readonly unknown[])[] => calls.filter((call) => call.name === name).map(({ args }) => args);
 
 /**
- * A port for STATE. Like Coordination Kit, it reports the --root it was given, a state directory
- * beneath it, and every app of the listed crews with its first crew's cwd as its path. Tests mutate the
- * state between calls to simulate concurrent writes.
+ * The coordination of STATE. Tests mutate the state between calls to simulate concurrent writes, and
+ * replace a method to make it fail.
  */
-export function coordinationKit(state: FixtureState): FixturePort {
-  const calls: { root: string; args: string[] }[] = [];
-  const port = (root: string, args: string[]): ProcessResult => {
-    calls.push({ root, args });
-    const command = args.slice(0, 2).join(" ");
-    let reply;
-    let passed = true;
-    if (command === "crew list") {
-      reply = crewList(state, root);
-    } else if (command === "crew check") {
-      reply = crewCheck(state, args.slice(2));
-      passed = reply.ok;
-    } else if (command === "crew join") {
-      reply = crewJoin(state, args);
-    } else if (command === "crew transfer") {
-      const harness = args.at(-1);
-      reply = {
-        schema: 1,
-        crews: args.slice(2, -2).map((address) => {
-          const { sessions } = state.crews.find((entry) => entry.address === address)!;
-          const previous = sessions[0]!.name;
-          const at = sessions.findIndex((member) => member.harness === harness);
-          sessions.unshift(...sessions.splice(at, 1));
-          state.revision++;
-          return { crew: address, lead: sessions[0]!.name, harness, previous };
+export function coordinationKit(state: FixtureState): FixtureCoordination {
+  const calls: { name: Name; args: readonly unknown[] }[] = [];
+  const crewAt = (address: string) => state.crews.find((entry) => entry.address === address)!;
+  const coordination: Coordination = {
+    crewList: () => ({
+      revision: state.revision,
+      root: state.root,
+      codexControlSocket: state.codexControlSocket ?? "/run/codex.sock",
+      apps: Object.fromEntries(
+        state.crews.map(({ app }) => [app, { instructions: state.appInstructions?.[app] ?? null }]),
+      ),
+      crews: Object.fromEntries(
+        state.crews.map((entry) => [
+          entry.address,
+          { ...entry, sessions: entry.sessions.map(({ name }) => name) },
+        ]),
+      ),
+      sessions: Object.fromEntries(
+        state.crews.flatMap(({ address, app, claudeLaunchCwd, codexNativeCwd, cwd, sessions }) =>
+          sessions.map((member, index) => [
+            member.name,
+            {
+              ...structuredClone(member),
+              crew: address,
+              app,
+              lead: index === 0,
+              cwd,
+              codexNativeCwd,
+              claudeLaunchCwd,
+            },
+          ]),
+        ),
+      ),
+    }),
+    crewCheck: async (crews) => {
+      const problems: { code: string; message: string; subject: string }[] = [];
+      const sessions = crews.flatMap((address) =>
+        crewAt(address).sessions.map(({ conversation, harness, name }) => {
+          const code = state.failures?.[name];
+          if (code) {
+            problems.push({ code, message: `${name}: ${FAILURES[code]}`, subject: name });
+          }
+          return {
+            name,
+            crew: address,
+            harness,
+            conversation,
+            exists:
+              ["vibe", "pi", "pi-roam"].includes(harness) || code === "codex-socket-unavailable"
+                ? null
+                : code === undefined,
+            running: null,
+            socket: harness === "codex" ? code !== "codex-socket-unavailable" : null,
+            ...(state.work?.[name] ?? NO_WORK),
+          };
         }),
-      };
-    } else if (command === "check") {
-      const { problems = [], warnings = [] } = state;
-      passed = !problems.length;
-      reply = { schema: 1, apps: [], ok: passed, problems, warnings };
-    } else if (args[0] === "status") {
-      const coordination = { store: { status: "available" }, ...state.coordination };
-      reply = {
-        schema: 5,
-        root: state.root ?? root,
-        filters: { addresses: [] },
-        pendingQuestions: [],
-        unread: [],
-        staleServers: [],
-        ...coordination,
-        complete: (coordination.store as { status?: unknown }).status !== "unavailable",
-        wakes: { paused: Boolean(state.paused) },
-      };
-    } else if (command === "work list") {
-      const { store = { status: "available" } } = state.coordination ?? {};
-      reply = { schema: 1, apps: [], items: [], store, ...state.workList };
-    } else if (command === "crew add") {
-      const file = join(state.root!, "coordination-kit.json");
-      const config = JSON.parse(readFileSync(file, "utf8"));
-      const [id, name] = args[2]!.split("/") as [string, string];
-      const app = config.apps[id];
-      Object.assign(app, { crews: [...(app.crews ?? ["main"]), name] });
-      app.defaultCrew ??= "main";
-      writeFileSync(file, JSON.stringify(config));
-      reply = { schema: 1, workFiles: [] };
-    } else if (args[0] === "init") {
-      reply = { schema: 1, instructions: [] };
-    } else if (command === "question list") {
-      reply = { schema: 1, questions: state.questions ?? [] };
-    } else if (command === "wake pause" || command === "wake resume") {
-      state.paused = command === "wake pause";
-      reply = { schema: 1, paused: state.paused };
-    } else if (command === "msg send") {
-      reply = state.send?.(args) ?? { message: { state: "sent" }, wake: { status: "accepted" } };
-    } else {
-      return { status: 2, stdout: "", stderr: `unknown command ${command}` };
-    }
-    return { status: passed ? 0 : 1, stdout: JSON.stringify(reply), stderr: "" };
+      );
+      const ok = !problems.length;
+      return { ok, revision: state.revision, sessions, problems, warnings: [] };
+    },
+    joinCrew: async ({ conversation, crew: address, harness }) => {
+      const { base, sessions } = crewAt(address);
+      let member = sessions.find((entry) => entry.conversation === conversation);
+      if (!member) {
+        const names = new Set(
+          state.crews.flatMap((entry) => entry.sessions.map(({ name }) => name)),
+        );
+        let index = 0;
+        while (names.has(nameOf(base, index))) {
+          index++;
+        }
+        member = session(nameOf(base, index), { harness, conversation });
+        sessions.push(member);
+        state.revision++;
+      }
+      const { name } = member;
+      const { items, lost } = state.work?.[name] ?? NO_WORK;
+      // The start of a session ends the report of what it lost before.
+      if (state.work?.[name]) {
+        state.work[name] = { items, lost: [] };
+      }
+      return { name, items, lost };
+    },
+    transferLead: async (crews, harness) =>
+      crews.map((address) => {
+        const { sessions } = crewAt(address);
+        const previous = sessions[0]!.name;
+        const at = sessions.findIndex((member) => member.harness === harness);
+        sessions.unshift(...sessions.splice(at, 1));
+        state.revision++;
+        return { crew: address, harness, lead: sessions[0]!.name, previous };
+      }),
+    rebindSession: async ({ from, name, to }) => {
+      const member = state.crews
+        .flatMap(({ sessions }) => sessions)
+        .find((entry) => entry.name === name)!;
+      member.conversation = to;
+      member.codexResetFrom.push(from);
+      state.revision++;
+    },
+    sendMessage: async (message) => ({
+      id: keyedMessageId(OPERATOR, message.key),
+      state: "sent",
+      senderVerification: "declared",
+      wake: "accepted",
+      ...state.send?.(message),
+    }),
+    store: () => ({
+      status: "available",
+      pendingQuestions: [],
+      unread: [],
+      staleServers: [],
+      ...state.store,
+    }),
+    wakesPaused: () => state.paused === true,
+    setWakesPaused: async (paused) => void (state.paused = paused),
+    workList: () => ({ apps: [], items: [], storeRead: true, ...state.workList }),
+    piExtension: () => "/kit/pi",
   };
-  return Object.assign(port, { calls, state });
+  const recorded = Object.fromEntries(
+    Object.entries(coordination).map(([name, method]) => [
+      name,
+      (...args: unknown[]) => {
+        calls.push({ name: name as Name, args });
+        return (method as (...given: unknown[]) => unknown)(...args);
+      },
+    ]),
+  ) as unknown as Coordination;
+  return { ...recorded, calls, state };
 }

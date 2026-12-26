@@ -1,29 +1,22 @@
 // The group of a session in the Claude or Codex app, behind one interface per harness.
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { shellWord } from "../../core/cli/command.ts";
+import { errorMessage } from "../../core/errors.ts";
+import { isRecord } from "../../core/validate.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { applyClaude, inspectClaude, obstacleClaude } from "../claude/grouping.ts";
 import { codexThreadGroup, codexThreadGrouping } from "../codex/grouping.ts";
-import { workspaceLayout } from "../coordinationCli.ts";
-import { workspaceCliPath } from "../delivery/installedKits.ts";
-import { IDENTITY_VARIABLES } from "../delivery/kitProcess.ts";
-import { frontendFile, readPrivateJson, writePrivate } from "./privateFile.ts";
+import { sessionEntry } from "../crewList.ts";
+import { missingTmuxServer } from "../panes/tmux.ts";
 import { type Problem, problem } from "../problems.ts";
+import type { Group, LastRegroup, ProcessInfo, Regrouped, Session } from "../types.ts";
+import { laterCli, workspaceLayout } from "../workspace.ts";
 import type { SessionContext } from "./context.ts";
 import { readProcesses } from "./observation.ts";
-import { quote } from "../panes/shellQuote.ts";
-import { missingTmuxServer } from "../panes/tmux.ts";
-import type {
-  Group,
-  Harness,
-  LastRegroup,
-  ProcessInfo,
-  Regrouped,
-  Session,
-  Tmux,
-} from "../types.ts";
-import { errorMessage, isObject } from "../values.ts";
+import { frontendFile, readPrivateJson, writePrivate } from "./privateFile.ts";
 
 /**
  * What each harness implements. SESSION is verified in its working directory, or stranded on its
@@ -47,20 +40,13 @@ const claude: HarnessGrouping = {
   apply: applyClaude,
 };
 
-/** The control socket and target of a Codex session, or null without a control socket. */
+/** The control socket and target of a Codex session. */
 function codexTarget({ crewList }: SessionContext, { conversation, cwd, name }: Session) {
-  const nativeCwd = crewList.sessions[name]?.codexNativeCwd;
-  const socket = crewList.codexControlSocket;
-  return nativeCwd && socket
-    ? { socket, target: { threadId: conversation, cwd, nativeCwd, root: crewList.root } }
-    : null;
+  const { codexControlSocket: socket, root } = crewList;
+  const nativeCwd = sessionEntry(crewList, name).codexNativeCwd;
+  return { socket, target: { threadId: conversation, cwd, nativeCwd, root } };
 }
 
-const CODEX_NONE: Group = {
-  state: "none",
-  directory: null,
-  reason: "Coordination Kit reports no Codex control socket",
-};
 /** Why a thread in any state but `idle` and `systemError` keeps its directory. */
 export const CODEX_NOT_IDLE =
   "Codex does not report the conversation as idle: it runs a turn or is not loaded";
@@ -75,12 +61,8 @@ export const codexGroup = (
     : { state: "verified", directory: nativeCwd };
 
 async function applyCodex(context: SessionContext, session: Session): Promise<Regrouped> {
-  const found = codexTarget(context, session);
-  if (!found) {
-    return { action: "unchanged", group: CODEX_NONE };
-  }
-  const { socket, target } = found;
-  const verifyBinding = () => {
+  const { socket, target } = codexTarget(context, session);
+  const verifyBinding = async () => {
     const current = context.observe(session.name);
     if (
       current?.state !== "live" ||
@@ -109,32 +91,26 @@ async function applyCodex(context: SessionContext, session: Session): Promise<Re
 
 const codex: HarnessGrouping = {
   async inspect(context, session) {
-    const found = codexTarget(context, session);
-    if (!found) {
-      return CODEX_NONE;
-    }
+    const { socket, target } = codexTarget(context, session);
     try {
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
-      const { directory } = await read(found.socket, found.target);
-      return directory === found.target.nativeCwd
+      const { directory } = await read(socket, target);
+      return directory === target.nativeCwd
         ? { state: "verified", directory }
         : {
             state: "unverified",
             directory,
-            reason: `The conversation is in ${directory}, not ${found.target.nativeCwd}`,
+            reason: `The conversation is in ${directory}, not ${target.nativeCwd}`,
           };
     } catch (error) {
       return { state: "unverified", directory: null, reason: errorMessage(error) };
     }
   },
   async obstacle(context, session) {
-    const found = codexTarget(context, session);
-    if (!found) {
-      return null;
-    }
+    const { socket, target } = codexTarget(context, session);
     try {
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
-      return (await read(found.socket, found.target)).idle ? null : CODEX_NOT_IDLE;
+      return (await read(socket, target)).idle ? null : CODEX_NOT_IDLE;
     } catch (error) {
       return errorMessage(error);
     }
@@ -185,7 +161,7 @@ export function unverifiedGroupProblems(
         `the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
-            : `Run workspace-kit regroup --session ${name}`
+            : `Run crew regroup --session ${name}`
         }`,
         name,
       ),
@@ -230,21 +206,23 @@ export function ownsCaller({ crewList, ports }: SessionContext, sessions: Sessio
 }
 
 /** Set for a command of runDetached, whose output goes to detachedOutput. */
-export const DETACHED = "WORKSPACE_KIT_DETACHED";
+export const DETACHED = "COORDINATION_KIT_DETACHED";
 
 /** The private file that holds the output of the last command of runDetached at ROOT. */
 export const detachedOutput = (root: string): string =>
   resolve(workspaceLayout({ root }).stateDir, "detached-output.log");
 
 /**
- * Have the tmux server run the Workspace Kit command ARGS, so that it outlives the caller's turn, and
- * return the file that gets its output. Without a tmux server, as when every session is in Pi Roam, a
- * detached shell runs it. Throws when the installed CLI, which the command runs, is missing.
+ * Have the tmux server run the command ARGS, so that it outlives the caller's turn, and return the file
+ * that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached shell
+ * runs it. Throws when the CLI that the command runs is missing.
  */
-export function runDetached(tmux: Tmux, root: string, args: string[]): string {
-  const cli = workspaceCliPath(root);
-  if (!existsSync(cli)) {
-    throw new Error(`Not scheduled: the Workspace Kit CLI that would run is missing: ${cli}`);
+export function runDetached(ports: SessionContext["ports"], root: string, args: string[]): string {
+  let cli: string;
+  try {
+    cli = laterCli(root, ports);
+  } catch (error) {
+    throw new Error(`Not scheduled: ${errorMessage(error)}`, { cause: error });
   }
   const output = detachedOutput(root);
   // The shell truncates this file, which is private from here on.
@@ -252,7 +230,7 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): string {
   const run = [
     // The server can have the environment of the session that started it.
     "env",
-    ...IDENTITY_VARIABLES.flatMap((name) => ["-u", name]),
+    ...CALLER_VARIABLES.flatMap((name) => ["-u", name]),
     `${DETACHED}=1`,
     process.execPath,
     cli,
@@ -260,12 +238,12 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): string {
     root,
     ...args,
   ]
-    .map(quote)
+    .map(shellWord)
     .join(" ");
-  const command = `${run} >${quote(output)} 2>&1`;
+  const command = `${run} >${shellWord(output)} 2>&1`;
   try {
     // tmux expands formats in the command.
-    tmux(["run-shell", "-b", command.replaceAll("#", "##")]);
+    ports.tmux(["run-shell", "-b", command.replaceAll("#", "##")]);
   } catch (error) {
     if (!missingTmuxServer(error)) {
       throw error;
@@ -277,8 +255,8 @@ export function runDetached(tmux: Tmux, root: string, args: string[]): string {
 }
 
 /** Regroup the session NAME once it is idle. */
-export const scheduleRegroup = (tmux: Tmux, root: string, name: string): string =>
-  runDetached(tmux, root, ["regroup", "--when-idle", "--session", name]);
+export const scheduleRegroup = ({ crewList, ports }: SessionContext, name: string): string =>
+  runDetached(ports, crewList.root, ["crew", "regroup", "--when-idle", "--session", name]);
 
 /** Whether SESSION is verified outside its working directory, where an interrupted command left it. */
 export const isStranded = (session: Session): boolean =>
@@ -286,7 +264,7 @@ export const isStranded = (session: Session): boolean =>
 
 export function readLastRegroup(stateDir: string, id: string): LastRegroup | null {
   const found = readPrivateJson(frontendFile(stateDir, id, "regroup.json"));
-  return isObject(found) &&
+  return isRecord(found) &&
     typeof found.at === "string" &&
     typeof found.action === "string" &&
     (found.reason === undefined || typeof found.reason === "string")

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { printReport } from "./report.ts";
+import { answerText, causeText, type Report } from "./report.ts";
 
 const report = {
   schema: 3,
+  ok: false,
   complete: true,
   sessions: [
     {
@@ -47,23 +48,7 @@ const report = {
   warnings: [],
 };
 
-function printed(
-  format: "text" | "json",
-  value: object,
-  problemsAre: "answer" | "cause" = "answer",
-): { stdout: string; stderr: string } {
-  const lines = { stdout: "", stderr: "" };
-  printReport(
-    {
-      output: (line) => (lines.stdout += line),
-      errorOutput: (line) => (lines.stderr += line),
-    },
-    { format },
-    problemsAre,
-    value as typeof report,
-  );
-  return lines;
-}
+const answer = (fields: object) => answerText({ schema: 1, ok: true, ...fields } as Report);
 
 const TEXT = [
   "Sessions:",
@@ -79,18 +64,11 @@ const TEXT = [
 const ERROR = "error: ada-tech: a prompt waits (session-blocked)";
 
 test("problems are the answer of a report and the cause of an action that was not done", () => {
-  assert.deepEqual(printed("text", report), {
-    stdout: [...TEXT, ERROR, "1 problem"].join("\n"),
-    stderr: "",
+  assert.equal(answer(report), [...TEXT, ERROR, "1 problem", ""].join("\n"));
+  assert.deepEqual(causeText(report as unknown as Report), {
+    err: `${ERROR}\n`,
+    out: [...TEXT, ""].join("\n"),
   });
-  assert.deepEqual(printed("text", report, "cause"), { stdout: TEXT.join("\n"), stderr: ERROR });
-  // One line of JSON has everything, whatever the problems are.
-  for (const problemsAre of ["answer", "cause"] as const) {
-    const { stderr, stdout } = printed("json", report, problemsAre);
-    assert.equal(stderr, "");
-    assert.match(stdout, /^\{"schema":3,"ok":false,.*\}$/);
-    assert.deepEqual(JSON.parse(stdout), { ...report, ok: false });
-  }
 });
 
 test("a start names each tmux session that has a live session, and the page of Pi Roam", () => {
@@ -103,12 +81,14 @@ test("a start names each tmux session that has a live session, and the page of P
     ...(tmuxSession ? { tmuxSession } : {}),
   });
   const next = (sessions: object[]) =>
-    printed("text", { sessions, problems: [], warnings: [] }, "cause").stdout.split("Next:\n")[1];
+    causeText({ schema: 6, ok: true, sessions, problems: [], warnings: [] }).out.split(
+      "Next:\n",
+    )[1];
   const claude = session("claude", "live", "claude-w");
   assert.equal(
     next([claude, claude, session("codex", "blocked", "codex-w"), session("pi-roam", "live")]),
     "  tmux attach -t claude-w (inside tmux: tmux switch-client -t claude-w)\n" +
-      "  The Pi Roam sessions are on the page of their server",
+      "  The Pi Roam sessions are on the page of their server\n",
   );
   assert.equal(next([session("codex", "blocked", "codex-w")]), undefined);
   // The sessions of status have no action.
@@ -117,11 +97,11 @@ test("a start names each tmux session that has a live session, and the page of P
 
 test("a regroup says why nothing is left to do", () => {
   const line = (action: string, reason?: string) =>
-    printed("text", {
+    answer({
       sessions: [{ name: "ada", harness: "claude", action, ...(reason ? { reason } : {}) }],
       problems: [],
       warnings: [],
-    }).stdout.split("\n")[1];
+    }).split("\n")[1];
   assert.equal(
     line("unchanged", "The session does not run"),
     "  ada (claude): unchanged, the session does not run",
@@ -138,12 +118,7 @@ test("a regroup says why nothing is left to do", () => {
 });
 
 test("the text of a report counts its problems, and names the next commands", () => {
-  const { stdout } = printed("text", {
-    kits: {
-      installed: { coordinationKit: "29.0.0", deliveryKit: null, workspaceKit: null },
-      unreadable: { workspaceKit: "/w/package.json: not JSON" },
-    },
-    changed: ["/w/package.json"],
+  const text = answer({
     sessions: [],
     problems: [],
     warnings: [
@@ -157,15 +132,13 @@ test("the text of a report counts its problems, and names the next commands", ()
       },
       { code: "y", message: "ada: no remote", subject: "ada", path: "." },
     ],
-    next: ["workspace-kit start"],
+    next: ["crew start"],
   });
   assert.equal(
-    stdout,
-    "Kits:\n  coordination-kit 29.0.0\n  workspace-kit unreadable\n" +
-      "Changed files:\n  /w/package.json\n" +
-      "Sessions: none\nNext:\n  workspace-kit start\n" +
+    text,
+    "Sessions: none\nNext:\n  crew start\n" +
       "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable twice (x)\n" +
       "warning: /a/delivery-kit.json/loadLimit: must be a number (config-invalid)\n" +
-      "warning: ada: no remote (y)\nNo problems, 4 warnings",
+      "warning: ada: no remote (y)\nNo problems, 4 warnings\n",
   );
 });

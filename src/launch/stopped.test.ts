@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { loadLayout } from "../core/configuration/layout.ts";
-import { readCrewList } from "./coordinationCli.ts";
 import { runStart } from "./sessions/start.ts";
 import { whileStopped } from "./stopped.ts";
 import { command } from "./testing/command.ts";
@@ -11,7 +10,7 @@ import { crew } from "./testing/coordinationKit.ts";
 import { RUNNER, STOPPED } from "./testing/deliveryKit.ts";
 import { id, workspace } from "./testing/workspace.ts";
 
-const start = command(runStart, "start");
+const start = command(runStart);
 
 test("an operation that replaces the kit runs only while no session and no runner runs", async (t) => {
   const settings = { delivery: { managed: true } };
@@ -24,7 +23,7 @@ test("an operation that replaces the kit runs only while no session and no runne
   ports.dk = () => ({ status: 0, stdout: JSON.stringify(runner) });
   const operation = () => {
     const { launch } = loadLayout(root).config;
-    return whileStopped(ports, readCrewList(ports, root), launch!, () => "done");
+    return whileStopped(ports, ports.coordination.crewList(), launch!, () => "done");
   };
   assert.equal(operation(), "done");
   await run(start);

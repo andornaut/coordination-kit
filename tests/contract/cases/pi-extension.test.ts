@@ -87,7 +87,7 @@ describe("Pi extension", () => {
     first.start("startup");
     const proof = {
       conversation: FIRST,
-      // The Pi process's own directory, which Workspace Kit sets to the checkout.
+      // The Pi process's own directory, which the launch sets to the checkout.
       cwd: realpathSync(process.cwd()),
       pid: process.pid,
       startTime: expect.stringMatching(/^\d+$/u),

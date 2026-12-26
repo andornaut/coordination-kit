@@ -1,11 +1,12 @@
 // Codex's start: the directories that it must trust before a launch, and the name of a session's thread.
-import { codexTrust } from "./thread.ts";
-import { codexThreadName } from "./threadName.ts";
-import { codexSocket, crewEntry } from "../coordinationCli.ts";
+import { errorMessage } from "../../core/errors.ts";
+import type { CrewList } from "../coordination.ts";
+import { crewEntry } from "../crewList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import type { Trust } from "../sessions/trust.ts";
-import type { CrewList, Ports, Session, StartResult } from "../types.ts";
-import { errorMessage } from "../values.ts";
+import type { Ports, Session, StartResult } from "../types.ts";
+import { codexTrust } from "./thread.ts";
+import { codexThreadName } from "./threadName.ts";
 
 /** The directories of CREW that Codex must trust: that of its conversations' group, and where they work. */
 export const codexDirectories = (crewList: CrewList, crew: string): string[] => {
@@ -21,9 +22,7 @@ export async function untrustedByCodex(
 ): Promise<string[]> {
   const read = ports.codexTrust ?? codexTrust;
   const trusted = await Promise.all(
-    directories.map((directory) =>
-      socket === null ? false : read(socket, directory, false).catch(() => false),
-    ),
+    directories.map((directory) => read(socket, directory, false).catch(() => false)),
   );
   return directories.filter((_directory, index) => !trusted[index]);
 }
@@ -38,7 +37,7 @@ export async function trustCodex(
   crew: string,
   trust: Trust,
 ): Promise<void> {
-  const socket = codexSocket(crewList);
+  const { codexControlSocket: socket } = crewList;
   const call = ports.codexTrust ?? codexTrust;
   const untrusted: string[] = [];
   for (const directory of codexDirectories(crewList, crew)) {
@@ -73,10 +72,8 @@ export async function nameCodexSession(
     return {};
   }
   try {
-    const socket = codexSocket(crewList);
-    return {
-      nameStatus: await (ports.codexThreadName ?? codexThreadName)(socket, conversation, name),
-    };
+    const nameThread = ports.codexThreadName ?? codexThreadName;
+    return { nameStatus: await nameThread(crewList.codexControlSocket, conversation, name) };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }
