@@ -6,8 +6,7 @@ description: Set up Coordination Kit in a project, or add to a workspace that ha
 # Set up Coordination Kit
 
 Lead the user from their project to running agent sessions. The kit's commands do the work. Your part is
-to look, ask little, run them and explain the result in plain words. The user gave you this text to read once: do not
-install it as a skill.
+to look, ask little, run them and explain the result in plain words.
 
 - **Project**: a Git repository that agents work on.
 - **Role**: what sessions of a project are responsible for, such as `review`. A project has one role without a
