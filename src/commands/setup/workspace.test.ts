@@ -231,7 +231,7 @@ it("refuses a project before it writes anything", async () => {
   expect((await add("games", "--name", "Games")).refusal?.error).toBe("init-config-conflict");
   await refused(
     "project-id-unavailable",
-    `${join(dir, "other/ada")}: project ID ada is taken; add it alone with --project ID`,
+    "the project ID is already taken; add the project alone with --project ID and an unused ID",
     "ada",
     "other/ada",
   );

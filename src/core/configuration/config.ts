@@ -1,7 +1,7 @@
 // The one committed configuration, coordination-kit.json schema 4: projects and their roles, the
 // instructions root and the launch settings. A root with one project
 // at `.` and a workspace of many projects use the same file.
-import { type ProjectRoles, RESERVED_ADDRESSES, slugProblem } from "../address.ts";
+import { type ProjectRoles, RESERVED_ADDRESSES, SLUG_FORM, slugProblem } from "../address.ts";
 import {
   checkArray,
   checkBoolean,
@@ -63,7 +63,7 @@ function checkSlug(issues: Issues, at: string, what: string, value: unknown): va
     return issues.add(at, "must be a string");
   }
   const problem = slugProblem(value);
-  return problem === null || issues.add(at, `${what} ${JSON.stringify(value)} ${problem}`);
+  return problem === null || issues.add(at, `${what} ${problem}; use ${SLUG_FORM}`);
 }
 
 /** Validate a project's `summaries` and return its limits, each absent one at its default. */
@@ -79,7 +79,7 @@ function checkSummaries(issues: Issues, at: string, value: unknown): SummaryLimi
   }
   const limits = { ...DEFAULT_SUMMARY_LIMITS, ...value } as SummaryLimits;
   if (limits.maxFileKB > limits.maxTotalKB) {
-    issues.add(at, `maxFileKB ${limits.maxFileKB} exceeds maxTotalKB ${limits.maxTotalKB}`);
+    issues.add(`${at}/maxFileKB`, "must not exceed maxTotalKB");
   }
   return limits;
 }
@@ -110,7 +110,10 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
     checkName(issues, `${at}/name`, NAME_PATTERN, value.name);
   }
   if (typeof value.short === "string" && value.short.length > MAX_SHORT_LENGTH) {
-    issues.add(`${at}/short`, `must be at most ${MAX_SHORT_LENGTH} characters`);
+    issues.add(
+      `${at}/short`,
+      `must be at most ${MAX_SHORT_LENGTH} characters and use ${SLUG_FORM}`,
+    );
   } else if (value.short !== undefined) {
     checkSlug(issues, `${at}/short`, "short name", value.short);
   }
@@ -148,14 +151,17 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
       checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
       !value.roles.includes(value.defaultRole)
     ) {
-      issues.add(`${at}/defaultRole`, `must be one of the roles of ${id}`);
+      issues.add(`${at}/defaultRole`, "must be one of the declared roles");
     }
     defaultRole = `${id}/${String(value.defaultRole)}`;
-  }
-  for (const key of roles) {
-    if (RESERVED_ADDRESSES.includes(key)) {
-      issues.add(at, `${key} is reserved for Coordination Kit`);
-    }
+    value.roles.forEach((role, index) => {
+      if (RESERVED_ADDRESSES.includes(`${id}/${String(role)}`)) {
+        issues.add(
+          `${at}/roles/${index}`,
+          "is reserved for Coordination Kit; use a different role name",
+        );
+      }
+    });
   }
   if (issues.list.length > before) {
     return undefined;
@@ -178,17 +184,10 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
 function checkShorts(issues: Issues, projects: Readonly<Record<string, ProjectEntry>>): void {
   const owners = new Map<string, string>();
   for (const [id, project] of Object.entries(projects)) {
-    const other = owners.get(project.short);
-    if (other !== undefined) {
-      issues.add(
-        `/projects/${id}/short`,
-        `${JSON.stringify(project.short)} is also the short name of ${other}`,
-      );
+    if (owners.has(project.short)) {
+      issues.add(`/projects/${id}/short`, "must be unique across projects");
     } else if (project.short !== id && Object.hasOwn(projects, project.short)) {
-      issues.add(
-        `/projects/${id}/short`,
-        `${JSON.stringify(project.short)} is the ID of another project`,
-      );
+      issues.add(`/projects/${id}/short`, "must differ from every project ID");
     }
     owners.set(project.short, id);
   }
@@ -196,7 +195,7 @@ function checkShorts(issues: Issues, projects: Readonly<Record<string, ProjectEn
 
 /**
  * Validate coordination-kit.json and return it with each project's roles as stored addresses. Every
- * problem is reported with its JSON pointer.
+ * problem has a JSON pointer for its part; its cause and accepted form contain no supplied value.
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();

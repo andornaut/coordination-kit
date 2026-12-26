@@ -161,7 +161,7 @@ function otherWorkspace(root: string, checkouts: readonly string[]): string | nu
   const owners = new Set(checkouts.map(workspaceOf).filter((owner) => owner !== null));
   owners.delete(root);
   if (owners.size > 1) {
-    throw new Usage(`the PATHs are in ${[...owners].join(" and ")}: move those of one at a time`);
+    throw new Usage("the PATHs are in different workspaces: move those of one at a time");
   }
   return [...owners][0] ?? null;
 }

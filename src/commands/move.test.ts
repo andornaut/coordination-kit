@@ -443,12 +443,18 @@ describe("project add --move", () => {
       ["--workspace", old],
       [game, "--move", "--workspace", old],
       [game, "--move", "--short", "game"],
-      [game, third, "--move"],
       [],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await add(hub, ...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
     }
+    const separate = await add(hub, game, third, "--move");
+    expect(separate.code).toBe(EXIT_USAGE);
+    expect(separate.err).toContain(
+      "the PATHs are in different workspaces: move those of one at a time",
+    );
+    expect(separate.err).not.toContain(game);
+    expect(separate.err).not.toContain(third);
   });
 });
 

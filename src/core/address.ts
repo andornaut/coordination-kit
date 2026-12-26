@@ -3,6 +3,9 @@
 // `PROJECT` as the project's default role. A single-role project's one role is addressed, and
 // stored, as `PROJECT`. Project IDs and role names are slugs.
 
+/** The accepted characters of a project ID or role name, for validation diagnostics. */
+export const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
+
 /** A project ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 

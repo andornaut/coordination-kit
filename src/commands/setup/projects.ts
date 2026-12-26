@@ -63,10 +63,12 @@ export function optionConflicts(id: string, project: ProjectEntry, values: Value
     short: values.short !== project.short,
   };
   const change = {
-    name: `--name differs from the name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
-    project: `--project differs from project ${id} of ${CONFIG_FILE_NAME}: omit it, or run project rename ${id} NEW`,
-    role: `--role differs from the roles of ${id} in ${CONFIG_FILE_NAME}: omit it`,
-    short: `--short differs from the short name of ${id} in ${CONFIG_FILE_NAME}: omit it`,
+    name: `--name differs from the configured name in ${CONFIG_FILE_NAME}: omit it`,
+    project:
+      `--project differs from the configured project ID in ${CONFIG_FILE_NAME}: omit it, ` +
+      "or run project rename PROJECT NEW",
+    role: `--role differs from the configured roles in ${CONFIG_FILE_NAME}: omit it`,
+    short: `--short differs from the configured short name in ${CONFIG_FILE_NAME}: omit it`,
   };
   return (["project", "role", "name", "short"] as const)
     .filter((option) => values[option] !== undefined && differs[option])
@@ -88,11 +90,9 @@ export function checkoutInstructionsRoot(
     : { instructionsRoot: join(project.path, "docs/roles") };
 }
 
-const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
-
 /**
  * A configuration issue of a project that is not configured yet, worded as a problem with the
- * option that supplies the value.
+ * option that supplies the value. Its cause and accepted form contain no supplied value.
  */
 export function optionProblem(issue: string, project: string, values: Values): string {
   const at = `/projects/${project}`;
@@ -102,20 +102,19 @@ export function optionProblem(issue: string, project: string, values: Values): s
   }
   const field = issue.slice(at.length, separator);
   const message = issue.slice(separator + 2);
-  const quoted = JSON.stringify(project);
   if (field === "") {
     return values.project === undefined
-      ? `--project ID: the ID comes from the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
-      : `--project ID: ${message}; use ${SLUG_FORM}`;
+      ? `--project ID: the ID comes from the checkout directory's name; ${message}`
+      : `--project ID: ${message}`;
   }
   if (field === "/short") {
-    return `--short SHORT: ${message}; pass a short name of ${SLUG_FORM} for project ${quoted}`;
+    return `--short SHORT: ${message}`;
   }
   if (field === "/name") {
-    return `--name NAME: ${message}; pass a display name for project ${quoted}`;
+    return `--name NAME: ${message}`;
   }
   if (/^\/(roles|defaultRole)(\/|$)/.test(field)) {
-    return `--role ROLE: ${message}; a role name is ${SLUG_FORM}`;
+    return `--role ROLE: ${message}`;
   }
   return issue;
 }
@@ -164,10 +163,11 @@ export function planProjects(
       Object.entries(projects).flatMap(([other, { short }]) => [other, String(short ?? other)]),
     );
     if (id === "" || taken.has(id)) {
-      const reason = id === "" ? "its name gives no project ID" : `project ID ${id} is taken`;
+      const reason =
+        id === "" ? "the checkout name gives no project ID" : "the project ID is already taken";
       throw new ReasonedStoreError(
         "project-id-unavailable",
-        `${directory}: ${reason}; add it alone with --project ID`,
+        `${reason}; add the project alone with --project ID and an unused ID`,
       );
     }
     const ids = [...Object.keys(projects), ...directories.map(directoryId)];

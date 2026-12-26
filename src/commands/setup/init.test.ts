@@ -99,12 +99,14 @@ describe("single-project init", () => {
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
     const project = basename(root);
-    expect(await run(init, root, "--short", "Sample")).toMatchObject({
+    const invalid = await run(init, root, "--short", "DO_NOT_PRINT");
+    expect(invalid).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
-        '--short SHORT: short name "Sample" contains an uppercase letter; pass a short name of',
+        "--short SHORT: must be at most 8 characters and use lowercase letters, digits, dashes and underscores",
       ),
     });
+    expect(invalid.err).not.toContain("DO_NOT_PRINT");
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--short", "sample")).toMatchObject({
       code: EXIT_OK,
@@ -174,7 +176,9 @@ describe("single-project init", () => {
       await run(init, root, "--project", id, "--short", "ninechars", "--name", name),
     ).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("--short SHORT: must be at most 8 characters; pass a short"),
+      err: expect.stringContaining(
+        "--short SHORT: must be at most 8 characters and use lowercase letters, digits, dashes and underscores",
+      ),
     });
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(
@@ -194,15 +198,15 @@ describe("single-project init", () => {
       err: `${JSON.stringify({
         error: "init-config-conflict",
         reason:
-          `--name differs from the name of ${id} in coordination-kit.json: omit it; ` +
-          `--short differs from the short name of ${id} in coordination-kit.json: omit it`,
+          "--name differs from the configured name in coordination-kit.json: omit it; " +
+          "--short differs from the configured short name in coordination-kit.json: omit it",
       })}\n`,
       json: null,
     });
     expect(await run(init, root, "--role", "maintainer", "--role", "reviewer")).toMatchObject({
       code: EXIT_REFUSED,
       err: expect.stringContaining(
-        `--role differs from the roles of ${id} in coordination-kit.json: omit it`,
+        "--role differs from the configured roles in coordination-kit.json: omit it",
       ),
     });
     expect(loadLayout(root).config.projects[id]).toMatchObject({ name, short: "project" });
@@ -259,25 +263,65 @@ describe("single-project init", () => {
     expect(await checked(single)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
   });
 
-  it("validates the options and reuses an existing explicit project ID", async () => {
+  it("validates options without echoing their values and reuses an explicit project ID", async () => {
     const root = join(fixture(true), "Invalid Project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
     const noFile = expect.not.stringContaining("coordination-kit.json");
-    expect(await run(init, root, "--project", "Sample")).toMatchObject({
+    const project = await run(init, root, "--project", "DO_NOT_PRINT");
+    expect(project).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining(
-        '--project ID: project ID "Sample" contains an uppercase letter; use',
+        "--project ID: project ID contains an uppercase letter; use lowercase letters, digits, dashes and underscores",
       ),
     });
-    expect(await run(init, root, "--project", "Sample")).toMatchObject({ err: noFile });
-    expect(
-      await run(init, root, "--project", "sample", "--role", "a", "--role", "B"),
-    ).toMatchObject({
+    expect(project.err).not.toContain("DO_NOT_PRINT");
+    expect(await run(init, root, "--project", "DO_NOT_PRINT")).toMatchObject({ err: noFile });
+    const role = await run(
+      init,
+      root,
+      "--project",
+      "sample",
+      "--role",
+      "a",
+      "--role",
+      "DO_NOT_PRINT",
+    );
+    expect(role).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining('--role ROLE: role "B" contains an uppercase letter; a role'),
+      err: expect.stringContaining(
+        "--role ROLE: role contains an uppercase letter; use lowercase letters, digits, dashes and underscores",
+      ),
     });
+    expect(role.err).not.toContain("DO_NOT_PRINT");
+    const name = await run(
+      init,
+      root,
+      "--project",
+      "do-not-print",
+      "--name",
+      "DO_NOT_PRINT".repeat(3),
+    );
+    expect(name.code).toBe(EXIT_USAGE);
+    expect(name.err).toContain("--name NAME: must be at most 32 characters");
+    expect(name.err).not.toContain("do-not-print");
+    expect(name.err).not.toContain("DO_NOT_PRINT");
+    const reserved = await run(
+      init,
+      root,
+      "--project",
+      "coordination-kit",
+      "--role",
+      "operator",
+      "--role",
+      "x",
+    );
+    expect(reserved.code).toBe(EXIT_USAGE);
+    expect(reserved.err).toContain(
+      "--role ROLE: is reserved for Coordination Kit; use a different role name",
+    );
+    expect(reserved.err).not.toContain("operator");
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     expect(await run(init, root)).toMatchObject({
@@ -389,8 +433,8 @@ describe("single-project init", () => {
     expect(await run(init, root, "--project", "different")).toMatchObject({
       code: EXIT_REFUSED,
       err: expect.stringContaining(
-        "--project differs from project sample-project of coordination-kit.json: omit it, or run project " +
-          "rename sample-project NEW",
+        "--project differs from the configured project ID in coordination-kit.json: omit it, " +
+          "or run project rename PROJECT NEW",
       ),
     });
     expect([layout.configFile, ignore].map((path) => readFileSync(path))).toEqual(before);

@@ -65,7 +65,9 @@ describe("validateConfig", () => {
         projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, summaries } },
       }).projects.dogs?.summaries;
     expect(limits({ maxTotalKB: 120 })).toEqual({ maxFileKB: 10, maxTotalKB: 120 });
-    expect(() => limits({ maxTotalKB: 4 })).toThrow("maxFileKB 10 exceeds maxTotalKB 4");
+    expect(() => limits({ maxTotalKB: 4 })).toThrow(
+      "/projects/dogs/summaries/maxFileKB: must not exceed maxTotalKB",
+    );
     expect(() => limits({ maxFileKB: 0.5 })).toThrow("/projects/dogs/summaries/maxFileKB");
     const synced = { ...GAMES.projects.dogs, workSync: true };
     expect(
@@ -130,11 +132,11 @@ describe("validateConfig", () => {
     ],
     [
       { projects: { "Bad Project": { path: "." } }, schema: 4 },
-      'project ID "Bad Project" contains whitespace',
+      "project ID contains whitespace; use lowercase letters, digits, dashes and underscores",
     ],
     [
       { projects: { a: { defaultRole: "z", path: ".", roles: ["x/y", "z"] } }, schema: 4 },
-      'role "x/y" contains a slash',
+      "role contains a slash; use lowercase letters, digits, dashes and underscores",
     ],
     [{ projects: { a: { path: ".", roles: ["solo"] } }, schema: 4 }, "at least two roles"],
     [
@@ -143,7 +145,7 @@ describe("validateConfig", () => {
     ],
     [
       { projects: { a: { defaultRole: "c", path: ".", roles: ["x", "y"] } }, schema: 4 },
-      "must be one of the roles of a",
+      "must be one of the declared roles",
     ],
     [{ projects: { a: { defaultRole: "a", path: "." } }, schema: 4 }, "needs roles"],
     [
@@ -158,7 +160,7 @@ describe("validateConfig", () => {
         },
         schema: 4,
       },
-      "coordination-kit/operator is reserved",
+      "/projects/coordination-kit/roles/0: is reserved for Coordination Kit; use a different role name",
     ],
     [{ projects: {}, schema: 4 }, "must configure at least one project"],
     [{ ...GAMES, instructionsRoot: "/srv/briefs" }, "/instructionsRoot: must be a relative path"],
@@ -189,24 +191,78 @@ describe("validateConfig", () => {
     ],
     [
       { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "Cats" } } },
-      'short name "Cats" contains an uppercase letter',
+      "short name contains an uppercase letter; use lowercase letters, digits, dashes and underscores",
     ],
     [
       { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "dg" } } },
-      '/projects/cats/short: "dg" is also the short name of dogs',
+      "/projects/cats/short: must be unique across projects",
     ],
     [
       { ...GAMES, projects: { ...GAMES.projects, cats: { path: "../cats", short: "dogs" } } },
-      '/projects/cats/short: "dogs" is the ID of another project',
+      "/projects/cats/short: must differ from every project ID",
     ],
     [
       {
         ...GAMES,
         projects: { ...GAMES.projects, cats: { path: "../cats" }, dg: { path: "../dg" } },
       },
-      '/projects/dg/short: "dg" is also the short name of dogs',
+      "/projects/dg/short: must be unique across projects",
     ],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);
+  });
+
+  it("names invalid parts and accepted forms without echoing supplied values", () => {
+    const marker = "DO_NOT_PRINT";
+    const errorOf = (value: unknown): string => {
+      try {
+        validateConfig(value);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error("expected configuration to be invalid");
+    };
+    const cases = [
+      {
+        part: "/projects/sample/short",
+        value: { projects: { sample: { path: ".", short: marker } }, schema: 4 },
+      },
+      {
+        part: "/projects/sample/roles/1",
+        value: { projects: { sample: { path: ".", roles: ["art", marker] } }, schema: 4 },
+      },
+      {
+        part: "/projects/sample/defaultRole",
+        value: {
+          projects: { sample: { path: ".", defaultRole: marker, roles: ["art", "tech"] } },
+          schema: 4,
+        },
+      },
+      {
+        part: "/projects/sample/name",
+        value: { projects: { sample: { path: ".", name: marker.repeat(3) } }, schema: 4 },
+      },
+      {
+        part: "/launch/mode",
+        value: { projects: { sample: { path: "." } }, launch: { mode: marker }, schema: 4 },
+      },
+    ];
+    for (const { part, value } of cases) {
+      const message = errorOf(value);
+      expect(message).toContain(part);
+      expect(message).not.toContain(marker);
+    }
+    expect(errorOf(cases[0]!.value)).toContain(
+      "use lowercase letters, digits, dashes and underscores",
+    );
+    const duplicate = errorOf({
+      projects: {
+        one: { path: ".", short: "do_not" },
+        two: { path: ".", short: "do_not" },
+      },
+      schema: 4,
+    });
+    expect(duplicate).toContain("/projects/two/short: must be unique across projects");
+    expect(duplicate).not.toContain("do_not");
   });
 });
