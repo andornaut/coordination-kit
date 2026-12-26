@@ -14,7 +14,7 @@
 | Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`          |
 | Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                    |
 | Stop everything before a reboot                                        | `coordination-kit session stop --all`                          |
-| Remove a stopped session for good                                      | `coordination-kit session leave NAME`                          |
+| Remove a stopped session for good                                      | `coordination-kit session remove NAME`                         |
 | Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `--session NAME`  |
 | Send a session the changes of its instructions                         | `coordination-kit session instruct --session NAME`             |
 | Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup --session NAME`              |

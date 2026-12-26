@@ -162,7 +162,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
-    expect(help.out).not.toContain("session leave");
+    expect(help.out).not.toContain("session remove");
     for (const rest of [
       ["--help", "--help"],
       ["--help", "--unknown"],
@@ -191,9 +191,9 @@ describe("dispatcher", () => {
       err: expect.stringContaining("--root needs a value"),
       out: "",
     });
-    expect(await dispatch("session", "leave", "--", "--root", root)).toMatchObject({
+    expect(await dispatch("session", "remove", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("\nHint: run coordination-kit session leave --help\n"),
+      err: expect.stringContaining("\nHint: run coordination-kit session remove --help\n"),
       out: "",
     });
   });

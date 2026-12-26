@@ -8,7 +8,7 @@ registry, so a change applies to the next send.
 A session joins with `session join`, or `session start` joins it before the launch.
 A Claude `/clear` gives the session a new conversation ID; the session's first command records it
 once the transcript proves the lineage. A session stays a member when it stops, so its next start
-resumes; only `session leave` removes it.
+resumes; only `session remove` removes it.
 
 An address has at most one session per harness, so an address and a harness name one session. Parallel work
 in one harness goes to its subagents, or to another role when it is a role of its own. A new conversation

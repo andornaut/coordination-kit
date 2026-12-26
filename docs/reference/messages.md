@@ -166,7 +166,7 @@ every message. Restrict filesystem access to the store instead.
 A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
 open until a session of the role, or the operator, runs [`msg close`](commands.md#msg-close); an
 untaken message may be closed too. A taken message stays with its session while that session runs; track a wait in the work item or question it
-depends on. [`session leave`](commands.md#session-leave) closes the open messages sent to the leaving
+depends on. [`session remove`](commands.md#session-remove) closes the open messages sent to the removed
 session alone and returns the ones it had taken to `sent`, waking a running session of the role.
 
 `msg close` takes several IDs and closes them all, or none if any of them cannot be closed.
@@ -231,8 +231,8 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 `seq` increases by one per write and `count` is the number of messages offered to the session that its next inbox read takes.
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
 unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
-conversation changes nothing for the server. [session leave](commands.md#session-leave) removes it. A
-server that lives through a leave and a join, or a rename, of its session records its status again,
+conversation changes nothing for the server. [session remove](commands.md#session-remove) removes it. A
+server that lives through a removal and a join, or a rename, of its session records its status again,
 starts its watch again as at a [start](#wake-channel) and announces the new file's wakes from seq
 1; a file absent for a moment announces no earlier wake again.
 
@@ -283,7 +283,7 @@ that messages offered to the session still wait; a session that already read the
 Increases between two polls
 coalesce, a seq is never announced twice and a lower seq is never announced. At each start of its
 watch (the server's start, the first poll that finds its session after a later join, and a new
-session record after a leave and a join or a rename) the server writes its status file, then asks
+session record after a removal and a join or a rename) the server writes its status file, then asks
 whether messages offered to the session wait, and announces once if they do: the wake file's seq,
 or seq 0 when the session has no wake file yet, as when its first message came before the server
 ran. Otherwise the present seq counts as announced, so a restart does not repeat it. The seq is
@@ -390,9 +390,9 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   Every 5 seconds it reads [`session list`](commands.md#session-list), one run at a time, and keeps one
   relay per `pi-roam` session of the root that exists on the server and is not archived. A
   session that leaves the registry, is archived or is removed loses its relay, so it counts as
-  stopped: its wakes are refused and [`session leave`](commands.md#session-leave) works. Its relay starts
+  stopped: its wakes are refused and [`session remove`](commands.md#session-remove) works. Its relay starts
   again when it is restored. A session whose worker only ended after idling keeps its relay. A
-  session whose name or join time changes, by a rename or by a leave and a join, gets a new relay.
+  session whose name or join time changes, by a rename or by a removal and a join, gets a new relay.
   Each wake goes to the session with the request ID `SESSION:SEQ:START`, START being the time in
   milliseconds at which its relay started: a retry is placed once, and a new relay places the wake
   it announces again while messages wait, as after a restore or a server restart. A start without a

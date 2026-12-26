@@ -39,7 +39,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
 - Answering or cancelling a question attempts one wake for each session of the role that has
   messages offered to it (ck-0253).
 - A refused or failed wake leaves nothing outstanding, so the next send tries again (ck-0184). An
-  accepted or ambiguous wake stays outstanding until its session reads the inbox, leaves, is renamed
+  accepted or ambiguous wake stays outstanding until its session reads the inbox, is removed or renamed
   or moves to another conversation (ck-0253).
 - An outstanding wake covers later messages only from senders it already covers. A message from
   another sender gets a new wake, because an accepted wake may never have reached the conversation

@@ -244,7 +244,7 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
           const sessions = registered === null ? null : await present(registered.keys());
           if (registered !== null && sessions !== null) {
             for (const [session, { child, identity }] of relays) {
-              // A rename, or a leave and a join between two polls, gets a new relay: the old one
+              // A rename, or a removal and a join between two polls, gets a new relay: the old one
               // would announce the new wake file's seq 1 with a request ID it may have used.
               if (
                 !sessions.has(session) ||

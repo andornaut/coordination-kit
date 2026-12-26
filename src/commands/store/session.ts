@@ -1,4 +1,4 @@
-// `session join`, `session leave`, `session lead` and `session end`. A refusal prints one stderr
+// `session join`, `session remove`, `session lead` and `session end`. A refusal prints one stderr
 // line and exits 3, a transient failure exits 1 and a usage error exits 2.
 import { readFileSync } from "node:fs";
 
@@ -10,8 +10,8 @@ import {
   type JoinOutput,
   storeJoin,
   storeLead,
-  storeLeave,
   storeRecordJoin,
+  storeSessionRemove,
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
@@ -25,7 +25,7 @@ import {
   verbFamily,
 } from "../args.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
-import { endText, joinText, leadText, leaveText } from "../sessionText.ts";
+import { endText, joinText, leadText, sessionRemoveText } from "../sessionText.ts";
 import { storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -85,12 +85,12 @@ const joinInstructions = verbFamily(() => null)(
 export const sessionJoin: Handler = (io, root, args) =>
   (args.includes("--instructions") ? joinInstructions : joinSession)(io, root, args);
 
-/** `session leave [SESSION]`: remove the calling session or the named one from its role. */
-export const sessionLeave: Handler = storeVerb(
-  "session leave",
+/** `session remove [SESSION]`: remove the calling session or the named one from its role. */
+export const sessionRemove: Handler = storeVerb(
+  "session remove",
   {},
-  (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
-  leaveText,
+  (context, _values, [name]) => storeSessionRemove(context, name === undefined ? {} : { name }),
+  sessionRemoveText,
   ["[SESSION]"],
 );
 

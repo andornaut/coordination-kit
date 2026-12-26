@@ -122,7 +122,7 @@ test("a session launches only when the session check knows its conversation", ()
     launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true);
   assert.deepEqual(decideCodex({}), { create: false });
   refused(decideCodex({ socket: false }), /control socket does not answer/);
-  refused(decideCodex({ exists: false }), /session leave ada-tech-3, then session start/);
+  refused(decideCodex({ exists: false }), /session remove ada-tech-3, then session start/);
   // Vibe proves a conversation only while its frontend runs.
   const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(

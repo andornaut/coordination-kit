@@ -177,7 +177,7 @@ export function observePiRoam(
           state: "blocked",
           reason:
             `Pi Roam has no session ${session.conversation}. ` +
-            `Run session leave ${session.name}, then session start to create another session`,
+            `Run session remove ${session.name}, then session start to create another session`,
         };
       default:
         return {

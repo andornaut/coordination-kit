@@ -20,6 +20,6 @@ Decisions the cases assert:
 
 Durable writes (sync before rename, no leftover temporary file) are unit-tested in
 `src/core/files/durable.test.ts`, not here. So are `session list` (`src/commands/sessionList.test.ts`),
-`session join` and `session leave`
+`session join` and `session remove`
 (`src/commands/store/session.test.ts`), and work items of projects sharing a checkout
 (`src/work/liveProjects.test.ts`).

@@ -129,7 +129,7 @@ describe("work finish records", () => {
 });
 
 describe("work assignment", () => {
-  it("starts on the first take, moves on a take-over, a drop or a leave, and reports what was lost", () => {
+  it("starts on the first take, moves on a take-over, a drop or a removal, and reports what was lost", () => {
     const store = Store.open(TEST_CLOCK, scratch());
     const at = (id: string) => readWorkRecord(store, ref(id))!;
     expect(takeWork(store, ACTOR, take("sk-0001")).record).toMatchObject({

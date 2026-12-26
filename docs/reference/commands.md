@@ -25,7 +25,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`role add`](#role-add), [`remove`](#role-remove), [`rename`](#project-rename-and-role-rename)          | Change the roles of a project                                      |
 | [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux                                               |
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
-| [`session join`](#session-join), [`leave`](#session-leave)                                              | Register a session at an address, or remove it                     |
+| [`session join`](#session-join), [`remove`](#session-remove)                                            | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
 | [`session lead`](#session-lead)                                                                         | Changes which harness leads                                        |
 | [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
@@ -659,7 +659,7 @@ session whose wake server runs an uninstalled release: reconnect it with `/mcp`,
 A session is a harness and a conversation ID. It works at one [address](#addresses), which has at most one
 session per harness, and has a name unique in the workspace: the base name of its role, else `BASE-HARNESS`
 when another session has that. The base is the project ID for a project with one role and `SHORT-ROLE` for a project with
-several. The name stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is
+several. The name stays until the session is removed, through `/clear`, a Codex reset and a restart. The lead is
 the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
 not remove it, so its next start resumes the conversation.
 
@@ -681,7 +681,7 @@ coordination-kit session join --instructions
 ```
 
 Adds the calling session to an address, or resumes its membership without one, then records
-the session start. It prints whether the session joined or was already a member, what waits for the session, the
+the session start. It is for a session that you opened yourself: [`session start`](#session-start) joins those it starts. It prints whether the session joined or was already a member, what waits for the session, the
 next command and, under `For agents:`, the rules for its work. `--instructions` prints only the rules and reads
 nothing else, for a session that `session start` joined or whose context was compacted; its JSON is
 `{schema: 1, instructions}`. The JSON of a join is
@@ -727,21 +727,21 @@ A verified `/clear` from the same process moves the session to the new conversat
 `cleared`. Only a successful join writes a new marker. A second live active marker for the same
 conversation blocks identity until the ambiguity clears.
 
-### session leave
+### session remove
 
 ```text
-coordination-kit session leave [SESSION]
+coordination-kit session remove [SESSION]
 ```
 
 Removes the calling session, or the named one, from its address and removes its wake file, wake server file and wake lock. The store
-records the leave: the open messages sent to that session alone close,
+records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
 `{schema: 2, session, address, lead}`, where `lead` is the role's lead afterwards or null. A session
 may name itself; naming another needs the operator or a session of the project at `.`
 (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must name a session (`session-required`); an unknown name is
-`session-unknown`. A leave that stopped part way finishes when repeated.
+`session-unknown`. A removal that stopped part way finishes when repeated.
 
 ### session end
 

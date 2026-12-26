@@ -145,7 +145,7 @@ is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
    clears a wake that went to that session, and closes those sent with `--fyi` with one `msg.closed`
    each in the same transaction. A read with nothing new writes nothing.
 4. The message stays open until a session of the role closes it with `msg close`.
-5. `session leave` records `session.left`: the open messages sent to that session alone close, the
+5. `session remove` records `session.left`: the open messages sent to that session alone close, the
    messages it had taken return to `sent`, and its pending questions pass
    to the lead.
 
@@ -178,7 +178,7 @@ no secret.
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
 session to read its inbox, and it grants no authority. A send to one session wakes that session
 alone. Any other wake of a role, after a send to the role or an item, an answered or cancelled
-question or a leave, wakes each session of the role that has messages offered to
+question or a removal, wakes each session of the role that has messages offered to
 it, once each, the lead first, with the role probed once for all of them. A message is offered
 to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
 session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
@@ -207,7 +207,7 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
 
 A wake is attempted only when the role has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim
-until the session reads its inbox, leaves or is renamed, or the wake is refused or fails, and only while the
+until the session reads its inbox, is removed or renamed, or the wake is refused or fails, and only while the
 session keeps the conversation the wake went to: after a Claude `/clear` or a Codex rebind moves
 the session, the next message wakes the new conversation. A wake to one session neither replaces
 nor covers another session's. An outstanding wake covers a later message

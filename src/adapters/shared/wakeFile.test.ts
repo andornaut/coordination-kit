@@ -185,7 +185,7 @@ describe("WakeWatcher", () => {
     expect(await announced(watcher)).toBeUndefined();
     writeWakeFile(layout, WAKE);
     expect(await announced(watcher)).toMatchObject({ seq: 3 });
-    // A new session's file, after a leave and a join, starts again at seq 1.
+    // A new session's file, after a removal and a join, starts again at seq 1.
     rmSync(path);
     watcher.restart();
     writeWakeFile(layout, WAKE);

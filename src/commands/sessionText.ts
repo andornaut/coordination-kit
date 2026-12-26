@@ -3,7 +3,7 @@ import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
   JoinOutput,
   LeadOutput,
-  LeaveOutput,
+  SessionRemoveOutput,
   storeVibeEnd,
 } from "../store/sessions/service.ts";
 import type { MoveOutput } from "./move.ts";
@@ -39,9 +39,9 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
   ]);
 }
 
-export function leaveText({ address, lead, session }: LeaveOutput): string {
+export function sessionRemoveText({ address, lead, session }: SessionRemoveOutput): string {
   return textOf([
-    `${session} left ${address}`,
+    `Removed session ${session} from ${address}`,
     lead === null ? "The role has no sessions now" : `The role's lead is ${lead}`,
   ]);
 }

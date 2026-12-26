@@ -117,7 +117,7 @@ describe("the verb wrapper", () => {
   });
 
   it.each([
-    ["session", "leave"],
+    ["session", "remove"],
     ["work", "list"],
   ])("gives one message for a second positional argument to %s %s", async (...command) => {
     const { root } = makeFixture();

@@ -26,7 +26,7 @@ import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { storeSend, storeWaiting } from "../../store/messages/service.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
-import { storeJoin, storeLeave } from "../../store/sessions/service.ts";
+import { storeJoin, storeSessionRemove } from "../../store/sessions/service.ts";
 import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { wakeServe as serveWakes } from "./channel.ts";
@@ -167,7 +167,7 @@ describe("wake serve options", () => {
     ]);
   });
 
-  it("reads as running and announces the next wake once after a leave and a join between polls", async () => {
+  it("reads as running and announces the next wake once after a removal and a join between polls", async () => {
     const { layout } = claudeFixture();
     queue(layout);
     const name = "game-coordinator";
@@ -180,7 +180,7 @@ describe("wake serve options", () => {
         await poll();
         expect(lines).toHaveLength(1);
       });
-      await storeLeave(context, {});
+      await storeSessionRemove(context, {});
       await storeJoin(context, { address, version: "0.0.0" });
       expect(readRegistry(layout).sessions.map((session) => session.name)).toContain(name);
       // The new session's wake file starts at seq 1 again, below the seq already announced.
@@ -283,7 +283,7 @@ describe("wake serve options", () => {
     };
     // The same record: its seq 1 was announced before the replacement.
     expect(await replaced(joinedAt)).toEqual([]);
-    // A leave and a join under the same name: the start check announces the new file's seq 1.
+    // A removal and a join under the same name: the start check announces the new file's seq 1.
     expect(await replaced("2000-01-01T00:00:00.000Z")).toEqual(["1"]);
   });
 

@@ -129,8 +129,8 @@ describe("text output", () => {
         `Session archie-tech-pi is now archie-eng-pi\nCreated ${join(root, "AGENTS.md")}\n`,
     );
     expect(renamed.endsWith(`\nNext: commit ${config}\n`)).toBe(true);
-    expect(await tech("session", "leave")).toBe(
-      `archie-eng left ${GAME}/eng\nThe role's lead is archie-eng-pi\n`,
+    expect(await tech("session", "remove")).toBe(
+      `Removed session archie-eng from ${GAME}/eng\nThe role's lead is archie-eng-pi\n`,
     );
     expect(await operator("project", "remove", "art-kit")).toBe(
       `Removed project art-kit\nNext: commit ${config}\n`,

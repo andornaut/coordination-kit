@@ -156,13 +156,14 @@ export const SPECS = {
     ],
     options: JOIN_OPTIONS,
     summary:
-      "join this session to a role, which has one session per harness, or resume its membership, " +
-      "record its start and print the rules " +
+      "join this session to a role, which has one session per harness, or resume its membership; " +
+      "for a session that you opened yourself, since session start joins those it starts; " +
+      "it records the start and prints the rules " +
       "for its work; with --harness and --conversation, join another session; --instructions " +
       "prints only the rules",
     values: { conversation: "ID", harness: HARNESS_NAMES },
   },
-  "session leave": {
+  "session remove": {
     forms: [["[SESSION]"]],
     options: {},
     summary: "remove this session, or the named one, from its role",

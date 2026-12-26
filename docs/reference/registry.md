@@ -15,7 +15,7 @@
   [configured role](configuration.md#projects-and-roles) (`registry-role-unconfigured` otherwise,
   naming it). The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are refused.
 - `name` is the role's base, else `BASE-HARNESS` when another session has that. The base is the project ID for a
-  project with one role and `SHORT-ROLE` for a project with several. It stays until the session leaves.
+  project with one role and `SHORT-ROLE` for a project with several. It stays until the session is removed.
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.
 - `hookedAt`, for a Vibe session only, is when its start hook first ran: until then its
@@ -47,7 +47,7 @@ Configuration and events name addresses, never conversation IDs. Only these writ
 - A Pi `/new` moves the session whose wake relay runs in the same Pi process, proven by its
   recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
-- [`session leave`](commands.md#session-leave) removes a session.
+- [`session remove`](commands.md#session-remove) removes a session.
 - [`session lead`](commands.md#session-lead) moves a session before the others of its role, which makes it the lead.
 - [`project rename` and `role rename`](commands.md#project-rename-and-role-rename) change each session's
   `address`; [`project remove`](commands.md#project-remove) removes the project's sessions, and

@@ -371,7 +371,7 @@ describe("session join for another session", () => {
   });
 });
 
-describe("session leave", () => {
+describe("session remove", () => {
   it("removes the session and its wake files, and the next session leads", async () => {
     const { claude, kit, layout } = setup();
     const files = sessionWakeFiles(layout, KIT);
@@ -384,7 +384,7 @@ describe("session leave", () => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "{}\n");
     }
-    expect(await kit("session", "leave")).toMatchObject({
+    expect(await kit("session", "remove")).toMatchObject({
       code: EXIT_OK,
       json: { address: KIT, lead: "art-kit-codex", schema: 2, session: KIT },
     });
@@ -408,7 +408,7 @@ describe("session leave", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("session", "leave", KIT);
+    await operator("session", "remove", KIT);
     expect(read((store) => messageStatus(store, id))).toMatchObject({
       state: "sent",
       takenBy: null,
@@ -416,7 +416,7 @@ describe("session leave", () => {
     expect(wakes()).toBe(before + 1);
   });
 
-  it("finishes a leave that stopped after recording it", async () => {
+  it("finishes a removal that stopped after recording it", async () => {
     const { append, layout, operator, read } = setup();
     const { joinedAt } = sessionNamed(readRegistry(layout), KIT)!;
     append({ conversation: null, address: null }, [
@@ -426,17 +426,17 @@ describe("session leave", () => {
         payload: { address: KIT, lead: "art-kit-codex", session: KIT },
       },
     ]);
-    expect((await operator("session", "leave", KIT)).json).toMatchObject({ session: KIT });
+    expect((await operator("session", "remove", KIT)).json).toMatchObject({ session: KIT });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(read((store) => store.events({ kinds: ["session.left"] }).length)).toBe(1);
   });
 
-  it("removes sessions from the registry as it is when concurrent leaves write it", async () => {
+  it("removes sessions from the registry as it is when concurrent removals write it", async () => {
     const { layout, operator } = setup();
     const results = await Promise.all([
-      operator("session", "leave", KIT),
-      operator("session", "leave", KIT),
-      operator("session", "leave", "art-kit-codex"),
+      operator("session", "remove", KIT),
+      operator("session", "remove", KIT),
+      operator("session", "remove", "art-kit-codex"),
     ]);
     expect(results.map(({ code, err }) => [code, err])).toEqual([
       [EXIT_OK, ""],
@@ -451,35 +451,35 @@ describe("session leave", () => {
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
     const { base, kit, layout, operator, root } = setup();
     await runningServer(layout, KIT);
-    expect((await operator("session", "leave", KIT)).err).toBe(
+    expect((await operator("session", "remove", KIT)).err).toBe(
       '{"error":"session-running","reason":"art-kit"}\n',
     );
-    expect((await kit("session", "leave")).code).toBe(EXIT_OK);
+    expect((await kit("session", "remove")).code).toBe(EXIT_OK);
     // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
     const config = join(base, "claude");
     writeTranscript(join(config, "projects", "fixture"), TECH);
     const assumed = cliAt(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
-    expect((await assumed("session", "leave", "archie-tech")).code).toBe(EXIT_OK);
+    expect((await assumed("session", "remove", "archie-tech")).code).toBe(EXIT_OK);
   });
 
   it("lets the operator or the root project remove another session", async () => {
     const { coordinator, layout, operator, tech } = setup();
-    expect((await operator("session", "leave")).err).toMatch(
-      /"session-required","reason":"name the session.*session leave SESSION"/u,
+    expect((await operator("session", "remove")).err).toMatch(
+      /"session-required","reason":"name the session.*session remove SESSION"/u,
     );
-    expect((await tech("session", "leave", KIT)).err).toBe(
+    expect((await tech("session", "remove", KIT)).err).toBe(
       '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     );
-    expect((await operator("session", "leave", "nobody")).err).toBe(
+    expect((await operator("session", "remove", "nobody")).err).toBe(
       '{"error":"session-unknown","reason":"there is no session nobody; session list prints the sessions"}\n',
     );
-    expect((await operator("session", "leave", "art-kit-codex")).json).toEqual({
+    expect((await operator("session", "remove", "art-kit-codex")).json).toEqual({
       address: KIT,
       lead: KIT,
       schema: 2,
       session: "art-kit-codex",
     });
-    expect((await coordinator("session", "leave", KIT)).json).toMatchObject({ lead: null });
+    expect((await coordinator("session", "remove", KIT)).json).toMatchObject({ lead: null });
     expect(readRegistry(layout).sessions.filter(({ address }) => address === KIT)).toEqual([]);
   });
 });

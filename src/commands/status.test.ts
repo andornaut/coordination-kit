@@ -298,7 +298,7 @@ describe("status", () => {
       const { out } = await run(root, [], IDLE, undefined, { CODEX_CONTROL_SOCKET: socket });
       const kit = `node ${ENTRY} --root ${root} session`;
       expect((JSON.parse(out) as Status).next).toEqual([
-        `${kit} leave sample-art`,
+        `${kit} remove sample-art`,
         `${kit} start ${GAME}/art --harness codex`,
         `${kit} start`,
       ]);

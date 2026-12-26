@@ -18,7 +18,7 @@ import type { Selection } from "./types.ts";
 export function sameSession(before: SessionList, after: SessionList, name: string): boolean {
   const facts = ({ codexControlSocket, sessions }: SessionList) => {
     const entry = Object.hasOwn(sessions, name) ? sessions[name] : undefined;
-    // The lead changes when another session leaves, and the proof when a frontend starts.
+    // The lead changes when another session is removed, and the proof when a frontend starts.
     return entry && JSON.stringify([codexControlSocket, { ...entry, lead: 0, frontend: 0 }]);
   };
   const planned = facts(before);
@@ -131,7 +131,7 @@ export function launchDecision(
     return {
       reason:
         `Codex has no conversation ${conversation}. ` +
-        `Run session leave ${name}, then session start to create another session`,
+        `Run session remove ${name}, then session start to create another session`,
     };
   }
   // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes

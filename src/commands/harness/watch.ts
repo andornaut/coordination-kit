@@ -113,11 +113,11 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     const layout = loadLayout(root);
     const session = options.find(readRegistry(layout), known);
     if (session === undefined) {
-      // A leave removed the status file; a later join writes it again.
+      // A removal deleted the status file; a later join writes it again.
       reported = undefined;
       throw new Error(`no session has the conversation ${known}`);
     }
-    // A leave and a join, also between two polls, or a rename make a new session record with a new
+    // A removal and a join, also between two polls, or a rename make a new session record with a new
     // wake file and status file: its first wake is seq 1. The first call, from the watcher's
     // constructor, has no earlier session.
     if (
@@ -146,7 +146,7 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
     // The session may not be recorded yet; each poll tries again.
   }
   // A replaced server's last announced seq applies only to the same session record's file: after a
-  // leave and a join under the same name, or a state without the record, the start check runs.
+  // removal and a join under the same name, or a state without the record, the start check runs.
   const seen =
     inherited?.session !== undefined &&
     inherited.session === current?.name &&

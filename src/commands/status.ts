@@ -76,7 +76,7 @@ function nextSteps(
   const replaced = startable
     .filter(({ name }) => lost.has(name))
     .flatMap(({ address, name }) => [
-      `session leave ${name}`,
+      `session remove ${name}`,
       `session start ${address} --harness codex`,
     ]);
   const started = startable.some(({ name }) => !lost.has(name))

@@ -1,5 +1,5 @@
 // `session join` adds the calling session to a role, or resumes its membership, and records its
-// session start; `session leave` removes a session and `session lead` changes a role's lead.
+// session start; `session remove` removes a session and `session lead` changes a role's lead.
 // Identity comes from the registry: a session is a harness and a conversation ID in one role.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -66,8 +66,8 @@ export interface JoinOutput {
   readonly next: string | null;
 }
 
-/** What `session leave` prints. */
-export interface LeaveOutput {
+/** What `session remove` prints. */
+export interface SessionRemoveOutput {
   readonly schema: 2;
   readonly session: string;
   readonly address: string;
@@ -429,16 +429,16 @@ export async function storeRecordJoin(
 }
 
 /**
- * `session leave [SESSION]`: remove the calling session, or the named one. A session may name
+ * `session remove [SESSION]`: remove the calling session, or the named one. A session may name
  * itself; naming another needs the operator or a session of the project at `.`. The store records
- * the leave, which closes the messages sent to that session alone, returns what it had taken and
+ * the removal, which closes the messages sent to that session alone, returns what it had taken and
  * passes its pending questions to the lead; a running session of the role is woken for the returned
  * messages.
  */
-export async function storeLeave(
+export async function storeSessionRemove(
   context: StoreServiceContext,
   request: { readonly name?: string },
-): Promise<LeaveOutput> {
+): Promise<SessionRemoveOutput> {
   const registered = registry(context);
   const actor = identifyCaller(registered, context.env, context.layout);
   let name = request.name;
@@ -446,7 +446,7 @@ export async function storeLeave(
     if (isOperator(actor)) {
       throw new ReasonedStoreError(
         "session-required",
-        "name the session, as session list prints it: session leave SESSION",
+        "name the session, as session list prints it: session remove SESSION",
       );
     }
     name = (actor as SessionActor).session;
@@ -468,7 +468,7 @@ export async function storeLeave(
     registered.sessions.find(
       (session) => session.address === record.address && session.name !== name,
     )?.name ?? null;
-  // The store records the leave before the registry frees the name, so a repeat after a crash
+  // The store records the removal before the registry frees the name, so a repeat after a crash
   // finishes it and no join takes the name with the session's messages and items.
   await withStore(context, async (store) => {
     store.append({

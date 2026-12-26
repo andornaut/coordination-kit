@@ -204,7 +204,7 @@ test("a session that Coordination Kit cannot vouch for is blocked, and the other
     ],
   );
   assert.deepEqual(codes(report), ["session-blocked"]);
-  assert.match(report.problems[0].message, /session leave ada, then session start/);
+  assert.match(report.problems[0].message, /session remove ada, then session start/);
   assert.equal(frontends.length, 1);
   assert.equal(callsOf(ck, "sessionCheck").length, 1, "one session check for all");
 });

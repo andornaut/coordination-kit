@@ -138,7 +138,7 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   roam.sessions.clear();
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 1);
-  assert.match(report.problems[0].message, /Pi Roam has no session .* session leave ada/);
+  assert.match(report.problems[0].message, /Pi Roam has no session .* session remove ada/);
   assert.equal(roam.sessions.size, 0);
 });
 
@@ -149,7 +149,7 @@ test("a state that Pi Roam reports and the kit does not know blocks the session"
   const { report } = await run(readStatus);
   assert.deepEqual(codes(report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(report.problems[0].message, /does not know: starting$/);
-  assert.doesNotMatch(report.problems[0].message, /session leave/);
+  assert.doesNotMatch(report.problems[0].message, /session remove/);
 });
 
 test("a created session that cannot join its role is archived", async (t) => {
