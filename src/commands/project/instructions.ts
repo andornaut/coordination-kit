@@ -5,6 +5,7 @@ import { basename, resolve } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
 import type { Layout, ProjectSettings } from "../../core/configuration/layout.ts";
+import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { type GitRunner, repositoryRoot } from "../../core/git.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 
@@ -134,10 +135,24 @@ interface InstructionsFolder {
   readonly scope: SectionScope;
 }
 
-/** A configured app whose checkout cannot be read, with `app-path-missing` or `app-checkout-unavailable`. */
+/** A configured app whose checkout is missing, cannot be read or is not known to be this workspace's. */
 interface UnavailableApp {
   readonly app: string;
-  readonly reason: "app-path-missing" | "app-checkout-unavailable";
+  readonly reason:
+    "app-checkout-unavailable" | "app-path-missing" | "app-root-conflict" | "workspace-unknown";
+}
+
+/** Why the workspace at `root` must leave the checkout `folder` alone, or null. */
+function foreign(root: string, folder: string): UnavailableApp["reason"] | null {
+  try {
+    const owner = folder === root ? null : workspaceOf(folder);
+    return owner === null || owner === root ? null : "app-root-conflict";
+  } catch (error) {
+    if (error instanceof WorkspaceUnknown) {
+      return "workspace-unknown";
+    }
+    throw error;
+  }
 }
 
 /**
@@ -167,14 +182,18 @@ export function workspaceFolders(
     }
     apps.set(checkout, [...(apps.get(checkout) ?? []), id]);
   }
-  const folders = [...apps].map(([folder, ids]) => ({
-    apps: ids,
-    folder,
-    scope: {
+  const folders = [...apps].flatMap(([folder, ids]) => {
+    const reason = foreign(root, folder);
+    if (reason !== null) {
+      unavailable.push(...ids.map((app) => ({ app, reason })));
+      return [];
+    }
+    const scope = {
       crews: ids.flatMap((id) => layout.config.apps[id]!.crews),
       root,
       title: ids.length === 0 ? basename(root) : ids.join(", "),
-    },
-  }));
+    };
+    return [{ apps: ids, folder, scope }];
+  });
   return { folders, unavailable };
 }

@@ -15,6 +15,7 @@ import {
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
+import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
 import { writeJsonDurable } from "../../core/files/durable.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
@@ -194,6 +195,13 @@ export const initWith =
       const configured = existingConfig(join(repo, CONFIG_FILE_NAME));
       if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
         throw new StoreError("state-dir-tracked");
+      }
+      const owner = workspaceOf(repo);
+      if (owner !== null && owner !== repo) {
+        throw new ReasonedStoreError(
+          "app-root-conflict",
+          `${repo} is in the workspace ${owner}: run app remove APP there first`,
+        );
       }
       if (configured !== "workspace") {
         return initProject(io, git, repo, values, configured, ports);

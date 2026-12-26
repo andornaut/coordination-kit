@@ -46,9 +46,10 @@ export const nextLines = (next: readonly string[]): string[] =>
   next.map((command) => `    ${command}`);
 
 /** A managed AGENTS.md section, and the exclude file of what Git should ignore. */
-function instructionsLines(file: File, localExclude: string | null): string[] {
+function instructionsLines(file: File, localExclude: string | null, link?: File | null): string[] {
   return [
     fileLine(file),
+    ...(link == null ? [] : [fileLine(link)]),
     ...(localExclude === null ? [] : [fileLine({ action: "update", path: localExclude })]),
   ];
 }
@@ -97,7 +98,10 @@ export function initWorkspaceText({
   unavailable,
 }: {
   readonly configFile: string;
-  readonly instructions: readonly (File & { readonly localExclude: string | null })[];
+  readonly instructions: readonly (File & {
+    readonly link: File | null;
+    readonly localExclude: string | null;
+  })[];
   readonly kit: Kit | null;
   readonly unavailable: readonly { readonly app: string; readonly reason: string }[];
 }): Rendered {
@@ -105,10 +109,10 @@ export function initWorkspaceText({
     [
       ...kitLines(kit),
       fileLine({ action: "preserve", path: configFile }),
-      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude)),
+      ...instructions.flatMap((file) => instructionsLines(file, file.localExclude, file.link)),
     ],
     unavailable.map(({ app, reason }) =>
-      problemLine("warning", app, "skipped: its checkout cannot be read", reason),
+      problemLine("warning", app, "skipped: its checkout is unavailable", reason),
     ),
   );
 }

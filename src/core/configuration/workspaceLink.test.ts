@@ -1,0 +1,56 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, it, onTestFinished } from "vitest";
+
+import { linkedWorkspace, linkFile, workspaceOf, writeLink } from "./workspaceLink.ts";
+
+/** The checkouts `root` and `mono`, with the apps at `paths` in the configuration of `root`. */
+function setup(...paths: string[]) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ck-link-")));
+  onTestFinished(() => rmSync(dir, { recursive: true }));
+  const [root, mono] = [join(dir, "root"), join(dir, "mono")];
+  for (const path of [root, mono]) {
+    mkdirSync(join(path, ".git"), { recursive: true });
+  }
+  mkdirSync(join(mono, "apps/ada"), { recursive: true });
+  const apps = Object.fromEntries(paths.map((path, index) => [`app${index}`, { path }]));
+  writeFileSync(join(root, "coordination-kit.json"), JSON.stringify({ apps, schema: 3 }));
+  return { dir, mono, root };
+}
+
+it("finds the workspace of a checkout by its link, also for an app below its top", () => {
+  const { mono, root } = setup(".", "../mono/apps/ada");
+  expect(workspaceOf(root)).toBe(root);
+  expect(workspaceOf(mono)).toBeNull();
+  writeLink(mono, root);
+  expect(workspaceOf(mono)).toBe(root);
+});
+
+it("does not count a link to a workspace that does not list the checkout", () => {
+  const { dir, mono, root } = setup(".", "../mono/nested", "../gone");
+  // A repository of its own inside the checkout is another one.
+  mkdirSync(join(dir, "mono/nested/.git"), { recursive: true });
+  writeLink(mono, root);
+  expect(linkedWorkspace(mono)).toBe(root);
+  expect(workspaceOf(mono)).toBeNull();
+});
+
+it("does not know the workspace while it or the link cannot be read", () => {
+  const { mono, root } = setup("../mono");
+  writeLink(mono, root);
+  writeFileSync(join(root, "coordination-kit.json"), "{");
+  expect(() => workspaceOf(mono)).toThrow(`cannot read the workspace ${root} of ${mono}`);
+  rmSync(root, { recursive: true });
+  expect(() => workspaceOf(mono)).toThrow(`or delete ${linkFile(mono)}`);
+  for (const [text, message] of [
+    ["{", "invalid JSON"],
+    ['{"root":"/abs","schema":1}', "/root: must be a relative path"],
+    ['{"root":"../root","schema":2}', "/schema: must be 1"],
+    ['{"app":"x","root":"../root","schema":1}', "/app: unknown key"],
+  ] as const) {
+    writeFileSync(linkFile(mono), text);
+    expect(() => workspaceOf(mono)).toThrow(message);
+  }
+});

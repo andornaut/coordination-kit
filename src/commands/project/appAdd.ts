@@ -36,6 +36,8 @@ interface AppAddOutput {
   readonly schema: 1;
   readonly apps: readonly AddedApp[];
   readonly config: string;
+  /** Whether the workspace had every app already, so that nothing changed. */
+  readonly duplicate: boolean;
   /** What it did with each file outside the configuration that it wrote or that Git tracks. */
   readonly files: readonly File[];
   readonly next: readonly string[];
@@ -77,7 +79,12 @@ function planFiles(
     }
     return [
       ...work.map((path) => ({ action: "create", path: join(path, ".gitkeep") })),
-      ...[...instructions, ...plans.map(({ plan }) => plan.instructions)]
+      ...[
+        ...instructions,
+        ...plans.flatMap(({ plan: { instructions: section, link } }) =>
+          link === null ? [section] : [section, link],
+        ),
+      ]
         .filter(({ action }) => action !== "preserve")
         .map(({ action, path }) => ({ action, path })),
       ...plans.flatMap(({ plan: { localExclude } }) =>
@@ -104,7 +111,12 @@ function addApps(
   assertIgnored(git, root, false);
   const before = readFileSync(layout.configFile);
   const raw = JSON.parse(before.toString("utf8")) as Json;
-  const { added, apps } = planApps(root, { config: layout.config, raw }, directories, values);
+  const { apps, results } = planApps(root, { config: layout.config, raw }, directories, values);
+  const added = results.filter(({ duplicate }) => !duplicate);
+  const report = { apps: results, config: resolve(layout.configFile), schema: 1 as const };
+  if (added.length === 0) {
+    return { ...report, duplicate: true, files: [], next: [] };
+  }
   const next = { ...raw, apps };
   const config = validated(next, added[0]!.app, values);
   const entry = lastingEntry(root, context.entry);
@@ -116,23 +128,23 @@ function addApps(
   });
   const names = added.map(({ app }) => app).join(" ");
   return {
-    apps: added,
-    config: resolve(layout.configFile),
+    ...report,
+    duplicate: false,
     files,
     next: [
       command(entry, root, "check"),
       command(entry, root, `crew start ${names} --harness HARNESS`),
     ],
-    schema: 1,
   };
 }
 
-const appAddText = ({ apps, config, files, next }: AppAddOutput): string =>
+const appAddText = ({ apps, config, duplicate: unchanged, files, next }: AppAddOutput): string =>
   textOf([
-    ...apps.map(({ app, path }) => `Added app ${app}, ${path}`),
+    ...apps.map(({ app, duplicate, path }) =>
+      duplicate ? `App ${app}, ${path}, is in this workspace already` : `Added app ${app}, ${path}`,
+    ),
     ...files.map(fileLine),
-    `Next: commit ${config}, then run:`,
-    ...nextLines(next),
+    ...(unchanged ? [] : [`Next: commit ${config}, then run:`, ...nextLines(next)]),
   ]);
 
 export const appAdd: Handler = storeVerb("app add", APP_ADD_OPTIONS, addApps, appAddText, [

@@ -8,6 +8,7 @@ import {
   type WorkspaceConfig,
 } from "../../core/configuration/config.ts";
 import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
+import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
 import type { Json } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import { text, type Values } from "../args.ts";
@@ -122,27 +123,29 @@ export function optionProblem(issue: string, app: string, values: Values): strin
 /** An app of `app add`, and the real path of its checkout. */
 export interface AddedApp {
   readonly app: string;
+  /** The workspace had the app already. */
+  readonly duplicate: boolean;
   readonly path: string;
 }
 
 /**
  * The apps of the raw configuration `raw`, which reads as `config`, with one for each of the checkouts
- * `directories`. The options `values` are those of the only one.
+ * `directories` that has no app yet. The options `values` are those of the only one.
  */
 export function planApps(
   root: string,
   { config, raw }: { config: WorkspaceConfig; raw: Json },
   directories: readonly string[],
   values: Values,
-): { readonly added: readonly AddedApp[]; readonly apps: Record<string, Json> } {
+): { readonly apps: Record<string, Json>; readonly results: readonly AddedApp[] } {
   const apps = { ...(raw.apps as Record<string, Json>) };
   const crews = values.crew as string[] | undefined;
-  const added = directories.map((directory): AddedApp => {
-    const own = join(directory, CONFIG_FILE_NAME);
-    if (directory !== root && existsSync(own)) {
+  const results = directories.map((directory): AddedApp => {
+    const owner = workspaceOf(directory);
+    if (owner !== null && owner !== root) {
       throw new ReasonedStoreError(
         "app-root-conflict",
-        `${own} makes it a workspace of its own: in it, run app move APP --to ${root}`,
+        `${directory} is in the workspace ${owner}: add --move to bring it over`,
       );
     }
     const found = Object.entries(config.apps).find(([, { path }]) => {
@@ -150,7 +153,11 @@ export function planApps(
       return existsSync(at) && realpathSync(at) === directory;
     });
     if (found !== undefined) {
-      throw new ReasonedStoreError("app-exists", `${directory} is the app ${found[0]} already`);
+      const conflicts = optionConflicts(...found, values);
+      if (conflicts.length > 0) {
+        throw new ReasonedStoreError("init-config-conflict", conflicts.join("; "));
+      }
+      return { app: found[0], duplicate: true, path: directory };
     }
     const id = text(values, "app") ?? directoryId(directory);
     const taken = new Set(
@@ -174,7 +181,7 @@ export function planApps(
       ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
       ...(crews === undefined ? {} : checkoutInstructionsRoot(root, raw, { path })),
     };
-    return { app: id, path: directory };
+    return { app: id, duplicate: false, path: directory };
   });
-  return { added, apps };
+  return { apps, results };
 }

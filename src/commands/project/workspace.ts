@@ -53,6 +53,7 @@ export function initWorkspace(io: Io, git: GitRunner, repo: string, ports: InitP
         instructions: plans.map(({ apps, plan }) => ({
           ...plan.instructions,
           apps,
+          link: plan.link === null ? null : { action: plan.link.action, path: plan.link.path },
           localExclude: plan.localExclude,
         })),
         kit,

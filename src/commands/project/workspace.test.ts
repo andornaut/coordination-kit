@@ -23,6 +23,7 @@ import {
 } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import type { SystemPorts } from "../../launch/index.ts";
+import { runCli } from "../../testCli.ts";
 import { shortName } from "./apps.ts";
 import { initWith } from "./init.ts";
 
@@ -122,21 +123,28 @@ it("adds each checkout as an app, with its files, sections and next commands", a
   expect(readFileSync(join(dir, "ada/AGENTS.md"), "utf8")).toContain(`\`${prefix} COMMAND\``);
   expect(report).toEqual({
     apps: [
-      { app: "ada", path: join(dir, "ada") },
-      { app: "dog-walks", path: join(dir, "Dog.Walks") },
+      { app: "ada", duplicate: false, path: join(dir, "ada") },
+      { app: "dog-walks", duplicate: false, path: join(dir, "Dog.Walks") },
     ],
     config: join(root, "coordination-kit.json"),
+    duplicate: false,
     files: [
       { action: "create", path: join(dir, "ada/docs/work/.gitkeep") },
       { action: "create", path: join(dir, "Dog.Walks/docs/work/.gitkeep") },
       { action: "create", path: join(dir, "ada/AGENTS.md") },
+      { action: "create", path: join(dir, "ada/.coordination-kit/workspace.json") },
       { action: "create", path: join(dir, "Dog.Walks/AGENTS.md") },
+      { action: "create", path: join(dir, "Dog.Walks/.coordination-kit/workspace.json") },
       { action: "update", path: join(dir, "ada/.git/info/exclude") },
       { action: "update", path: join(dir, "Dog.Walks/.git/info/exclude") },
     ],
     next: [`${prefix} check`, `${prefix} crew start ada dog-walks --harness HARNESS`],
     schema: 1,
   });
+  const link = join(dir, "ada/.coordination-kit/workspace.json");
+  expect(JSON.parse(readFileSync(link, "utf8"))).toEqual({ root: "../games", schema: 1 });
+  expect(git(join(dir, "ada"), ["status", "--porcelain"])).toBe("?? docs/\n");
+  expect(existsSync(join(root, ".coordination-kit/workspace.json"))).toBe(false);
   expect(read(".gitignore")).toBe(IGNORE);
   expect(existsSync(join(root, "package.json"))).toBe(false);
   // Init of the workspace refreshes the sections and keeps its apps.
@@ -186,7 +194,7 @@ it("keeps what the user wrote, and gives the app of a single path the options", 
 });
 
 it("refuses an app before it writes anything", async () => {
-  const { add, cli, dir, init, read, root, write } = repositories("games", "ada", "other", "own");
+  const { add, cli, dir, init, read, write } = repositories("games", "ada", "other", "own");
   expect((await add("ada")).refusal).toMatchObject({
     error: "config-missing",
     reason: expect.stringContaining("run init"),
@@ -212,12 +220,11 @@ it("refuses an app before it writes anything", async () => {
     expect((await add(...args)).refusal).toEqual({ error, reason });
   await refused(
     "app-root-conflict",
-    `${join(dir, "own/coordination-kit.json")} makes it a workspace of its own: ` +
-      `in it, run app move APP --to ${root}`,
+    `${join(dir, "own")} is in the workspace ${join(dir, "own")}: add --move to bring it over`,
     "ada",
     "own",
   );
-  await refused("app-exists", `${root} is the app games already`, "games");
+  expect((await add("games", "--name", "Games")).refusal?.error).toBe("init-config-conflict");
   await refused(
     "app-id-unavailable",
     `${join(dir, "other/ada")}: app ID ada is taken; add it alone with --app ID`,
@@ -247,6 +254,76 @@ it("refuses an app before it writes anything", async () => {
   const session = { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" };
   await cli(session, "crew", "join", "ada");
   expect((await cli(session, "app", "add", "other")).refusal?.error).toBe("caller-unauthorized");
+});
+
+it("leaves an app that it has as it is, and adds the others", async () => {
+  const { add, init, json, read } = repositories("games", "ada", "bob");
+  await init();
+  await add("ada");
+  const before = read("coordination-kit.json");
+  const again = await add("ada", "games");
+  expect(again.code, again.err).toBe(EXIT_OK);
+  expect(again.json).toMatchObject({
+    apps: [
+      { app: "ada", duplicate: true },
+      { app: "games", duplicate: true },
+    ],
+    duplicate: true,
+    files: [],
+    next: [],
+  });
+  expect(read("coordination-kit.json")).toBe(before);
+  const { json: report } = await add("ada", "bob");
+  expect(report).toMatchObject({
+    apps: [
+      { app: "ada", duplicate: true },
+      { app: "bob", duplicate: false },
+    ],
+    duplicate: false,
+  });
+  expect(report.next[1]).toContain("crew start bob --harness");
+  expect(Object.keys(json("coordination-kit.json").apps)).toEqual(["games", "ada", "bob"]);
+});
+
+it("keeps a checkout in one workspace, which its confirmed link names", async () => {
+  const { add, dir, init, json, read, root, write } = repositories("games", "ada", "other");
+  await init();
+  await add("ada");
+  const other = join(dir, "other");
+  writeFileSync(join(other, ".gitignore"), IGNORE);
+  const at = (path: string, ...argv: string[]) =>
+    runCli(dir, { HOME: dir, PATH: process.env.PATH }, ["--root", path, ...argv]);
+  expect((await at(other, "init")).code).toBe(EXIT_OK);
+  const ada = join(dir, "ada");
+  expect((await at(other, "app", "add", ada)).err).toContain(
+    `${ada} is in the workspace ${root}: add --move to bring it over (app-root-conflict)`,
+  );
+  expect((await at(ada, "init")).err).toContain(
+    `${ada} is in the workspace ${root}: run app remove APP there first (app-root-conflict)`,
+  );
+
+  // A workspace that cannot be read may still have the checkout.
+  const config = read("coordination-kit.json");
+  write("coordination-kit.json", "{");
+  expect((await at(other, "app", "add", ada)).err).toContain(
+    `cannot read the workspace ${root} of ${ada}`,
+  );
+  // Without the app in its configuration, the link is stale, and the other workspace replaces it.
+  const { apps, ...rest } = JSON.parse(config);
+  write("coordination-kit.json", JSON.stringify({ ...rest, apps: { games: apps.games } }));
+  expect((await at(other, "app", "add", ada)).code).toBe(EXIT_OK);
+  const link = join(ada, ".coordination-kit/workspace.json");
+  expect(JSON.parse(readFileSync(link, "utf8"))).toEqual({ root: "../other", schema: 1 });
+
+  // Init leaves out a checkout that another workspace has, and restores a missing link.
+  write("coordination-kit.json", config);
+  expect((await init()).json.unavailable).toEqual([{ app: "ada", reason: "app-root-conflict" }]);
+  rmSync(link);
+  expect((await init()).json).toMatchObject({
+    instructions: [{ link: null }, { link: { action: "create", path: link } }],
+    unavailable: [],
+  });
+  expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
 });
 
 it("installs nothing where package.json does not name the kit", async () => {
