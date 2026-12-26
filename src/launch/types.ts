@@ -1,4 +1,5 @@
 // Shapes shared across the modules of the launch layer.
+import type { ModelConfig } from "../core/configuration/launch.ts";
 import type { Harness } from "../registry/schema.ts";
 import type { Coordination, Work } from "./coordination.ts";
 import type { ProblemCode } from "./problems.ts";
@@ -45,13 +46,12 @@ export interface SessionSettings {
   mode: PermissionMode;
   /** The configuration file that sets the value, or null for the kit's default. */
   sources: { mode: string | null; remoteControl: string | null };
-  /** MODEL is that of the sessions that `start` creates. Absent, the harness chooses. */
-  claude: { remoteControl: boolean; model?: string };
-  codex: { model?: string };
-  pi: { model?: string };
+  claude: ModelConfig & { remoteControl: boolean };
+  codex: ModelConfig;
+  pi: ModelConfig;
   /** SERVER is the name of the server that runs the Pi Roam sessions. */
-  "pi-roam": { server: string; model?: string };
-  vibe: { model?: string };
+  "pi-roam": ModelConfig & { server: string };
+  vibe: ModelConfig;
 }
 
 /** The settings of a root with every default applied. */
@@ -167,6 +167,8 @@ export interface Session {
   create?: boolean;
   /** Claude, Pi and Vibe only: the model of a conversation that the launch creates. */
   model?: string;
+  /** Claude, Pi and Vibe only: the reasoning effort that the launch asks for. */
+  effort?: string;
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
@@ -293,6 +295,7 @@ export type RoamRequest =
       folder: string;
       name: string;
       model?: string;
+      thinking?: string;
     }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
@@ -336,7 +339,12 @@ export interface SystemPorts {
   /** Start the Codex app server unless it runs; see startCodexServer. */
   codexServerStart?: (env: Env) => void;
   /** Create a Codex conversation; see startCodexThread. */
-  codexThreadStart?: (socket: string, cwd: string, name: string, model?: string) => Promise<string>;
+  codexThreadStart?: (
+    socket: string,
+    cwd: string,
+    name: string,
+    choice: ModelConfig,
+  ) => Promise<string>;
   /** Whether Codex trusts a directory; see readTrust. */
   codexTrust?: (socket: string, directory: string, grant: boolean) => Promise<boolean>;
   /** Ask the user a question at the terminal. Undefined when there is none. */

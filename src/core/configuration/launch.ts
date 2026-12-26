@@ -10,8 +10,14 @@ import {
   type Json,
 } from "../validate.ts";
 
-/** MODEL is that of the sessions that the kit creates. Absent, the harness chooses. */
-interface ModelConfig {
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * The model and the reasoning effort of the sessions that the kit creates, and for Claude the effort
+ * of every launch. The harness chooses an absent one.
+ */
+export interface ModelConfig {
+  readonly effort?: (typeof EFFORTS)[number];
   readonly model?: string;
 }
 
@@ -55,7 +61,7 @@ function section(issues: Issues, at: string, optional: readonly string[], value:
     : {};
 }
 
-/** Validate the settings of HARNESS in HARNESSES, its model and the keys OPTIONAL, and return them. */
+/** Validate the settings of HARNESS in HARNESSES, its model, effort and the keys OPTIONAL. */
 function checkHarness(
   issues: Issues,
   harness: string,
@@ -63,9 +69,12 @@ function checkHarness(
   harnesses: Json,
 ): Json {
   const at = `/launch/harnesses/${harness}`;
-  const settings = section(issues, at, ["model", ...optional], harnesses[harness]);
+  const settings = section(issues, at, ["effort", "model", ...optional], harnesses[harness]);
   if (settings.model !== undefined) {
     checkString(issues, `${at}/model`, null, settings.model);
+  }
+  if (settings.effort !== undefined) {
+    checkEnum(issues, `${at}/effort`, EFFORTS, settings.effort);
   }
   return settings;
 }

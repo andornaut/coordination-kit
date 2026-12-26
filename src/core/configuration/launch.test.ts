@@ -29,7 +29,7 @@ it("gives each absent launch key its default", () => {
     delivery: { managed: true, notify: ["ada"] },
     harnesses: {
       claude: { model: "opus", remoteControl: true },
-      codex: { model: "gpt" },
+      codex: { effort: "max", model: "gpt" },
       pi: { model: "anthropic/opus:high" },
       "pi-roam": { model: "opus", server: "games" },
       vibe: { model: "devstral" },
@@ -46,7 +46,7 @@ it("gives each absent launch key its default", () => {
 it("takes each value from the workspace, else from the user, else from the kit", () => {
   const user: LaunchValues = {
     harnesses: {
-      claude: { model: "opus", remoteControl: true },
+      claude: { effort: "high", model: "opus", remoteControl: true },
       codex: { model: "gpt" },
       "pi-roam": { server: "games" },
     },
@@ -58,17 +58,20 @@ it("takes each value from the workspace, else from the user, else from the kit",
   });
   const own = settings({ harnesses: { claude: { remoteControl: false } }, mode: "auto" }, user);
   expect(own).toMatchObject({
-    harnesses: { ...user.harnesses, claude: { model: "opus", remoteControl: false } },
+    harnesses: {
+      ...user.harnesses,
+      claude: { effort: "high", model: "opus", remoteControl: false },
+    },
     mode: "auto",
     sources: { mode: "coordination-kit.json", remoteControl: "coordination-kit.json" },
   });
   const model = settings(
-    { harnesses: { claude: { model: "sonnet" }, "pi-roam": { model: "opus" } } },
+    { harnesses: { claude: { model: "sonnet" }, "pi-roam": { effort: "low" } } },
     user,
   );
   expect(model.harnesses).toMatchObject({
-    claude: { model: "sonnet", remoteControl: true },
-    "pi-roam": { model: "opus", server: "games" },
+    claude: { effort: "high", model: "sonnet", remoteControl: true },
+    "pi-roam": { effort: "low", server: "games" },
   });
 });
 
@@ -80,6 +83,10 @@ it.each([
   [{ tmuxSessionSuffix: 4 }, "/launch/tmuxSessionSuffix: must be a non-empty string"],
   [{ harnesses: { gemini: {} } }, "/launch/harnesses/gemini: unknown key"],
   [{ harnesses: { codex: { model: "" } } }, "/launch/harnesses/codex/model: must be a non-empty"],
+  [
+    { harnesses: { vibe: { effort: "off" } } },
+    "/launch/harnesses/vibe/effort: must be one of low, medium, high, xhigh, max",
+  ],
   [{ harnesses: { pi: { model: "a\nb" } } }, "/launch/harnesses/pi/model: must not contain"],
   [{ harnesses: { claude: null } }, "/launch/harnesses/claude: must be an object"],
   [{ harnesses: { claude: { mode: "auto" } } }, "/launch/harnesses/claude/mode: unknown key"],

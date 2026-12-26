@@ -29,7 +29,11 @@ const methods = ({ messages }: ReturnType<typeof controlSocket>) =>
 test("a new conversation is named and read back without a turn", async () => {
   const fixture = server({
     "thread/start": (params) => {
-      assert.deepEqual(params, { cwd: "/ada", model: "gpt" });
+      assert.deepEqual(params, {
+        cwd: "/ada",
+        model: "gpt",
+        config: { model_reasoning_effort: "high" },
+      });
       return { thread: { id: threadId } };
     },
     "thread/name/set": (params) => {
@@ -39,7 +43,10 @@ test("a new conversation is named and read back without a turn", async () => {
     "thread/read": () => ({ thread: { id: threadId, cwd: "/ada" } }),
   });
   assert.equal(
-    await createThread(() => fixture.transport, 1000, socket, "/ada", "ada", "gpt"),
+    await createThread(() => fixture.transport, 1000, socket, "/ada", "ada", {
+      effort: "high",
+      model: "gpt",
+    }),
     threadId,
   );
   assert.deepEqual(methods(fixture), ["thread/start", "thread/name/set", "thread/read"]);
@@ -100,13 +107,13 @@ test("a conversation that Codex does not save is a failure", async () => {
     });
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      createThread(() => fixture.transport, 1000, socket, "/ada", "ada"),
+      createThread(() => fixture.transport, 1000, socket, "/ada", "ada", {}),
       reason,
     );
   }
   const unnamed = server({ "thread/start": () => ({ thread: { id: "x" } }) });
   await assert.rejects(
-    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada"),
+    createThread(() => unnamed.transport, 1000, socket, "/ada", "ada", {}),
     /no conversation ID/,
   );
 });

@@ -469,7 +469,9 @@ export async function launchPlanned(
   if (problems.length) {
     throw launchRefusal(problems);
   }
-  const { model } = settings[planned.harness];
+  const { effort, model } = settings[planned.harness];
+  // Claude does not keep the effort with the conversation.
+  const asksEffort = effort !== undefined && (create || planned.harness === "claude");
   let target = planned;
   let work = owedInstructions(stateDir, planned.conversation);
   // Pi Roam creates a session running.
@@ -484,6 +486,7 @@ export async function launchPlanned(
       : wakeServer({ root, stateDir }, ports, true, {
           ...planned,
           ...(create ? { create, ...(model === undefined ? {} : { model }) } : {}),
+          ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
         });
     work = await ports.coordination.joinSession(planned);

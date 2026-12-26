@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
+import type { ModelConfig } from "../../core/configuration/launch.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import type { Env } from "../types.ts";
@@ -57,9 +58,10 @@ export function readTrust(
 }
 
 /**
- * Create a conversation in CWD, on MODEL if given, without a model turn and return its ID. Codex saves a thread only
- * once it has content, which its name gives it. A read of the turns fails while the thread is not
- * saved. `thread/start` trusts CWD without asking, so the caller must know that Codex trusts it.
+ * Create a conversation in CWD, with the model and effort that are given, without a model turn and
+ * return its ID. Codex saves a thread only once it has content, which its name gives it. A read of
+ * the turns fails while the thread is not saved. `thread/start` trusts CWD without asking, so the
+ * caller must know that Codex trusts it.
  */
 export function createThread(
   open: Open,
@@ -67,12 +69,17 @@ export function createThread(
   socket: string,
   cwd: string,
   name: string,
-  model?: string,
+  { effort, model }: ModelConfig,
 ): Promise<string> {
   return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
     requireQualified(server);
     const { id: threadId } = threadOf(
-      await client.call("thread/start", { cwd, ...(model === undefined ? {} : { model }) }),
+      await client.call("thread/start", {
+        cwd,
+        ...(model === undefined ? {} : { model }),
+        // The request has no field for the effort, only overrides of configuration keys.
+        ...(effort === undefined ? {} : { config: { model_reasoning_effort: effort } }),
+      }),
     );
     if (typeof threadId !== "string" || !CONVERSATION_ID_PATTERN.test(threadId)) {
       throw new Error("Codex returned no conversation ID");
@@ -148,8 +155,8 @@ export const startCodexThread = (
   socket: string,
   cwd: string,
   name: string,
-  model?: string,
-): Promise<string> => createThread(codexProxy, 15000, socket, cwd, name, model);
+  choice: ModelConfig,
+): Promise<string> => createThread(codexProxy, 15000, socket, cwd, name, choice);
 
 export const codexTrust = (socket: string, directory: string, grant: boolean): Promise<boolean> =>
   readTrust(codexProxy, 10000, socket, directory, grant);

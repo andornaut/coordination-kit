@@ -358,10 +358,11 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
   });
 }
 
-test("the configured model goes to a new conversation only", async (t) => {
+test("the configured model and effort go to a new conversation, and to Claude the effort always", async (t) => {
   const model = "it's $(a) model";
+  const effort = "xhigh";
   const harnesses = Object.fromEntries(
-    ["claude", "codex", "pi", "pi-roam", "vibe"].map((harness) => [harness, { model }]),
+    ["claude", "codex", "pi", "pi-roam", "vibe"].map((harness) => [harness, { effort, model }]),
   );
   for (const harness of ["claude", "pi", "vibe"]) {
     const { frontend, launches, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
@@ -369,30 +370,37 @@ test("the configured model goes to a new conversation only", async (t) => {
     });
     const given = () => {
       const words = shellWords(launches().at(-1)!.at(-1)!);
-      return words.includes("--model") ? words[words.indexOf("--model") + 1] : undefined;
+      return ["--model", harness === "claude" ? "--effort" : "--thinking"].map((option) =>
+        words.includes(option) ? words[words.indexOf(option) + 1] : undefined,
+      );
     };
     // eslint-disable-next-line no-await-in-loop
     assert.equal((await run(start, "--harness", harness)).code, 0);
-    assert.equal(given(), model, harness);
+    assert.deepEqual(given(), [model, effort], harness);
     frontend("ada").exit();
     state.roles[0]!.sessions[0]!.frontend = null;
     // eslint-disable-next-line no-await-in-loop
     assert.equal((await run(start)).code, 0);
-    assert.deepEqual([launches().length, given()], [2, undefined], harness);
+    const kept = harness === "claude" ? effort : undefined;
+    assert.deepEqual([launches().length, given()], [2, [undefined, kept]], harness);
   }
   const { launches, ports, roam, run } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
     harnesses,
   });
-  const asked: (string | undefined)[] = [];
-  ports.codexThreadStart = async (_socket, _cwd, _name, named) => {
-    asked.push(named);
+  const asked: object[] = [];
+  ports.codexThreadStart = async (_socket, _cwd, _name, choice) => {
+    asked.push(choice);
     return id(7);
   };
   await run(start, ...CODEX);
   await run(start, "--harness", "pi-roam");
-  const created = roam.asked.find(({ op }) => op === "create") as { model?: string };
-  assert.deepEqual([...asked, created.model], [model, model]);
-  assert.ok(!launches()[0]!.at(-1)!.includes("--model"));
+  const created = roam.asked.find(({ op }) => op === "create") as {
+    model?: string;
+    thinking?: string;
+  };
+  assert.deepEqual(asked, [{ effort, model }]);
+  assert.deepEqual([created.model, created.thinking], [model, effort]);
+  assert.doesNotMatch(launches()[0]!.at(-1)!, /--(?:model|effort|thinking)/);
 });
 
 test("a model that Pi refuses is reported in its words", async (t) => {

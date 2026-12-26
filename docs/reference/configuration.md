@@ -144,15 +144,16 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 [Delivery Kit](../guides/delivery.md). The key and each key in it are optional. The
 [user configuration](#user-configuration) can change the defaults of `mode` and `harnesses` on a machine.
 
-| Key                              | Default           | Meaning                                                                                |
-| -------------------------------- | ----------------- | -------------------------------------------------------------------------------------- |
-| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
-| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
-| `harnesses.HARNESS.model`        | The harness's own | The [model](#model) of the sessions that `session start` creates on that harness.      |
-| `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`.                                   |
-| `harnesses.pi-roam.server`       | `default`         | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
-| `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.     |
-| `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                 |
+| Key                              | Default           | Meaning                                                                                      |
+| -------------------------------- | ----------------- | -------------------------------------------------------------------------------------------- |
+| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`.       |
+| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.            |
+| `harnesses.HARNESS.model`        | The harness's own | The [model](#model-and-effort) of the sessions that `session start` creates on that harness. |
+| `harnesses.HARNESS.effort`       | The harness's own | The reasoning [effort](#model-and-effort): `low`, `medium`, `high`, `xhigh` or `max`.        |
+| `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`.                                         |
+| `harnesses.pi-roam.server`       | `default`         | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.        |
+| `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.           |
+| `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                       |
 
 - `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. By default a
   workspace of one project has no suffix, so its tmux sessions are `claude`, `codex`, `vibe` and `pi`, which other such
@@ -176,33 +177,46 @@ workspace-write sandbox. `bypass` disables the prompts, and for Codex also the s
 every command without confirmation. Pi and Pi Roam have no permission prompts, so their sessions always run
 in `bypass`.
 
-### Model
+### Model and effort
 
 ```json
-"launch": { "harnesses": { "claude": { "model": "opus" }, "pi": { "model": "anthropic/claude-opus-5-6" } } }
+"launch": {
+  "harnesses": {
+    "claude": { "model": "opus", "effort": "high" },
+    "pi": { "model": "anthropic/claude-opus-5-6" }
+  }
+}
 ```
 
-`harnesses.HARNESS.model` is a nonempty line, for each of `claude`, `codex`, `pi`, `pi-roam` and `vibe`. A new
-conversation starts with it, and a resumed one keeps the model that it has, also one that you chose inside the
-session. A changed setting therefore applies to new sessions only. Without the key the harness uses its own default.
+`harnesses.HARNESS.model` is a nonempty line, and `harnesses.HARNESS.effort` is `low`, `medium`, `high`, `xhigh` or
+`max`, for each of `claude`, `codex`, `pi`, `pi-roam` and `vibe`. Each works without the other. Without a key the harness
+uses its own default.
 
-| Harness   | Value                                               | Passed as                              |
-| --------- | --------------------------------------------------- | -------------------------------------- |
-| `claude`  | An alias or a model name                            | `--model`                              |
-| `codex`   | A model name                                        | `model` of the app server's new thread |
-| `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                              |
-| `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`       |
-| `vibe`    | An alias from Vibe's configuration                  | `--model`                              |
+A new conversation starts with both, and a resumed one keeps what it has, also what you chose inside the session. A
+changed setting therefore applies to new sessions only, except for Claude's effort, which every launch passes.
 
-For Pi Roam, `PROVIDER` is the provider's name on the server's page, and the model runs at the thinking level of the
-Session defaults, else `medium`.
+| Harness   | `model`                                             | `model` passed as                      | `effort` passed as                                  |
+| --------- | --------------------------------------------------- | -------------------------------------- | --------------------------------------------------- |
+| `claude`  | An alias or a model name                            | `--model`                              | `--effort`, at every launch                         |
+| `codex`   | A model name                                        | `model` of the app server's new thread | `config.model_reasoning_effort` of that thread      |
+| `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                              | `--thinking`, which wins over `:LEVEL` of the model |
+| `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`       | `thinking` of the plugin's `create`                 |
+| `vibe`    | An alias from Vibe's configuration                  | `--model`                              | `--thinking`                                        |
 
-The kit does not check the value. When Pi Roam refuses it, or a harness ends because of it, as Pi does,
-`session start` reports the harness's message. Claude and Codex accept any name and show the error in the
-session at its first turn.
+The kit does not check the model, nor whether it supports the effort. When Pi Roam refuses a model, or a harness ends
+because of it, as Pi does, `session start` reports the harness's message. Claude and Codex accept any name and show the
+error in the session at its first turn.
+
+- **Claude's effort.** A level that you pick in the session holds until the next launch, also one that you saved as your
+  default. A live session with another effort is no problem to `status`. A level that the model does not support runs as
+  the highest supported one below it. `CLAUDE_CODE_EFFORT_LEVEL` in Claude's environment
+  [overrides the setting](https://code.claude.com/docs/en/model-config#adjust-effort-level).
+- **Pi Roam.** `PROVIDER` is the provider's name on the server's page. `effort` without `model` applies to the server's
+  default model. Without `effort` the model runs at the thinking level of the Session defaults, else `medium`. A plugin
+  older than this setting creates the session and ignores `effort`.
 
 Pi Roam saves the model at once, and the other harnesses with the first turn. A session that stops before that can
-resume with the default of the harness. So does a Pi session whose first start failed, as after a refused model.
+resume with the defaults of the harness. So does a Pi session whose first start failed, as after a refused model.
 Claude also chooses the model again at a resume in the cases that
 [its documentation](https://code.claude.com/docs/en/model-config) lists, such as a retired model or a provider with
 its own model IDs.

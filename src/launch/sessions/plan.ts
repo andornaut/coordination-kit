@@ -84,9 +84,11 @@ const MODE_ARGS: Record<Exclude<Harness, "pi" | "pi-roam">, Record<PermissionMod
 
 export const CODEX_TITLE_CONFIG = 'tui.terminal_title=["thread-title","thread-id"]';
 
-/** The option that gives a new conversation its model. A resumed one keeps its own. */
-const modelArgs = ({ model }: LaunchTarget): string[] =>
-  model === undefined ? [] : ["--model", model];
+/** The options that give the launch the model and the effort that SESSION has. */
+const modelArgs = ({ effort, harness, model }: LaunchTarget): string[] => [
+  ...(model === undefined ? [] : ["--model", model]),
+  ...(effort === undefined ? [] : [harness === "claude" ? "--effort" : "--thinking", effort]),
+];
 
 // The harnesses start without --add-dir: an added directory in another repository raises a Claude
 // directory-trust prompt, and Codex resume rejects the flag.

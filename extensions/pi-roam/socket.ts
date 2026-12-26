@@ -6,7 +6,9 @@
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
 //                                               PROJECT, with the optional "model", MODEL or
 //                                               PROVIDER/MODEL, else the default model of the
-//                                               project or the server; refused without one. A new
+//                                               project or the server; refused without one. The
+//                                               optional "thinking" is the level, else that of the
+//                                               default model, else medium. A new
 //                                               project lies in the optional absolute
 //                                               "projectFolder", else in FOLDER
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
@@ -190,6 +192,10 @@ async function create(request: Request, ctx: Root) {
       "the server has no default model: sign in to a provider and choose a model in its Session defaults",
     );
   }
+  const choice =
+    request.thinking === undefined
+      ? model
+      : { ...model, thinking: text(request, "thinking") as ModelChoice["thinking"] };
   const workspace =
     found?.workspace ??
     (
@@ -207,7 +213,7 @@ async function create(request: Request, ctx: Root) {
     {
       by,
       // The user can have moved the project to another folder.
-      input: { location: { kind: "folder", location: { folder, machine } }, model },
+      input: { location: { kind: "folder", location: { folder, machine } }, model: choice },
       name,
       workspace,
     },

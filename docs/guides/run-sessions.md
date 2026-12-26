@@ -62,7 +62,7 @@ starts the wait again.
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
 (qualified with version 3.2.7) and configure its models in Vibe's own
-configuration. [`harnesses.vibe.model`](../reference/configuration.md#model) can choose
+configuration. [`harnesses.vibe.model`](../reference/configuration.md#model-and-effort) can choose
 one of them for new sessions. `session start` passes `COORDINATION_KIT_ROOT` and
 `COORDINATION_KIT_VIBE_ADDRESS` to the session and leaves the other settings to Vibe.
 
@@ -111,7 +111,7 @@ workspace, only step 4 is left.
    [`harnesses.pi-roam.server`](../reference/configuration.md#launch) to another name.
 2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
    model provider there, and choose a model in the server's Session defaults or in
-   [`harnesses.pi-roam.model`](../reference/configuration.md#model). Without either,
+   [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
 3. Install the plugin from the root of one workspace. A second copy, from another root, turns the plugin off
    for all of them:
