@@ -45,7 +45,7 @@ export function shortName(id: string, taken: ReadonlySet<string>, ids: readonly 
 }
 
 /** The app ID that the name of `directory` gives. */
-const directoryId = (directory: string): string =>
+export const directoryId = (directory: string): string =>
   basename(directory)
     .toLowerCase()
     .replaceAll(/[^a-z0-9_-]+/g, "-")
@@ -72,6 +72,21 @@ export function optionConflicts(id: string, app: AppEntry, values: Values): stri
     .map((option) => change[option]);
 }
 
+/**
+ * The `instructionsRoot` that puts the crew instructions of an app at `path` into its own checkout. An app
+ * at the root needs none, and a setting stays.
+ */
+export function checkoutInstructionsRoot(
+  root: string,
+  config: { readonly instructionsRoot?: unknown },
+  app: { readonly instructionsRoot?: string; readonly path: string },
+): { readonly instructionsRoot?: string } {
+  return resolve(root, app.path) === resolve(root) ||
+    (app.instructionsRoot ?? config.instructionsRoot) !== undefined
+    ? {}
+    : { instructionsRoot: join(app.path, "docs/crews") };
+}
+
 const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
 
 /**
@@ -89,7 +104,7 @@ export function optionProblem(issue: string, app: string, values: Values): strin
   const quoted = JSON.stringify(app);
   if (field === "") {
     return values.app === undefined
-      ? `--app ID: the app ID defaults to the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
+      ? `--app ID: the app ID comes from the checkout directory's name, and ${message}; pass an ID of ${SLUG_FORM}`
       : `--app ID: ${message}; use ${SLUG_FORM}`;
   }
   if (field === "/short") {
@@ -151,15 +166,13 @@ export function planApps(
     const ids = [...Object.keys(apps), ...directories.map(directoryId)];
     const others = ids.filter((other) => other !== id);
     const short = text(values, "short") ?? shortName(id, taken, others);
+    const path = relative(root, directory) || ".";
     apps[id] = {
       ...(values.name === undefined ? {} : { name: values.name }),
       ...(short === id ? {} : { short }),
-      path: relative(root, directory) || ".",
+      path,
       ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
-      // Without a setting, the instructions of the app's crews go into its own checkout.
-      ...(crews === undefined || directory === root || raw.instructionsRoot !== undefined
-        ? {}
-        : { instructionsRoot: join(relative(root, directory), "docs/crews") }),
+      ...(crews === undefined ? {} : checkoutInstructionsRoot(root, raw, { path })),
     };
     return { app: id, path: directory };
   });

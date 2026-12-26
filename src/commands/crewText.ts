@@ -10,6 +10,7 @@ import type {
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
+import { fileLine } from "./project/initText.ts";
 import type { RenameOutput } from "./rename.ts";
 import type { RetireOutput } from "./retire.ts";
 
@@ -113,14 +114,15 @@ export function renameText(result: RenameOutput): string {
 }
 
 export function crewAddText(result: CrewAddOutput): string {
-  const { config, crew, renamed, resumed, workFiles } = result;
+  const { config, crew, files, renamed, resumed, workFiles } = result;
   return textOf([
     `${resumed ? "Finished adding" : "Added"} crew ${crew}`,
     ...(renamed === null
       ? []
       : [`Crew ${renamed.from} is now ${renamed.to}; its sessions keep their names`]),
     ...workFiles.map(({ path }) => `Updated ${path}`),
-    "Next: init, for the instructions of the crews and AGENTS.md",
+    ...files.map(fileLine),
+    "Next: init, for AGENTS.md",
     `Next: commit ${config}${workFiles.length === 0 ? "" : " and the work files"}`,
   ]);
 }

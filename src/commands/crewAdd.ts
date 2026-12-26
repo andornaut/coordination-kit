@@ -3,7 +3,8 @@
 // crew becomes `APP/main` through the rename `crew rename` applies, except that its sessions keep
 // their names and may run, and the markers of its Vibe sessions follow. The work files of that app
 // without a `crew` get `crew: APP/main`. The operator or a session of the app may add, and a rerun
-// finishes an interrupted add while a session or a store record is still under `APP`.
+// finishes an interrupted add while a session or a store record is still under `APP`. The new crew,
+// and the only one that becomes `APP/main`, get placeholder instructions where they have none.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -11,6 +12,8 @@ import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { validateConfig } from "../core/configuration/config.ts";
+import { appInstructions } from "../core/configuration/instructions.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import { ownsProjectionRows, renameEventKey } from "../store/renames.ts";
@@ -19,6 +22,9 @@ import { readWorkFiles } from "../workfiles/files.ts";
 import { Usage } from "./args.ts";
 import { withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { crewAddText } from "./crewText.ts";
+import { checkoutInstructionsRoot } from "./project/apps.ts";
+import type { File } from "./project/initText.ts";
+import { crewInstructionsPlan, writeCrewInstructions } from "./project/scaffold.ts";
 import { authorize, renameNames, type RenameOutput } from "./rename.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -36,19 +42,39 @@ export interface CrewAddOutput {
   readonly registry: { readonly revision: number } | null;
   /** The work files whose `crew` the add wrote. */
   readonly workFiles: RenameOutput["workFiles"];
+  /** The crew instructions that the add created. */
+  readonly files: readonly File[];
   readonly resumed: boolean;
 }
 
-/** The raw configuration with `crews`, and `defaultCrew` when given, set for `app`. */
-function withCrews(
+/** The raw configuration with `settings` set for `app`. */
+function withSettings(
   raw: Record<string, unknown>,
   app: string,
-  crews: readonly string[],
-  defaultCrew?: string,
+  settings: Record<string, unknown>,
 ): Record<string, unknown> {
   const apps = raw.apps as Record<string, Record<string, unknown>>;
-  const entry = { ...apps[app], crews, ...(defaultCrew === undefined ? {} : { defaultCrew }) };
-  return { ...raw, apps: { ...apps, [app]: entry } };
+  return { ...raw, apps: { ...apps, [app]: { ...apps[app], ...settings } } };
+}
+
+/**
+ * Plan the instructions of the declared `crews` of `app` in the configuration `next`, which refuses, and
+ * return what creates the missing ones. A missing app directory gets none.
+ */
+function planInstructions(
+  { root }: Layout,
+  next: Record<string, unknown>,
+  app: string,
+  crews: readonly string[],
+): { readonly files: readonly File[]; readonly write: () => void } {
+  const config = validateConfig(next);
+  const plan = existsSync(resolve(root, config.apps[app]!.path))
+    ? crewInstructionsPlan(root, config, crews).filter(({ action }) => action === "create")
+    : [];
+  return {
+    files: plan.map(({ action, path }) => ({ action, path })),
+    write: () => writeCrewInstructions(plan),
+  };
 }
 
 /** The work files under `root` without a `crew`, which the only crew `from` owned, naming `to`. */
@@ -77,20 +103,23 @@ async function addCrew(context: StoreServiceContext, address: string): Promise<C
   const entry = layout.config.apps[app]!;
   const [key, main] = [`${app}/${crew}`, `${app}/${MAIN}`];
   const config = resolve(layout.configFile);
+  const raw = JSON.parse(readFileSync(layout.configFile, "utf8")) as Record<string, unknown>;
   if (entry.crews.length > 1 && !entry.crews.includes(key)) {
     const configBytes = readFileSync(layout.configFile);
+    const names = entry.crews.map((each) => splitCrewKey(each).crew!);
+    const settings = { crews: [...names, crew] };
+    const { files, write } = planInstructions(layout, withSettings(raw, app, settings), app, [key]);
     return withStore(context, (store) => {
       const registry = existsSync(layout.registryFile) ? readRegistry(context) : undefined;
       authorize(context, registry, app, [app], "crew add");
       return store.transaction(() =>
-        withUnchangedConfig(layout, configBytes, (raw) => {
-          const names = entry.crews.map((each) => splitCrewKey(each).crew!);
-          const next = withCrews(raw, app, [...names, crew]);
-          validateConfig(next, layout.configFile);
-          writeConfig(layout, next);
+        withUnchangedConfig(layout, configBytes, (current) => {
+          write();
+          writeConfig(layout, withSettings(current, app, settings));
           return {
             config,
             crew: key,
+            files,
             registry: null,
             renamed: null,
             resumed: false,
@@ -117,13 +146,26 @@ async function addCrew(context: StoreServiceContext, address: string): Promise<C
       `the only crew of ${app} becomes ${main}; choose another name`,
     );
   }
+  // The crews of an app at `path` have their instructions there, unless the app's own are elsewhere.
+  const settings = {
+    crews: [MAIN, crew],
+    defaultCrew: MAIN,
+    ...(resumed || appInstructions(layout.root, layout.config, app) !== null
+      ? {}
+      : checkoutInstructionsRoot(layout.root, layout.config, entry)),
+  };
+  const next = withSettings(raw, app, settings);
+  const { files, write } = planInstructions(layout, next, app, [main, key]);
   const step = { from: app, kind: "crew" as const, to: main };
   // The marker lock comes first, as in the hooks, which join under it.
   const output = await withVibeMarkers(layout, (renameMarkers) =>
     renameNames(context, {
-      applied: () => renameMarkers(app, main),
+      applied() {
+        write();
+        renameMarkers(app, main);
+      },
       command: "crew add",
-      config: (raw) => withCrews(raw, app, [MAIN, crew], MAIN),
+      config: (current) => withSettings(current, app, settings),
       plan(store) {
         if (
           resumed &&
@@ -151,6 +193,7 @@ async function addCrew(context: StoreServiceContext, address: string): Promise<C
   return {
     config,
     crew: key,
+    files,
     registry: output.registry,
     renamed: { from: app, to: main },
     resumed,

@@ -77,11 +77,10 @@ export const SPECS = {
     forms: [["app?", "name?", "short?", "crew?"]],
     options: INIT_OPTIONS,
     summary:
-      "make a Git repository a workspace with itself as the first app, or refresh a workspace; the " +
-      "app ID is the checkout's directory name, so give --app when that is not lowercase letters, " +
-      "digits, '-' and '_', at most 64, and --short, the same form in at most eight characters, " +
-      "when the ID is longer than eight; --crew, given at least twice, names the app's crews; where " +
-      "package.json names Coordination Kit, a newer copy than the installed one installs itself",
+      "make this repository a workspace, or refresh and upgrade it; the repository is the first app, " +
+      "whose ID and short name come from the directory name unless --app and --short give them; " +
+      "--crew, given at least twice, names the app's crews; where package.json names " +
+      "Coordination Kit, a newer copy than the installed one installs itself",
     values: { app: "ID", name: "NAME", short: "SHORT" },
   },
   "msg send": {
@@ -253,7 +252,8 @@ export const SPECS = {
     options: {},
     summary:
       "add a crew to an app; the only crew of an app becomes APP/main in the configuration, the " +
-      "registry, the store's history and the work files, and its sessions keep their names",
+      "registry, the store's history and the work files, and its sessions keep their names; crews " +
+      "without instructions get a file to fill in",
   },
   "crew rename": {
     forms: [["APP/OLD", "APP/NEW"]],

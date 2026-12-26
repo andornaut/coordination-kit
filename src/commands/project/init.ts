@@ -1,7 +1,7 @@
 // `init`: make the repository a workspace with itself as the first app, or refresh a workspace. Every
 // refusal comes before the first write, and a repeat changes only what is missing.
 import { lstatSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
@@ -21,7 +21,7 @@ import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
-import { optionConflicts, optionProblem } from "./apps.ts";
+import { directoryId, optionConflicts, optionProblem, shortName } from "./apps.ts";
 import { initText } from "./initText.ts";
 import { standaloneScope } from "./instructions.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
@@ -46,10 +46,10 @@ export const INIT_OPTIONS = {
   short: { type: "string" },
 } as const;
 
-function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSettings) {
-  const project = text(values, "app") ?? existing?.project.id ?? defaultApp;
+function proposedConfig(values: Values, directory: string, existing?: ProjectSettings) {
+  const project = text(values, "app") ?? existing?.project.id ?? directoryId(directory);
   const name = text(values, "name");
-  const short = text(values, "short");
+  const short = text(values, "short") ?? shortName(project, new Set(), []);
   try {
     // Several crews name the first as the default crew `msg send --to APP` and `crew join APP` use,
     // and keep their instructions in the default instructions root `docs/crews`.
@@ -57,7 +57,7 @@ function proposedConfig(values: Values, defaultApp: string, existing?: ProjectSe
     const app = {
       path: ".",
       ...(name === undefined ? {} : { name }),
-      ...(short === undefined ? {} : { short }),
+      ...(short === project ? {} : { short }),
       ...(crews === undefined ? {} : { crews, defaultCrew: crews[0] }),
     };
     const source = {
@@ -144,7 +144,7 @@ function initProject(
   ports: InitPorts,
 ): number {
   const configFile = join(repo, CONFIG_FILE_NAME);
-  const requested = proposedConfig(values, basename(repo), configured);
+  const requested = proposedConfig(values, repo, configured);
   checkInit(configured, requested);
   scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
   const kit = pinning(io, git, repo, ports)();
