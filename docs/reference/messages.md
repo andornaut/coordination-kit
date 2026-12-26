@@ -82,7 +82,7 @@ has one, else the sender's own CLI.
 
 ### Messages for information only
 
-`msg send --fyi` sends a message that needs no action, such as a completed delivery. It goes to any
+`msg send --fyi` sends a message that the recipient has to know but needs no action, such as a completed delivery. It goes to any
 addressee and takes the other options of a send. It wakes nobody and does not count as waiting: not
 for a wake, a start announcement, a wake failure report, `session join` or the `unread` of `status`.
 The next `msg list` shows it, marked, and closes it in the same transaction; `--peek` does not
