@@ -83,7 +83,8 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       }),
     );
     expect(existsSync(path)).toBe(false);
-    expect(await run(repo, "work", "new", "sample-0001", ...scope)).toEqual({
+    // The first ID comes from the project's short name.
+    expect(await run(repo, "work", "new", ...scope)).toEqual({
       code: 0,
       err: "",
       json: {
@@ -146,6 +147,29 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       code: 3,
       err: '{"error":"work-file-exists","reason":"the item has a work file on the default branch"}\n',
     });
+    // Without an ID the kit takes the next one: of the default branch, then of the working tree,
+    // the store and the summaries, whose items may have no file left.
+    const next = async (...project: string[]) =>
+      ((await run(linked, "work", "new", ...project, ...scope)).json as { id: string }).id;
+    expect(await next()).toBe("sample-0003");
+    expect(await next("sample:")).toBe("sample-0004");
+    expect(await run(repo, "work", "new", "ab-0006", ...scope)).toMatchObject({ code: 0 });
+    expect(await next()).toBe("ab-0007");
+    const save = (message: string) => {
+      git("add", "-A", "docs");
+      git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", message);
+    };
+    save("Add ab-0006");
+    const start = await run(repo, "work", "block", "ab-0006", "--reason", "Waits");
+    expect(start).toMatchObject({ code: 0 });
+    rmSync(join(linked, "docs", "work", "ab-0007.md"));
+    rmSync(join(repo, "docs", "work", "ab-0006.md"));
+    save("Remove ab-0006");
+    expect(await next()).toBe("ab-0007");
+    mkdirSync(join(repo, "docs", "summaries"));
+    writeFileSync(join(repo, "docs", "summaries", "README.md"), "---\ncovers: ab-0040\n---\n");
+    save("Summarize ab-0040");
+    expect(await next()).toBe("ab-0041");
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

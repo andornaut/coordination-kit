@@ -1411,10 +1411,10 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new WORK --title TEXT --scope TEXT [--role ROLE] [--approved REF]
+coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF]
 ```
 
-Writes the work file of `WORK`, as `[PROJECT:]PREFIX-NNNN`, at `docs/work/<id>.md` under the project's
+Writes the work file of a new item at `docs/work/<id>.md` under the project's
 path, in the caller's Git worktree when it belongs to the project's checkout, else in the checkout,
 as [work files](work-files.md#new-items) describes. It writes no other file and commits nothing:
 commit the file and land the commit, and the item exists once the file is on the default branch.
@@ -1429,6 +1429,12 @@ or in the worktree is `work-file-exists`, and one the store records as work or t
 summaries is `summary-index-invalid`.
 The JSON is `{schema, project, id, path, status, next, sync}`, where `next` is `work take PROJECT:WORK_ID`, to
 run once the file is committed.
+
+`WORK` is `[PROJECT:]PREFIX-NNNN`. Without it, or as `PROJECT:` alone, the item gets the next free ID, which the
+output names: the number after the project's highest, with that item's prefix. It counts the work files on the default branch, in the
+checkout and in the caller's worktree, the items in the store and those the summaries cover. The first item of
+a project takes its prefix from the project's [`short`](configuration.md#projects-and-roles) name, without dashes,
+underscores and leading digits.
 
 A title, scope or approval that holds a home-directory path, a UUID or this machine's host name is
 `text-not-public`, because [check](#check) rejects it in a work file. Name an approval by person and

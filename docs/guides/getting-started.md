@@ -106,10 +106,10 @@ A small fix that you ask for needs no record. Use a work item when work gets its
 must survive a restart. The agent usually runs these commands.
 
 1. Write the item and commit its [work file](../reference/work-files.md). It exists once the file is on the default
-   branch.
+   branch. `work new` picks its ID and prints it, such as `ops-0001`.
 
    ```sh
-   coordination-kit work new ops-0001 --title "Validate service settings" \
+   coordination-kit work new --title "Validate service settings" \
      --scope "Reject a blank service name and cover it with a test." --approved "user, 2026-12-18"
    git add docs/work/ops-0001.md && git commit -m "Add ops-0001"
    ```

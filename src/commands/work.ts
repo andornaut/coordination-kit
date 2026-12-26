@@ -42,6 +42,7 @@ import {
   type Project,
   projectAt,
   resolveItem,
+  selectProject,
 } from "../work/projects.ts";
 import { REVIEW_INSTRUCTIONS } from "../work/reviewInstructions.ts";
 import { roleAddress } from "../workfiles/owner.ts";
@@ -155,7 +156,8 @@ function transition<Result extends object>(
   return verb<Result & Synced>(
     command,
     options,
-    async (context, values, item) => withSync(context, item, await action(context, values, item)),
+    async (context, values, item) =>
+      withSync(context, item.project, await action(context, values, item)),
     render,
     (result) => syncOutcome(result, outcome),
   );
@@ -167,10 +169,10 @@ interface Synced {
 
 async function withSync<Result extends object>(
   context: WorkContext,
-  item: ItemRef,
+  project: Project,
   result: Result,
 ): Promise<Result & Synced> {
-  return { ...result, sync: await syncAfter(context, item.project) };
+  return { ...result, sync: await syncAfter(context, project) };
 }
 
 function syncOutcome<Result extends Synced>(
@@ -199,14 +201,21 @@ function ownerOf(project: Project, value: string | undefined): string {
 export const workNew = work(
   "work new",
   WORK_NEW_OPTIONS,
-  async (context, values, [id]) => {
-    const newId = wellFormed(
-      "WORK",
-      id!,
-      (value) => isWorkRef(value) && WORK_ID.test(value.slice(value.indexOf(":") + 1)),
-      "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
-    );
-    const item = resolveItem(context.git, context.projects, context.cwd, newId);
+  async (context, values, [value]) => {
+    // `PROJECT:` alone names the project and leaves the ID to the kit.
+    const alone = value === undefined || /^[^:]+:$/.test(value);
+    if (!alone) {
+      wellFormed(
+        "WORK",
+        value,
+        (ref) => isWorkRef(ref) && WORK_ID.test(ref.slice(ref.indexOf(":") + 1)),
+        "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
+      );
+    }
+    const { cwd, git, projects } = context;
+    const item = alone
+      ? { id: undefined, project: selectProject(git, projects, cwd, value?.slice(0, -1)) }
+      : resolveItem(git, projects, cwd, value);
     const approved = text(values, "approved");
     const created = await createWork(hostname(), context, item, {
       ...(approved === undefined ? {} : { approved }),
@@ -214,10 +223,10 @@ export const workNew = work(
       scope: required(values, "scope"),
       title: required(values, "title"),
     });
-    return withSync(context, item, created);
+    return withSync(context, item.project, created);
   },
   newText,
-  ["WORK"],
+  ["[WORK]"],
   (result) => syncOutcome(result),
 );
 

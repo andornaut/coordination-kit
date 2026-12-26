@@ -15,7 +15,7 @@ An item is described by its work file on the default branch, which
 
 `work new` writes a work file with this front matter:
 
-- `id`, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
+- `id`, the next free one unless given, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
   `--approved REF`.
 - `role`: the item's role, in a project with several roles.
 

@@ -336,11 +336,12 @@ export const SPECS = {
     summary: "print a work item's store events in order, also once its work file is deleted",
   },
   "work new": {
-    forms: [["WORK", "title", "scope", "role?", "approved?"]],
+    forms: [["[WORK]", "title", "scope", "role?", "approved?"]],
     options: WORK_NEW_OPTIONS,
     summary:
-      "write the work file of WORK, as [PROJECT:]PREFIX-NNNN, proposed or approved, without " +
-      "committing it; the item exists once the file is on the default branch",
+      "write the work file of a new item, proposed or approved, without committing it; the item " +
+      "exists once the file is on the default branch; WORK is [PROJECT:]PREFIX-NNNN, or " +
+      "PROJECT: alone or nothing for the next free ID",
     values: { approved: "REF", scope: "TEXT" },
   },
   "work take": {
