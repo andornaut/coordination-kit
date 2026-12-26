@@ -141,7 +141,8 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 ## Launch
 
 `launch` says how [sessions run in tmux](../guides/run-sessions.md) and what the workspace does with
-[Delivery Kit](../guides/delivery.md). The key and each key in it are optional.
+[Delivery Kit](../guides/delivery.md). The key and each key in it are optional. The
+[user configuration](#user-configuration) can change the defaults of `mode` and `harnesses` on a machine.
 
 | Key                              | Default           | Meaning                                                                                |
 | -------------------------------- | ----------------- | -------------------------------------------------------------------------------------- |
@@ -210,8 +211,45 @@ its own model IDs.
 
 `mode` and `remoteControl` apply when a session launches. A live session that runs without one of them, as
 its command line shows, is kept and never restarted by itself: `status` and `session instruct` report
-`settings-not-applied` with the `session restart` that applies the setting, and `session start` reports the
+`settings-not-applied` with the file that sets it and the `session restart` that applies it, and `session start` reports the
 session as blocked and keeps a wake pause.
+
+## User configuration
+
+`$XDG_CONFIG_HOME/coordination-kit/config.json`, by default `~/.config/coordination-kit/config.json`, holds what you
+decide for every workspace on this machine. The file and each key in it are optional. No command writes it, and no
+workspace or project can supply it.
+
+```json
+{
+  "schema": 1,
+  "trustedParents": ["/srv/projects"],
+  "launch": { "mode": "bypass", "harnesses": { "claude": { "remoteControl": true } } }
+}
+```
+
+`launch` holds defaults for the `mode` and `harnesses` of [`launch`](#launch), with the same keys and values. Each value
+that a workspace's `coordination-kit.json` sets wins over the default here, so a workspace with
+`"remoteControl": false` runs without Remote Control, and one that sets only a model keeps the other defaults.
+`tmuxSessionSuffix` and `delivery` describe one workspace and are refused here. These defaults do not reach other
+machines or people that use the same workspace.
+
+`trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
+[`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder
+itself does not count, nor does a link below it that leads elsewhere. A folder that does not exist is ignored.
+
+This covers everything that you clone below the folder later, so list only folders whose contents you control. For Codex
+and Pi there is no exception for a project whose settings run commands, while Claude's dialog that lists them
+[stays for you](../design/architecture.md#directory-trust).
+
+The commands that use these settings, such as `session start`, `status` and `check`, refuse with
+`user-config-invalid`, naming the file and the cause, and change nothing, when:
+
+- the file is not valid JSON, or has an unknown key or an invalid value;
+- a trusted parent is relative, or is the home folder or one that holds it, such as `/`;
+- the file is a link, is not yours, or is writable by its group or others.
+
+Messages, wakes and work commands do not read the file.
 
 ## Wake failure reports
 

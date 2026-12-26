@@ -24,9 +24,11 @@ test("the settings of a root are those of its launch key", (t) => {
     deliveryManaged: false,
     deliveryNotify: ["ada"],
     mode: "auto",
+    sources: { mode: null, remoteControl: "coordination-kit.json" },
     pi: {},
     "pi-roam": { server: "default" },
     tmuxSessionSuffix: "games",
+    trustedParents: [],
     vibe: {},
   });
 });

@@ -1,8 +1,9 @@
 import { basename } from "node:path";
 
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
-import { TMUX_NAME } from "../core/configuration/launch.ts";
+import { launchSettings, TMUX_NAME } from "../core/configuration/launch.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
 /**
@@ -17,21 +18,27 @@ function defaultSuffix(root: string, projects: object): string | null {
   return TMUX_NAME.test(inferred) ? inferred : "workspace";
 }
 
-/** The settings that CONFIG gives the sessions and the delivery runner of ROOT. */
+/**
+ * The settings that CONFIG and the user's configuration give the sessions and the delivery runner
+ * of ROOT.
+ */
 export function workspaceSettings(
   root: string,
   { launch, projects }: Pick<WorkspaceConfig, "launch" | "projects">,
 ): WorkspaceSettings {
-  const { delivery, harnesses, mode, tmuxSessionSuffix } = launch;
+  const user = readUserConfig();
+  const { delivery, harnesses, mode, sources, tmuxSessionSuffix } = launchSettings(launch, user);
   return {
     ...harnesses,
     deliveryManaged: delivery.managed,
     deliveryNotify: [...delivery.notify],
     mode,
+    sources,
     tmuxSessionSuffix: tmuxSessionSuffix ?? defaultSuffix(root, projects),
+    trustedParents: user.trustedParents,
   };
 }
 
-/** The `launch` settings of coordination-kit.json at ROOT. */
+/** The settings of the workspace at ROOT. */
 export const readWorkspaceSettings = (root: string): WorkspaceSettings =>
   workspaceSettings(root, loadLayout(root).config);

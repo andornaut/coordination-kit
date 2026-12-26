@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
+import { writeUserConfig } from "../../core/testFixtures.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
 import { writeSettings } from "../testing/settings.ts";
@@ -179,6 +187,39 @@ test("restart stops nothing when its start would refuse a notify address", async
   writeSettings(root, { tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } });
   await assert.rejects(run(restart, "--name", "ada"), /no role or project nobody/);
   assert.ok(frontend("ada").running);
+});
+
+test("restart uses the user's configuration, and stops nothing when it is refused", async (t) => {
+  const { frontend, ports, root, run, tmuxCalls } = world(t);
+  await run(start);
+  const file = writeUserConfig({
+    launch: { mode: "bypass" },
+    trustedParents: [join(root, "..")],
+  });
+  chmodSync(file, 0o666);
+  await assert.rejects(run(restart, "--name", "ada"), /config\.json: writable by group or others$/);
+  assert.ok(frontend("ada").running);
+  chmodSync(file, 0o600);
+  const granted: string[] = [];
+  ports.codexTrust = async (_socket, directory, grant) => {
+    if (grant) {
+      granted.push(directory);
+    }
+    return granted.includes(directory);
+  };
+  ports.ask = undefined;
+  const { code, report } = await run(restart, "--harness", "codex");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(granted, [join(root, "ada")]);
+  // A detached command reads the same file, whatever the environment of the tmux server.
+  ports.pid = frontend("ada").process.pid!;
+  tmuxCalls.length = 0;
+  await run(restart, "--name", "ada");
+  const [scheduled] = tmuxCalls.filter(([name]) => name === "run-shell");
+  assert.ok(
+    scheduled!.join(" ").includes(` XDG_CONFIG_HOME=${process.env.XDG_CONFIG_HOME} `),
+    scheduled!.join(" "),
+  );
 });
 
 test("a restart whose start fails says that the sessions are stopped", async (t) => {

@@ -19,6 +19,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
+import { UserConfigInvalid } from "../core/configuration/userConfig.ts";
 import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../core/validate.ts";
@@ -356,6 +357,9 @@ function domainRefusal(error: unknown): Refusal | undefined {
   }
   if (error instanceof ConfigInvalid) {
     return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };
+  }
+  if (error instanceof UserConfigInvalid) {
+    return { code: "user-config-invalid", reason: reasonLine(error.message) };
   }
   if (error instanceof RegistryInvalid) {
     return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };

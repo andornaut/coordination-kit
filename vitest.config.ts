@@ -10,7 +10,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { include: ["src/**/*.test.ts", "scripts/**/*.test.ts"], name: "unit" },
+        test: {
+          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
+          name: "unit",
+          setupFiles: ["src/core/testSetup.ts"],
+        },
       },
       {
         // Black-box cases against the built dist/cli.js; npm run build first.

@@ -104,3 +104,21 @@ export function makeFixture(): Fixture {
 export function writeFixtureJson(path: string, value: unknown): void {
   writeJson(path, value);
 }
+
+/**
+ * Make CONFIG the user's configuration until the current test finishes, and return its file. The
+ * home folder is then one that holds no fixture and is in no parent of one.
+ */
+export function writeUserConfig(config: object): string {
+  const directory = join(process.env.XDG_CONFIG_HOME!, "coordination-kit");
+  const home = process.env.HOME;
+  mkdirSync(directory, { recursive: true });
+  process.env.HOME = "/nonexistent";
+  onTestFinished(() => {
+    remove(directory);
+    process.env.HOME = home;
+  });
+  const file = join(directory, "config.json");
+  writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
+  return file;
+}

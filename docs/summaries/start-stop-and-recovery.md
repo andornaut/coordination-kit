@@ -34,7 +34,8 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 ### Trust
 
 - `session start` trusts no directory without the user's yes. At a terminal it asks. An agent gets the directory
-  and the command with `--trust PATH`, to run once the user agrees (wk-0020).
+  and the command with `--trust PATH`, to run once the user agrees (wk-0020). The user can agree in advance to all
+  directories below a folder with `trustedParents` (ck-0297).
 - [Directory trust](../design/architecture.md#directory-trust) says what the yes covers and when a dialog stays
   for the user.
 

@@ -136,8 +136,9 @@ and then a `thread/read` of its turns, which fails while it is not saved.
 ### Directory trust
 
 Claude, Codex and Pi ask the user before they work in a new directory. The kit passes on a yes that the user gave,
-at the terminal or with `--trust PATH`, and never answers without one. It covers the harnesses of that start and
-exactly the named directories, by real path, with the skills and plugins in them.
+at the terminal, with `--trust PATH` or in advance with [`trustedParents`](../reference/configuration.md#user-configuration),
+and never answers without one. It covers the harnesses of that start and
+exactly the named directories, or those below a trusted parent, by real path, with the skills and plugins in them.
 
 - **Codex** would trust the directory of `thread/start` without asking. So before each launch the kit reads the
   trust of the thread's directory and the working directory with `config/read`, records a missing one with

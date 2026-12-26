@@ -1,5 +1,5 @@
 // The optional `launch` object of coordination-kit.json: how the root starts and stops sessions and
-// the Delivery Kit runner. Each key has a default.
+// the Delivery Kit runner. Each key has a default, which the user's configuration can change.
 import {
   checkArray,
   checkBoolean,
@@ -15,7 +15,17 @@ interface ModelConfig {
   readonly model?: string;
 }
 
-/** The `launch` object with the default of each absent key. */
+/** The values that one file sets under `launch`. */
+export interface LaunchValues {
+  readonly delivery?: Partial<LaunchConfig["delivery"]>;
+  readonly harnesses?: {
+    readonly [Name in keyof LaunchConfig["harnesses"]]?: Partial<LaunchConfig["harnesses"][Name]>;
+  };
+  readonly mode?: LaunchConfig["mode"];
+  readonly tmuxSessionSuffix?: string;
+}
+
+/** The settings in effect, with the default of each value that no file sets. */
 export interface LaunchConfig {
   readonly delivery: { readonly managed: boolean; readonly notify: readonly string[] };
   readonly harnesses: {
@@ -26,6 +36,8 @@ export interface LaunchConfig {
     readonly vibe: ModelConfig;
   };
   readonly mode: "auto" | "bypass";
+  /** The file that sets the value, or null for the kit's default. */
+  readonly sources: { readonly mode: string | null; readonly remoteControl: string | null };
   /** Absent, the root's directory name gives it. */
   readonly tmuxSessionSuffix?: string;
 }
@@ -43,64 +55,108 @@ function section(issues: Issues, at: string, optional: readonly string[], value:
     : {};
 }
 
-/** The settings of HARNESS in HARNESSES: its model and the keys OPTIONAL. */
-function harnessSection(
+/** Validate the settings of HARNESS in HARNESSES, its model and the keys OPTIONAL, and return them. */
+function checkHarness(
   issues: Issues,
   harness: string,
   optional: readonly string[],
   harnesses: Json,
-): { model: ModelConfig; settings: Json } {
+): Json {
   const at = `/launch/harnesses/${harness}`;
   const settings = section(issues, at, ["model", ...optional], harnesses[harness]);
-  const { model } = settings;
-  return {
-    model: model !== undefined && checkString(issues, `${at}/model`, null, model) ? { model } : {},
-    settings,
-  };
+  if (settings.model !== undefined) {
+    checkString(issues, `${at}/model`, null, settings.model);
+  }
+  return settings;
 }
 
-/** Validate `launch` and return it with its defaults, which hold only without an issue. */
-export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
+/** The keys of `launch` that describe one workspace, which the user's defaults cannot have. */
+const WORKSPACE_KEYS = ["delivery", "tmuxSessionSuffix"];
+
+/** Validate the `launch` of OWNER and return the values it sets, which hold only without an issue. */
+export function checkLaunch(
+  issues: Issues,
+  value: unknown,
+  owner: "user" | "workspace" = "workspace",
+): LaunchValues {
   const at = "/launch";
-  const keys = ["delivery", "harnesses", "mode", "tmuxSessionSuffix"];
-  const launch = section(issues, at, keys, value);
-  const { mode = "auto", tmuxSessionSuffix } = launch;
-  checkEnum(issues, `${at}/mode`, ["auto", "bypass"], mode);
+  const launch = section(issues, at, ["harnesses", "mode", ...WORKSPACE_KEYS], value);
+  if (owner === "user") {
+    for (const key of WORKSPACE_KEYS.filter((name) => name in launch)) {
+      issues.add(`${at}/${key}`, "describes one workspace; set it in coordination-kit.json");
+    }
+  }
+  const { mode, tmuxSessionSuffix } = launch;
+  if (mode !== undefined) {
+    checkEnum(issues, `${at}/mode`, ["auto", "bypass"], mode);
+  }
   if (tmuxSessionSuffix !== undefined) {
     checkString(issues, `${at}/tmuxSessionSuffix`, TMUX_NAME, tmuxSessionSuffix);
   }
 
   const names = ["claude", "codex", "pi", "pi-roam", "vibe"];
   const harnesses = section(issues, `${at}/harnesses`, names, launch.harnesses);
-  const claude = harnessSection(issues, "claude", ["remoteControl"], harnesses);
-  const piRoam = harnessSection(issues, "pi-roam", ["server"], harnesses);
-  const { remoteControl = false } = claude.settings;
-  checkBoolean(issues, `${at}/harnesses/claude/remoteControl`, remoteControl);
-  const { server = "default" } = piRoam.settings;
-  checkString(issues, `${at}/harnesses/pi-roam/server`, SERVER_NAME, server);
+  for (const harness of ["codex", "pi", "vibe"]) {
+    checkHarness(issues, harness, [], harnesses);
+  }
+  const { remoteControl } = checkHarness(issues, "claude", ["remoteControl"], harnesses);
+  if (remoteControl !== undefined) {
+    checkBoolean(issues, `${at}/harnesses/claude/remoteControl`, remoteControl);
+  }
+  const { server } = checkHarness(issues, "pi-roam", ["server"], harnesses);
+  if (server !== undefined) {
+    checkString(issues, `${at}/harnesses/pi-roam/server`, SERVER_NAME, server);
+  }
 
-  const { managed = false, notify = [] } = section(
+  const { managed, notify } = section(
     issues,
     `${at}/delivery`,
     ["managed", "notify"],
     launch.delivery,
   );
-  checkBoolean(issues, `${at}/delivery/managed`, managed);
-  if (checkArray(issues, `${at}/delivery/notify`, { unique: true }, notify)) {
+  if (managed !== undefined) {
+    checkBoolean(issues, `${at}/delivery/managed`, managed);
+  }
+  if (
+    notify !== undefined &&
+    checkArray(issues, `${at}/delivery/notify`, { unique: true }, notify)
+  ) {
     notify.forEach((address, index) => {
       checkString(issues, `${at}/delivery/notify/${index}`, null, address);
     });
   }
+  return launch as LaunchValues;
+}
+
+/**
+ * The settings of a workspace whose configuration sets OWN: each value of it, else the USER's
+ * default, else that of the kit.
+ */
+export function launchSettings(
+  own: LaunchValues,
+  user: { readonly launch: LaunchValues; readonly path: string },
+): LaunchConfig {
+  const [ownHarnesses, userHarnesses] = [own.harnesses ?? {}, user.launch.harnesses ?? {}];
+  const sourceOf = (isSet: (values: LaunchValues) => boolean) =>
+    isSet(own) ? "coordination-kit.json" : isSet(user.launch) ? user.path : null;
   return {
-    delivery: { managed, notify },
+    delivery: { managed: false, notify: [], ...own.delivery },
     harnesses: {
-      claude: { remoteControl, ...claude.model },
-      codex: harnessSection(issues, "codex", [], harnesses).model,
-      pi: harnessSection(issues, "pi", [], harnesses).model,
-      "pi-roam": { server, ...piRoam.model },
-      vibe: harnessSection(issues, "vibe", [], harnesses).model,
+      claude: { remoteControl: false, ...userHarnesses.claude, ...ownHarnesses.claude },
+      codex: { ...userHarnesses.codex, ...ownHarnesses.codex },
+      pi: { ...userHarnesses.pi, ...ownHarnesses.pi },
+      "pi-roam": {
+        server: "default",
+        ...userHarnesses["pi-roam"],
+        ...ownHarnesses["pi-roam"],
+      },
+      vibe: { ...userHarnesses.vibe, ...ownHarnesses.vibe },
     },
-    mode,
-    ...(tmuxSessionSuffix === undefined ? {} : { tmuxSessionSuffix }),
-  } as LaunchConfig;
+    mode: own.mode ?? user.launch.mode ?? "auto",
+    sources: {
+      mode: sourceOf(({ mode }) => mode !== undefined),
+      remoteControl: sourceOf(({ harnesses }) => harnesses?.claude?.remoteControl !== undefined),
+    },
+    ...(own.tmuxSessionSuffix === undefined ? {} : { tmuxSessionSuffix: own.tmuxSessionSuffix }),
+  };
 }

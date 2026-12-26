@@ -222,10 +222,13 @@ function runDetached(ports: SessionContext["ports"], root: string, args: string[
   const output = detachedOutput(root);
   // The shell truncates this file, which is private from here on.
   writePrivate(output, "");
+  const { XDG_CONFIG_HOME: config } = process.env;
   const run = [
     // The server can have the environment of the session that started it.
     "env",
     ...CALLER_VARIABLES.flatMap((name) => ["-u", name]),
+    // It reads the same user configuration as this command.
+    ...(config ? [`XDG_CONFIG_HOME=${config}`] : ["-u", "XDG_CONFIG_HOME"]),
     `${DETACHED}=1`,
     process.execPath,
     cli,

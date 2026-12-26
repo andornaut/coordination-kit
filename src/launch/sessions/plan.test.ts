@@ -25,6 +25,7 @@ const HOOK = { cli: "/fixture/cli.js", root };
 const workspaceDefaults: SessionSettings = {
   tmuxSessionSuffix: "workspace",
   mode: "auto",
+  sources: { mode: null, remoteControl: null },
   claude: { remoteControl: false },
   codex: {},
   pi: {},

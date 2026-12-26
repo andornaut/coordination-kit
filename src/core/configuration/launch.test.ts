@@ -1,9 +1,13 @@
 import { expect, it } from "vitest";
 
 import { validateConfig } from "./config.ts";
+import { launchSettings, type LaunchValues } from "./launch.ts";
 
 const read = (launch: unknown) =>
   validateConfig({ projects: { ada: { path: "." } }, launch, schema: 4 }).launch;
+const USER_FILE = "/config.json";
+const settings = (own: LaunchValues, user: LaunchValues = {}) =>
+  launchSettings(own, { launch: user, path: USER_FILE });
 
 it("gives each absent launch key its default", () => {
   const defaults = {
@@ -16,9 +20,11 @@ it("gives each absent launch key its default", () => {
       vibe: {},
     },
     mode: "auto",
+    sources: { mode: null, remoteControl: null },
   };
-  expect(read({})).toEqual(defaults);
-  expect(read({ delivery: {}, harnesses: { claude: {}, "pi-roam": {} } })).toEqual(defaults);
+  expect(settings({})).toEqual(defaults);
+  const empty = { delivery: {}, harnesses: { claude: {}, "pi-roam": {} } };
+  expect(settings(read(empty), read(empty))).toEqual(defaults);
   const all = {
     delivery: { managed: true, notify: ["ada"] },
     harnesses: {
@@ -32,7 +38,38 @@ it("gives each absent launch key its default", () => {
     tmuxSessionSuffix: "games",
   };
   expect(read(all)).toEqual(all);
-  expect(validateConfig({ projects: { ada: { path: "." } }, schema: 4 }).launch).toEqual(defaults);
+  const file = "coordination-kit.json";
+  expect(settings(read(all))).toEqual({ ...all, sources: { mode: file, remoteControl: file } });
+  expect(validateConfig({ projects: { ada: { path: "." } }, schema: 4 }).launch).toEqual({});
+});
+
+it("takes each value from the workspace, else from the user, else from the kit", () => {
+  const user: LaunchValues = {
+    harnesses: {
+      claude: { model: "opus", remoteControl: true },
+      codex: { model: "gpt" },
+      "pi-roam": { server: "games" },
+    },
+    mode: "bypass",
+  };
+  expect(settings({}, user)).toMatchObject({
+    ...user,
+    sources: { mode: USER_FILE, remoteControl: USER_FILE },
+  });
+  const own = settings({ harnesses: { claude: { remoteControl: false } }, mode: "auto" }, user);
+  expect(own).toMatchObject({
+    harnesses: { ...user.harnesses, claude: { model: "opus", remoteControl: false } },
+    mode: "auto",
+    sources: { mode: "coordination-kit.json", remoteControl: "coordination-kit.json" },
+  });
+  const model = settings(
+    { harnesses: { claude: { model: "sonnet" }, "pi-roam": { model: "opus" } } },
+    user,
+  );
+  expect(model.harnesses).toMatchObject({
+    claude: { model: "sonnet", remoteControl: true },
+    "pi-roam": { model: "opus", server: "games" },
+  });
 });
 
 it.each([

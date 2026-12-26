@@ -13,7 +13,7 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
-import { checkLaunch, type LaunchConfig } from "./launch.ts";
+import { checkLaunch, type LaunchValues } from "./launch.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
@@ -50,8 +50,8 @@ export interface WorkspaceConfig {
   readonly projects: Readonly<Record<string, ProjectEntry>>;
   /** The directory, relative to the root, holding instructions for each project without its own. */
   readonly instructionsRoot?: string;
-  /** How the root starts sessions, with the default of each absent key. */
-  readonly launch: LaunchConfig;
+  /** What the file sets of how the root starts sessions; `launchSettings` gives what applies. */
+  readonly launch: LaunchValues;
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
@@ -206,7 +206,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     required: ["schema", "projects"],
   };
   const projects: Record<string, ProjectEntry> = {};
-  let launch: LaunchConfig | undefined;
+  let launch: LaunchValues = {};
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
     if (config.schema !== 4) {
@@ -236,7 +236,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...(config.instructionsRoot === undefined
       ? {}
       : { instructionsRoot: config.instructionsRoot as string }),
-    launch: launch!,
+    launch,
     schema: 4,
   };
 }

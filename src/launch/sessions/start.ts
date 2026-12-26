@@ -366,7 +366,9 @@ async function serveHarnesses(
   const trusts = new Map<Harness, Trust>();
   const unserved = new Map<Harness, string>();
   for (const harness of harnesses) {
-    const trust = new Trust(ask, ports, askedOf(harness), harness, directoriesOf(harness));
+    const { trustedParents } = settings;
+    const directories = directoriesOf(harness);
+    const trust = new Trust(ask, ports, askedOf(harness), harness, directories, trustedParents);
     trusts.set(harness, trust);
     try {
       startServer(ports, settings, harness, env);
@@ -379,9 +381,8 @@ async function serveHarnesses(
       continue;
     }
     if (harness === "codex") {
-      const directories = [...new Set(directoriesOf(harness))];
       // eslint-disable-next-line no-await-in-loop
-      trust.narrow(await untrustedByCodex(ports, before, directories));
+      trust.narrow(await untrustedByCodex(ports, before, [...new Set(directories)]));
     }
   }
   return { trusts, unserved };

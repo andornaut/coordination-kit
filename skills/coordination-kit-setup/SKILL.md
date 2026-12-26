@@ -49,7 +49,7 @@ Ask only what is still open, at most four questions at once, each with a recomme
 | Which project? An existing folder, or a new one and its name                          | The project in the working directory                                          |
 | One agent for the project, or several roles? Which ones?                              | One agent. Roles suit work that differs in kind, such as `build` and `review` |
 | Which harness?                                                                        | The one that you run in                                                       |
-| Which permission mode? `auto` asks the user before risky actions. `bypass` never asks | `auto`                                                                        |
+| Which permission mode? `auto` asks the user before risky actions. `bypass` never asks | The `launch.mode` of the user's own defaults (step 4.6), else `auto`          |
 
 In an existing workspace, ask only about what is added. Do not ask about more projects: they can be added at any
 time. When the user names several, the first holds the workspace. Offer a folder of its own for it only when the
@@ -85,9 +85,9 @@ covers steps 4 and 5, but not folder trust or a remote repository.
    its other roles were removed.
 5. Write the instructions of each new role in the file that the command lists, `docs/roles/ROLE.md`: what the role
    does, what it leaves to others, and to whom it hands its work. Five to ten lines, from what the user told you.
-6. For `bypass`, set `"launch": { "mode": "bypass" }` in `coordination-kit.json`. If the user's
-   other workspaces share further `launch` settings, such as `remoteControl`, copy them. Pi and Pi Roam always run without
-   prompts.
+6. Set `"launch": { "mode": "auto" }` or `"bypass"` in `coordination-kit.json` only when the user's choice differs from
+   the `launch.mode` of their own defaults in `~/.config/coordination-kit/config.json`, or from `auto` without that file.
+   Pi and Pi Roam always run without prompts.
 7. Run `npx --no-install coordination-kit check`. `remote-missing` is no obstacle: only publishing needs a Git remote.
    Offer to create one, and do so only if the user agrees and says whether it is private. For `branch-unresolved`, run
    the command that the message names. Fix any other problem first; its message names the fix.

@@ -183,15 +183,17 @@ export function unappliedSetting(
   const { harness, remoteRequested, requestedMode } = session;
   const restart = `run ${restartCommand(session)}`;
   if (harness === "claude" && settings.claude.remoteControl && !remoteRequested) {
-    return `runs without Remote Control, which the launch settings turn on. To apply it, ${restart}`;
+    return `runs without Remote Control, which ${settings.sources.remoteControl} turns on. To apply it, ${restart}`;
   }
   if (harness === "codex" && !remoteRequested) {
     return `is not connected to the Codex control socket. To connect it, ${restart}`;
   }
   const mode = harnessMode(settings, harness);
+  const { mode: file } = settings.sources;
+  const source = file === null ? "the default" : `which ${file} sets`;
   return requestedMode === mode
     ? null
-    : `does not run in the configured ${mode} mode. To apply it, ${restart}`;
+    : `does not run in ${mode} mode, ${source}. To apply it, ${restart}`;
 }
 
 /**

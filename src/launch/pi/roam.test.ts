@@ -183,7 +183,7 @@ test("a pi-roam command that is missing, fails or names no data folder says whic
 test("a joined session gets its project's folder, or a warning that names it", () => {
   const { piRoam, roam } = fakePiRoam();
   const session = "10000000-0000-4000-8000-000000000001";
-  const settings = { "pi-roam": { server: "games" } };
+  const settings = { harnesses: { "pi-roam": { server: "games" } } };
   const place = () =>
     placePiRoam({ piRoam }, { root: "/w" }, settings, { folder: "/w/ada", session });
   roam.sessions.set(session, { name: "mine", folder: "/scratch", state: "idle" });

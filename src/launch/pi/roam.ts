@@ -5,6 +5,8 @@ import { basename, join } from "node:path";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { sessionArgs } from "../../core/address.ts";
+import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
+import { readUserConfig } from "../../core/configuration/userConfig.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 import type { RoleEntry, SessionEntry, SessionList } from "../coordination.ts";
@@ -121,15 +123,16 @@ export function piRoam(
 /**
  * Let the joined SESSION work in FOLDER, that of its project, unless its own folder is in the
  * workspace: the server relays the wakes of the workspaces that its sessions' folders are in.
- * Gives why that failed, or undefined.
+ * LAUNCH is what the workspace sets. Gives why that failed, or undefined.
  */
 export function placePiRoam(
   ports: SystemPorts,
   workspace: Pick<SessionList, "root">,
-  settings: Pick<SessionSettings, "pi-roam">,
+  launch: LaunchValues,
   { folder, session }: { folder: string; session: string },
 ): string | undefined {
   try {
+    const settings = launchSettings(launch, readUserConfig()).harnesses;
     piRoam(ports, workspace, settings, { op: "move", session, folder });
     return undefined;
   } catch (error) {

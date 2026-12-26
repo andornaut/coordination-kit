@@ -1,9 +1,10 @@
 // Whether a harness may trust a directory. Only the user decides that: with --trust on the command
-// line, or at the terminal that start runs in.
+// line, at the terminal that start runs in, or in advance with trustedParents.
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 import { shellWord } from "../../core/cli/command.ts";
+import { isBelowParent } from "../../core/configuration/userConfig.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { ProblemError } from "../problems.ts";
 import { Refusal } from "../refusal.ts";
@@ -36,23 +37,26 @@ export class Trust {
   readonly #entry: Pick<SystemPorts, "entry">;
   readonly #request: Omit<StartRequest, "names">;
   readonly #harness: Harness;
+  readonly #parents: readonly string[];
   #needed: string[];
   readonly #named: Set<string>;
   #answer: Promise<boolean> | undefined;
 
-  /** DIRECTORIES are those that HARNESS can ask about for the selected sessions. */
+  /** DIRECTORIES are those that HARNESS can ask about for the selected sessions, and PARENTS the trusted ones. */
   constructor(
     ask: SystemPorts["ask"],
     entry: Pick<SystemPorts, "entry">,
     request: Omit<StartRequest, "names">,
     harness: Harness,
     directories: string[],
+    parents: readonly string[],
   ) {
     this.#ask = ask;
     this.#entry = entry;
     this.#request = request;
     this.#harness = harness;
-    this.#needed = [...new Set(directories.map(realPath))];
+    this.#parents = parents;
+    this.#needed = this.#open(directories);
     this.#named = new Set(request.trust.map(realPath));
   }
 
@@ -72,15 +76,22 @@ export class Trust {
 
   /** Name only DIRECTORIES from now on, because the harness is known to trust the others. */
   narrow(directories: string[]): void {
-    this.#needed = [...new Set(directories.map(realPath))];
+    this.#needed = this.#open(directories);
+  }
+
+  /** The real paths of those of DIRECTORIES that no trusted parent covers. */
+  #open(directories: string[]): string[] {
+    const open = directories.filter((directory) => !isBelowParent(directory, this.#parents));
+    return [...new Set(open.map(realPath))];
   }
 
   /**
    * Whether the user agrees to DIRECTORY. Asks once, for every directory that --trust did not name.
+   * One below a trusted parent counts as named.
    */
   async allows(directory: string): Promise<boolean> {
     const path = realPath(directory);
-    if (this.#named.has(path)) {
+    if (this.#named.has(path) || isBelowParent(directory, this.#parents)) {
       return true;
     }
     if (!this.#ask || !this.#needed.includes(path)) {

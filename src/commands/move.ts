@@ -148,7 +148,7 @@ function checkSeparable(git: GitRunner, { layout, root }: Side, projects: readon
   if (staying.length === 0) {
     return;
   }
-  const notified = config.launch.delivery.notify.find((address) =>
+  const notified = config.launch.delivery?.notify?.find((address) =>
     projects.includes(parseAddress(address).project),
   );
   if (notified !== undefined) {

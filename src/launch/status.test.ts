@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { readUserConfig } from "../core/configuration/userConfig.ts";
+import { writeUserConfig } from "../core/testFixtures.ts";
 import { observeDelivery } from "./delivery/deliveryRunner.ts";
 import { runStart } from "./sessions/start.ts";
 import { withWorkspaceLifecycle } from "./sessions/workspaceLifecycle.ts";
@@ -112,7 +114,7 @@ test("status names each setting that a live session does not have, with the rest
   const restart = "run session restart ada/tech --harness codex";
   const mode = [
     "settings-not-applied",
-    `does not run in the configured auto mode. To apply it, ${restart}`,
+    `does not run in auto mode, the default. To apply it, ${restart}`,
   ];
   assert.deepEqual(await problems({}), []);
   assert.deepEqual(await problems({ mode: "bypass" }), [mode]);
@@ -126,6 +128,19 @@ test("status names each setting that a live session does not have, with the rest
   assert.deepEqual(tmuxCalls, [], "status leaves tmux alone");
 });
 
+test("status applies the user's defaults, and names their file", async (t) => {
+  const { frontend, run } = workspace(t, roles);
+  await run(start, ...CODEX);
+  const { path } = readUserConfig();
+  writeUserConfig({ launch: { mode: "bypass" } });
+  Object.assign(frontend("ada-tech").process, { mode: "auto", remoteRequested: true });
+  const { report } = await run(readStatus, "--name", "ada-tech");
+  assert.equal(report.problems[0].code, "settings-not-applied");
+  assert.ok(
+    report.problems[0].message.startsWith(`does not run in bypass mode, which ${path} sets. `),
+  );
+});
+
 test("status names a Claude session without Remote Control, which a restart applies", async (t) => {
   const { root, run } = workspace(t, roles);
   await run(start, "--harness", "claude");
@@ -136,7 +151,7 @@ test("status names a Claude session without Remote Control, which a restart appl
     {
       code: "settings-not-applied",
       message:
-        "runs without Remote Control, which the launch settings turn on. To apply it, " +
+        "runs without Remote Control, which coordination-kit.json turns on. To apply it, " +
         "run session restart ada/tech --harness claude",
       subject: "ada/tech (claude)",
     },

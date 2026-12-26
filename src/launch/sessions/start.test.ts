@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 
 import { test } from "vitest";
 
+import { writeUserConfig } from "../../core/testFixtures.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
@@ -610,6 +611,13 @@ test("Pi's trust question is answered only when the user agrees, and holds back 
   asked = root;
   ports.ask = async () => "y";
   assert.equal((await run(start, ...PI)).code, 0);
+
+  // So does a trusted parent, without a question.
+  frontend("ada").exit();
+  ports.ask = async () => assert.fail("asked");
+  writeUserConfig({ trustedParents: [join(root, "..")] });
+  assert.equal((await run(start, ...PI)).code, 0);
+  assert.deepEqual(frontend("ada").received, ["Enter"]);
 });
 
 test("Pi's trust answer requires the complete known dialog and leaves changes to the user", async (t) => {
@@ -817,6 +825,27 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
     assert.ok(existsSync(released));
     rmSync(released);
   }
+});
+
+test("Codex records its trust below a trusted parent, and asks only about the rest", async (t) => {
+  const { ports, root, run } = workspace(t, (dir) => [
+    role("ada", { cwd: join(dir, "src/ada"), codexNativeCwd: dir }),
+  ]);
+  const granted: string[] = [];
+  ports.codexTrust = async (_socket, directory, grant) => {
+    if (grant) {
+      granted.push(directory);
+    }
+    return granted.includes(directory);
+  };
+  writeUserConfig({ trustedParents: [join(root, "src")] });
+  ports.ask = undefined;
+  const refused = await run(start, ...CODEX);
+  assert.ok(refused.report.problems[0].message.endsWith(`--harness codex --trust ${root}`));
+  assert.deepEqual(granted, []);
+  const { code, report } = await run(start, ...CODEX, "--trust", root);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(granted, [root, join(root, "src/ada")]);
 });
 
 test("Codex launches only where it trusts both directories or the user agrees", async (t) => {

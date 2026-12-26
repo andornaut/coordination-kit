@@ -10,7 +10,12 @@ import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
-import { coordinatorConfig, makeFixture, scratchDirectory } from "./core/testFixtures.ts";
+import {
+  coordinatorConfig,
+  makeFixture,
+  scratchDirectory,
+  writeUserConfig,
+} from "./core/testFixtures.ts";
 import { fixtureSessions, registerSessions } from "./registry/testRegistry.ts";
 import { runCli } from "./testCli.ts";
 
@@ -268,6 +273,19 @@ describe("configuration and registry refusals", () => {
       err: "coordination-kit: /extra: unknown key; /other: unknown key (config-invalid)\n",
       out: "",
     });
+  });
+
+  it("refuses an invalid user configuration only where the launch settings count", async () => {
+    const { root } = makeFixture();
+    withRegistry(root);
+    const file = writeUserConfig({ launch: { mode: "x" } });
+    expect(await run(root, "session", "start")).toEqual({
+      code: EXIT_REFUSED,
+      err: `coordination-kit: ${file}: /launch/mode: must be one of auto, bypass (user-config-invalid)\n`,
+      out: "",
+    });
+    const send = await run(root, "msg", "send", "--to", "game-coordinator", "--body", "Hi.");
+    expect(send).toMatchObject({ code: EXIT_OK, err: "" });
   });
 
   it("refuses an invalid registry instead of reporting it as transient", async () => {

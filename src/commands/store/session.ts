@@ -42,15 +42,10 @@ function placed({ entry, layout }: StoreServiceContext, joined: JoinOutput): Ses
     return joined;
   }
   const { config, root } = layout;
-  const warning = placePiRoam(
-    entry === undefined ? {} : { entry },
-    layout,
-    config.launch.harnesses,
-    {
-      folder: resolve(root, config.projects[parseAddress(joined.address).project]!.path),
-      session: conversation,
-    },
-  );
+  const warning = placePiRoam(entry === undefined ? {} : { entry }, layout, config.launch, {
+    folder: resolve(root, config.projects[parseAddress(joined.address).project]!.path),
+    session: conversation,
+  });
   return warning === undefined ? joined : { ...joined, warning };
 }
 

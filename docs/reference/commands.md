@@ -886,7 +886,8 @@ The report adds `runner`, `{action: kept | started | blocked, reason?}` or null 
 | `continued` | A Claude session that an earlier start left outside its working directory went on from there                                 |
 
 `--trust PATH` says that the user agreed that the harnesses of the selected sessions trust exactly this
-directory, with any skills and plugins in it. When Claude, Codex or Pi does not trust a directory, `session start`
+directory, with any skills and plugins in it. One below a [trusted parent](configuration.md#user-configuration)
+counts as named. When Claude, Codex or Pi does not trust a directory, `session start`
 asks in a terminal, and only `y` or `yes` agrees. Without a terminal the session is not started, and
 `directory-not-trusted` gives the command to run once the user agrees. A PATH that no selected session uses is
 refused with `trust-unused`. Vibe and Pi Roam ask nothing.

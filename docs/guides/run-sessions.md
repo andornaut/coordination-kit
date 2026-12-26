@@ -34,7 +34,8 @@ project share it, also with windows of your own, and the kit changes only the wi
 The kit does not do these, because each is a decision or happens in a program that has no interface for it:
 
 - **Directory trust.** At a terminal, `session start` asks you once for the directories of the harness. To an agent it
-  reports `directory-not-trusted` with the command to run once you agree. Claude's dialog stays for you when it lists
+  reports `directory-not-trusted` with the command to run once you agree. To agree in advance to every directory below
+  a folder, list it in [`trustedParents`](../reference/configuration.md#user-configuration). Claude's dialog stays for you when it lists
   what the directory's settings run: answer it in the pane and run `session start` again.
 - **Sign-in and other first-run prompts.** `session start` and `status` name the prompt that waits in a pane. Answer it
   there and run `session start` again.

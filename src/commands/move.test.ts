@@ -11,6 +11,7 @@ import {
   scratchDirectory,
   TEST_CLOCK,
   writeFixtureJson,
+  writeUserConfig,
 } from "../core/testFixtures.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
@@ -176,7 +177,10 @@ describe("moving projects", () => {
       loadLayout(old),
       (store) => store.index.get("messages", [ids.unread])!.created_at,
     );
+    writeUserConfig({ launch: { mode: "bypass" } });
     const moved = await move(old, hub, [GAME]);
+    // The user's defaults stay in the user's file.
+    expect(config(hub)).not.toHaveProperty("launch");
     expect(moved).toMatchObject({
       projects: [{ project: GAME, path: game }],
       config: [join(hub, "coordination-kit.json"), join(old, "coordination-kit.json")],

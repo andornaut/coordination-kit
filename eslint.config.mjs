@@ -16,6 +16,7 @@ const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 const TEST_HELPERS = [
   "src/adapters/claude/testFixture.ts",
   "src/core/testFixtures.ts",
+  "src/core/testSetup.ts",
   "src/launch/testing/*.ts",
 ];
 const CYCLE_FILES = ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"];

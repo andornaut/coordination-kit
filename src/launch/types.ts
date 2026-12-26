@@ -43,6 +43,8 @@ export interface SessionSettings {
   tmuxSessionSuffix: string | null;
   /** The permission mode of every harness that has permission prompts; see harnessMode. */
   mode: PermissionMode;
+  /** The configuration file that sets the value, or null for the kit's default. */
+  sources: { mode: string | null; remoteControl: string | null };
   /** MODEL is that of the sessions that `start` creates. Absent, the harness chooses. */
   claude: { remoteControl: boolean; model?: string };
   codex: { model?: string };
@@ -52,11 +54,13 @@ export interface SessionSettings {
   vibe: { model?: string };
 }
 
-/** The `launch` settings of a root with every default applied. */
+/** The settings of a root with every default applied. */
 export interface WorkspaceSettings extends SessionSettings {
   /** Whether the commands start and stop the root's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];
+  /** The folders below which the user trusts every directory, by real path. */
+  trustedParents: readonly string[];
 }
 
 /** A frontend or other process from /proc. Identity fields are absent for other processes. */

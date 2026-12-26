@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import { loadLayout } from "../../core/configuration/layout.ts";
+import { writeUserConfig } from "../../core/testFixtures.ts";
 import { checkSessions } from "../check.ts";
 import { trustSelection } from "../panes/prompt.ts";
 import { reported } from "../report.ts";
@@ -93,6 +94,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     untrusted: [] as string[],
     /** The trust dialog that shows. */
     question: null as { name: "move" | "trust"; directory: string; yes: boolean } | null,
+    /** Whether the dialog lists what the directory's settings run. */
+    listsSettings: false,
     /** The keys that the dialog loses, because Claude draws it again. */
     lost: [] as string[],
     /** Whether Down changes the highlighted option. */
@@ -100,8 +103,12 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   };
   const shown = () => {
     const { question } = world;
+    const listed = "Learn more\n This folder configures hooks that run commands";
     return question
-      ? `Welcome back\n${trustDialog(question.name, question.directory, question.yes)}\n\n`
+      ? `Welcome back\n${trustDialog(question.name, question.directory, question.yes)}\n\n`.replace(
+          "Learn more",
+          world.listsSettings ? listed : "Learn more",
+        )
       : world.confirmed
         ? [world.screen, promptOf(world.prompt)].join("\n")
         : CHANNELS_DIALOG;
@@ -558,6 +565,32 @@ test("the user's yes on the command line answers both trust dialogs, and nothing
   assert.equal(report.sessions[0].action, "continued");
   assert.equal(launches().length, 1);
   assert.equal(sent.length, 1);
+});
+
+test("a trusted parent answers both trust dialogs like --trust, also those that a start left", async (t) => {
+  const { cwd, launches, root, run, sent, typed, world } = workspace(t, { moves: true });
+  world.untrusted = [root, cwd];
+  assert.equal((await run(start, "project")).report.problems[0].code, "directory-not-trusted");
+  // A parent does not cover itself.
+  writeUserConfig({ trustedParents: [root] });
+  assert.equal((await run(start, "project")).code, 1);
+  assert.deepEqual(typed(), []);
+  writeUserConfig({ trustedParents: [join(root, "..")] });
+  const { code, report } = await run(start, "project");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(typed(), ["Down", "Enter", `/cd ${cwd}`, "Enter", "Down", "Enter"]);
+  assert.deepEqual([launches().length, sent.length], [1, 1]);
+});
+
+test("Claude's dialog that lists what the settings run stays for the user below a trusted parent", async (t) => {
+  const { root, run, typed, world } = workspace(t);
+  writeUserConfig({ trustedParents: [join(root, "..")] });
+  world.untrusted = [root];
+  world.listsSettings = true;
+  const { code, report } = await run(start, "project");
+  assert.equal(code, 1);
+  assert.match(report.problems[0].message, /Directory-trust prompt is waiting for the user/);
+  assert.deepEqual(typed(), []);
 });
 
 test("a terminal asks one question for every directory, and only a yes answers the dialogs", async (t) => {
