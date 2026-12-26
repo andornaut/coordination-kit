@@ -92,7 +92,7 @@ describe("dist/cli.js", () => {
       // Only init of a newer copy runs itself, so that it can upgrade the root.
       const pin = (version: string) =>
         writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));
-      pin("1.0.0");
+      pin("0.1.0");
       expect(run(workspace, ["init"])[1]).not.toContain("pinned");
       expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
       pin("999.0.0");

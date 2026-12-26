@@ -6,7 +6,7 @@ import { isRelease, olderVersion } from "../../core/cli/version.ts";
 import { type Problem, problem } from "../problems.ts";
 
 const deliveryKit = "@andornaut/delivery-kit";
-const deliveryRange = ">=33.0.0 <34.0.0";
+const deliveryRange = ">=0.33.0 <0.34.0";
 
 interface InstalledPackage {
   name: string;

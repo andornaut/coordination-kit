@@ -56,7 +56,7 @@ The kit reads its settings only from its own JSON files, never from `AGENTS.md` 
   says so, and reads its state only through its CLI. It removes the SSH agent, the kit roots
   and the caller's session IDs from the runner's environment, so pushes use the repository's SSH configuration.
 - **Compatibility.** Delivery Kit uses only what the numbered [interface](../reference/commands.md#interface)
-  lists. The kit accepts the Delivery Kit versions `>=33.0.0 <34.0.0`, which `check` verifies.
+  lists. The kit accepts the Delivery Kit versions `>=0.33.0 <0.34.0`, which `check` verifies.
 - **The user's decisions.** The kit commits only to the journal branch of `work sync`, creates no worktree or
   branch of an item, and answers no trust prompt without the user's yes.
 

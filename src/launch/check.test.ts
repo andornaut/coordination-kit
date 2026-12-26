@@ -46,7 +46,7 @@ test("Delivery Kit is needed and called only when the settings configure deliver
     {
       code: "kit-missing",
       message:
-        "launch.delivery needs it installed at the root (accepted versions >=33.0.0 <34.0.0)",
+        "launch.delivery needs it installed at the root (accepted versions >=0.33.0 <0.34.0)",
       subject: "delivery-kit",
     },
   ]);

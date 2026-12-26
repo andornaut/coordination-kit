@@ -259,7 +259,7 @@ test("status reports the workspace's delivery runner and each project's last out
 
 test("status waits a bounded time for Delivery Kit", async (t) => {
   const { root } = workspace(t, roles);
-  const cli = installKit(root, "delivery-kit", "33.0.0");
+  const cli = installKit(root, "delivery-kit", "0.33.0");
   writeFileSync(cli, "setInterval(() => {}, 1000);");
   const { runner } = await observeDelivery({ env: {} }, root, 300);
   assert.deepEqual(runner, {
