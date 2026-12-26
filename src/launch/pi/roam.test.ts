@@ -10,8 +10,9 @@ import { runStop } from "../sessions/stop.ts";
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
+import { fakePiRoam } from "../testing/piRoam.ts";
 import { codes, workspace } from "../testing/workspace.ts";
-import { askPiRoam, MissingPiRoam, startPiRoam } from "./roam.ts";
+import { askPiRoam, MissingPiRoam, placePiRoam, startPiRoam } from "./roam.ts";
 
 const readStatus = command(observeStatus);
 const start = command(runStart);
@@ -177,4 +178,17 @@ test("a pi-roam command that is missing, fails or names no data folder says whic
   }
   prints(`echo '{"data":"${bin}"}'`);
   assert.throws(ask("down"), /^Error: its socket does not answer: ENOENT$/);
+});
+
+test("a joined session gets its project's folder, or a warning that names it", () => {
+  const { piRoam, roam } = fakePiRoam();
+  const session = "10000000-0000-4000-8000-000000000001";
+  const settings = { "pi-roam": { server: "games" } };
+  const place = () =>
+    placePiRoam({ piRoam }, { root: "/w" }, settings, { folder: "/w/ada", session });
+  roam.sessions.set(session, { name: "mine", folder: "/scratch", state: "idle" });
+  assert.equal(place(), undefined);
+  assert.equal(roam.sessions.get(session)!.folder, "/w/ada");
+  roam.sessions.clear();
+  assert.match(place()!, /^The session may get no wakes: .*games refused move: .* to \/w\/ada$/);
 });

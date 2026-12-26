@@ -1,4 +1,4 @@
-// The private socket for a session launcher: it creates, lists, names, archives and restores the
+// The private socket for Coordination Kit: it creates, lists, names, moves, archives and restores the
 // sessions of this server. The socket lies in the server's data folder, which only its user can
 // open. A connection sends one JSON line and gets one back: {"ok":true,...} or
 // {"ok":false,"error"}.
@@ -12,6 +12,8 @@
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
+//   {"op":"move","session","folder"}            the session works in FOLDER from its next turn, unless
+//                                               its folder is in the same workspace already
 //   {"op":"archive","session"}                  stops its turn first
 //   {"op":"restore","session"}
 import { randomBytes } from "node:crypto";
@@ -30,6 +32,7 @@ import {
   type SessionId,
   sessionOf,
   sleep,
+  type ThingId,
   until,
   untilAborted,
   withTicks,
@@ -42,7 +45,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
 import { workspaceRoot } from "./root.ts";
@@ -50,6 +53,13 @@ import { workspaceRoot } from "./root.ts";
 const MAX_REQUEST = 64 * 1024;
 const REQUEST_MS = 60_000;
 const STOP_MS = 10_000;
+
+/** The thing of each session that holds its folder. Its parent is the session. */
+export const Agents = coordinationKitPlugin.selection("agents", {
+  depth: "everything",
+  kinds: [AgentKind],
+  sort: [],
+});
 
 export const Projects = coordinationKitPlugin.selection("projects", {
   depth: "everything",
@@ -250,7 +260,45 @@ async function rename(request: Request, ctx: Root) {
   return {};
 }
 
-async function move(parent: WorkspaceId, workspace: WorkspaceId, archived: boolean, ctx: Root) {
+/** The relay finds a session's workspace from its folder, and a hand-made one can have a scratch folder. */
+async function move(request: Request, ctx: Root) {
+  const session = text(request, "session");
+  const folder = text(request, "folder");
+  const row = (await liveRows(Agents, ctx)).find(({ parent }) => parent === session);
+  if (!row) {
+    throw new Error(`session ${session} does not exist or is archived`);
+  }
+  const agent = await ctx.get(AgentKind.contract, {
+    thing: row.row as ThingId,
+    workspace: row.parent as WorkspaceId,
+  } as never);
+  const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
+  const now = agent.location.value;
+  if (now !== null && now.machine !== machine) {
+    throw new Error(`session ${session} works on another machine`);
+  }
+  const root = now === null ? null : workspaceRoot(now.folder);
+  if (root !== null && root === workspaceRoot(folder)) {
+    return {};
+  }
+  const held = withTicks(agent, "configure");
+  if (!held) {
+    throw new Error(`session ${session} cannot be moved`);
+  }
+  const conversation = agent.main.value;
+  await held.moveLocation(
+    { location: { folder, machine }, ...(conversation === null ? {} : { conversation }) },
+    ctx,
+  );
+  return {};
+}
+
+async function moveArchive(
+  parent: WorkspaceId,
+  workspace: WorkspaceId,
+  archived: boolean,
+  ctx: Root,
+) {
   const above = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
   if (!above) {
     throw new Error(`session ${workspace} cannot be archived or restored`);
@@ -278,7 +326,7 @@ async function archive(request: Request, ctx: Root) {
       await sleep(100, ctx);
     }
   }
-  return move(info.parent, session, true, ctx);
+  return moveArchive(info.parent, session, true, ctx);
 }
 
 async function restore(request: Request, ctx: Root) {
@@ -293,7 +341,7 @@ async function restore(request: Request, ctx: Root) {
   // Pi Roam tells server code no archived session's place, and refuses a restore through another
   // one.
   for (const parent of [...(await projects(ctx)).map(({ workspace }) => workspace), pi]) {
-    await move(parent, session, false, ctx).catch(() => undefined);
+    await moveArchive(parent, session, false, ctx).catch(() => undefined);
     if ((await archived()) === false) {
       return {};
     }
@@ -305,6 +353,7 @@ const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<obj
   ["archive", archive],
   ["create", create],
   ["list", list],
+  ["move", move],
   ["name", rename],
   ["restore", restore],
 ]);

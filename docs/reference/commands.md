@@ -697,7 +697,7 @@ the rules, for a session that `session start` joined or whose context was compac
 ```text
 {schema: 2, joined, address, session: {name, harness, conversation, lead, joinedAt},
  items: ["PROJECT:WORK_ID"], lost: [{item, session}], counts: {messages, questions},
- cleared?: {from}, replaced?: {from}, instructions?, next}
+ cleared?: {from}, replaced?: {from}, instructions?, warning?, next}
 ```
 
 - `joined` is false when the membership already existed. `counts.messages` counts the role's open
@@ -717,7 +717,9 @@ the rules, for a session that `session start` joined or whose context was compac
   another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
-  from.
+  from. A Pi Roam session whose folder is outside the workspace is moved to that directory from its next turn, because
+  its server [relays wakes](messages.md#pi-wake-relay) by folder. When that fails, the join holds and `warning`, a line on
+  stderr in the text, says why.
 - `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
   worktrees, the paths of its project and role [instructions](configuration.md#instructions), and the rules.
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that

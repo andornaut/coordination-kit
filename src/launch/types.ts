@@ -292,6 +292,7 @@ export type RoamRequest =
     }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
+  | { op: "move"; session: string; folder: string }
   | { op: "archive" | "restore"; session: string };
 
 export type Tmux = (args: string[]) => string;

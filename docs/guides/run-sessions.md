@@ -121,6 +121,10 @@ workspace, only step 4 is left.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 
+A session that you create on the page joins with [`session join`](getting-started.md#join-a-session-that-you-started),
+which also sets its location to the project's folder. Without that location it gets no wakes: when it was changed
+since, set it on the page or join again.
+
 The page shows the sessions of each workspace in Pi Roam projects of their own: one named after the workspace,
 and one for each project with several roles. Two workspaces with an equal project name get two Pi Roam projects
 with that name, each in its own folder.

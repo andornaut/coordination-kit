@@ -32,6 +32,8 @@ export function fakePiRoam() {
     }
     if (request.op === "name") {
       session.name = request.name;
+    } else if (request.op === "move") {
+      session.folder = request.folder;
     } else {
       session.state = request.op === "archive" ? "archived" : "idle";
     }

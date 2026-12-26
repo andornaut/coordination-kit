@@ -93,7 +93,7 @@ export function startPiRoam(name: string, env: Env): void {
 export function piRoam(
   ports: SystemPorts,
   { root }: Pick<SessionList, "root">,
-  settings: SessionSettings,
+  settings: Pick<SessionSettings, "pi-roam">,
   request: RoamRequest,
 ): Record<string, unknown> {
   const { server } = settings["pi-roam"];
@@ -116,6 +116,28 @@ export function piRoam(
     throw new Error(`Pi Roam server ${server} refused ${request.op}: ${reason}`);
   }
   return reply;
+}
+
+/**
+ * Let the joined SESSION work in FOLDER, that of its project, unless its own folder is in the
+ * workspace: the server relays the wakes of the workspaces that its sessions' folders are in.
+ * Gives why that failed, or undefined.
+ */
+export function placePiRoam(
+  ports: SystemPorts,
+  workspace: Pick<SessionList, "root">,
+  settings: Pick<SessionSettings, "pi-roam">,
+  { folder, session }: { folder: string; session: string },
+): string | undefined {
+  try {
+    piRoam(ports, workspace, settings, { op: "move", session, folder });
+    return undefined;
+  } catch (error) {
+    return (
+      `The session may get no wakes: ${errorMessage(error)}. ` +
+      `On the server's page, set the session's location to ${folder}`
+    );
+  }
 }
 
 /** The sessions ENTRIES as their server reports them. An archived one is stopped. */

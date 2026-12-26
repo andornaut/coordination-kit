@@ -2,8 +2,8 @@
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveSelections } from "@earendil-works/pi-roam/v1/server";
 
-import { Agents, serveRelay } from "./relay.ts";
-import { Projects, serveSocket } from "./socket.ts";
+import { serveRelay } from "./relay.ts";
+import { Agents, Projects, serveSocket } from "./socket.ts";
 
 export default defineFacet((host) => {
   serveSelections(host, [Agents, Projects]);

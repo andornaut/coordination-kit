@@ -1,10 +1,13 @@
 // `session join`, `session remove`, `session lead` and `session end`. A refusal prints one stderr
 // line and exits 3, a transient failure exits 1 and a usage error exits 2.
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
-import { resolveTargetList } from "../../core/address.ts";
+import { parseAddress, resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import { placePiRoam } from "../../launch/index.ts";
+import type { StoreServiceContext } from "../../store/context.ts";
 import {
   type JoinOutput,
   storeJoin,
@@ -15,7 +18,13 @@ import {
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
-import { endText, joinText, leadText, sessionRemoveText } from "../sessionText.ts";
+import {
+  endText,
+  joinText,
+  leadText,
+  type SessionJoinOutput,
+  sessionRemoveText,
+} from "../sessionText.ts";
 import { lastingEntry } from "../setup/pin.ts";
 import { joinInstructions } from "../workInstructions.ts";
 import { storeVerb } from "./context.ts";
@@ -26,6 +35,25 @@ export const JOIN_OPTIONS = {
   "vibe-hook": { type: "boolean" },
 } as const;
 
+/** The result of a join, for a Pi Roam session with why its server gives it no folder, if so. */
+function placed({ entry, layout }: StoreServiceContext, joined: JoinOutput): SessionJoinOutput {
+  const { conversation, harness } = joined.session;
+  if (harness !== "pi-roam") {
+    return joined;
+  }
+  const { config, root } = layout;
+  const warning = placePiRoam(
+    entry === undefined ? {} : { entry },
+    layout,
+    config.launch.harnesses,
+    {
+      folder: resolve(root, config.projects[parseAddress(joined.address).project]!.path),
+      session: conversation,
+    },
+  );
+  return warning === undefined ? joined : { ...joined, warning };
+}
+
 /**
  * `session join [ADDRESS]` adds the calling session to a role or resumes its membership; a plain
  * shell is `session-required`. The joining session gets the rules for its work. `session join
@@ -34,7 +62,7 @@ export const JOIN_OPTIONS = {
 export const sessionJoin: Handler = storeVerb(
   "session join",
   JOIN_OPTIONS,
-  async (context, values, [address]): Promise<JoinOutput & { instructions?: string }> => {
+  async (context, values, [address]): Promise<SessionJoinOutput> => {
     const vibeHook = values["vibe-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
@@ -48,12 +76,15 @@ export const sessionJoin: Handler = storeVerb(
       if (address === undefined) {
         throw new Usage("ADDRESS is required with --harness");
       }
-      return storeRecordJoin(context, {
-        address,
-        conversation: conversationId("--conversation", conversation!),
-        harness: harnessName(harness),
-        version: VERSION,
-      });
+      return placed(
+        context,
+        await storeRecordJoin(context, {
+          address,
+          conversation: conversationId("--conversation", conversation!),
+          harness: harnessName(harness),
+          version: VERSION,
+        }),
+      );
     }
     const request = { version: VERSION, ...(address === undefined ? {} : { address }) };
     const joined = vibeHook
@@ -61,7 +92,10 @@ export const sessionJoin: Handler = storeVerb(
       : await storeJoin(context, request);
     const { entry, layout } = context;
     const lasting = lastingEntry(layout.root, entry);
-    return { ...joined, instructions: joinInstructions(lasting, layout, joined.address) };
+    return {
+      ...placed(context, joined),
+      instructions: joinInstructions(lasting, layout, joined.address),
+    };
   },
   joinText,
   ["[ADDRESS]"],

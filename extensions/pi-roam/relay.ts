@@ -25,7 +25,7 @@ import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
 import { hasSession, isRoot, rootCli, workspaceRoot } from "./root.ts";
-import { liveRows } from "./socket.ts";
+import { Agents, liveRows } from "./socket.ts";
 
 const POLL_MS = 5_000;
 const SEND_TRIES = 5;
@@ -34,13 +34,6 @@ const SEND_MS = 30_000;
 /** The first delay after a wake did not reach its session, or a root's `session list` failed. */
 const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 10 * 60_000;
-
-/** The thing of each session that holds its folder. Its parent is the session. */
-export const Agents = coordinationKitPlugin.selection("agents", {
-  depth: "everything",
-  kinds: [AgentKind],
-  sort: [],
-});
 
 type Host = ServerRuntime["host"];
 /** What failed: how often in a row, and when to try it again. */

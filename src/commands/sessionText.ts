@@ -1,5 +1,6 @@
 // The text forms of the role, session and project commands.
 import { sessionArgs, sessionLabel } from "../core/address.ts";
+import type { Rendered } from "../core/cli/io.ts";
 import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
   JoinOutput,
@@ -16,18 +17,34 @@ import type { SessionList } from "./sessionList.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import { fileLine, nextSteps } from "./setup/initText.ts";
 
-export function joinText(
-  result: JoinOutput & { readonly instructions?: string },
-  find: SessionLookup,
-): string {
-  const { address, cleared, counts, instructions, items, joined, lost, next, replaced, session } =
-    result;
+/** What `session join` prints. */
+export interface SessionJoinOutput extends JoinOutput {
+  /** The rules for its work, for the session that joins itself. */
+  readonly instructions?: string;
+  /** Why a Pi Roam session may get no wakes. */
+  readonly warning?: string;
+}
+
+export function joinText(result: SessionJoinOutput, find: SessionLookup): Rendered {
+  const {
+    address,
+    cleared,
+    counts,
+    instructions,
+    items,
+    joined,
+    lost,
+    next,
+    replaced,
+    session,
+    warning,
+  } = result;
   const open = [
     ...(counts.messages === 0 ? [] : [counted(counts.messages, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
   ];
   const place = `${session.harness} session${session.lead ? ", the lead" : ""}`;
-  return textOf([
+  const out = textOf([
     `${joined ? "Joined" : "Already a member of"} ${address} as its ${place}`,
     ...(cleared === undefined ? [] : ["The session continues after /clear"]),
     ...(replaced === undefined
@@ -43,6 +60,7 @@ export function joinText(
       ? []
       : ["", "For agents:", ...instructions.trimEnd().split("\n")]),
   ]);
+  return { err: warning === undefined ? "" : `warning: ${warning}\n`, out };
 }
 
 export function sessionRemoveText(removed: SessionRemoveOutput, find: SessionLookup): string {

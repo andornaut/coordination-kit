@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/shared/wakeFile.ts";
@@ -130,6 +130,23 @@ describe("session join", () => {
     const second = await kit("session", "join", KIT);
     expect(second.code, second.err).toBe(EXIT_OK);
     expect(starts()).toHaveLength(2);
+  });
+
+  it("joins a Pi Roam session whose server does not answer, with a warning", async () => {
+    const { base, root } = setup();
+    const env = { PATH: process.env.PATH, PI_ROAM_SESSION_ID: STRANGER };
+    writeFileSync(join(base, "pi-roam"), "#!/bin/sh\necho refused >&2; exit 2\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${base}:${process.env.PATH}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const { code, err, json } = await cliAt(root, base, env)("session", "join", KIT);
+    expect([code, err]).toEqual([EXIT_OK, ""]);
+    expect(json).toMatchObject({
+      joined: true,
+      session: { harness: "pi-roam" },
+      warning: expect.stringMatching(
+        /^The session may get no wakes: .*pi-roam paths failed: refused/u,
+      ),
+    });
   });
 
   it("counts only the messages the joining session would take", async () => {
