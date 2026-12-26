@@ -403,8 +403,9 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
   after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
   The new relay announces the wake again while its messages wait.
-- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none. So opening a
-  session in a folder also runs the kit that is installed in that folder's workspace. When `session list` of a root fails, the
+- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none. It
+  runs nothing of a root whose `.coordination-kit/registry.json` has the ID of none of the server's unarchived sessions
+  in that root, or lies behind a symbolic link. When `session list` of a root fails, the
   plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
   the others. A root that disappears loses its relays.
 - One Roam server serves all workspaces with one installed plugin folder. Pi Roam refuses a plugin name that

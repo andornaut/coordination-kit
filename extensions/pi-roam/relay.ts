@@ -24,7 +24,7 @@ import { OneThing, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
-import { isRoot, rootCli, workspaceRoot } from "./root.ts";
+import { hasSession, isRoot, rootCli, workspaceRoot } from "./root.ts";
 import { liveRows } from "./socket.ts";
 
 const POLL_MS = 5_000;
@@ -278,14 +278,14 @@ function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
 }
 
 /**
- * The sessions of this server that are not archived, and the roots of the folders of those that are
+ * The sessions of this server that are not archived, and by the root of their folder those that are
  * not in KNOWN. A folder on another machine has none.
  */
 const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
   host.root(async (server) => {
     const rows = await liveRows(Agents, server);
     const machine = (await server.get(OneThing, { kind: ThisDevice.name })).thing.value;
-    const roots = new Set<string>();
+    const roots = new Map<string, string[]>();
     for (const { parent, row } of rows) {
       if (known.has(parent)) {
         continue;
@@ -295,7 +295,7 @@ const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
         const location = (await server.get(AgentKind.contract, params as never)).location.value;
         const root = location?.machine === machine ? workspaceRoot(location.folder) : null;
         if (root !== null) {
-          roots.add(root);
+          roots.set(root, [...(roots.get(root) ?? []), parent]);
         }
       } catch {
         // Removed since the list; the next poll looks again.
@@ -318,13 +318,14 @@ export function serveRelay(host: FacetHost<PiRoamPrincipal>): void {
             const known = new Set([...relays.values()].flatMap((relay) => relay.sessions()));
             const { live, roots } = await findSessions(known, runtime.value.host, ctx);
             for (const [root, relay] of relays) {
-              if (!isRoot(root) || (!roots.has(root) && relay.sessions().length === 0)) {
+              const sessions = [...relay.sessions(), ...(roots.get(root) ?? [])];
+              if (!isRoot(root) || !hasSession(root, sessions)) {
                 relay.close();
                 relays.delete(root);
               }
             }
-            for (const root of roots) {
-              if (!relays.has(root)) {
+            for (const [root, sessions] of roots) {
+              if (!relays.has(root) && hasSession(root, sessions)) {
                 relays.set(root, relayRoot(root, pkg, runtime.value.host, ctx));
               }
             }

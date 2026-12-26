@@ -32,6 +32,24 @@ export function workspaceRoot(folder: string): string | null {
   }
 }
 
+/**
+ * Whether the registry of ROOT, a real path, has one of SESSIONS. Nothing of a root runs without
+ * one: a checkout from elsewhere cannot know a session's random ID. A registry behind a symbolic
+ * link counts as none, because the link could lead to any file that has the ID.
+ */
+export function hasSession(root: string, sessions: readonly string[]): boolean {
+  const file = join(root, ".coordination-kit", "registry.json");
+  try {
+    if (realpathSync(file) !== file) {
+      return false;
+    }
+    const registry = readFileSync(file, "utf8");
+    return sessions.some((session) => registry.includes(`"${session}"`));
+  } catch {
+    return false;
+  }
+}
+
 /** The CLI installed in ROOT, whose version the root's files have, else that of the package PKG. */
 export function rootCli(root: string, pkg: string): string {
   const own = join(root, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js");
