@@ -326,6 +326,37 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
   expect(json("../ada/.coordination-kit/workspace.json").root).toBe("../games");
 });
 
+it("finds the workspace of the app's checkout that a command runs in", async () => {
+  const { add, dir, init, root, write } = repositories("games", "ada", "other");
+  await init();
+  await add("ada");
+  const [ada, other] = [join(dir, "ada"), join(dir, "other")];
+  const status = (cwd: string, env: NodeJS.ProcessEnv = {}, ...argv: string[]) =>
+    runCli(cwd, { HOME: dir, PATH: process.env.PATH, ...env }, [
+      ...argv,
+      "--format=json",
+      "status",
+    ]);
+  expect(await status(ada)).toMatchObject({ code: EXIT_OK, json: { root } });
+  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+  git(ada, [...identity, "commit", "-q", "--allow-empty", "-m", "x"]);
+  git(ada, ["worktree", "add", "-q", join(dir, "linked")]);
+  expect(await status(join(dir, "linked"))).toMatchObject({ code: EXIT_OK, json: { root } });
+
+  // A folder below, a checkout without a link and a named folder are no root.
+  for (const [cwd, env, argv, at] of [
+    [join(ada, "docs"), {}, [], join(ada, "docs")],
+    [other, {}, [], other],
+    [ada, { COORDINATION_KIT_ROOT: other }, [], other],
+    [root, {}, ["--root", ada], ada],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop
+    expect((await status(cwd, env, ...argv)).err).toContain(`${at}/coordination-kit.json does not`);
+  }
+  write("coordination-kit.json", "{");
+  expect((await status(ada)).err).toContain('"error":"workspace-unknown"');
+});
+
 it("installs nothing where package.json does not name the kit", async () => {
   const { init, installed, installs, read, root, write } = repositories("games");
   expect((await init()).json).toMatchObject({ app: "games", kit: null });

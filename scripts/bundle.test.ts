@@ -75,6 +75,20 @@ describe("dist/cli.js", () => {
         3,
         "pinned status\n",
       ]);
+      // An app's checkout has the copy of the workspace that its link names.
+      const app = join(base, "app");
+      mkdirSync(join(app, ".git"), { recursive: true });
+      mkdirSync(join(app, ".coordination-kit"));
+      writeFileSync(
+        join(app, ".coordination-kit/workspace.json"),
+        '{"root":"../project","schema":1}',
+      );
+      writeFileSync(
+        join(project, "coordination-kit.json"),
+        '{"apps":{"app":{"path":"../app"}},"schema":3}',
+      );
+      expect(run(app, ["status"])).toEqual([3, "pinned status\n"]);
+      rmSync(join(project, "coordination-kit.json"));
       // Only init of a newer copy runs itself, so that it can upgrade the root.
       const pin = (version: string) =>
         writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));
