@@ -4,10 +4,10 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`. A missing file is an empty registry at revision 0; the first write creates it.
 
-| Field                             | Content                                                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `2`, a non-negative integer incremented on every write, and a UTC timestamp.                                                          |
-| `sessions[]`                      | In joining order: `name`, `crew`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom`, `codexResetFrom` and `hookedAt`. |
+| Field                             | Content                                                                                                                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `2`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                                                      |
+| `sessions[]`                      | In joining order, except that a promoted session comes first in its crew; a crew's first session is its lead: `name`, `crew`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom`, `codexResetFrom` and `hookedAt`. |
 
 - `harness` is `claude`, `codex`, `pi`, `pi-roam` or `vibe`, and `conversation` a canonical UUID. No two
   sessions share a name, or a harness and conversation.
@@ -48,6 +48,7 @@ Configuration and events name crews, never conversation IDs. Only these write th
   recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
 - [`session rebind`](commands.md#session-rebind) moves a Codex session after a proven reset.
 - [`crew leave`](commands.md#crew-leave) removes a session.
+- [`crew promote`](commands.md#crew-promote) moves a session before the others of its crew, which makes it the lead.
 - [`app rename` and `crew rename`](commands.md#app-rename-and-crew-rename) change each session's
   `crew`; [`app retire`](commands.md#app-retire) removes the app's sessions.
 

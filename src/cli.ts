@@ -22,7 +22,13 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { crewJoin, crewLeave, sessionEnd, sessionRebind } from "./commands/store/session.ts";
+import {
+  crewJoin,
+  crewLeave,
+  crewPromote,
+  sessionEnd,
+  sessionRebind,
+} from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -129,6 +135,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "crew join": crewJoin,
   "crew leave": crewLeave,
   "crew list": crewListCommand,
+  "crew promote": crewPromote,
   "crew rename": crewRename,
   "harness extension": harnessExtension,
   init,

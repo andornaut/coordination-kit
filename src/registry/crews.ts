@@ -1,6 +1,7 @@
 // Crews and their sessions in the registry. A session's name is its crew's base, else the lowest
 // free `BASE-N` from 2; the base is the app ID for an app with one crew and `SHORT-CREW` for an app
-// with several. The lead is the crew's longest-joined session: its first in the registry.
+// with several. The lead is the crew's first session in the registry: the first to join, unless
+// another was promoted.
 import { splitCrewKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
@@ -11,7 +12,7 @@ import {
   type SessionRecord,
 } from "./schema.ts";
 
-/** The crew's sessions in joining order; the first is the lead. */
+/** The crew's sessions in registry order; the first is the lead. */
 export function crewSessions(registry: Registry, crew: string): SessionRecord[] {
   return registry.sessions.filter((session) => session.crew === crew);
 }
@@ -19,6 +20,15 @@ export function crewSessions(registry: Registry, crew: string): SessionRecord[] 
 /** The crew's lead, or undefined for a crew without sessions. */
 export function crewLead(registry: Registry, crew: string): SessionRecord | undefined {
   return registry.sessions.find((session) => session.crew === crew);
+}
+
+/** Make the session `name` its crew's lead: move it before the crew's other sessions. */
+export function promoteSession(draft: RegistryDraft, name: string): void {
+  const promoted = draft.sessions.find((session) => session.name === name)!;
+  const others = draft.sessions.filter((session) => session !== promoted);
+  const first = others.findIndex(({ crew }) => crew === promoted.crew);
+  others.splice(first === -1 ? others.length : first, 0, promoted);
+  draft.sessions = others;
 }
 
 export function sessionNamed(registry: Registry, name: string): SessionRecord | undefined {

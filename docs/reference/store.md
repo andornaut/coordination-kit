@@ -169,9 +169,9 @@ A wake carries no message payload: it is a fixed [notice](messages.md#wake-notic
 session to read its inbox, and it grants no authority. A send to one session wakes that session
 alone. Any other wake of a crew, after a send to the crew or an item, an answered or cancelled
 question or a leave, wakes each session of the crew that has messages offered to
-it, once each, in joining order, with the crew probed once for all of them. A message is offered
+it, once each, the lead first, with the crew probed once for all of them. A message is offered
 to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
-session whose state is unknown; else to the longest-joined session that is; else to the
+session whose state is unknown; else to the crew's first session that is, in the order of `crew list`; else to the
 addressee; a message taken by a session that has stopped is offered again. A Claude session
 without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
 with `manual-inbox-required`. A stopped session's wake is `refused` with `session-not-running`.

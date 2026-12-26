@@ -29,7 +29,7 @@ import {
   withStore,
 } from "../../store/testStore.ts";
 import type { Actor } from "../../store/types.ts";
-import { CALLER_UNBOUND, cliAt, refusalLine } from "../../testCli.ts";
+import { CALLER_UNBOUND, cliAt, refusalLine, textAt } from "../../testCli.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
@@ -463,6 +463,85 @@ describe("crew leave", () => {
     });
     expect((await coordinator("crew", "leave", KIT)).json).toMatchObject({ lead: null });
     expect(readRegistry(layout).sessions.filter(({ crew }) => crew === KIT)).toEqual([]);
+  });
+});
+
+describe("crew promote", () => {
+  const leads = (layout: ReturnType<typeof setup>["layout"], crew: string) =>
+    readRegistry(layout)
+      .sessions.filter((session) => session.crew === crew)
+      .map(({ name }) => name);
+
+  it("makes the named session the lead and offers it the crew's untaken messages", async () => {
+    const { codex, kit, layout, operator, tech } = setup();
+    await operator("msg", "send", "--to", KIT, "--body", "Taken.");
+    await kit("msg", "inbox");
+    const sent = await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
+    const { id } = (sent.json as { message: { id: string } }).message;
+    expect(await tech("crew", "promote", "--session", "art-kit-2")).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        crews: [{ crew: KIT, harness: "codex", lead: "art-kit-2", previous: KIT }],
+        schema: 1,
+      },
+    });
+    expect(leads(layout, KIT)).toEqual(["art-kit-2", KIT]);
+    expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
+      messages: [{ id, takenBy: "art-kit-2" }],
+      others: [{ takenBy: KIT }],
+    });
+  });
+
+  it("wakes the new lead for the messages that wait", async () => {
+    const { operator, read } = setup();
+    await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
+    const wakes = () =>
+      read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
+    const before = wakes();
+    await operator("crew", "promote", "--session", "art-kit-2");
+    expect(wakes()).toBe(before + 1);
+  });
+
+  it("promotes the first session of a harness in each crew named and repeats without a write", async () => {
+    const { base, layout, root } = setup();
+    const operator = textAt(root, base, { PATH: process.env.PATH });
+    const promote = () => operator("crew", "promote", KIT, `${GAME}/art`, "--harness", "codex");
+    expect(await promote()).toBe(
+      "art-kit-2 (codex) now leads art-kit instead of art-kit\n" +
+        "archie-art (codex) already leads archies-dog-walks/art\n",
+    );
+    const { revision } = readRegistry(layout);
+    expect(await promote()).toContain("art-kit-2 (codex) already leads art-kit\n");
+    expect(readRegistry(layout).revision).toBe(revision);
+  });
+
+  it("changes no crew when one lacks the harness", async () => {
+    const { layout, operator } = setup();
+    const before = readRegistry(layout);
+    // APP names every crew of the app, and only its crew art has a Codex session.
+    expect(
+      await operator("crew", "promote", KIT, "archies-dog-walks", "--harness", "codex"),
+    ).toMatchObject({
+      code: EXIT_REFUSED,
+      err: expect.stringMatching(
+        /"session-missing","reason":"archies-dog-walks\/\w+ has no codex/u,
+      ),
+    });
+    expect((await operator("crew", "promote", "--session", "nobody")).err).toBe(
+      '{"error":"session-unknown","reason":"nobody"}\n',
+    );
+    expect(readRegistry(layout)).toEqual(before);
+  });
+
+  it.each([
+    [[]],
+    [[KIT]],
+    [["--harness", "codex"]],
+    [[KIT, "--session", KIT]],
+    [[KIT, "--harness", "emacs"]],
+    [["--session", KIT, "--harness", "codex"]],
+  ])("refuses the arguments %j as usage", async (args) => {
+    expect((await setup().operator("crew", "promote", ...args)).code).toBe(EXIT_USAGE);
   });
 });
 

@@ -118,7 +118,7 @@ export function writtenRegistry(layout: Layout): Registry | undefined {
   return value === undefined ? undefined : validateRegistry(undefined, value);
 }
 
-/** The names of the crew's sessions in joining order, as the registry has them now. */
+/** The names of the crew's sessions, the lead first, as the registry has them now. */
 export function crewNames(layout: Layout, crew: string): string[] {
   return crewSessions(readRegistry(layout), crew).map(({ name }) => name);
 }

@@ -9,7 +9,12 @@ import {
   withCauses,
 } from "../core/cli/text.ts";
 import type { storeSessionRebind } from "../store/sessions/rebind.ts";
-import type { JoinOutput, LeaveOutput, storeVibeEnd } from "../store/sessions/service.ts";
+import type {
+  JoinOutput,
+  LeaveOutput,
+  PromoteOutput,
+  storeVibeEnd,
+} from "../store/sessions/service.ts";
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
 import type { CrewList } from "./crewList.ts";
@@ -68,6 +73,16 @@ export function leaveText({ crew, lead, session }: LeaveOutput): string {
     `${session} left ${crew}`,
     lead === null ? "The crew has no sessions now" : `The crew's lead is ${lead}`,
   ]);
+}
+
+export function promoteText({ crews }: PromoteOutput): string {
+  return textOf(
+    crews.map(({ crew, harness, lead, previous }) =>
+      lead === previous
+        ? `${lead} (${harness}) already leads ${crew}`
+        : `${lead} (${harness}) now leads ${crew} instead of ${previous}`,
+    ),
+  );
 }
 
 export function rebindText({

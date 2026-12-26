@@ -240,7 +240,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
 }
 
 /**
- * The crew's sessions in joining order, read when called, and the state of each as read before.
+ * The crew's sessions, the lead first, read when called, and the state of each as read before.
  * A session that left is stopped; one the states lack joined since, and its state is unknown.
  */
 export interface CrewState {

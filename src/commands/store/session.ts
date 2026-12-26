@@ -1,23 +1,25 @@
-// `crew join`, `crew leave`, `session rebind` and `session end`. A refusal prints one stderr line
+// `crew join`, `crew leave`, `crew promote`, `session rebind` and `session end`. A refusal prints one stderr line
 // and exits 3, a transient failure exits 1 and a usage error
 // exits 2.
 import { readFileSync } from "node:fs";
 
+import { resolveTargetList } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import { systemGit } from "../../core/git.ts";
-import { HARNESSES } from "../../registry/schema.ts";
+import { type Harness, HARNESSES } from "../../registry/schema.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
   type JoinOutput,
   storeJoin,
   storeLeave,
+  storePromote,
   storeRecordJoin,
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, required, text, Usage, verbFamily, wellFormed } from "../args.ts";
-import { endText, joinText, leaveText, rebindText } from "../crewText.ts";
+import { endText, joinText, leaveText, promoteText, rebindText } from "../crewText.ts";
 import { type InstructionsRefresh, refreshInstructions } from "../project/instructions.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
@@ -26,7 +28,21 @@ export const JOIN_OPTIONS = {
   harness: { type: "string" },
   "vibe-hook": { type: "boolean" },
 } as const;
+export const PROMOTE_OPTIONS = {
+  harness: { type: "string" },
+  session: { type: "string" },
+} as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
+
+/** The harness that `--harness` names. */
+function harnessName(value: string): Harness {
+  return wellFormed(
+    "--harness",
+    value,
+    (name) => (HARNESSES as readonly string[]).includes(name),
+    HARNESSES.join(", "),
+  ) as Harness;
+}
 
 const joinVerb = verbFamily((io: Io, root: string) => ({
   ...storeContext(io, root),
@@ -62,12 +78,7 @@ export const crewJoin: Handler = joinVerb(
       return storeRecordJoin(context, {
         address,
         conversation: conversationId("--conversation", conversation!),
-        harness: wellFormed(
-          "--harness",
-          harness,
-          (name) => (HARNESSES as readonly string[]).includes(name),
-          HARNESSES.join(", "),
-        ),
+        harness: harnessName(harness),
         version: VERSION,
       });
     }
@@ -101,6 +112,37 @@ export const crewLeave: Handler = storeVerb(
   (context, _values, [name]) => storeLeave(context, name === undefined ? {} : { name }),
   leaveText,
   ["[SESSION]"],
+);
+
+/**
+ * `crew promote --session NAME` makes the session its crew's lead; `crew promote ADDRESS...
+ * --harness HARNESS` does so for the first session of the harness in each crew addressed.
+ */
+export const crewPromote: Handler = storeVerb(
+  "crew promote",
+  PROMOTE_OPTIONS,
+  (context, values, addresses) => {
+    const harness = text(values, "harness");
+    const name = text(values, "session");
+    if ((harness === undefined) === (name === undefined)) {
+      throw new Usage("give --session, or ADDRESS with --harness");
+    }
+    if (name !== undefined) {
+      if (addresses.length > 0) {
+        throw new Usage("--session takes no ADDRESS");
+      }
+      return storePromote(context, { name });
+    }
+    if (addresses.length === 0) {
+      throw new Usage("ADDRESS is required with --harness");
+    }
+    return storePromote(context, {
+      crews: resolveTargetList(context.layout.config.apps, addresses),
+      harness: harnessName(harness!),
+    });
+  },
+  promoteText,
+  ["[ADDRESS...]"],
 );
 
 /** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */

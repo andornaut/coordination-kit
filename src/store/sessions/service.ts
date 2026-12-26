@@ -1,6 +1,6 @@
 // `crew join` adds the calling session to a crew, or resumes its membership, and records its
-// session start; `crew leave` removes a session. Identity comes from the registry: a session is a
-// harness and a conversation ID in one crew.
+// session start; `crew leave` removes a session and `crew promote` changes a crew's lead.
+// Identity comes from the registry: a session is a harness and a conversation ID in one crew.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 
@@ -10,8 +10,10 @@ import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import {
   crewLead,
+  crewSessions,
   moveSession,
   nextSessionName,
+  promoteSession,
   sessionNamed,
   sessionWithConversation,
 } from "../../registry/crews.ts";
@@ -68,6 +70,18 @@ export interface LeaveOutput {
   readonly crew: string;
   /** The crew's lead afterwards, or null. */
   readonly lead: string | null;
+}
+
+/** What `crew promote` prints. */
+export interface PromoteOutput {
+  readonly schema: 1;
+  readonly crews: readonly {
+    readonly crew: string;
+    readonly lead: string;
+    readonly harness: Harness;
+    /** The lead before: the same session when it already led. */
+    readonly previous: string;
+  }[];
 }
 
 type Session = NonNullable<ReturnType<typeof sessionOf>>;
@@ -433,4 +447,60 @@ export async function storeLeave(
     await wakeRecipient({ ...context, store }, record.crew);
   });
   return { crew: record.crew, lead, schema: 1, session: name };
+}
+
+/** The sessions to promote: the named one, or the first of `harness` in each crew. */
+function promoted(
+  crews: Registry,
+  request: { readonly name: string } | { readonly crews: readonly string[]; harness: Harness },
+): SessionRecord[] {
+  if ("name" in request) {
+    const record = sessionNamed(crews, request.name);
+    if (record === undefined) {
+      throw new ReasonedStoreError("session-unknown", request.name);
+    }
+    return [record];
+  }
+  const { harness } = request;
+  return request.crews.map((crew) => {
+    const record = crewSessions(crews, crew).find((session) => session.harness === harness);
+    if (record === undefined) {
+      throw new ReasonedStoreError("session-missing", `${crew} has no ${harness} session`);
+    }
+    return record;
+  });
+}
+
+/**
+ * `crew promote`: make the named session its crew's lead, or in each of `crews` the first session
+ * of `harness`. All crews change or none. The messages the lead is offered go to the new one, which
+ * is woken for them; taken messages, items and questions stay with their session.
+ */
+export async function storePromote(
+  context: StoreServiceContext,
+  request: Parameters<typeof promoted>[1],
+): Promise<PromoteOutput> {
+  const crews = registry(context);
+  const result = promoted(crews, request).map(({ crew, harness, name }) => ({
+    crew,
+    harness,
+    lead: name,
+    previous: crewLead(crews, crew)!.name,
+  }));
+  const changed = result.filter(({ lead, previous }) => lead !== previous);
+  if (changed.length > 0) {
+    await withStore(context, async (store) => {
+      updateRegistry(context.clock, context.layout, crews.revision, (draft) => {
+        for (const { lead } of changed) {
+          promoteSession(draft, lead);
+        }
+      });
+      for (const { crew } of changed) {
+        // One wake at a time, as every command sends them.
+        // eslint-disable-next-line no-await-in-loop
+        await wakeRecipient({ ...context, store }, crew);
+      }
+    });
+  }
+  return { crews: result, schema: 1 };
 }

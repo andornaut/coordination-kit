@@ -363,7 +363,7 @@ sessions, from any harness, join it. A session is a harness and a conversation I
 crew and has a name unique in the root: the crew's base name, else the lowest free `BASE-N` from 2.
 The base is the app ID for an app with one crew and `SHORT-CREW` for an app with several. The name
 stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is the
-longest-joined session; no field stores it. Stopping a session does not remove it, so its next
+session that joined first, unless [`crew promote`](#crew-promote) chose another; its place in the registry records it. Stopping a session does not remove it, so its next
 start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
@@ -449,6 +449,23 @@ may name itself; naming another needs the operator or a session of the app at `.
 `session-running`. The operator must name a session (`session-required`); an unknown name is
 `session-unknown`. A leave that stopped part way finishes when repeated.
 
+### crew promote
+
+```text
+coordination-kit crew promote --session NAME
+coordination-kit crew promote ADDRESS... --harness claude|codex|pi|pi-roam|vibe
+```
+
+Makes a session the lead of its crew. With `--harness`, it promotes the first session of that harness in every
+crew of each app (`APP`) and in each crew (`APP/CREW`) named. Anyone may run it, and the session need not run.
+The JSON is `{schema: 1, crews: [{crew, lead, harness, previous}]}`, where `previous` is the lead before and equals
+`lead` when that session already led.
+
+- The crew's messages that no session has taken are offered to the new lead, which is woken for them. What a session
+  took, its items and its questions stay with it. The former lead comes next after the new one.
+- A crew without a session of the harness is `session-missing` and an unknown session `session-unknown`. Then no crew
+  changes. `registry-conflict` means that the registry changed meanwhile; run the command again.
+
 ### session end
 
 ```text
@@ -485,10 +502,10 @@ unavailable native probe `rebind-native-unavailable` and a changed source
 ### crew list
 
 ```text
-coordination-kit crew list
+coordination-kit crew list [ADDRESS...]
 ```
 
-Prints every configured crew with its launch facts and sessions, from the
+Prints every configured crew, or those of the apps (`APP`) and the crews (`APP/CREW`) named, with its launch facts and sessions, from the
 [registry](registry.md). Needs no session. `revision` is the registry revision. `root` and
 `stateDir`, Coordination Kit's own state folder, are absolute paths with links resolved; other
 kits derive their state folders from `root` as `<root>/.<kit>/`
@@ -503,8 +520,8 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
                       frontend}]}]}
 ```
 
-- `crew` is null for an app's only crew. `base` is the base of its session names. `sessions` is in
-  joining order, so the first is the lead; it is empty for a crew without sessions.
+- `crew` is null for an app's only crew. `base` is the base of its session names. `sessions` has
+  the lead first; it is empty for a crew without sessions.
 - `short` and `name` are the app's configured
   [short and display names](configuration.md#apps-and-crews), each defaulting to its ID.
 - `cwd` is where the crew works, its app's directory in the app's primary checkout

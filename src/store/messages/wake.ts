@@ -1,6 +1,6 @@
 // A durable send may wake its recipient crew with a fixed inbox notice. The wake goes to the
 // session the messages are offered to: the addressee when it is known to run, else the
-// longest-joined session that is, else the addressee; a stopped one leaves the messages waiting.
+// first session of the crew that is, else the addressee; a stopped one leaves the messages waiting.
 // One adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
 // its wake server announces, and Codex through the control socket, into the running turn or the
 // queue.
@@ -132,7 +132,7 @@ interface Planned {
 
 /**
  * The wakes for `crew`, each to one session for the messages offered to it, with the crew probed
- * once: `session` alone, else each session in joining order. A stopped session's wake is refused,
+ * once: `session` alone, else each session, the lead first. A stopped session's wake is refused,
  * so its messages wait. While the workspace pause holds every wake nothing is probed: each
  * session stands in as running, and the guard refuses it. A registry that cannot be read, or a
  * crew without the session, gives one refused wake for the crew's untaken messages.

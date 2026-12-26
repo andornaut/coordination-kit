@@ -8,7 +8,8 @@ registry, so a change applies to the next send.
 A session joins with `crew join`, or a launcher joins it with `crew join --harness --conversation`.
 A Claude `/clear` gives the session a new conversation ID; the session's first command records it
 once the transcript proves the lineage. A session stays a member when it stops, so its next start
-resumes; only `crew leave` removes it. Whether it runs is read from the harness when needed, never
+resumes; only `crew leave` removes it. The first
+to join leads the crew until `crew promote` chooses another, whatever the harness. Whether it runs is read from the harness when needed, never
 stored. `crew list` and `crew check` read the registry and send nothing.
 
 Every crew works in its app's primary checkout on the default branch, and changes are made in a

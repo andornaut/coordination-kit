@@ -10,7 +10,7 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
+import { JOIN_OPTIONS, PROMOTE_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
 import { SUMMARY_CLOSE_OPTIONS, SUMMARY_START_OPTIONS } from "./summary.ts";
 import {
   WORK_BLOCK_OPTIONS,
@@ -145,10 +145,20 @@ export const SPECS = {
     options: {},
     summary: "remove this session, or the named one, from its crew",
   },
+  "crew promote": {
+    forms: [["session"], ["ADDRESS...", "harness"]],
+    options: PROMOTE_OPTIONS,
+    summary:
+      "make a session the lead of its crew; with --harness, the first session of that harness in " +
+      "every crew of each app (APP) and in each crew (APP/CREW) named",
+    values: { harness: "claude|codex|pi|pi-roam|vibe", session: "NAME" },
+  },
   "crew list": {
-    forms: [[]],
+    forms: [["[ADDRESS...]"]],
     options: {},
-    summary: "list every crew with its sessions; needs no session",
+    summary:
+      "list crews with their sessions, each session's harness and which one leads; of every crew, " +
+      "or of the apps (APP) and crews (APP/CREW) named; needs no session",
   },
   "crew check": {
     forms: [["[CREW...]"]],

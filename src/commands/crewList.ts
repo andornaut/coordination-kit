@@ -6,7 +6,7 @@ import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/s
 import type { Frontend } from "../adapters/shared/process.ts";
 import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
-import { splitCrewKey } from "../core/address.ts";
+import { resolveTargetList, splitCrewKey } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { crewKeys } from "../core/configuration/config.ts";
 import { appInstructions, crewInstructions } from "../core/configuration/instructions.ts";
@@ -71,7 +71,7 @@ export interface CrewListEntry {
    * only one. A session's instructions are its app's followed by this file.
    */
   readonly instructions: string | null;
-  /** In joining order: the first is the lead. */
+  /** The lead first. */
   readonly sessions: readonly CrewListSession[];
 }
 
@@ -106,42 +106,49 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
   }
 }
 
-/** Every configured crew with its launch facts and its sessions. */
-function crewList(layout: Layout, registry: Registry, env: NodeJS.ProcessEnv): CrewList {
+/** Each configured crew, or those `addresses` name, with its launch facts and its sessions. */
+function crewList(
+  layout: Layout,
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  addresses: readonly string[],
+): CrewList {
   const root = realpathSync(layout.root);
   const { apps } = layout.config;
   const git = systemGit(env);
   const branches = new Map(listApps(git, layout).map((app) => [app.id, app.branch]));
-  const crews = crewKeys(layout.config)
-    .sort()
-    .map((key): CrewListEntry => {
-      const { app, crew } = splitCrewKey(key);
-      const entry = apps[app]!;
-      return {
-        address: key,
-        app,
-        base: sessionBase(layout.config, key),
-        claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
-        codexNativeCwd: codexNativeDirectory(root, layout.config, key),
-        crew,
-        cwd: crewWorkingDirectory(root, layout.config, key),
-        default: entry.defaultCrew === key,
-        instructions: crewInstructions(root, layout.config, key),
-        sessions: crewSessions(registry, key).map((session, index) => ({
-          clearedFrom: session.clearedFrom ?? [],
-          codexResetFrom: session.codexResetFrom ?? [],
-          conversation: session.conversation,
-          frontend: frontendOf(layout, key, session),
-          harness: session.harness,
-          joinedAt: session.joinedAt,
-          lead: index === 0,
-          name: session.name,
-        })),
-        short: entry.short,
-      };
-    });
+  const keys =
+    addresses.length === 0 ? crewKeys(layout.config).sort() : resolveTargetList(apps, addresses);
+  const listed = new Set(keys.map((key) => splitCrewKey(key).app));
+  const crews = keys.map((key): CrewListEntry => {
+    const { app, crew } = splitCrewKey(key);
+    const entry = apps[app]!;
+    return {
+      address: key,
+      app,
+      base: sessionBase(layout.config, key),
+      claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
+      codexNativeCwd: codexNativeDirectory(root, layout.config, key),
+      crew,
+      cwd: crewWorkingDirectory(root, layout.config, key),
+      default: entry.defaultCrew === key,
+      instructions: crewInstructions(root, layout.config, key),
+      sessions: crewSessions(registry, key).map((session, index) => ({
+        clearedFrom: session.clearedFrom ?? [],
+        codexResetFrom: session.codexResetFrom ?? [],
+        conversation: session.conversation,
+        frontend: frontendOf(layout, key, session),
+        harness: session.harness,
+        joinedAt: session.joinedAt,
+        lead: index === 0,
+        name: session.name,
+      })),
+      short: entry.short,
+    };
+  });
   return {
     apps: Object.keys(apps)
+      .filter((app) => addresses.length === 0 || listed.has(app))
       .sort()
       .map((app) => ({
         app,
@@ -167,6 +174,7 @@ function crewList(layout: Layout, registry: Registry, env: NodeJS.ProcessEnv): C
 export const crewListCommand: Handler = storeVerb(
   "crew list",
   {},
-  ({ env, layout }) => crewList(layout, readRegistry(layout), env),
+  ({ env, layout }, _values, addresses) => crewList(layout, readRegistry(layout), env, addresses),
   crewListText,
+  ["[ADDRESS...]"],
 );

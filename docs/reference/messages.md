@@ -25,8 +25,8 @@ goes to one of:
   caller may send it, also to another session of its own crew. While that session does not run, the
   message waits for it; to reach whoever runs, send to the crew.
 
-When the session a crew or item message is offered to does not run, the longest-joined session
-that runs may take it.
+When the session a crew or item message is offered to does not run, the first session
+of the crew that runs, in the order of `crew list`, may take it.
 
 Each message reports `senderVerification`:
 

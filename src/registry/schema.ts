@@ -1,4 +1,4 @@
-// The registry, schema 2: the sessions of every crew of the root, in joining order. A session is a
+// The registry, schema 2: the sessions of every crew of the root; a crew's first is its lead. A session is a
 // harness and a conversation ID with a name unique in the root. The first session of a crew is its
 // lead. A record never proves that a session runs.
 import { CREW_KEY_PATTERN, RESERVED_CREWS, SLUG } from "../core/address.ts";
@@ -57,7 +57,7 @@ export interface Registry {
   readonly schema: 2;
   readonly revision: number;
   readonly updatedAt: string;
-  /** Every session of the root in joining order. */
+  /** Every session of the root, in joining order apart from promoted ones; a crew's first leads. */
   readonly sessions: readonly SessionRecord[];
 }
 

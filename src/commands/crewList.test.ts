@@ -189,7 +189,20 @@ describe("crew list", () => {
       default: true,
       sessions: [{ conversation: CLAUDE_COORDINATOR, lead: true, name: "game-coordinator" }],
     });
-    expect((await run(crewListCommand, root, "game-coordinator")).code).toBe(2);
+  });
+
+  it("lists only the crews of the apps and the crews named", async () => {
+    const { root } = fixture();
+    const { json } = await run(crewListCommand, root, "archies-dog-walks/tech", "game-coordinator");
+    const names = (rows: Record<string, string>[], key: string) => rows.map((row) => row[key]);
+    expect(names(json.crews, "address")).toEqual(["archies-dog-walks/tech", "game-coordinator"]);
+    expect(names(json.apps, "app")).toEqual(["archies-dog-walks", "game-coordinator"]);
+    const whole = await run(crewListCommand, root, "archies-dog-walks");
+    expect(whole.json.crews.length).toBeGreaterThan(1);
+    expect(await run(crewListCommand, root, "nobody")).toMatchObject({
+      code: 3,
+      err: expect.stringContaining('"address-unknown"'),
+    });
   });
 
   it("reports app and crew instructions in each app's or the top-level root, else null", async () => {

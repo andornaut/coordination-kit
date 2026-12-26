@@ -73,7 +73,7 @@ export function shownRunning(state: RunState): boolean | null {
 
 /**
  * The session a message for `addressee` is offered to and its wake goes to: the addressee when
- * reachable, else the longest-joined reachable one of `sessions`, else the addressee.
+ * reachable, else the first reachable one of `sessions`, else the addressee.
  */
 export function offerTarget(
   sessions: readonly string[],
