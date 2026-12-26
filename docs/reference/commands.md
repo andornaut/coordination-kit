@@ -361,12 +361,12 @@ an unknown app or crew is `address-unknown`, and a root without configuration is
 
 ## Crews and wakes
 
-A crew is an address: an app's only crew, `APP`, or one of several, `APP/CREW`. Any number of
-sessions, from any harness, join it. A session is a harness and a conversation ID, belongs to one
+A crew is an address: an app's only crew, `APP`, or one of several, `APP/CREW`. It has at
+most one session per harness. A session is a harness and a conversation ID, belongs to one
 crew and has a name unique in the root: the crew's base name, else the lowest free `BASE-N` from 2.
 The base is the app ID for an app with one crew and `SHORT-CREW` for an app with several. The name
 stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is the
-session that joined first, unless [`crew promote`](#crew-promote) chose another; its place in the registry records it. Stopping a session does not remove it, so its next
+session that joined first, unless [`crew transfer`](#crew-transfer) chose another; its place in the registry records it. Stopping a session does not remove it, so its next
 start resumes the conversation.
 
 A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
@@ -399,7 +399,7 @@ nothing else, for a session that a launcher joined or whose context was compacte
 ```text
 {schema: 1, joined, crew, session: {name, harness, conversation, lead, joinedAt},
  items: ["APP:WORK_ID"], lost: [{item, session}], counts: {inbox, questions},
- cleared?: {from}, instructions?, next}
+ cleared?: {from}, replaced?: {from}, instructions?, next}
 ```
 
 - `joined` is false when the membership already existed. `counts.inbox` counts the crew's open
@@ -423,6 +423,10 @@ nothing else, for a session that a launcher joined or whose context was compacte
   checkout ([crew directories](configuration.md#crew-directories)), whatever directory it joins
   from.
 - `instructions` is the text of the rules. A join writes no `AGENTS.md`; see [init](#init).
+- A crew has at most one session per harness. A new conversation takes the place of a session on its harness that
+  has stopped: it keeps the session's name, lead, messages, items and questions, and the JSON adds
+  `replaced: {from}`. While the session runs, or a Codex session may run, the join is `session-running`. A Claude
+  session only assumed to run hands over, and its next command is `caller-unbound`.
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
@@ -449,22 +453,21 @@ may name itself; naming another needs the operator or a session of the app at `.
 `session-running`. The operator must name a session (`session-required`); an unknown name is
 `session-unknown`. A leave that stopped part way finishes when repeated.
 
-### crew promote
+### crew transfer
 
 ```text
-coordination-kit crew promote --session NAME
-coordination-kit crew promote ADDRESS... --harness claude|codex|pi|pi-roam|vibe
+coordination-kit crew transfer ADDRESS... --harness claude|codex|pi|pi-roam|vibe
 ```
 
-Makes a session the lead of its crew. With `--harness`, it promotes the first session of that harness in every
-crew of each app (`APP`) and in each crew (`APP/CREW`) named. Anyone may run it, and the session need not run.
-The JSON is `{schema: 1, crews: [{crew, lead, harness, previous}]}`, where `previous` is the lead before and equals
-`lead` when that session already led.
+Makes the session of that harness the lead in every crew of each app (`APP`) and in each crew (`APP/CREW`) named.
+Anyone may run it, and the session need not run. The JSON is
+`{schema: 1, crews: [{crew, lead, harness, previous}]}`, where `previous` is the lead before and equals `lead` when
+that session already led.
 
 - The crew's messages that no session has taken are offered to the new lead, which is woken for them. What a session
   took, its items and its questions stay with it. The former lead comes next after the new one.
-- A crew without a session of the harness is `session-missing` and an unknown session `session-unknown`. Then no crew
-  changes. `registry-conflict` means that the registry changed meanwhile; run the command again.
+- A crew without a session of the harness is `session-missing`. Then no crew changes.
+  `registry-conflict` means that the registry changed meanwhile; run the command again.
 
 ### session end
 
@@ -814,7 +817,7 @@ Stores a message for a crew, an item or one session, then attempts its wake.
 
 - `--to` takes one crew, as [addresses](#addresses) define it, or `APP:WORK_ID` for the crew that
   owns the open item. `--session` takes one session of any crew, as `crew list` prints it. `--to`
-  with `--harness` takes the crew's first session of that harness, and is refused with `session-missing` when it has
+  with `--harness` takes the crew's session on that harness, and is refused with `session-missing` when it has
   none. The message records `session` and `item`.
 - The sender is the calling session's crew, the operator at a plain shell, or the address `--from`
   names, which need not be configured or registered: a configured app's address must name one of its

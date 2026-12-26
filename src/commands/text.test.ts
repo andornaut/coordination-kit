@@ -29,7 +29,7 @@ function setup() {
     coordinator: as({ CLAUDE_CODE_SESSION_ID: COORDINATOR }),
     operator: as({}),
     root,
-    stranger: as({ CLAUDE_CODE_SESSION_ID: STRANGER }),
+    stranger: as({ PI_SESSION_ID: STRANGER }),
     tech: as({ CLAUDE_CODE_SESSION_ID: TECH }),
   };
 }
@@ -110,14 +110,14 @@ describe("text output", () => {
     );
     const crews = await operator("crew", "list");
     expect(crews).toContain(
-      `- ${TECH_CREW}, default: archie-tech (claude, lead), archie-tech-2 (claude)\n`,
+      `- ${TECH_CREW}, default: archie-tech (claude, lead), archie-tech-2 (pi)\n`,
     );
     expect(crews).not.toMatch(UUID);
     // The Codex crew's control socket is down, so only the Claude crews pass.
     const checked = await operator("crew", "check", TECH_CREW);
     // A warning prints in the shape of a problem of `check`, with its code, before the count.
     expect(checked).toMatch(
-      /\nwarning: archie-tech: [^\n]+ \(conversation-[a-z]+\)\n(?:warning: [^\n]+\n)*\d warnings in 2 sessions\n$/u,
+      /\nwarning: archie-tech: [^\n]+ \(conversation-[a-z]+\)\n(?:warning: [^\n]+\n)*\d warnings? in 2 sessions\n$/u,
     );
     expect(checked).toContain(`- archie-tech of ${TECH_CREW}, claude, stopped\n`);
     expect(await operator("wake", "pause")).toBe(

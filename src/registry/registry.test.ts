@@ -91,7 +91,8 @@ describe("validateRegistry", () => {
     const valid = registry(session, {
       ...session,
       conversation: CLAUDE_COORDINATOR,
-      name: "archie-tech-2",
+      crew: "archies-dog-walks/art",
+      name: "archie-art",
     });
     expect(validateRegistry(layout.config, valid)).toEqual(valid);
     expect(() =>
@@ -100,6 +101,12 @@ describe("validateRegistry", () => {
     expect(() =>
       validateRegistry(layout.config, registry(session, { ...session, name: "other" })),
     ).toThrow("/sessions/1/conversation: is the conversation of another session");
+    expect(() =>
+      validateRegistry(
+        layout.config,
+        registry(session, { ...session, conversation: CLAUDE_COORDINATOR, name: "other" }),
+      ),
+    ).toThrow("/sessions/1/harness: archies-dog-walks/tech has another claude session");
     // The same ID on another harness is another conversation.
     expect(
       validateRegistry(
@@ -185,10 +192,11 @@ describe("updateRegistry", () => {
 
   it("serializes concurrent writers in separate processes without losing an update", async () => {
     const layout = setup();
+    const joined = Date.parse(readRegistry(layout).sessions[0]!.joinedAt);
     const writers = 6;
     const rounds = 5;
     const body = `
-const [root, id, rounds] = process.argv.slice(1);
+const [root, rounds] = process.argv.slice(1);
 const clock = () => new Date("2026-11-04T05:00:00.000Z");
 const layout = loadLayout(root);
 for (let round = 0; round < Number(rounds); round += 1) {
@@ -196,10 +204,9 @@ for (let round = 0; round < Number(rounds); round += 1) {
     const current = registry.readRegistry(layout);
     try {
       registry.updateRegistry(clock, layout, current.revision, (draft) => {
-        const n = String(Number(id) * 100 + round).padStart(8, "0");
-        draft.sessions.push({
-          conversation: \`00000000-0000-4000-8000-ffff\${n}\`, crew: "game-kit",
-          harness: "claude", joinedAt: "2026-11-04T05:00:00.000Z", name: \`w\${id}-\${round}\` });
+        // Each update adds a second, so a lost one shows in the sum.
+        const [session] = draft.sessions;
+        session.joinedAt = new Date(Date.parse(session.joinedAt) + 1000).toISOString();
       });
       break;
     } catch (error) {
@@ -208,14 +215,12 @@ for (let round = 0; round < Number(rounds); round += 1) {
   }
 }`;
     const results = await Promise.all(
-      Array.from({ length: writers }, (_, id) =>
-        runChild(body, [layout.root, String(id), String(rounds)]),
-      ),
+      Array.from({ length: writers }, () => runChild(body, [layout.root, String(rounds)])),
     );
     expect(results.every((result) => result.code === 0)).toBe(true);
     const registry = readRegistry(layout);
     expect(registry.revision).toBe(1 + writers * rounds);
-    expect(registry.sessions).toHaveLength(3 + writers * rounds);
+    expect(Date.parse(registry.sessions[0]!.joinedAt) - joined).toBe(writers * rounds * 1000);
   });
 
   it("keeps the previous registry when a writer dies between the synced write and the rename", async () => {

@@ -10,7 +10,7 @@ import {
   splitCrewKey,
 } from "../core/address.ts";
 import { type Layout, rootApp } from "../core/configuration/layout.ts";
-import { crewSessions } from "../registry/crews.ts";
+import { sessionOnHarness } from "../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { DetailedStoreError, ReasonedStoreError, StoreError } from "./types.ts";
 
@@ -82,9 +82,9 @@ export function registeredRecipient(
   return refusing(code, () => resolveRecipient(layout.config.apps, value));
 }
 
-/** The session that a crew and a harness name together: the crew's first of that harness. */
+/** The one session that a crew and a harness name together. */
 export function harnessSession(registry: Registry, crew: string, harness: Harness): SessionRecord {
-  const record = crewSessions(registry, crew).find((session) => session.harness === harness);
+  const record = sessionOnHarness(registry, crew, harness);
   if (record === undefined) {
     throw new ReasonedStoreError("session-missing", `${crew} has no ${harness} session`);
   }

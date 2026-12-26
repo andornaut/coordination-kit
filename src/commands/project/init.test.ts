@@ -587,7 +587,9 @@ describe("standalone crew join", () => {
       code: EXIT_OK,
       json: { session: { harness: "claude", name: "sample-reviewer" } },
     });
-    expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
+    expect(
+      await joiner(root, { CLAUDE_CODE_SESSION_ID: OTHER })("sample/maintainer"),
+    ).toMatchObject({
       code: EXIT_OK,
       json: { joined: true, session: { lead: false, name: "sample-maintainer-2" } },
     });

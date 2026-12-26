@@ -12,7 +12,7 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import { JOIN_OPTIONS, PROMOTE_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
+import { JOIN_OPTIONS, REBIND_OPTIONS } from "./store/session.ts";
 import { SUMMARY_CLOSE_OPTIONS, SUMMARY_START_OPTIONS } from "./summary.ts";
 import {
   WORK_BLOCK_OPTIONS,
@@ -77,8 +77,8 @@ export const SPECS = {
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your crew, the operator or --from to a crew, an item or one session, " +
-      "then attempt its wake; --to with --harness means the crew's first " +
-      "session of that harness; --fyi marks it as information only, which wakes nobody and closes " +
+      "then attempt its wake; --to with --harness means the crew's " +
+      "session on that harness; --fyi marks it as information only, which wakes nobody and closes " +
       "when read; --workspace sends to the root at PATH on this machine, by default to the " +
       "default crew of its app at the root; --body-file - reads stdin; exit 3 is a permanent refusal",
     values: {
@@ -150,7 +150,8 @@ export const SPECS = {
     ],
     options: JOIN_OPTIONS,
     summary:
-      "join this session to a crew or resume its membership, record its start and print the rules " +
+      "join this session to a crew, which has one session per harness, or resume its membership, " +
+      "record its start and print the rules " +
       "for its work; with --harness and --conversation, join another session; --instructions " +
       "prints only the rules",
     values: { conversation: "ID", harness: HARNESS_NAMES },
@@ -160,13 +161,13 @@ export const SPECS = {
     options: {},
     summary: "remove this session, or the named one, from its crew",
   },
-  "crew promote": {
-    forms: [["session"], ["ADDRESS...", "harness"]],
-    options: PROMOTE_OPTIONS,
+  "crew transfer": {
+    forms: [["ADDRESS...", "harness"]],
+    options: HARNESS_OPTIONS,
     summary:
-      "make a session the lead of its crew; with --harness, the first session of that harness in " +
-      "every crew of each app (APP) and in each crew (APP/CREW) named",
-    values: { harness: HARNESS_NAMES, session: "NAME" },
+      "make the session of a harness the lead in every crew of each app (APP) and in each crew " +
+      "(APP/CREW) named",
+    values: { harness: HARNESS_NAMES },
   },
   "crew list": {
     forms: [["[ADDRESS...]", "harness?"]],

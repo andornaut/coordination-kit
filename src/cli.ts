@@ -28,7 +28,7 @@ import {
 import {
   crewJoin,
   crewLeave,
-  crewPromote,
+  crewTransfer,
   sessionEnd,
   sessionRebind,
 } from "./commands/store/session.ts";
@@ -138,8 +138,8 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "crew join": crewJoin,
   "crew leave": crewLeave,
   "crew list": crewListCommand,
-  "crew promote": crewPromote,
   "crew rename": crewRename,
+  "crew transfer": crewTransfer,
   "harness extension": harnessExtension,
   init,
   "msg close": msgClose,

@@ -13,15 +13,14 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 | Crew      | A lasting position within one app, with its own inbox and work items. It is addressed as `APP` or `APP/CREW`, the one address shape that every command takes.                                           | [coordination](coordination.md)                            |
 | Role      | What a crew is responsible for. An app's only crew covers the whole app; with several crews, each has one role, such as `build` or `review`. A role is not configured apart from its crew.              | [coordination](coordination.md)                            |
 | Session   | A conversation of one harness, such as Claude or Codex. It acts as the one crew it joined; a plain shell is the operator.                                                                               | [coordination](coordination.md), [registry](registry.md)   |
-| Lead      | The session that receives what is addressed to its crew: the first to join, unless another was promoted, whatever its harness. Messages about an item go to the session that works on it instead.       | [registry](registry.md)                                    |
+| Lead      | The session that receives what is addressed to its crew: the first to join, unless `crew transfer` chose another harness. Messages about an item go to the session that works on it instead.            | [registry](registry.md)                                    |
 | Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                                                           | [registry](registry.md)                                    |
 | Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                 | [messages](messages.md), [work protocol](work-protocol.md) |
 | Message   | A message the recipient takes from its inbox and closes once handled. Taking records delivery; handling is recorded separately.                                                                         | [messages](messages.md)                                    |
 | Wake      | A notice without a payload that prompts a recipient to read its inbox.                                                                                                                                  | [messages](messages.md)                                    |
 | Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                        | [work protocol](work-protocol.md)                          |
 
-A workspace has one or more apps, an app has one or more crews, and a crew has any number of sessions, from any
-harness:
+A workspace has one or more apps, an app has one or more crews, and a crew has at most one session per harness:
 
 ```text
 workspace
@@ -45,11 +44,10 @@ Each command is a noun and a verb:
 | Give an app another role, or rename one                       | `crew add`, `crew rename`                        |
 | Add a session to a crew, or remove it                         | `crew join`, `crew leave`                        |
 | See the crews of app X, their sessions and what harness leads | `crew list X`                                    |
-| Make the Claude session lead app X, in every role             | `crew promote X --harness claude`                |
-| Make the Claude session lead role Y of app X                  | `crew promote X/Y --harness claude`              |
+| Move the lead of app X to Claude, in every role               | `crew transfer X --harness claude`               |
+| Move the lead of role Y of app X to Claude                    | `crew transfer X/Y --harness claude`             |
 | Message the Claude session of role Y of app X                 | `msg send --to X/Y --harness claude --body TEXT` |
 | See every Codex session                                       | `crew list --harness codex`                      |
-| Make one session lead its crew                                | `crew promote --session NAME`                    |
 
 ## Where records live
 

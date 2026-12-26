@@ -224,10 +224,10 @@ describe("wake targets", () => {
   const SECOND = uuid(200);
   const asker = { conversation: SECOND, crew: TECH_CREW, session: TECH_2 };
 
-  /** Two Claude sessions of the tech crew; `running` start their wake servers. */
+  /** A Claude and a Pi session of the tech crew; `running` start their wake servers. */
   async function crew(...running: string[]) {
     const fixture = storeFixture((sessions) => {
-      sessions.push({ conversation: SECOND, crew: TECH_CREW });
+      sessions.push({ conversation: SECOND, crew: TECH_CREW, harness: "pi" });
     });
     for (const session of running) {
       // eslint-disable-next-line no-await-in-loop

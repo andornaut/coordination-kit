@@ -150,7 +150,8 @@ evidence), `ck status ADDRESS` (pending questions and unread messages) and the r
 blocked items. Record a blocker with `ck work block ID --reason TEXT` so the next session finds it.
 
 `crew join` refuses a plain shell with `session-required` and a member of another crew with
-`session-in-crew`. A crew takes any number of sessions; `ck crew leave SESSION` removes one that
+`session-in-crew`. A crew has one session per harness: a new conversation takes the place of a stopped
+one, and is refused with `session-running` while the other runs. `ck crew leave SESSION` removes a session that
 should not return.
 
 ### Join an existing workspace

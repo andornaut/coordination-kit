@@ -57,7 +57,7 @@ export interface Registry {
   readonly schema: 2;
   readonly revision: number;
   readonly updatedAt: string;
-  /** Every session of the root, in joining order apart from promoted ones; a crew's first leads. */
+  /** Every session of the root, in joining order, except that a crew's lead comes first in it. */
   readonly sessions: readonly SessionRecord[];
 }
 
@@ -123,6 +123,7 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
   if (checkArray(issues, "/sessions", {}, value.sessions)) {
     const names = new Set<string>();
     const conversations = new Set<string>();
+    const places = new Set<string>();
     value.sessions.forEach((session, index) => {
       const at = `/sessions/${index}`;
       if (!checkSession(issues, at, session)) {
@@ -137,6 +138,11 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
         issues.add(`${at}/conversation`, "is the conversation of another session");
       }
       conversations.add(key);
+      const place = `${session.crew} ${session.harness}`;
+      if (places.has(place)) {
+        issues.add(`${at}/harness`, `${session.crew} has another ${session.harness} session`);
+      }
+      places.add(place);
     });
   }
   return issues.list.length === 0;

@@ -1,5 +1,5 @@
 // `crew join` adds the calling session to a crew, or resumes its membership, and records its
-// session start; `crew leave` removes a session and `crew promote` changes a crew's lead.
+// session start; `crew leave` removes a session and `crew transfer` changes a crew's lead.
 // Identity comes from the registry: a session is a harness and a conversation ID in one crew.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -10,10 +10,11 @@ import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import {
   crewLead,
+  makeLead,
   moveSession,
   nextSessionName,
-  promoteSession,
   sessionNamed,
+  sessionOnHarness,
   sessionWithConversation,
 } from "../../registry/crews.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -33,7 +34,7 @@ import {
   type SessionActor,
   sessionOf,
 } from "./identity.ts";
-import { knownToRun, sessionStates } from "./running.ts";
+import { knownToRun, reachable, sessionStates } from "./running.ts";
 import { recordSession, writeRegistry } from "./sessions.ts";
 
 /** A session as `crew join` prints it. */
@@ -58,6 +59,8 @@ export interface JoinOutput {
   readonly counts: { readonly inbox: number; readonly questions: number };
   /** Present when this join moved a Claude or Vibe session to its cleared conversation. */
   readonly cleared?: { readonly from: string };
+  /** Present when this join took the place of a stopped session's conversation. */
+  readonly replaced?: { readonly from: string };
   /** The next command: read the inbox, else answer the questions, else show the first item. */
   readonly next: string | null;
 }
@@ -71,8 +74,8 @@ export interface LeaveOutput {
   readonly lead: string | null;
 }
 
-/** What `crew promote` prints. */
-export interface PromoteOutput {
+/** What `crew transfer` prints. */
+export interface TransferOutput {
   readonly schema: 1;
   readonly crews: readonly {
     readonly crew: string;
@@ -119,33 +122,61 @@ function refuseOtherCrew(existing: SessionRecord | undefined, crew: string | nul
   }
 }
 
+/** Remove a session's wake files. */
+function removeWakeFiles(context: StoreServiceContext, name: string): void {
+  for (const path of sessionWakeFiles(context.layout, name)) {
+    rmSync(path, { force: true });
+  }
+}
+
 /**
- * Append a new session of `crew` for `harness` and `conversation`. Other sessions may have joined
- * since the registry was read, so only one with the same conversation is `registry-conflict`. The
- * registry is the first state a root gets, so state Git does not ignore is refused before it.
+ * Give `conversation` the crew's one place on `harness`. A session that has it and runs, or may run,
+ * is `session-running`. One that stopped, or is only assumed to run, hands over: the conversation
+ * takes its name, and with it its messages, items and questions. Other sessions may have joined
+ * since the registry was read, so only a change of this place is `registry-conflict`. The registry
+ * is the first state a root gets, so state Git does not ignore is refused before it.
  */
-function addSession(
+async function addSession(
   context: StoreServiceContext,
+  crews: Registry,
   crew: string,
-  harness: Harness,
-  conversation: string,
-): { readonly next: Registry; readonly name: string } {
+  { conversation, harness }: { readonly conversation: string; readonly harness: Harness },
+): Promise<{ next: Registry; name: string; replaced?: { from: string } }> {
   requireIgnoredState(context, context.layout);
+  const holder = sessionOnHarness(crews, crew, harness);
+  if (holder !== undefined) {
+    if (reachable((await sessionStates(context, [holder])).get(holder.name)!)) {
+      throw new ReasonedStoreError(
+        "session-running",
+        `${holder.name} is the ${harness} session of ${crew}, which has one per harness; ` +
+          "end it first or join another crew",
+      );
+    }
+    // Before the registry names the new conversation, whose wake server writes them again.
+    removeWakeFiles(context, holder.name);
+  }
   let name = "";
   const next = updateRegistry(context.clock, context.layout, null, (draft) => {
-    if (sessionWithConversation(draft as Registry, harness, conversation) !== undefined) {
+    const current = sessionOnHarness(draft, crew, harness);
+    if (
+      current?.conversation !== holder?.conversation ||
+      sessionWithConversation(draft as Registry, harness, conversation) !== undefined
+    ) {
       throw new StoreError("registry-conflict");
     }
-    name = nextSessionName(draft as Registry, context.layout.config, crew);
-    draft.sessions.push({
-      conversation,
-      crew,
-      harness,
-      joinedAt: context.clock().toISOString(),
-      name,
-    });
+    name = current?.name ?? nextSessionName(draft as Registry, context.layout.config, crew);
+    const record = { conversation, crew, harness, joinedAt: context.clock().toISOString(), name };
+    if (current === undefined) {
+      draft.sessions.push(record);
+    } else {
+      draft.sessions[draft.sessions.indexOf(current)] = record;
+    }
   });
-  return { name, next };
+  return {
+    name,
+    next,
+    ...(holder === undefined ? {} : { replaced: { from: holder.conversation } }),
+  };
 }
 
 /**
@@ -222,7 +253,8 @@ export function storeVibeEnd(context: StoreServiceContext, address: string, raw:
  *   A Claude session cleared from a session's conversation is that session from its first command
  *   (see `registry`); when that command is this join, the output has `cleared`.
  * - A Vibe clear start moves the session the previous marker names, with `cleared`.
- * - Otherwise the session joins the addressed crew under the next free name, or without an
+ * - Otherwise the session joins the addressed crew as its one session on the harness, in the place
+ *   of one that stopped (see `addSession`), or without an
  *   address is `caller-unbound`.
  */
 export async function storeJoin(
@@ -277,8 +309,8 @@ export async function storeJoin(
   if (target === null) {
     throw callerUnbound();
   }
-  const { name, next } = addSession(context, target, session.harness, session.conversation);
-  return startSession(context, next, name, request, { joined: true });
+  const added = await addSession(context, crews, target, session);
+  return startSession(context, added.next, added.name, request, joinedAs(added));
 }
 
 /**
@@ -306,13 +338,18 @@ function orientation(store: Store, actor: SessionActor, members: CrewState) {
   return { counts, items, lost, next };
 }
 
+/** What a join reports of a session `addSession` added. */
+function joinedAs({ replaced }: { readonly replaced?: { readonly from: string } }) {
+  return { joined: true, ...(replaced === undefined ? {} : { replaced }) };
+}
+
 /** Record a `session.started` event for the named session and print its orientation. */
 async function startSession(
   context: StoreServiceContext,
   current: Registry,
   name: string,
   request: { readonly version: string; readonly vibeHook?: boolean },
-  change: { readonly joined: boolean; readonly cleared?: { readonly from: string } },
+  change: Pick<JoinOutput, "cleared" | "joined" | "replaced">,
 ): Promise<JoinOutput> {
   // The first start hook of a Vibe session shows that its conversation exists.
   const crews =
@@ -341,6 +378,7 @@ async function startSession(
     );
     return {
       ...(change.cleared === undefined ? {} : { cleared: change.cleared }),
+      ...(change.replaced === undefined ? {} : { replaced: change.replaced }),
       crew: record.crew,
       joined: change.joined,
       schema: 1 as const,
@@ -374,15 +412,8 @@ export async function storeRecordJoin(
   if (existing !== undefined) {
     return startSession(context, crews, existing.name, request, { joined: false });
   }
-  const { name, next } = addSession(context, crew, harness, conversation);
-  return startSession(context, next, name, request, { joined: true });
-}
-
-/** Remove a session's wake files. */
-function removeWakeFiles(context: StoreServiceContext, name: string): void {
-  for (const path of sessionWakeFiles(context.layout, name)) {
-    rmSync(path, { force: true });
-  }
+  const added = await addSession(context, crews, crew, { conversation, harness });
+  return startSession(context, added.next, added.name, request, joinedAs(added));
 }
 
 /**
@@ -443,36 +474,21 @@ export async function storeLeave(
   return { crew: record.crew, lead, schema: 1, session: name };
 }
 
-/** The sessions to promote: the named one, or the first of `harness` in each crew. */
-function promoted(
-  crews: Registry,
-  request: { readonly name: string } | { readonly crews: readonly string[]; harness: Harness },
-): SessionRecord[] {
-  if ("name" in request) {
-    const record = sessionNamed(crews, request.name);
-    if (record === undefined) {
-      throw new ReasonedStoreError("session-unknown", request.name);
-    }
-    return [record];
-  }
-  const { harness } = request;
-  return request.crews.map((crew) => harnessSession(crews, crew, harness));
-}
-
 /**
- * `crew promote`: make the named session its crew's lead, or in each of `crews` the first session
- * of `harness`. All crews change or none. The messages the lead is offered go to the new one, which
- * is woken for them; taken messages, items and questions stay with their session.
+ * `crew transfer`: make the session of `harness` the lead in each of `crews`. All crews change or
+ * none. The messages the lead is offered go to the new one, which is woken for them; taken
+ * messages, items and questions stay with their session.
  */
-export async function storePromote(
+export async function storeTransfer(
   context: StoreServiceContext,
-  request: Parameters<typeof promoted>[1],
-): Promise<PromoteOutput> {
+  request: { readonly crews: readonly string[]; readonly harness: Harness },
+): Promise<TransferOutput> {
   const crews = registry(context);
-  const result = promoted(crews, request).map(({ crew, harness, name }) => ({
+  const { harness } = request;
+  const result = request.crews.map((crew) => ({
     crew,
     harness,
-    lead: name,
+    lead: harnessSession(crews, crew, harness).name,
     previous: crewLead(crews, crew)!.name,
   }));
   const changed = result.filter(({ lead, previous }) => lead !== previous);
@@ -480,7 +496,7 @@ export async function storePromote(
     await withStore(context, async (store) => {
       updateRegistry(context.clock, context.layout, crews.revision, (draft) => {
         for (const { lead } of changed) {
-          promoteSession(draft, lead);
+          makeLead(draft, lead);
         }
       });
       for (const { crew } of changed) {

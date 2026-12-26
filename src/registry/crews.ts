@@ -1,7 +1,7 @@
 // Crews and their sessions in the registry. A session's name is its crew's base, else the lowest
 // free `BASE-N` from 2; the base is the app ID for an app with one crew and `SHORT-CREW` for an app
 // with several. The lead is the crew's first session in the registry: the first to join, unless
-// another was promoted.
+// `crew transfer` chose another.
 import { splitCrewKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
@@ -23,11 +23,11 @@ export function crewLead(registry: Registry, crew: string): SessionRecord | unde
 }
 
 /** Make the session `name` its crew's lead: move it before the crew's other sessions. */
-export function promoteSession(draft: RegistryDraft, name: string): void {
-  const promoted = draft.sessions.find((session) => session.name === name)!;
-  const others = draft.sessions.filter((session) => session !== promoted);
-  const first = others.findIndex(({ crew }) => crew === promoted.crew);
-  others.splice(first === -1 ? others.length : first, 0, promoted);
+export function makeLead(draft: RegistryDraft, name: string): void {
+  const lead = draft.sessions.find((session) => session.name === name)!;
+  const others = draft.sessions.filter((session) => session !== lead);
+  const first = others.findIndex(({ crew }) => crew === lead.crew);
+  others.splice(first === -1 ? others.length : first, 0, lead);
   draft.sessions = others;
 }
 
@@ -44,6 +44,15 @@ export function sessionWithConversation(
   return registry.sessions.find(
     (session) => session.harness === harness && session.conversation === conversation,
   );
+}
+
+/** The crew's session on `harness`: a crew has at most one per harness. */
+export function sessionOnHarness<T extends Registry | RegistryDraft>(
+  registry: T,
+  crew: string,
+  harness: Harness,
+): T["sessions"][number] | undefined {
+  return registry.sessions.find((session) => session.crew === crew && session.harness === harness);
 }
 
 /** The base of a crew's session names. */

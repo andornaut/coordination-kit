@@ -1,4 +1,4 @@
-// `crew join`, `crew leave`, `crew promote`, `session rebind` and `session end`. A refusal prints one stderr line
+// `crew join`, `crew leave`, `crew transfer`, `session rebind` and `session end`. A refusal prints one stderr line
 // and exits 3, a transient failure exits 1 and a usage error
 // exits 2.
 import { readFileSync } from "node:fs";
@@ -11,13 +11,21 @@ import {
   type JoinOutput,
   storeJoin,
   storeLeave,
-  storePromote,
   storeRecordJoin,
+  storeTransfer,
   storeVibeEnd,
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
-import { conversationId, harnessName, required, text, Usage, verbFamily } from "../args.ts";
-import { endText, joinText, leaveText, promoteText, rebindText } from "../crewText.ts";
+import {
+  conversationId,
+  HARNESS_OPTIONS,
+  harnessName,
+  required,
+  text,
+  Usage,
+  verbFamily,
+} from "../args.ts";
+import { endText, joinText, leaveText, rebindText, transferText } from "../crewText.ts";
 import { JOIN_INSTRUCTIONS } from "../joinInstructions.ts";
 import { storeVerb } from "./context.ts";
 
@@ -26,10 +34,6 @@ export const JOIN_OPTIONS = {
   harness: { type: "string" },
   instructions: { type: "boolean" },
   "vibe-hook": { type: "boolean" },
-} as const;
-export const PROMOTE_OPTIONS = {
-  harness: { type: "string" },
-  session: { type: "string" },
 } as const;
 export const REBIND_OPTIONS = { from: { type: "string" }, to: { type: "string" } } as const;
 
@@ -92,35 +96,17 @@ export const crewLeave: Handler = storeVerb(
   ["[SESSION]"],
 );
 
-/**
- * `crew promote --session NAME` makes the session its crew's lead; `crew promote ADDRESS...
- * --harness HARNESS` does so for the first session of the harness in each crew addressed.
- */
-export const crewPromote: Handler = storeVerb(
-  "crew promote",
-  PROMOTE_OPTIONS,
-  (context, values, addresses) => {
-    const harness = text(values, "harness");
-    const name = text(values, "session");
-    if ((harness === undefined) === (name === undefined)) {
-      throw new Usage("give --session, or ADDRESS with --harness");
-    }
-    if (name !== undefined) {
-      if (addresses.length > 0) {
-        throw new Usage("--session takes no ADDRESS");
-      }
-      return storePromote(context, { name });
-    }
-    if (addresses.length === 0) {
-      throw new Usage("ADDRESS is required with --harness");
-    }
-    return storePromote(context, {
+/** `crew transfer ADDRESS... --harness HARNESS`: the harness's session leads each crew addressed. */
+export const crewTransfer: Handler = storeVerb(
+  "crew transfer",
+  HARNESS_OPTIONS,
+  (context, values, addresses) =>
+    storeTransfer(context, {
       crews: resolveTargetList(context.layout.config.apps, addresses),
-      harness: harnessName(harness!),
-    });
-  },
-  promoteText,
-  ["[ADDRESS...]"],
+      harness: harnessName(required(values, "harness")),
+    }),
+  transferText,
+  ["ADDRESS..."],
 );
 
 /** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */

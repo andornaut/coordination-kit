@@ -4,8 +4,8 @@ import type { storeSessionRebind } from "../store/sessions/rebind.ts";
 import type {
   JoinOutput,
   LeaveOutput,
-  PromoteOutput,
   storeVibeEnd,
+  TransferOutput,
 } from "../store/sessions/service.ts";
 import type { CrewAddOutput } from "./crewAdd.ts";
 import type { CrewCheck } from "./crewCheck.ts";
@@ -14,7 +14,8 @@ import type { RenameOutput } from "./rename.ts";
 import type { RetireOutput } from "./retire.ts";
 
 export function joinText(result: JoinOutput & { readonly instructions?: string }): string {
-  const { cleared, counts, crew, instructions, items, joined, lost, next, session } = result;
+  const { cleared, counts, crew, instructions, items, joined, lost, next, replaced, session } =
+    result;
   const open = [
     ...(counts.inbox === 0 ? [] : [counted(counts.inbox, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
@@ -22,6 +23,11 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
   return textOf([
     `${joined ? "Joined" : "Already a member of"} ${crew} as ${session.name}${session.lead ? ", its lead" : ""}`,
     ...(cleared === undefined ? [] : ["The session continues after /clear"]),
+    ...(replaced === undefined
+      ? []
+      : [
+          `It replaces the earlier ${session.harness} conversation and keeps its messages and items`,
+        ]),
     ...(open.length === 0 ? [] : [`Waiting: ${open.join(", ")}`]),
     ...(items.length === 0 ? [] : [`Your work items: ${items.join(", ")}`]),
     ...lost.map((entry) => `${entry.session} took over ${entry.item}`),
@@ -39,7 +45,7 @@ export function leaveText({ crew, lead, session }: LeaveOutput): string {
   ]);
 }
 
-export function promoteText({ crews }: PromoteOutput): string {
+export function transferText({ crews }: TransferOutput): string {
   return textOf(
     crews.map(({ crew, harness, lead, previous }) =>
       lead === previous

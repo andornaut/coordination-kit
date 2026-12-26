@@ -468,7 +468,7 @@ describe("crew leave", () => {
 });
 
 describe("msg send --harness", () => {
-  it("sends to the crew's first session of the harness, whichever leads", async () => {
+  it("sends to the crew's session on the harness, whichever leads", async () => {
     const { codex, kit, operator } = setup();
     const send = (...to: string[]) => operator("msg", "send", ...to, "--body", "Hello.");
     expect((await send("--to", KIT, "--harness", "codex")).json).toMatchObject({
@@ -497,19 +497,52 @@ describe("msg send --harness", () => {
   });
 });
 
-describe("crew promote", () => {
+describe("one session per harness", () => {
+  it("gives a new conversation the place of a stopped session, with what it had", async () => {
+    const { claude, kit, layout, operator } = setup();
+    await operator("msg", "send", "--to", KIT, "--body", "Taken.");
+    await operator("msg", "send", "--session", KIT, "--body", "For you.");
+    await kit("msg", "inbox");
+    await kit("question", "open", "--title", "Ship it?");
+    const before = readRegistry(layout).sessions.map(({ name }) => name);
+    const next = claude(STRANGER);
+    expect((await next("crew", "join", KIT)).json).toMatchObject({
+      counts: { inbox: 2, questions: 1 },
+      joined: true,
+      replaced: { from: KIT_CLAUDE },
+      session: { conversation: STRANGER, lead: true, name: KIT },
+    });
+    expect(readRegistry(layout).sessions.map(({ name }) => name)).toEqual(before);
+    expect((await next("msg", "inbox")).json).toMatchObject({
+      messages: [{ body: "Taken." }, { body: "For you." }],
+    });
+    expect((await kit("msg", "inbox")).err).toBe(CALLER_UNBOUND);
+  });
+
+  it("refuses a second session while the first runs", async () => {
+    const { layout, stranger } = setup();
+    await runningServer(layout, KIT);
+    const before = readRegistry(layout);
+    expect((await stranger("crew", "join", KIT)).err).toMatch(
+      /"session-running","reason":"art-kit is the claude session of art-kit, /u,
+    );
+    expect(readRegistry(layout)).toEqual(before);
+  });
+});
+
+describe("crew transfer", () => {
   const leads = (layout: ReturnType<typeof setup>["layout"], crew: string) =>
     readRegistry(layout)
       .sessions.filter((session) => session.crew === crew)
       .map(({ name }) => name);
 
-  it("makes the named session the lead and offers it the crew's untaken messages", async () => {
+  it("moves the lead to a harness and offers its session the crew's untaken messages", async () => {
     const { codex, kit, layout, operator, tech } = setup();
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
     await kit("msg", "inbox");
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
     const { id } = (sent.json as { message: { id: string } }).message;
-    expect(await tech("crew", "promote", "--session", "art-kit-2")).toMatchObject({
+    expect(await tech("crew", "transfer", KIT, "--harness", "codex")).toMatchObject({
       code: EXIT_OK,
       json: {
         crews: [{ crew: KIT, harness: "codex", lead: "art-kit-2", previous: KIT }],
@@ -529,20 +562,20 @@ describe("crew promote", () => {
     const wakes = () =>
       read((store) => store.events({ kinds: ["wake.claimed", "wake.refused"] }).length);
     const before = wakes();
-    await operator("crew", "promote", "--session", "art-kit-2");
+    await operator("crew", "transfer", KIT, "--harness", "codex");
     expect(wakes()).toBe(before + 1);
   });
 
-  it("promotes the first session of a harness in each crew named and repeats without a write", async () => {
+  it("moves the lead in each crew named and repeats without a write", async () => {
     const { base, layout, root } = setup();
     const operator = textAt(root, base, { PATH: process.env.PATH });
-    const promote = () => operator("crew", "promote", KIT, `${GAME}/art`, "--harness", "codex");
-    expect(await promote()).toBe(
+    const transfer = () => operator("crew", "transfer", KIT, `${GAME}/art`, "--harness", "codex");
+    expect(await transfer()).toBe(
       "art-kit-2 (codex) now leads art-kit instead of art-kit\n" +
         "archie-art (codex) already leads archies-dog-walks/art\n",
     );
     const { revision } = readRegistry(layout);
-    expect(await promote()).toContain("art-kit-2 (codex) already leads art-kit\n");
+    expect(await transfer()).toContain("art-kit-2 (codex) already leads art-kit\n");
     expect(readRegistry(layout).revision).toBe(revision);
   });
 
@@ -551,16 +584,13 @@ describe("crew promote", () => {
     const before = readRegistry(layout);
     // APP names every crew of the app, and only its crew art has a Codex session.
     expect(
-      await operator("crew", "promote", KIT, "archies-dog-walks", "--harness", "codex"),
+      await operator("crew", "transfer", KIT, "archies-dog-walks", "--harness", "codex"),
     ).toMatchObject({
       code: EXIT_REFUSED,
       err: expect.stringMatching(
         /"session-missing","reason":"archies-dog-walks\/\w+ has no codex/u,
       ),
     });
-    expect((await operator("crew", "promote", "--session", "nobody")).err).toBe(
-      '{"error":"session-unknown","reason":"nobody"}\n',
-    );
     expect(readRegistry(layout)).toEqual(before);
   });
 
@@ -568,11 +598,10 @@ describe("crew promote", () => {
     [[]],
     [[KIT]],
     [["--harness", "codex"]],
-    [[KIT, "--session", KIT]],
     [[KIT, "--harness", "emacs"]],
-    [["--session", KIT, "--harness", "codex"]],
+    [[KIT, "--session", KIT]],
   ])("refuses the arguments %j as usage", async (args) => {
-    expect((await setup().operator("crew", "promote", ...args)).code).toBe(EXIT_USAGE);
+    expect((await setup().operator("crew", "transfer", ...args)).code).toBe(EXIT_USAGE);
   });
 });
 

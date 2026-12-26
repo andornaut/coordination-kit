@@ -193,13 +193,14 @@ describe("work verbs on work-file items", () => {
   it("assigns an item to one session at a time and keeps who had it", async () => {
     const fixture = kitFixture((sessions) => {
       sessions.push(
-        { conversation: IDS.kit.replace(/a1$/u, "c1"), crew: KIT },
+        { conversation: IDS.kit.replace(/a1$/u, "c1"), crew: KIT, harness: "pi" },
         { conversation: IDS.kit.replace(/a1$/u, "c2"), crew: KIT, harness: "codex" },
       );
     });
     const layout = loadLayout(fixture.root);
     const kit = live(fixture, IDS.kit, fixture.kit);
-    const other = live(fixture, IDS.kit.replace(/a1$/u, "c1"), fixture.kit);
+    const other = live(fixture, undefined, fixture.kit);
+    other.env.PI_SESSION_ID = IDS.kit.replace(/a1$/u, "c1");
     const operator = live(fixture);
     const sk = itemOf(kit, KIT, "sk-0001");
     await workTake(kit, sk);
