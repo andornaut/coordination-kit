@@ -23,7 +23,7 @@ import { storeContext } from "../store/context.ts";
 import { resumeWakes } from "../wake.ts";
 
 /** The crews and sessions of `layout`, keyed for the launch layer. */
-export function launchCrews(layout: Layout, env: NodeJS.ProcessEnv): CrewList {
+function launchCrews(layout: Layout, env: NodeJS.ProcessEnv): CrewList {
   const all = { addresses: [], harness: undefined };
   const { apps, codexControlSocket, crews, revision, root } = crewList(
     layout,

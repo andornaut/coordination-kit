@@ -1,6 +1,5 @@
-// `init [PATH...]`: set up or refresh a root. Without a PATH the repository is the one app of a new
-// root. Each PATH is the checkout of an app of a workspace, which starts sessions. Every refusal comes
-// before the first write, and a repeat changes only what is missing.
+// `init`: make the repository a workspace with itself as the first app, or refresh a workspace. Every
+// refusal comes before the first write, and a repeat changes only what is missing.
 import { lstatSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
@@ -25,7 +24,7 @@ import { fail, parseOptions, text, Usage, type Values } from "../args.ts";
 import { optionConflicts, optionProblem } from "./apps.ts";
 import { initText } from "./initText.ts";
 import { standaloneScope } from "./instructions.ts";
-import { type InitPorts, npmInstall, pinning } from "./pin.ts";
+import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
 import {
   applyInstructions,
   assertNoRegistry,
@@ -38,7 +37,7 @@ import {
   withInitLock,
   writeCrewInstructions,
 } from "./scaffold.ts";
-import { initApps, initWorkspace } from "./workspace.ts";
+import { initWorkspace } from "./workspace.ts";
 
 export const INIT_OPTIONS = {
   app: { type: "string" },
@@ -148,7 +147,7 @@ function initProject(
   const requested = proposedConfig(values, basename(repo), configured);
   checkInit(configured, requested);
   scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
-  const { at, kit } = pinning(io, git, repo, configured?.launch, ports)();
+  const kit = pinning(io, git, repo, ports)();
   return withInitLock(repo, (varDir) => {
     const found = existingConfig(configFile);
     if (found === "workspace") {
@@ -164,7 +163,7 @@ function initProject(
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);
-    const scaffold = applyScaffold(git, at.entry, repo, project);
+    const scaffold = applyScaffold(git, lastingEntry(repo, io.entry), repo, project);
     print(
       io,
       {
@@ -187,22 +186,19 @@ function initProject(
 /** `init` with `ports`. */
 export const initWith =
   (ports: InitPorts): Handler =>
-  async (io, root, args) => {
+  (io, root, args) => {
     try {
-      const { positionals: paths, values } = parseOptions(INIT_OPTIONS, args, ["[PATH...]"]);
+      const { values } = parseOptions(INIT_OPTIONS, args);
       const git = systemGit(io.env);
       const repo = primaryCheckout(git, root, "run init at the top of the primary checkout");
       const configured = existingConfig(join(repo, CONFIG_FILE_NAME));
       if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
         throw new StoreError("state-dir-tracked");
       }
-      if (paths.length > 0) {
-        return await initApps(io, git, repo, paths, values, ports);
-      }
       if (configured !== "workspace") {
         return initProject(io, git, repo, values, configured, ports);
       }
-      // The options set up a new app.
+      // The options are those of the first app of a new workspace.
       if (Object.keys(values).length > 0) {
         throw new StoreError("init-options-unsupported");
       }

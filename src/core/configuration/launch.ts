@@ -1,5 +1,5 @@
 // The optional `launch` object of coordination-kit.json: how the root starts and stops sessions and
-// the Delivery Kit runner. Without it the root starts none.
+// the Delivery Kit runner. Each key has a default.
 import {
   checkArray,
   checkBoolean,

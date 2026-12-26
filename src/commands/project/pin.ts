@@ -1,22 +1,18 @@
-// The copy of the kit that a root pins: `init` of a newer release installs itself in a root that
-// starts sessions, because hooks and AGENTS.md name the path of the CLI, and replaces an older copy in
-// any root.
+// The copy of the kit that a root pins: `init` of a release installs itself where package.json names the
+// kit and has no copy as new. It adds itself to no other project.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { command } from "../../core/cli/command.ts";
 import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { isRelease, olderVersion } from "../../core/cli/version.ts";
-import type { LaunchConfig } from "../../core/configuration/launch.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
-import { type SystemPorts, whileStopped } from "../../launch/index.ts";
+import { type SystemPorts, whileReplaceable } from "../../launch/index.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
-import { launchCrews } from "../launch/coordination.ts";
 import type { File, Kit } from "./initText.ts";
 import { assertIgnored } from "./scaffold.ts";
 
@@ -58,11 +54,11 @@ function readPackage(root: string): Json {
 
 /**
  * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always for
- * the root's own copy and a CLI run from source. Without `launch` it only replaces an older copy.
+ * the root's own copy, a CLI run from source and a root whose package.json does not name the kit.
  */
 function planPin(
   root: string,
-  { entry, launch, running }: { entry: string | undefined; launch: boolean; running: string },
+  { entry, running }: { entry: string | undefined; running: string },
 ): PinPlan | null {
   const { dependencies, devDependencies } = readPackage(root);
   const named: Json = { ...(devDependencies as Json), ...(dependencies as Json) };
@@ -79,7 +75,7 @@ function planPin(
     entry !== undefined &&
     existsSync(copy.cli) &&
     realpathSync(copy.cli) === realpathSync(entry);
-  if (own || !isRelease(running) || (copy === undefined && !launch)) {
+  if (own || !isRelease(running) || named[PACKAGE] === undefined) {
     return null;
   }
   const archive =
@@ -98,7 +94,7 @@ function planPin(
       `package.json names version ${from}, newer than this one, ${running}: run npm ci first`,
     );
   }
-  return { archive: named[PACKAGE] === undefined ? archive : null, from: null };
+  return { archive: null, from: null };
 }
 
 /** Install what the package.json at `root` names. */
@@ -124,9 +120,9 @@ export function npmInstall(root: string, env: NodeJS.ProcessEnv): void {
   }
 }
 
-/** The package.json `text`, or a new one, that names `archive` where it named the kit before. */
-function withArchive(text: string | undefined, archive: string): string {
-  const metadata = (text === undefined ? { private: true } : JSON.parse(text)) as Json;
+/** The package.json `text` that names `archive` where it named the kit before. */
+function withArchive(text: string, archive: string): string {
+  const metadata = JSON.parse(text) as Json;
   const { dependencies } = metadata;
   const field =
     isRecord(dependencies) && dependencies[PACKAGE] !== undefined
@@ -136,7 +132,7 @@ function withArchive(text: string | undefined, archive: string): string {
   metadata[field] = Object.fromEntries(
     entries.toSorted(([left], [right]) => (left < right ? -1 : 1)),
   );
-  const indent = /^[ \t]+(?=")/mu.exec(text ?? "")?.[0] ?? 2;
+  const indent = /^[ \t]+(?=")/mu.exec(text)?.[0] ?? 2;
   return `${JSON.stringify(metadata, null, indent)}\n`;
 }
 
@@ -148,7 +144,7 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
     // npm refuses a Delivery Kit that does not accept the kit only for what package.json names. Given
     // the archive as an argument, it removes Delivery Kit and succeeds.
     if (archive !== null) {
-      writeFileSync(paths[0]!, withArchive(before[0]?.toString(), archive));
+      writeFileSync(paths[0]!, withArchive(before[0]!.toString(), archive));
     }
     install();
   } catch (error) {
@@ -173,46 +169,29 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
   });
 }
 
+/** The CLI that sections and commands of `root` name: its own copy, else `entry`, the one that runs. */
+export const lastingEntry = (root: string, entry: string | undefined): string | undefined =>
+  installedCopy(root)?.cli ?? entry;
+
 /**
- * Plan the installation of the running copy at `repo`, which refuses before anything is written.
- * `launch` is the root's `launch` key, or `wanted` when this init adds it. The result installs, and
- * returns what it did with an `io` whose entry is the root's own copy, so that sections name that one.
+ * Plan the installation of the running copy at `repo`, which refuses before anything is written. The
+ * result installs, and returns what it did.
  */
 export function pinning(
-  io: Io,
+  { entry, env }: Io,
   git: GitRunner,
   repo: string,
-  launch: LaunchConfig | "wanted" | undefined,
   ports: InitPorts,
-): () => { readonly at: Io; readonly kit: Kit | null } {
-  const options = { entry: io.entry, launch: launch !== undefined, running: ports.version };
-  const plan = planPin(repo, options);
+): () => Kit | null {
+  const plan = planPin(repo, { entry, running: ports.version });
   assertIgnored(git, repo, plan !== null);
-  const own = (): Io => {
-    const copy = installedCopy(repo);
-    return copy === undefined ? io : { ...io, entry: copy.cli };
-  };
   if (plan === null) {
-    return () => ({ at: own(), kit: null });
+    return () => null;
   }
   return () => {
-    const install = () => applyPin(repo, plan, () => ports.install(repo, io.env));
-    const upgrades = plan.from !== null && typeof launch === "object";
-    const files = upgrades
-      ? whileStopped(
-          { env: io.env, ...ports.launch },
-          launchCrews(loadLayout(repo), io.env),
-          launch,
-          install,
-        )
-      : install();
-    const at = own();
-    const kit = {
-      files,
-      from: plan.from,
-      next: upgrades ? command(at.entry, repo, "crew start") : null,
-      to: installedCopy(repo)?.version ?? ports.version,
-    };
-    return { at, kit };
+    const install = () => applyPin(repo, plan, () => ports.install(repo, env));
+    const replaces = installedCopy(repo) !== undefined && existsSync(join(repo, CONFIG_FILE_NAME));
+    const files = replaces ? whileReplaceable({ env, ...ports.launch }, repo, install) : install();
+    return { files, from: plan.from, to: installedCopy(repo)?.version ?? ports.version };
   };
 }

@@ -292,13 +292,9 @@ describe("text output", () => {
     // What init skipped is a warning on stderr; stdout lists what it did.
     expect(
       initWorkspaceText({
-        changes: [],
         configFile: "/w/coordination-kit.json",
-        duplicate: true,
-        files: [],
         instructions: [],
         kit: null,
-        next: [],
         unavailable: [{ app: "gone", reason: "app-path-missing" }],
       }),
     ).toEqual({
