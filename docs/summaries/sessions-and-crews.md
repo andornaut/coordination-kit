@@ -32,7 +32,7 @@ session as `live`, `stopped` or `blocked`. See
 
 - A session has one name in tmux, the Claude app, Codex, Pi and Pi Roam (wk-0016, wk-0022). Vibe has only
   the window name ([session names](../design/launch.md#session-names)).
-- The first session has the crew's plain name, and later ones add a number (wk-0020). A name has no
+- The first session has the crew's plain name, and later ones add their harness (ck-0287). A name has no
   workspace prefix, because the Claude app groups sessions by workspace already (wk-0015).
 - Coordination Kit owns the names and their limits (wk-0009). A session keeps its name through a restart
   (wk-0028).

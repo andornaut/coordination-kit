@@ -65,7 +65,7 @@ describe("readRegistry", () => {
     expect(registry).toMatchObject({ revision: 1, updatedAt: "2026-11-04T03:00:00.000Z" });
     expect(registry.sessions.map(({ name }) => name)).toEqual([
       "archie-tech",
-      "archie-tech-2",
+      "archie-tech-codex",
       "game-coordinator",
     ]);
   });
@@ -140,7 +140,7 @@ describe("validateRegistry", () => {
 });
 
 describe("nextSessionName", () => {
-  it("is the crew's base, else the lowest free BASE-N from 2", () => {
+  it("is the crew's base, else the base with the harness", () => {
     const layout = loadLayout(makeFixture().root);
     const registry = (...names: string[]) =>
       ({
@@ -151,10 +151,12 @@ describe("nextSessionName", () => {
       }) as unknown as Registry;
     const tech = "archies-dog-walks/tech";
     // An app with several crews names its sessions SHORT-CREW, an app with one by its ID.
-    expect(nextSessionName(registry(), layout.config, tech)).toBe("archie-tech");
-    expect(nextSessionName(registry(), layout.config, "game-coordinator")).toBe("game-coordinator");
-    expect(nextSessionName(registry("archie-tech", "archie-tech-3"), layout.config, tech)).toBe(
-      "archie-tech-2",
+    expect(nextSessionName(registry(), layout.config, tech, "claude")).toBe("archie-tech");
+    expect(nextSessionName(registry(), layout.config, "game-coordinator", "pi")).toBe(
+      "game-coordinator",
+    );
+    expect(nextSessionName(registry("archie-tech"), layout.config, tech, "pi-roam")).toBe(
+      "archie-tech-pi-roam",
     );
   });
 });

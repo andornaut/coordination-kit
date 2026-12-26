@@ -164,7 +164,11 @@ async function addSession(
     ) {
       throw new StoreError("registry-conflict");
     }
-    name = current?.name ?? nextSessionName(draft as Registry, context.layout.config, crew);
+    name =
+      current?.name ?? nextSessionName(draft as Registry, context.layout.config, crew, harness);
+    if (current === undefined && sessionNamed(draft as Registry, name) !== undefined) {
+      throw new ReasonedStoreError("session-name-taken", name);
+    }
     const record = { conversation, crew, harness, joinedAt: context.clock().toISOString(), name };
     if (current === undefined) {
       draft.sessions.push(record);

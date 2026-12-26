@@ -7,11 +7,11 @@ modules.
 
 ## Ownership
 
-| Owner            | Owns                                                                                                                                                                                                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner            | Owns                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Coordination Kit | Crews and their sessions, the [registry](../reference/registry.md), messages, questions, wake delivery and [work records](../reference/store.md#work-records). |
-| Delivery Kit     | The [root runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                                                                                                                                      |
-| Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                                                                                                                                                 |
+| Delivery Kit     | The [root runner](https://github.com/andornaut/delivery-kit/blob/main/docs/reference/runner.md) and the delivery of each app.                                  |
+| Workspace Kit    | Processes: tmux, launching, stopping and grouping frontends, startup instructions and Delivery Kit runner startup.                                             |
 
 A question that needs a conversation ID is Coordination Kit's, and one that
 needs a process or pane is Workspace Kit's.
@@ -91,7 +91,7 @@ also one that ended right after it.
 Coordination Kit names each session. The first session of a crew has the
 crew's name, such as `ada-tech` for the crew `tech` of the app with the short
 name `ada`, or the app's ID for an app with one crew, such as `workspace-kit`.
-Each later one adds a number, such as `ada-tech-2`. A session keeps its name, also
+Each later one adds its harness, such as `ada-tech-codex`. A session keeps its name, also
 through a restart and after an earlier session of the crew leaves.
 
 The name is the tmux window in `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX`
@@ -99,7 +99,7 @@ or `pi-SUFFIX`, with the suffix from
 [`tmuxSessionSuffix`](../reference/launch-settings.md#tmuxsessionsuffix). It is
 also the Claude launch and Remote Control title, the Codex thread name and the
 Pi session name. With the suffix `games`, the Claude session `ada-tech` runs in
-the window `ada-tech` of `claude-games`, and the Codex session `ada-tech-2` in
+the window `ada-tech` of `claude-games`, and the Codex session `ada-tech-codex` in
 the window `ada-tech-2` of `codex-games`.
 
 Vibe keeps the managed tmux window name. To give a Vibe conversation a

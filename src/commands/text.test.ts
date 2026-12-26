@@ -100,17 +100,17 @@ describe("text output", () => {
     await coordinator("msg", "send", "--to", TECH_CREW, "--body", "Go.");
     expect(await tech("crew", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
     expect(await stranger("crew", "join", TECH_CREW)).toBe(
-      `Joined ${TECH_CREW} as archie-tech-2\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
+      `Joined ${TECH_CREW} as archie-tech-pi\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
     );
     // Sessions of one crew write to each other, and the reply names the session.
     await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");
     expect(await tech("msg", "inbox", "--peek")).toContain(
-      `\nFrom: archie-tech-2 of ${TECH_CREW} (verified)\n` +
-        "Reply: msg send --session archie-tech-2 --body TEXT\n",
+      `\nFrom: archie-tech-pi of ${TECH_CREW} (verified)\n` +
+        "Reply: msg send --session archie-tech-pi --body TEXT\n",
     );
     const crews = await operator("crew", "list");
     expect(crews).toContain(
-      `- ${TECH_CREW}, default: archie-tech (claude, lead), archie-tech-2 (pi)\n`,
+      `- ${TECH_CREW}, default: archie-tech (claude, lead), archie-tech-pi (pi)\n`,
     );
     expect(crews).not.toMatch(UUID);
     // The Codex crew's control socket is down, so only the Claude crews pass.
@@ -130,10 +130,10 @@ describe("text output", () => {
     const config = join(root, "coordination-kit.json");
     expect(await operator("crew", "rename", TECH_CREW, `${GAME}/eng`)).toBe(
       `Renamed crew ${TECH_CREW} to ${GAME}/eng\nSession archie-tech is now archie-eng\n` +
-        `Session archie-tech-2 is now archie-eng-2\nNext: commit ${config}\n`,
+        `Session archie-tech-pi is now archie-eng-pi\nNext: commit ${config}\n`,
     );
     expect(await tech("crew", "leave")).toBe(
-      `archie-eng left ${GAME}/eng\nThe crew's lead is archie-eng-2\n`,
+      `archie-eng left ${GAME}/eng\nThe crew's lead is archie-eng-pi\n`,
     );
     expect(await operator("app", "retire", "art-kit")).toBe(
       `Retired app art-kit\nNext: commit ${config}\n`,

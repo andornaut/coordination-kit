@@ -27,7 +27,7 @@ workspace
 ├── app dash                  a project with one crew
 │   └── crew dash             covers the whole app
 │       ├── session dash      claude, lead
-│       └── session dash-2    codex
+│       └── session dash-codex  codex
 └── app shop                  a project with two crews
     ├── crew shop/build       role: build
     │   └── session shop-build

@@ -220,7 +220,7 @@ describe("wakes behind an accepted wake", () => {
 });
 
 describe("wake targets", () => {
-  const TECH_2 = "archie-tech-2";
+  const TECH_2 = "archie-tech-pi";
   const SECOND = uuid(200);
   const asker = { conversation: SECOND, crew: TECH_CREW, session: TECH_2 };
 

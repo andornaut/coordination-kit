@@ -1,7 +1,7 @@
-// Crews and their sessions in the registry. A session's name is its crew's base, else the lowest
-// free `BASE-N` from 2; the base is the app ID for an app with one crew and `SHORT-CREW` for an app
-// with several. The lead is the crew's first session in the registry: the first to join, unless
-// `crew transfer` chose another.
+// Crews and their sessions in the registry. A session's name is its crew's base, else `BASE-HARNESS`
+// when another session has that; the base is the app ID for an app with one crew and `SHORT-CREW` for
+// an app with several. The lead is the crew's first session in the registry: the first to join,
+// unless `crew transfer` chose another.
 import { splitCrewKey } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import {
@@ -61,22 +61,15 @@ export function sessionBase(config: Pick<WorkspaceConfig, "apps">, key: string):
   return crew === null ? app : `${config.apps[app]?.short ?? app}-${crew}`;
 }
 
-/** The name of the crew's next session: its base, else the lowest free `BASE-N` from 2. */
+/** The name of the crew's session on `harness`: its base, else `BASE-HARNESS` when that is taken. */
 export function nextSessionName(
   registry: Registry,
   config: Pick<WorkspaceConfig, "apps">,
   crew: string,
+  harness: Harness,
 ): string {
   const base = sessionBase(config, crew);
-  const taken = new Set(registry.sessions.map(({ name }) => name));
-  if (!taken.has(base)) {
-    return base;
-  }
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) {
-    n++;
-  }
-  return `${base}-${n}`;
+  return sessionNamed(registry, base) === undefined ? base : `${base}-${harness}`;
 }
 
 /**

@@ -122,7 +122,7 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
 
 /**
  * The sessions the rename gives new names: each session of a renamed crew whose name is the crew's
- * former base or `BASE-N`, under the new base with the same number. A resumed rename may find
+ * former base or `BASE-HARNESS`, under the new base with the same ending. A resumed rename may find
  * either name in the registry.
  */
 function sessionMoves(
@@ -142,14 +142,14 @@ function sessionMoves(
     if (from === to) {
       return [];
     }
-    return (registry?.sessions ?? []).flatMap(({ crew, name }) => {
+    return (registry?.sessions ?? []).flatMap(({ crew, harness, name }) => {
       if (crew !== move.from && crew !== move.to) {
         return [];
       }
-      const number = [from, to]
+      const ending = [from, to]
         .map((prefix) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined))
-        .find((rest) => rest !== undefined && /^(?:-[0-9]+)?$/u.test(rest));
-      return number === undefined ? [] : [{ from: `${from}${number}`, to: `${to}${number}` }];
+        .find((rest) => rest === "" || rest === `-${harness}`);
+      return ending === undefined ? [] : [{ from: `${from}${ending}`, to: `${to}${ending}` }];
     });
   });
 }

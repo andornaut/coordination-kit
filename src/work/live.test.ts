@@ -210,7 +210,7 @@ describe("work verbs on work-file items", () => {
     const reassigned = await workTake(other, sk, { reassign: true });
     // The taker runs the take, so it shows running without a probe.
     expect(reassigned).toMatchObject({
-      assignee: { running: true, session: `${KIT}-2` },
+      assignee: { running: true, session: `${KIT}-pi` },
       previous: [{ conversation: IDS.kit, harness: "claude", session: KIT }],
     });
     expect(reassigned.record).not.toHaveProperty("assignee");
@@ -237,12 +237,12 @@ describe("work verbs on work-file items", () => {
     expect(workDrop(other, sk)).toMatchObject({ duplicate: false, next: null });
     expect((await workShow(kit, sk)).previous.map(({ session }) => session)).toEqual([
       KIT,
-      `${KIT}-2`,
+      `${KIT}-pi`,
       KIT,
-      `${KIT}-2`,
+      `${KIT}-pi`,
     ]);
     // A Codex assignee whose running cannot be told keeps the item until it is reassigned.
-    await workTake(operator, sk, { session: `${KIT}-3` });
+    await workTake(operator, sk, { session: `${KIT}-codex` });
     expect(await refusal(() => workTake(kit, sk))).toBe("work-assignee-unknown");
     const listing = liveIo(fixture, fixture.kit);
     expect(await main(listing, ["--format=json", "work", "list"])).toBe(EXIT_OK);
@@ -250,7 +250,7 @@ describe("work verbs on work-file items", () => {
       (
         JSON.parse(listing.output().out) as { items: { id: string; assignee: unknown }[] }
       ).items.find(({ id }) => id === "sk-0001")?.assignee,
-    ).toEqual({ running: null, session: `${KIT}-3` });
+    ).toEqual({ running: null, session: `${KIT}-codex` });
     // The branch named after the item and its worktree.
     const path = join(fixture.base, "sk-0001-worktree");
     git(fixture.kit, "worktree", "add", "-q", "-b", "sk-0001", path);

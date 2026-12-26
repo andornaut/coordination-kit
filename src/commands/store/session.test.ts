@@ -9,6 +9,7 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/crews.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
 import { Store } from "../../store/db.ts";
 import { messageStatus } from "../../store/messages/messages.ts";
 import { storeJoin } from "../../store/sessions/service.ts";
@@ -35,7 +36,7 @@ const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
 const CLEARED_AGAIN = "00000000-0000-4000-8000-0000000000f2";
 
-/** The store fixture plus the kit crew's sessions: art-kit on Claude, then art-kit-2 on Codex. */
+/** The store fixture plus the kit crew's sessions: art-kit on Claude, then art-kit-codex on Codex. */
 function setup() {
   const fixture = storeFixture((sessions) => {
     sessions.push(
@@ -150,24 +151,24 @@ describe("crew join", () => {
     });
     append({ conversation: KIT_CLAUDE, crew: KIT }, [
       taken("ak-0001", KIT, KIT_CLAUDE),
-      taken("ak-0001", "art-kit-2", KIT_CODEX),
+      taken("ak-0001", "art-kit-codex", KIT_CODEX),
       taken("ak-0002", KIT, KIT_CLAUDE),
     ]);
     expect((await kit("crew", "join")).json).toMatchObject({
       items: [`${KIT}:ak-0002`],
-      lost: [{ item: `${KIT}:ak-0001`, session: "art-kit-2" }],
+      lost: [{ item: `${KIT}:ak-0001`, session: "art-kit-codex" }],
       next: `work show ${KIT}:ak-0002`,
     });
     expect((await kit("crew", "join")).json).toMatchObject({ lost: [] });
     expect((await operator("crew", "check", KIT)).json).toMatchObject({
       sessions: [
         { items: [`${KIT}:ak-0002`], lost: [], name: KIT },
-        { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-2" },
+        { items: [`${KIT}:ak-0001`], lost: [], name: "art-kit-codex" },
       ],
     });
   });
 
-  it("adds a session under the next free name; the longest-joined is the lead", async () => {
+  it("adds a session named after its harness beside another; the longest-joined is the lead", async () => {
     const { codex, layout, stranger } = setup();
     const before = readRegistry(layout);
     const first = await stranger("crew", "join", CHIBI);
@@ -180,19 +181,29 @@ describe("crew join", () => {
     const second = await codex(FRESH_CODEX)("crew", "join", CHIBI);
     expect(second.json).toMatchObject({
       joined: true,
-      session: { harness: "codex", lead: false, name: "chibi-tech-2" },
+      session: { harness: "codex", lead: false, name: "chibi-tech-codex" },
     });
     expect(readRegistry(layout)).toMatchObject({
       revision: before.revision + 2,
       sessions: [
         ...before.sessions,
         { conversation: STRANGER, crew: CHIBI, harness: "claude", name: "chibi-tech" },
-        { conversation: FRESH_CODEX, crew: CHIBI, harness: "codex", name: "chibi-tech-2" },
+        { conversation: FRESH_CODEX, crew: CHIBI, harness: "codex", name: "chibi-tech-codex" },
       ],
     });
     expect((await stranger("crew", "join")).json).toMatchObject({ joined: false });
     expect((await stranger("crew", "join", "chibis-way-home/art")).err).toBe(
       `{"error":"session-in-crew","reason":"${CHIBI}"}\n`,
+    );
+  });
+
+  it("refuses a name that a session of another crew has", async () => {
+    const { codex, layout, stranger } = setup();
+    const taken = { crew: "game-coordinator", harness: "pi", name: "chibi-tech-codex" } as const;
+    registerSessions(layout, [{ ...taken, conversation: FRESH_CODEX }]);
+    await stranger("crew", "join", CHIBI);
+    expect((await codex(FRESH_CODEX)("crew", "join", CHIBI)).err).toBe(
+      '{"error":"session-name-taken","reason":"chibi-tech-codex"}\n',
     );
   });
 
@@ -224,10 +235,13 @@ describe("crew join", () => {
       address: CHIBI,
       version: "0.0.0",
     });
-    expect(joined).toMatchObject({ joined: true, session: { lead: false, name: "chibi-tech-2" } });
+    expect(joined).toMatchObject({
+      joined: true,
+      session: { lead: false, name: "chibi-tech-claude" },
+    });
     expect(readRegistry(layout).sessions.slice(-2)).toMatchObject([
       { conversation: FRESH_CODEX, name: "chibi-tech" },
-      { conversation: STRANGER, name: "chibi-tech-2" },
+      { conversation: STRANGER, name: "chibi-tech-claude" },
     ]);
   });
 
@@ -369,7 +383,7 @@ describe("crew leave", () => {
     }
     expect(await kit("crew", "leave")).toMatchObject({
       code: EXIT_OK,
-      json: { crew: KIT, lead: "art-kit-2", schema: 1, session: KIT },
+      json: { crew: KIT, lead: "art-kit-codex", schema: 1, session: KIT },
     });
     expect(sessionNamed(readRegistry(layout), KIT)).toBeUndefined();
     expect(files.filter((path) => existsSync(path))).toEqual([]);
@@ -406,7 +420,7 @@ describe("crew leave", () => {
       {
         key: `session.left:${KIT}:${joinedAt}`,
         kind: "session.left",
-        payload: { crew: KIT, lead: "art-kit-2", session: KIT },
+        payload: { crew: KIT, lead: "art-kit-codex", session: KIT },
       },
     ]);
     expect((await operator("crew", "leave", KIT)).json).toMatchObject({ session: KIT });
@@ -419,7 +433,7 @@ describe("crew leave", () => {
     const results = await Promise.all([
       operator("crew", "leave", KIT),
       operator("crew", "leave", KIT),
-      operator("crew", "leave", "art-kit-2"),
+      operator("crew", "leave", "art-kit-codex"),
     ]);
     expect(results.map(({ code, err }) => [code, err])).toEqual([
       [EXIT_OK, ""],
@@ -428,7 +442,7 @@ describe("crew leave", () => {
     ]);
     const names = readRegistry(layout).sessions.map(({ name }) => name);
     expect(names).not.toContain(KIT);
-    expect(names).not.toContain("art-kit-2");
+    expect(names).not.toContain("art-kit-codex");
   });
 
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
@@ -456,11 +470,11 @@ describe("crew leave", () => {
     expect((await operator("crew", "leave", "nobody")).err).toBe(
       '{"error":"session-unknown","reason":"nobody"}\n',
     );
-    expect((await operator("crew", "leave", "art-kit-2")).json).toEqual({
+    expect((await operator("crew", "leave", "art-kit-codex")).json).toEqual({
       crew: KIT,
       lead: KIT,
       schema: 1,
-      session: "art-kit-2",
+      session: "art-kit-codex",
     });
     expect((await coordinator("crew", "leave", KIT)).json).toMatchObject({ lead: null });
     expect(readRegistry(layout).sessions.filter(({ crew }) => crew === KIT)).toEqual([]);
@@ -472,7 +486,7 @@ describe("msg send --harness", () => {
     const { codex, kit, operator } = setup();
     const send = (...to: string[]) => operator("msg", "send", ...to, "--body", "Hello.");
     expect((await send("--to", KIT, "--harness", "codex")).json).toMatchObject({
-      message: { session: "art-kit-2", to: KIT },
+      message: { session: "art-kit-codex", to: KIT },
     });
     expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [] });
     expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
@@ -545,13 +559,13 @@ describe("crew transfer", () => {
     expect(await tech("crew", "transfer", KIT, "--harness", "codex")).toMatchObject({
       code: EXIT_OK,
       json: {
-        crews: [{ crew: KIT, harness: "codex", lead: "art-kit-2", previous: KIT }],
+        crews: [{ crew: KIT, harness: "codex", lead: "art-kit-codex", previous: KIT }],
         schema: 1,
       },
     });
-    expect(leads(layout, KIT)).toEqual(["art-kit-2", KIT]);
+    expect(leads(layout, KIT)).toEqual(["art-kit-codex", KIT]);
     expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
-      messages: [{ id, takenBy: "art-kit-2" }],
+      messages: [{ id, takenBy: "art-kit-codex" }],
       others: [{ takenBy: KIT }],
     });
   });
@@ -571,11 +585,11 @@ describe("crew transfer", () => {
     const operator = textAt(root, base, { PATH: process.env.PATH });
     const transfer = () => operator("crew", "transfer", KIT, `${GAME}/art`, "--harness", "codex");
     expect(await transfer()).toBe(
-      "art-kit-2 (codex) now leads art-kit instead of art-kit\n" +
+      "art-kit-codex (codex) now leads art-kit instead of art-kit\n" +
         "archie-art (codex) already leads archies-dog-walks/art\n",
     );
     const { revision } = readRegistry(layout);
-    expect(await transfer()).toContain("art-kit-2 (codex) already leads art-kit\n");
+    expect(await transfer()).toContain("art-kit-codex (codex) already leads art-kit\n");
     expect(readRegistry(layout).revision).toBe(revision);
   });
 

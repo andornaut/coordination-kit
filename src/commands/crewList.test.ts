@@ -176,7 +176,7 @@ describe("crew list", () => {
           conversation: CODEX_TECH,
           harness: "codex",
           lead: false,
-          name: "archie-tech-2",
+          name: "archie-tech-codex",
         },
       ],
       short: "archie",
@@ -199,7 +199,7 @@ describe("crew list", () => {
     expect(names(json.apps, "app")).toEqual(["archies-dog-walks", "game-coordinator"]);
     const codex = await run(crewListCommand, root, "--harness", "codex");
     expect(codex.json.crews).toMatchObject([
-      { address: "archies-dog-walks/tech", sessions: [{ lead: false, name: "archie-tech-2" }] },
+      { address: "archies-dog-walks/tech", sessions: [{ lead: false, name: "archie-tech-codex" }] },
     ]);
     expect(names(codex.json.apps, "app")).toEqual(["archies-dog-walks"]);
     expect((await run(crewListCommand, root, "--harness", "emacs")).code).toBe(2);

@@ -363,7 +363,7 @@ an unknown app or crew is `address-unknown`, and a root without configuration is
 
 A crew is an address: an app's only crew, `APP`, or one of several, `APP/CREW`. It has at
 most one session per harness. A session is a harness and a conversation ID, belongs to one
-crew and has a name unique in the root: the crew's base name, else the lowest free `BASE-N` from 2.
+crew and has a name unique in the root: the crew's base name, else `BASE-HARNESS` when another session has that.
 The base is the app ID for an app with one crew and `SHORT-CREW` for an app with several. The name
 stays until the session leaves, through `/clear`, a Codex reset and a restart. The lead is the
 session that joined first, unless [`crew transfer`](#crew-transfer) chose another; its place in the registry records it. Stopping a session does not remove it, so its next
@@ -427,6 +427,8 @@ nothing else, for a session that a launcher joined or whose context was compacte
   has stopped: it keeps the session's name, lead, messages, items and questions, and the JSON adds
   `replaced: {from}`. While the session runs, or a Codex session may run, the join is `session-running`. A Claude
   session only assumed to run hands over, and its next command is `caller-unbound`.
+- The first session of a crew is named after it, and any other also after its harness, such as `dash-codex`. When a
+  session of another crew has that name, the join is `session-name-taken`.
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
@@ -623,7 +625,7 @@ Renames an app, or one crew of an app, everywhere in one step:
 
 - `coordination-kit.json`: the app key, or the crew in `crews` and `defaultCrew`.
 - The registry: each session's crew, and the name of each session of a crew whose session base
-  changes, keeping its number: `bob-2` becomes `robert-2`. The renamed sessions' wake files,
+  changes, keeping its harness: `bob-codex` becomes `robert-codex`. The renamed sessions' wake files,
   wake server files and wake locks are removed, and their outstanding wakes settled, so the next
   message wakes each under its new name.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names

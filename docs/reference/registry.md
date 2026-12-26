@@ -14,7 +14,7 @@
 - `crew` has the address shape: `APP` for a single-crew app and `APP/CREW` otherwise. It must be a
   [configured crew](configuration.md#apps-and-crews) (`registry-crew-unconfigured` otherwise,
   naming it). The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are refused.
-- `name` is the crew's base, else the lowest free `BASE-N` from 2. The base is the app ID for an
+- `name` is the crew's base, else `BASE-HARNESS` when another session has that. The base is the app ID for an
   app with one crew and `SHORT-CREW` for an app with several. It stays until the session leaves.
 - A session's working directory is derived from the configuration, never stored; see
   [crew directories](configuration.md#crew-directories). Any other field is `registry-invalid`.

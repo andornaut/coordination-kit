@@ -591,7 +591,7 @@ describe("standalone crew join", () => {
       await joiner(root, { CLAUDE_CODE_SESSION_ID: OTHER })("sample/maintainer"),
     ).toMatchObject({
       code: EXIT_OK,
-      json: { joined: true, session: { lead: false, name: "sample-maintainer-2" } },
+      json: { joined: true, session: { lead: false, name: "sample-maintainer-claude" } },
     });
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 3,

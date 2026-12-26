@@ -43,7 +43,7 @@ export function sessionRecords(
       crew: input.crew,
       harness: input.harness ?? "claude",
       joinedAt: TEST_NOW,
-      name: input.name ?? nextSessionName(registry, config, input.crew),
+      name: input.name ?? nextSessionName(registry, config, input.crew, input.harness ?? "claude"),
       ...(input.clearedFrom === undefined ? {} : { clearedFrom: input.clearedFrom }),
       ...(input.codexResetFrom === undefined ? {} : { codexResetFrom: input.codexResetFrom }),
     });
