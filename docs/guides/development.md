@@ -89,10 +89,15 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | 2     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
 | 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                |
 | 4     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
-| 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
-| 6     | `status/`, `work/` | `status`, apps and work references, the work verbs and Git work sync                                                           |
-| 7     | `commands/`        | Each command's options, parsing and output                                                                                     |
-| 8     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
+| 5     | `launch/`          | tmux panes and processes, launching and stopping, trust, startup instructions, groups, the delivery runner, `launch/index.ts`  |
+| 6     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
+| 7     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                       |
+| 8     | `commands/`        | Each command's options, parsing and output                                                                                     |
+| 9     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
+
+`launch/` has a narrower place than its layer: only `commands/` imports it, and only `launch/index.ts`, and it imports
+neither `workfiles/` nor, through a type, anything above it. It gets joins, messages, wakes and work through the
+`Coordination` interface of `launch/coordination.ts`, whose implementation is in `commands/launch/`.
 
 Only `bin.ts`, `cli.ts` and `commands/` read the process environment, the wall clock and the
 host name; the layers below take them as explicit leading parameters or context fields. The wait for
@@ -106,7 +111,7 @@ record families live under `messages/`, `decisions/`, `sessions/` and `work-reco
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
 I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the
-wake channel, `project/` holds `init`, and `store/` groups the message, question, session and
+wake channel, `launch/` the session commands, `project/` holds `init` and `project add`, and `store/` groups the message, question, session and
 store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 
@@ -129,7 +134,7 @@ Remove or merge a rule when you add one.
 
 `VERSION` and `package.json` carry the version, and `make pack` refuses a mismatch. The CLI and its
 JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
-package exports only `./package.json`; other kits run `dist/cli.js`. An incompatible change needs a major version.
+package exports only `./package.json`; Delivery Kit runs `dist/cli.js`. An incompatible change needs a major version.
 One to what the [interface](../reference/commands.md#interface) covers also raises
 `coordinationKitInterface` in `package.json`.
 

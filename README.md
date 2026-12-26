@@ -4,69 +4,46 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit is a CLI that records the messages, decisions, sessions and work of agent
-crews across one Git repository or the apps of a shared workspace.
-
-## Choose the kits
-
-| You want                                                         | Install                                                                              |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| One project whose agents track work, messages and decisions      | **[Coordination Kit](https://github.com/andornaut/coordination-kit)**                |
-| Several projects run together, with their agent sessions in tmux | **Coordination Kit** and [Workspace Kit](https://github.com/andornaut/workspace-kit) |
-| Scheduled, checked delivery as well                              | add [Delivery Kit](https://github.com/andornaut/delivery-kit) to either              |
+Coordination Kit is a CLI for projects that coding agents work on. It runs their sessions (Claude Code, Codex, Vibe,
+Pi or Pi Roam) in tmux, lets them send each other messages, and records the questions, decisions and work of the
+project in Git and a local store. It works for one project, and for several that are run together.
 
 ## Get started
 
-<a id="install-and-pin"></a>
-<a id="start-an-assigned-task"></a>
-<a id="find-work-by-description"></a>
-<a id="clean-up-agent-owned-resources"></a>
+You need Node 24.24.0 or later, Git, `flock`, tmux and an agent harness. In the project's primary checkout:
 
-These steps set up one project. To run several projects together, start with
-[Workspace Kit](https://github.com/andornaut/workspace-kit#get-started). To join a workspace that already uses
-Coordination Kit, run `crew join` in it.
+```sh
+npm install --save-dev --ignore-scripts \
+  https://github.com/andornaut/coordination-kit/releases/download/v34.0.0/coordination-kit-34.0.0.tgz
+printf '/.*-kit/\n/node_modules/\n' >> .gitignore
+npx --no-install coordination-kit init
+npx --no-install coordination-kit session start --harness claude
+```
 
-You need Node 24.24.0 or later, Git, `flock` and `curl`. Run the commands in the project's primary checkout, which
-needs a Git remote whose HEAD ref names the default branch. A clone has one; after `git remote add`, run
-`git remote set-head origin --auto`.
+`init` makes the repository a workspace with itself as its first project, and `session start` creates a Claude session and
+prints how to open it. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`.
 
-1. Verify the latest release and install it. Projects without a `package.json` get one, which pins the kit.
+Give the project roles, each with its own session and messages, or add another project:
 
-   ```sh
-   repo=https://github.com/andornaut/coordination-kit
-   version=$(curl -fsSLo /dev/null -w '%{url_effective}' "$repo/releases/latest" | sed 's|.*/v||')
-   release="$repo/releases/download/v$version"
-   (
-     set -e
-     cd "$(mktemp -d)"
-     curl -fsSLO "$release/coordination-kit-$version.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
-     sha256sum -c SHA256SUMS
-   ) && npm install --save-dev --ignore-scripts "$release/coordination-kit-$version.tgz"
-   ```
+```sh
+npx --no-install coordination-kit role add my-project/review
+npx --no-install coordination-kit project add ../other-project
+npx --no-install coordination-kit session start --harness claude
+```
 
-2. Ignore the state, worktree and package folders, then set the project up. The app takes the checkout
-   directory's name as its ID.
+Then the agents, or you, can write to each other and see what is going on:
 
-   ```sh
-   printf '/.*-kit/\n.worktrees/\nnode_modules/\n' >> .gitignore
-   npx --no-install coordination-kit init
-   ```
+```sh
+npx --no-install coordination-kit msg send --to my-project/review --body "Please review the last commit."
+npx --no-install coordination-kit status
+```
 
-3. Commit `coordination-kit.json`, `package.json`, `package-lock.json` and `.gitignore`, then check the setup:
+To have an agent do the setup, tell it to read the
+[setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit-setup/SKILL.md).
+[Getting started](docs/guides/getting-started.md) explains each step.
 
-   ```sh
-   npx --no-install coordination-kit check
-   ```
-
-4. In the agent session that works on the project, run the `crew join` command that `init` printed. A Claude
-   session receives wakes once its MCP configuration starts the
-   [wake server](docs/reference/messages.md#wake-channel); without it, the session reads its messages with
-   `msg inbox`.
-
-[Getting started](docs/guides/getting-started.md) covers an [install on `PATH`](docs/guides/getting-started.md#install-on-path), several crews, shared workspaces and the first work item.
-
-To have an agent do the setup, give it this README. For a workspace whose agents run in tmux sessions, use the
-[workspace-kit-setup skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).
+[Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked
+[delivery](docs/guides/delivery.md).
 
 ## Safety
 
@@ -80,25 +57,19 @@ To have an agent do the setup, give it this README. For a workspace whose agents
 - Message bodies, and work reasons and references, that match a common secret shape are refused
   ([secret shapes](docs/reference/store.md#message-lifecycle)). The check is a safeguard; do not
   put credentials in messages.
-
-<a id="usage"></a>
+- Sessions run in the harness's automatic permission mode by default. `bypass` turns its prompts off
+  ([permission mode](docs/reference/configuration.md#permission-mode)).
 
 ## Documentation
 
-| Section                               | Covers                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------ |
-| [Guides](docs/guides/README.md)       | Getting started, the work-item workflow, operations, AI review and development |
-| [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files      |
-| [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                      |
+| Section                               | Covers                                                                       |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| [Guides](docs/guides/README.md)       | Setup, running sessions, operations, delivery, AI review and development     |
+| [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files    |
+| [Design](docs/design/README.md)       | The [model](docs/design/architecture.md#model), the layers and their reasons |
 
-The [model](docs/design/architecture.md#model) defines workspace, app, crew, role, session and lead, and how they
-relate. The [documentation map](docs/README.md) adds a reading order and the work records. The
-[summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md)
+The [summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md)
 state by topic what was decided, why, and the known gaps.
-
-<a id="developing"></a>
-<a id="source-layout"></a>
-<a id="compatibility-and-releases"></a>
 
 ## Contribute
 

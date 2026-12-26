@@ -7,9 +7,9 @@ for the current model.
 
 Coordination Kit runs inside a trusted workspace.
 Access to send a message or write workspace state is sufficient authorization for
-that operation. Routine commands need no separate crew grants, agent identity
-proof or confirmation. A crew identifies who acted, where a message goes or who
-owns a work item. The acting crew comes from the session, and a plain
+that operation. Routine commands need no separate role grants, agent identity
+proof or confirmation. A role identifies who acted, where a message goes or who
+owns a work item. The acting role comes from the session, and a plain
 shell is the operator. Each thing has one way of doing it: no compatibility
 aliases, second paths or deprecation period. A renamed or removed command, flag
 or configuration key stops working in the release that changes it.

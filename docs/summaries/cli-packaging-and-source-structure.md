@@ -6,8 +6,8 @@ read-when: You change commands, configuration, exports, docs, module layout, tes
 ## Current state
 
 The package ships the `coordination-kit` CLI as `dist/cli.js`, plus the Pi extension and the Pi Roam
-plugin. Delivery Kit and Workspace Kit build on this kit through its CLI. `src/` is layered, lowest
-first: `core/`, `registry/`, `workfiles/`, `adapters/`, `store/`, the `status/` and `work/`
+plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered, lowest
+first: `core/`, `registry/`, `workfiles/`, `adapters/`, `launch/`, `store/`, the `status/` and `work/`
 services, `commands/` and the entry points.
 
 ## Decisions
@@ -17,11 +17,12 @@ services, `commands/` and the entry points.
 - The CLI and its JSON output are the only interface, and the package exports only `./package.json`
   (ck-0187). `coordinationKitInterface` in `package.json` counts incompatible changes, and callers
   check it instead of the version (ck-0257).
-- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory. Global options are
+- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of
+  its checkout names (ck-0287). Global options are
   accepted anywhere before `--` (ck-0217).
 - One command specification drives both parsing and help (ck-0032). `--help` on a command prints its
   syntax and summary (ck-0071).
-- Every command takes the same address shape, `APP` or `APP/CREW`, and work items are `APP:WORK_ID`
+- Every command takes the same address shape, `PROJECT` or `PROJECT/ROLE`, and work items are `PROJECT:WORK_ID`
   (ck-0184).
 - Uniquely determined selections are defaults. A value stays explicit when it identifies a target,
   supplies evidence or chooses between materially different actions (ck-0077). Commands that rewrite
@@ -39,10 +40,10 @@ services, `commands/` and the entry points.
   `work/ci.ts`, which defaults to the wall clock.
 - `--version --format json` reports the version, the interface number and the SHA-256 of
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
-- `coordination-kit.json` has schema 3 (ck-0251). Unknown keys are refused as `config-invalid`, so a
+- `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a
   new key is a schema decision of this kit alone (ck-0232).
 - What an agent has to do is in the commands. The managed `AGENTS.md` section names only the command prefix and
-  `crew join`, which prints the rules, and only `init` writes it (ck-0284). The package ships no skills (ck-0251).
+  `session join`, which prints the rules, and only `init` writes it (ck-0284). The package ships no skills (ck-0251).
 - `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the

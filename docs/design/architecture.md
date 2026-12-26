@@ -1,71 +1,261 @@
 # Architecture
 
-Coordination Kit is the lowest layer: Delivery Kit and Workspace Kit build on it. It records who each agent crew
-is, what it was asked and what it delivered, and builds on Git alone. The design areas in the
-[design map](README.md) apply this model to one topic each.
+Coordination Kit records who each agent session is, what it was asked and what it delivered, and runs the
+sessions in tmux. It builds on Git alone, and [Delivery Kit](https://github.com/andornaut/delivery-kit) builds
+on it. The other pages of the [design map](README.md) apply this model to one topic each.
 
 ## Model
 
-| Concept   | Definition                                                                                                                                                                                              | Topic                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Workspace | The apps that one `coordination-kit.json` lists, with one registry and one store. Its directory is the root.                                                                                            | [coordination](coordination.md)                            |
-| App       | The unit of identity: a product, a kit or a workspace at a directory inside a Git checkout. A project is usually one app, though one checkout can hold several. A standalone project is one app at `.`. | [coordination](coordination.md)                            |
-| Crew      | A lasting position within one app, with its own inbox and work items. It is addressed as `APP` or `APP/CREW`, the one address shape that every command takes.                                           | [coordination](coordination.md)                            |
-| Role      | What a crew is responsible for. An app's only crew covers the whole app; with several crews, each has one role, such as `build` or `review`. A role is not configured apart from its crew.              | [coordination](coordination.md)                            |
-| Session   | A conversation of one harness, such as Claude or Codex. It acts as the one crew it joined; a plain shell is the operator.                                                                               | [coordination](coordination.md), [registry](registry.md)   |
-| Lead      | The session that receives what is addressed to its crew: the first to join, unless `crew transfer` chose another harness. Messages about an item go to the session that works on it instead.            | [registry](registry.md)                                    |
-| Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                                                           | [registry](registry.md)                                    |
-| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                 | [messages](messages.md), [work protocol](work-protocol.md) |
-| Message   | A message the recipient takes from its inbox and closes once handled. Taking records delivery; handling is recorded separately.                                                                         | [messages](messages.md)                                    |
-| Wake      | A notice without a payload that prompts a recipient to read its inbox.                                                                                                                                  | [messages](messages.md)                                    |
-| Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                        | [work protocol](work-protocol.md)                          |
-
-A workspace has one or more apps, an app has one or more crews, and a crew has at most one session per harness:
+| Concept   | Definition                                                                                                                                                                                          | Topic                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Workspace | The projects that one `coordination-kit.json` lists, with one registry and one store. Its directory is the root. Most workspaces have one project.                                                  | [configuration](../reference/configuration.md)             |
+| Project   | A directory inside a Git checkout, with its own work files: a repository, or a part of one. The project at `.` holds the workspace.                                                                 | [coordination](coordination.md)                            |
+| Role      | What sessions of a project are responsible for, such as `build` or `review`, with its own inbox, work items and instructions. A project has one default role without a name, or several named ones. | [coordination](coordination.md)                            |
+| Address   | `PROJECT` or `PROJECT/ROLE`: where a session works and where a message goes.                                                                                                                        | [addresses](../reference/commands.md#addresses)            |
+| Session   | One conversation of one harness: Claude, Codex, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                             | [registry](registry.md)                                    |
+| Lead      | The session that gets what is sent to its address: the first to join, unless `project transfer` chose another harness. Messages about an item go to the session that works on it instead.           | [registry](registry.md)                                    |
+| Registry  | The sessions of each address, each a harness and a conversation.                                                                                                                                    | [registry](registry.md)                                    |
+| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                             | [messages](messages.md), [work protocol](work-protocol.md) |
+| Message   | A text that the recipient takes from its inbox and closes once handled.                                                                                                                             | [messages](messages.md)                                    |
+| Wake      | A notice without a payload that prompts a session to read its inbox.                                                                                                                                | [messages](messages.md)                                    |
+| Work item | `PROJECT:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                | [work protocol](work-protocol.md)                          |
 
 ```text
-workspace
-├── app dash                  a project with one crew
-│   └── crew dash             covers the whole app
-│       ├── session dash      claude, lead
-│       └── session dash-codex  codex
-└── app shop                  a project with two crews
-    ├── crew shop/build       role: build
-    │   └── session shop-build
-    └── crew shop/review      role: review
-        └── session shop-review
+workspace                          the folder with coordination-kit.json
+├── project dash      path .       one role without a name
+│   └── address dash
+│       ├── session dash           claude, lead
+│       └── session dash-codex     codex
+└── project shop      path ../shop two roles
+    ├── address shop/build
+    │   └── session shop-build     claude, lead
+    └── address shop/review
+        └── session shop-review    codex, lead
 ```
-
-Each command is a noun and a verb:
-
-| To                                                            | Run                                              |
-| ------------------------------------------------------------- | ------------------------------------------------ |
-| Set up a workspace, or a project as an app                    | `init`                                           |
-| Rename or remove an app                                       | `app rename`, `app retire`                       |
-| Give an app another role, or rename one                       | `crew add`, `crew rename`                        |
-| Add a session to a crew, or remove it                         | `crew join`, `crew leave`                        |
-| See the crews of app X, their sessions and what harness leads | `crew list X`                                    |
-| Move the lead of app X to Claude, in every role               | `crew transfer X --harness claude`               |
-| Move the lead of role Y of app X to Claude                    | `crew transfer X/Y --harness claude`             |
-| Message the Claude session of role Y of app X                 | `msg send --to X/Y --harness claude --body TEXT` |
-| See every Codex session                                       | `crew list --harness codex`                      |
 
 ## Where records live
 
-| Record                                                                           | Location                                                                                     | Why                                                                                                                                                                                                        |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `coordination-kit.json`, work files and their decisions                          | Tracked in Git                                                                               | They are the durable record of settled decisions and ideas. Most work is done by agents, so the knowledge a developer would carry in their head lives where a future agent can read the project's history. |
-| Messages, wakes, questions, sessions, the registry and transactional work states | The store and registry in the ignored `.coordination-kit/` directory of the primary checkout | This state is transactional and has no value once the work ships.                                                                                                                                          |
+| Record                                                                                | Location                                                                  | Why                                                                                                 |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `coordination-kit.json`, role instructions, work files and their decisions            | Tracked in Git                                                            | They are the lasting record of what was decided, where a later agent can read the project's history |
+| Messages, wakes, questions, sessions, the registry, work transitions and launch files | The ignored `.coordination-kit/` directory of the root's primary checkout | This state is transactional and has no value once the work ships                                    |
+| Which workspace a project belongs to                                                  | The ignored `.coordination-kit/workspace.json` of the project's checkout  | Commands find the root from inside the project, and a public repository does not name the others    |
 
-An app that sets `workSync` also shares its work records with its other clones on a
+A project that sets `workSync` also shares its work records with its other clones on a
 [journal branch](../reference/work-files.md#journal-branch). See
-[state](../reference/configuration.md#state) for the directory layout.
+[state](../reference/configuration.md#state) for the files.
+
+The kit reads its settings only from its own JSON files, never from `AGENTS.md` or other prose.
 
 ## Boundaries
 
-Coordination Kit owns what needs a conversation ID: `crew join`, `crew list` and `crew check`. It
-starts no process and manages no terminal pane; a launcher reads crew facts through `crew list`
-and `question list` instead of the registry file.
+- **Delivery.** Coordination Kit records no deployment: an item is done once `work close` sees it released.
+  [Delivery Kit](../guides/delivery.md) is an optional add-on with its own configuration and state. It reads the
+  projects through `session list` and sends notices with `msg send --from NAME --key KEY`. Coordination Kit starts
+  and stops its runner when `launch.delivery.managed` says so, and reads its state only through its CLI. It
+  removes the SSH agent, the kit roots and the caller's session IDs from the runner's environment, so pushes use
+  the repository's SSH configuration.
+- **Compatibility.** Other programs use the CLI and its JSON, within the numbered
+  [interface](../reference/commands.md#interface). The kit accepts the Delivery Kit versions `>=33.0.0 <34.0.0`,
+  which `check` verifies.
+- **The user's decisions.** The kit commits nothing, creates no worktree or branch of an item, and answers no
+  trust prompt without the user's yes.
 
-Coordination Kit records no deployment: an item is done once `work close` sees it released. A
-delivery runner sends notices with `msg send --from NAME --key KEY`, and Coordination Kit reads
-none of its configuration or state. Project maintainers own configuration and pins.
+## Source layers
+
+`src/` is layered, and a module imports only from its own layer or a lower one:
+
+```text
+src/*.ts       the process: bin.ts and cli.ts
+commands/      options, parsing and output of each command
+status/ work/  the status report; work verbs, review and Git sync
+store/         the journal, its projections, messages, questions, wakes
+launch/        tmux, processes, trust, startup instructions, groups, the runner
+adapters/      Claude, Codex, Pi, Vibe and forge transports
+workfiles/     the work-file convention and its checks
+registry/      sessions, locked updates, resolution
+core/          configuration, addresses, files, locks, Git reads
+```
+
+`launch/` handles processes and panes, and everything else handles records. ESLint keeps the two apart:
+
+- only `commands/` imports `launch/`, and only through `launch/index.ts`;
+- `launch/` imports only `core/`, `registry/` and `adapters/`. Joins, messages, wakes and work reach it through
+  the `Coordination` interface in `launch/coordination.ts`, which `commands/` supplies. `status/` in turn gets
+  what `launch/` observed as data.
+
+A question that needs a conversation ID belongs to the records, and one that needs a process or a pane to
+`launch/`. [Development](../guides/development.md#source-layout) lists the layers' contents and the other
+import rules.
+
+## Launch
+
+This part gives the reasons behind the [commands that run sessions](../reference/commands.md#run-sessions).
+
+### Session identity
+
+Sessions share a directory, so a directory never identifies one. A frontend belongs to a session when its
+command line names the session's conversation, or one that it was cleared or reset from. Its tmux pane must
+agree: its markers name the session, its harness and that conversation, and a Codex pane's title shows the
+current one. A session whose frontend or pane does not agree is `blocked` and left alone. A frontend that the
+user starts in the same directory for another conversation is no session.
+
+A frontend whose command line cannot be read blocks a session when it runs in the session's pane, or in its
+working directory while no other process has the session's conversation.
+
+The session's [name](../reference/commands.md#sessions) is its tmux window in `claude-SUFFIX`, `codex-SUFFIX`,
+`vibe-SUFFIX` or `pi-SUFFIX`, and also the Claude launch and Remote Control title, the Codex thread name and the
+Pi session name.
+
+Two harnesses need more than the command line:
+
+- **Vibe** can keep a saved directory that differs from its process directory, so a session is live only with
+  the proof of its [native hook](../guides/run-sessions.md#configure-vibes-identity-hooks): the ID, PID, process
+  start time and directory.
+- **Pi** overwrites its command line. The kit's extension records the conversation, process and directory. After
+  `/fork` or `/clone` the pane runs a conversation that has no address, and the session is blocked until it is
+  stopped and started again.
+
+### Cleared, reset and new conversations
+
+After `/clear` a Claude frontend keeps its launch ID in its command line, which the registry has in
+`clearedFrom`. The launch settings of every Claude session hold a `SessionStart` hook for `clear`, which prints
+the session's startup instructions into the new conversation. A Codex reset is observed by a hook on the pane's
+title, which runs [`session observe`](../reference/commands.md#session-observe): an unnamed new thread shows its
+full UUID there, because launches request `tui.terminal_title=["thread-title","thread-id"]`.
+
+Claude, Vibe and Pi take a fresh ID on the command line, so a new session is registered before its launch. For
+Codex the kit creates the thread through the control socket without a model turn, once the directories are
+trusted. It calls `thread/start`, then `thread/name/set`, because Codex saves only a thread that has content,
+and then a `thread/read` of its turns, which fails while it is not saved.
+
+### Directory trust
+
+Claude, Codex and Pi ask the user before they work in a new directory. The kit passes on a yes that the user gave,
+at the terminal or with `--trust PATH`, and never answers without one. It covers the harnesses of that start and
+exactly the named directories, by real path, with the skills and plugins in them.
+
+- **Codex** would trust the directory of `thread/start` without asking. So before each launch the kit reads the
+  trust of the thread's directory and the working directory with `config/read`, records a missing one with
+  `config/value/write` after the user's yes, and reads it back.
+- **Claude** asks in its pane, at the launch and after a `/cd`. The kit answers only the dialogs that it knows
+  word for word, for the expected directory, and sends Enter only when the accepting option is highlighted. A
+  dialog that says more, such as one that lists hooks and permissions, stays for the user. Claude's trust
+  records are not read, so the question names every directory of the selected Claude sessions.
+
+**Decision:** an agent can pass `--trust`, because the user often answers in the agent's conversation and not at a
+terminal. The kit cannot verify that the agent asked. The message of `directory-not-trusted` tells it to.
+
+### Working and launch directories
+
+Every session works in its project's directory. Claude and the Codex app group sessions by a directory of their own,
+though, and a project with one role should appear under the workspace. So the sessions of such a project launch, or are
+saved, in the root, and those of a project with several roles in the working directory. `session list` gives these
+as `claudeLaunchCwd` and `codexNativeCwd`.
+
+Claude launched in the root moves with `/cd WORKING_DIRECTORY` once it has registered Remote Control. Its
+process, instructions, skills, settings and tool hooks are then those of the working directory. `/cd` does not
+load two things, which the kit passes with `--settings` in a private file that each launch rewrites:
+
+- `autoMemoryDirectory`, from the working directory's settings, else the default of its repository;
+- the `SessionStart` command hooks of the working directory for `startup` and `resume`. Each runs there with
+  `CLAUDE_PROJECT_DIR` set to it.
+
+The kit types only while the pane runs the verified session in the expected directory, outside copy mode, with
+no dialog and an empty prompt. It never clears a draft. Until the session arrives it is `blocked` with
+`working-directory-not-reached` and gets no instructions, and the next `session start` continues from where it
+waits.
+
+### Session groups
+
+| Harness     | Group in its app                                                                  | Correction                                                                        |
+| ----------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude      | The Git repository of the directory where it registered Remote Control            | Disconnect and reconnect Remote Control in the launch directory                   |
+| Codex       | The conversation's native directory                                               | Set the directory through the control socket while no turn runs, and read it back |
+| Pi Roam     | The Pi Roam project that has it. The sessions of projects with one role share one | None: the user may move a session                                                 |
+| Pi and Vibe | None                                                                              | None                                                                              |
+
+Claude shows a registration only in its pane, and a resumed conversation reattaches to its earlier one,
+wherever that was made. So the kit records each registration that it sees created, with the directory and the
+frontend's process ID and start time. A Claude group is `verified` when the live process has a record for the
+launch directory and the pane shows no other registration and no later disconnection. A session whose group
+cannot be verified still works, and is reported as `group-unverified`.
+
+`session regroup` works in the pane: it disconnects, renames, moves with `/cd` to a launch directory, reconnects
+and moves back. Each step waits a bounded time for the exact screen or directory and is never repeated, and a
+failed step stops the sequence. For the root it uses `.coordination-kit/launch/group`, a private directory in
+the same repository. `/cd` adds the instruction files of a directory to the conversation for good, and the one
+file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`.
+
+### Pi Roam
+
+Pi Roam runs its sessions in the workers of a background server, so they have no window. The kit reaches the
+server through the private socket of [its plugin](../guides/run-sessions.md#set-up-pi-roam), which creates,
+lists, names, archives and restores sessions, and refuses a server whose plugin belongs to another root. A
+session is live while the server has it unarchived, also when its worker does not run, because the next message
+starts that. Stopping archives it. A deleted session is `blocked` and not replaced.
+
+### Stopping
+
+`session stop` always ends, for all sessions at the same time:
+
+1. Wait for a running turn, up to `stopTimeoutSeconds`, or not at all with `--now`.
+2. Interrupt a turn that still runs, and exit the frontend with its own keys. Pi gets SIGTERM instead, because
+   its keys can be bound differently.
+3. After 10 seconds send SIGTERM, and after 10 more SIGKILL.
+
+The process alone identifies a session to stop, and a signal goes only to one that was read again just before
+and has the same PID, start time and conversation. Drafts, dialogs and pending questions do not delay the exit;
+the report says when a draft was lost and never quotes it.
+
+Codex runs turns in its app server, where they outlive the frontend, so a turn there is interrupted through the
+control socket. The server unloads the thread after 60 seconds without a frontend.
+
+**Decision:** the work items of a stopped Codex session are documented as free within 90 seconds, which includes
+a margin. `session stop` does not wait for it.
+
+A session that stops or restarts itself cannot do that in its own turn, so a detached process in the tmux server
+does it. The server outlives the stop, because each window keeps a shell.
+
+### Recovery
+
+`session start` is the only recovery after a crash or a power loss. Nothing that an earlier process left blocks it:
+
+| Left behind                                        | Handling                                                               |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| The pane of a stopped session                      | The session launches in it again, also under an earlier name           |
+| A lock file                                        | A lock is held by a process, not by its file                           |
+| A launch or instructions file cut short            | Each launch writes it again                                            |
+| The registration record of an ended process        | It counts only for the process with its PID and start time             |
+| A Codex app server that no longer runs             | A start of Codex sessions starts it first                              |
+| Startup instructions that were not sent            | A record from before the launch or reset names them, and they are sent |
+| Private files of conversations that no session has | They are deleted                                                       |
+| A scheduled regroup                                | The launch removes its record and verifies the group itself            |
+
+### Startup instructions
+
+A launch joins the session, so it does not join by itself, and sends its startup instructions through the inbox
+once it is verified. They have the facts of the session (name, address, lead, the other sessions there, working
+directory, permission mode, items held and lost), the commands of the kits, and then the project and role
+[instructions](../reference/configuration.md#instructions) verbatim. They repeat no general rules, which
+`session join --instructions` prints.
+
+The first message of a conversation has the whole text, and a later one only what changed. The message key
+derives from the text, so a retry sends nothing twice. A session that lost the text to a context compaction
+reads the copy that the message names. When the sessions at an address change, the next start tells the running
+ones.
+
+### Wakes
+
+Each Claude frontend gets its [wake server](messages.md) through the launch configuration. The server announces
+an outstanding wake when it starts, which would start a turn with the root's instructions and permissions in a
+session that has yet to move. So the configuration passes `--hold-in` with the root and the group directory, and
+wakes wait while the session is in one of them.
+
+`session stop --all` pauses wakes, and a `session start` that verifies every selected session resumes them. One
+that leaves a session or the runner blocked keeps the pause and reports `wakes-not-resumed`.
+
+## Reasons and gaps
+
+The [summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md) hold older
+decisions, their reasons and the known gaps by topic.

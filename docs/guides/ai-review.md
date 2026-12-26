@@ -18,7 +18,7 @@ feature's review when it is still open.
 
 Work items inherit the project default. Pass `--ai-review required` or
 `--ai-review off` to `work new`, or set `ai-review: required` or `ai-review: off`
-in the work file on the app's default branch. A required review uses the project's reviewer configuration. These
+in the work file on the project's default branch. A required review uses the project's reviewer configuration. These
 overrides affect AI review only. Follow the project's separate delivery and PR
 rules.
 
@@ -61,7 +61,7 @@ rounds and names three reviewers:
 ### Choose reviewers per harness
 
 A reviewer runs only in sessions of a harness its `model` names. The review's harness is the
-caller's session, else the session of the item's crew lead. In the example, a review from a Claude
+caller's session, else the lead session of the item's role. In the example, a review from a Claude
 session runs `correctness` and `security` with `opus`, and one from a Codex session runs
 `correctness` and `tests` with `gpt-6.3-astra`. The result's `reviewers` lists each reviewer that
 ran with its harness and model.
@@ -72,7 +72,7 @@ does not satisfy a review required under the other: run the review from the sess
 `work ready`. `model` is always an object; a string is `config-invalid`.
 
 Review reads the configuration, the instructions it names and the item's work file
-(`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
+(`<project path>/docs/work/<id>.md`) on the project checkout's local default branch.
 
 ### Give a reviewer its instructions
 
@@ -80,7 +80,7 @@ A reviewer without `instructions` follows the ones that Coordination Kit ships, 
 [`work review --instructions`](../reference/commands.md#work-review) prints. An agent
 can run that command for any other review too.
 
-To replace them for one reviewer, set its `instructions` to a file tracked in the app's checkout,
+To replace them for one reviewer, set its `instructions` to a file tracked in the project's checkout,
 relative to its root, such as `docs/review/security.md`. The reviewer gets only that file. Commit
 the configuration and the file to the base branch before submitting a candidate. Fetch the base
 branch if your project tracks it through a remote. Add a reviewer with a distinct name and other
@@ -102,7 +102,7 @@ Running a review leaves the candidate and the configured policy intact.
 ### Maintain reviewer models
 
 1. Find the stage with `"type": "ai"` in the `review` array of `coordination-kit.json` on the
-   app's default branch. Without one there are no pins to maintain.
+   project's default branch. Without one there are no pins to maintain.
 2. Compare each configured model with the harness's model inventory. Keep a rolling alias, such as
    `opus`. Update an exact pin only when the inventory confirms a newer model in the same family,
    never by inferring it from a name, and leave it when no inventory is available.
@@ -112,13 +112,12 @@ Running a review leaves the candidate and the configured policy intact.
 
 ## Run and resolve a review
 
-Commit the changes and run review from the candidate checkout, which must belong to the item's app. It reviews that
-checkout's `HEAD`. Use the [CLI helper](getting-started.md#define-the-cli-helper)
-with the workspace or project root.
+Commit the changes and run review from the candidate checkout, which must belong to the item's project. It reviews that
+checkout's `HEAD`.
 
 ```sh
-ck work review dashboard:dash-0001
-ck work ready dashboard:dash-0001 --summary "Documents the Dashboard URL." --evidence ci:run-42
+coordination-kit work review dashboard:dash-0001
+coordination-kit work ready dashboard:dash-0001 --summary "Documents the Dashboard URL." --evidence ci:run-42
 ```
 
 When `work ready` refuses with `ai-review-required`, it names the review command

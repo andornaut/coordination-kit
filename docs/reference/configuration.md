@@ -7,40 +7,42 @@ references.
 
 ## The configuration file
 
-`coordination-kit.json` sits at the [root](commands.md#root): the primary checkout of a project, or
-a workspace checkout that coordinates several apps. A project and a workspace use the same file,
-schema 3.
+`coordination-kit.json` sits at the [root](commands.md#root) of the workspace. [`init`](commands.md#init)
+creates it, and [`project add`](commands.md#project-add) and [`role add`](commands.md#role-add) change it. A
+workspace with one project and one with many use the same file, schema 4.
 
 ```json
 {
-  "schema": 3,
-  "apps": {
+  "schema": 4,
+  "projects": {
     "dashboard": {
       "name": "Dashboard",
       "short": "dash",
-      "path": "../dashboard",
-      "crews": ["planner", "builder"],
-      "defaultCrew": "planner"
+      "path": ".",
+      "roles": ["build", "review"],
+      "defaultRole": "build"
     },
-    "workspace": { "path": ".", "short": "work" }
-  }
+    "shop": { "path": "../shop" }
+  },
+  "launch": { "mode": "auto", "harnesses": { "claude": { "remoteControl": true } } }
 }
 ```
 
-| Key                | Required | Value                                                                                                     |
-| ------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
-| `schema`           | Yes      | `3`.                                                                                                      |
-| `apps`             | Yes      | At least one app; see [apps and crews](#apps-and-crews).                                                  |
-| `instructionsRoot` | No       | The directory holding app and crew instructions, default `docs/crews`; see [instructions](#instructions). |
-| `review`           | No       | The AI review stage for work items; see [review](#review).                                                |
+| Key                | Required | Value                                                                                                         |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------- |
+| `schema`           | Yes      | `4`.                                                                                                          |
+| `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                          |
+| `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions). |
+| `launch`           | No       | How sessions run in tmux, and the delivery runner; see [launch](#launch).                                     |
+| `review`           | No       | The AI review stage for work items; see [review](#review).                                                    |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
 its JSON pointer.
 
 ### Remote and default branch
 
-Each app's checkout has one Git remote, or none for a project that stays local. The remote publishes the default branch, names the
-[forge](#ci) project and carries the [work journal](work-files.md#journal-branch).
+Each project's checkout has one Git remote, or none when it stays local. The remote publishes the default branch, names the
+[forge](#ci) repository and carries the [work journal](work-files.md#journal-branch).
 The default branch, the branch work items land on, is the one `refs/remotes/<remote>/HEAD` names.
 
 | Checkout                      | Default branch | [check](commands.md#check) problem                             |
@@ -52,150 +54,137 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 
 A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a checkout whose
 remote was added later, needs `set-head`.
-`status`, `work`, AI review and [crew list](commands.md#crew-list) use the same branch.
+`status`, `work`, AI review and [session list](commands.md#session-list) use the same branch.
 [work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
 one with several with `remote-ambiguous`. [work close](commands.md#work-close) skips the push
 check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
 several remotes with `remote-ambiguous`.
 
-## Apps and crews
+## Projects and roles
 
-An app is a unit of identity with its own work files: a product, a kit, or the workspace itself.
-Its key in `apps` is the app ID. The [model](../design/architecture.md#model) shows how apps, crews, roles and
-sessions relate.
+A project has its own work files. Its key in `projects` is the project ID. The
+[model](../design/architecture.md#model) shows how projects, roles and sessions relate.
 
-- `path` (required): the app's directory relative to the root, inside some Git checkout. Several
-  apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,
-  such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
+- `path` (required): the project's directory relative to the root, inside some Git checkout. Several
+  projects may share a checkout. The project at `"."` holds the workspace. It receives
   [wake failure reports](#wake-failure-reports).
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
-  letter or digit. Defaults to the app ID, of any length. `crew list` reports it.
-- `short`: a short name for the app. It is a slug of
-  at most eight characters. Defaults to the app ID, of any length. Two apps may not share one, and an app's `short` may not
-  be another app's ID (`config-invalid`). It starts the
-  session names of an app with several crews, such as `dash-builder`; it is not an address.
-- `crews`: two or more crew names. Omit it for a single-crew app.
-- `defaultCrew`: one of `crews`, required with `crews`, so adding a crew means choosing one. It is
-  the crew `msg send --to APP` and `crew join APP` use, and the crew
-  [work new](commands.md#work-new) names without `--crew`. A single-crew app takes no `defaultCrew`: its one crew is the default.
-- `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
-  the root. It overrides the top-level `instructionsRoot` for this app.
-- `summaries`: the size limits of the app's [topic summaries](work-files.md#summaries), in units of
+  letter or digit. Defaults to the project ID. `session list` reports it.
+- `short`: a slug of at most eight characters, which starts the session names of a project with several
+  roles, such as `dash-build`. It is not an address. Defaults to the project ID, of any length. Two projects
+  may not share one, and a project's `short` may not be another project's ID (`config-invalid`).
+- `roles`: two or more role names. Omit it for a project whose one role covers all of it.
+- `defaultRole`: one of `roles`, required with `roles`. `msg send --to PROJECT`, `session join PROJECT` and
+  [work new](commands.md#work-new) without `--role` use it.
+- `instructionsRoot`: the directory holding this project's [instructions](#instructions), relative to
+  the root. It overrides the top-level `instructionsRoot` for this project.
+- `summaries`: the size limits of the project's [topic summaries](work-files.md#summaries), in units of
   1024 bytes: `maxFileKB` for one summary, default 10, and `maxTotalKB` for all of them without the
-  index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`. Raise
-  them for a large project: `"summaries": { "maxFileKB": 15, "maxTotalKB": 200 }`.
-- `workSync`: `true` lets [work sync](commands.md#work-sync) share the app's work on its
-  [journal branch](work-files.md#journal-branch); default `false`, which refuses `work sync` with
-  `work-sync-disabled`. A value other than a boolean is refused.
+  index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`.
+- `workSync`: `true` lets [work sync](commands.md#work-sync) share the project's work on its
+  [journal branch](work-files.md#journal-branch). Default `false`.
 
-A single-crew app has one crew whose key is the app ID, such as `workspace`. An app with crews has
-one crew key per crew, `APP/CREW`, such as `dashboard/builder`. These keys are the keys of the
-[registry](registry.md); an [address](commands.md#addresses) `APP` targets every crew of the app.
+The address of a role is `PROJECT` in a project without `roles`, and `PROJECT/ROLE` in one with them. These are the
+addresses of the [registry](registry.md); `PROJECT` as an [address](commands.md#addresses) also targets every
+role of the project.
 
-Add a crew with [crew add](commands.md#crew-add), which moves the app's sessions, history and work
-files to the new crew keys. No command turns an app with crews back into a single-crew app. After
-removing `crews` by hand, with the app's sessions stopped, change the `crew` of its sessions in
-`.coordination-kit/registry.json` from `APP/CREW` to `APP`. Until then every command that reads the
-registry refuses with `registry-crew-unconfigured`, its `reason` naming the stale key.
+No command turns a project with several roles back into one without. After removing `roles` by hand, with the
+project's sessions stopped, change the `address` of its sessions in `.coordination-kit/registry.json` from
+`PROJECT/ROLE` to `PROJECT`. Until then every command that reads the registry refuses with
+`registry-role-unconfigured`.
 
-App IDs and crew names are slugs: lowercase letters, digits, dashes and underscores, starting
+Project IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
 an uppercase letter or a leading dash or underscore is refused with an error naming the value.
 
-The crews `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no app may
+The addresses `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no project may
 declare, bind or send as them. A plain shell writes as the
-[operator](commands.md#identity), and the watchdog sends the store's own reports. An app with the
-ID `coordination-kit` keeps its default crew, addressed as `coordination-kit`.
+[operator](commands.md#identity), and the watchdog sends the store's own reports. A project with the
+ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
-### Crew directories
+### Working directories
 
-Every crew works in its app's directory, the app's `path` resolved against the root, in the app's
-primary checkout on its [default branch](#remote-and-default-branch). Crews of one app share it. A crew edits
-there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
-worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch `<work-id>` from the
-default branch. A crew has
-no worktree or branch of its own.
-
-For example:
-
-- `dashboard/builder` and `dashboard/planner` of an app at `../dashboard` work in `../dashboard`.
-- `workspace`, a single-crew app at `.`, works at the root.
-- `ada/tech` of an app at `games/ada` in the root's own repository works in `games/ada`.
-
-[crew list](commands.md#crew-list) reports the directory as each crew's `cwd`, and a
-[wake](store.md#wakes) looks for a Codex conversation there. A session may run commands from a linked worktree with the primary
-checkout as `--root`. To keep worker worktrees untracked, ignore them; see [state](#state).
+Every role works in its project's directory, the project's `path` resolved against the root, in the project's
+primary checkout on its [default branch](#remote-and-default-branch). The roles of a project share it. A session
+edits there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
+worktree at `<project checkout>/.worktrees/<work-id>`, on a branch `<work-id>` from the default branch.
+[session list](commands.md#session-list) reports the directory as each role's `cwd`.
 
 ### Instructions
 
-Instructions are free Markdown describing a crew's responsibilities, which a session launcher
-hands to the crew's sessions. Coordination Kit does not read their content or impose
-a schema.
+Instructions are free Markdown that describes what a role is responsible for. Coordination Kit passes them
+to each session at its start and imposes no schema. An instructions root holds the files directly. It is the
+project's own `instructionsRoot`, else the top-level one, else `docs/roles` at the root:
 
-An instructions root is a directory, relative to the root, that holds the files directly;
-Coordination Kit imposes no tree under it. An app's own `instructionsRoot` applies to that app; the
-top-level `instructionsRoot` applies to every app without one, and without either the root is
-`docs/crews`. In the instructions root:
+- `<role>.md`: the instructions of one role. Each role in `roles` must have its own. `init`, `project add` and
+  `role add` create the file for you to fill in, for a project outside the root in its own `docs/roles`.
+- `<project id>.md`: optional project instructions, for every role of the project. A session gets them before those of
+  its role. They are the only ones of a project without `roles`.
 
-- Each crew an app declares in `crews` must have its own crew instructions, `<crew>.md`.
-- `<app id>.md` holds the optional app instructions. They apply to every crew of the app: in
-  addition to each declared crew's own instructions, and alone for the one crew of an app without
-  `crews`. An app without `crews` needs no crew instructions.
+[check](commands.md#check) reports a role without its file as `instructions-missing`, and one whose file is
+also a project's as `instructions-name-conflict`. [session list](commands.md#session-list) reports the absolute
+path of each file, or null.
 
-A session's full instructions are the app instructions, if any, followed by the crew's own, if
-any; a launcher composes them in that order. A declared crew's instructions may not
-be the file of an app's instructions, as when a crew is named like an app ID in a shared root.
+### One workspace per project
 
-```json
-{
-  "schema": 3,
-  "apps": {
-    "ada-the-navigator": {
-      "short": "ada",
-      "path": "../ada-the-navigator",
-      "crews": ["art", "gameplay", "tech"],
-      "defaultCrew": "tech",
-      "instructionsRoot": "../ada-the-navigator/docs/crews"
-    },
-    "archies-dog-walks": {
-      "short": "archie",
-      "path": "../archies-dog-walks",
-      "crews": ["art", "gameplay", "tech"],
-      "defaultCrew": "tech"
-    },
-    "coordination-kit": { "path": "../coordination-kit", "short": "ck" }
-  }
-}
-```
+A project belongs to exactly one workspace. The checkout of a project outside the root's names its workspace in
+the private file `.coordination-kit/workspace.json`, `{"root", "schema": 1}`, with the root relative to the
+checkout, so commands work there [without `--root`](commands.md#root). `init` and `project add` write the file
+and add `/.coordination-kit/` to the checkout's `.git/info/exclude`. The link counts only while the workspace
+lists the checkout.
 
-- `ada-the-navigator/tech` has the instructions `../ada-the-navigator/docs/crews/tech.md`, from
-  the app's own `instructionsRoot`.
-- `archies-dog-walks/tech` has the instructions `docs/crews/tech.md`, from the default root.
-- `coordination-kit` declares no crews and needs no crew instructions.
-- `docs/crews/archies-dog-walks.md`, if present, applies to every crew of `archies-dog-walks`.
+[check](commands.md#check) reports a missing or wrong link as `link-invalid`, which `init` in the root
+repairs, one whose workspace cannot be read as `workspace-unknown`, and a checkout of two workspaces, or a
+project outside the root with a `coordination-kit.json` of its own, as `project-root-conflict`. To bring a project over
+from another workspace, use [`project add --move`](commands.md#projects-of-another-workspace).
 
-[crew list](commands.md#crew-list) reports each app's instructions and each declared crew's own,
-each an absolute path, or null when the file is missing. [check](commands.md#check) reports each
-declared crew whose file is missing, including when the root directory is, as
-`instructions-missing`, and each whose file is an app's instructions as
-`instructions-name-conflict`, and exits 1. [init](commands.md#init) with several crews writes
-placeholder instructions for each crew in the app's instructions root.
+## Launch
 
-### One root per app
+`launch` says how [sessions run in tmux](../guides/run-sessions.md) and what the workspace does with
+[Delivery Kit](../guides/delivery.md). The key and each key in it are optional.
 
-An app belongs to exactly one root. An app whose directory is not the root itself must not have
-its own `coordination-kit.json`, either in its directory or at the top of its checkout: that would
-make it a second root with its own journal and registry. [check](commands.md#check) reports such an
-app with an `app-root-conflict` problem naming it and exits 1. Remove the
-app's own file, or remove the app from one of the two roots with
-[app retire](commands.md#app-retire).
+| Key                              | Default                   | Meaning                                                                                |
+| -------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
+| `mode`                           | `auto`                    | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
+| `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
+| `stopTimeoutSeconds`             | `60`                      | How long a stop waits for a running turn before it interrupts it, from 0 to 3600.      |
+| `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control NAME`.                                   |
+| `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
+| `delivery.managed`               | `false`                   | `true` when `session start` and `session stop --all` also run the delivery runner.     |
+| `delivery.notify`                | `[]`                      | Distinct addresses that also get the runner's reports.                                 |
+
+- `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. In the
+  root's directory name every other character becomes a hyphen; when that gives no valid name, the suffix is
+  `workspace`.
+- A Pi Roam server serves one workspace, because its plugin belongs to one root. Its name has lower-case
+  letters, digits, `-` and `_`.
+- Set the Claude model in Claude's own settings, and Codex Remote Control on the Codex app-server daemon,
+  which serves every Codex session of the machine.
+
+### Permission mode
+
+| Mode     | Claude                           | Codex                                        | Vibe                              |
+| -------- | -------------------------------- | -------------------------------------------- | --------------------------------- |
+| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           | `--approval-policy smart-approve` |
+| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-policy auto-approve`  |
+
+`auto` routes permission requests through the harness's automatic review, and Codex keeps its
+workspace-write sandbox. `bypass` disables the prompts, and for Codex also the sandbox, so the session runs
+every command without confirmation. Pi and Pi Roam have no permission prompts, so their sessions always run
+in `bypass`.
+
+### Settings of a live session
+
+`mode` and `remoteControl` apply when a session launches. A live session that runs without one of them, as
+its command line shows, is kept and never restarted by itself: `status` and `session instruct` report
+`settings-not-applied` with the `session restart` that applies the setting, and `session start` reports the
+session as blocked and keeps a wake pause.
 
 ## Wake failure reports
 
 [Wake failure reports](store.md#wake-failure-reports) from `coordination-kit/watchdog` go to the
-default crew of the app at `.`: its only crew for a single-crew app, such as `workspace` above, or
-its `defaultCrew`. Nothing configures the recipient. Without exactly one app at `.`, or when the
-registry does not bind that crew, no report is sent.
+default role of the project at `.`: its only role, or its `defaultRole`. Nothing configures the recipient.
+Without exactly one project at `.`, or when the registry does not bind that role, no report is sent.
 
 ## Review
 
@@ -218,7 +207,7 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
 - `model` is an object naming a model for `codex`, `claude` or both, at least one. The reviewer
   runs only when the review's harness is one it names, and a review whose harness no reviewer
   names is refused with `ai-review-no-reviewer`. A string `model` is `config-invalid`.
-- `instructions` is optional: a file tracked in the app's checkout, relative to its root, such as
+- `instructions` is optional: a file tracked in the project's checkout, relative to its root, such as
   `docs/review/security.md`. Without it the reviewer follows the instructions that
   [`work review --instructions`](commands.md#work-review) prints.
 
@@ -239,22 +228,27 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
   the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
-  in `.gitignore` ignores every kit's folder. No kit writes `.gitignore`; add the pattern yourself.
-- `.worktrees/<work-id>/` at each app's checkout root, an item's worker worktree. [init](commands.md#init)
+  in `.gitignore` ignores every kit's folder. The kit never writes `.gitignore`; add the pattern yourself.
+- `.coordination-kit/workspace.json` in the checkout of each project outside the root's; see
+  [one workspace per project](#one-workspace-per-project).
+- `.worktrees/<work-id>/` at each project's checkout root, an item's worker worktree. [init](commands.md#init)
   adds `/.worktrees/` to the `.git/info/exclude` of each checkout.
 
-| Location                                                     | Git     | Content                                                                        |
-| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------ |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | Apps and crews, and the kit pin for npm installs.                              |
-| `<app path>/docs/work/`                                      | Tracked | Work files and decision lines.                                                 |
-| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                      |
-| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                   |
-| `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and channel status files.                 |
-| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.         |
-| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                               |
-| `artifacts/`                                                 | Ignored | Evidence files crews may cite; Coordination Kit neither writes nor reads them. |
+| Location                                                     | Git     | Content                                                                              |
+| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------ |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | The configuration, and the kit pin for npm installs.                                 |
+| `<project path>/docs/work/`                                  | Tracked | Work files and decision lines.                                                       |
+| `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                            |
+| `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                         |
+| `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and channel status files.                       |
+| `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.               |
+| `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                     |
+| `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.              |
+| `project-move.json`                                          | Ignored | The plan of a [project move](commands.md#projects-of-another-workspace) in progress. |
+| `moved/`                                                     | Ignored | The configuration of a workspace whose projects all moved, to read its history.      |
+| `artifacts/`                                                 | Ignored | Evidence files work may cite; Coordination Kit neither writes nor reads them.        |
 
-[AI review](#review) keeps its reports and lock outside the state directory, in each app
+[AI review](#review) keeps its reports and lock outside the state directory, in each project
 checkout's Git common directory under `coordination-kit/ai-work-review/`, one directory per work
 ID.
 
@@ -278,8 +272,8 @@ Registry files use durable file replacement, and locks use `flock(1)`.
 Coordination Kit keeps its configuration in `<root>/coordination-kit.json` and its state in
 `<root>/.coordination-kit/`. Another tool that shares the root keeps its own in the sibling
 `<root>/<tool>.json` and `<root>/.<tool>/`, finds the root through the `root` that
-[crew list](commands.md#crew-list) reports, and keeps any per-app state inside its folder.
+[session list](commands.md#session-list) reports, and keeps any per-project state inside its folder.
 Coordination Kit reports no other tool's folder and creates, reads or moves nothing in it.
 
-See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
+See the [project configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).

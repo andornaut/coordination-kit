@@ -1,19 +1,19 @@
 ---
 title: Sessions and channels
-read-when: You change caller identity, joining, `/clear` handling, the wake server or crew check
+read-when: You change caller identity, joining, `/clear` handling, the wake server or session check
 ---
 
 ## Current state
 
-The registry lists the sessions of each crew. A session is a harness and a conversation, with a name
-unique in the root. `crew join` adds or resumes a session, `wake serve` announces wakes to a Claude
-session, and `crew check` diagnoses sessions. A session's wake file is
+The registry lists the sessions of each role. A session is a harness and a conversation, with a name
+unique in the root. `session join` adds or resumes a session, `wake serve` announces wakes to a Claude
+session, and `session check` diagnoses sessions. A session's wake file is
 `.coordination-kit/wake/<name>.json` and its server's status file is `<name>.server.json` beside it.
 
 ## Decisions
 
 - Access to the workspace is sufficient authority for routine commands (ck-0162). A session may
-  change only what its crew owns, and the operator may act on any record (ck-0184).
+  change only what its role owns, and the operator may act on any record (ck-0184).
 - A caller with the session variables of two harnesses is refused as `caller-ambiguous`. No command
   takes an identity flag, and commands that only read need no identity (ck-0184), except
   `msg inbox --peek`, which needs a session.
@@ -23,14 +23,14 @@ session, and `crew check` diagnoses sessions. A session's wake file is
   transcript of the conversation proves its `/clear` from that session, directly or through several
   `/clear`s (ck-0251). An entry with another origin, such as resume or compact, ends the proof.
 - The move is written under the registry revision just read. A changed revision is retried once,
-  then refused as `registry-conflict`. `crew join` reports the move as `cleared` (ck-0251).
+  then refused as `registry-conflict`. `session join` reports the move as `cleared` (ck-0251).
 - The registry keeps up to 16 conversations a session was cleared from, because a Claude process
   keeps its launch ID after `/clear` (ck-0239).
 - Wake and status files are keyed by session name, so a running server keeps announcing wakes after
   a `/clear` (ck-0251).
 - The wake server finds its session at every poll, by its launch conversation or the `/clear` chain,
   and keeps the last conversation it found (ck-0251). It rewrites its status file when the session's
-  crew or conversation changes.
+  role or conversation changes.
 - The transcript search covers every Claude project directory, because a session reached through
   another path stores its transcript elsewhere (ck-0051). An ID found in two directories proves
   nothing (ck-0249).
@@ -45,7 +45,7 @@ session, and `crew check` diagnoses sessions. A session's wake file is
   start outside their project folder (ck-0278 D12).
 - One wake server serves a session. Another one for the same session waits while the first lives
   (ck-0251).
-- `crew check` reports whether each session's conversation exists, whether it runs and whether the
+- `session check` reports whether each session's conversation exists, whether it runs and whether the
   Codex control socket answers. Only an unavailable socket is a problem that exits 1 (ck-0251).
 
 ## Limits

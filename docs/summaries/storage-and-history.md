@@ -14,7 +14,7 @@ Every root has the same layout: `coordination-kit.json` at the root and the stat
 - The batch files are the only authority for store records, one file per transaction, and no
   operation writes to two stores (ck-0221).
 - A sent message is immutable and stored by its exact ID. Taking and closing it are separate events,
-  recorded by the recipient crew or the operator (ck-0251).
+  recorded by the recipient role or the operator (ck-0251).
 - Each root has a single journal in its primary checkout. A command in a linked worktree uses that
   journal (ck-0262).
 - The store uses files and in-process projections, without SQLite (ck-0083).

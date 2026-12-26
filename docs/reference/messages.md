@@ -1,9 +1,9 @@
 # Messages
 
-Crews exchange messages through the coordination store. Sending stores the message, then attempts
-a wake that tells a session of the crew to read its inbox. A wake names the senders, never what they
+Roles exchange messages through the coordination store. Sending stores the message, then attempts
+a wake that tells a session of the role to read its inbox. A wake names the senders, never what they
 wrote. The session
-that reads a message with `msg inbox` takes it, and any session of the crew closes it once handled.
+that reads a message with `msg inbox` takes it, and any session of the role closes it once handled.
 
 ```sh
 coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
@@ -17,22 +17,22 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001
 [`msg send`](commands.md#msg-send) gives the addressee, sender, body and link options. A message
 goes to one of:
 
-- a crew, `--to APP/CREW`, or `--to APP` for the app's default crew: it is offered to the crew's
+- a role, `--to PROJECT/ROLE`, or `--to PROJECT` for the project's default role: it is offered to the role's
   lead;
-- an item, `--to APP:WORK_ID`: it goes to the crew that owns the open item and is offered to the
+- an item, `--to PROJECT:WORK_ID`: it goes to the role that owns the open item and is offered to the
   item's assignee, else the lead;
-- one session, `--session NAME`: it is offered to and wakes only that session, of any crew. Any
-  caller may send it, also to another session of its own crew. While that session does not run, the
-  message waits for it; to reach whoever runs, send to the crew;
-- one session by its harness, `--to APP/CREW --harness HARNESS`, or `--to APP` for the default crew: the crew's
+- one session, `--session NAME`: it is offered to and wakes only that session, of any role. Any
+  caller may send it, also to another session of its own role. While that session does not run, the
+  message waits for it; to reach whoever runs, send to the role;
+- one session by its harness, `--to PROJECT/ROLE --harness HARNESS`, or `--to PROJECT` for the default role: the role's
   one session on that harness, whether it leads or not. The message is to that session, as with `--session`.
 
-When the session a crew or item message is offered to does not run, the first session
-of the crew that runs, in the order of `crew list`, may take it.
+When the session a role or item message is offered to does not run, the first session
+of the role that runs, in the order of `session list`, may take it.
 
 Each message reports `senderVerification`:
 
-- `verified` when the sending session is a member of the sender crew, and for the watchdog's own
+- `verified` when the sending session is a member of the sender role, and for the watchdog's own
   reports.
 - `declared` for a `--from` sender without that session, such as a delivery runner, and for the
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
@@ -40,7 +40,7 @@ Each message reports `senderVerification`:
 `fromSession` is the name of the session that sent a message, in the root it was sent from, null for
 a `declared` sender without that session, the operator, the watchdog and a message stored before
 release 30.2.0. `fromConversation` is the conversation that sent a `verified` message, null for a
-`declared` one and for the watchdog. `fromRoot` is the root of the other workspace whose crew `from`
+`declared` one and for the watchdog. `fromRoot` is the root of the other workspace whose role `from`
 is, null for a message from this root.
 
 A body is valid UTF-8, nonempty, at most 1 MiB and matches no
@@ -54,23 +54,23 @@ attempts the wake there under that root's registry and [wake pause](commands.md#
 list or configuration names the workspaces, and nothing checks the sender. A PATH in a linked
 worktree means the same folder of the primary checkout, as for any [root](commands.md#root).
 
-- It takes `--session NAME`, a session there, or an optional `--to ADDRESS`, also with `--harness`, where `APP` means the
-  app's default crew. Without either, the message goes to the default crew, or only crew, of the app
-  at `.` there; without one app at `.` it is `recipient-required`, which lists the crews.
-- From a registered session, the sender is that session's crew and its own root: the target stores
-  `from` as the reserved `coordination-kit/workspace` with `fromCrew`, `fromSession` and `fromRoot`
-  beside it, so no reader there takes the crew for one of its own. `msg inbox` and `msg show` print
-  `From: SESSION of CREW in PATH` and the reply command, and JSON gives `from`, `fromSession` and
+- It takes `--session NAME`, a session there, or an optional `--to ADDRESS`, also with `--harness`, where `PROJECT` means the
+  project's default role. Without either, the message goes to the default role, or only role, of the project
+  at `.` there; without one project at `.` it is `recipient-required`, which lists the roles.
+- From a registered session, the sender is that session's role and its own root: the target stores
+  `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
+  beside it, so no reader there takes the role for one of its own. `msg inbox` and `msg show` print
+  `From: SESSION of ADDRESS in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
-- A send is never refused for its sender. A session whose crew cannot be found, for any reason
+- A send is never refused for its sender. A session whose role cannot be found, for any reason
   such as `caller-unbound`, `caller-ambiguous` or an unreadable registry or configuration of its
   own root, is an unknown session: JSON gives `from` as `coordination-kit/workspace` and `fromRoot`
   as its root, or null without one. The text reads `From: unknown session in PATH` with
-  `Reply: msg send --workspace PATH --to CREW --body TEXT`, CREW being a crew to name there, or
+  `Reply: msg send --workspace PATH --to ADDRESS --body TEXT`, ADDRESS being a role to name there, or
   `From: unknown session` without a reply when it has no root.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
-  by the root's resolved path. `--from`, an `APP:WORK_ID` recipient and a `work` link
+  by the root's resolved path. `--from`, a `PROJECT:WORK_ID` recipient and a `work` link
   are usage errors.
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
   or the operator; an unknown session sends there as to another workspace.
@@ -84,16 +84,16 @@ has one, else the sender's own CLI.
 
 `msg send --fyi` sends a message that needs no action, such as a completed delivery. It goes to any
 addressee and takes the other options of a send. It wakes nobody and does not count as waiting: not
-for a wake, a start announcement, a wake failure report, `crew join` or the `unread` of `status`.
+for a wake, a start announcement, a wake failure report, `session join` or the `unread` of `status`.
 The next `msg inbox` shows it, marked, and closes it in the same transaction; `--peek` does not
-close it. Until then it is an open message, which `app retire` reports.
+close it. Until then it is an open message, which `project remove` reports.
 
 ### Message keys
 
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
 `.`, `_`, `:`, `-`. The message ID is the UUIDv5, in the URL namespace, of
-`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's crew address, also with
-`--session`; from another workspace it is the JSON array `["ROOT","CREW"]` for a session, with the
+`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role address, also with
+`--session`; from another workspace it is the JSON array `["ROOT","ADDRESS"]` for a session, with the
 resolved root, and `[null,"coordination-kit/operator"]` for the operator. So:
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
@@ -122,12 +122,12 @@ The refusal codes for exit 3 are:
 
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unknown`          | `--to` names an unknown app or crew.                                         |
-| `work-not-open`              | `--to APP:WORK_ID` names an item without an open work file.                  |
+| `recipient-unknown`          | `--to` names an unknown project or role.                                     |
+| `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.              |
 | `session-unknown`            | `--session` names no session.                                                |
-| `session-missing`            | The crew has no session of `--harness`.                                      |
-| `sender-invalid`             | `--from` names a reserved identity, or no configured crew of its app.        |
-| `caller-unbound`             | Without `--from`, the session matches no registered crew.                    |
+| `session-missing`            | The role has no session of `--harness`.                                      |
+| `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project.    |
+| `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
 | `empty-body`                 | The body file is empty.                                                      |
@@ -135,10 +135,10 @@ The refusal codes for exit 3 are:
 | `body-too-large`             | The body is larger than 1 MiB.                                               |
 | `body-secret`                | The body matches a secret shape.                                             |
 | `link-invalid`               | A link kind or reference is malformed.                                       |
-| `registry-crew-unconfigured` | The registry has a crew key the configuration no longer declares.            |
+| `registry-role-unconfigured` | The registry has an address the configuration no longer declares.            |
 | `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                |
 | `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.       |
-| `recipient-required`         | `--workspace` without `--to` names a root without one app at `.`.            |
+| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.        |
 
 A runner without a session sends as its own address, configured or not:
 
@@ -151,23 +151,23 @@ coordination-kit --root /path/to/workspace msg send --from release-runner \
 
 - [`msg inbox`](commands.md#msg-inbox) takes the messages offered to the calling session in one
   transaction, including those a session that no longer runs or has left had taken, and prints
-  them with their bodies. It lists the crew's other open messages without bodies, with the session
+  them with their bodies. It lists the role's other open messages without bodies, with the session
   that has each. Taking clears a wake that went to the session and starts a new wake failure streak
-  for the crew. A repeated read prints the same messages until they are closed. `--peek` prints the
+  for the role. A repeated read prints the same messages until they are closed. `--peek` prints the
   listing without taking anything.
 - [`msg show ID`](commands.md#msg-show) prints one message with its body and wake diagnostics for
   any caller.
 - [`msg history [ADDRESS...]`](commands.md#msg-history) prints message events in order, metadata
-  only, optionally those that touch the addressed crews or a declared sender.
+  only, optionally those that touch the addressed roles or a declared sender.
 
 Message reads have no access control: any caller that can run the CLI against the store can read
 every message. Restrict filesystem access to the store instead.
 
 A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
-open until a session of the crew, or the operator, runs [`msg close`](commands.md#msg-close); an
+open until a session of the role, or the operator, runs [`msg close`](commands.md#msg-close); an
 untaken message may be closed too. A taken message stays with its session while that session runs; track a wait in the work item or question it
-depends on. [`crew leave`](commands.md#crew-leave) closes the open messages sent to the leaving
-session alone and returns the ones it had taken to `sent`, waking a running session of the crew.
+depends on. [`session leave`](commands.md#session-leave) closes the open messages sent to the leaving
+session alone and returns the ones it had taken to `sent`, waking a running session of the role.
 
 `msg close` takes several IDs and closes them all, or none if any of them cannot be closed.
 
@@ -184,18 +184,18 @@ coordination-kit question answer "$question_id" --text "$user_reply"
 coordination-kit msg close "$message_id"
 ```
 
-An answer wakes each session of the crew that has messages offered to it.
+An answer wakes each session of the role that has messages offered to it.
 
 ## Wake notices
 
-`msg send` wakes the crew. A wake outcome never changes message state. A send with `--session`
-wakes that session alone; any other wakes each session of the crew that has messages offered to
+`msg send` wakes the role. A wake outcome never changes message state. A send with `--session`
+wakes that session alone; any other wakes each session of the role that has messages offered to
 it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
 [wake server](#wake-channel) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the
 conversation's queue. Both carry the same notice, text format
 `action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
-a crew of another workspace by its address there, and never message text. It then names the exact
+a role of another workspace by its address there, and never message text. It then names the exact
 command: `node`, the CLI path and `--root`, quoted for a shell. When the senders cannot be read, the
 notice starts at `run`.
 A caller without a CLI path names the installed `coordination-kit` command.
@@ -231,7 +231,7 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 `seq` increases by one per write and `count` is the number of messages offered to the session that its next inbox read takes.
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
 unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
-conversation changes nothing for the server. [crew leave](commands.md#crew-leave) removes it. A
+conversation changes nothing for the server. [session leave](commands.md#session-leave) removes it. A
 server that lives through a leave and a join, or a rename, of its session records its status again,
 starts its watch again as at a [start](#wake-channel) and announces the new file's wakes from seq
 1; a file absent for a moment announces no earlier wake again.
@@ -274,7 +274,7 @@ conversation in its [clear chain](registry.md#clear-chain), is the launching
 Claude keeps a server's environment for the life of the session, so after a `/clear` the server
 still holds the launch ID, which the session's next command moves to its clear chain. The server
 finds its session again at every poll, so a session recorded after the server started, a new
-conversation and a renamed crew apply at once.
+conversation and a renamed role apply at once.
 
 After `notifications/initialized` the server polls its session's wake file after every client message
 and every 5 seconds. Each seq increase emits one notification with the
@@ -304,7 +304,7 @@ directory of its parent, the process that started it, is one of the directories,
 resolved paths. Other MCP traffic passes. While a wake is held the server reads that directory
 every 250 milliseconds, and announces the latest wake once the parent works elsewhere. When the
 parent has ended or its directory cannot be read, the wake is not sent. A held wake stays
-outstanding for the next server while its messages wait, and is no problem in `crew check` or
+outstanding for the next server while its messages wait, and is no problem in `session check` or
 `status`. The hold lasts over a [replacement](#replacement-after-an-install).
 
 ### Channel status file
@@ -312,9 +312,9 @@ outstanding for the next server while its messages wait, and is no problem in `c
 <a id="wake-server-file"></a>
 
 When it finds its session, the server writes `.coordination-kit/wake/<name>.server.json`, and
-rewrites it when the session's crew or conversation changes. A failed write never stops the
+rewrites it when the session's role or conversation changes. A failed write never stops the
 server. While the recorded process runs and its command line is still the recorded server's, the
-session [runs](commands.md#crews-and-wakes) for Claude.
+session [runs](commands.md#sessions) for Claude.
 
 One server serves a session. A server that finds the file naming another process's live server, for
 example after the user resumed an older conversation of the session, neither writes the file nor
@@ -325,7 +325,7 @@ replacing server keeps the process ID and is unaffected.
 {
   "schema": 3,
   "session": "dashboard-builder",
-  "crew": "dashboard/builder",
+  "address": "dashboard/builder",
   "conversation": "UUID",
   "version": "VERSION",
   "distSha256": "HEX",
@@ -376,7 +376,7 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
 
 - Pi: the extension at `harness extension pi` starts one relay for the current session at each
   session start. After `/new` it passes every conversation the Pi process left by `/new`, so the
-  crew session moves to the new conversation also when two `/new` follow each other at once. A
+  role session moves to the new conversation also when two `/new` follow each other at once. A
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
 - Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
@@ -387,10 +387,10 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   the reason once, when the variable's value is not absolute or holds no `coordination-kit.json`,
   with no fallback to the package's root, or, without the variable, when that root has none.
   Commands ignore the variable, so one in a session's bash tool finds its root as any command does.
-  Every 5 seconds it reads [`crew list`](commands.md#crew-list), one run at a time, and keeps one
+  Every 5 seconds it reads [`session list`](commands.md#session-list), one run at a time, and keeps one
   relay per `pi-roam` session of the root that exists on the server and is not archived. A
   session that leaves the registry, is archived or is removed loses its relay, so it counts as
-  stopped: its wakes are refused and [`crew leave`](commands.md#crew-leave) works. Its relay starts
+  stopped: its wakes are refused and [`session leave`](commands.md#session-leave) works. Its relay starts
   again when it is restored. A session whose worker only ended after idling keeps its relay. A
   session whose name or join time changes, by a rename or by a leave and a join, gets a new relay.
   Each wake goes to the session with the request ID `SESSION:SEQ:START`, START being the time in
@@ -419,8 +419,8 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   The requests are `create` (`project`, `folder`, `name`, optional `projectFolder`; gives
   `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
   `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `archive`
-  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived
-  project with it). `create` uses the live project of that name below the Pi, which keeps its
+  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
+  project with it). `create` uses the live Pi Roam project of that name below the Pi, which keeps its
   folder, or makes it in `projectFolder`, an absolute path, else in `folder`, one request at a time;
   the session opens in `folder`. A `projectFolder` that is not a nonempty absolute path is refused.
   `create` gives the session the project's default model, else the server's; it is refused when
