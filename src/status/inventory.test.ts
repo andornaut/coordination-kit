@@ -8,7 +8,7 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK } from "../core/cli/io.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
-import { workBlock, workClose, workReady, workTake } from "../work/live.ts";
+import { workBlock, workClose, workTake } from "../work/live.ts";
 import {
   ADDRESSES,
   commit,
@@ -67,7 +67,6 @@ describe("work inventory", () => {
         "sk-0001": workFile("sk-0001", "Proposed", "proposed"),
         "sk-0002": workFile("sk-0002", "Approved", "approved", { approved: "kit, 2026-11-01" }),
         "sk-0003": workFile("sk-0003", "Started", "approved"),
-        "sk-0004": workFile("sk-0004", "Ready", "approved"),
         "sk-0005": workFile("sk-0005", "Blocked", "approved"),
         "sk-0006": workFile("sk-0006", "Done in its file", "done"),
         "sk-0008": workFile("sk-0008", "Cancelled", "cancelled"),
@@ -84,9 +83,8 @@ describe("work inventory", () => {
     const kit = live(fixture, IDS.kit, fixture.kit);
     const item = (id: string) => itemOf(kit, KIT, id);
     await Promise.all(
-      ["sk-0003", "sk-0004", "sk-0005", "sk-0012", "sk-0014"].map((id) => workTake(kit, item(id))),
+      ["sk-0003", "sk-0005", "sk-0012", "sk-0014"].map((id) => workTake(kit, item(id))),
     );
-    await workReady(kit, item("sk-0004"));
     await workBlock(kit, item("sk-0005"), { reason: "Waiting" });
     const released = await workClose(kit, item("sk-0011"), NO_CI);
     // Uncommitted and index-only work files do not count: the inventory reads the default branch.
@@ -103,7 +101,6 @@ describe("work inventory", () => {
         "sk-0001": "proposed",
         "sk-0002": "approved",
         "sk-0003": "in-progress",
-        "sk-0004": "ready",
         "sk-0005": "in-progress",
         "sk-0006": "done",
         "sk-0008": "cancelled",

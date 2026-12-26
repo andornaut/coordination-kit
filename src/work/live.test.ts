@@ -25,7 +25,6 @@ import {
   workClose,
   workDrop,
   workHistoryOf,
-  workReady,
   workShow,
   workTake,
   workUnblock,
@@ -120,26 +119,13 @@ describe("work verbs on work-file items", () => {
       },
     ]);
     workUnblock(kit, item);
-    const ready = await workReady(kit, item);
-    expect(ready.notice).toMatchObject({ recipient: ADDRESSES.tech });
-    expect((await workReady(kit, item)).duplicate).toBe(true);
-    expect(wakeCount()).toBe(2);
-    expect(collect()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          body: `Review ready work ${KIT}:sk-0001.`,
-          id: ready.notice?.id,
-          links: expect.arrayContaining([work]),
-        }),
-      ]),
-    );
     const asker = Store.forLayout(TEST_CONTEXT, layout);
     const session = { ...recipient, session: "sample-tech" };
     const { question } = openQuestion(asker, session, { title: "Hold for this answer" });
     asker.close();
     const later = await workBlock(kit, item, { ...blocked, reason: "New cause" });
     expect(later.notice?.recipient).toBe(ADDRESSES.tech);
-    expect(wakeCount()).toBe(2);
+    expect(wakeCount()).toBe(1);
     workUnblock(kit, item);
     const clear = Store.forLayout(TEST_CONTEXT, layout);
     cancelQuestion(clear, recipient, question.id, "No decision needed");
@@ -259,7 +245,7 @@ describe("work verbs on work-file items", () => {
     git(fixture.kit, "worktree", "add", "-q", "-b", "sk-0001", path);
     expect(await workTake(kit, sk, { reassign: true })).toMatchObject({
       branch: "sk-0001",
-      next: `work ready ${KIT}:sk-0001 --summary TEXT --evidence REF`,
+      next: `work close ${KIT}:sk-0001`,
       worktree: { dirty: false, path },
     });
     writeFileSync(join(path, "change.txt"), "uncommitted\n");
@@ -279,7 +265,7 @@ describe("work verbs on work-file items", () => {
     });
     execFileSync("sh", ["-c", retaken.next!], { stdio: "ignore" });
     expect(await workTake(kit, sk, { reassign: true })).toMatchObject({
-      next: `work ready ${KIT}:sk-0001 --summary TEXT --evidence REF`,
+      next: `work close ${KIT}:sk-0001`,
       worktree: { dirty: false, path: join(checkout, ".worktrees/sk-0001") },
     });
   });
@@ -339,14 +325,10 @@ describe("work verbs on work-file items", () => {
     expect((await workTake(kit, sk("sk-0002"))).record.state).toBe("started");
   });
 
-  it("blocks, unblocks and readies", async () => {
+  it("blocks and unblocks", async () => {
     const fixture = kitFixture();
     const kit = live(fixture, undefined, fixture.kit);
     const item = itemOf(kit, KIT, "sk-0001");
-    await expect(workReady(kit, item)).rejects.toMatchObject({
-      code: "work-not-started",
-      reason: `take the item first: work take ${KIT}:sk-0001`,
-    });
     await workTake(kit, item, { session: KIT });
     // A bare PROJECT as the owner is the project's default role.
     const blocked = await workBlock(kit, item, { owner: GAME, reason: "Needs a pin" });
@@ -360,27 +342,8 @@ describe("work verbs on work-file items", () => {
     expect(await refusal(() => workBlock(kit, item, { owner: "nobody", reason: "x" }))).toBe(
       "owner-unknown",
     );
-    expect(await refusal(() => workReady(kit, item))).toBe("work-blocked");
     expect(workUnblock(kit, item).record).toMatchObject({ block: null, state: "started" });
     expect(workUnblock(kit, item).duplicate).toBe(true);
-    expect(
-      await refusal(() => workReady(kit, item, { evidence: ["two words"], summary: "Done" })),
-    ).toBe("ref-invalid");
-    const input = { evidence: ["ci:run-1", "https://ci.example.test/2"], summary: "Pin added" };
-    expect((await workReady(kit, item, input)).record.state).toBe("ready");
-    expect((await workReady(kit, item, input)).duplicate).toBe(true);
-    // Another summary or other evidence is recorded; the event keeps both.
-    const again = { ...input, evidence: ["ci:run-3"] };
-    expect(await workReady(kit, item, again)).toMatchObject({
-      duplicate: false,
-      record: { state: "ready" },
-    });
-    expect((await workReady(kit, item, again)).duplicate).toBe(true);
-    expect(
-      (await workHistoryOf(kit, item)).events.flatMap(({ kind, payload }) =>
-        kind === "work.ready" ? [payload] : [],
-      ),
-    ).toMatchObject([input, again]);
     expect(await refusal(() => workBlock(live(fixture, IDS.tech), item, { reason: "x" }))).toBe(
       "owner-mismatch",
     );
@@ -389,8 +352,6 @@ describe("work verbs on work-file items", () => {
       "work.taken",
       "work.blocked",
       "work.unblocked",
-      "work.ready",
-      "work.ready",
     ]);
   });
 
@@ -558,7 +519,7 @@ describe("work verbs on work-file items", () => {
       status: "done",
     },
   ])(
-    "closes a ready item whose work file is $name",
+    "closes a started item whose work file is $name",
     async ({ expected, files, payload, status }) => {
       const fixture = liveFixture({
         kit: { "sk-0011": workFile("sk-0011", "Replaced item", "approved"), ...files },
@@ -566,7 +527,6 @@ describe("work verbs on work-file items", () => {
       const kit = live(fixture, undefined, fixture.kit);
       const item = itemOf(kit, KIT, "sk-0011");
       await workTake(kit, item, { session: KIT });
-      await workReady(kit, item);
       commit(fixture.kit, "Close sk-0011", {
         "docs/work/sk-0011.md": workFile("sk-0011", "Replaced item", status),
       });
@@ -663,11 +623,24 @@ describe("work verbs on work-file items", () => {
     expect((await workShow(tech, sg)).record?.children).toEqual([
       { id: "sk-0001", repository: KIT },
     ]);
+    // The close tells the parent's owner, once.
+    commit(fixture.kit, "Finish the child", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    });
+    const close = () => workClose(kit, itemOf(kit, KIT, "sk-0001"), NO_CI);
+    const { notice } = (await close()) as { notice?: { id: string } };
+    expect(notice).toMatchObject({ recipient: ADDRESSES.tech });
+    withStore(loadLayout(fixture.root), (store) => {
+      expect(store.index.get("messages", [notice!.id])!.body).toBe(
+        `Work ${KIT}:sk-0001, a part of your item, is closed as done.`,
+      );
+    });
+    expect(await close()).not.toHaveProperty("notice");
   });
 });
 
 describe("work commands", () => {
-  it("runs start, ready, show, history and list through the CLI with JSON output", async () => {
+  it("runs take, block, show, history and list through the CLI with JSON output", async () => {
     const fixture = kitFixture();
     commit(fixture.kit, "Close an item the coordinator approved", {
       "docs/work/sk-0004.md": workFile("sk-0004", "Coordinator item", "done", {
@@ -698,11 +671,10 @@ describe("work commands", () => {
       schema: 2,
       worktree: null,
     });
-    const ready = ["--summary", "Validated", "--evidence", "ci:run-1", "--evidence", "ci:run-2"];
-    const refused = await run(IDS.tech, "work", "ready", "sk-0001", ...ready);
+    const refused = await run(IDS.tech, "work", "block", "sk-0001", "--reason", "Waits");
     expect(refused).toMatchObject({ err: refusalLine("owner-mismatch"), exit: EXIT_REFUSED });
     for (const argv of [
-      ["work", "ready", "sk-0001", "--summary", "Validated"],
+      ["work", "block", "sk-0001"],
       ["work", "take"],
       ["work", "commit", "sk-0001", SHA],
       ["work", "graph"],
@@ -713,17 +685,16 @@ describe("work commands", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(IDS.kit, ...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
     }
-    expect((await run(IDS.kit, "work", "ready", "sk-0001", ...ready)).exit).toBe(EXIT_OK);
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
       owner: KIT,
-      record: { commit: null, state: "ready" },
+      record: { commit: null, state: "started" },
       workFile: { status: "approved", title: "Approved item" },
     });
     const history = await run(undefined, "work", "history", "sk-0001");
     expect(
       (JSON.parse(history.out) as { events: { kind: string }[] }).events.map((e) => e.kind),
-    ).toEqual(["work.started", "work.taken", "work.ready"]);
+    ).toEqual(["work.started", "work.taken"]);
 
     // Open items carry the store's milestone; a query matches IDs and titles.
     const open = await list();
@@ -744,7 +715,7 @@ describe("work commands", () => {
       closedAt: null,
       commit: null,
       id: "sk-0001",
-      milestone: "ready",
+      milestone: "in-progress",
       owner: KIT,
       started: true,
       title: "Approved item",

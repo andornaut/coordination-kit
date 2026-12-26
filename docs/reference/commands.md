@@ -36,7 +36,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`work list`](#work-list), [`show`](#work-show), [`history`](#work-history)                             | Read work items                                                    |
 | [`work new`](#work-new), [`take`](#work-take), [`drop`](#work-drop)                                     | Create an item, and take or give it up                             |
 | [`work block`](#work-block), [`unblock`](#work-unblock)                                                 | Record what an item waits for                                      |
-| [`work ready`](#work-ready), [`close`](#work-close)                                                     | Bring an item to its release                                       |
+| [`work close`](#work-close)                                                                             | Closes an item once it is released                                 |
 | [`work review`](#work-review)                                                                           | Prints how an agent reviews a change                               |
 | [`work sync`](#work-sync)                                                                               | Shares work through Git                                            |
 | [`summary start`](#summary-start), [`close`](#summary-close)                                            | Replace old work files with summaries                              |
@@ -1308,7 +1308,7 @@ creates, resets or deletes an item's branch or worktree.
 
 ### Sync after a transition
 
-`work new`, `take`, `drop`, `block`, `unblock`, `ready` and `close` add `sync` to their JSON, and their text says when it is not `synced`. It is null when the project does not set [`workSync`](configuration.md#projects-and-roles); the
+`work new`, `take`, `drop`, `block`, `unblock` and `close` add `sync` to their JSON, and their text says when it is not `synced`. It is null when the project does not set [`workSync`](configuration.md#projects-and-roles); the
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
 its change, and `sync` reports the result. A failed sync never undoes the recorded change.
 
@@ -1372,7 +1372,7 @@ A work-file item takes the first milestone that applies:
 2. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
    `supersedes`.
 3. `cancelled` or `done`: the front-matter status.
-4. `ready`, then `in-progress`: the store recorded the item ready, or a session took it.
+4. `in-progress`: a session took it.
 5. `approved`, then `proposed` for `proposed` or any other value.
 
 An open item is `blocked` when its store record has an open block.
@@ -1386,7 +1386,7 @@ coordination-kit work show WORK
 The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree}`:
 the item's owner, its work file's `{path, status, title}` and its store record, null without one.
 The record is `{repository, id, owner, state, parent, children, startedAt,
-readyAt, finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
+finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
 item is `work-file-missing`.
 
@@ -1462,7 +1462,7 @@ session of another role is `owner-mismatch`. The operator without `--session` is
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
-the next step of the change, `work ready PROJECT:WORK_ID --summary TEXT --evidence REF`.
+`work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed.
 
 ### work drop
 
@@ -1491,7 +1491,7 @@ coordination-kit work unblock WORK
 ```
 
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
-took, else the next step of the change, as for [work take](#work-take).
+took, else `work close PROJECT:WORK_ID`.
 
 ### work review
 
@@ -1501,22 +1501,6 @@ coordination-kit work review --instructions
 
 Prints the instructions for an agent that reviews a change, with or without a work item. It reads nothing and runs in
 any directory. The JSON is `{schema, instructions}`, with the same text.
-
-### work ready
-
-```text
-coordination-kit work ready WORK --summary TEXT --evidence REF [--evidence REF]...
-```
-
-Records a started item ready for integration. It runs in a worktree of the project's checkout (`work-checkout-mismatch`). `--summary` says what the
-candidate does in one line, and each `--evidence` names a check that passed by reference, such as
-`ci:run-42` or a URL, without whitespace (`ref-invalid`). The item records both on its
-`work.ready` event, which [work history](#work-history) prints. On an item that is already ready, another
-summary or other evidence is recorded as a new event, and the same ones again change nothing. An
-item taken with `--parent`
-notifies the parent item's owner. The item then lands through the forge or a fast-forward push of
-the default branch, by the project's own procedure, and [work close](#work-close) closes it, which
-`next` names.
 
 ### work close
 
@@ -1566,7 +1550,8 @@ wait, the item stays open and the command exits 1. In the JSON, `commit` is then
 commit, `ci` is `{sha, state, runs}` with the commit whose runs decided, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
-After the close, `next` is the Git command that removes the item's worktree and branch, or null when the item has no
+The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.
+`next` is then the Git command that removes the item's worktree and branch, or null when the item has no
 branch or the primary checkout is on it. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
 
 ### work sync
@@ -1606,7 +1591,7 @@ in the sync.
 
 #### Sync conflicts
 
-Entries match by store key: an item has one start and one close and shares only its first `ready`,
+Entries match by store key: an item has one start and one close and only the first `ready` of an earlier version,
 and its other entries match by content. An item is in conflict when:
 
 - each side added entries the other lacks since this clone last synced;

@@ -22,11 +22,11 @@ default branch with the store records into one milestone per item. Both print te
 - `work list` keeps a store record whose work file is gone, unless the summaries on the default
   branch cover the item, since `summary close` leaves the store alone (ck-0277).
 - `work list` resolves an item's owner with the same rules as the other `work` commands (ck-0056).
-- An item is proposed, approved, in-progress, ready, done, cancelled or superseded
+- An item is proposed, approved, in-progress, done, cancelled or superseded
   (ck-0224). `work list` marks a blocked item, and `work show` gives the reason and the role that
   can clear it.
 - The store's close decides the milestone first, then supersession, then a closing status in the
-  work file, then the store's ready or start (ck-0224).
+  work file, then the store's start (ck-0224).
 - The released commit that `work close` recorded is the only shipment evidence. `work list` walks no
   Git history (ck-0224).
 - An item closed only in its work file has no close time or released commit in the store (ck-0224).

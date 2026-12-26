@@ -9,6 +9,7 @@ export const WORK_KINDS = [
   "work.dropped",
   "work.blocked",
   "work.unblocked",
+  // Recorded up to version 34; `work history` still prints it.
   "work.ready",
   "work.finished",
 ] as const;
@@ -35,7 +36,6 @@ function touch(
     parent_id: null,
     parent_repository: null,
     previous: "[]",
-    ready_at: null,
     repository,
     started_at: null,
     taken_at: null,
@@ -50,11 +50,9 @@ function touch(
       ? "finished"
       : row.block != null
         ? "blocked"
-        : row.ready_at != null
-          ? "ready"
-          : row.started_at != null
-            ? "started"
-            : "recorded";
+        : row.started_at != null
+          ? "started"
+          : "recorded";
   index.put("work", key, { ...row, state });
 }
 
@@ -152,7 +150,7 @@ export const WORK_PROJECTION: Projection = {
     "work.blocked": blocked,
     "work.dropped": dropped,
     "work.finished": finished,
-    "work.ready": (index, event) => touch(index, event, { ready_at: event.at }),
+    "work.ready": (index, event) => touch(index, event),
     "work.started": started,
     "work.taken": taken,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),

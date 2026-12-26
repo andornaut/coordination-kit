@@ -5,11 +5,10 @@ import { type Actor, ensure, type WorkRef } from "../types.ts";
 import { sendMessage } from "./messages.ts";
 import { derivedId } from "./notices.ts";
 
-export type WorkAction = "blocked" | "ready" | "taken";
+type WorkAction = "blocked" | "taken";
 
 const BODIES: Readonly<Record<WorkAction, (work: string) => string>> = {
   blocked: (work) => `Help clear the blocker on ${work}.`,
-  ready: (work) => `Review ready work ${work}.`,
   taken: (work) => `You now have work ${work}.`,
 };
 
@@ -49,6 +48,25 @@ export function sendWorkAction(
   return id;
 }
 
+/** Tell the owner of a parent that its child item `ref` closed as `status`, once per item. */
+export function sendWorkClosed(
+  store: Store,
+  actor: Actor,
+  ref: WorkRef,
+  status: string,
+  recipient: string,
+): string {
+  const work = `${ref.repository}:${ref.id}`;
+  const id = derivedId("work-closed", work);
+  sendMessage(store, actor, {
+    body: `Work ${work}, a part of your item, is closed as ${status}.`,
+    id,
+    links: [{ kind: "work", ref: work }],
+    to: recipient,
+  });
+  return id;
+}
+
 /**
  * Only generated work notices are scoped to a current projection. Ordinary messages stay eligible.
  */
@@ -67,7 +85,7 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
   const action = actionLink.slice(0, at);
   const token = actionLink.slice(at + 1);
   if (
-    (action !== "blocked" && action !== "ready" && action !== "taken") ||
+    (action !== "blocked" && action !== "taken") ||
     !TOKEN.test(token) ||
     message.id !== derivedId("work-action", work, action, token)
   ) {
@@ -85,15 +103,6 @@ export function isCurrentWorkAction(store: Store, message: ProjectionRow): boole
   if (action === "taken") {
     return row?.assignee === message.session;
   }
-  if (row?.state !== action) {
-    return false;
-  }
-  if (action === "blocked") {
-    const block: unknown = JSON.parse(String(row.block ?? "null"));
-    return isRecord(block) && block.owner === message.to_address;
-  }
-  const parent = store.index.get("work", [row.parent_repository ?? null, row.parent_id ?? null]);
-  return (
-    parent?.state !== "finished" && (parent?.owner == null || parent.owner === message.to_address)
-  );
+  const block: unknown = JSON.parse(String(row?.block ?? "null"));
+  return isRecord(block) && block.owner === message.to_address;
 }

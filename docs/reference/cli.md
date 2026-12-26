@@ -40,7 +40,7 @@ commands; this page states the rules they follow.
     source that it could not read does, with exit 1 after the report. A store not created yet is no failure.
 11. **JSON output** is one compact line, camelCase, with `schema` first. A command whose output
     only a program reads has one format.
-12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--evidence REF`, `--harness HARNESS`,
+12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`,
     `--session NAME`, `--timeout DURATION` with a unit and `--instructions`, which prints only a
     command's [instructions for agents](../design/coordination.md#output-for-agents). Usage shows a repeatable flag as
     `[--flag VALUE]...`, and help starts with lowercase `usage:`.
@@ -72,5 +72,4 @@ There is no `migrate` command. A migration is a one-off script run in a planned 
 | What replaces old closed work files, by topic    | summary            |
 | Failing validation result                        | problems           |
 | Non-failing note                                 | warnings           |
-| Evidence pointer                                 | `--evidence REF`   |
 | Record reference                                 | `KIND:ID`          |

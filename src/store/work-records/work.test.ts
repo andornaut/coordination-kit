@@ -12,9 +12,9 @@ import {
   type FinishInput,
   finishWork,
   readWorkRecord,
-  readyWork,
   sessionWork,
   takeWork,
+  workHistory,
 } from "./work.ts";
 
 const ACTOR = { conversation: "00000000-0000-4000-8000-0000000000e1", address: "sample-kit" };
@@ -92,9 +92,14 @@ describe("work finish records", () => {
     for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
       takeWork(store, ACTOR, take(id));
     }
-    for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
-      readyWork(store, ACTOR, { ref: ref(id) });
-    }
+    // An event of the former `work ready` still verifies and prints.
+    const ready = { ...ref("sk-0001"), evidence: ["ci:1"], summary: "Checked" };
+    store.append({ actor: ACTOR, key: "work.ready:fixture", kind: "work.ready", payload: ready });
+    expect(readWorkRecord(store, ref("sk-0001"))!.state).toBe("started");
+    expect(workHistory(store, ref("sk-0001")).at(-1)).toMatchObject({
+      kind: "work.ready",
+      payload: ready,
+    });
     finishWork(store, ACTOR, { owner: OWNER, ref: ref("sk-0001") });
     finishWork(store, ACTOR, {
       owner: OWNER,

@@ -48,8 +48,6 @@ export const REASONS: Readonly<Record<string, string>> = {
   "title-invalid":
     "a question title is at most 4096 bytes of UTF-8 without carriage returns; " +
     "a work item title is one line of at most 2000 characters",
-  "work-blocked": "the item is blocked; clear it first: work unblock",
-  "work-checkout-unavailable": "run the command in the item's Git worktree",
   "work-finished": "the item is already closed",
   "work-mismatch": "the question names another work item",
   "work-not-open": "the item is closed, or has no work file on the default branch",

@@ -124,20 +124,14 @@ must survive a restart. The agent usually runs these commands.
 3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
    commit both together.
 
-4. Run the project's checks. Then record the candidate from the worktree:
-
-   ```sh
-   coordination-kit work ready ops-0001 --summary "Rejects blank service names." --evidence ci:run-42
-   ```
-
-5. Land it by the project's own procedure: a pull request, or a fast-forward push of the default branch. The kit
-   takes no action in the forge. If the candidate changes, repeat the checks and `work ready`.
+4. Run the project's checks and land it by the project's own procedure: a pull request, or a fast-forward push of the default branch. The kit
+   takes no action in the forge.
 
    ```sh
    git merge --ff-only ops-0001 && git push origin main
    ```
 
-6. Close it. [`work close`](../reference/commands.md#work-close) waits until the commit is on the remote's default
+5. Close it. [`work close`](../reference/commands.md#work-close) waits until the commit is on the remote's default
    branch and its CI runs passed. When a run failed, the item stays open: fix forward and close again.
 
    ```sh

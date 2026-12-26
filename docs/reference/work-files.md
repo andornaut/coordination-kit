@@ -2,7 +2,7 @@
 
 A work file records one request, its approved scope, decisions and outcome in Git. Each project keeps
 its work files in `<project path>/docs/work/<id>.md` on its checkout's
-[default branch](configuration.md#remote-and-default-branch). Live progress (start, blocks, ready
+[default branch](configuration.md#remote-and-default-branch). Live progress (start, blocks
 and finish) is recorded in the coordination store with the `work` verbs
 ([work records](store.md#work-records)). [`check`](#check) validates the files. See the
 [work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)

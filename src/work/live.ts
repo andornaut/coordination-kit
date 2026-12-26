@@ -11,7 +11,7 @@ import { registeredRecipient } from "../store/addresses.ts";
 import { openStore, registry, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { wakeOwner } from "../store/messages/service.ts";
-import { sendWorkAction, type WorkAction } from "../store/messages/workActions.ts";
+import { sendWorkAction, sendWorkClosed } from "../store/messages/workActions.ts";
 import {
   identifyCaller,
   isOperator,
@@ -34,7 +34,6 @@ import {
   type FinishStatus,
   finishWork,
   readWorkRecord,
-  readyWork,
   type Taker,
   takeWork,
   unblockWork,
@@ -64,7 +63,7 @@ import {
   resolveItem,
   workFilePath,
 } from "./projects.ts";
-import { callerWorktree, itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
+import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
 /** The role that owns an open work item; a missing or closed item is `work-not-open`. */
 export function openWorkTarget(
@@ -230,14 +229,14 @@ async function placement(
   };
 }
 
-function workActionNotice(
-  store: Store,
+/** The output of a change whose message `send` gives to `recipient`, unless that is the caller. */
+function withNotice(
   at: Target,
   actor: Actor,
   written: WorkWrite,
-  action: WorkAction,
   recipient: string | null,
   next: string | null,
+  send: (recipient: string) => string,
 ): WorkOutput {
   const result = output(at, written, next);
   if (
@@ -249,8 +248,7 @@ function workActionNotice(
     return result;
   }
   // The transition and its message commit together. A replay can never generate a second notice.
-  const message = sendWorkAction(store, actor, at.ref, action, recipient);
-  return { ...result, notice: { id: message, recipient } };
+  return { ...result, notice: { id: send(recipient), recipient } };
 }
 
 /** Wake the recipient of the result's notice, once the transition and the notice are durable. */
@@ -373,7 +371,7 @@ export async function workTake(
   const add = `git -C ${checkout} worktree add`;
   const next =
     placed.worktree !== null
-      ? afterChange(at)
+      ? `work close ${itemName(at)}`
       : placed.branch === null
         ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
@@ -412,14 +410,8 @@ export async function workBlock(
       : registeredRecipient(context.layout, input.owner, "owner-unknown");
   const blocked = withWorkWrite(context, (store) => {
     const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
-    return workActionNotice(
-      store,
-      at,
-      actor,
-      written,
-      "blocked",
-      owner,
-      `work unblock ${itemName(at)}`,
+    return withNotice(at, actor, written, owner, `work unblock ${itemName(at)}`, (recipient) =>
+      sendWorkAction(store, actor, at.ref, "blocked", recipient),
     );
   });
   return wakeWorkNotice(context, blocked);
@@ -430,43 +422,17 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   const actor = callerFor(context, at);
   return withWorkWrite(context, (store) => {
     const written = unblockWork(store, actor, { ref: at.ref });
-    const next = written.record.startedAt === null ? `work take ${itemName(at)}` : afterChange(at);
+    const next =
+      written.record.startedAt === null
+        ? `work take ${itemName(at)}`
+        : `work close ${itemName(at)}`;
     return output(at, written, next);
   });
 }
 
-/** `work ready` runs in a Git worktree of the checkout holding the item's project. */
-function reviewCheckout(context: WorkContext, item: ItemRef): void {
-  const { project } = item;
-  const caller = callerWorktree(context);
-  if (caller === null) {
-    throw new StoreError("work-checkout-unavailable");
-  }
-  if (caller.checkout !== project.checkout) {
-    let branch = "a detached HEAD";
-    try {
-      branch = `branch ${context.git(context.cwd, ["symbolic-ref", "--short", "HEAD"]).trim()}`;
-    } catch {
-      // A detached HEAD has no branch.
-    }
-    throw new ReasonedStoreError(
-      "work-checkout-mismatch",
-      failureReason(
-        `expected a worktree of ${project.checkout ?? "the project's checkout"}, such as ` +
-          `.worktrees/${item.id} on branch ${item.id}; found ${caller.top} on ${branch}`,
-      ),
-    );
-  }
-}
-
-/** The command that follows the change itself. */
-function afterChange(at: Target): string {
-  return `work ready ${itemName(at)} --summary TEXT --evidence REF`;
-}
-
 /**
- * The role that owns the parent of a ready item, or null when the parent is closed. The parent's
- * notice is best effort: a parent whose project or work file cannot be read has no owner.
+ * The role that owns the parent of a closed item, or null when the parent is closed too. The
+ * parent's notice is best effort: a parent whose project or work file cannot be read has no owner.
  */
 function openParentOwner(context: WorkContext, store: Store, parent: WorkRef): string | null {
   let project: Project;
@@ -485,28 +451,6 @@ function openParentOwner(context: WorkContext, store: Store, parent: WorkRef): s
     readWorkRecord(store, { id: parent.id, repository: project.id })?.finishedAt == null
     ? workOwner(project, file.fields)
     : null;
-}
-
-/** `work ready`: record the item ready and wake the owner of its open parent to review it. */
-export async function workReady(
-  context: WorkContext,
-  item: ItemRef,
-  input: { readonly summary?: string; readonly evidence?: readonly string[] } = {},
-): Promise<WorkOutput> {
-  const at = target(context, item);
-  const actor = callerFor(context, at);
-  reviewCheckout(context, item);
-  const ready = withWorkWrite(context, (store) => {
-    const written = readyWork(store, actor, { ...input, ref: at.ref });
-    const parent = written.record.parent;
-    const next = `work close ${itemName(at)}`;
-    if (written.duplicate || parent === null) {
-      return output(at, written, next);
-    }
-    const owner = openParentOwner(context, store, parent);
-    return workActionNotice(store, at, actor, written, "ready", owner, next);
-  });
-  return wakeWorkNotice(context, ready);
 }
 
 /**
@@ -528,7 +472,8 @@ interface UnverifiedOutput extends Pick<
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
  * without a forge. The finish records the released commit. A superseded item needs a successor
- * there; a cancelled one closes. `next` removes the item's worktree and branch, when they exist.
+ * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
+ * item's worktree and branch, when they exist.
  */
 export async function workClose(
   context: WorkContext,
@@ -575,19 +520,22 @@ export async function workClose(
       };
     }
   }
-  return withWorkWrite(context, (store) => {
-    return output(
-      at,
-      finishWork(store, actor, {
-        owner: at.owner,
-        ref: at.ref,
-        status,
-        successors,
-        ...(released === null ? {} : { sha: released }),
-      }),
-      removalCommand(context.git, at.project, at.ref.id),
+  const next = removalCommand(context.git, at.project, at.ref.id);
+  const closed = withWorkWrite(context, (store) => {
+    const written = finishWork(store, actor, {
+      owner: at.owner,
+      ref: at.ref,
+      status,
+      successors,
+      ...(released === null ? {} : { sha: released }),
+    });
+    const { parent } = written.record;
+    const owner = parent === null ? null : openParentOwner(context, store, parent);
+    return withNotice(at, actor, written, owner, next, (recipient) =>
+      sendWorkClosed(store, actor, at.ref, status, recipient),
     );
   });
+  return wakeWorkNotice(context, closed);
 }
 
 interface ShowOutput {

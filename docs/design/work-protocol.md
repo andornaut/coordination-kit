@@ -13,8 +13,8 @@ or shipment by hand, and `work list` reads the work files and those records with
 history. Deployment and acceptance follow under the project's own process.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own
-procedure, so no merge setting or check list is configured. Coordination Kit records the candidate
-with `work ready` and observes the landing with `work close`.
+procedure, so no merge setting or check list is configured. Coordination Kit
+observes the landing with `work close`.
 
 ## One kind per item
 

@@ -117,15 +117,22 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
       : [];
 }
 
+/** The next step: before `work close`, the push of the finished work file that the close needs. */
+function afterChange(next: string | null, { path }: { readonly path: string }): string | null {
+  return next?.startsWith("work close ") === true
+    ? `push status: done in ${path} on the default branch, then ${next}`
+    : next;
+}
+
 export function takeText(result: Awaited<ReturnType<typeof workTake>> & Synced): Rendered {
-  const { assignee, duplicate, next, notice, project, sync } = result;
+  const { assignee, duplicate, next, notice, project, sync, workFile } = result;
   return withCauses(
     [
       `${assignee!.session} ${duplicate ? "already has" : "has"} ${name(result)}`,
       ...(notice === undefined ? [] : [noticeLine(notice)]),
       ...worktreeLines(result),
       ...syncLines(sync),
-      ...nextLine(next),
+      ...nextLine(afterChange(next, workFile)),
     ],
     syncCauses(project, sync),
   );
@@ -146,20 +153,9 @@ export function blockText(result: Awaited<ReturnType<typeof workBlock>> & Synced
 
 export function unblockText(result: Written): Rendered {
   const item = name(result);
-  return changed(result, result.duplicate ? `${item} is not blocked` : `Unblocked ${item}`);
-}
-
-export function readyText(result: Written): Rendered {
-  const item = name(result);
-  const { next, workFile } = result;
   return changed(
-    {
-      ...result,
-      next: `push status: done in ${workFile.path} on the default branch, then ${next}`,
-    },
-    result.duplicate
-      ? `${item} is already ready, with the same summary and evidence`
-      : `${item} is ready, with this summary and evidence`,
+    { ...result, next: afterChange(result.next, result.workFile) },
+    result.duplicate ? `${item} is not blocked` : `Unblocked ${item}`,
   );
 }
 

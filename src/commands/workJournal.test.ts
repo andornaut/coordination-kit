@@ -25,7 +25,7 @@ import { renameEventKey } from "../store/renames.ts";
 import { withStore } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import { takeAs } from "../store/work-records/testWork.ts";
-import { blockWork, readyWork, unblockWork } from "../store/work-records/work.ts";
+import { blockWork, unblockWork } from "../store/work-records/work.ts";
 import { runCli } from "../testCli.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { cursorPath } from "../work/sync.ts";
@@ -74,7 +74,16 @@ async function fixture(workSync: boolean) {
       git: (...args: string[]) => git(cwd, ...args),
       invoke,
       ok,
-      ready: (id: string) => record((store) => readyWork(store, OPERATOR_ACTOR, { ref: ref(id) })),
+      /** An event of the former `work ready`, which published journals hold. */
+      ready: (id: string) =>
+        record((store) =>
+          store.append({
+            actor: OPERATOR_ACTOR,
+            key: `work.ready:sample:${id}:fixture`,
+            kind: "work.ready",
+            payload: ref(id),
+          }),
+        ),
       start: (id: string, parent: string | null = null) =>
         record((store) =>
           takeAs(store, OPERATOR_ACTOR, {
@@ -204,7 +213,7 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     });
     await a.ok("work", "sync");
     expect(await state(a, "sample-0003")).toBe("started");
-    expect(await state(a, "sample-0002")).toBe("ready");
+    expect(await state(a, "sample-0002")).toBe("started");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
@@ -309,9 +318,7 @@ it("shares work and its released commit without assignments or private reference
       return JSON.parse(io.output().out);
     }
     await run(a, "take", id);
-    await run(a, "ready", id, "--summary", "Checked", "--evidence", "private-evidence");
-    // The journal takes one ready entry per item: a changed summary stays in this store.
-    await run(a, "ready", id, "--summary", "Checked again", "--evidence", "private-evidence");
+    await run(a, "block", id, "--reason", "private-reason");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(
       /private-|conversation|session|conversation|work\.taken/,
@@ -321,7 +328,7 @@ it("shares work and its released commit without assignments or private reference
     expect(await run(b, "sync")).toMatchObject({ conflicts: [], invalid: [], items: 0, tip });
     commit(b.kit, "Catch up", { [`docs/work/${id}.md`]: files.kit[id]! });
     await run(b, "sync");
-    expect((await run(b, "show", id)).record.state).toBe("ready");
+    expect((await run(b, "show", id)).record.state).toBe("blocked");
     expect((await run(b, "sync")).tip).toBe(tip);
     const released = commit(a.kit, "Finish", {
       [`docs/work/${id}.md`]: workFile(id, "Kit item", "done"),

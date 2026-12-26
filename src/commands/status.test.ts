@@ -431,7 +431,13 @@ describe("status", () => {
             state: "paused",
           },
           items: [
-            { blocked: true, id: "sk-0002", milestone: "ready", session: KIT, title: "Faster" },
+            {
+              blocked: true,
+              id: "sk-0002",
+              milestone: "in-progress",
+              session: KIT,
+              title: "Faster",
+            },
             { blocked: null, id: "sk-0004", milestone: null, session: null, title: null },
           ],
           live: { at: "2026-12-25T10:00:00Z", commit: "c".repeat(40), tag: "v1" },
@@ -466,7 +472,7 @@ describe("status", () => {
       "    Delivery is paused",
       "    Branch sk-0002: 2026-12-25T11:00:00Z, Draw less",
       "    Branch sk-0003: no commit yet",
-      `    Item sk-0002 (ready, blocked, ${KIT}): Faster`,
+      `    Item sk-0002 (in-progress, blocked, ${KIT}): Faster`,
       "    Item sk-0004 (progress unknown)",
       "- eve: what is live is unknown",
       "    Branches: unknown",

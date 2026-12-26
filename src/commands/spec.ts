@@ -28,7 +28,6 @@ import {
   WORK_CLOSE_OPTIONS,
   WORK_LIST_OPTIONS,
   WORK_NEW_OPTIONS,
-  WORK_READY_OPTIONS,
   WORK_REVIEW_OPTIONS,
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
@@ -40,7 +39,6 @@ const VALUES: Readonly<Record<string, string>> = {
   before: "DATE",
   body: "TEXT",
   "body-file": "FILE",
-  evidence: "REF",
   from: "ADDRESS",
   id: "ID",
   key: "KEY",
@@ -373,14 +371,6 @@ export const SPECS = {
     forms: [["instructions"]],
     options: WORK_REVIEW_OPTIONS,
     summary: "print how an agent reviews a change; it reads nothing else",
-  },
-  "work ready": {
-    forms: [["WORK", "summary", "evidence"]],
-    options: WORK_READY_OPTIONS,
-    summary:
-      "record a started item ready for integration, with a summary and " +
-      "evidence references; repeat it to replace them",
-    values: { evidence: "REF", summary: "TEXT" },
   },
   "work close": {
     forms: [["WORK", "ci-timeout?"]],

@@ -230,22 +230,11 @@ describe("text output", () => {
         `State: blocked\nBlocked: Waits\nFor ${parent} to clear\nParent: sample-game:sg-0001\n` +
         `Session: ${KIT}, which is stopped\n`,
     );
-    const review = `Next: work ready ${item} --summary TEXT --evidence REF\n`;
-    expect(await work("unblock", "sk-0001")).toBe(`Unblocked ${item}\n${review}`);
-    expect(await work("unblock", "sk-0001")).toBe(`${item} is not blocked\n${review}`);
-    const ready = (summary: string) =>
-      work("ready", "sk-0001", "--summary", summary, "--evidence", "ci:1");
-    const recorded = `${item} is ready, with this summary and evidence\n`;
-    expect(await ready("First")).toContain(recorded);
-    expect(await ready("First")).toBe(
-      `${item} is already ready, with the same summary and evidence\n` +
-        "Next: push status: done in docs/work/sk-0001.md on the default branch, " +
-        `then work close ${item}\n`,
-    );
-    expect(await ready("Second")).toContain(recorded);
-    const history = await work("history", "sk-0001");
-    expect(history).toContain(` ready by ${KIT}: First; ci:1\n`);
-    expect(history).toContain(` ready by ${KIT}: Second; ci:1\n`);
+    const close =
+      "Next: push status: done in docs/work/sk-0001.md on the default branch, " +
+      `then work close ${item}\n`;
+    expect(await work("unblock", "sk-0001")).toBe(`Unblocked ${item}\n${close}`);
+    expect(await work("unblock", "sk-0001")).toBe(`${item} is not blocked\n${close}`);
     expect(await work("drop", "sk-0001")).toBe(`Dropped ${item}\n`);
     expect(await work("drop", "sk-0001")).toBe(`No session has ${item}\n`);
     expect(await work("new", "sk-0002", "--title", "New", "--scope", "Do it.")).toBe(
@@ -256,7 +245,9 @@ describe("text output", () => {
       "docs/work/sk-0001.md": workFile("sk-0001", "An item", "done"),
     });
     const closed = `as done, released by commit ${sha.slice(0, 12)}\n`;
-    expect(await work("close", "sk-0001")).toBe(`Closed ${item} ${closed}`);
+    expect(await work("close", "sk-0001")).toBe(
+      `Closed ${item} ${closed}Sent ${parent} a message about it\n`,
+    );
     expect(await work("close", "sk-0001")).toBe(`${item} is already closed\n`);
     expect(await work("show", "sk-0001")).toContain(`\nState: closed ${closed}`);
   });

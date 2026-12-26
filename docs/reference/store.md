@@ -89,15 +89,15 @@ Events hold an address in a field named `crew`, or several in `crews`, and a pro
 
 Coordination Kit writes these kinds:
 
-| Family    | Kinds                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                         |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                            |
-| Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                           |
-| Sessions  | `session.started`, `session.left`                                                                             |
-| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished` |
-| Names     | `name.renamed`                                                                                                |
-| Projects  | `project.moved`                                                                                               |
+| Family    | Kinds                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
+| Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                                                     |
+| Sessions  | `session.started`, `session.left`                                                                                                       |
+| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.finished`, and `work.ready` of an earlier version |
+| Names     | `name.renamed`                                                                                                                          |
+| Projects  | `project.moved`                                                                                                                         |
 
 A [move of a project](commands.md#projects-of-another-workspace) records `project.moved` in both journals: it ends the
 open items in the one that the project leaves, and the other gets copies of the events that opened them. A copy
@@ -211,7 +211,7 @@ nor covers another session's. An outstanding wake covers a later message
 for the session whose sender already sent one of the messages that wake was claimed or coalesced
 for.
 A message from any other sender, or any message while a Claude session's wake server is
-stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block or ready transition
+stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
 1. The registry: a role with no running session (`session-not-running`) gets no wake. A registry
@@ -408,7 +408,6 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 | [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                              |
 | [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered role (`owner-unknown`).                                                    |
 | [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                      |
-| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                   |
 | [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                        |
 
 `work.taken` records `{repository, id, session, harness, conversation}`, and `work.dropped`
@@ -417,9 +416,9 @@ assignee to the record's `previous`. `work sync` shares `work.started` without t
 
 Reasons and references are single lines and refused when secret-shaped (`text-secret`).
 
-A new block naming a role sends that role a notice, and a child becoming ready sends its parent's
-owner a notice. The notice links the item, `work:PROJECT:WORK_ID`, and its transition,
-`work-action:ACTION:UUID`, where `ACTION` is `blocked` or `ready` and `UUID` the end of the
+A new block naming a role sends that role a notice, and a child that closes sends its open parent's
+owner a message. Each links the item, `work:PROJECT:WORK_ID`. The notice of a block or an assignment also links its transition,
+`work-action:ACTION:UUID`, where `ACTION` is `blocked` or `taken` and `UUID` the end of the
 transition's key; a transition without such a key is `work-action-source-missing`. The transition
 and its notice commit together, then one wake follows. A repeated transition writes nothing.
 
@@ -430,6 +429,6 @@ names it, and a `cancelled` item; see [work close](commands.md#work-close).
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the project ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
-`successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
+`successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, the
 assignment, the branch and the worktree. `work history` prints the item's events in order.

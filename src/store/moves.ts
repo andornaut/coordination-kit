@@ -161,7 +161,6 @@ export function openMovedItems(
       "work.started",
       ...(sessions.some(({ name }) => name === row.assignee) ? ["work.taken"] : []),
       ...(row.block === null ? [] : ["work.blocked"]),
-      ...(row.ready_at === null ? [] : ["work.ready"]),
     ];
     for (const kind of kinds) {
       copy(events.findLast((event) => event.kind === kind)!);

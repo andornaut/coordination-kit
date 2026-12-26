@@ -30,7 +30,6 @@ import {
   workClose as closeFile,
   workDrop as dropFile,
   workHistoryOf,
-  workReady as readyFile,
   workShow as showFile,
   workTake as takeFile,
   workUnblock as unblockFile,
@@ -67,7 +66,6 @@ import {
   listText,
   newText,
   otherProjects,
-  readyText,
   showText,
   takeText,
   unblockText,
@@ -89,10 +87,6 @@ export const WORK_BLOCK_OPTIONS = {
   reason: { type: "string" },
 } as const;
 export const WORK_REVIEW_OPTIONS = { instructions: { type: "boolean" } } as const;
-export const WORK_READY_OPTIONS = {
-  evidence: { multiple: true, type: "string" },
-  summary: { type: "string" },
-} as const;
 export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
@@ -267,26 +261,6 @@ export const workUnblock = transition(
   {},
   (context, _values, item) => unblockFile(context, item),
   unblockText,
-);
-
-/** `--evidence REF ...`: one or more references to the checks that passed. */
-function evidenceRefs(values: Values): string[] {
-  const refs = (values.evidence as string[] | undefined) ?? [];
-  if (refs.length === 0) {
-    throw new Usage("--evidence is required");
-  }
-  return refs;
-}
-
-export const workReady = transition(
-  "work ready",
-  WORK_READY_OPTIONS,
-  (context, values, item) =>
-    readyFile(context, item, {
-      evidence: evidenceRefs(values),
-      summary: required(values, "summary"),
-    }),
-  readyText,
 );
 
 /** `work review --instructions` reads nothing, so an agent can use them for any review. */

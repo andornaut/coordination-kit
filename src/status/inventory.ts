@@ -28,8 +28,7 @@ interface ProjectStatus {
 }
 
 /** An item's milestone: its work file's status, advanced by its store record. */
-type Milestone =
-  "proposed" | "approved" | "in-progress" | "ready" | "done" | "cancelled" | "superseded";
+type Milestone = "proposed" | "approved" | "in-progress" | "done" | "cancelled" | "superseded";
 
 /** Milestones after which an item needs nothing more. */
 export const CLOSED: ReadonlySet<string> = new Set(["done", "cancelled", "superseded"]);
@@ -67,7 +66,7 @@ function text(value: FrontMatterValue | undefined): string | null {
 /**
  * The milestone, first match wins: the store's close, a supersession (the work file's status or an
  * active work file whose `supersedes` names the item), the work file's closing status, then the
- * store's ready or start, then `approved`, else `proposed`.
+ * store's start, then `approved`, else `proposed`.
  */
 function milestone(
   status: string | null,
@@ -82,9 +81,6 @@ function milestone(
   }
   if (status === "done" || status === "cancelled") {
     return status;
-  }
-  if (record?.readyAt != null) {
-    return "ready";
   }
   if (record?.startedAt != null) {
     return "in-progress";

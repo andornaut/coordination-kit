@@ -5,9 +5,8 @@ read-when: You change work files, work commands, questions, initialization or cl
 
 ## Current state
 
-Work files in Git describe the items. The store holds each item's start, assignment, blocks,
-readiness and close, plus questions and their answers. The `work` and `question` commands manage
-them, and `check` validates the work files. `init` sets up a Git repository as a root with one project
+Work files in Git describe the items. The store holds each item's start, assignment, blocks and
+close, plus questions and their answers. The `work` and `question` commands manage them, and `check` validates the work files. `init` sets up a Git repository as a root with one project
 at `.`.
 
 ## Decisions

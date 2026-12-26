@@ -1,4 +1,4 @@
-// Work records over the store: take, drop, block, ready and finish for each work-file item, keyed
+// Work records over the store: take, drop, block and finish for each work-file item, keyed
 // by (project, work ID); the key's field is `repository`, as events have always recorded it. The
 // first take records the start. A done finish records the released commit. Approval, owner and
 // scope stay in the work file on the project's default branch; the store holds only live progress
@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { payloadText as text, REF_FORM } from "../eventCodec.ts";
+import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { secretShape } from "../secrets.ts";
@@ -22,7 +22,7 @@ import {
   type WorkRef,
 } from "../types.ts";
 
-type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
+type WorkState = "recorded" | "started" | "blocked" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
 export type FinishStatus = (typeof FINISH_STATUSES)[number];
@@ -52,7 +52,6 @@ export interface WorkRecord extends WorkRef {
   readonly parent: WorkRef | null;
   readonly children: readonly WorkRef[];
   readonly startedAt: string | null;
-  readonly readyAt: string | null;
   readonly finishedAt: string | null;
   /** The work file status the finish recorded; null until finished. */
   readonly finishedStatus: FinishStatus | null;
@@ -194,7 +193,6 @@ function workView(
         ? null
         : { id: parentId, repository: parentRepository },
     previous: JSON.parse((row.previous as string | null) ?? "[]") as WorkRecord["previous"],
-    readyAt: nullable(row, "ready_at"),
     repository: ref.repository,
     startedAt: nullable(row, "started_at"),
     state: row.state as WorkState,
@@ -393,62 +391,6 @@ export function unblockWork(
       key: transitionKey("work.unblocked", ref),
       kind: "work.unblocked",
       payload: { ...ref },
-    });
-    return result(store, ref, false);
-  });
-}
-
-interface ReadyInput {
-  readonly ref: WorkRef;
-  /** What the candidate does, one line. */
-  readonly summary?: string;
-  /** References to the checks that passed, such as `ci:run-42`; one or more with a summary. */
-  readonly evidence?: readonly string[];
-}
-
-/**
- * `work.ready`: started, not blocked and not finished, with an optional summary and evidence
- * references. A ready item records another summary or other evidence as a new event; the same ones
- * again are a duplicate.
- */
-export function readyWork(store: Store, actor: Actor, input: ReadyInput): WorkWrite {
-  const ref = checkRef(input.ref);
-  if (input.summary !== undefined) {
-    workText(input.summary, "summary-invalid");
-  }
-  for (const reference of input.evidence ?? []) {
-    if (reference.length > 512 || /\s/u.test(reference)) {
-      throw new ReasonedStoreError("ref-invalid", `a reference is ${REF_FORM}`);
-    }
-    workText(reference, "ref-invalid");
-  }
-  return store.transaction(() => {
-    const existing = readWorkRecord(store, ref);
-    if (existing?.startedAt == null) {
-      throw new ReasonedStoreError(
-        "work-not-started",
-        reasonLine(`take the item first: work take ${ref.repository}:${ref.id}`),
-      );
-    }
-    ensure(existing.finishedAt === null, "work-finished");
-    ensure(existing.block === null, "work-blocked");
-    if (existing.readyAt !== null) {
-      const last = workHistory(store, ref).findLast(({ kind }) => kind === "work.ready")!.payload;
-      const facts = ({ evidence, summary }: ReadyInput | JsonObject) =>
-        JSON.stringify([summary ?? null, evidence ?? null]);
-      if (facts(last) === facts(input)) {
-        return { duplicate: true, record: existing };
-      }
-    }
-    store.record({
-      actor,
-      key: transitionKey("work.ready", ref),
-      kind: "work.ready",
-      payload: {
-        ...ref,
-        ...(input.summary === undefined ? {} : { summary: input.summary }),
-        ...(input.evidence === undefined ? {} : { evidence: [...input.evidence] }),
-      },
     });
     return result(store, ref, false);
   });

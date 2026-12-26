@@ -175,8 +175,7 @@ coordination-kit work sync
 
 After that, every work command that records a change also syncs it. A failed sync never undoes the change, and the next
 one retries a transient failure ([outcomes](../reference/commands.md#sync-after-a-transition)). The journal has the start,
-parent, blocks, ready and finish of each item. Sessions, assignments, messages, block reasons, ready summaries and
-evidence stay local.
+parent, blocks and finish of each item. Sessions, assignments, messages and block reasons stay local.
 
 Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
 branch first. When sync exits 1, unrelated items synced, and it lists the others:
