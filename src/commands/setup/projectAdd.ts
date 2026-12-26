@@ -8,8 +8,12 @@ import { resolve } from "node:path";
 import { command } from "../../core/cli/command.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { textOf } from "../../core/cli/text.ts";
-import { validateConfig, type WorkspaceConfig } from "../../core/configuration/config.ts";
-import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import {
+  type Layout,
+  loadLayout,
+  validateConfig,
+  type WorkspaceConfig,
+} from "../../core/configuration/layout.ts";
 import { repositoryTop, workspaceOf } from "../../core/configuration/workspaceLink.ts";
 import { systemGit } from "../../core/git.ts";
 import { type Json, ValidationError } from "../../core/validate.ts";

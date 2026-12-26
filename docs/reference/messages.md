@@ -317,8 +317,9 @@ outstanding for the next server while its messages wait, and is no problem in
 
 When it finds its session, the server writes `.coordination-kit/wake/<name>.server.json`, and
 rewrites it when the session's role or conversation changes. A failed write never stops the
-server. While the recorded process runs and its command line is still the recorded server's, a
-Claude, Pi or Pi Roam session [runs](commands.md#sessions).
+server. While the recorded process runs and its command line is still the recorded server's, a Claude or Pi
+session [runs](commands.md#sessions). Pi Roam liveness instead comes from the socket's `list` state: `idle` and
+`working` are live, `archived` is stopped, and `missing`, an unreadable reply or an unknown state is blocked.
 
 One server serves a session. A server that finds the file naming another process's live server, for
 example after the user resumed an older conversation of the session, neither writes the file nor
@@ -384,58 +385,111 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
 - Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
-  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
-  every root that its sessions are in. A session's root is the nearest folder, at or above the session's
-  folder, that holds a `coordination-kit.json` or a
-  [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
-  left alone. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
-  Pi Roam's default scratch folder, to its project's folder. It does not move a
-  session that also has a role in the workspace of its folder: a session belongs to one workspace, and a second one can
-  get no relay for it. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and
-  keeps one relay per `pi-roam` session of the root that exists on the server and is not archived. Servers that share a
-  root each relay only their own sessions. A session with a relay stays with its root when it moves to another folder,
-  until the server restarts. A
-  session that leaves the registry, is archived or is removed loses its relay, so it counts as
-  stopped: its wakes are refused and [`session remove`](commands.md#session-remove) works. Its relay starts
-  again when it is restored. A session whose worker only ended after idling keeps its relay. A
-  session whose name or join time changes, by a rename or by a removal and a join, gets a new relay.
-  Each wake goes to the session with the request ID `SESSION:SEQ:START`, START being the time in
-  milliseconds at which its relay started: a retry is placed once, and a new relay places the wake
-  it announces again while messages wait, as after a restore or a server restart. A start without a
-  wake file announces seq 0, so a session's first message, sent before its relay ran, has
-  `SESSION:0:START`. A try to place a wake fails when Pi Roam refuses it or does not answer in 30
-  seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
-  after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
-  The new relay announces the wake again while its messages wait.
-- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none. It
-  runs nothing of a root whose `.coordination-kit/registry.json` has the ID of none of the server's unarchived sessions
-  in that root, or lies behind a symbolic link. When `session list` of a root fails, the
-  plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
-  the others. A root that disappears loses its relays.
+  gives each bash command `PI_ROAM_SESSION_ID` only after root confirmation. The shell prefix always
+  unsets ambient `COORDINATION_KIT_ROOT` and exports shell-quoted session and root values only after
+  confirmation. Pending root metadata stores a non-null `model` and gets no bash export or wake relay.
+  Enabled root metadata has `model: null`. Socket enable uses present metadata and AgentKind state.
+  Worker bash independently requires confirmation of matching, non-null AgentKind and SessionSettings models
+  before export, and wake relay independently requires confirmation of a matching, non-null worker-reported model
+  before use.
+  Valid metadata is required for worker bash and wake relay. Older kits, older plugins and existing
+  sessions without valid metadata are refused. `readCoordinationRoot` returns valid metadata or throws,
+  never undefined. Empty, filtered-empty, failed, loading and stale-unknown list outcomes fail closed.
+  Visible ThingsList rows remain caller-filtered and cannot prove that no hidden second root exists.
+  This is not complete uniqueness, a complete fix for the original hazard, or a trusted unfiltered
+  existence proof.
+  A session belongs to one workspace, and a second workspace can get no relay for it. Every 5 seconds
+  the plugin reads [`session list`](commands.md#session-list) of one root after another, and keeps one
+  relay per `pi-roam` session of the root that exists on the server and is not archived. Servers that
+  share a root each relay only their own sessions. A session that leaves the registry, is archived or
+  is removed loses its relay. Relay loss alone does not establish liveness: registry membership and the socket's
+  `list` state determine whether its wakes are refused and [`session remove`](commands.md#session-remove) works.
+  Its relay can start again after a valid enabled restore when the session is registered and its independent model
+  confirmation succeeds. A session whose
+  worker only ended after idling keeps its relay. A session whose name or join time changes, by a rename or
+  by a removal and a join, gets a new relay. Each wake goes to the session
+  with the request ID `SESSION:SEQ:START`, START being the time in milliseconds at which its relay
+  started: a retry is placed once, and a new relay places the wake it announces again while messages
+  wait, as after a valid enabled restore or a server restart. A start without a wake file announces seq 0,
+  so a session's first message, sent before its relay ran, has `SESSION:0:START`. A try to place a wake
+  fails when Pi Roam refuses it or does not answer in 30 seconds. After five failed tries the plugin
+  reports it and ends that relay, and the next poll after a delay starts it again: 30 seconds,
+  doubling with each failure in a row up to 10 minutes. The new relay announces the wake again while
+  its messages wait.
+- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none.
+  Relay children scrub ambient root and caller identity and receive only confirmed roots and session
+  identity. No legacy worker, relay, socket create/enable or launcher fallback remains. When
+  `session list` of a root fails, the plugin reports it once, keeps the relays that run, and tries
+  that root again after the same delays, while it serves the others. A root that disappears loses its
+  relays. A root or model failure of one session is reported once and isolated, so healthy sessions
+  continue; a different failure, or the same failure after recovery, is reported again.
 - One Roam server serves all workspaces with one installed plugin folder. Pi Roam refuses a plugin name that
   two installed folders claim, so installing the plugin of a second root on the same server turns the plugin off for
   both, and nothing is relayed. `pi-roam plugin remove FOLDER` with the second folder undoes it.
   `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
   over server restarts and `pi-roam plugin off` and `on`.
-- After a new package in the same folder, run `pi-roam plugin off andornaut.coordination-kit` and then
+- After a change to the plugin code in the same folder, run `pi-roam plugin off andornaut.coordination-kit` and then
   `pi-roam plugin on andornaut.coordination-kit`, with `--pi NAME` for a named server. Tested on Pi Roam 1.11.0, this
-  loads the new code without a server restart. `pi-roam apply` does not, because Pi Roam ignores changes under
-  `node_modules`. Other commands use a changed `dist/cli.js` at once, but each relay keeps the `wake stream` process
-  it started with until the plugin is turned off and on.
+  loads the new plugin code without a server restart. `pi-roam apply` does not, because Pi Roam ignores changes under
+  `node_modules`. Other commands use a changed `dist/cli.js` on their next invocation, and each `wake stream` relay
+  replaces itself on a timed poll, so those CLI changes need no plugin restart.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
-  gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.
-  The requests are `create` (`project`, `folder`, `name`, optional `projectFolder` and `model`;
-  gives `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
-  `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `move`
-  (`session`, `folder`; from its next turn the session works in `folder`, unless its folder is in the same workspace;
-  refused when its folder is in another workspace whose registry has the session), `archive`
-  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
-  project with it). `create` reuses the live Pi Roam project of that name below the Pi only when
-  successful lookups of the project's folder and `projectFolder` produce matching, non-null real
-  workspace roots, and the project keeps its folder. Null on either side never reuses a project.
-  Different roots or confirmed absence follow the new-project path in `projectFolder`, an absolute
-  path, else in `folder`, one request at a time; the session opens in `folder`. Lookup errors
-  propagate and refuse the request. A `projectFolder` that is not a nonempty absolute path is refused.
-  `create` gives the session `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model,
-  else the server's. It is refused when there is none, or when not exactly one provider offers `model`.
+  gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`. Valid metadata is required for
+  socket create/enable. Older kits, older plugins and existing sessions without valid metadata are refused.
+  The requests are `create` (`project`, `folder`, `name`, required `workspaceRoot`, optional
+  `projectFolder`, `model` and `thinking`; gives `session` and `deferred: true`), `enable` (`session`; completes
+  deferred creation, idempotent across the implemented AgentKind state matrix), `list` (`sessions`;
+  gives each `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null
+  for the last two), `name` (`session`, `name`), `move` (`session`, `folder`; from its next turn the
+  session works in `folder`; same-root folder moves may continue, while cross-root moves are refused
+  because metadata is authoritative at creation time), `archive` (`session`; stops a running turn first)
+  and `restore` (`session`; can bring back an archived Pi Roam project with it, subject to the
+  verification rules below).
+  `create` validates the canonical root, creates a SessionWorkspace with model null, immediately writes
+  and reads back pending metadata, and answers with `deferred: true`. Exact `deferred: true` is required
+  and selects create, registry join, then enable. Absent, false, malformed and unknown replies are refused before
+  join; no unknown-op reclassification occurs. Create and enable are serialized.
+  Both live and archived sessions count as duplicate names in the selected target project. A duplicate
+  observed by the check is refused before Project or Session creation. This prevents a later CLI attempt
+  from second-creating after a pre-membership failure. An archived session blocks same-name recreation
+  until permanent removal; archive is not permanent deletion. The archived-name block is distinct from
+  best-effort pre-join cleanup.
+  Root and duplicate checks are separate from Project or Session creation. Socket create/enable calls are
+  serialized, but external Pi Roam writers can race the check-and-make sequence. The guards do not
+  eliminate that race, and creation remains non-atomic.
+  Operation deadlines and connection abort are best-effort cooperative cancellation. Arbitrary
+  non-cooperative active work can still commit after its caller leaves, and a non-cooperative predecessor
+  can leave the queue blocked. They do not provide complete cancellation.
+  One plugin-owned Coordination Kit root thing/value per two-phase session workspace stores only the
+  canonical `workspaceRoot` and `model`. A pending root's metadata `model` is non-null. Enabled root
+  metadata has `model: null`. Socket enable uses present metadata and AgentKind state. Only trusted
+  socket code makes the thing. Viewer receives read and Admin receives `markEnabled`. The thing has no
+  public make, key or remote-query capability, and no upstream Pi Roam change is needed.
+  For existing-project reuse, `create` selects a live Pi Roam project of that name below the Pi. The
+  project keeps its own folder, and its confirmed root and machine are checked. Authoritative
+  `workspaceRoot` guides reuse. Request `projectFolder` is used when creating a new project. The created
+  session's `folder` must independently resolve to that root. Null, failed or mismatched roots never
+  reuse a project. When no project is reused, creation uses `projectFolder`, an absolute path, else
+  `folder`, one request at a time; the session opens in `folder`. Lookup errors propagate and refuse the
+  request. A `projectFolder` that is not a nonempty absolute path is refused. `create` gives the session
+  `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model, else the server's. It is refused
+  when there is none, or when not exactly one provider offers `model`.
+  Cross-root moves require manual removal and recreation at the destination root; see
+  [move to another root](../guides/run-sessions.md#move-to-another-root). There is no `creationKey` or
+  change to public list or session JSON, and existing sessions are not backfilled. The fail-closed
+  metadata guarantee applies after enable succeeds.
+- `enabledRoot` metadata preflight still refuses pending, missing or malformed metadata before mutation.
+  After that preflight, automated socket restore may mutate before AgentKind liveness is verified. This
+  accepted residual risk is not a zero-mutation or atomic restore guarantee.
+  If AgentKind discovery or post-restore verification fails or ends, the original cause is returned with
+  guidance for manual permanent removal, registry cleanup and recreation. No automatic re-archive occurs.
+  Subsequent `list` and launch operations refuse an invalid restored session rather than reporting it
+  healthy. A valid enabled restore succeeds. Manual Pi Roam restoration is likewise not atomic with
+  verification.
+- Creation is not atomic. Ordinary pre-join socket metadata or readback failure uses best-effort
+  archive, not permanent deletion. A hard crash between the SessionWorkspace and metadata commits can
+  leave an unregistered null-model orphan. No archive follows deferred join or uncertain join. Later
+  unknown sessions do not automatically enable or retry. Post-join interruption requires manual
+  permanent removal, registry cleanup and recreation; the socket never permanently deletes a session. See
+  [manual recovery](../guides/run-sessions.md#recover-an-incomplete-pi-roam-session).

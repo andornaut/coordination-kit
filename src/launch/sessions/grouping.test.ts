@@ -32,6 +32,7 @@ import { installKit } from "../testing/installedKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
 import { runInstruct } from "./instruct.ts";
+import { marker } from "./plan.ts";
 import { runRegroup } from "./regroup.ts";
 import { runStart } from "./start.ts";
 
@@ -573,6 +574,17 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   Object.assign(codex, { codexNativeCwd: root, claudeLaunchCwd: codex.cwd });
   codex.sessions[0].harness = "codex";
   const proof = { conversation: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
+  const vibeProcess: ProcessInfo = {
+    ...proof,
+    harness: "vibe",
+    mode: "auto",
+    remoteRequested: false,
+  };
+  const vibeGroup = {
+    state: "unsupported",
+    directory: null,
+    reason: "Vibe has no session groups",
+  } as const;
   Object.assign(vibe.sessions[0], { harness: "vibe", frontend: proof });
   let directory = codex.cwd;
   let idle = false;
@@ -584,16 +596,15 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     directory = target.nativeCwd;
     return "set";
   };
-  extra.processes = [
-    {
-      pid: 7,
-      harness: "codex",
-      conversation: conversation(0),
-      mode: "auto",
-      remoteRequested: true,
-      cwd: codex.cwd,
-    },
-  ];
+  const codexProcess: ProcessInfo = {
+    pid: 7,
+    harness: "codex",
+    conversation: conversation(0),
+    mode: "auto",
+    remoteRequested: true,
+    cwd: codex.cwd,
+  };
+  extra.processes = [codexProcess, vibeProcess];
   extra.panes = [
     {
       pane: "%7",
@@ -602,13 +613,25 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
       name: "codex",
       harness: "codex",
       conversation: conversation(0),
-      frontends: extra.processes,
+      frontends: [codexProcess],
+    },
+    {
+      pane: "%8",
+      tmuxSession: "vibe-fixture",
+      window: "vibe",
+      name: "vibe",
+      harness: "vibe",
+      conversation: conversation(1),
+      marker: marker("vibe", "vibe", conversation(1)),
+      frontends: [vibeProcess],
     },
   ];
   const { tmux } = ports;
   ports.tmux = (args) => (args[0] === "capture-pane" ? "" : tmux!(args));
-  const status = (await run(readStatus, "--name", "codex")).report;
+  const status = (await run(readStatus, "--name", "codex", "--name", "vibe")).report;
   assert.equal(status.sessions[0].group.state, "unverified");
+  assert.equal(status.sessions[1].state, "live");
+  assert.deepEqual(status.sessions[1].group, vibeGroup);
   assert.ok(codes(status).includes("group-unverified"));
   const busy = await run(regroup, "--name", "codex");
   assert.equal(busy.code, 1);
@@ -619,6 +642,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   const set = await run(regroup, "--all");
   assert.equal(set.code, 0, JSON.stringify(set.report));
   assert.equal(set.report.sessions[0].action, "regrouped");
+  assert.equal(set.report.sessions[1].action, "unchanged");
+  assert.deepEqual(set.report.sessions[1].group, vibeGroup);
   assert.deepEqual(writes, [root]);
   assert.equal((await run(regroup, "--name", "codex")).report.sessions[0].action, "unchanged");
   assert.equal(writes.length, 1);

@@ -40,6 +40,7 @@ function changes(before: string, now: string): string {
     lines.length ? [[title, ...lines.map((line) => `- ${line}`)].join("\n")] : [];
   const heading = (section: string) => section.slice(0, section.indexOf("\n"));
   const kept = new Set(newSections.map(heading));
+  const trimmedOld = new Set(oldSections.map((section) => section.trimEnd()));
   return [
     ...list("Now:", missing(newFacts, oldFacts)),
     ...list("Before:", missing(oldFacts, newFacts)),
@@ -48,7 +49,7 @@ function changes(before: string, now: string): string {
       oldSections.map(heading).filter((title) => !kept.has(title)),
     ),
     ...newSections
-      .filter((section) => !oldSections.some((old) => old.trimEnd() === section.trimEnd()))
+      .filter((section) => !trimmedOld.has(section.trimEnd()))
       .map((section) => section.trimEnd()),
   ].join("\n\n");
 }

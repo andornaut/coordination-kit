@@ -1,6 +1,6 @@
 // What `summary start` tells the agent that writes the summaries. A new rule needs the same problem
 // in two projects or a blind comparison: see docs/guides/development.md.
-import type { SummaryLimits } from "../core/configuration/config.ts";
+import type { SummaryLimits } from "../core/configuration/layout.ts";
 
 export function summaryInstructions(limits: SummaryLimits): string {
   return `Work files record what was decided at one time. A summary states what holds now for one topic, so a

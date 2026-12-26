@@ -9,8 +9,8 @@ import { join, resolve } from "node:path";
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
 import { rootAt } from "../../core/cli/root.ts";
-import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
 import {
+  CONFIG_FILE_NAME,
   ConfigInvalid,
   ConfigMissing,
   type Layout,

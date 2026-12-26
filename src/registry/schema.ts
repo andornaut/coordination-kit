@@ -2,7 +2,7 @@
 // session is a harness and a conversation ID with a name unique in the root. The first session of a
 // role is its lead. A record never proves that a session runs.
 import { ADDRESS_PATTERN, RESERVED_ADDRESSES, SLUG } from "../core/address.ts";
-import { roleAddresses, type WorkspaceConfig } from "../core/configuration/config.ts";
+import { roleAddresses, type WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   checkArray,
   checkEnum,
@@ -22,7 +22,7 @@ export type Harness = (typeof HARNESSES)[number];
  */
 export const LINEAGE_DEPTH = 16;
 
-/** A session name: a role's base, then `-N` for the second and later sessions of that base. */
+/** A session name: a role's base, else `BASE-HARNESS` when that is taken. */
 export const SESSION_NAME_PATTERN = new RegExp(`^${SLUG}$`);
 
 /**

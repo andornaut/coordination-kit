@@ -19,6 +19,7 @@ test("a question needs a terminal on both sides, and the end of the input is no 
     stdin.end(input);
     // eslint-disable-next-line no-await-in-loop
     assert.equal(await reply, answer);
-    assert.match(String(stderr.read()), /Trust \/ada\? /);
+    // A sized read drains all chunks on Node 24 and Node 26.
+    assert.match(String(stderr.read(stderr.readableLength)), /Trust \/ada\? /);
   }
 });

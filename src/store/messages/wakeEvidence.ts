@@ -27,18 +27,25 @@ function withAttempt(store: Reader, link: ProjectionRow | undefined): WakeRow | 
   };
 }
 
-/** The latest wake that a message was sent or coalesced with. */
-function latestLink(store: Reader, id: string): ProjectionRow | undefined {
-  let found: ProjectionRow | undefined;
+/** The latest message-wake link of each selected message, with the first row winning a tie. */
+function latestLinks(
+  store: Reader,
+  ids: ReadonlySet<ProjectionRow["message_id"] | undefined>,
+): Map<string, ProjectionRow> {
+  const latest = new Map<string, ProjectionRow>();
   for (const row of store.index.rows("message_wakes")) {
-    if (row.message_id !== id) {
-      continue;
-    }
-    if (found === undefined || Number(row.seq) > Number(found.seq)) {
-      found = row;
+    const id = row.message_id as string;
+    const found = latest.get(id);
+    if (ids.has(id) && (found === undefined || Number(row.seq) > Number(found.seq))) {
+      latest.set(id, row);
     }
   }
-  return found;
+  return latest;
+}
+
+/** The latest wake that a message was sent or coalesced with. */
+function latestLink(store: Reader, id: string): ProjectionRow | undefined {
+  return latestLinks(store, new Set([id])).get(id);
 }
 
 function evidence(row?: WakeRow): MessageWakeView {
@@ -103,13 +110,7 @@ export function staleServers(store: Reader): StaleServer[] {
 export function unreadMessages(store: Reader, address: string | null): UnreadMessage[] {
   const unread = waitingRows(store, address, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));
-  const latest = new Map<string, ProjectionRow>();
-  for (const row of store.index.rows("message_wakes")) {
-    const id = row.message_id as string;
-    if (ids.has(id) && Number(row.seq) > Number(latest.get(id)?.seq ?? 0)) {
-      latest.set(id, row);
-    }
-  }
+  const latest = latestLinks(store, ids);
   return unread.map((row) => ({
     ...senderOf(row),
     id: row.id as string,

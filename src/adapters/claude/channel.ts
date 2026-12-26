@@ -16,6 +16,16 @@ interface Message {
   readonly params?: unknown;
 }
 
+function parseMessage(line: string): Json | null {
+  let message: unknown;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  return isRecord(message) ? message : null;
+}
+
 /** Answer requests; returns true once the client reports initialization. */
 function handle(write: LineWriter, listCommand: string, message: Message): boolean {
   if (!Object.hasOwn(message, "id")) {
@@ -140,13 +150,8 @@ export function serve(
         const line = buffer.slice(0, index);
         buffer = buffer.slice(index + 1);
         index = buffer.indexOf("\n");
-        let message: unknown;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (isRecord(message)) {
+        const message = parseMessage(line);
+        if (message !== null) {
           try {
             initialized = handle(write, options.listCommand, message) || initialized;
           } catch {

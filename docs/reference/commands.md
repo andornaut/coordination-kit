@@ -11,7 +11,7 @@ usage errors that name the problem and the help to read; an unknown verb also li
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, tmux for the [sessions it runs](#run-sessions), and `gh` for the optional CI wait of
+`flock`, tmux or a Pi Roam server for the [sessions it runs](#run-sessions), and `gh` for the optional CI wait of
 [work close](#work-close).
 
 | Command                                                                                                 | Does                                                               |
@@ -22,7 +22,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | `help`                                                                                                  | Prints the help of a command or topic                              |
 | [`project add`](#project-add), [`remove`](#project-remove), [`rename`](#project-rename-and-role-rename) | Change the projects                                                |
 | [`role add`](#role-add), [`remove`](#role-remove), [`rename`](#project-rename-and-role-rename)          | Change the roles of a project                                      |
-| [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux                                               |
+| [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux or on a Pi Roam server                        |
 | [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
 | [`session join`](#session-join), [`remove`](#session-remove)                                            | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
@@ -98,8 +98,10 @@ identity `coordination-kit/operator`. No command takes an identity flag.
   set, the caller is `caller-ambiguous`.
 - Read-only commands need no identity.
 
-Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
-command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
+Pi gives each command of its bash tool `PI_SESSION_ID`. The Coordination Kit plugin gives a Pi Roam bash
+command `PI_ROAM_SESSION_ID` only after confirmed root metadata and matching, non-null AgentKind and
+SessionSettings models; an unconfirmed session gets no export. The prefix always unsets ambient root and caller
+variables before any confirmed export.
 
 `VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
@@ -248,7 +250,7 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   value of finished work.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
   `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
-  `PI_SESSION_ID` and `VIBE_SESSION`.
+  `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.
 
 New fields, commands, options and refusal codes do not change the number.
 
@@ -660,8 +662,8 @@ session whose wake server runs an uninstalled release: reconnect it with `/mcp`,
 
 A session is a harness and a conversation ID. It works at one [address](#addresses), which has at most one
 session per harness, so its role and harness name it: commands take `ADDRESS --harness HARNESS`, and text shows
-`ADDRESS (HARNESS)`. Its [title](../design/architecture.md#session-identity) in tmux and in the harness is the base of
-its role: the project ID for a project with one role and `SHORT-ROLE` for a project with several.
+`ADDRESS (HARNESS)`. Its [title](../design/architecture.md#session-identity) in its tmux window, harness or Pi Roam
+server is the base of its role: the project ID for a project with one role and `SHORT-ROLE` for a project with several.
 
 JSON output also has a key for each session, in `name`, `session`, `lead`, `takenBy` and similar fields: the base, else
 `BASE-HARNESS` when another session has that. It is unique in the workspace and stays until the session is removed or a
@@ -672,9 +674,11 @@ shows the key only for a session that is gone. A key that another role's session
 The lead is the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
 not remove it, so its next start resumes the conversation.
 
-A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
-and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
-(Vibe). A Claude session without a wake server file is assumed to run while its conversation exists or
+A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi),
+the Codex control socket lists its thread as loaded (Codex) or its live marker exists (Vibe). Pi Roam uses the
+socket's `list` state instead: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable
+reply or an unknown state is blocked. Its wake relay's status file does not establish liveness. A Claude session
+without a wake server file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
 go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
 keep a rename or `project remove` from proceeding. For Codex, the state is unknown while the control
@@ -717,9 +721,11 @@ the rules, for a session that `session start` joined or whose context was compac
   another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
-  from. A Pi Roam session whose folder is outside the workspace is moved to that directory from its next turn, because
-  its server [relays wakes](messages.md#pi-wake-relay) by folder. When that fails, the join holds and `warning`, a line on
-  stderr in the text, says why.
+  from. For Pi Roam, `session join` asks the plugin to move a session outside that directory from its next turn.
+  The plugin discovers the session's workspace from confirmed `workspaceRoot` metadata, not its folder. Same-root
+  folder moves may continue; cross-root moves are refused because metadata is authoritative at creation. When the
+  move fails, the join holds and `warning`, a line on stderr in the text, says why. To change roots, remove and
+  recreate the session as [move to another root](../guides/run-sessions.md#move-to-another-root) describes.
 - `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
   worktrees, the paths of its project and role [instructions](configuration.md#instructions), and the rules.
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that
@@ -1074,7 +1080,8 @@ that [harness extension](#harness-extension) names. It serves the registered ses
 harness whose current conversation is `ID`, not one it was cleared from, and prints one JSON line
 `{"seq": N, "text": NOTICE}` per wake of it, with the same [notice](messages.md#wake-notices),
 coalescing, start and pause rules as [wake serve](#wake-serve). It records the same
-[status file](messages.md#channel-status-file), which makes the session count as running, and
+[status file](messages.md#channel-status-file). For Pi, the live relay process makes the session count as running;
+Pi Roam liveness comes from the socket's `list` state as [sessions](#sessions) describes. The relay
 [replaces itself](messages.md#replacement-after-an-install) after an install. It ends with exit 0
 when its stdin closes, so it ends with the process that started it, and with exit 1 when its
 output fails. It reads its wake file every 2 seconds. A noncanonical ID is a usage error. See [Pi wake relay](messages.md#pi-wake-relay).

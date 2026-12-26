@@ -1,5 +1,4 @@
-// Launch one session in its tmux window, or keep it when it is live, and send it its startup
-// instructions.
+// Launch one session, or keep it when it is live, and send it its startup instructions.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
@@ -284,14 +283,16 @@ const DIRECTORY_PROBLEMS: ProblemCode[] = [
 ];
 
 /**
- * The refusal of a launch for PROBLEMS. It has their code when they share one of
- * DIRECTORY_PROBLEMS.
+ * The refusal of a launch for PROBLEMS. Its code is `pi-roam-unavailable` when every problem has
+ * it, else a DIRECTORY_PROBLEMS code shared by every problem, if any.
  */
 function launchRefusal(problems: Problem[]): ProblemError {
   return new ProblemError(
     // The report of start names the session.
     problems.map(({ message, subject }) => message.replace(`${subject}: `, "")).join("; "),
-    DIRECTORY_PROBLEMS.find((code) => problems.every((entry) => entry.code === code)),
+    problems.every(({ code }) => code === "pi-roam-unavailable")
+      ? "pi-roam-unavailable"
+      : DIRECTORY_PROBLEMS.find((code) => problems.every((entry) => entry.code === code)),
   );
 }
 
@@ -426,6 +427,8 @@ export async function instructMoved(
 interface LaunchRequest {
   create: boolean;
   name: string;
+  /** The complete first registry join of a fresh Pi Roam session. */
+  joined?: Work & { name: string };
   /** Wait for the launched session, when that takes more than its process. */
   settle?: () => Promise<Session | undefined>;
 }
@@ -455,7 +458,7 @@ const endedReason = (session: SessionIdentity, pane: string | undefined, said: s
  */
 export async function launchPlanned(
   context: SessionContext,
-  { create, name, settle }: LaunchRequest,
+  { create, joined, name, settle }: LaunchRequest,
 ): Promise<Session> {
   const { ports, sessionList, settings, stateDir } = context;
   const { codexControlSocket, root } = sessionList;
@@ -489,7 +492,7 @@ export async function launchPlanned(
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
         });
-    work = await ports.coordination.joinSession(planned);
+    work = joined ?? (await ports.coordination.joinSession(planned));
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });

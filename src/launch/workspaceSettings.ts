@@ -1,8 +1,7 @@
 import { basename } from "node:path";
 
-import type { WorkspaceConfig } from "../core/configuration/config.ts";
 import { launchSettings, TMUX_NAME } from "../core/configuration/launch.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import { loadLayout, type WorkspaceConfig } from "../core/configuration/layout.ts";
 import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { WorkspaceSettings } from "./types.ts";
 

@@ -6,9 +6,11 @@
 // for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
-import type { WorkContext } from "./context.ts";
+import type { CiClock, WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import { type Project, projectCheckout, projectGitFailed, projectRemote } from "./projects.ts";
+
+export type { CiClock } from "./context.ts";
 
 /** How long `work close` waits for CI by default. */
 export const CI_TIMEOUT_SECONDS = 1800;
@@ -24,13 +26,6 @@ const CI_FAILED_READS = 3;
 
 /** How many later commits a commit without a complete CI result looks for one in. */
 const CI_LATER_COMMITS = 20;
-
-/** The clock a CI wait reads and sleeps on; tests replace it. */
-export interface CiClock {
-  /** Milliseconds since the epoch. */
-  readonly now: () => number;
-  readonly sleep: (milliseconds: number) => Promise<void>;
-}
 
 const SYSTEM_CI_CLOCK: CiClock = {
   now: () => Date.now(),

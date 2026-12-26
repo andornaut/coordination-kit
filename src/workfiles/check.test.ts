@@ -155,9 +155,8 @@ describe("checkWork", () => {
       "decision-invalid",
       "decision-invalid",
     ]);
-    expect(findings.filter((f) => f.code === "decision-invalid").every((f) => f.line! > 0)).toBe(
-      true,
-    );
+    const decisionFindings = findings.filter((f) => f.code === "decision-invalid");
+    expect(decisionFindings.map((finding) => finding.line)).toEqual([35, 36, 37, 38]);
   });
 
   it("takes role as the name of a role of the project, with underscores in slugs", () => {

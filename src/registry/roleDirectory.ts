@@ -4,7 +4,7 @@
 import { resolve } from "node:path";
 
 import { splitAddress } from "../core/address.ts";
-import type { WorkspaceConfig } from "../core/configuration/config.ts";
+import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 
 /**
  * Where a role works: its project's directory, absolute under `root`.

@@ -1,8 +1,9 @@
 # Architecture
 
-Coordination Kit records who each agent session is, what it was asked and what it delivered, and runs the
-sessions in tmux. It builds on Git alone, and [Delivery Kit](https://github.com/andornaut/delivery-kit) builds
-on it. The other pages of the [design map](README.md) apply this model to one topic each.
+Coordination Kit records who each agent session is, what it was asked and what it delivered, and runs Claude
+Code, Codex, Vibe and Pi sessions in tmux and Pi Roam sessions on a server. It builds on Git alone, and
+[Delivery Kit](https://github.com/andornaut/delivery-kit) builds on it. The other pages of the [design map](README.md)
+apply this model to one topic each.
 
 ## Model
 
@@ -105,11 +106,11 @@ the session's conversation, in its markers or its frontend, is another's, also a
 A frontend whose command line cannot be read blocks a session when it runs in the session's pane, or in its
 working directory while no other process has the session's conversation.
 
-The session's title is the [base](../reference/commands.md#sessions) of its role, without its harness: its tmux window in
-the [tmux session](../reference/configuration.md#launch) of its harness, the Claude launch and Remote Control title, the Codex
-thread name, and the Pi and Pi Roam session name. Sessions of a role share it, each in the tmux session of its harness.
-`session start` corrects the window, Codex and Pi Roam titles of running sessions too. Claude and Pi take theirs only at
-a launch, and Vibe has only the window.
+The session's title is the [base](../reference/commands.md#sessions) of its role, without its harness: its tmux
+window in the [tmux session](../reference/configuration.md#launch) of its harness, the Claude launch and Remote
+Control title, the Codex thread name, and the Pi and Pi Roam session name. Sessions of a role share it, each in its
+harness's tmux session or Pi Roam server. `session start` corrects the window, Codex and Pi Roam titles of running
+sessions too. Claude and Pi take theirs only at a launch, and Vibe has only the window.
 
 Two harnesses need more than the command line:
 
@@ -196,9 +197,10 @@ file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`
 
 Pi Roam runs its sessions in the workers of a background server, so they have no window. The kit reaches the
 server through the private socket of [its plugin](../guides/run-sessions.md#set-up-pi-roam), which creates,
-lists, names, archives and restores sessions of every workspace. A
-session is live while the server has it unarchived, also when its worker does not run, because the next message
-starts that. Stopping archives it. A deleted session is `blocked` and not replaced.
+lists, names, archives and restores sessions of every workspace. Socket `list`, not the wake relay, determines
+liveness: `idle` and `working` are live, including an idle session whose worker is not running, because the next
+message starts that. `archived` is stopped, while `missing`, an unknown state or an unreadable reply is blocked.
+Stopping archives a session, and a missing session is not replaced.
 
 ### Stopping
 

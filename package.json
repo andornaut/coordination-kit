@@ -18,6 +18,8 @@
     "dist",
     "extensions/pi.ts",
     "extensions/pi-roam/README.md",
+    "extensions/pi-roam/contract.ts",
+    "extensions/pi-roam/currentWatch.ts",
     "extensions/pi-roam/package.json",
     "extensions/pi-roam/plugin.json",
     "extensions/pi-roam/plugin.ts",
@@ -68,6 +70,8 @@
     "package:check": "node scripts/package-check.ts"
   },
   "devDependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-roam": "1.11.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "eslint": "^10.17.0",

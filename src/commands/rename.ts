@@ -17,12 +17,16 @@ import {
   unknownAddress,
 } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   projectInstructionsPath,
   roleInstructionsPath,
 } from "../core/configuration/instructions.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import {
+  type Layout,
+  loadLayout,
+  validateConfig,
+  type WorkspaceConfig,
+} from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import type { Registry } from "../registry/schema.ts";
 import { sessionBase } from "../registry/sessions.ts";

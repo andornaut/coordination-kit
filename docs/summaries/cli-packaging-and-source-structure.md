@@ -53,9 +53,10 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
 - Only `README.md` sits directly under `docs/`. It maps guides, reference, design, summaries and
   work, and the root README is a landing page (ck-0082). Each project names its own design topics
   (ck-0067).
-- ESLint guards imports over `src/`, `scripts/` and `tests/`. `import-x/no-cycle` rejects runtime
-  cycles, and one `no-restricted-imports` boundary per `src/` layer also rejects upward type-only
-  imports and re-exports. Type-only cycles within a layer are allowed (ck-0048).
+- ESLint guards imports over `src/`, `scripts/`, `tests/`, `extensions/*.ts` and
+  `extensions/pi-roam/**/*`. `import-x/no-cycle` rejects runtime cycles across those five path groups, and one
+  `no-restricted-imports` boundary per `src/` layer also rejects upward type-only imports and re-exports.
+  Type-only cycles within a layer are allowed (ck-0048).
 - `@typescript-eslint/no-import-type-side-effects` requires `import type` when every specifier is a
   type, because an inline type-only import still loads its module at runtime (ck-0054).
 - Check and release containers have a fixed 4 GiB memory limit (ck-0030). Local check containers
@@ -65,5 +66,5 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
   `contract` Vitest project against the built `dist/cli.js` (ck-0222).
 - Package inspection emits one receipt with the archive digest and the package and CLI versions,
   claims no source commit, and removes its scratch on success and failure (ck-0118).
-- `.nvmrc` pins Node for local checks and CI (ck-0125). The package minimum is the same version,
-  24.24.0 (ck-0262).
+- `.nvmrc` pins Node 26.15.1 for local checks and CI (ck-0125, ck-0295), required by the Pi Roam
+  development declarations. The packaged CLI minimum remains Node 24.24.0 (ck-0262).

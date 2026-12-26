@@ -5,7 +5,6 @@
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
 
 import { splitAddress } from "../../core/address.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
@@ -21,7 +20,7 @@ import {
 } from "../../store/decisions/questionService.ts";
 import { listProjects, projectCheckout, projectNamed, workFilePath } from "../../work/projects.ts";
 import { parseDecisions } from "../../workfiles/decisions.ts";
-import { required, text, Usage, type Values } from "../args.ts";
+import { lenientPositionals, required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
 import { questionId, wellFormedAddress } from "./messages.ts";
 import { answerText, cancelText, listText, openText } from "./questionText.ts";
@@ -109,18 +108,8 @@ export const questionOpen: Handler = storeVerb(
 
 /** The positional ID, read leniently so even a malformed command can name it. */
 function questionIdArgument(args: readonly string[]): string | null {
-  try {
-    const { positionals } = parseArgs({
-      allowPositionals: true,
-      args: [...args],
-      options: QUESTION_ANSWER_OPTIONS,
-      strict: false,
-    });
-    const id = positionals[0];
-    return typeof id === "string" && RECORD_ID.test(id) ? id : null;
-  } catch {
-    return null;
-  }
+  const id = lenientPositionals(QUESTION_ANSWER_OPTIONS, args)[0];
+  return typeof id === "string" && RECORD_ID.test(id) ? id : null;
 }
 
 /**

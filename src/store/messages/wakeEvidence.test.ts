@@ -6,7 +6,9 @@ import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, withStore } from "../testStore.ts";
+import { sendMessage } from "./messages.ts";
 import { storeClose, storeMessageList, storePeekMessage, storeSend } from "./service.ts";
+import { unreadMessages } from "./wakeEvidence.ts";
 
 const ART_ADDRESS = "archies-dog-walks/art";
 const TECH_ADDRESS = "archies-dog-walks/tech";
@@ -141,5 +143,65 @@ describe("per-message wake status", () => {
       reason: null,
       wake: later.wake.evidence.wake,
     });
+  });
+
+  it("keeps latest wake evidence independent across unread messages", () => {
+    const { layout } = storeFixture();
+    const firstWake = "00000000-0000-4000-8000-000000000101";
+    const secondWake = "00000000-0000-4000-8000-000000000102";
+    const unread = withStore(layout, (store) => {
+      const sender = { conversation: COORDINATOR, address: "game-coordinator" };
+      sendMessage(store, sender, { body: "First.", id: FIRST, to: ART_ADDRESS });
+      sendMessage(store, sender, { body: "Second.", id: SECOND, to: ART_ADDRESS });
+      const system = { conversation: null, address: null };
+      store.append({
+        actor: system,
+        key: `wake.refused:${firstWake}`,
+        kind: "wake.refused",
+        payload: {
+          address: ART_ADDRESS,
+          blocker: null,
+          count: 1,
+          harness: "codex",
+          messages: [FIRST],
+          reason: "session-not-running",
+          wake: firstWake,
+        },
+      });
+      store.append({
+        actor: system,
+        key: `wake.claimed:${secondWake}`,
+        kind: "wake.claimed",
+        payload: {
+          address: ART_ADDRESS,
+          conversation: ART,
+          count: 1,
+          harness: "codex",
+          messages: [SECOND],
+          session: ART_ACTOR.session,
+          wake: secondWake,
+        },
+      });
+      store.append({
+        actor: system,
+        key: `wake.completed:${secondWake}`,
+        kind: "wake.completed",
+        payload: {
+          address: ART_ADDRESS,
+          blocker: null,
+          detail: null,
+          outcome: "accepted",
+          wake: secondWake,
+        },
+      });
+      return unreadMessages(store, ART_ADDRESS);
+    });
+    expect(unread.map(({ id, wake }) => ({ id, wake }))).toEqual([
+      {
+        id: FIRST,
+        wake: { outcome: "refused", reason: "session-not-running", wake: firstWake },
+      },
+      { id: SECOND, wake: { outcome: "accepted", reason: null, wake: secondWake } },
+    ]);
   });
 });

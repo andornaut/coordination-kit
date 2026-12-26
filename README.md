@@ -4,9 +4,10 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit is a CLI for projects that coding agents work on. It runs their sessions (Claude Code, Codex, Vibe,
-Pi or Pi Roam) in tmux, lets them send each other messages, and records the questions, decisions and work of the
-project in Git and a local store. It works for one project, and for several that are run together.
+Coordination Kit is a CLI for projects that coding agents work on. It runs Claude Code, Codex, Vibe and Pi
+sessions in tmux and Pi Roam sessions on a server, lets them send each other messages, and records the questions,
+decisions and work of the project in Git and a local store. It works for one project, and for several that are
+run together.
 
 ## Get started
 

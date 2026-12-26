@@ -3,7 +3,7 @@
 // role and `SHORT-ROLE` for a project with several. The lead is the role's first session in the
 // registry: the first to join, unless `session lead` chose another.
 import { splitAddress } from "../core/address.ts";
-import type { WorkspaceConfig } from "../core/configuration/config.ts";
+import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   type Harness,
   LINEAGE_DEPTH,

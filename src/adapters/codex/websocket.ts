@@ -14,6 +14,12 @@ interface Frame {
   readonly payload: Buffer;
 }
 
+function applyMask(payload: Buffer, mask: Buffer, maskStart = 0): void {
+  for (let index = 0; index < payload.length; index += 1) {
+    payload[index] = (payload[index] ?? 0) ^ (mask[maskStart + (index % 4)] ?? 0);
+  }
+}
+
 /** One WebSocket frame. Clients mask their frames; servers do not. */
 export function encodeFrame(masked: boolean, opcode: number, payload: Buffer): Buffer {
   const length = payload.length;
@@ -37,9 +43,7 @@ export function encodeFrame(masked: boolean, opcode: number, payload: Buffer): B
   header[1] = (header[1] ?? 0) | 0x80;
   const mask = randomBytes(4);
   const body = Buffer.from(payload);
-  for (let index = 0; index < body.length; index += 1) {
-    body[index] = (body[index] ?? 0) ^ (mask[index % 4] ?? 0);
-  }
+  applyMask(body, mask);
   return Buffer.concat([header, mask, body]);
 }
 
@@ -82,9 +86,7 @@ export function decodeFrames(buffer: Buffer): { frames: Frame[]; rest: Buffer } 
     }
     const payload = Buffer.from(buffer.subarray(cursor, cursor + length));
     if (masked) {
-      for (let index = 0; index < payload.length; index += 1) {
-        payload[index] = (payload[index] ?? 0) ^ (buffer[maskStart + (index % 4)] ?? 0);
-      }
+      applyMask(payload, buffer, maskStart);
     }
     frames.push({ fin: (first & 0x80) !== 0, opcode: first & 0x0f, payload });
     offset = cursor + length;

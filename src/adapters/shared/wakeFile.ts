@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import type { Layout } from "../../core/configuration/layout.ts";
-import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
+import { lstatIfExists, readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isRecord } from "../../core/validate.ts";
 import { SESSION_NAME_PATTERN } from "../../registry/schema.ts";
@@ -54,16 +54,16 @@ function positive(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
-/** The wake at `path`; "absent" when there is no file, "invalid" when it is torn or malformed. */
+/** The wake at `path`; "absent" only for confirmed absence, "invalid" when unreadable or malformed. */
 export function readWakeFile(path: string): Wake | "absent" | "invalid" {
   let value: unknown;
   try {
     value = readJsonIfExists(path);
+    if (value === undefined) {
+      return lstatIfExists(path) === null ? "absent" : "invalid";
+    }
   } catch {
     return "invalid";
-  }
-  if (value === undefined) {
-    return "absent";
   }
   if (
     !isRecord(value) ||
@@ -126,7 +126,7 @@ const NOTICE_END =
 /** The senders a notice names; the rest are counted. */
 const NAMED_SENDERS = 3;
 
-/** `2 messages from A and B. `, from one sender per waiting message; empty without any. */
+/** Format the count and up to three unique senders, counting the rest; empty without any. */
 function waitingText(senders: readonly string[]): string {
   if (senders.length === 0) {
     return "";

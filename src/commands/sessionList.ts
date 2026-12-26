@@ -8,9 +8,8 @@ import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { roleAddresses } from "../core/configuration/config.ts";
 import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import {
   claudeLaunchDirectory,

@@ -222,7 +222,7 @@ describe("role remove", () => {
 
   it("finishes a removal interrupted after the configuration was written", async () => {
     const { addresses, entry, operator, role, startWork, workOwner } = setup();
-    // The history of an earlier removed role does not count as the role that remains.
+    // The remaining role's work history moves to the project on the resumed rename.
     startWork("adw-0009", TECH_ROLE);
     expect((await operator("role", "remove", ART)).code).toBe(EXIT_OK);
     const spy = vi.spyOn(registryStore, "renameRegistry").mockImplementationOnce(() => {
@@ -241,5 +241,41 @@ describe("role remove", () => {
     expect(addresses()).not.toContain(TECH_ROLE);
     expect([role("adw-0002"), workOwner("adw-0009")]).toEqual([undefined, GAME]);
     expect((await operator("role", "remove", GAMEPLAY)).err).toContain('"address-unknown"');
+  });
+
+  it("uses the latest survivor when a repeated removal is interrupted", async () => {
+    const { entry, layout, operator, startWork, workOwner } = setup();
+    const ok = async (...args: string[]) => {
+      const result = await operator(...args);
+      expect(result.code, result.err).toBe(EXIT_OK);
+      return result;
+    };
+    await ok("role", "remove", ART);
+    await ok("role", "remove", GAMEPLAY);
+    await ok("role", "add", GAMEPLAY);
+    await ok("role", "add", ART);
+    const written = JSON.parse(readFileSync(layout.configFile, "utf8"));
+    written.projects[GAME].defaultRole = "gameplay";
+    writeFileSync(layout.configFile, `${JSON.stringify(written, null, 2)}\n`);
+    await ok("role", "remove", TECH_ROLE);
+    startWork("adw-0003", ART);
+
+    const spy = vi.spyOn(registryStore, "renameRegistry").mockImplementationOnce(() => {
+      throw new Error("interrupted");
+    });
+    try {
+      expect((await operator("role", "remove", GAMEPLAY)).code).toBe(EXIT_INVALID);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(entry()).not.toHaveProperty("roles");
+
+    const finished = await operator("role", "remove", GAMEPLAY);
+    expect(finished.code, finished.err).toBe(EXIT_OK);
+    expect(finished.json).toMatchObject({
+      renamed: { from: ART, to: GAME },
+      resumed: true,
+    });
+    expect(workOwner("adw-0003")).toBe(GAME);
   });
 });

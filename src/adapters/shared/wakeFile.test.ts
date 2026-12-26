@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -7,12 +15,14 @@ import { command } from "../../core/cli/command.ts";
 import { claudeFixture } from "../claude/testFixture.ts";
 import {
   isWakeText,
+  readWakeFile,
   wakeFilePath,
   wakeServerPath,
   wakeText,
   WakeWatcher,
   writeWakeFile,
 } from "./wakeFile.ts";
+import { wakeServerLive } from "./wakeServer.ts";
 
 const WAKE = { count: 2, session: "game-coordinator" };
 const SESSION = WAKE.session;
@@ -45,6 +55,7 @@ describe("wake files", () => {
       join(layout.varDir, "wake", "archie-tech.server.json"),
     );
     expect(existsSync(path)).toBe(false);
+    expect(readWakeFile(path)).toBe("absent");
     expect(writeWakeFile(layout, WAKE)).toBe(1);
     expect(writeWakeFile(layout, { ...WAKE, count: 3 })).toBe(2);
     expect(await announced(watch(() => path))).toEqual({
@@ -100,6 +111,50 @@ describe("wake files", () => {
       expect(await announced(watch(() => path)), JSON.stringify(value)).toBeUndefined();
       expect(() => writeWakeFile(layout, WAKE), JSON.stringify(value)).toThrow(/unreadable/);
     }
+  });
+
+  it.each(["final component", "dangling parent"] as const)(
+    "treats a dangling %s as invalid and refuses to write it",
+    (kind) => {
+      const { layout } = claudeFixture();
+      const path = wakeFilePath(layout, SESSION);
+      const directory = dirname(path);
+      const target = join(layout.root, "missing-wake-target");
+      const link = kind === "final component" ? path : directory;
+      mkdirSync(directory, { recursive: true });
+      if (kind === "dangling parent") {
+        rmSync(directory, { recursive: true });
+      }
+      symlinkSync(target, link);
+      expect(readWakeFile(path)).toBe("invalid");
+      expect(() => writeWakeFile(layout, WAKE)).toThrow();
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(existsSync(target)).toBe(false);
+    },
+  );
+
+  it("does not reset the sequence when the wake file is a dangling link", () => {
+    const { layout } = claudeFixture();
+    const path = wakeFilePath(layout, SESSION);
+    expect(writeWakeFile(layout, WAKE)).toBe(1);
+    expect(writeWakeFile(layout, WAKE)).toBe(2);
+    const target = join(layout.root, "missing-wake-target");
+    rmSync(path);
+    symlinkSync(target, path);
+    expect(() => writeWakeFile(layout, WAKE)).toThrow(/unreadable/);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("returns null for a dangling wake-server status link", () => {
+    const { layout } = claudeFixture();
+    const path = wakeServerPath(layout, SESSION);
+    const target = join(layout.root, "missing-wake-server-target");
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(wakeServerLive(layout, SESSION)).toBeNull();
   });
 });
 

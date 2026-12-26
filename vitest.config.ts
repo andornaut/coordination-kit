@@ -17,7 +17,7 @@ export default defineConfig({
         },
       },
       {
-        // Black-box cases against the built dist/cli.js; npm run build first.
+        // Focused source-module contracts and black-box cases against the built dist/cli.js.
         extends: true,
         test: {
           hookTimeout: 120_000,

@@ -15,7 +15,14 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { hasGitSegment, launchSettings, moveProblem, writeLaunchSettings } from "./launch.ts";
+import type { SessionSettings } from "../types.ts";
+import {
+  claudeLaunchProblems,
+  hasGitSegment,
+  launchSettings,
+  moveProblem,
+  writeLaunchSettings,
+} from "./launch.ts";
 
 function checkout(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "claude-launch-")));
@@ -173,6 +180,32 @@ test("a working directory that /cd could misread is refused", (t) => {
     assert.equal(moveProblem("project", path, env)?.code, "working-directory-unsupported", path);
   }
   assert.equal(moveProblem("project", "/srv/my_project-2.x+y", env), null);
+});
+
+test("only the first Claude session of an address reports a move problem", (t) => {
+  const { cwd, dir, env, project } = checkout(t);
+  project("{");
+  const settings: SessionSettings = {
+    tmuxSessionSuffix: null,
+    mode: "auto",
+    sources: { mode: null, remoteControl: null },
+    claude: { remoteControl: false },
+    codex: {},
+    pi: {},
+    "pi-roam": { server: "default" },
+    vibe: {},
+  };
+  const entry = (directory: string) => ({
+    address: "project",
+    claudeLaunchCwd: dir,
+    cwd: directory,
+    harness: "claude" as const,
+  });
+  const problems = claudeLaunchProblems(settings, dir, [entry("/first dir"), entry(cwd)], env);
+  assert.deepEqual(
+    problems.map(({ code, subject }) => ({ code, subject })),
+    [{ code: "working-directory-unsupported", subject: "project" }],
+  );
 });
 
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {

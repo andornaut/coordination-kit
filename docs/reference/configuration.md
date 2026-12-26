@@ -33,7 +33,7 @@ workspace with one project and one with many use the same file, schema 4.
 | `schema`           | Yes      | `4`.                                                                                                          |
 | `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                          |
 | `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions). |
-| `launch`           | No       | How sessions run in tmux, and the delivery runner; see [launch](#launch).                                     |
+| `launch`           | No       | How sessions run in tmux or on a Pi Roam server, and the delivery runner; see [launch](#launch).              |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
 its JSON pointer.
@@ -140,8 +140,8 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 
 ## Launch
 
-`launch` says how [sessions run in tmux](../guides/run-sessions.md) and what the workspace does with
-[Delivery Kit](../guides/delivery.md). The key and each key in it are optional. The
+`launch` says how [sessions run in tmux or on a Pi Roam server](../guides/run-sessions.md) and what the
+workspace does with [Delivery Kit](../guides/delivery.md). The key and each key in it are optional. The
 [user configuration](#user-configuration) can change the defaults of `mode` and `harnesses` on a machine.
 
 | Key                              | Default           | Meaning                                                                                      |

@@ -296,7 +296,10 @@ export type RoamRequest =
       name: string;
       model?: string;
       thinking?: string;
+      /** The canonical create-time Coordination Kit root. Every create is deferred. */
+      workspaceRoot: string;
     }
+  | { op: "enable"; session: string }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "move"; session: string; folder: string }

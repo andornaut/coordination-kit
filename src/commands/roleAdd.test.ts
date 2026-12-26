@@ -9,7 +9,7 @@ import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { sessionNamed } from "../registry/sessions.ts";
-import { readRegistry } from "../registry/store.ts";
+import { readRegistry, renameRegistry, writtenRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { storeSessionRebind } from "../store/sessions/rebind.ts";
 import { COORDINATOR, GAME, storeFixture, TECH, withStore } from "../store/testStore.ts";
@@ -326,5 +326,58 @@ describe("role add", () => {
     expect((await operator("role", "add", REVIEW)).err).toBe(
       `{"error":"role-exists","reason":"${REVIEW}"}\n`,
     );
+  });
+
+  it("finishes a resumed add with only a registry session under the project address", async () => {
+    const { config, configFile, layout, operator, root } = setup();
+    const written = config();
+    written.projects[PROJECT] = {
+      ...written.projects[PROJECT],
+      roles: ["main", "review"],
+      defaultRole: "main",
+    };
+    writeFileSync(configFile, `${JSON.stringify(written, null, 2)}\n`);
+    expect(withStore(layout, (store) => store.events())).toHaveLength(0);
+    expect(
+      writtenRegistry(loadLayout(root))?.sessions.find(({ name }) => name === PROJECT)?.address,
+    ).toBe(PROJECT);
+
+    const resumed = await operator("role", "add", REVIEW);
+    expect(resumed.code, resumed.err).toBe(EXIT_OK);
+    expect(resumed.json).toMatchObject({
+      renamed: { from: PROJECT, to: MAIN },
+      resumed: true,
+    });
+    expect(
+      readRegistry(loadLayout(root)).sessions.find(({ name }) => name === PROJECT)?.address,
+    ).toBe(MAIN);
+  });
+
+  it("finishes a resumed add with only store history under the project address", async () => {
+    const { config, configFile, operator, root, startWork, work } = setup();
+    startWork();
+    const written = config();
+    written.projects[PROJECT] = {
+      ...written.projects[PROJECT],
+      roles: ["main", "review"],
+      defaultRole: "main",
+    };
+    writeFileSync(configFile, `${JSON.stringify(written, null, 2)}\n`);
+    const current = loadLayout(root);
+    renameRegistry(TEST_CLOCK, current, undefined, {
+      address: (name) => (name === PROJECT ? MAIN : name),
+      session: (name) => name,
+    });
+    expect(work()).toMatchObject({ row: { owner: PROJECT } });
+    expect(readRegistry(current).sessions.some(({ address }) => address === PROJECT)).toBe(false);
+
+    const resumed = await operator("role", "add", REVIEW);
+    expect(resumed.code, resumed.err).toBe(EXIT_OK);
+    expect(resumed.json).toMatchObject({
+      renamed: { from: PROJECT, to: MAIN },
+      resumed: true,
+    });
+    expect(work()).toMatchObject({ row: { owner: MAIN } });
+    expect(readRegistry(current).sessions.some(({ address }) => address === PROJECT)).toBe(false);
   });
 });

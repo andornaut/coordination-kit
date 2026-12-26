@@ -8,13 +8,41 @@ import {
   fchownSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
+  type Stats,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+
+/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
+export function lstatIfExists(path: string): Stats | null {
+  const at = resolve(path);
+  try {
+    return lstatSync(at);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    const parent = dirname(at);
+    if (parent === at || lstatIfExists(parent) === null) {
+      return null;
+    }
+    // A parent entry exists. Resolving it distinguishes a missing final entry from a dangling
+    // parent symlink, which also reports ENOENT for the full path.
+    realpathSync(parent);
+    return null;
+  }
+}
+
+/** The real path at `path`, or null only for a confirmed absence. */
+export function realpathIfExists(path: string): string | null {
+  return lstatIfExists(path) === null ? null : realpathSync(path);
+}
 
 export type DurableStage = "synced" | "renamed";
 
@@ -88,7 +116,7 @@ export function writeDurable(
       try {
         unlinkSync(temp);
       } catch {
-        // The temp file is already gone; the target is untouched either way.
+        // Cleanup is best-effort; an exclusive link may already have published the target.
       }
     }
   }
@@ -129,24 +157,27 @@ function parseJson(path: string, text: string): unknown {
   }
 }
 
-function readText(path: string, missingOk: boolean): string | undefined {
+function readText(path: string): string {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (missingOk && code === "ENOENT") {
-      return undefined;
-    }
     throw new JsonFileError(path, `cannot read (${code ?? "error"})`, code);
   }
 }
 
 export function readJson(path: string): unknown {
-  return parseJson(path, readText(path, false) ?? "");
+  return parseJson(path, readText(path));
 }
 
 /** Like readJson, but a missing file returns undefined. Other read errors still throw. */
 export function readJsonIfExists(path: string): unknown {
-  const text = readText(path, true);
-  return text === undefined ? undefined : parseJson(path, text);
+  try {
+    return parseJson(path, readText(path));
+  } catch (error) {
+    if (error instanceof JsonFileError && error.code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
 }

@@ -4,13 +4,13 @@
 // its own role instructions, `<role>.md`. The project instructions, `<project id>.md`, are optional
 // and apply to every role of the project, including the one role of a project without declared
 // roles. A session's instructions are the project instructions followed by the role's own.
-// Coordination Kit never reads them: `session list` reports the paths and `check` reports a
-// declared role without its file.
+// Startup instructions read them verbatim; `session list` reports their paths and `check` reports
+// a declared role without its file.
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { splitAddress } from "../address.ts";
-import type { WorkspaceConfig } from "./config.ts";
+import type { WorkspaceConfig } from "./layout.ts";
 
 type InstructionsConfig = Pick<WorkspaceConfig, "projects" | "instructionsRoot">;
 

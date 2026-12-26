@@ -11,8 +11,8 @@ import { resolve } from "node:path";
 import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitAddress, unknownAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { validateConfig } from "../core/configuration/config.ts";
 import { roleInstructions } from "../core/configuration/instructions.ts";
+import { type ProjectEntry, validateConfig } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
@@ -89,6 +89,124 @@ function recordRemoval(store: Store, actor: Actor, address: string, remaining: s
   });
 }
 
+interface RoleRemoveState {
+  readonly actor: Actor;
+  readonly base: Pick<RoleRemoveOutput, "address" | "config" | "open" | "schema">;
+  readonly caller: (current: Registry | undefined) => Actor;
+  readonly configBytes: Buffer;
+  readonly entry: ProjectEntry;
+  readonly kept: (...roles: string[]) => readonly string[];
+  readonly leaves: (address: string) => boolean;
+  readonly pending: string | undefined;
+  readonly project: string;
+  readonly registry: Registry | undefined;
+  readonly rest: readonly string[];
+  readonly role: string;
+  readonly sessions: Registry["sessions"];
+}
+
+/** Remove `address` while several roles remain. */
+function removeMultipleRoles(
+  context: StoreServiceContext,
+  {
+    base,
+    configBytes,
+    entry,
+    kept,
+    leaves,
+    project,
+    registry,
+    rest,
+    role,
+    sessions,
+  }: RoleRemoveState,
+): RoleRemoveOutput {
+  const { layout } = context;
+  const { address, config } = base;
+  const written = withUnchangedConfig(layout, configBytes, (raw, lock) => {
+    const next = withSettings(raw, project, {
+      roles: rest.map((each) => splitAddress(each).role!),
+    });
+    validateConfig(next, layout.configFile);
+    const edits = renamedOwners(resolve(layout.root, entry.path), [role], null);
+    const done = removeSessions(context, registry, sessions, leaves, lock);
+    writeOwnerEdits(edits);
+    writeConfig(layout, next);
+    return { ...done, workFiles: edits.map(({ path }) => path) };
+  });
+  return {
+    ...base,
+    commit: [config, ...written.workFiles],
+    instructions: kept(address),
+    registry: written.registry === undefined ? null : { revision: written.registry.revision },
+    removed: written.removed,
+    renamed: null,
+    resumed: false,
+    workFiles: written.workFiles,
+  };
+}
+
+/** Collapse the project to its remaining only role. */
+async function collapseRole(
+  context: StoreServiceContext,
+  {
+    actor,
+    base,
+    caller,
+    configBytes,
+    kept,
+    leaves,
+    pending,
+    project,
+    registry,
+    rest,
+    role,
+    sessions,
+  }: RoleRemoveState,
+): Promise<RoleRemoveOutput> {
+  const { layout } = context;
+  const { address } = base;
+  const resumed = pending !== undefined;
+  const remaining = pending ?? rest[0]!;
+  const step = onlyRoleStep(project, remaining);
+  // A resumed removal finds the sessions of the role gone: they go before the configuration.
+  const removed = resumed
+    ? []
+    : withUnchangedConfig(layout, configBytes, (_raw, lock) =>
+        removeSessions(context, registry, sessions, leaves, lock),
+      ).removed;
+  // The marker lock comes first, as in the hooks, which join under it.
+  const output = await withVibeMarkers(layout, (renameMarkers) =>
+    renameNames(context, {
+      applied() {
+        renameMarkers(remaining, project);
+      },
+      caller,
+      config: (raw) => withSettings(raw, project, { defaultRole: undefined, roles: undefined }),
+      dropped: [role],
+      plan(store) {
+        if (!resumed) {
+          if (writtenRegistry(layout)?.sessions.some((session) => leaves(session.address))) {
+            throw new StoreError("registry-conflict");
+          }
+          recordRemoval(store, actor, address, remaining);
+        }
+        return { ...step, keepSessions: true, project, resumed, roles: [step] };
+      },
+    }),
+  );
+  return {
+    ...base,
+    commit: output.commit,
+    instructions: kept(address, remaining),
+    registry: output.registry,
+    removed,
+    renamed: { from: remaining, to: project },
+    resumed,
+    workFiles: output.workFiles,
+  };
+}
+
 /** Apply `role remove PROJECT/ROLE`. */
 async function removeRole(
   context: StoreServiceContext,
@@ -146,70 +264,25 @@ async function removeRole(
   const kept = (...roles: string[]) =>
     roles.flatMap((each) => roleInstructions(layout.root, layout.config, each) ?? []);
   const base = { address, config, open, schema: 2 as const };
-
-  if (rest.length > 1) {
-    const written = withUnchangedConfig(layout, configBytes, (raw, lock) => {
-      const next = withSettings(raw, project, {
-        roles: rest.map((each) => splitAddress(each).role!),
-      });
-      validateConfig(next, layout.configFile);
-      const edits = renamedOwners(resolve(layout.root, entry.path), [role], null);
-      const done = removeSessions(context, registry, sessions, leaves, lock);
-      writeOwnerEdits(edits);
-      writeConfig(layout, next);
-      return { ...done, workFiles: edits.map(({ path }) => path) };
-    });
-    return {
-      ...base,
-      commit: [config, ...written.workFiles],
-      instructions: kept(address),
-      registry: written.registry === undefined ? null : { revision: written.registry.revision },
-      removed: written.removed,
-      renamed: null,
-      resumed: false,
-      workFiles: written.workFiles,
-    };
-  }
-
-  const resumed = pending !== undefined;
-  const remaining = pending ?? rest[0]!;
-  const step = onlyRoleStep(project, remaining);
-  // A resumed removal finds the sessions of the role gone: they go before the configuration.
-  const removed = resumed
-    ? []
-    : withUnchangedConfig(layout, configBytes, (_raw, lock) =>
-        removeSessions(context, registry, sessions, leaves, lock),
-      ).removed;
-  // The marker lock comes first, as in the hooks, which join under it.
-  const output = await withVibeMarkers(layout, (renameMarkers) =>
-    renameNames(context, {
-      applied() {
-        renameMarkers(remaining, project);
-      },
-      caller,
-      config: (raw) => withSettings(raw, project, { defaultRole: undefined, roles: undefined }),
-      dropped: [role],
-      plan(store) {
-        if (!resumed) {
-          if (writtenRegistry(layout)?.sessions.some((session) => leaves(session.address))) {
-            throw new StoreError("registry-conflict");
-          }
-          recordRemoval(store, actor, address, remaining);
-        }
-        return { ...step, keepSessions: true, project, resumed, roles: [step] };
-      },
-    }),
-  );
-  return {
-    ...base,
-    commit: output.commit,
-    instructions: kept(address, remaining),
-    registry: output.registry,
-    removed,
-    renamed: { from: remaining, to: project },
-    resumed,
-    workFiles: output.workFiles,
+  const state: RoleRemoveState = {
+    actor,
+    base,
+    caller,
+    configBytes,
+    entry,
+    kept,
+    leaves,
+    pending,
+    project,
+    registry,
+    rest,
+    role,
+    sessions,
   };
+  if (rest.length > 1) {
+    return removeMultipleRoles(context, state);
+  }
+  return collapseRole(context, state);
 }
 
 export const roleRemove: Handler = storeVerb(

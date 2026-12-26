@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFIG_FILE_NAME, type SummaryLimits } from "../core/configuration/config.ts";
+import { CONFIG_FILE_NAME, type SummaryLimits } from "../core/configuration/layout.ts";
 import { WORK_ID, WORK_ID_SOURCE } from "../core/ids.ts";
 import { parseFrontMatter, WORK_DIR } from "./files.ts";
 

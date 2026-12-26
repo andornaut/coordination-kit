@@ -2,8 +2,7 @@
 // and what could not be read. What the launch layer and Delivery Kit show comes in as data.
 import { resolveTargetList, sessionArgs, sessionLabel, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
-import { roleAddresses } from "../core/configuration/config.ts";
-import { type Layout, rootProject } from "../core/configuration/layout.ts";
+import { type Layout, roleAddresses, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";

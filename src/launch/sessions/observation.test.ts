@@ -10,6 +10,28 @@ import type { ProcessInfo } from "../types.ts";
 import { inspectPanes, processes } from "./observation.ts";
 import { marker } from "./plan.ts";
 
+const disappearing = vi.hoisted(() => ({ path: null as string | null }));
+
+// Inject a process disappearing after its stat read; every other filesystem call stays real.
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return {
+    ...actual,
+    lstatSync: (path: unknown, ...args: unknown[]) => {
+      if (disappearing.path !== null && String(path) === disappearing.path) {
+        throw Object.assign(new Error("process disappeared"), { code: "ESRCH" });
+      }
+      return Reflect.apply(actual.lstatSync, actual, [path, ...args]);
+    },
+    readFileSync: (path: unknown, ...args: unknown[]) => {
+      if (disappearing.path !== null && String(path) === `${disappearing.path}/cmdline`) {
+        throw Object.assign(new Error("process disappeared"), { code: "ENOENT" });
+      }
+      return Reflect.apply(actual.readFileSync, actual, [path, ...args]);
+    },
+  };
+});
+
 const frontend: ProcessInfo = {
   pid: 42,
   ppid: 41,
@@ -99,6 +121,20 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
     { pid: 43, ppid: 1 },
     { pid: 44, ppid: 1 },
   ]);
+});
+
+test("a process that disappears before its command line is read is omitted", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "session-proc-race-"));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
+  const path = join(dir, "42");
+  mkdirSync(path);
+  writeFileSync(join(path, "stat"), "42 (codex) S 41 0");
+  disappearing.path = path;
+  try {
+    assert.deepEqual(processes(dir, "/socket"), []);
+  } finally {
+    disappearing.path = null;
+  }
 });
 
 test("Vibe native frontend candidate carries the Linux process start ticks", (t) => {

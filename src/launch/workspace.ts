@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { command } from "../core/cli/command.ts";
 import { installedCopy } from "../core/cli/installed.ts";
-import { STATE_DIR_NAME } from "../core/configuration/config.ts";
+import { STATE_DIR_NAME } from "../core/configuration/layout.ts";
 import type { Layout, SystemPorts } from "./types.ts";
 
 /** The root and the private directory of the launch layer in it. */

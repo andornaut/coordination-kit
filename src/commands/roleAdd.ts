@@ -13,9 +13,8 @@ import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitAddress } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { validateConfig } from "../core/configuration/config.ts";
 import { projectInstructions } from "../core/configuration/instructions.ts";
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, type ProjectEntry, validateConfig } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
@@ -86,60 +85,58 @@ function refuseFormer(store: Store, address: string): void {
   }
 }
 
-/** Apply `role add PROJECT/NEW`. */
-async function addRole(context: StoreServiceContext, address: string): Promise<RoleAddOutput> {
+interface RoleAddState {
+  readonly config: string;
+  readonly entry: ProjectEntry;
+  readonly key: string;
+  readonly next: readonly string[];
+  readonly project: string;
+  readonly raw: Record<string, unknown>;
+  readonly role: string;
+}
+
+/** Append `role` to a project that already has several roles. */
+function appendRole(
+  context: StoreServiceContext,
+  { config, entry, key, next, project, raw, role }: RoleAddState,
+): Promise<RoleAddOutput> {
   const { layout } = context;
-  const { project, role } = parseAddress(address);
-  if (role === null) {
-    throw new Usage("role add takes PROJECT/NEW");
-  }
-  if (!Object.hasOwn(layout.config.projects, project)) {
-    throw projectUnknown(project);
-  }
-  const entry = layout.config.projects[project]!;
-  const key = `${project}/${role}`;
-  const config = resolve(layout.configFile);
-  const next = [
-    command(
-      lastingEntry(layout.root, context.entry),
-      layout.root,
-      `session start ${key} --harness HARNESS`,
-    ),
-  ];
-  const raw = JSON.parse(readFileSync(layout.configFile, "utf8")) as Record<string, unknown>;
-  if (entry.roles.length > 1 && !entry.roles.includes(key)) {
-    const configBytes = readFileSync(layout.configFile);
-    const names = entry.roles.map((each) => splitAddress(each).role!);
-    const settings = { roles: [...names, role] };
-    const { files, write } = planInstructions(
-      layout,
-      withSettings(raw, project, settings),
-      project,
-      [key],
+  const configBytes = readFileSync(layout.configFile);
+  const names = entry.roles.map((each) => splitAddress(each).role!);
+  const settings = { roles: [...names, role] };
+  const { files, write } = planInstructions(layout, withSettings(raw, project, settings), project, [
+    key,
+  ]);
+  return withStore(context, (store) => {
+    const registry = existsSync(layout.registryFile) ? readRegistry(context) : undefined;
+    authorize(context, registry, project, [project], "role add");
+    refuseFormer(store, key);
+    return store.transaction(() =>
+      withUnchangedConfig(layout, configBytes, (current) => {
+        write();
+        writeConfig(layout, withSettings(current, project, settings));
+        return {
+          address: key,
+          commit: [config, ...writtenPaths(files)],
+          config,
+          files,
+          next,
+          registry: null,
+          renamed: null,
+          resumed: false,
+          schema: 2 as const,
+        };
+      }),
     );
-    return withStore(context, (store) => {
-      const registry = existsSync(layout.registryFile) ? readRegistry(context) : undefined;
-      authorize(context, registry, project, [project], "role add");
-      refuseFormer(store, key);
-      return store.transaction(() =>
-        withUnchangedConfig(layout, configBytes, (current) => {
-          write();
-          writeConfig(layout, withSettings(current, project, settings));
-          return {
-            address: key,
-            commit: [config, ...writtenPaths(files)],
-            config,
-            files,
-            next,
-            registry: null,
-            renamed: null,
-            resumed: false,
-            schema: 2 as const,
-          };
-        }),
-      );
-    });
-  }
+  });
+}
+
+/** Promote the only role of a project and append `role`. */
+async function promoteRole(
+  context: StoreServiceContext,
+  { config, entry, key, next, project, raw, role }: RoleAddState,
+): Promise<RoleAddOutput> {
+  const { layout } = context;
   const own = await withStore(context, (store) => formerRole(store.renameSteps(), project), {
     existingOnly: true,
   });
@@ -223,6 +220,34 @@ async function addRole(context: StoreServiceContext, address: string): Promise<R
     resumed,
     schema: 2,
   };
+}
+
+/** Apply `role add PROJECT/NEW`. */
+async function addRole(context: StoreServiceContext, address: string): Promise<RoleAddOutput> {
+  const { layout } = context;
+  const { project, role } = parseAddress(address);
+  if (role === null) {
+    throw new Usage("role add takes PROJECT/NEW");
+  }
+  if (!Object.hasOwn(layout.config.projects, project)) {
+    throw projectUnknown(project);
+  }
+  const entry = layout.config.projects[project]!;
+  const key = `${project}/${role}`;
+  const config = resolve(layout.configFile);
+  const next = [
+    command(
+      lastingEntry(layout.root, context.entry),
+      layout.root,
+      `session start ${key} --harness HARNESS`,
+    ),
+  ];
+  const raw = JSON.parse(readFileSync(layout.configFile, "utf8")) as Record<string, unknown>;
+  const state: RoleAddState = { config, entry, key, next, project, raw, role };
+  if (entry.roles.length > 1 && !entry.roles.includes(key)) {
+    return appendRole(context, state);
+  }
+  return promoteRole(context, state);
 }
 
 export const roleAdd: Handler = storeVerb(

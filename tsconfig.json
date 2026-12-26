@@ -19,5 +19,12 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "scripts/**/*.ts", "tests", "extensions/*.ts", "*.ts"]
+  "include": [
+    "src",
+    "scripts/**/*.ts",
+    "tests",
+    "extensions/*.ts",
+    "extensions/pi-roam/**/*.ts",
+    "*.ts"
+  ]
 }

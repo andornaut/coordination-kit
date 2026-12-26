@@ -14,11 +14,14 @@ import {
 
 export {
   CONFIG_FILE_NAME,
+  DEFAULT_SUMMARY_LIMITS,
+  MAX_SHORT_LENGTH,
   projectAddresses,
   type ProjectEntry,
   projectOfAddress,
   roleAddresses,
   STATE_DIR_NAME,
+  type SummaryLimits,
   validateConfig,
   type WorkspaceConfig,
 } from "./config.ts";

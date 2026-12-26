@@ -162,8 +162,7 @@ export function withInitLock<T>(repo: string, action: (varDir: string) => T): T 
 }
 
 /**
- * The placeholder role instructions `init` writes for a role without them; Coordination Kit never
- * reads them.
+ * The placeholder role instructions `init` writes for a role without them.
  */
 function placeholderInstructions(address: string): string {
   return [

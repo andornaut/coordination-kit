@@ -1,6 +1,6 @@
 // The part of `check` that concerns sessions and delivery. It reads files only: no process, pane or
 // store.
-import type { WorkspaceConfig } from "../core/configuration/config.ts";
+import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";

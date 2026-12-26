@@ -44,8 +44,8 @@ plugin API (wk-0022). Session groups are in
   identity and delivers its wakes (wk-0022).
 - The kit starts the server when `session start` needs it, and never stops or restarts it, because
   `pi-roam` controls that layer ([set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam)).
-- One server serves several workspaces, with one page and one sign-in. The plugin finds the workspace of each
-  session from the session's folder, so nothing lists the workspaces (ck-0290,
+- One server serves several workspaces, with one page and one sign-in. The plugin finds each session's
+  workspace from confirmed `workspaceRoot` metadata, not its folder, so nothing lists the workspaces (ck-0290,
   [Pi wake relay](../reference/messages.md#pi-wake-relay)).
 - The sessions of all projects with one role share one Pi Roam project, and a project with several roles has its
   own, as in the Claude and Codex apps. A Pi Roam project that `session start` makes for the workspace opens in the root.

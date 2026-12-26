@@ -1,11 +1,20 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { JsonFileError } from "../core/files/durable.ts";
 import { holdLock, LockBusy, LockError } from "../core/files/lock.ts";
 import {
   CLAUDE_COORDINATOR,
@@ -19,7 +28,7 @@ import {
 import { ValidationError } from "../core/validate.ts";
 import { type Registry, validateRegistry } from "./schema.ts";
 import { nextSessionName } from "./sessions.ts";
-import { readRegistry, RevisionConflict, updateRegistry } from "./store.ts";
+import { readRegistry, RevisionConflict, updateRegistry, writtenRegistry } from "./store.ts";
 import { fixtureSessions, sessionRecords } from "./testRegistry.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +70,7 @@ describe("readRegistry", () => {
     const layout = loadLayout(makeFixture().root);
     expect(readRegistry(layout)).toMatchObject({ revision: 0, schema: 3, sessions: [] });
     expect(existsSync(layout.registryFile)).toBe(false);
+    expect(writtenRegistry(layout)).toBeUndefined();
     const registry = readRegistry(setup());
     expect(registry).toMatchObject({ revision: 1, updatedAt: "2026-11-04T03:00:00.000Z" });
     expect(registry.sessions.map(({ name }) => name)).toEqual([
@@ -69,6 +79,33 @@ describe("readRegistry", () => {
       "game-coordinator",
     ]);
   });
+
+  it.each(["final component", "dangling parent"] as const)(
+    "refuses a dangling %s without writing a registry",
+    (kind) => {
+      const layout = setup();
+      const target = join(layout.root, "missing-registry-target");
+      const link = kind === "final component" ? layout.registryFile : layout.varDir;
+      if (kind === "final component") {
+        rmSync(layout.registryFile);
+      } else {
+        rmSync(layout.varDir, { recursive: true });
+      }
+      symlinkSync(target, link);
+      for (const read of [() => readRegistry(layout), () => writtenRegistry(layout)]) {
+        expect(read).toThrow(JsonFileError);
+      }
+      let mutated = false;
+      expect(() =>
+        updateRegistry(TEST_CLOCK, layout, 0, () => {
+          mutated = true;
+        }),
+      ).toThrow();
+      expect(mutated).toBe(false);
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(existsSync(target)).toBe(false);
+    },
+  );
 });
 
 describe("validateRegistry", () => {

@@ -1,8 +1,14 @@
 // What every work verb runs against: the root's layout, its projects and the caller's directory.
 import type { GitRunner } from "../core/git.ts";
 import type { StoreServiceContext } from "../store/context.ts";
-import type { CiClock } from "./ci.ts";
 import type { Project } from "./projects.ts";
+
+/** The clock a CI wait reads and sleeps on; tests replace it. */
+export interface CiClock {
+  /** Milliseconds since the epoch. */
+  readonly now: () => number;
+  readonly sleep: (milliseconds: number) => Promise<void>;
+}
 
 export interface WorkContext extends StoreServiceContext {
   /** Local Git reads; fetches and pushes use a network-capable runner. */

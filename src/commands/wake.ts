@@ -2,7 +2,7 @@
 // `status` reports whether wakes are paused.
 import type { Handler } from "../core/cli/io.ts";
 import { textOf } from "../core/cli/text.ts";
-import { roleAddresses } from "../core/configuration/config.ts";
+import { roleAddresses } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,

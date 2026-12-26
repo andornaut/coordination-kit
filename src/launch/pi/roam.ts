@@ -8,7 +8,7 @@ import { sessionArgs } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
 import { readUserConfig } from "../../core/configuration/userConfig.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { isRecord } from "../../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import type { RoleEntry, SessionEntry, SessionList } from "../coordination.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import { harnessMode } from "../sessions/plan.ts";
@@ -16,8 +16,9 @@ import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "..
 import { kitCommand } from "../workspace.ts";
 
 const START_MS = 60_000;
-/** An archive waits up to 10 seconds for the session's turn to stop. */
-const REQUEST_MS = 30_000;
+/** The socket's deadline for one request. */
+const REQUEST_MS = 60_000;
+const ROAM_STATES: ReadonlySet<string> = new Set(["idle", "working", "archived", "missing"]);
 
 /** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */
 const ASK = `
@@ -76,11 +77,13 @@ export function askPiRoam(name: string, request: RoamRequest, ms = REQUEST_MS): 
 
 /** Start the Pi Roam server NAME unless it runs. */
 export function startPiRoam(name: string, env: Env): void {
+  // Its workers would pass the calling session's identity and ambient root to their commands.
+  const childEnv = withoutCaller(env);
+  delete childEnv.COORDINATION_KIT_ROOT;
   // Its output holds a sign-in link, so it is not read.
   const result = spawnSync("pi-roam", ["start", "--pi", name], {
     encoding: "utf8",
-    // Its workers would pass the identity of the calling session on to their commands.
-    env: withoutCaller(env),
+    env: childEnv,
     stdio: "ignore",
     timeout: START_MS,
   });
@@ -138,8 +141,8 @@ export function placePiRoam(
   } catch (error) {
     return (
       `The session may get no wakes: ${errorMessage(error)}. ` +
-      `A session belongs to one workspace: run session remove here if it has a role in another one, ` +
-      `else set its location on the server's page to ${folder}`
+      "Permanently remove the session from Pi Roam, clean any registry membership with " +
+      `session remove here, then recreate it at ${folder}`
     );
   }
 }
@@ -161,13 +164,32 @@ export function observePiRoam(
     cwd,
     mode: harnessMode(settings, "pi-roam"),
   }));
-  let found: unknown;
+  let rows: Record<string, unknown>[];
   try {
     const ids = sessions.map(({ conversation }) => conversation);
-    found = piRoam(ports, sessionList, settings, { op: "list", sessions: ids }).sessions;
-    if (!Array.isArray(found) || !found.every(isRecord)) {
+    const found = piRoam(ports, sessionList, settings, { op: "list", sessions: ids }).sessions;
+    if (!Array.isArray(found) || (ids.length > 0 && found.length === 0)) {
       throw new Error("Unexpected reply of the Pi Roam server");
     }
+    const identities = new Set<string>();
+    for (const row of found) {
+      if (
+        !isRecord(row) ||
+        typeof row.session !== "string" ||
+        !CONVERSATION_ID_PATTERN.test(row.session) ||
+        identities.has(row.session) ||
+        !ids.includes(row.session) ||
+        typeof row.state !== "string" ||
+        !ROAM_STATES.has(row.state)
+      ) {
+        throw new Error("Unexpected reply of the Pi Roam server");
+      }
+      identities.add(row.session);
+    }
+    if (identities.size !== new Set(ids).size) {
+      throw new Error("Unexpected reply of the Pi Roam server");
+    }
+    rows = found as Record<string, unknown>[];
   } catch (error) {
     const reason = errorMessage(error);
     return sessions.map((session) => ({
@@ -177,7 +199,6 @@ export function observePiRoam(
       reason: `The session's state is unknown. ${reason}`,
     }));
   }
-  const rows = found as Record<string, unknown>[];
   return sessions.map((session): Session => {
     const row = rows.find((entry) => entry.session === session.conversation);
     switch (row?.state) {

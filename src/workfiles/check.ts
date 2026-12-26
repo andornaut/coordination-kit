@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { slugProblem, splitAddress } from "../core/address.ts";
-import type { SummaryLimits } from "../core/configuration/config.ts";
+import type { SummaryLimits } from "../core/configuration/layout.ts";
 import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";

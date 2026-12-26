@@ -57,7 +57,7 @@ interface Fixture {
   readonly base: string;
 }
 
-function writeJson(path: string, value: unknown): void {
+export function writeFixtureJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
@@ -94,15 +94,11 @@ export function makeFixture(): Fixture {
   mkdirSync(root);
   execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: root });
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
-  writeJson(join(root, "coordination-kit.json"), coordinatorConfig());
+  writeFixtureJson(join(root, "coordination-kit.json"), coordinatorConfig());
   for (const game of ["archies-dog-walks", "chibis-way-home"]) {
     mkdirSync(join(base, game));
   }
   return { base, root };
-}
-
-export function writeFixtureJson(path: string, value: unknown): void {
-  writeJson(path, value);
 }
 
 /**

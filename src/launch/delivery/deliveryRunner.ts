@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
-import { CONFIG_FILE_NAME } from "../../core/configuration/config.ts";
+import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
 import type { RoleEntry, SessionList } from "../coordination.ts";

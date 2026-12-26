@@ -2,8 +2,9 @@
 
 ## Set up
 
-Clone the repository with Node 24.24.0 or later, Git and Docker, then install the dependencies and
-the Git hooks:
+Clone the repository with Node 26.15.1 or later, Git and Docker, then install the dependencies and
+the Git hooks. The packaged CLI still supports Node 24.24.0 or later; the newer development pin is
+required by the Pi Roam extension's development declarations:
 
 ```sh
 npm ci --ignore-scripts && npm run prepare
@@ -23,15 +24,16 @@ preserve Git's staged/unstaged workflow.
 | `make build`         | Build, then package inspection                                                            |
 | `make pack`          | The release archive of one commit; see [release](#release)                                |
 
-Each target first runs `tests/container/admit`, which exits 75 unless the one-minute load is below
-twice the CPU count. All targets use the Node image pinned by `.nvmrc`. A supported Node version on
-the host creates a temporary working-tree snapshot from tracked files and untracked files Git does
-not ignore, and refuses outside a Git checkout. It includes staged and unstaged edits and omits deleted files. The container mounts that
-snapshot read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
-read-only root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the
-dependencies with `npm ci`, then runs the npm scripts below. The lint and check targets also
-run ShellCheck on the container scripts from the same read-only snapshot.
-`npm run verify` runs `make check`.
+Except for `pack`, each target first runs `tests/container/admit`, which exits 75 unless the one-minute load is
+below twice the CPU count. The `check`, `lint`, `shellcheck`, `test` and `build` targets use a temporary
+working-tree snapshot from tracked files and untracked files Git does not ignore, created by a supported Node
+version on the host; they refuse outside a Git checkout. The snapshot includes staged and unstaged edits and omits
+deleted files. Node steps use the image pinned by `.nvmrc`, while ShellCheck steps use `SHELLCHECK_IMAGE`. These
+containers mount the snapshot read-only and run as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
+read-only root filesystem and no capabilities. Node steps copy the snapshot into tmpfs, install the dependencies
+with `npm ci`, then run the npm scripts below; ShellCheck steps read the snapshot directly. The lint and check
+targets also run ShellCheck on the container scripts from the same read-only snapshot. `pack` instead builds the
+exact-commit archive described under [release](#release). `npm run verify` runs `make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
@@ -43,15 +45,16 @@ are listed once, in `package.json`:
 
 | Script                  | Checks                                                              |
 | ----------------------- | ------------------------------------------------------------------- |
-| `npm run check`         | Types of the source, scripts and tests.                             |
+| `npm run check`         | Types of the source, scripts, tests and packaged extensions.        |
 | `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs. |
 | `npm run build`         | Build the CLI bundle.                                               |
-| `npm test`              | Unit and contract tests, using at most four workers; build first.   |
+| `npm test`              | Unit and contract tests, using at most four workers.                |
 | `npm run package:check` | Inspect the extracted CLI and the metadata-only `exports`.          |
 
-The `contract` Vitest project runs the black-box cases in `tests/contract/` against the built
-`dist/cli.js`; it refuses to start without one. A case that waits for a wake poll starts the CLI with
-`tests/contract/lib/fast-polls.mjs`, which caps its poll intervals at 50 ms.
+The `contract` Vitest project runs black-box cases in `tests/contract/` against the built `dist/cli.js` and
+focused Pi Roam source-module cases with external peers stubbed. The black-box CLI adapter refuses to load without
+a build. A case that waits for a wake poll starts the CLI with `tests/contract/lib/fast-polls.mjs`, which caps its
+poll intervals at 50 ms.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed
@@ -78,10 +81,10 @@ against an ancestor base. Forced pushes and new branches run every job.
 `src/` is layered, lowest first. A module imports only from its own layer or a lower one, type-only
 imports and re-exports included; tests are exempt. ESLint enforces the order with one
 `no-restricted-imports` boundary per layer folder and fails on a `src/` folder that is in no layer.
-`import-x/no-cycle` rejects runtime import cycles across `src/`, `scripts/` and `tests/`, including
-cycles that cross those directories. Type-only imports are erased at build time, so they may form
-a cycle within one layer. An import whose specifiers are all inline types still loads its module,
-so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`.
+`import-x/no-cycle` rejects runtime import cycles across `src/`, `scripts/`, `tests/`, `extensions/*.ts` and
+`extensions/pi-roam/**/*`, including cycles that cross those path groups. Type-only imports are erased at build
+time, so they may form a cycle within one layer. An import whose specifiers are all inline types still loads its
+module, so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`.
 
 | Layer | Directory          | Holds                                                                                                                          |
 | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |

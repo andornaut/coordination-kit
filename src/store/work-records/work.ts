@@ -1,9 +1,9 @@
 // Work records over the store: take, drop, block and finish for each work-file item, keyed
 // by (project, work ID); the key's field is `repository`, as events have always recorded it. The
 // first take records the start. A done finish records the released commit. Approval, owner and
-// scope stay in the work file on the project's default branch; the store holds only live progress
-// and assignment. Every function trusts its `actor`: the CLI identifies the caller and applies the
-// owner and running checks first (src/work/live.ts).
+// scope are authoritative in the work file on the project's default branch; the store holds
+// progress, assignment and finish receipts. Every function trusts its `actor`: the CLI identifies
+// the caller and applies the owner and running checks first (src/work/live.ts).
 
 import { randomUUID } from "node:crypto";
 

@@ -84,6 +84,48 @@ function checkSummaries(issues: Issues, at: string, value: unknown): SummaryLimi
   return limits;
 }
 
+function checkRoles(issues: Issues, at: string, id: string, value: Json): ProjectRoles {
+  let roles: string[] = [id];
+  let defaultRole = id;
+  if (value.roles === undefined) {
+    if (value.defaultRole !== undefined) {
+      issues.add(
+        `${at}/defaultRole`,
+        "needs roles; a single-role project's default is its only role",
+      );
+    }
+  } else if (checkArray(issues, `${at}/roles`, { unique: true }, value.roles)) {
+    if (value.roles.length < 2) {
+      issues.add(`${at}/roles`, "must list at least two roles; omit it for a single-role project");
+    }
+    value.roles.forEach((role, index) => {
+      checkSlug(issues, `${at}/roles/${index}`, "role", role);
+    });
+    roles = value.roles.map((role) => `${id}/${String(role)}`);
+    if (value.defaultRole === undefined) {
+      issues.add(
+        `${at}/defaultRole`,
+        "is required with roles: name the role msg send and session join use for PROJECT",
+      );
+    } else if (
+      checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
+      !value.roles.includes(value.defaultRole)
+    ) {
+      issues.add(`${at}/defaultRole`, "must be one of the declared roles");
+    }
+    defaultRole = `${id}/${String(value.defaultRole)}`;
+    value.roles.forEach((role, index) => {
+      if (RESERVED_ADDRESSES.includes(`${id}/${String(role)}`)) {
+        issues.add(
+          `${at}/roles/${index}`,
+          "is reserved for Coordination Kit; use a different role name",
+        );
+      }
+    });
+  }
+  return { defaultRole, roles };
+}
+
 /** Validate one project and return it with stored addresses, or undefined when invalid. */
 function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry | undefined {
   const at = `/projects/${id}`;
@@ -125,44 +167,7 @@ function checkProject(issues: Issues, id: string, value: unknown): ProjectEntry 
     checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
   const summaries = checkSummaries(issues, `${at}/summaries`, value.summaries);
-  let roles: string[] = [id];
-  let defaultRole = id;
-  if (value.roles === undefined) {
-    if (value.defaultRole !== undefined) {
-      issues.add(
-        `${at}/defaultRole`,
-        "needs roles; a single-role project's default is its only role",
-      );
-    }
-  } else if (checkArray(issues, `${at}/roles`, { unique: true }, value.roles)) {
-    if (value.roles.length < 2) {
-      issues.add(`${at}/roles`, "must list at least two roles; omit it for a single-role project");
-    }
-    value.roles.forEach((role, index) => {
-      checkSlug(issues, `${at}/roles/${index}`, "role", role);
-    });
-    roles = value.roles.map((role) => `${id}/${String(role)}`);
-    if (value.defaultRole === undefined) {
-      issues.add(
-        `${at}/defaultRole`,
-        "is required with roles: name the role msg send and session join use for PROJECT",
-      );
-    } else if (
-      checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
-      !value.roles.includes(value.defaultRole)
-    ) {
-      issues.add(`${at}/defaultRole`, "must be one of the declared roles");
-    }
-    defaultRole = `${id}/${String(value.defaultRole)}`;
-    value.roles.forEach((role, index) => {
-      if (RESERVED_ADDRESSES.includes(`${id}/${String(role)}`)) {
-        issues.add(
-          `${at}/roles/${index}`,
-          "is reserved for Coordination Kit; use a different role name",
-        );
-      }
-    });
-  }
+  const { defaultRole, roles } = checkRoles(issues, at, id, value);
   if (issues.list.length > before) {
     return undefined;
   }

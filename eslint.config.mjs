@@ -10,7 +10,7 @@ import ts from "typescript-eslint";
 
 import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";
 
-const KIT_FILES = ["src/**/*.ts"];
+const KIT_FILES = ["src/**/*.ts", "extensions/*.ts", "extensions/pi-roam/**/*.ts"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 // The shared fixtures register their cleanup with the test runner and never reach a bundle.
 const TEST_HELPERS = [
@@ -19,7 +19,13 @@ const TEST_HELPERS = [
   "src/core/testSetup.ts",
   "src/launch/testing/*.ts",
 ];
-const CYCLE_FILES = ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"];
+const CYCLE_FILES = [
+  "src/**/*.ts",
+  "scripts/**/*.ts",
+  "tests/**/*.ts",
+  "extensions/*.ts",
+  "extensions/pi-roam/**/*.ts",
+];
 
 const IMPORT_X = {
   plugins: { "import-x": { rules: { "no-cycle": noCycle } } },
@@ -179,7 +185,7 @@ export default defineConfig(
   },
   // Tests and tooling: they verify or produce what ships rather than being it.
   {
-    files: [...TEST_FILES, "*.ts", "*.js", "*.mjs", "scripts/**/*.mjs"],
+    files: [...TEST_FILES, "*.ts", "*.js", "*.mjs", "scripts/**/*.mjs", "scripts/**/*.ts"],
     plugins,
     rules: toolingRules,
   },

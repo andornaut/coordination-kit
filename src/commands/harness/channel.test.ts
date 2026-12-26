@@ -96,10 +96,12 @@ describe("wake serve options", () => {
       input,
       write: (line) => void lines.push(line),
     });
+    input.write("{malformed}\nnull\n[]\n");
     input.write(`${JSON.stringify({ id: 1, jsonrpc: "2.0", method: "ping" })}\n`);
     input.write(`${JSON.stringify({ id: 2, jsonrpc: "2.0", method: "initialize" })}\n`);
     input.end();
     expect(await done).toBe(EXIT_OK);
+    expect(lines).toHaveLength(2);
     const [ping, initialize] = lines.map(
       (line) => JSON.parse(line) as { result: { instructions?: string } },
     );

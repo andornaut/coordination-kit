@@ -4,11 +4,12 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Clock } from "../core/clock.ts";
-import { roleAddresses } from "../core/configuration/config.ts";
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
+  JsonFileError,
   JsonSyntaxError,
+  lstatIfExists,
   readJsonIfExists,
   tempPrefix,
   writeJsonDurable,
@@ -71,6 +72,24 @@ const EMPTY_REGISTRY: Registry = {
   updatedAt: "1970-01-01T00:00:00Z",
 };
 
+/** The stored JSON, or undefined only when the path's absence is confirmed. */
+function readRegistryValue(layout: Layout): unknown {
+  const path = layout.registryFile;
+  const value = readJsonIfExists(path);
+  if (value !== undefined) {
+    return value;
+  }
+  try {
+    if (lstatIfExists(path) === null) {
+      return undefined;
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    throw new JsonFileError(path, `cannot read (${code ?? "error"})`, code);
+  }
+  throw new JsonFileError(path, "cannot read (ENOENT)", "ENOENT");
+}
+
 /**
  * `value` as a registry under `layout.config`: RegistryRoleUnconfigured for a session of a role the
  * configuration does not declare, RegistryInvalid for any other problem.
@@ -100,7 +119,7 @@ function validateConfigured(layout: Layout, value: unknown): Registry {
 export function readRegistry(layout: Layout): Registry {
   let value: unknown;
   try {
-    value = readJsonIfExists(layout.registryFile);
+    value = readRegistryValue(layout);
   } catch (error) {
     throw error instanceof JsonSyntaxError
       ? new RegistryInvalid(layout.registryFile, INVALID_JSON)
@@ -114,7 +133,7 @@ export function readRegistry(layout: Layout): Registry {
  * progress may fail; undefined without a registry file.
  */
 export function writtenRegistry(layout: Layout): Registry | undefined {
-  const value = readJsonIfExists(layout.registryFile);
+  const value = readRegistryValue(layout);
   return value === undefined ? undefined : validateRegistry(undefined, value);
 }
 

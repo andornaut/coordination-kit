@@ -299,12 +299,17 @@ export function claudeLaunchProblems(
   env: Env,
 ): Problem[] {
   const claude = entries.filter((entry) => entry.harness === "claude");
+  const seenAddresses = new Set<string>();
   return [
     ...claude
       // The sessions of a role share its working directory.
-      .filter(
-        (entry, index) => claude.findIndex(({ address }) => address === entry.address) === index,
-      )
+      .filter((entry) => {
+        if (seenAddresses.has(entry.address)) {
+          return false;
+        }
+        seenAddresses.add(entry.address);
+        return true;
+      })
       .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
       .map((entry) => moveProblem(entry.address, entry.cwd, env))
       .filter((found) => found !== null),

@@ -177,7 +177,13 @@ export async function runRegroup(ports: Ports, request: Request): Promise<Report
     // eslint-disable-next-line no-await-in-loop
     results.push(await regroup(context, name, true));
   }
-  results.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+  const nameIndexes = new Map<string, number>();
+  for (const [index, name] of names.entries()) {
+    if (!nameIndexes.has(name)) {
+      nameIndexes.set(name, index);
+    }
+  }
+  results.sort((a, b) => (nameIndexes.get(a.name) ?? -1) - (nameIndexes.get(b.name) ?? -1));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
   return reported(6, {

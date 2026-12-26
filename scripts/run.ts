@@ -9,7 +9,10 @@ export function isMain(url: string): boolean {
 
 export function run(root: string, command: string, args: readonly string[]): void {
   const result = spawnSync(command, args, { cwd: root, stdio: "inherit" });
-  if (result.error !== undefined) throw result.error;
-  if (result.status !== 0)
-    throw new Error(command + " exited " + String(result.status ?? result.signal));
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`${command} exited ${String(result.status ?? result.signal)}`);
+  }
 }

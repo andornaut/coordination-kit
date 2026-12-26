@@ -232,7 +232,9 @@ export async function actWhenIdle<T>(
         const reason = `Still busy after 10 minutes: ${reasons.get(name) ?? BUSY}`;
         results.set(name, steps.leave(name, reason, true));
       }
-    } else if (pending().length) {
+      break;
+    }
+    if (pending().length) {
       if (waited >= NOTICE_MS) {
         for (const name of pending().filter((other) => !noticed.has(other))) {
           noticed.add(name);

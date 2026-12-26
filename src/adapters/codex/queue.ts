@@ -22,7 +22,7 @@ function exact(value: unknown, message: NativeMessage): value is QueueEntry {
     return false;
   }
   const item: unknown = value.input[0];
-  // Installed 0.169 UserInput schema defaults omitted text_elements to []. No other normalization.
+  // Accept text_elements only when omitted or empty; otherwise match the request exactly.
   return (
     isRecord(item) &&
     item.type === "text" &&

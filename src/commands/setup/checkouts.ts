@@ -1,6 +1,6 @@
 // The checkouts of a workspace: the root's and those of its projects. `init`, `project add` and a
 // move give each its link to the workspace and the lines that Git should ignore.
-import { appendFileSync, lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { type Layout, STATE_DIR_NAME } from "../../core/configuration/layout.ts";
@@ -11,33 +11,15 @@ import {
   WorkspaceUnknown,
   writeLink,
 } from "../../core/configuration/workspaceLink.ts";
+import { lstatIfExists } from "../../core/files/durable.ts";
 import { type GitRunner, isIgnored, repositoryRoot } from "../../core/git.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
-import type { File } from "./initText.ts";
 import { ensureDirectory, regularFile } from "./scaffold.ts";
 
 /** A checkout of a workspace, and the projects there. */
 interface Checkout {
   readonly folder: string;
   readonly projects: readonly string[];
-}
-
-/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
-function lstatIfExists(path: string): Stats | null {
-  const at = resolve(path);
-  try {
-    return lstatSync(at);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-    const parent = dirname(at);
-    if (parent === at || lstatIfExists(parent) === null) {
-      return null;
-    }
-    realpathSync(parent);
-    return null;
-  }
 }
 
 /**
@@ -182,7 +164,7 @@ export function applyCheckout({
 export const checkoutFiles = ({
   link,
   localExclude,
-}: Pick<CheckoutPlan, "link" | "localExclude">): File[] => [
+}: Pick<CheckoutPlan, "link" | "localExclude">) => [
   ...(link === null ? [] : [link]),
   ...(localExclude === null ? [] : [{ action: "update", path: localExclude }]),
 ];

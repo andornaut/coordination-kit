@@ -14,16 +14,18 @@ function processField<T>(path: string, read: () => T): T | null | undefined {
   try {
     return read();
   } catch (error) {
-    if (errorCode(error) === "ESRCH") {
+    const code = errorCode(error);
+    if (code === "ESRCH") {
       return null;
     }
-    if (errorCode(error) === "ENOENT") {
-      try {
-        lstatSync(path);
-      } catch (parentError) {
-        if (["ENOENT", "ESRCH"].includes(errorCode(parentError) ?? "")) {
-          return null;
-        }
+    if (code !== "ENOENT") {
+      return undefined;
+    }
+    try {
+      lstatSync(path);
+    } catch (parentError) {
+      if (["ENOENT", "ESRCH"].includes(errorCode(parentError) ?? "")) {
+        return null;
       }
     }
     return undefined;

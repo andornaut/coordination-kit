@@ -3,7 +3,7 @@
 import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, posix, relative, resolve, sep } from "node:path";
 
-import type { SummaryLimits } from "../core/configuration/config.ts";
+import type { SummaryLimits } from "../core/configuration/layout.ts";
 import { withStore } from "../store/context.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";

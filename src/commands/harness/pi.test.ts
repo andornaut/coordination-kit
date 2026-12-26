@@ -111,7 +111,9 @@ describe("harness extension", () => {
     const caller = io(join(scratchDirectory("coordination-kit-package-"), "dist", "cli.js"));
     expect(harnessExtension(caller, "/", ["pi"])).toBe(EXIT_REFUSED);
     expect(caller.errors.join("")).toBe("coordination-kit: extension-unavailable\n");
-    expect(harnessExtension(io(), "/", ["codex"])).toBe(EXIT_USAGE);
+    const unknown = io();
+    expect(harnessExtension(unknown, "/", ["codex"])).toBe(EXIT_USAGE);
+    expect(unknown.errors.join("")).toContain("coordination-kit: HARNESS must be pi or pi-roam\n");
   });
 });
 
@@ -252,21 +254,15 @@ describe("wake stream", () => {
     expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
   });
 
-  it("refuses --from for pi-roam and a noncanonical conversation", async () => {
+  it("refuses --from for pi-roam, an invalid harness and a noncanonical conversation", async () => {
     const layout = piFixture();
     const pass = { input: new PassThrough(), write: () => undefined };
     const roam = ["--harness", "pi-roam", "--conversation", ROAM, "--from", FIRST];
     expect(await wakeStream(io(), layout.root, roam, pass)).toBe(EXIT_USAGE);
-    // The harness is an option here and a positional argument of `harness extension`.
     const named = io();
     const codex = ["--harness", "codex", "--conversation", FIRST];
     expect(await wakeStream(named, layout.root, codex, pass)).toBe(EXIT_USAGE);
     expect(named.errors.join("")).toContain("coordination-kit: --harness must be pi or pi-roam\n");
-    const positional = io();
-    expect(harnessExtension(positional, "/", ["codex"])).toBe(EXIT_USAGE);
-    expect(positional.errors.join("")).toContain(
-      "coordination-kit: HARNESS must be pi or pi-roam\n",
-    );
     const caller = io();
     const upper = ["--harness", "pi", "--conversation", FIRST.toUpperCase().replace("0", "A")];
     expect(await wakeStream(caller, layout.root, upper, pass)).toBe(EXIT_USAGE);

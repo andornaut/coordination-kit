@@ -159,6 +159,23 @@ export function refuseBlankValues(values: Values): void {
 export const systemClock: Clock = () => new Date();
 
 /**
+ * The positional arguments of `args`, read leniently against `options` so even a malformed command
+ * can name one. A parser failure gives no positionals.
+ */
+export function lenientPositionals(options: Options, args: readonly string[]): string[] {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      args: [...args],
+      options,
+      strict: false,
+    }).positionals;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Parse `args` strictly against `options`: an unknown option, a missing option value, a
  * single-value option given more than once, a missing positional argument or one too many throws
  * `Usage`. Options declared `multiple` repeat. `positionals` names the positional arguments as the
@@ -270,7 +287,6 @@ export function text(values: Values, key: string): string | undefined {
 export function required(values: Values, key: string): string {
   const value = text(values, key);
   if (value === undefined) {
-    // An ID descriptor names the first positional argument.
     throw new Usage(key === "id" ? "ID is required" : `--${key} is required`);
   }
   return value;

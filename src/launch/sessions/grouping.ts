@@ -25,7 +25,7 @@ import { frontendFile, readPrivateJson, writePrivate } from "./privateFile.ts";
  */
 interface HarnessGrouping {
   /** The session's group, without a change. */
-  inspect: (context: SessionContext, session: Session) => Promise<Group>;
+  inspect: (context: SessionContext, session: Session) => Group | Promise<Group>;
   /**
    * Put the session under its group and in its working directory. It never launches, stops or
    * restarts a session.
@@ -34,7 +34,7 @@ interface HarnessGrouping {
 }
 
 const claude: HarnessGrouping = {
-  inspect: async (context, session) => inspectClaude(context, session),
+  inspect: inspectClaude,
   apply: applyClaude,
 };
 

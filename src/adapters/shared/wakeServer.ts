@@ -4,12 +4,12 @@
 // and dist digest it loaded, its launch command and, for Pi, the frontend process that started it,
 // so a reader can tell whether the session runs and what code its server runs without contacting
 // it.
-import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
+import { lstatIfExists, readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { type Frontend, type FrontendProcess, processIdentity } from "./process.ts";
@@ -57,41 +57,17 @@ export function writeWakeServerStatus(layout: Layout, status: WakeServerStatus):
   }
 }
 
-/**
- * Whether `path` is missing below a directory that exists, false when its entry exists, or null
- * when a dangling symlink or another lookup failure leaves that uncertain.
- */
-function confirmedAbsent(path: string, original = path): boolean | null {
-  try {
-    lstatSync(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      return null;
-    }
-    const parent = dirname(path);
-    return parent === path ? null : confirmedAbsent(parent, original);
-  }
-  if (path === original) {
-    return false;
-  }
-  try {
-    return statSync(path).isDirectory() ? true : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The recorded status, or a sentinel when it is absent or cannot be read. */
 function readStatus(layout: Layout, session: string): WakeServerStatus | "absent" | "unknown" {
   const path = wakeServerPath(layout, session);
   let value: unknown;
   try {
     value = readJsonIfExists(path);
+    if (value === undefined) {
+      return lstatIfExists(path) === null ? "absent" : "unknown";
+    }
   } catch {
     return "unknown";
-  }
-  if (value === undefined) {
-    return confirmedAbsent(path) === true ? "absent" : "unknown";
   }
   if (
     !isRecord(value) ||
