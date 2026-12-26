@@ -116,6 +116,46 @@ test("restart --all pauses wakes and resumes them, and one that includes its cal
   assert.ok(frontend("ada").running);
 });
 
+test("restart --all restarts each idle session, and resumes the wakes although one stays busy", async (t) => {
+  const { clock, frontend, run, state } = world(t);
+  await run(start);
+  frontend("ada").busy = true;
+  const began = clock.now();
+  const seen: unknown[] = [];
+  const codex = frontend("ada-2");
+  clock.at(began + 300000, () => seen.push(state.paused, codex.running, frontend("ada-2").running));
+  const { code, report } = await run(restart, "--all");
+  assert.equal(code, 1);
+  assert.deepEqual(seen, [true, false, true], "wakes wait for the last session");
+  assert.deepEqual(codes(report), ["session-blocked"]);
+  assert.match(report.sessions[0].reason, /keeps running\. Use --now to restart it/);
+  assert.deepEqual(actions(report).slice(1), [
+    ["ada-2", "started"],
+    ["ada-3", "started"],
+  ]);
+  assert.deepEqual(
+    frontend("ada").received.filter((key) => key !== "Enter"),
+    [],
+  );
+  assert.deepEqual(report.wakes, { paused: false, resumed: true });
+});
+
+test("restart --all leaves the wakes to the detached restart of its caller", async (t) => {
+  const { frontend, ports, run, state } = world(t);
+  await run(start);
+  ports.pid = frontend("ada").process.pid!;
+  const { code, report } = await run(restart, "--all");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(
+    report.sessions.map(({ state: shown }: any) => shown),
+    ["scheduled", "live", "live"],
+  );
+  assert.deepEqual([report.wakes.paused, state.paused], [true, true]);
+  ports.pid = 1;
+  const detached = await run(restart, "--session", "ada");
+  assert.deepEqual(detached.report.wakes, { paused: false, resumed: true });
+});
+
 test("restart with a selection that matches no session starts and stops nothing", async (t) => {
   const { launches, ports, run, state } = world(t, { delivery: { managed: true } });
   const delivery: string[][] = [];
@@ -188,10 +228,6 @@ test("a session that does not stop is reported as blocked, although it still run
   assert.equal(report.sessions[0].state, "blocked");
   assert.match(report.problems[0].message, /not permitted/);
   assert.ok(found.running);
-  // The start blocks it too, for a reason that the stop explains.
-  found.process.mode = "bypass";
-  const both = await run(restart, "--session", "ada");
-  assert.deepEqual(both.report.problems, report.problems);
 });
 
 test("start deletes the private files of conversations that no session has", async (t) => {

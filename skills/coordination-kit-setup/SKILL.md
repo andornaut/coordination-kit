@@ -130,7 +130,7 @@ checked delivery.
 
 ## Upgrade
 
-1. A restart ends every running session, also yours if it belongs to this workspace. In that case, give the user the
+1. A restart ends every running session once it is idle, also yours if it belongs to this workspace. In that case, give the user the
    commands to run in a terminal instead. Otherwise ask for the user's yes.
 2. In the folder that holds the workspace, run the `init` of the new release, and restart:
 

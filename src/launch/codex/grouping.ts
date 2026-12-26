@@ -112,16 +112,18 @@ export async function groupCodexThread(
   });
 }
 
-/** Read where the thread is and whether it is idle, without a change. */
+/** Read where the thread is, and whether it is idle or not loaded, without a change. */
 export function readCodexThreadGroup(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
   target: CodexTarget,
-): Promise<{ directory: string; idle: boolean }> {
+): Promise<{ directory: string; idle: boolean; unloaded: boolean }> {
   return withThread(open, timeoutMs, socket, target, async (read) => {
     const thread = await read();
-    return { directory: thread.cwd, idle: isIdle(thread) };
+    const { status } = thread;
+    const unloaded = isRecord(status) && status.type === "notLoaded";
+    return { directory: thread.cwd, idle: isIdle(thread), unloaded };
   });
 }
 

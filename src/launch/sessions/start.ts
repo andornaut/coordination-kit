@@ -432,6 +432,19 @@ async function launchSessions(
   return launched;
 }
 
+const runnerPortsOf = ({ dk, env }: Ports, root: string): RunnerPorts => ({
+  dk: dk ?? workspaceDk(root),
+  env: env ?? process.env,
+});
+
+/** Start the runner of ROOT, or keep it. Null when the workspace does not manage it. */
+export const startRunnerOf = (
+  ports: Ports,
+  root: string,
+  { deliveryManaged, deliveryNotify }: WorkspaceSettings,
+): RunnerResult | null =>
+  deliveryManaged ? startManagedRunner(runnerPortsOf(ports, root), root, deliveryNotify) : null;
+
 /** Resume the wakes once every one of the sessions NAMES and the runner are verified. */
 async function resumeWakes(
   ports: Ports,
@@ -464,6 +477,35 @@ async function resumeWakes(
 }
 
 /**
+ * Resume the wakes, which were PAUSED, unless a session or the RUNNER is BLOCKED or one of the
+ * sessions NAMES is not verified.
+ */
+export async function settleWakes(
+  ports: Ports,
+  root: string,
+  settings: WorkspaceSettings,
+  {
+    blocked,
+    names,
+    paused,
+    runner,
+  }: { blocked: boolean; names: string[]; paused: boolean; runner: RunnerResult | null },
+): Promise<{ wakes: Json; problems: Problem[] }> {
+  if (!paused) {
+    return { wakes: { paused, resumed: false }, problems: [] };
+  }
+  if (blocked || runner?.action === "blocked") {
+    const message =
+      "still paused, so messages wake no session. Fix the other problems, then run session start again";
+    return {
+      wakes: { paused, resumed: false },
+      problems: [problem("wakes-not-resumed", message, "wakes")],
+    };
+  }
+  return resumeWakes(ports, root, settings, names, runner, runnerPortsOf(ports, root));
+}
+
+/**
  * As runStart, under the lifecycle lock of the caller. It is also the recovery after a crash, so it
  * relies on no record of an earlier process.
  */
@@ -475,7 +517,6 @@ export async function startSessions(
 ): Promise<LifecycleReport<StartResult>> {
   const { coordination } = ports;
   const { root } = request;
-  const env = ports.env ?? process.env;
   // Only a start of the whole workspace manages the runner.
   const whole = !request.addresses.length && !request.names.length;
   // Read under the lock, so that two starts do not both add a session.
@@ -528,15 +569,11 @@ export async function startSessions(
   const names = sessions.map(({ name }) => name);
   const check = await coordination.sessionCheck(roles);
   const launched = await launchSessions(context, check, sessions, added, trusts, unserved);
-  const settled = await settleClaude(context, launched, trusts);
-  const runnerPorts: RunnerPorts = { dk: ports.dk ?? workspaceDk(root), env };
-  const runner =
-    whole && settings.deliveryManaged
-      ? startManagedRunner(runnerPorts, root, settings.deliveryNotify)
-      : null;
+  const verified = await settleClaude(context, launched, trusts);
+  const runner = whole ? startRunnerOf(ports, root, settings) : null;
   // After the launches and the runner, because a scheduled regroup waits a bounded time for the
   // lock.
-  const report = settled.map((result) => scheduleBusy(context, result));
+  const report = verified.map((result) => scheduleBusy(context, result));
   const change =
     request.lead === true && request.harness !== undefined
       ? await changeLeads(ports, roles, request.harness, report)
@@ -549,19 +586,14 @@ export async function startSessions(
     ...(change?.problems ?? []),
     ...(await tellSessions(led, roles, check)),
   ];
-  let wakes: Json = { paused: wakesWerePaused, resumed: false };
-  const blocked =
-    notCreated.length > 0 ||
-    report.some(({ state }) => state === "blocked") ||
-    runner?.action === "blocked";
-  if (wakesWerePaused && !blocked) {
-    const resumed = await resumeWakes(ports, root, settings, names, runner, runnerPorts);
-    wakes = resumed.wakes;
-    problems.push(...resumed.problems);
-  } else if (wakesWerePaused) {
-    const message =
-      "still paused, so messages wake no session. Fix the other problems, then run session start again";
-    problems.push(problem("wakes-not-resumed", message, "wakes"));
+  let wakes: Json | null = null;
+  // A restart resumes them itself, after its last session.
+  if (launchReason !== "restart") {
+    const blocked = notCreated.length > 0 || report.some(({ state }) => state === "blocked");
+    const paused = wakesWerePaused;
+    const settled = await settleWakes(ports, root, settings, { blocked, names, paused, runner });
+    ({ wakes } = settled);
+    problems.push(...settled.problems);
   }
   const scheduled = report.some(({ regroup }) => regroup?.action === "scheduled");
   return {

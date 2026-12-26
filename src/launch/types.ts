@@ -50,8 +50,6 @@ export interface SessionSettings {
 
 /** The `launch` settings of a root with every default applied. */
 export interface WorkspaceSettings extends SessionSettings {
-  /** How long `stop` waits for a running turn to end. */
-  stopTimeoutSeconds: number;
   /** Whether the commands start and stop the root's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];
@@ -258,13 +256,8 @@ export interface ObserveRequest {
 export interface StopRequest extends Request {
   /** Select every session, and with them the wakes and the delivery runner. */
   all: boolean;
-  /** Interrupt a running turn at once. */
+  /** Do not wait until each session is idle, and interrupt a running turn. */
   now: boolean;
-}
-
-export interface RegroupRequest extends Request {
-  /** Wait until each session is idle. */
-  whenIdle: boolean;
 }
 
 /** `set` when the call set a Codex thread's name, `unchanged` when the thread had it. */
@@ -304,6 +297,8 @@ export interface SystemPorts {
   tmux?: Tmux;
   sleep?: Sleep;
   now?: () => number;
+  /** Tell the user LINE while the command waits. */
+  notice?: (line: string) => void;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
   codexThreadName?: CodexThreadNamePort;
   codexThreadGrouping?: (
@@ -311,11 +306,11 @@ export interface SystemPorts {
     target: CodexTarget,
     verifyBinding: () => Promise<void>,
   ) => Promise<"unchanged" | "set" | "deferred">;
-  /** Read where a Codex thread is and whether it is idle, without a change. */
+  /** Read where a Codex thread is, and whether it is idle or not loaded, without a change. */
   codexThreadGroup?: (
     socket: string,
     target: CodexTarget,
-  ) => Promise<{ directory: string; idle: boolean }>;
+  ) => Promise<{ directory: string; idle: boolean; unloaded?: boolean }>;
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
   /** Start the Codex app server unless it runs; see startCodexServer. */

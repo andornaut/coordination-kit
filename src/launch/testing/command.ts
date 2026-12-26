@@ -12,7 +12,6 @@ export interface AnyRequest {
   trust: string[];
   all: boolean;
   now: boolean;
-  whenIdle: boolean;
   pane: string;
 }
 
@@ -28,7 +27,6 @@ export function request(root: string, args: string[] = []): AnyRequest {
       pane: { type: "string" },
       session: { type: "string", multiple: true },
       trust: { type: "string", multiple: true },
-      "when-idle": { type: "boolean" },
     },
   });
   const { all = false, harness, now = false, pane = "", session = [], trust = [] } = values;
@@ -40,7 +38,6 @@ export function request(root: string, args: string[] = []): AnyRequest {
     trust,
     all,
     now,
-    whenIdle: values["when-idle"] ?? false,
     pane,
   };
 }

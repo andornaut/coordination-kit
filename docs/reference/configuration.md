@@ -147,7 +147,6 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 | -------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
 | `mode`                           | `auto`                    | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`. |
 | `tmuxSessionSuffix`              | The root's directory name | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.      |
-| `stopTimeoutSeconds`             | `60`                      | How long a stop waits for a running turn before it interrupts it, from 0 to 3600.      |
 | `harnesses.claude.remoteControl` | `false`                   | `true` launches Claude with `--remote-control NAME`.                                   |
 | `harnesses.pi-roam.server`       | `default`                 | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.  |
 | `delivery.managed`               | `false`                   | `true` when `session start` and `session stop --all` also run the delivery runner.     |

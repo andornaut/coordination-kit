@@ -28,7 +28,7 @@ function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
   const { piRoam, roam } = fakePiRoam(root);
   const tmux: string[][] = [];
   const commands = sessionCommands({
-    codexInterrupt: () => Promise.resolve(false),
+    codexThreadGroup: () => Promise.resolve({ directory: root, idle: true }),
     panes: () => [],
     piRoam,
     piRoamStart: () => undefined,
@@ -187,7 +187,7 @@ it("stops, regroups and instructs the sessions that it selects", async () => {
     code: EXIT_OK,
     json: { sessions: [{ action: "already-stopped", name: "archie-art" }] },
   });
-  const regrouped = await run("sessionRegroup", ["--session", "archie-art", "--when-idle"]);
+  const regrouped = await run("sessionRegroup", ["--session", "archie-art"]);
   expect(regrouped.json.sessions).toMatchObject([{ action: "unchanged", name: "archie-art" }]);
   const instructed = await run("sessionInstruct", ["--harness", "codex"]);
   expect(instructed.code).toBe(EXIT_INVALID);

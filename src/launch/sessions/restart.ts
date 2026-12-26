@@ -1,78 +1,159 @@
 // `session restart`: stop sessions as `stop` does, and then start the same ones.
 import { errorMessage } from "../../core/errors.ts";
-import { assertNotifyAddresses } from "../delivery/deliveryRunner.ts";
+import { assertNotifyAddresses, type RunnerResult } from "../delivery/deliveryRunner.ts";
+import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
-import type { Ports, StopRequest, WorkspaceSettings } from "../types.ts";
+import type { Ports, StartResult, StopRequest } from "../types.ts";
 import { kitCommand } from "../workspace.ts";
-import { requestContext } from "./context.ts";
-import { type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
-import { startSessions } from "./start.ts";
-import { runOrSchedule, stopSessions } from "./stop.ts";
+import { requestContext, type SessionContext } from "./context.ts";
+import { actWaitSeconds } from "./idle.ts";
+import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
+import { settleWakes, startRunnerOf, startSessions } from "./start.ts";
+import {
+  blockedRunner,
+  byName,
+  endSessions,
+  type StopResult,
+  stopRunnerOf,
+  stopSessions,
+  stopsRunner,
+  turnProblems,
+} from "./stop.ts";
+import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
-/** Stop the sessions that REQUEST selects, and start the same ones. */
-export async function runRestart(ports: Ports, request: StopRequest): Promise<Report> {
-  const context = requestContext(ports, request);
-  const { sessionList, settings } = context;
-  // The start refuses these too, but only once the sessions have ended.
-  assertNotifyAddresses(sessionList, settings.deliveryNotify);
-  return lifecycleReport(
-    await runOrSchedule(context, "restart", request, () =>
-      restartSessions(ports, settings, request),
-    ),
-  );
+/** Whether PROBLEM is that of a session or runner that the report has as blocked. */
+const isBlocked = ({ code, subject }: Problem, sessions: StartResult[]): boolean =>
+  blockedProblems(sessions, null).some((found) => found.code === code && found.subject === subject);
+
+class Restart {
+  readonly #context: SessionContext;
+  readonly #request: StopRequest;
+  readonly #problems: Problem[] = [];
+  /** A session did not start. */
+  #blocked = false;
+  #detachedOutput: string | undefined;
+
+  constructor(context: SessionContext, request: StopRequest) {
+    this.#context = context;
+    this.#request = request;
+  }
+
+  run(): Promise<LifecycleReport> {
+    return endSessions<StartResult>(this.#context, "restart", this.#request, {
+      act: (context, names) => this.#act(context, names),
+      finish: (names, own) => this.#finish(names, own),
+    });
+  }
+
+  /** Stop the sessions NAMES and start those that ended, under the lock of the caller. */
+  async #act(
+    context: SessionContext,
+    names: string[],
+  ): Promise<Map<string, StartResult | StopResult>> {
+    const stopped = await stopSessions(context, names, this.#request.now);
+    this.#problems.push(...turnProblems(stopped));
+    const results = byName<StartResult | StopResult>(stopped);
+    const ended = stopped.filter(({ state }) => state === "stopped");
+    // A start without a selection would take the whole workspace.
+    if (!ended.length) {
+      return results;
+    }
+    const started = await this.#start(
+      context,
+      ended.map(({ name }) => name),
+    );
+    this.#blocked ||= started.sessions.some(({ state }) => state === "blocked");
+    this.#detachedOutput ??= started.detachedOutput;
+    // endSessions reports the blocked sessions.
+    this.#problems.push(...started.problems.filter((found) => !isBlocked(found, started.sessions)));
+    for (const session of started.sessions) {
+      const { draftLost, endedBy, interrupted } = ended.find(({ name }) => name === session.name)!;
+      results.set(session.name, {
+        ...session,
+        ...(endedBy ? { endedBy } : {}),
+        ...(interrupted ? { interrupted } : {}),
+        ...(draftLost ? { draftLost } : {}),
+      });
+    }
+    return results;
+  }
+
+  #start({ ports, settings }: SessionContext, names: string[]) {
+    const { all, root } = this.#request;
+    const request = { addresses: [], names, root, trust: [] };
+    return startSessions(ports, settings, request, "restart").catch((error: unknown) => {
+      const selection = all ? [] : names.map((name) => `--session ${name}`);
+      const start = ["session start", ...selection].join(" ");
+      throw new Error(
+        `The sessions were stopped, but the start failed: ${errorMessage(error)}. ` +
+          `Run ${kitCommand(root, ports, start)}`,
+        { cause: error },
+      );
+    });
+  }
+
+  /** Restart the runner and resume the wakes, once the restarts of the sessions NAMES ended. */
+  async #finish(names: string[], own: boolean) {
+    const { ports, settings } = this.#context;
+    const { all, root } = this.#request;
+    const report = (runner: RunnerResult | null, wakes: LifecycleReport["wakes"]) => ({
+      runner,
+      wakes,
+      problems: this.#problems,
+      ...(this.#detachedOutput ? { detachedOutput: this.#detachedOutput } : {}),
+    });
+    const restartsRunner = stopsRunner(this.#request, settings);
+    const paused = ports.coordination.wakesPaused();
+    if (!all && !names.length) {
+      return report(null, null);
+    }
+    if (!restartsRunner && (own || !paused)) {
+      return report(null, this.#heldWakes(paused, own));
+    }
+    try {
+      return await withWorkspaceLifecycle(
+        this.#context,
+        async () => {
+          const ended = restartsRunner ? stopRunnerOf(ports, root) : null;
+          // The runner can run although its stop was not verified.
+          this.#problems.push(...blockedProblems([], ended));
+          const runner = restartsRunner ? startRunnerOf(ports, root, settings) : null;
+          if (own) {
+            return report(runner, this.#heldWakes(paused, own));
+          }
+          const blocked = this.#blocked;
+          const settled = await settleWakes(ports, root, settings, {
+            blocked,
+            names,
+            paused,
+            runner,
+          });
+          this.#problems.push(...settled.problems);
+          return report(runner, settled.wakes);
+        },
+        actWaitSeconds(ports),
+      );
+    } catch (error) {
+      const runner = blockedRunner(error);
+      const { reason } = runner;
+      if (paused) {
+        this.#problems.push(problem("wakes-not-resumed", `not resumed: ${reason}`, "wakes"));
+      }
+      return report(restartsRunner ? runner : null, { paused, resumed: false, reason });
+    }
+  }
+
+  /** The wakes that this command leaves as they are. A restart of the caller resumes them. */
+  #heldWakes(paused: boolean, own: boolean) {
+    const reason = "They resume once this session has restarted";
+    return { paused, resumed: false, ...(paused && own ? { reason } : {}) };
+  }
 }
 
-/** As runRestart, under the lifecycle lock of the caller. */
-async function restartSessions(
-  ports: Ports,
-  settings: WorkspaceSettings,
-  request: StopRequest,
-): Promise<LifecycleReport> {
-  const { root } = request;
-  const stopped = await stopSessions(ports, settings, request);
-  const { sessions } = stopped;
-  // A start without a selection would take the whole workspace.
-  if (!request.all && !sessions.length) {
-    return stopped;
-  }
-  const names = request.all ? [] : sessions.map(({ name }) => name);
-  const starting = startSessions(
-    ports,
-    settings,
-    { addresses: [], names, root, trust: [] },
-    "restart",
-  );
-  const started = await starting.catch((error: unknown) => {
-    const start = ["session start", ...names.map((name) => `--session ${name}`)].join(" ");
-    throw new Error(
-      `The sessions were stopped, but the start failed: ${errorMessage(error)}. ` +
-        `Run ${kitCommand(root, ports, start)}`,
-      { cause: error },
-    );
-  });
-  const running = new Set(
-    sessions.filter(({ state }) => state === "blocked").map(({ name }) => name),
-  );
-  return {
-    ...started,
-    // A session that did not stop keeps the state and reason of the stop.
-    sessions: started.sessions.map((session) => {
-      const { draftLost, endedBy, interrupted, reason, state } =
-        sessions.find(({ name }) => name === session.name) ?? {};
-      return state === "blocked"
-        ? { ...session, state, reason }
-        : {
-            ...session,
-            ...(endedBy ? { endedBy } : {}),
-            ...(interrupted ? { interrupted } : {}),
-            ...(draftLost ? { draftLost } : {}),
-          };
-    }),
-    problems: [
-      ...stopped.problems,
-      ...started.problems.filter(
-        ({ code, subject }) => code !== "session-blocked" || !running.has(String(subject)),
-      ),
-    ],
-  };
+/** Stop the sessions that REQUEST selects, and start the same ones, each once it is idle. */
+export async function runRestart(ports: Ports, request: StopRequest): Promise<Report> {
+  const context = requestContext(ports, request);
+  // The start refuses these too, but only once the sessions have ended.
+  assertNotifyAddresses(context.sessionList, context.settings.deliveryNotify);
+  return lifecycleReport(await new Restart(context, request).run());
 }

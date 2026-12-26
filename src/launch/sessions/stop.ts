@@ -1,23 +1,29 @@
-// `session stop`: end sessions within a bounded time, by the frontend's own exit, then SIGTERM,
-// then SIGKILL. The membership and the conversation stay, so the next start resumes them.
+// `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
+// SIGKILL. The membership and the conversation stay, so the next start resumes them.
 import { errorMessage } from "../../core/errors.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
-import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "../delivery/deliveryRunner.ts";
+import {
+  type RunnerResult,
+  stopCommandTimeout,
+  stopManagedRunner,
+  workspaceDk,
+} from "../delivery/deliveryRunner.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
-import { problem } from "../problems.ts";
+import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
-import { selectedSessions } from "../sessionList.ts";
+import { selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
-import { requestContext, type SessionContext, sessionContext } from "./context.ts";
-import { DETACHED, ownsCaller, runDetached } from "./grouping.ts";
+import { requestContext, type SessionContext } from "./context.ts";
+import { callersOf, detachedCli, runDetached } from "./grouping.ts";
+import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
 import { isStopped } from "./plan.ts";
-import { LONG_WAIT_SECONDS, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
+import { LifecycleBusy, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long the frontend's exit may take, and then SIGTERM. */
 const STEP_MS = 10000;
@@ -27,14 +33,14 @@ const KILL_MS = 5000;
 const KEYS_MS = 2000;
 const POLL_MS = 250;
 
-interface StopResult extends Pick<Session, "address" | "harness" | "name" | "problemCode"> {
+export interface StopResult extends Pick<Session, "address" | "harness" | "name" | "problemCode"> {
   state: "stopped" | "blocked";
   action?: "already-stopped";
   /** The step that ended the frontend. */
   endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
-  /** A turn still ran when its time was over. */
+  /** `--now` interrupted a turn. */
   interrupted?: true;
-  /** Claude's prompt held text that was not submitted. */
+  /** With `--now`, Claude's prompt held text that was not submitted. */
   draftLost?: true;
   reason?: string | undefined;
   /** Why a Codex turn can still run in the app server. */
@@ -58,8 +64,7 @@ function show({ ports }: SessionContext, { harness, pane }: Session): Shown {
       return { busy, draft: Boolean(typed), dialog: obstacle !== null };
     }
     const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
-    const turn = harness === "pi" ? /^─+ \S Working ─/m : /\besc to interrupt\b/i;
-    return { busy: turn.test(text), draft: false, dialog: false };
+    return { busy: showsTurn(harness, text), draft: false, dialog: false };
   } catch {
     return { busy: false, draft: false, dialog: false };
   }
@@ -86,12 +91,13 @@ function target(session: Session): Session {
 
 class Stopper {
   readonly #context: SessionContext;
-  readonly #turnMs: number;
+  readonly #now: boolean;
   #snapshot: { at: number; all: ProcessInfo[] } | undefined;
 
-  constructor(context: SessionContext, turnMs: number) {
+  /** Without NOW, a session whose turn begins before it ends goes on. */
+  constructor(context: SessionContext, now: boolean) {
     this.#context = context;
-    this.#turnMs = turnMs;
+    this.#now = now;
   }
 
   /** The frontend while it runs. Its start time tells it from a later process with its PID. */
@@ -113,29 +119,43 @@ class Stopper {
     );
   }
 
-  /** Wait up to TIMEOUT-MS until DONE. EACH runs after every check that fails. */
-  async #until(timeoutMs: number, done: () => boolean, each = () => {}): Promise<boolean> {
+  /** Wait up to TIMEOUT-MS until PROBE gives a value. EACH runs after every probe without one. */
+  async #until<T>(timeoutMs: number, probe: () => T | null, each = () => {}): Promise<T | null> {
     const { now, sleep } = this.#context.ports;
     const deadline = now() + timeoutMs;
-    while (!done()) {
-      if (now() >= deadline) {
-        return false;
+    for (;;) {
+      const value = probe();
+      if (value !== null || now() >= deadline) {
+        return value;
       }
       each();
       // eslint-disable-next-line no-await-in-loop
       await sleep(POLL_MS);
     }
-    return true;
   }
 
-  /** Press the exit keys until the frontend ends. CLEAN is an idle, empty prompt. */
-  #exit(session: Session, clean: boolean): Promise<boolean> {
+  /** Whether SESSION, which was idle, runs a turn or holds a draft now. */
+  #resumed(session: Session): boolean {
+    const { busy, draft } = show(this.#context, session);
+    return busy || draft;
+  }
+
+  /**
+   * Press the exit keys until the frontend ends. CLEAN is an idle, empty prompt. Null when the
+   * frontend still runs.
+   */
+  #exit(session: Session, clean: boolean): Promise<"ended" | "resumed" | null> {
     const { now } = this.#context.ports;
     let next = now();
     let clear = !clean;
     return this.#until(
       STEP_MS,
-      () => !this.#frontend(session),
+      () =>
+        this.#frontend(session)
+          ? !this.#now && this.#resumed(session)
+            ? "resumed"
+            : null
+          : "ended",
       () => {
         if (now() >= next) {
           next = now() + KEYS_MS;
@@ -143,7 +163,7 @@ class Stopper {
           for (const key of [...(clear ? ["C-c"] : []), "C-d", "C-d"]) {
             press(this.#context, session, key);
           }
-          clear = true;
+          clear = this.#now;
         }
       },
     );
@@ -173,16 +193,19 @@ class Stopper {
         throw error;
       }
     }
-    return this.#until(timeoutMs, () => !this.#frontend(session));
+    return (await this.#until(timeoutMs, () => (this.#frontend(session) ? null : true))) === true;
   }
 
-  async #stop(planned: Session, label: Pick<Session, "address" | "harness" | "name">) {
+  async #stop(
+    planned: Session,
+    label: Pick<Session, "address" | "harness" | "name">,
+  ): Promise<StopResult | null> {
     const session = target(planned);
     const blocked = (reason: string): StopResult => ({ ...label, state: "blocked", reason });
     if (isStopped(session)) {
       const stopped: StopResult = { ...label, state: "stopped", action: "already-stopped" };
       // A frontend that crashed, or an earlier stop, can leave its turn running.
-      return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
+      return this.#endTurn(stopped, session);
     }
     if (session.harness === "pi-roam") {
       return this.#archive(session, label);
@@ -195,24 +218,23 @@ class Stopper {
         ...(problemCode ? { problemCode } : {}),
       };
     }
-    let shown: Shown;
-    const idle = await this.#until(this.#turnMs, () => {
-      shown = show(this.#context, session);
-      return !shown.busy || !this.#frontend(session);
-    });
-    const { dialog, draft } = shown!;
+    const { busy, dialog, draft } = show(this.#context, session);
     const { conversation } = frontend;
-    const endedBy =
-      // Pi's exit keys depend on the user's key bindings, and it ends cleanly on SIGTERM.
-      session.pane &&
-      session.harness !== "pi" &&
-      (await this.#exit(session, idle && !draft && !dialog))
-        ? "exit"
-        : (await this.#signal(session, conversation, "SIGTERM", STEP_MS))
-          ? "sigterm"
-          : (await this.#signal(session, conversation, "SIGKILL", KILL_MS))
-            ? "sigkill"
-            : null;
+    // Pi's exit keys depend on the user's key bindings, and it ends cleanly on SIGTERM.
+    const exited =
+      session.pane && session.harness !== "pi"
+        ? await this.#exit(session, !busy && !draft && !dialog)
+        : null;
+    if (exited === "resumed") {
+      return null;
+    }
+    const endedBy = exited
+      ? "exit"
+      : (await this.#signal(session, conversation, "SIGTERM", STEP_MS))
+        ? "sigterm"
+        : (await this.#signal(session, conversation, "SIGKILL", KILL_MS))
+          ? "sigkill"
+          : null;
     if (endedBy === null) {
       return blocked(`Process ${frontend.pid} did not end after SIGKILL`);
     }
@@ -220,37 +242,38 @@ class Stopper {
       ...label,
       state: "stopped",
       endedBy,
-      ...(idle ? {} : { interrupted: true }),
+      ...(busy ? { interrupted: true } : {}),
       ...(draft ? { draftLost: true } : {}),
     };
-    return session.harness === "codex" ? this.#endTurn(stopped, session.conversation) : stopped;
+    return this.#endTurn(stopped, session);
+  }
+
+  /** Archive a Pi Roam session, which ends its worker and its wakes. */
+  #archive(
+    { busy, conversation, reason, state }: Session,
+    label: Pick<Session, "address" | "harness" | "name">,
+  ): StopResult {
+    const { ports, sessionList, settings } = this.#context;
+    if (state !== "live") {
+      return { ...label, state: "blocked", ...(reason ? { reason } : {}) };
+    }
+    piRoam(ports, sessionList, settings, { op: "archive", session: conversation });
+    return {
+      ...label,
+      state: "stopped",
+      endedBy: "archive",
+      ...(busy ? { interrupted: true } : {}),
+    };
   }
 
   /**
-   * Wait for the turn of a Pi Roam session, then archive it, which ends its worker and its wakes.
+   * With `--now`, interrupt the turn of a Codex session. Codex runs turns in its app server, where
+   * they outlive the frontend.
    */
-  async #archive(session: Session, label: Pick<Session, "address" | "harness" | "name">) {
-    const { ports, sessionList, settings } = this.#context;
-    let current: Session | undefined = session;
-    const idle = await this.#until(
-      session.state === "live" ? this.#turnMs : 0,
-      () => current?.busy !== true,
-      () => (current = this.#context.observe(session.name)),
-    );
-    if (current?.state !== "live") {
-      return { ...label, state: "blocked" as const, reason: current?.reason };
+  async #endTurn(stopped: StopResult, { conversation, harness }: Session): Promise<StopResult> {
+    if (!this.#now || harness !== "codex") {
+      return stopped;
     }
-    piRoam(ports, sessionList, settings, { op: "archive", session: session.conversation });
-    return {
-      ...label,
-      state: "stopped" as const,
-      endedBy: "archive" as const,
-      ...(idle ? {} : { interrupted: true as const }),
-    };
-  }
-
-  /** Codex runs turns in its app server, where they outlive the frontend. */
-  async #endTurn(stopped: StopResult, conversation: string): Promise<StopResult> {
     const { ports, sessionList } = this.#context;
     try {
       const interrupt = ports.codexInterrupt ?? interruptCodexTurn;
@@ -264,7 +287,8 @@ class Stopper {
     }
   }
 
-  async run(session: Session): Promise<StopResult> {
+  /** Null when SESSION is busy again. */
+  async run(session: Session): Promise<StopResult | null> {
     const { address, harness, name } = session;
     const label = { name, address, harness };
     try {
@@ -275,90 +299,155 @@ class Stopper {
   }
 }
 
-/** End the sessions that REQUEST selects. */
-export async function runStop(ports: Ports, request: StopRequest): Promise<Report> {
-  const context = requestContext(ports, request);
-  return lifecycleReport(
-    await runOrSchedule(context, "stop", request, () =>
-      stopSessions(ports, context.settings, request),
-    ),
+/** Stop the sessions NAMES at the same time, under the lifecycle lock of the caller. */
+export async function stopSessions(
+  context: SessionContext,
+  names: string[],
+  now: boolean,
+): Promise<StopResult[]> {
+  const { ports, sessionList, settings } = context;
+  const stopper = new Stopper(context, now);
+  const sessions = observeSessions(sessionList, settings, ports, names);
+  const stopped = await Promise.all(sessions.map((session) => stopper.run(session)));
+  return stopped.filter((result) => result !== null);
+}
+
+/** RESULTS by the names of their sessions. */
+export const byName = <S extends { name: string }>(results: S[]): Map<string, S> =>
+  new Map(results.map((result) => [result.name, result]));
+
+/** A problem for each of SESSIONS whose Codex turn was not interrupted. */
+export const turnProblems = (sessions: Pick<StopResult, "name" | "turnReason">[]): Problem[] =>
+  sessions.flatMap(({ name, turnReason }) =>
+    turnReason === undefined
+      ? []
+      : [
+          problem(
+            "codex-turn-not-interrupted",
+            `a turn can still run in the Codex app server: ${turnReason}`,
+            name,
+          ),
+        ],
   );
+
+/** Stop the managed runner of ROOT, which waits for the deliveries that run. */
+export const stopRunnerOf = ({ dk, env = process.env }: Ports, root: string): RunnerResult =>
+  stopManagedRunner({ dk: dk ?? workspaceDk(root, stopCommandTimeout), env }, root);
+
+/** Whether a command that ends sessions stops the runner with them. */
+export const stopsRunner = (request: StopRequest, settings: WorkspaceSettings): boolean =>
+  request.all && settings.deliveryManaged;
+
+type Finished = Pick<LifecycleReport, "detachedOutput" | "problems" | "runner" | "wakes">;
+
+interface Ending<S> {
+  /** Act on idle sessions; see actWhenIdle. */
+  act: (context: SessionContext, names: string[]) => Promise<Map<string, S | StopResult>>;
+  /**
+   * Finish the command once each of the sessions NAMES has its result. OWN is whether the caller's
+   * session, which is not among them, follows.
+   */
+  finish: (names: string[], own: boolean) => Promise<Finished>;
 }
 
 /**
- * Run OPERATION, which ends the sessions that REQUEST selects, under the lifecycle lock. When one
- * of them runs this command, a detached process runs the whole VERB instead, because the stop would
- * end it with the turn.
+ * End each session that REQUEST selects as `act` does, once it is idle. The caller's own session
+ * would end the command with its turn, so a detached process runs VERB for it. That starts last, so
+ * that neither waits for a lock that the other one holds, or for a turn that this command keeps
+ * running.
  */
-export async function runOrSchedule(
+export async function endSessions<S extends { name: string; state?: string }>(
   context: SessionContext,
   verb: "restart" | "stop",
   request: StopRequest,
-  operation: () => Promise<LifecycleReport>,
+  { act, finish }: Ending<S>,
 ): Promise<LifecycleReport> {
   const { ports, sessionList, settings } = context;
+  const { root } = sessionList;
   const names = selectedSessions(sessionList, request);
   const selected = observeSessions(sessionList, settings, ports, names);
-  if (!ownsCaller(context, selected.map(target))) {
-    const detached = (ports.env ?? process.env)[DETACHED] !== undefined;
-    return withWorkspaceLifecycle(context, operation, detached ? LONG_WAIT_SECONDS : undefined);
+  const own = callersOf(context, selected.map(target));
+  if (own.length) {
+    // Nothing changes when the rest of the command could not run.
+    detachedCli(ports, root);
   }
-  const output = runDetached(ports, sessionList.root, [
-    "session",
-    verb,
-    ...(request.all ? ["--all"] : names.flatMap((name) => ["--session", name])),
-    ...(request.now ? ["--now"] : []),
-  ]);
+  if (request.all) {
+    // No wake begins a turn while the command waits.
+    await withWorkspaceLifecycle(context, () => ports.coordination.setWakesPaused(true));
+  }
+  const labelOf = (name: string) => {
+    const { address, harness } = sessionEntry(sessionList, name);
+    return { name, address, harness };
+  };
+  const blocked = (name: string, reason: string): StopResult => ({
+    ...labelOf(name),
+    state: "blocked",
+    reason,
+  });
+  const others = names.filter((name) => !own.includes(name));
+  const results: (S | StopResult)[] = await actWhenIdle(ports, settings, others, {
+    ...(request.now
+      ? {}
+      : { look: (now: SessionContext, session: Session) => busyReason(now, target(session)) }),
+    act,
+    leave: (name, reason, busy) =>
+      blocked(
+        name,
+        busy ? `${reason}. It keeps running. Use --now to ${verb} it without waiting` : reason,
+      ),
+  });
+  const finished = await finish(others, own.length > 0);
+  const sessions = byName<{ name: string; state?: string }>(results);
+  let { detachedOutput } = finished;
+  if (own.length) {
+    const args = ["session", verb, ...own.flatMap((name) => ["--session", name])];
+    try {
+      detachedOutput = runDetached(ports, root, [...args, ...(request.now ? ["--now"] : [])]);
+      own.forEach((name) => sessions.set(name, { ...labelOf(name), state: "scheduled" }));
+    } catch (error) {
+      own.forEach((name) => sessions.set(name, blocked(name, errorMessage(error))));
+    }
+  }
+  const all = names.map((name) => sessions.get(name)!);
   return {
-    sessions: selected.map(({ address, harness, name }) => ({
-      name,
-      address,
-      harness,
-      state: "scheduled",
-    })),
-    runner: null,
-    wakes: null,
-    detachedOutput: output,
-    problems: [],
+    ...finished,
+    ...(detachedOutput ? { detachedOutput } : {}),
+    sessions: all,
+    problems: [...blockedProblems(all, finished.runner), ...finished.problems],
   };
 }
 
-/** Stop the sessions that a `stop` or `restart` selects. The caller holds the lifecycle lock. */
-export async function stopSessions(
-  ports: Ports,
-  settings: WorkspaceSettings,
-  request: StopRequest,
-): Promise<LifecycleReport<StopResult>> {
-  const { root } = request;
-  const env = ports.env ?? process.env;
-  if (request.all) {
-    await ports.coordination.setWakesPaused(true);
+/** End the sessions that REQUEST selects. */
+export async function runStop(ports: Ports, request: StopRequest): Promise<Report> {
+  const context = requestContext(ports, request);
+  const { settings } = context;
+  const stopped: StopResult[] = [];
+  const report = await endSessions<StopResult>(context, "stop", request, {
+    act: async (current, names) => {
+      const results = await stopSessions(current, names, request.now);
+      stopped.push(...results);
+      return byName(results);
+    },
+    finish: async () => ({
+      // After the sessions, because it waits for the deliveries that run.
+      runner: stopsRunner(request, settings)
+        ? await withWorkspaceLifecycle(
+            context,
+            async () => stopRunnerOf(ports, request.root),
+            actWaitSeconds(ports),
+          ).catch(blockedRunner)
+        : null,
+      wakes: request.all ? { paused: ports.coordination.wakesPaused() } : null,
+      problems: turnProblems(stopped),
+    }),
+  });
+  return lifecycleReport(report);
+}
+
+/** The runner that ERROR, another command that changes sessions, kept from a change. */
+export function blockedRunner(error: unknown): RunnerResult {
+  if (!(error instanceof LifecycleBusy)) {
+    throw error;
   }
-  // Read under the lock, which a start or a Codex reset can have held.
-  const sessionList = ports.coordination.sessionList();
-  const context = sessionContext(ports, settings, sessionList);
-  const names = selectedSessions(sessionList, request);
-  const selected = observeSessions(sessionList, settings, ports, names);
-  const stopper = new Stopper(context, request.now ? 0 : settings.stopTimeoutSeconds * 1000);
-  const sessions = await Promise.all(selected.map((session) => stopper.run(session)));
-  // After the sessions, because it waits for the deliveries that run.
-  const runner =
-    request.all && settings.deliveryManaged
-      ? stopManagedRunner({ dk: ports.dk ?? workspaceDk(root, stopCommandTimeout), env }, root)
-      : null;
-  const problems = [
-    ...blockedProblems(sessions, runner),
-    ...sessions.flatMap(({ name, turnReason }) =>
-      turnReason === undefined
-        ? []
-        : [
-            problem(
-              "codex-turn-not-interrupted",
-              `a turn can still run in the Codex app server: ${turnReason}`,
-              name,
-            ),
-          ],
-    ),
-  ];
-  return { sessions, runner, wakes: request.all ? { paused: true } : null, problems };
+  return { action: "blocked", reason: error.message };
 }

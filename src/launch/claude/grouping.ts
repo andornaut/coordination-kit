@@ -13,7 +13,7 @@ import { groupDirectory, movePathReason } from "../sessions/plan.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "../sessions/privateFile.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Group, Regrouped, Session } from "../types.ts";
-import { ClaudePane, FrontendExited, idleObstacle, StepFailed } from "./pane.ts";
+import { ClaudePane, FrontendExited, StepFailed } from "./pane.ts";
 
 /** How long `start` waits for Claude to report its registration. */
 const REGISTRATION_TIMEOUT_MS = 30000;
@@ -149,14 +149,6 @@ export function inspectClaude(context: SessionContext, session: Session): Group 
   return directory === launchDirectory(session)
     ? { state: "verified", directory }
     : unverified(`The session registered in ${directory}`, directory);
-}
-
-export function obstacleClaude(context: SessionContext, session: Session): string | null {
-  try {
-    return idleObstacle(openPane(context, session).view());
-  } catch (error) {
-    return `The pane cannot be read: ${errorMessage(error)}`;
-  }
 }
 
 /** Run one named step, so that a failure says where the sequence stopped. */

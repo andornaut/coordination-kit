@@ -75,6 +75,7 @@ export function sessionCommands(system: SystemPorts = {}) {
   const portsOf = (io: Io, root: string): LaunchPorts => ({
     env: io.env,
     ...(io.entry === undefined ? {} : { entry: io.entry }),
+    ...(io.format === "json" ? {} : { notice: (line: string) => io.err(`${line}\n`) }),
     ...system,
     coordination: coordinationOf(io, root),
   });
@@ -128,11 +129,7 @@ export function sessionCommands(system: SystemPorts = {}) {
       ({ state }) => (state === "unverified" ? "problems" : undefined),
     ),
     sessionRegroup: sessions("session regroup", REGROUP_OPTIONS, (ports, root, values, addresses) =>
-      runRegroup(ports, {
-        ...explicitSelection(values, addresses),
-        root,
-        whenIdle: values["when-idle"] === true,
-      }),
+      runRegroup(ports, { ...explicitSelection(values, addresses), root }),
     ),
     sessionRestart: sessions("session restart", STOP_OPTIONS, (ports, root, values, addresses) =>
       runRestart(ports, stopRequest(root, values, addresses)),

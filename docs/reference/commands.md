@@ -827,13 +827,20 @@ These commands run sessions in tmux, or on a Pi Roam server, as [running session
 describes. Sessions that you start yourself and that run [`session join`](#session-join) need none of them.
 [Launch design](../design/architecture.md#launch) has the reasons.
 
-`session start`, `stop`, `restart` and `regroup` hold one lock. Each waits up to 10 seconds for another and then
-fails. Their reports, in JSON, have `ok`, `sessions`, `problems`, `warnings` and the fields below. `ok` is true
+`session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
+act on each as soon as it is. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
+or has a [pending question](#questions). Only Claude shows a draft, and dialogs of Vibe and Pi are not recognized. One
+that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
+`waiting for NAME` for each busy session, in text format only.
+
+`session start`, `stop`, `restart` and `regroup` hold one lock while they act, but not while they wait for a session.
+`start` waits up to 10 seconds for another command and then fails. The others wait 60, and then report the
+session as blocked or skipped. Their reports, in JSON, have `ok`, `sessions`, `problems`, `warnings` and the fields below. `ok` is true
 when `problems` is empty. Each session has its `name` and `harness`. `start` and `restart` add `address`, `state`,
 `pane?`, `tmuxSession`, `group` and what they did as `action`; `stop` and `regroup` add the fields below.
 
-When `stop`, `restart` or `regroup` selects the session that runs the command, a detached process in the tmux
-server does the work after its turn. The `state`, or for `regroup` the `action`, is then `scheduled`,
+When `stop`, `restart` or `regroup` selects the session that runs the command, it does the others first. Then a
+detached process in the tmux server does that one, by the same rule. Its `state`, or for `regroup` its `action`, is `scheduled`,
 `detachedOutput` names the file with the output, and [`status`](#status) shows the outcome.
 
 ### session start
@@ -885,18 +892,18 @@ coordination-kit session stop [ADDRESS...] [--session NAME]... [--harness HARNES
 coordination-kit session stop --all [--now]
 ```
 
-Ends the selected sessions at the same time, in at most about a minute and a half with the default
-[`stopTimeoutSeconds`](configuration.md#launch). It waits that long for a running turn, or with `--now` not at
-all, then interrupts it. It needs no model turn. The sessions stay registered, and the next start resumes their
-conversations. `--all` pauses wakes first, and afterwards stops a managed runner once every project is idle.
+Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
+turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations.
+`--all` pauses wakes before it waits, and at the end stops a managed runner once every project is idle, also when a
+session stayed busy. The wakes stay paused, also when you interrupt the command, until the next `session start`.
 
 | Field         | Value                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------- |
 | `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                      |
 | `action`      | `already-stopped` when the session did not run                                            |
 | `endedBy`     | The step that ended the session: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam |
-| `interrupted` | `true` when a turn still ran and was interrupted                                          |
-| `draftLost`   | `true` when Claude's prompt held text that was not submitted                              |
+| `interrupted` | `true` when `--now` interrupted a turn                                                    |
+| `draftLost`   | `true` when `--now` ended Claude with text at its prompt that was not submitted           |
 
 A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without
@@ -909,8 +916,8 @@ coordination-kit session restart [ADDRESS...] [--session NAME]... [--harness HAR
 coordination-kit session restart --all [--now]
 ```
 
-Stops the selected sessions and starts the same ones, so that their conversations go on with the installed kit
-and the current settings. One that does not run is started too. `--all` also restarts a managed runner. The
+Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that their conversations go on with the installed kit
+and the current settings. One that does not run is started too. `--all` pauses wakes before it waits, and at the end restarts a managed runner and resumes the wakes. The
 report is that of [`session start`](#session-start), with `endedBy`, `interrupted` and `draftLost`. A session
 that did not stop is `blocked` and still runs. When the start fails as a whole, the error names the command
 that starts the stopped sessions.
@@ -918,21 +925,20 @@ that starts the stopped sessions.
 ### session regroup
 
 ```text
-coordination-kit session regroup [ADDRESS...] [--session NAME]... [--harness HARNESS] [--when-idle]
-coordination-kit session regroup --all [--when-idle]
+coordination-kit session regroup [ADDRESS...] [--session NAME]... [--harness HARNESS]
+coordination-kit session regroup --all
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups) in the Claude or Codex app,
-without a launch or a stop. With `--when-idle` it waits up to 10 minutes until each session is idle. It exits 1
-when a session is `skipped` or `failed`, or its startup instructions were not sent.
+without a launch or a stop, each once it is [idle](#run-sessions). It exits 1 when a session is `skipped` or `failed`, or its startup instructions were not sent.
 
-| `action`    | Meaning                                                                                                                                             |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `regrouped` | The group was corrected and verified, or a session outside its working directory was moved there.                                                   |
-| `unchanged` | The group is verified, or the session has none or does not run. Nothing was typed or written.                                                       |
-| `skipped`   | The session is busy, holds a draft, is in copy mode, shows a dialog, has a pending question or could not be verified. Nothing was typed or written. |
-| `failed`    | A step failed. `reason` names the step, the session's directory and how to finish.                                                                  |
-| `scheduled` | A detached `session regroup --when-idle` finishes it once the session is idle.                                                                      |
+| `action`    | Meaning                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `regrouped` | The group was corrected and verified, or a session outside its working directory was moved there.    |
+| `unchanged` | The group is verified, or the session has none or does not run. Nothing was typed or written.        |
+| `skipped`   | The session was still busy after 10 minutes, or could not be verified. Nothing was typed or written. |
+| `failed`    | A step failed. `reason` names the step, the session's directory and how to finish.                   |
+| `scheduled` | A detached `session regroup` finishes it once the session is idle.                                   |
 
 ### session instruct
 

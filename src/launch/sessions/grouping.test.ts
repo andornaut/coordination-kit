@@ -540,26 +540,25 @@ test("the caller's own session is regrouped by a detached process once it is idl
   const output = join(root, ".coordination-kit/launch/detached-output.log");
   assert.equal(report.detachedOutput, output);
   assert.ok(
-    scheduled![2]!.endsWith(
-      `--root ${root} session regroup --when-idle --session project >${output} 2>&1`,
-    ),
+    scheduled![2]!.endsWith(`--root ${root} session regroup --session project >${output} 2>&1`),
   );
   const last = async () =>
     (await run(readStatus, "--session", "project")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
   // The detached process waits for the turn to end.
   clock.at(clock.now() + 90000, () => (project.footer = "  ? for shortcuts"));
-  const detached = await run(regroup, "--when-idle", "project");
+  ports.pid = 1;
+  const detached = await run(regroup, "project");
   assert.equal(detached.code, 0, JSON.stringify(detached.report.problems));
   assert.deepEqual(project.submitted, sequence(root, "project", cwd("project")));
   assert.equal((await last()).action, "regrouped");
 });
 
-test("a scheduled regroup gives up after its bounded wait and says why", async (t) => {
+test("regroup gives up after its bounded wait and says why", async (t) => {
   const { clock, live, run } = workspace(t);
   const project = live("project");
   project.prompt = "draft";
-  const { code, report } = await run(regroup, "--when-idle", "project");
+  const { code, report } = await run(regroup, "project");
   assert.equal(code, 1);
   assert.match(report.sessions[0].reason, /holds a draft/);
   assert.ok(clock.now() >= 600000 && clock.now() < 610000);
@@ -606,6 +605,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
       frontends: extra.processes,
     },
   ];
+  const { tmux } = ports;
+  ports.tmux = (args) => (args[0] === "capture-pane" ? "" : tmux!(args));
   const status = (await run(readStatus, "--session", "codex")).report;
   assert.equal(status.sessions[0].group.state, "unverified");
   assert.ok(codes(status).includes("group-unverified"));
@@ -613,7 +614,6 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(busy.code, 1);
   assert.equal(busy.report.sessions[0].action, "skipped");
   assert.match(busy.report.sessions[0].reason, /not report the conversation as idle/);
-  assert.doesNotMatch(busy.report.sessions[0].reason, /busy/);
   assert.deepEqual(writes, []);
   idle = true;
   const set = await run(regroup, "--all");
@@ -626,7 +626,6 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   const { panes, processes } = extra;
   Object.assign(extra, { panes: [], processes: [] });
   ports.codexThreadGrouping = async () => "deferred";
-  const { tmux } = ports;
   ports.tmux = (args) => {
     if (args[0] === "new-session") {
       Object.assign(extra, { panes, processes });
@@ -641,7 +640,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal(launched.report.sessions[0].regroup.action, "scheduled");
   assert.match(launched.report.problems.at(-1).message, /A regroup is scheduled/);
   const scheduled = tmuxCalls.filter((args) =>
-    args.at(-1)!.includes("session regroup --when-idle --session codex"),
+    args.at(-1)!.includes("session regroup --session codex"),
   );
   assert.equal(scheduled.length, 1);
   // The regroup that is scheduled covers a repeat while the turn runs.
@@ -825,11 +824,11 @@ test("a session outside its working directory is left there while it is not read
   project.footer = "  esc to interrupt";
   const { report } = await run(regroup, "--session", "project");
   assert.equal(report.sessions[0].action, "skipped");
-  assert.match(report.sessions[0].reason, /is busy/);
+  assert.match(report.sessions[0].reason, /^Still busy after 10 minutes: .*is busy$/);
   assert.deepEqual(project.submitted, []);
   assert.deepEqual(sent, []);
   clock.at(clock.now() + 60000, () => (project.footer = idle));
-  assert.equal((await run(regroup, "--when-idle", "project")).code, 0);
+  assert.equal((await run(regroup, "project")).code, 0);
   assert.equal(project.process.cwd, cwd("project"));
 });
 

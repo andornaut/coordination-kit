@@ -22,12 +22,11 @@ const socket = "/tmp/control.sock";
 const cwd = "/fixture/ada";
 const HOOK = { cli: "/fixture/cli.js", root };
 // Resolved settings, as workspaceSettings returns them for a root named "workspace".
-const workspaceDefaults: SessionSettings & { stopTimeoutSeconds: number } = {
+const workspaceDefaults: SessionSettings = {
   tmuxSessionSuffix: "workspace",
   mode: "auto",
   claude: { remoteControl: false },
   "pi-roam": { server: "default" },
-  stopTimeoutSeconds: 60,
 };
 const read = (...roles: FixtureRole[]) =>
   coordinationKit({ revision: 3, root, codexControlSocket: socket, roles }).sessionList();

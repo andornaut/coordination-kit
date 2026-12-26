@@ -12,6 +12,6 @@ export const START_OPTIONS = {
 } as const;
 const SELECT_OPTIONS = { ...SELECTION_OPTIONS, all: { type: "boolean" } } as const;
 export const STOP_OPTIONS = { ...SELECT_OPTIONS, now: { type: "boolean" } } as const;
-export const REGROUP_OPTIONS = { ...SELECT_OPTIONS, "when-idle": { type: "boolean" } } as const;
+export const REGROUP_OPTIONS = SELECT_OPTIONS;
 export const INSTRUCT_OPTIONS = SELECT_OPTIONS;
 export const OBSERVE_OPTIONS = { pane: { type: "string" } } as const;

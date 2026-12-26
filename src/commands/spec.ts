@@ -196,28 +196,27 @@ export const SPECS = {
     forms: STOP_FORMS,
     options: STOP_OPTIONS,
     summary:
-      "end sessions once their turn ends or its time is over, keeping their conversations; --now " +
-      "interrupts a turn; --all also pauses wakes and stops a managed delivery runner; a session " +
-      "that stops itself is stopped by a process of its own; needs ADDRESS, --session, --harness or --all",
+      "end sessions, keeping their conversations; waits up to 10 minutes for each to be idle and " +
+      "leaves one that stays busy running; --now does not wait and interrupts a turn; --all also " +
+      "pauses wakes first and stops a managed delivery runner; a session that stops itself is " +
+      "stopped by a process of its own; needs ADDRESS, --session, --harness or --all",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session restart": {
     forms: STOP_FORMS,
     options: STOP_OPTIONS,
     summary:
-      "stop sessions as session stop does, and start the same ones; takes the same selection",
+      "stop sessions as session stop does, and start the same ones; waits as it does, and --now " +
+      "does not; takes the same selection",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session regroup": {
-    forms: [
-      ["[ADDRESS...]", "session?", "harness?", "when-idle?"],
-      ["all", "when-idle?"],
-    ],
+    forms: [["[ADDRESS...]", "session?", "harness?"], ["all"]],
     options: REGROUP_OPTIONS,
     summary:
       "put live sessions under their repository in the Claude or Codex app, without a restart; " +
-      "--when-idle waits up to 10 minutes for each session to be idle; takes the same selection as " +
-      "session stop",
+      "waits up to 10 minutes for each to be idle and skips one that stays busy; takes the same " +
+      "selection as session stop",
     values: { harness: HARNESS_NAMES, session: "NAME" },
   },
   "session instruct": {

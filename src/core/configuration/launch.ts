@@ -4,7 +4,6 @@ import {
   checkArray,
   checkBoolean,
   checkEnum,
-  checkInteger,
   checkObject,
   checkString,
   type Issues,
@@ -19,7 +18,6 @@ export interface LaunchConfig {
     readonly "pi-roam": { readonly server: string };
   };
   readonly mode: "auto" | "bypass";
-  readonly stopTimeoutSeconds: number;
   /** Absent, the root's directory name gives it. */
   readonly tmuxSessionSuffix?: string;
 }
@@ -40,11 +38,10 @@ function section(issues: Issues, at: string, optional: readonly string[], value:
 /** Validate `launch` and return it with its defaults, which hold only without an issue. */
 export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
   const at = "/launch";
-  const keys = ["delivery", "harnesses", "mode", "stopTimeoutSeconds", "tmuxSessionSuffix"];
+  const keys = ["delivery", "harnesses", "mode", "tmuxSessionSuffix"];
   const launch = section(issues, at, keys, value);
-  const { mode = "auto", stopTimeoutSeconds = 60, tmuxSessionSuffix } = launch;
+  const { mode = "auto", tmuxSessionSuffix } = launch;
   checkEnum(issues, `${at}/mode`, ["auto", "bypass"], mode);
-  checkInteger(issues, `${at}/stopTimeoutSeconds`, { max: 3600, min: 0 }, stopTimeoutSeconds);
   if (tmuxSessionSuffix !== undefined) {
     checkString(issues, `${at}/tmuxSessionSuffix`, TMUX_NAME, tmuxSessionSuffix);
   }
@@ -81,7 +78,6 @@ export function checkLaunch(issues: Issues, value: unknown): LaunchConfig {
     delivery: { managed, notify },
     harnesses: { claude: { remoteControl }, "pi-roam": { server } },
     mode,
-    stopTimeoutSeconds,
     ...(tmuxSessionSuffix === undefined ? {} : { tmuxSessionSuffix }),
   } as LaunchConfig;
 }

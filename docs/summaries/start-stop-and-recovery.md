@@ -7,7 +7,7 @@ updated: 2026-12-26
 ## Current state
 
 `session start` resumes the selected sessions that do not run, and with `--harness` creates one in each role that
-has none of that harness. `session stop` ends sessions within a bounded time and keeps their conversations.
+has none of that harness. `session stop` ends sessions once they are idle and keeps their conversations.
 `session restart` does both for the same sessions. One lock keeps `session start`, `session stop`, `session restart`, `session regroup` and
 `session observe` from acting at the same time.
 See [session start](../reference/commands.md#session-start), [session stop](../reference/commands.md#session-stop) and
@@ -40,12 +40,14 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 
 ### Stop
 
-- `session stop` ends a session in bounded steps: it waits for the turn, interrupts it and exits the frontend, and
+- `session stop`, `session restart` and `session regroup` wait up to 10 minutes for each session to be idle and leave
+  one that stays busy alone. Only `--now` interrupts a turn. The user decided this, and that the time is not a setting
+  (ck-0289).
+- `session stop` ends a session in bounded steps: it exits the frontend, and
   sends SIGTERM and then SIGKILL to one that still runs. It needs no model turn, so it works without
   quota (wk-0020). Pi gets SIGTERM without the exit keys
   ([Pi sessions](../design/architecture.md#session-identity)), and a Pi Roam session is archived
   ([Pi Roam sessions](../design/architecture.md#pi-roam)).
-- The user decided to keep the setting `stopTimeoutSeconds` (wk-0038).
 - [Stopping](../design/architecture.md#stopping) has the time limits, the check before each signal and the turns
   of Codex.
 
@@ -55,7 +57,7 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
   session whose settings differ, and reports it as `settings-not-applied`
   ([settings of a live session](../reference/configuration.md#settings-of-a-live-session)).
 - `session restart` checks the settings and the notify addresses before it stops anything, and holds one lock
-  over its stop and its start, because its sessions must come back
+  over the stop and the start of a session, because it must come back
   ([restarting a session](../design/architecture.md#stopping)).
 - A session can restart itself (wk-0025) or stop itself ([session stop](../reference/commands.md#session-stop)). A
   detached process does it, because the command would end with the turn that runs it

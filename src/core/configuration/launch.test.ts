@@ -10,7 +10,6 @@ it("gives each absent launch key its default", () => {
     delivery: { managed: false, notify: [] },
     harnesses: { claude: { remoteControl: false }, "pi-roam": { server: "default" } },
     mode: "auto",
-    stopTimeoutSeconds: 60,
   };
   expect(read({})).toEqual(defaults);
   expect(read({ delivery: {}, harnesses: { claude: {}, "pi-roam": {} } })).toEqual(defaults);
@@ -18,7 +17,6 @@ it("gives each absent launch key its default", () => {
     delivery: { managed: true, notify: ["ada"] },
     harnesses: { claude: { remoteControl: true }, "pi-roam": { server: "games" } },
     mode: "bypass",
-    stopTimeoutSeconds: 0,
     tmuxSessionSuffix: "games",
   };
   expect(read(all)).toEqual(all);
@@ -29,8 +27,6 @@ it.each([
   [null, "/launch: must be an object"],
   [{ schema: 7 }, "/launch/schema: unknown key"],
   [{ mode: "full-auto" }, "/launch/mode: must be one of auto, bypass"],
-  [{ stopTimeoutSeconds: 1.5 }, "/launch/stopTimeoutSeconds: must be an integer"],
-  [{ stopTimeoutSeconds: 3601 }, "/launch/stopTimeoutSeconds: must be from 0 through 3600"],
   [{ tmuxSessionSuffix: "my.project" }, "/launch/tmuxSessionSuffix: must match"],
   [{ tmuxSessionSuffix: 4 }, "/launch/tmuxSessionSuffix: must be a non-empty string"],
   [{ harnesses: { codex: {} } }, "/launch/harnesses/codex: unknown key"],

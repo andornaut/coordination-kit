@@ -24,7 +24,6 @@ test("the settings of a root are those of its launch key", (t) => {
     deliveryNotify: ["ada"],
     mode: "auto",
     "pi-roam": { server: "default" },
-    stopTimeoutSeconds: 60,
     tmuxSessionSuffix: "games",
   });
 });

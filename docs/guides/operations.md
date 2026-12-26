@@ -103,6 +103,7 @@ Run every command from a plain shell outside the workspace's sessions.
 ## Upgrade
 
 1. With a [managed runner](delivery.md), run `coordination-kit session stop --all`: it has to stop.
+   A session that stays busy keeps running and is reported.
 2. Run the `init` of the new release in the root. It replaces the pinned one and refreshes what the kit manages. Read
    [Upgrade](../reference/commands.md#upgrade) for its refusals.
 

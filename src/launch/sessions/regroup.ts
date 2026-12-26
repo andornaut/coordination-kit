@@ -6,28 +6,24 @@ import { namePrompt } from "../panes/prompt.ts";
 import { type Problem, problem } from "../problems.ts";
 import { type Report, reported } from "../report.ts";
 import { selectedSessions, sessionEntry, workOf } from "../sessionList.ts";
-import type { Group, Ports, Regrouped, RegroupRequest, Session, StartupMessage } from "../types.ts";
+import type { Group, Ports, Regrouped, Request, Session, StartupMessage } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import {
+  callersOf,
   detachedOutput,
   groupingFor,
   isStranded,
-  ownsCaller,
   readLastRegroup,
   recordRegroup,
   scheduleRegroup,
 } from "./grouping.ts";
+import { actWhenIdle, busyReason, dialogReason } from "./idle.ts";
 import { instructMoved, NOT_RUNNING, unsentProblems } from "./launch.ts";
+import { observeSessions } from "./observation.ts";
 import { isStopped } from "./plan.ts";
-import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
-/** How long a scheduled regroup waits for its session to be idle. */
-const IDLE_WAIT_MS = 600000;
-const IDLE_POLL_MS = 5000;
 /** How many sessions are regrouped at once. Each poll reads the whole process table. */
 const CONCURRENCY = 4;
-/** How long a scheduled regroup waits for another command. */
-const LOCK_WAIT_SECONDS = 60;
 
 interface Outcome extends Regrouped {
   /** The startup instructions of a session that was outside its working directory. */
@@ -60,128 +56,93 @@ const failure = (reason: string): Regrouped => ({
   group: { state: "unverified", directory: null, reason },
 });
 
-class Regroup {
-  readonly #context: SessionContext;
+const skipped = (reason: string, group: Group): Regrouped => ({ action: "skipped", reason, group });
 
-  constructor(context: SessionContext) {
-    this.#context = context;
+/** Name the result, and record it for status unless nothing was to do. */
+function finish(context: SessionContext, name: string, regrouped: Outcome): Result {
+  const { ports, sessionList, stateDir } = context;
+  const { conversation, harness } = sessionEntry(sessionList, name);
+  const { action, reason } = regrouped;
+  const at = new Date(ports.now()).toISOString();
+  if (action !== "unchanged" || readLastRegroup(stateDir, conversation)) {
+    recordRegroup(stateDir, conversation, { at, action, ...(reason ? { reason } : {}) });
   }
+  return { name, harness, ...regrouped };
+}
 
-  /** Hold the lock that start and stop hold, so that no two commands type in one pane. */
-  locked<T>(action: () => Promise<T>, waitSeconds?: number): Promise<T> {
-    return withWorkspaceLifecycle(this.#context, action, waitSeconds);
+/** The group of SESSION, which is live or stranded, when it has to be corrected, else its result. */
+async function toCorrect(
+  context: SessionContext,
+  session: Session,
+): Promise<{ group: Group } | { done: Regrouped }> {
+  const group = await groupingFor(session.harness).inspect(context, session);
+  return group.state !== "unverified" && !isStranded(session)
+    ? { done: { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group } }
+    : { group };
+}
+
+/** Why SESSION has to be waited for, or null. One with nothing to correct is not. */
+async function waitReason(context: SessionContext, session: Session): Promise<string | null> {
+  if (isStopped(session)) {
+    return null;
   }
-
-  /** Why the live SESSION cannot be regrouped now, or null. */
-  async #obstacle(session: Session): Promise<string | null> {
-    const obstacle = await groupingFor(session.harness).obstacle(this.#context, session);
-    if (obstacle) {
-      return obstacle;
-    }
-    const { pendingQuestions, reason, status } = this.#context.ports.coordination.store();
-    if (status === "unavailable") {
-      throw new Error(`Whether the session has a pending question is unknown: ${reason}`);
-    }
-    return pendingQuestions.some((question) => question.session === session.name)
-      ? "The session has a pending question"
-      : null;
+  if (session.state !== "live" && !isStranded(session)) {
+    return dialogReason(context, session);
   }
+  // Codex moves only a conversation that its app server has loaded.
+  const reason = await busyReason(context, session, true);
+  return reason !== null && "done" in (await toCorrect(context, session)) ? null : reason;
+}
 
-  async #regroup(name: string, schedule: boolean): Promise<Outcome> {
-    const session = this.#context.observe(name);
-    if (!session || isStopped(session)) {
-      const reason = NOT_RUNNING;
-      return { action: "unchanged", reason, group: { state: "none", directory: null, reason } };
-    }
-    const skipped = (reason: string, group: Group): Regrouped => ({
-      action: "skipped",
-      reason,
-      group,
-    });
-    const stranded = isStranded(session);
-    if (session.state !== "live" && !stranded) {
-      const reason =
-        namePrompt(this.#context.ports.tmux, session).reason ?? "The session could not be verified";
-      return skipped(reason, { state: "unverified", directory: null, reason });
-    }
-    const group = await groupingFor(session.harness).inspect(this.#context, session);
-    if (group.state !== "unverified" && !stranded) {
-      return { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group };
-    }
-    if (schedule && ownsCaller(this.#context, [session])) {
-      scheduleRegroup(this.#context, name);
-      const reason = "This session runs the command, so it is regrouped once it is idle";
-      return { action: "scheduled", reason, group };
-    }
-    const obstacle = await this.#obstacle(session);
-    if (obstacle) {
-      return skipped(obstacle, group);
-    }
-    if (this.#context.current(name) === null) {
-      return skipped("The session's record changed; retry regroup", group);
-    }
-    const applied = await groupingFor(session.harness).apply(this.#context, session);
-    if (!stranded || this.#context.observe(name)?.state !== "live") {
-      return applied;
-    }
-    // An interrupted start did not send them.
-    const check = await this.#context.ports.coordination.sessionCheck([session.address]);
-    return {
-      reason: "The session was outside its working directory and moved there",
-      ...applied,
-      startupMessage: await instructMoved(this.#context, name, workOf(check, name), "move"),
-    };
+/** Regroup the session NAME, which is idle. With OWN, a detached process does it instead. */
+async function regroupSession(
+  context: SessionContext,
+  name: string,
+  own: boolean,
+): Promise<Outcome> {
+  const { ports } = context;
+  const session = context.observe(name);
+  if (!session || isStopped(session)) {
+    const reason = NOT_RUNNING;
+    return { action: "unchanged", reason, group: { state: "none", directory: null, reason } };
   }
-
-  /**
-   * Regroup the session NAME. With SCHEDULE, a detached process regroups the caller's own session.
-   */
-  async run(name: string, schedule: boolean): Promise<Result> {
-    try {
-      return this.#finish(name, await this.#regroup(name, schedule));
-    } catch (error) {
-      return this.fail(name, error);
-    }
+  const stranded = isStranded(session);
+  if (session.state !== "live" && !stranded) {
+    const reason = namePrompt(ports.tmux, session).reason ?? "The session could not be verified";
+    return skipped(reason, { state: "unverified", directory: null, reason });
   }
-
-  fail(name: string, error: unknown): Result {
-    return this.#finish(name, failure(errorMessage(error)));
+  const found = await toCorrect(context, session);
+  if ("done" in found) {
+    return found.done;
   }
-
-  /** Wait, without a lock, until the session NAME can be regrouped, and then regroup it. */
-  async runWhenIdle(name: string): Promise<Result> {
-    const { now, sleep } = this.#context.ports;
-    const deadline = now() + IDLE_WAIT_MS;
-    for (;;) {
-      const last = now() >= deadline;
-      const session = this.#context.observe(name);
-      const ready =
-        session && (session.state === "live" || isStranded(session))
-          ? // eslint-disable-next-line no-await-in-loop
-            (await this.#obstacle(session)) === null
-          : session?.state !== "blocked";
-      if (last || ready) {
-        // eslint-disable-next-line no-await-in-loop
-        const result = await this.locked(() => this.run(name, false), LOCK_WAIT_SECONDS);
-        if (last || result.action !== "skipped") {
-          return result;
-        }
-      }
-      // eslint-disable-next-line no-await-in-loop
-      await sleep(IDLE_POLL_MS);
-    }
+  const { group } = found;
+  if (own) {
+    scheduleRegroup(context, name);
+    const reason = "This session runs the command, so it is regrouped once it is idle";
+    return { action: "scheduled", reason, group };
   }
+  if (context.current(name) === null) {
+    return skipped("The session's record changed; retry regroup", group);
+  }
+  const applied = await groupingFor(session.harness).apply(context, session);
+  if (!stranded || context.observe(name)?.state !== "live") {
+    return applied;
+  }
+  // An interrupted start did not send them.
+  const check = await ports.coordination.sessionCheck([session.address]);
+  return {
+    reason: "The session was outside its working directory and moved there",
+    ...applied,
+    startupMessage: await instructMoved(context, name, workOf(check, name), "move"),
+  };
+}
 
-  /** Name the result, and record it for status unless nothing was to do. */
-  #finish(name: string, regrouped: Outcome): Result {
-    const { ports, sessionList, stateDir } = this.#context;
-    const { conversation, harness } = sessionEntry(sessionList, name);
-    const { action, reason } = regrouped;
-    const at = new Date(ports.now()).toISOString();
-    if (action !== "unchanged" || readLastRegroup(stateDir, conversation)) {
-      recordRegroup(stateDir, conversation, { at, action, ...(reason ? { reason } : {}) });
-    }
-    return { name, harness, ...regrouped };
+/** As regroupSession, for a result that is recorded. A failure is one too. */
+async function regroup(context: SessionContext, name: string, own = false): Promise<Result> {
+  try {
+    return finish(context, name, await regroupSession(context, name, own));
+  } catch (error) {
+    return finish(context, name, failure(errorMessage(error)));
   }
 }
 
@@ -194,23 +155,33 @@ function regroupProblems(results: Result[]): Problem[] {
   ]);
 }
 
-/** Regroup the sessions that REQUEST selects. */
-export async function runRegroup(ports: Ports, request: RegroupRequest): Promise<Report> {
+/** Regroup the sessions that REQUEST selects, each once it is idle. */
+export async function runRegroup(ports: Ports, request: Request): Promise<Report> {
   const context = requestContext(ports, request);
-  const names = selectedSessions(context.sessionList, request);
-  const regroup = new Regroup(context);
-  const results = request.whenIdle
-    ? await Promise.all(
-        names.map((name) =>
-          regroup.runWhenIdle(name).catch((error: unknown) => regroup.fail(name, error)),
-        ),
-      )
-    : await regroup.locked(() => pooled(names, (name) => regroup.run(name, true)));
+  const { sessionList, settings } = context;
+  const names = selectedSessions(sessionList, request);
+  const own = callersOf(context, observeSessions(sessionList, settings, context.ports, names));
+  const others = names.filter((name) => !own.includes(name));
+  const results = await actWhenIdle<Result>(ports, settings, others, {
+    look: waitReason,
+    act: async (current, idle) =>
+      new Map(
+        (await pooled(idle, (name) => regroup(current, name))).map((done) => [done.name, done]),
+      ),
+    leave: (name, reason) =>
+      finish(context, name, skipped(reason, { state: "unverified", directory: null, reason })),
+  });
+  // Last, because a session is idle only once the command that it runs has ended.
+  for (const name of own) {
+    // eslint-disable-next-line no-await-in-loop
+    results.push(await regroup(context, name, true));
+  }
+  results.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
   const problems = regroupProblems(results);
   const scheduled = results.some(({ action }) => action === "scheduled");
   return reported(6, {
     sessions: results,
-    ...(scheduled ? { detachedOutput: detachedOutput(context.sessionList.root) } : {}),
+    ...(scheduled ? { detachedOutput: detachedOutput(sessionList.root) } : {}),
     problems,
     warnings: [],
   });

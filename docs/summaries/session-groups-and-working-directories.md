@@ -45,8 +45,8 @@ the workspace, and those of a project with several under the project.
 - `session regroup` corrects live sessions without a restart (wk-0018). It moves a Claude session that launches
   in the root through `.coordination-kit/launch/group` and not through the root, because the root's instruction
   files would stay in the conversation ([session groups](../design/architecture.md#session-groups)).
-- It skips and reports a session whose group it cannot correct now, such as one that is busy, holds a
-  draft or has a pending question, and goes on with the others (wk-0018).
+- It waits for a session that is busy, holds a draft or has a pending question, skips and reports one that stays so, and
+  goes on with the others (ck-0289).
 - A session that runs `session regroup` for itself is regrouped by a detached process once it is idle (wk-0018).
 - Codex grouping accepts a recorded directory that is the workspace root or the working directory, or
   that no longer exists, as after a rename of the root. It refuses any other existing directory (wk-0019).

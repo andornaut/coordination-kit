@@ -6,14 +6,14 @@ import type { WorkspaceSettings } from "./types.ts";
 
 /** The settings that LAUNCH gives the sessions and the delivery runner of ROOT. */
 export function workspaceSettings(root: string, launch: LaunchConfig): WorkspaceSettings {
-  const { delivery, harnesses, mode, stopTimeoutSeconds, tmuxSessionSuffix } = launch;
+  const { delivery, harnesses, mode, tmuxSessionSuffix } = launch;
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   return {
     ...harnesses,
     deliveryManaged: delivery.managed,
     deliveryNotify: [...delivery.notify],
     mode,
-    stopTimeoutSeconds,
+
     tmuxSessionSuffix: tmuxSessionSuffix ?? (TMUX_NAME.test(inferred) ? inferred : "workspace"),
   };
 }

@@ -7,10 +7,7 @@ import type { Layout } from "../types.ts";
 
 /** How long a command waits for the lock. A Codex title hook holds it for a moment. */
 const LIFECYCLE_WAIT_SECONDS = 10;
-/**
- * The wait of a detached stop or restart, which must not give up: longer than a stop holds the
- * lock.
- */
+/** The wait of a detached command, which must not give up: longer than a stop holds the lock. */
 export const LONG_WAIT_SECONDS = 7200;
 
 type State = Pick<Layout, "stateDir">;
@@ -20,10 +17,13 @@ function lockPath({ stateDir }: State): string {
   return resolve(stateDir, "lifecycle.lock");
 }
 
+/** Another command holds the lock. */
+export class LifecycleBusy extends Error {}
+
 /** ERROR, or for a lock that another command holds, what to do about it. */
 const lockFailure = (error: unknown): unknown =>
   error instanceof LockBusy
-    ? new Error(
+    ? new LifecycleBusy(
         `Another command is changing sessions. Run this again when it ends (lock: ${error.path})`,
       )
     : error;
