@@ -22,7 +22,7 @@ it("gives each absent launch key its default", () => {
     tmuxSessionSuffix: "games",
   };
   expect(read(all)).toEqual(all);
-  expect(validateConfig({ apps: { ada: { path: "." } }, schema: 3 })).not.toHaveProperty("launch");
+  expect(validateConfig({ apps: { ada: { path: "." } }, schema: 3 }).launch).toEqual(defaults);
 });
 
 it.each([

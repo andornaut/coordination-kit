@@ -10,6 +10,7 @@ import {
   START_OPTIONS,
   STOP_OPTIONS,
 } from "./launch/options.ts";
+import { APP_ADD_OPTIONS } from "./project/appAdd.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
 import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
@@ -73,15 +74,14 @@ const STOP_FORMS = [
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
   init: {
-    forms: [["[PATH...]", "app?", "name?", "short?", "crew?"]],
+    forms: [["app?", "name?", "short?", "crew?"]],
     options: INIT_OPTIONS,
     summary:
-      "set up Coordination Kit in a Git repository, or refresh it; without PATH the repository is " +
-      "the app, and its ID is the directory name, so give --app when that is not lowercase " +
-      "letters, digits, '-' and '_', at most 64; each PATH is the primary checkout of an app of a " +
-      "workspace that starts sessions, and the options apply to a single one; --crew, given " +
-      "at least twice for a new app, names its crews; a newer copy than the root's installs " +
-      "itself there while no session runs",
+      "make a Git repository a workspace with itself as the first app, or refresh a workspace; the " +
+      "app ID is the checkout's directory name, so give --app when that is not lowercase letters, " +
+      "digits, '-' and '_', at most 64, and --short, the same form in at most eight characters, " +
+      "when the ID is longer than eight; --crew, given at least twice, names the app's crews; where " +
+      "package.json names Coordination Kit, a newer copy than the installed one installs itself",
     values: { app: "ID", name: "NAME", short: "SHORT" },
   },
   "msg send": {
@@ -280,6 +280,15 @@ export const SPECS = {
     forms: [["CREW"]],
     options: {},
     summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
+  },
+  "app add": {
+    forms: [["PATH...", "app?", "name?", "short?", "crew?"]],
+    options: APP_ADD_OPTIONS,
+    summary:
+      "add the app of each PATH, the top of a primary Git checkout, to the workspace; the app ID " +
+      "and short name come from the directory name; the options need a single PATH, and --crew, " +
+      "given at least twice, names the app's crews",
+    values: { app: "ID", name: "NAME", short: "SHORT" },
   },
   "app rename": {
     forms: [["APP", "NEW"]],

@@ -29,19 +29,18 @@ test("the settings of a root are those of its launch key", (t) => {
   });
 });
 
-test("a root without the launch key refuses, and the reason says how to add it", (t) => {
+test("a root without the launch key has the default of every setting", (t) => {
   const root = emptyRoot(t);
   assert.throws(() => readWorkspaceSettings(root), { name: "ConfigMissing" });
+  writeSettings(root);
+  const defaults = readWorkspaceSettings(root);
   writeFileSync(join(root, "coordination-kit.json"), JSON.stringify(app));
-  assert.throws(() => readWorkspaceSettings(root), {
-    code: "launch-not-configured",
-    message: /starts no sessions: add "launch": \{\} to .*, or run init/,
-  });
+  assert.deepEqual(readWorkspaceSettings(root), defaults);
 });
 
 test("the tmux session suffix defaults to the root's name as tmux accepts it", () => {
-  const { launch } = validateConfig({ ...app, launch: {} });
-  const suffix = (root: string) => workspaceSettings(root, launch!).tmuxSessionSuffix;
+  const { launch } = validateConfig(app);
+  const suffix = (root: string) => workspaceSettings(root, launch).tmuxSessionSuffix;
   assert.equal(suffix("/srv/my.app"), "my-app");
   assert.equal(suffix("/srv/.app"), "workspace");
 });

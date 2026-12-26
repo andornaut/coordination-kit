@@ -3,7 +3,7 @@
 import type { LaunchConfig } from "../core/configuration/launch.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { CrewEntry, SessionEntry } from "./coordination.ts";
-import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
+import { deliveryCheck, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { type Problem, problem } from "./problems.ts";
 import type { SystemPorts } from "./types.ts";
@@ -18,8 +18,8 @@ export interface CheckedCrews {
 }
 
 /**
- * The problems and warnings of the settings LAUNCH: what the Claude sessions need to launch, the notify
- * addresses, and when delivery is configured, Delivery Kit's version and its own `check`.
+ * The problems and warnings of the settings LAUNCH: what the Claude sessions need to launch, and with
+ * `delivery` set, the notify addresses, Delivery Kit's version and its own `check`.
  */
 export function checkSessions(
   ports: Pick<SystemPorts, "dk" | "env">,
@@ -32,10 +32,12 @@ export function checkSessions(
     ...claudeLaunchProblems(settings, root, Object.values(sessions), ports.env ?? process.env),
     ...notifyProblems(crewList, settings.deliveryNotify),
   ];
-  const configuredBy = deliverySources(root, crewList, settings);
-  const kit = deliveryKitProblem(root, configuredBy);
-  if (kit !== null || !configuredBy.length) {
-    return { problems: [...problems, ...(kit === null ? [] : [kit])], warnings: [] };
+  if (!settings.deliveryManaged && !settings.deliveryNotify.length) {
+    return { problems, warnings: [] };
+  }
+  const kit = deliveryKitProblem(root);
+  if (kit !== null) {
+    return { problems: [...problems, kit], warnings: [] };
   }
   const delivery = deliveryCheck(ports, root);
   if ("error" in delivery) {

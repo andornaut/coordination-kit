@@ -87,13 +87,15 @@ function atRoot(path: string): boolean {
 }
 
 /** The app whose path resolves to the root, such as `.` or `./`, or null when none or several do. */
-export function rootApp(layout: Pick<Layout, "config">): string | null {
+export function rootApp(layout: { readonly config: Pick<WorkspaceConfig, "apps"> }): string | null {
   const apps = Object.entries(layout.config.apps).filter(([, app]) => atRoot(app.path));
   return apps.length === 1 ? apps[0]![0] : null;
 }
 
 /** The app of a single project: the only configured app, at the root. */
-export function projectApp(layout: Pick<Layout, "config">): string | null {
+export function projectApp(layout: {
+  readonly config: Pick<WorkspaceConfig, "apps">;
+}): string | null {
   const apps = Object.entries(layout.config.apps);
   return apps.length === 1 && atRoot(apps[0]![1].path) ? apps[0]![0] : null;
 }

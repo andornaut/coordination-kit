@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
 import { crewSessions } from "../../registry/crews.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -126,18 +126,10 @@ it("keeps the lead when the session of the transfer does not start", async () =>
   expect(names(CREW)).toEqual(["archie-tech"]);
 });
 
-it("refuses to start in a root without launch settings", async () => {
-  const { run } = setup(null);
-  const started = await run("crewStart", []);
-  expect([started.code, JSON.parse(started.err).error]).toEqual([
-    EXIT_REFUSED,
-    "launch-not-configured",
-  ]);
-  const transferred = await run("crewTransfer", [CREW, "--harness", "pi-roam"]);
-  expect([transferred.code, JSON.parse(transferred.err).error]).toEqual([
-    EXIT_REFUSED,
-    "session-missing",
-  ]);
+it("starts a missing session in a root without launch settings", async () => {
+  const { names, run } = setup(null);
+  expect((await run("crewTransfer", [CREW, "--harness", "pi-roam"])).code).toBe(EXIT_OK);
+  expect(names(CREW)).toEqual(["archie-tech-pi-roam", "archie-tech"]);
 });
 
 it.each([

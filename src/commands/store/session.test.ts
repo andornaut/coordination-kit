@@ -593,21 +593,6 @@ describe("crew transfer", () => {
     expect(readRegistry(layout).revision).toBe(revision);
   });
 
-  it("changes no crew when one lacks the harness", async () => {
-    const { layout, operator } = setup();
-    const before = readRegistry(layout);
-    // APP names every crew of the app, and only its crew art has a Codex session.
-    expect(
-      await operator("crew", "transfer", KIT, "archies-dog-walks", "--harness", "codex"),
-    ).toMatchObject({
-      code: EXIT_REFUSED,
-      err: expect.stringMatching(
-        /"session-missing","reason":"archies-dog-walks\/\w+ has no codex/u,
-      ),
-    });
-    expect(readRegistry(layout)).toEqual(before);
-  });
-
   it.each([
     [[]],
     [[KIT]],

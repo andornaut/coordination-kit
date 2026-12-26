@@ -2,7 +2,6 @@ import { basename } from "node:path";
 
 import { type LaunchConfig, TMUX_NAME } from "../core/configuration/launch.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { Refusal } from "./refusal.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
 /** The settings that LAUNCH gives the sessions and the delivery runner of ROOT. */
@@ -19,16 +18,6 @@ export function workspaceSettings(root: string, launch: LaunchConfig): Workspace
   };
 }
 
-/** The `launch` settings of coordination-kit.json at ROOT. A root without them starts no sessions. */
-export function readWorkspaceSettings(root: string): WorkspaceSettings {
-  const { config, configFile } = loadLayout(root);
-  if (config.launch === undefined) {
-    throw new Refusal(
-      "launch-not-configured",
-      `this root starts no sessions: add "launch": {} to ${configFile}, ` +
-        "or run init with the path of an app",
-      { path: configFile },
-    );
-  }
-  return workspaceSettings(root, config.launch);
-}
+/** The `launch` settings of coordination-kit.json at ROOT. */
+export const readWorkspaceSettings = (root: string): WorkspaceSettings =>
+  workspaceSettings(root, loadLayout(root).config.launch);
