@@ -233,9 +233,6 @@ describe("text output", () => {
     const review = `Next: work ready ${item} --summary TEXT --evidence REF\n`;
     expect(await work("unblock", "sk-0001")).toBe(`Unblocked ${item}\n${review}`);
     expect(await work("unblock", "sk-0001")).toBe(`${item} is not blocked\n${review}`);
-    expect(await work("review", "sk-0001")).toMatch(
-      /^AI review is off for this item\nNext: work ready /u,
-    );
     const ready = (summary: string) =>
       work("ready", "sk-0001", "--summary", summary, "--evidence", "ci:1");
     const recorded = `${item} is ready, with this summary and evidence\n`;
@@ -251,9 +248,7 @@ describe("text output", () => {
     expect(history).toContain(` ready by ${KIT}: Second; ci:1\n`);
     expect(await work("drop", "sk-0001")).toBe(`Dropped ${item}\n`);
     expect(await work("drop", "sk-0001")).toBe(`No session has ${item}\n`);
-    expect(
-      await work("new", "sk-0002", "--title", "New", "--scope", "Do it.", "--ai-review", "off"),
-    ).toBe(
+    expect(await work("new", "sk-0002", "--title", "New", "--scope", "Do it.")).toBe(
       `Wrote ${KIT}:sk-0002, proposed, to ${join(fixture.kit, "docs/work/sk-0002.md")}\n` +
         `Next: commit the file on the default branch, then work take ${KIT}:sk-0002\n`,
     );

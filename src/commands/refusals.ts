@@ -1,7 +1,6 @@
 // What the caller can do about a refusal code whose error carries no reason of its own. `fail`
 // prints it with the code; a code that is not here prints alone.
 export const REASONS: Readonly<Record<string, string>> = {
-  "ai-review-empty-candidate": "the worktree has no commit beyond the default branch to review",
   "body-encoding-invalid": "the body is not valid UTF-8",
   "body-secret": "the text has the shape of a secret; leave the value out",
   "body-too-large": "the body is over 1 MiB",

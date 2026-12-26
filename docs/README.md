@@ -5,7 +5,7 @@ Start with [Getting started](guides/getting-started.md), then read the
 
 | Section                                                                                       | Covers                                                                |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [Guides](guides/README.md)                                                                    | Setup, running sessions, operations, delivery, AI review, development |
+| [Guides](guides/README.md)                                                                    | Setup, running sessions, operations, delivery, development            |
 | [Reference](reference/README.md)                                                              | Commands, configuration, the store, messages, registry and work files |
 | [Design](design/README.md)                                                                    | The model and layers, then the rules and rationale of each area       |
 | [Summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md) | What holds now of the older work, by topic, in the source repository  |

@@ -8,10 +8,9 @@ import { EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { refusalLine } from "../testCli.ts";
-import { workClose, workReady, workTake } from "./live.ts";
+import { workClose, workTake } from "./live.ts";
 import {
   ADDRESSES,
-  candidateWorktree,
   commit,
   GAME,
   git,
@@ -21,9 +20,6 @@ import {
   live,
   liveFixture,
   liveIo,
-  refusal,
-  REVIEW_POLICY,
-  reviewerIo,
   workFile,
 } from "./testLive.ts";
 
@@ -117,34 +113,6 @@ describe("projects sharing one checkout", () => {
     expect(await listed("--state", "closed", "--since", "2026-01-01")).toEqual([
       expect.objectContaining({ project: "alpha", id: "al-0001", milestone: "done" }),
     ]);
-  });
-
-  it("reviews a project's work file in its subdirectory", async () => {
-    const fixture = monorepo();
-    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
-    commit(fixture.root, "Enable review", {
-      ...REVIEW_POLICY,
-      "coordination-kit.json": `${JSON.stringify({
-        ...config,
-        review: JSON.parse(REVIEW_POLICY["coordination-kit.json"]).review,
-      })}\n`,
-    });
-    registerSessions(loadLayout(fixture.root), [
-      { conversation: ALPHA, address: "alpha", harness: "codex" },
-    ]);
-    const candidate = candidateWorktree(fixture, fixture.root);
-    const sha = commit(candidate, "Candidate", { "projects/alpha/change.txt": "candidate diff" });
-    const cwd = join(candidate, "projects/alpha");
-    const alpha = live(fixture, undefined, cwd);
-    const item = itemOf(alpha, "alpha", "al-0001");
-    await workTake(alpha, item, { session: "alpha" });
-    expect(await refusal(() => workReady(alpha, item))).toBe("ai-review-required");
-    const io = reviewerIo(fixture, cwd, "Alpha item");
-    expect(await main(io, ["--format=json", "work", "review", "al-0001"]), io.output().err).toBe(
-      EXIT_OK,
-    );
-    expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
-    expect((await workReady(alpha, item)).record.state).toBe("ready");
   });
 
   it("numbers a question's decision line from its project's work file, not the checkout root's", async () => {

@@ -231,48 +231,6 @@ export async function refusal(action: () => Promise<unknown>): Promise<string | 
   }
 }
 
-/** A review stage with one Codex reviewer whose criteria are `REVIEW.md`. */
-export const REVIEW_POLICY = {
-  "REVIEW.md": "Trusted criteria",
-  "coordination-kit.json": JSON.stringify({
-    review: [
-      {
-        blockOnFail: true,
-        maxRounds: 1,
-        reviewers: [
-          { instructions: "REVIEW.md", model: { codex: "test-model" }, name: "reviewer" },
-        ],
-        runByDefault: true,
-        type: "ai",
-      },
-    ],
-  }),
-};
-
-/**
- * An Io in `cwd` whose `codex` passes the review when its prompt holds the trusted criteria and
- * `scope`, the item's work file text.
- */
-export function reviewerIo(fixture: ReturnType<typeof liveFixture>, cwd: string, scope: string) {
-  const bin = join(fixture.base, "bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(
-    join(bin, "codex"),
-    [
-      "#!/usr/bin/env node",
-      'import("node:fs").then((fs) => {',
-      "const args = process.argv.slice(2);",
-      'const prompt = fs.readFileSync(0, "utf8");',
-      `for (const text of ["Trusted criteria", ${JSON.stringify(scope)}]) if (!prompt.includes(text)) process.exit(1);`,
-      'fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({ findings: [] }));',
-      "});",
-    ].join("\n"),
-    { mode: 0o700 },
-  );
-  const io = liveIo(fixture, cwd);
-  return { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
-}
-
 /**
  * A linked worktree of `repo` on the new branch `candidate`. The primary checkout stays on its
  * default branch.
@@ -288,11 +246,6 @@ export function nameDefaultBranch(repo: string, branch: string): void {
   git(repo, "remote", "add", "origin", join(repo, "unused-remote"));
   git(repo, "update-ref", `refs/remotes/origin/${branch}`, "HEAD");
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branch}`);
-}
-
-/** The kit's lead runs on Codex, so a review from a plain shell runs the Codex reviewer. */
-export function codexKit(sessions: SessionInput[]): void {
-  sessions.find(({ address }) => address === ADDRESSES.kit)!.harness = "codex";
 }
 
 export function kitFixture(change?: (sessions: SessionInput[]) => void) {

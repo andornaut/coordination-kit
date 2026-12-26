@@ -8,9 +8,7 @@ export interface WorkContext extends StoreServiceContext {
   /** Local Git reads; fetches and pushes use a network-capable runner. */
   readonly git: GitRunner;
   readonly projects: readonly Project[];
-  /**
-   * The caller's working directory: it selects a bare work ID's project and the checkout to review.
-   */
+  /** The caller's working directory: it selects a bare work ID's project. */
   readonly cwd: string;
   /** The clock of the CI wait of `work close`; the system clock by default. */
   readonly ciClock?: CiClock;

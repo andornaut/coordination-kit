@@ -10,7 +10,7 @@ export const CONVENTION_FILE = "README.md";
 export const STATUSES = ["proposed", "approved", "done", "cancelled", "superseded"] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "role", "ai-review"] as const;
+export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "role"] as const;
 
 export type FrontMatterValue = string | readonly string[];
 

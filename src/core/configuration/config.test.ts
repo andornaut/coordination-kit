@@ -59,14 +59,6 @@ describe("validateConfig", () => {
     ).toMatchObject({
       instructionsRoot: "../dogs/docs/roles",
     });
-    const stage = {
-      maxRounds: 1,
-      reviewers: [{ model: { codex: "fixture" }, name: "correctness", instructions: "review.md" }],
-      type: "ai",
-    };
-    expect(validateConfig({ ...GAMES, review: [stage] }).review).toEqual([
-      { ...stage, blockOnFail: false, runByDefault: false },
-    ]);
     const limits = (summaries: unknown) =>
       validateConfig({
         ...GAMES,
@@ -128,24 +120,6 @@ describe("validateConfig", () => {
 
   it.each([
     [{ ...GAMES, schema: 3 }, "/schema: must be 4"],
-    [{ ...GAMES, review: "chat" }, "/review: must be an array"],
-    [{ ...GAMES, review: [{ type: "pr" }] }, "/review/0: must be an AI review stage"],
-    [
-      {
-        ...GAMES,
-        review: [
-          {
-            blockOnFail: "yes",
-            maxRounds: 1,
-            reviewers: [
-              { model: { codex: "fixture" }, name: "correctness", instructions: "review.md" },
-            ],
-            type: "ai",
-          },
-        ],
-      },
-      "/review/0/blockOnFail: must be a boolean",
-    ],
     [{ ...GAMES, briefRoot: "docs/roles" }, "/briefRoot: unknown key"],
     [
       {
@@ -153,21 +127,6 @@ describe("validateConfig", () => {
         projects: { ...GAMES.projects, dogs: { ...GAMES.projects.dogs, briefRoot: "docs" } },
       },
       "/projects/dogs/briefRoot: unknown key",
-    ],
-    [
-      {
-        ...GAMES,
-        review: [
-          {
-            blockOnFail: true,
-            maxRounds: 1,
-            reviewers: [{ model: {}, name: "correctness", instructions: "REVIEW.md" }],
-            runByDefault: true,
-            type: "ai",
-          },
-        ],
-      },
-      "/review/0/reviewers/0/model: must name a model for codex, claude or both",
     ],
     [
       { projects: { "Bad Project": { path: "." } }, schema: 4 },

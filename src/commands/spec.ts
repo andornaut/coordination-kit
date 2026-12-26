@@ -338,12 +338,12 @@ export const SPECS = {
     summary: "print a work item's store events in order, also once its work file is deleted",
   },
   "work new": {
-    forms: [["WORK", "title", "scope", "role?", "ai-review?", "approved?"]],
+    forms: [["WORK", "title", "scope", "role?", "approved?"]],
     options: WORK_NEW_OPTIONS,
     summary:
       "write the work file of WORK, as [PROJECT:]PREFIX-NNNN, proposed or approved, without " +
       "committing it; the item exists once the file is on the default branch",
-    values: { "ai-review": "required|off", approved: "REF", scope: "TEXT" },
+    values: { approved: "REF", scope: "TEXT" },
   },
   "work take": {
     forms: [["WORK", "parent?", "session?", "reassign?"]],
@@ -370,17 +370,15 @@ export const SPECS = {
     summary: "clear a work-file item's open block",
   },
   "work review": {
-    forms: [["WORK"], ["instructions"]],
+    forms: [["instructions"]],
     options: WORK_REVIEW_OPTIONS,
-    summary:
-      "review the checkout HEAD as the item's candidate; --instructions prints only what a " +
-      "reviewer is told by default, for any review, and reads nothing else",
+    summary: "print how an agent reviews a change; it reads nothing else",
   },
   "work ready": {
     forms: [["WORK", "summary", "evidence"]],
     options: WORK_READY_OPTIONS,
     summary:
-      "record a started item ready for integration after its AI review, with a summary and " +
+      "record a started item ready for integration, with a summary and " +
       "evidence references; repeat it to replace them",
     values: { evidence: "REF", summary: "TEXT" },
   },

@@ -143,8 +143,8 @@ export function workFilePath(project: Pick<Project, "within">, id: string): stri
 }
 
 /**
- * The local ref of the project's default branch. Work-file reads, AI review, `work ready` and
- * `work close` all read a project's work files, review policy and merges from this ref.
+ * The local ref of the project's default branch. Work-file reads and
+ * `work close` read a project's work files and merges from this ref.
  */
 export function defaultBranchRef(project: Pick<Project, "branch">): string {
   return `refs/heads/${project.branch}`;

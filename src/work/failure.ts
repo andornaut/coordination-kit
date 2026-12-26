@@ -1,4 +1,4 @@
-// Failure text from Git and reviewer processes as a refusal reason: one bounded line without the
+// Failure text from Git processes as a refusal reason: one bounded line without the
 // credentials a remote URL may carry.
 import { reasonLine } from "../store/types.ts";
 
@@ -11,9 +11,8 @@ export function errorText(error: unknown): string {
 
 /**
  * `text`, such as a failed process's stderr or a Git error, as a reason line with URL userinfo
- * removed. With `tail`, keeps the end of a long text, where a process reports its final error.
+ * removed.
  */
-export function failureReason(text: string, tail = false): string {
-  const clean = text.replace(URL_USERINFO, "$1").replace(/\s+/gu, " ").trim();
-  return reasonLine(tail && clean.length > 260 ? `...${clean.slice(-257)}` : clean);
+export function failureReason(text: string): string {
+  return reasonLine(text.replace(URL_USERINFO, "$1"));
 }

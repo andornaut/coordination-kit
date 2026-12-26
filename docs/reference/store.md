@@ -408,7 +408,7 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 | [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                              |
 | [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered role (`owner-unknown`).                                                    |
 | [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                      |
-| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.           |
+| [`work ready`](commands.md#work-ready)     | `work.ready`                 | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                   |
 | [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                        |
 
 `work.taken` records `{repository, id, session, harness, conversation}`, and `work.dropped`

@@ -124,8 +124,7 @@ must survive a restart. The agent usually runs these commands.
 3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
    commit both together.
 
-4. Run the project's checks and, when it is configured, the [AI review](ai-review.md). Then record the
-   candidate from the worktree:
+4. Run the project's checks. Then record the candidate from the worktree:
 
    ```sh
    coordination-kit work ready ops-0001 --summary "Rejects blank service names." --evidence ci:run-42

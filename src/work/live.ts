@@ -45,7 +45,6 @@ import {
 } from "../store/work-records/work.ts";
 import { OPEN_STATUSES } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
-import { aiReviewOverride, needsAiReview, requireAiReview } from "./aiReview.ts";
 import {
   committedCovers,
   isOpen,
@@ -57,7 +56,6 @@ import {
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
 import {
-  defaultBranchRef,
   type ItemRef,
   listProjects,
   type Project,
@@ -375,7 +373,7 @@ export async function workTake(
   const add = `git -C ${checkout} worktree add`;
   const next =
     placed.worktree !== null
-      ? afterChange(context, at)
+      ? afterChange(at)
       : placed.branch === null
         ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
@@ -432,17 +430,13 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   const actor = callerFor(context, at);
   return withWorkWrite(context, (store) => {
     const written = unblockWork(store, actor, { ref: at.ref });
-    const next =
-      written.record.startedAt === null ? `work take ${itemName(at)}` : afterChange(context, at);
+    const next = written.record.startedAt === null ? `work take ${itemName(at)}` : afterChange(at);
     return output(at, written, next);
   });
 }
 
-/**
- * The checkout an item's AI review reads: the caller's Git worktree, which must belong to the
- * checkout holding the item's project.
- */
-function reviewCheckout(context: WorkContext, item: ItemRef): string {
+/** `work ready` runs in a Git worktree of the checkout holding the item's project. */
+function reviewCheckout(context: WorkContext, item: ItemRef): void {
   const { project } = item;
   const caller = callerWorktree(context);
   if (caller === null) {
@@ -463,39 +457,11 @@ function reviewCheckout(context: WorkContext, item: ItemRef): string {
       ),
     );
   }
-  return caller.top;
 }
 
-/**
- * The AI review of a work-file item: the policy and the item's work file on the project's default
- * branch, and the candidate in the caller's checkout.
- */
-function reviewInput(context: WorkContext, at: Target, root: string) {
-  const override = aiReviewOverride(at.file.fields["ai-review"]);
-  return {
-    layout: context.layout,
-    leadHarness: () => leadAt(at.registry, at.owner)?.harness,
-    ...(override === undefined ? {} : { override }),
-    env: context.env,
-    git: context.git,
-    id: at.ref.id,
-    root,
-    target: defaultBranchRef(at.project),
-    workFile: at.file.path,
-  };
-}
-
-/**
- * The command that follows the change itself: the AI review where one is due, else `work ready`.
- */
-function afterChange(context: WorkContext, at: Target): string {
-  return needsAiReview(reviewInput(context, at, at.project.checkout!))
-    ? `work review ${itemName(at)}`
-    : `work ready ${itemName(at)} --summary TEXT --evidence REF`;
-}
-
-export function workReviewSettings(context: WorkContext, item: ItemRef) {
-  return reviewInput(context, target(context, item), reviewCheckout(context, item));
+/** The command that follows the change itself. */
+function afterChange(at: Target): string {
+  return `work ready ${itemName(at)} --summary TEXT --evidence REF`;
 }
 
 /**
@@ -529,12 +495,8 @@ export async function workReady(
 ): Promise<WorkOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  const root = reviewCheckout(context, item);
+  reviewCheckout(context, item);
   const ready = withWorkWrite(context, (store) => {
-    requireAiReview({
-      ...reviewInput(context, at, root),
-      reviewCommand: `coordination-kit work review ${itemName(at)}`,
-    });
     const written = readyWork(store, actor, { ...input, ref: at.ref });
     const parent = written.record.parent;
     const next = `work close ${itemName(at)}`;

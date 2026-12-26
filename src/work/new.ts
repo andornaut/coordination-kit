@@ -19,7 +19,6 @@ interface NewWork {
   readonly scope: string;
   /** The owning address. */
   readonly owner: string;
-  readonly aiReview?: "required" | "off";
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
 }

@@ -14,7 +14,6 @@ interface WorkFileContent {
   readonly status: "proposed" | "approved";
   /** The approval reference, required for `approved`. */
   readonly approved?: string;
-  readonly aiReview?: string;
 }
 
 /**
@@ -33,7 +32,6 @@ export function workFile(project: Project, content: WorkFileContent): string {
     `status: ${content.status}`,
     ...(content.approved === undefined ? [] : [`approved: ${scalar(content.approved)}`]),
     ...(project.roles.length > 1 ? [`role: ${splitAddress(content.owner).role!}`] : []),
-    ...(content.aiReview === undefined ? [] : [`ai-review: ${content.aiReview}`]),
     "---",
     "",
     "## Scope",

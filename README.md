@@ -64,7 +64,7 @@ To have an agent do the setup, tell it to read the
 
 | Section                               | Covers                                                                       |
 | ------------------------------------- | ---------------------------------------------------------------------------- |
-| [Guides](docs/guides/README.md)       | Setup, running sessions, operations, delivery, AI review and development     |
+| [Guides](docs/guides/README.md)       | Setup, running sessions, operations, delivery and development                |
 | [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files    |
 | [Design](docs/design/README.md)       | The [model](docs/design/architecture.md#model), the layers and their reasons |
 

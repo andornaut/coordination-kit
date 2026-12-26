@@ -6,7 +6,6 @@
 | [Running sessions](run-sessions.md)               | Starting, stopping and handing over sessions, the steps that need you, Vibe, Pi Roam   |
 | [Operations](operations.md)                       | Attention checks, wakes, renames, moves, upgrades, backups, removal, Git sync, pruning |
 | [Delivery](delivery.md)                           | The optional Delivery Kit and its runner                                               |
-| [AI work review](ai-review.md)                    | A bounded review loop before ready                                                     |
 | [Project documentation](project-documentation.md) | Layout and requirement audits                                                          |
 | [Development](development.md)                     | Local checks, source layout and releases                                               |
 

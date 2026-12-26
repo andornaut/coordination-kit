@@ -1,5 +1,4 @@
-// The review standard of AI review, for each reviewer that names no instructions of its own.
-// `work review --instructions` prints it for a review outside a work item.
+// What `work review --instructions` prints: how an agent reviews a change.
 export const REVIEW_INSTRUCTIONS = `# Work review
 
 ## Scope

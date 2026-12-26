@@ -116,10 +116,6 @@ function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined):
   if (approved !== undefined && (typeof approved !== "string" || approved === "")) {
     findings.push({ code: "field-invalid", message: "approved must be a non-empty value", path });
   }
-  const aiReview = fields["ai-review"];
-  if (aiReview !== undefined && aiReview !== "required" && aiReview !== "off") {
-    findings.push({ code: "field-invalid", message: "ai-review must be required or off", path });
-  }
   const related = fields.related;
   if (related !== undefined && (typeof related === "string" || related.some((id) => id === ""))) {
     findings.push({ code: "field-invalid", message: "related must be a list of IDs", path });

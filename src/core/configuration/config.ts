@@ -1,5 +1,5 @@
 // The one committed configuration, coordination-kit.json schema 4: projects and their roles, the
-// instructions root, the review policy and the launch settings. A root with one project
+// instructions root and the launch settings. A root with one project
 // at `.` and a workspace of many projects use the same file.
 import { type ProjectRoles, RESERVED_ADDRESSES, slugProblem } from "../address.ts";
 import {
@@ -14,7 +14,6 @@ import {
   type Json,
 } from "../validate.ts";
 import { checkLaunch, type LaunchConfig } from "./launch.ts";
-import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
@@ -53,8 +52,6 @@ export interface WorkspaceConfig {
   readonly instructionsRoot?: string;
   /** How the root starts sessions, with the default of each absent key. */
   readonly launch: LaunchConfig;
-  /** Review stages: at most one AI review. */
-  readonly review?: readonly ReviewStage[];
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/;
@@ -204,7 +201,7 @@ function checkShorts(issues: Issues, projects: Readonly<Record<string, ProjectEn
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["instructionsRoot", "launch", "review"],
+    optional: ["instructionsRoot", "launch"],
     required: ["schema", "projects"],
   };
   const projects: Record<string, ProjectEntry> = {};
@@ -230,7 +227,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       checkRelativePath(issues, "/instructionsRoot", config.instructionsRoot);
     }
     launch = checkLaunch(issues, config.launch);
-    checkReviewStages(issues, config.review);
   }
   issues.throwIfAny(configFile);
   const config = value as Json;
@@ -240,9 +236,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       ? {}
       : { instructionsRoot: config.instructionsRoot as string }),
     launch: launch!,
-    ...(config.review === undefined
-      ? {}
-      : { review: reviewStages(config.review as Record<string, unknown>[]) }),
     schema: 4,
   };
 }

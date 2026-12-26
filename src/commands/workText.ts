@@ -1,15 +1,6 @@
 // The text forms of the `work` verbs: what happened to the named item, then the next command.
 import type { Rendered } from "../core/cli/io.ts";
-import {
-  counted,
-  indented,
-  nextLine,
-  oneLine,
-  problemLine,
-  textOf,
-  withCauses,
-} from "../core/cli/text.ts";
-import type { runAiReview } from "../work/aiReview.ts";
+import { counted, nextLine, oneLine, problemLine, textOf, withCauses } from "../core/cli/text.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import type {
   workBlock,
@@ -206,52 +197,6 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
       ...syncCauses(project, sync),
     ],
   );
-}
-
-type Review = ReturnType<typeof runAiReview>;
-type Report = Extract<Review, { reports: unknown }>["reports"][number];
-
-/** A reviewer's findings as problem lines, each with its evidence, or why the reviewer failed. */
-function reportLines(report: Report): string[] {
-  if ("error" in report) {
-    const { error, hint, name, reason } = report;
-    const cause = [reason, hint].filter((part) => part !== undefined && part !== "");
-    return [problemLine("error", name, `the reviewer failed: ${cause.join(": ") || error}`, error)];
-  }
-  return report.findings.flatMap(({ description, evidence, id, location, severity }) => [
-    problemLine(
-      severity === "blocking" ? "error" : "warning",
-      location,
-      `${description}, from ${report.name}`,
-      oneLine(id),
-    ),
-    ...indented(evidence),
-  ]);
-}
-
-const REVIEW_STATUS = {
-  advisory: "AI review is done, with findings that do not block",
-  findings: "AI review found problems to fix",
-  "needs-decision": "AI review has no rounds left: ask the user to decide on the findings",
-  off: "AI review is off for this item",
-  passed: "AI review passed",
-  "provider-failure": "AI review could not run",
-} as const;
-
-export function reviewText(result: Review & { readonly next: string | null }): string {
-  const { next, status } = result;
-  const round = "round" in result && status !== "needs-decision" ? `, round ${result.round}` : "";
-  const reports =
-    status === "off"
-      ? []
-      : "previous" in result
-        ? (result.previous?.reports ?? [])
-        : result.reports;
-  return textOf([
-    `${REVIEW_STATUS[status]}${round}`,
-    ...reports.flatMap(reportLines),
-    ...nextLine(next),
-  ]);
 }
 
 export function showText(result: Awaited<ReturnType<typeof workShow>>): string {

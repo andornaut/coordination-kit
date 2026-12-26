@@ -18,7 +18,6 @@ An item is described by its work file on the default branch, which
 - `id`, `title` and `status: proposed`, or `status: approved` with `approved: REF` given by
   `--approved REF`.
 - `role`: the item's role, in a project with several roles.
-- `ai-review`: `--ai-review`, when given.
 
 The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
 Verification and Outcome. The file passes [`check`](#check) as written, and it is the only file
@@ -47,16 +46,15 @@ why, in the [decision-line format](#decision-lines). Front matter identifies the
 References, link to related or superseded records and any other documents using paths relative
 to the work file. Keep related and superseded IDs in front matter for tools that read them.
 
-| Front matter | Content                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                      |
-| `title`      | A short imperative title.                                                                                    |
-| `status`     | `proposed` or `approved` (both open), `done`, `cancelled` or `superseded`.                                   |
-| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                    |
-| `related`    | A list of related work IDs.                                                                                  |
-| `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                                 |
-| `role`       | The name of the owning role, such as `builder`, without its project; optional.                               |
-| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review). |
+| Front matter | Content                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                   |
+| `title`      | A short imperative title.                                                                 |
+| `status`     | `proposed` or `approved` (both open), `done`, `cancelled` or `superseded`.                |
+| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present. |
+| `related`    | A list of related work IDs.                                                               |
+| `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.              |
+| `role`       | The name of the owning role, such as `builder`, without its project; optional.            |
 
 Without `role` the item belongs to the project's default role. An item whose `role` names none of the project's
 roles is refused with `owner-unresolved`, and `check` reports it as `field-invalid`.
@@ -154,20 +152,20 @@ status and its other problems are described there. The project's work items are 
 other than `docs/work/README.md`. Other files, such as a hand-written index under
 `docs/work/index/` or a design page, are ordinary documentation.
 
-| Code                                              | Rule                                                                                                                                                                                                                                    |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                                |
-| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `role` (a role of the project) and `ai-review` are optional; any other field is `field-unknown`. |
-| `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                         |
-| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `cancelled` or `superseded`.                                                                                                                                                                |
-| `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                            |
-| `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                          |
-| `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                           |
-| `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                    |
-| `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                        |
-| `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                                           |
-| `summary-too-large`, `summaries-too-large`        | The summaries are within the project's [size limits](configuration.md#projects-and-roles).                                                                                                                                              |
-| `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                 |
+| Code                                              | Rule                                                                                                                                                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                    |
+| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), and `role` (a role of the project) are optional; any other field is `field-unknown`. |
+| `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                             |
+| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `cancelled` or `superseded`.                                                                                                                                                    |
+| `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                |
+| `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                              |
+| `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                               |
+| `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                        |
+| `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                            |
+| `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                               |
+| `summary-too-large`, `summaries-too-large`        | The summaries are within the project's [size limits](configuration.md#projects-and-roles).                                                                                                                                  |
+| `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                     |
 
 A problem never echoes the matched path or UUID.
 

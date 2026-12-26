@@ -63,7 +63,6 @@ describe("layout", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
       projects: { dashboard: { path: ".", short: "dash" } },
-      review: [],
       schema: 4,
     });
     const layout = loadLayout(root);

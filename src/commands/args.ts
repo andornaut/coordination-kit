@@ -304,7 +304,6 @@ export function duration(
  * that could not read every source. They exit 1, not 3.
  */
 const TRANSIENT_CODES: ReadonlySet<string> = new Set([
-  "ai-review-provider-failure",
   "project-git-failed",
   "config-conflict",
   "forge-cli-unavailable",

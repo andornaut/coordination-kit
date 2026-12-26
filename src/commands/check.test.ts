@@ -119,34 +119,6 @@ it("checks every project in a shared checkout", async () => {
   });
 });
 
-it("refuses a reviewer's string model as config-invalid", async () => {
-  const reviewer = { name: "correctness", instructions: "REVIEW.md" };
-  const root = fixture({
-    "coordination-kit.json": `${JSON.stringify({
-      projects: { alpha: { path: "." }, beta: { path: "projects/beta" } },
-      review: [
-        {
-          blockOnFail: true,
-          maxRounds: 1,
-          reviewers: [
-            { ...reviewer, model: { codex: "gpt-6.3-astra" } },
-            { ...reviewer, model: "gpt-6.3-astra", name: "tests" },
-          ],
-          runByDefault: true,
-          type: "ai",
-        },
-      ],
-      schema: 4,
-    })}\n`,
-  });
-  const result = await check(root);
-  expect(result.code).toBe(EXIT_REFUSED);
-  expect(JSON.parse(result.err)).toMatchObject({
-    error: "config-invalid",
-    reason: expect.stringContaining("/review/0/reviewers/1/model: must be an object") as string,
-  });
-});
-
 it("reports a remote without a HEAD ref until set-head names the default branch", async () => {
   const root = fixture();
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });

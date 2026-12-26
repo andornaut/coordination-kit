@@ -16,15 +16,6 @@ Items land through the forge or a fast-forward push of the default branch, by th
 procedure, so no merge setting or check list is configured. Coordination Kit records the candidate
 with `work ready` and observes the landing with `work close`.
 
-The optional [review stage](../reference/configuration.md#review) in `coordination-kit.json` runs
-AI review before ready. An item's AI override affects only that stage.
-
-AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
-for the next round. Each reviewer runs only on the harnesses its `model` object names, so a
-review's reviewer set and its result belong to one harness. The reviewer's instructions, the
-kit's own or a file in the checkout, define the blocking standard. Advisory findings and provider
-failures have distinct outcomes, and the round limit bounds the review and repair cycle.
-
 ## One kind per item
 
 Every item is a work-file item. A store-only item would have no file to review, link or carry

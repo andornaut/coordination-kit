@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 
 import { slugProblem } from "../core/address.ts";
-import type { Handler, Io, Rendered } from "../core/cli/io.ts";
+import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { localGit } from "../core/git.ts";
@@ -21,8 +21,7 @@ import {
 } from "../status/inventory.ts";
 import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
-import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
-import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
+import { ensure } from "../store/types.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
@@ -32,7 +31,6 @@ import {
   workDrop as dropFile,
   workHistoryOf,
   workReady as readyFile,
-  workReviewSettings,
   workShow as showFile,
   workTake as takeFile,
   workUnblock as unblockFile,
@@ -70,14 +68,12 @@ import {
   newText,
   otherProjects,
   readyText,
-  reviewText,
   showText,
   takeText,
   unblockText,
 } from "./workText.ts";
 
 export const WORK_NEW_OPTIONS = {
-  "ai-review": { type: "string" },
   approved: { type: "string" },
   role: { type: "string" },
   scope: { type: "string" },
@@ -217,15 +213,8 @@ export const workNew = work(
       "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001",
     );
     const item = resolveItem(context.git, context.projects, context.cwd, newId);
-    const review = text(values, "ai-review");
-    const aiReview =
-      review === undefined
-        ? undefined
-        : (wellFormed("--ai-review", review, /^(required|off)$/, "required or off") as
-            "required" | "off");
     const approved = text(values, "approved");
     const created = await createWork(hostname(), context, item, {
-      ...(aiReview === undefined ? {} : { aiReview }),
       ...(approved === undefined ? {} : { approved }),
       owner: ownerOf(item.project, text(values, "role")),
       scope: required(values, "scope"),
@@ -300,49 +289,18 @@ export const workReady = transition(
   readyText,
 );
 
-const reviewItem = verb(
-  "work review",
-  {},
-  (context, _values, item) => {
-    const result = runAiReview(workReviewSettings(context, item));
-    return {
-      ...result,
-      next: aiReviewSucceeded(result)
-        ? `work ready ${item.project.id}:${item.id} --summary TEXT --evidence REF`
-        : null,
-    };
-  },
-  reviewText,
-  (result) => {
-    if (aiReviewSucceeded(result)) {
-      return undefined;
-    }
-    // A provider failure is transient; findings and needs-decision are problems the result reports.
-    if (result.status === "provider-failure") {
-      const failed = result.reports.find((report) => "error" in report);
-      return failed === undefined
-        ? new StoreError("ai-review-provider-failure")
-        : new ReasonedStoreError(
-            "ai-review-provider-failure",
-            reasonLine(
-              [failed.name, failed.error, failed.reason].filter((part) => part).join(": "),
-            ),
-          );
-    }
-    return "problems";
-  },
-);
-
-/** `work review --instructions` reads nothing else, so an agent can use them for any review. */
-const reviewInstructions = verbFamily(() => null)(
+/** `work review --instructions` reads nothing, so an agent can use them for any review. */
+export const workReview = verbFamily(() => null)(
   "work review",
   WORK_REVIEW_OPTIONS,
-  () => ({ instructions: REVIEW_INSTRUCTIONS, schema: 1 }),
+  (_context, values) => {
+    if (values.instructions !== true) {
+      throw new Usage("--instructions is required");
+    }
+    return { instructions: REVIEW_INSTRUCTIONS, schema: 1 };
+  },
   ({ instructions }) => instructions,
 );
-
-export const workReview: Handler = (io, root, args) =>
-  (args.includes("--instructions") ? reviewInstructions : reviewItem)(io, root, args);
 
 export const workClose = transition(
   "work close",

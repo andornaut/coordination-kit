@@ -34,7 +34,6 @@ workspace with one project and one with many use the same file, schema 4.
 | `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                          |
 | `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions). |
 | `launch`           | No       | How sessions run in tmux, and the delivery runner; see [launch](#launch).                                     |
-| `review`           | No       | The AI review stage for work items; see [review](#review).                                                    |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
 its JSON pointer.
@@ -54,7 +53,7 @@ The default branch, the branch work items land on, is the one `refs/remotes/<rem
 
 A clone of a non-empty remote has its HEAD ref; a clone of an empty remote, or a checkout whose
 remote was added later, needs `set-head`.
-`status`, `work`, AI review and [session list](commands.md#session-list) use the same branch.
+`status`, `work` and [session list](commands.md#session-list) use the same branch.
 [work sync](commands.md#work-sync) refuses a checkout without a remote with `remote-missing` and
 one with several with `remote-ambiguous`. [work close](commands.md#work-close) skips the push
 check in both cases; for a `done` item it then has no CI to wait for without a remote, and refuses
@@ -186,31 +185,6 @@ session as blocked and keeps a wake pause.
 default role of the project at `.`: its only role, or its `defaultRole`. Nothing configures the recipient.
 Without exactly one project at `.`, or when the registry does not bind that role, no report is sent.
 
-## Review
-
-The optional `review` array holds at most one stage, the AI review. An absent field or `[]`
-disables review. [AI review](../guides/ai-review.md#configure-a-review) has an example. Any other
-stage is `config-invalid`: the project merges by its own procedure, and
-[work close](commands.md#work-close) closes an item once its commit is on the default branch and
-every CI run passed.
-
-The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxRounds` and
-`reviewers` are required; the Boolean keys are optional and default to `false`.
-
-| Key            | Value                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `runByDefault` | `true` reviews every item; `false` reviews only items that opt in. An item's `ai-review: required` or `off` overrides it. |
-| `blockOnFail`  | `true` refuses ready while findings remain after the last round; `false` records them and allows ready.                   |
-| `maxRounds`    | 1 to 5 review and repair rounds.                                                                                          |
-| `reviewers`    | One to eight `{name, model, instructions}` entries with unique names.                                                     |
-
-- `model` is an object naming a model for `codex`, `claude` or both, at least one. The reviewer
-  runs only when the review's harness is one it names, and a review whose harness no reviewer
-  names is refused with `ai-review-no-reviewer`. A string `model` is `config-invalid`.
-- `instructions` is optional: a file tracked in the project's checkout, relative to its root, such as
-  `docs/review/security.md`. Without it the reviewer follows the instructions that
-  [`work review --instructions`](commands.md#work-review) prints.
-
 ## CI
 
 [work close](commands.md#work-close) waits for every CI run the forge reports on the released
@@ -247,10 +221,6 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `project-move.json`                                          | Ignored | The plan of a [project move](commands.md#projects-of-another-workspace) in progress. |
 | `moved/`                                                     | Ignored | The configuration of a workspace whose projects all moved, to read its history.      |
 | `artifacts/`                                                 | Ignored | Evidence files work may cite; Coordination Kit neither writes nor reads them.        |
-
-[AI review](#review) keeps its reports and lock outside the state directory, in each project
-checkout's Git common directory under `coordination-kit/ai-work-review/`, one directory per work
-ID.
 
 ```text
 workspace/

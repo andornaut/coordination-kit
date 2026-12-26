@@ -1,6 +1,6 @@
 ---
 title: Work and questions
-read-when: You change work files, work commands, questions, initialization, AI review or closing
+read-when: You change work files, work commands, questions, initialization or closing
 ---
 
 ## Current state
@@ -57,9 +57,6 @@ at `.`.
   sections there. It refuses setup options with `init-options-unsupported` (ck-0258).
 - A command in a linked worktree uses the primary checkout's configuration and store. `init` refuses
   there with `checkout-not-primary` (ck-0262).
-- AI review is optional and reads its policy and the item's scope from the default branch (ck-0182).
-  A result counts only for the same base, revision, scope and policy, so a change to any of them
-  needs a new review. Forge reviews and merges follow the project's own procedure (ck-0220).
 
 ## Limits
 

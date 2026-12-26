@@ -36,7 +36,8 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`work list`](#work-list), [`show`](#work-show), [`history`](#work-history)                             | Read work items                                                    |
 | [`work new`](#work-new), [`take`](#work-take), [`drop`](#work-drop)                                     | Create an item, and take or give it up                             |
 | [`work block`](#work-block), [`unblock`](#work-unblock)                                                 | Record what an item waits for                                      |
-| [`work review`](#work-review), [`ready`](#work-ready), [`close`](#work-close)                           | Bring an item to its release                                       |
+| [`work ready`](#work-ready), [`close`](#work-close)                                                     | Bring an item to its release                                       |
+| [`work review`](#work-review)                                                                           | Prints how an agent reviews a change                               |
 | [`work sync`](#work-sync)                                                                               | Shares work through Git                                            |
 | [`summary start`](#summary-start), [`close`](#summary-close)                                            | Replace old work files with summaries                              |
 | [`store verify`](#store-verify), [`prune`](#store-prune)                                                | Check and shorten the journal                                      |
@@ -108,8 +109,7 @@ marker matching its live `vibe-rs` ancestor, conversation, address and checkout.
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
 target is a Vibe session, or a Claude session without a wake server, is `refused` with
 `manual-inbox-required` when the other guards clear. Pending messages
-remain in the inbox. AI review runs only from Claude and Codex: another harness is refused with
-`ai-review-harness-unsupported`.
+remain in the inbox.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
@@ -189,7 +189,6 @@ argument, never a value: `unknown option --x`, `WORK is required`.
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) and [session check](#session-check) with problems,
-[work review](#work-review) with findings or `needs-decision`,
 [work close](#work-close) with CI runs that have not passed, and
 [summary close](#summary-close) with problems,
 [work sync](#work-sync) with conflicting or invalid items, and each
@@ -211,7 +210,6 @@ These codes are transient and exit 1 rather than 3:
 | `work-remote-unreachable`                       | `work sync` could not reach the remote.                                      |
 | `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                     |
 | `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.              |
-| `ai-review-provider-failure`                    | The reviewer could not be run.                                               |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` names its expected path),
@@ -243,7 +241,7 @@ command without another note exits 0 and prints JSON, with its `schema`, for `--
 - The [exit statuses](#output-and-exit-status), and with `--format json` a refusal's
   `{"error": CODE}` as the last line of stderr, with a `CODE` of lower-case letters, digits and
   hyphens, at most 64.
-- `coordination-kit.json` [schema 4](configuration.md), except the `reviewers` of `review`.
+- `coordination-kit.json` [schema 4](configuration.md).
 - `--version --format json`: `version`, `interface`.
 - [session list](#session-list): `revision`, `root`, `stateDir`, `codexControlSocket`; of `projects`, `project`,
   `name`, `path`, `instructions`; of `roles`, `address`, `project`, `base`, `cwd`, `codexNativeCwd`,
@@ -418,7 +416,7 @@ PATHs, every project of the workspace there. Stop the sessions of the projects f
 do not go with it.
 
 Moved are the project's entry in the configuration, its sessions, pending questions, open messages and started
-work, with their IDs and times. Its older history and the `launch` and `review` settings stay in the old
+work, with their IDs and times. Its older history and the `launch` settings stay in the old
 workspace. Instructions files outside the project's checkout are copied. When every project moved, the old
 configuration goes to `OLD/.coordination-kit/moved/`, and `--root OLD/.coordination-kit/moved msg history`
 reads the old history.
@@ -1413,7 +1411,7 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new WORK --title TEXT --scope TEXT [--role ROLE] [--ai-review required|off] [--approved REF]
+coordination-kit work new WORK --title TEXT --scope TEXT [--role ROLE] [--approved REF]
 ```
 
 Writes the work file of `WORK`, as `[PROJECT:]PREFIX-NNNN`, at `docs/work/<id>.md` under the project's
@@ -1425,8 +1423,7 @@ The file is
 `--approved "user, 2026-12-18"`. `--role` takes one role of the item's project, `PROJECT/ROLE`, or `PROJECT`
 for its default role; another value is `project-owner-unconfigured`. Without `--role` the item's role
 is the project's default role.
-`--ai-review` overrides the configured
-[AI review](configuration.md#review) for this item. An ID with a work file on the default branch
+An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
 [summaries](#summaries) on the default branch cover is `work-exists`. An invalid index of those
 summaries is `summary-index-invalid`.
@@ -1465,8 +1462,7 @@ session of another role is `owner-mismatch`. The operator without `--session` is
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
-the next step of the change, `work review PROJECT:WORK_ID` when [work ready](#work-ready) needs an AI
-review and `work ready PROJECT:WORK_ID --summary TEXT --evidence REF` when not.
+the next step of the change, `work ready PROJECT:WORK_ID --summary TEXT --evidence REF`.
 
 ### work drop
 
@@ -1500,33 +1496,11 @@ took, else the next step of the change, as for [work take](#work-take).
 ### work review
 
 ```text
-coordination-kit work review WORK
 coordination-kit work review --instructions
 ```
 
-Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` against its merge
-base with the project's default branch. The working directory must be in a worktree of the project's
-checkout, such as `.worktrees/WORK_ID`; elsewhere it refuses with `work-checkout-mismatch`, whose
-`reason` names the expected checkout and the actual worktree and branch. The review reads the policy and the item's work file on that
-branch. Exits 0 when the review passes, is advisory, or is turned
-off by the configuration or the item (`status` `off`). With `findings` or `needs-decision` it
-prints the result and exits 1 with nothing on stderr; a provider failure is the transient
-`ai-review-provider-failure`, whose `reason` is `REVIEWER: ERROR: CAUSE` for the first failed
-report. Each failed report carries that cause as `reason`, such as the end of the reviewer's
-stderr with any credentials in a URL removed. A policy that cannot be used is
-`ai-review-policy-invalid`, whose `reason` names the cause, such as invalid JSON, a configuration
-problem, or a reviewer's `instructions` file that is missing, empty, too large or not a regular file. A missing or
-empty scope is `ai-review-scope-unavailable` with its cause. A diff that is empty or over
-250,000 characters is `ai-review-diff-unavailable` with its cause. The result's `reviewers` lists each reviewer that ran, with its
-`harness` and `model`. A reviewer runs only on the harnesses its `model` object names. When no reviewer
-runs, it refuses with `ai-review-no-reviewer` (exit 3). See
-[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness). `next` is
-`work ready PROJECT:WORK_ID --summary TEXT --evidence REF` when the review passed, is advisory or is
-off, else null.
-
-`--instructions` prints only the instructions of a reviewer that has none of its own, for an agent
-that reviews a change outside a work item. It reads nothing else and runs in any directory. The JSON
-is `{schema, instructions}`, with the same text.
+Prints the instructions for an agent that reviews a change, with or without a work item. It reads nothing and runs in
+any directory. The JSON is `{schema, instructions}`, with the same text.
 
 ### work ready
 
@@ -1534,10 +1508,7 @@ is `{schema, instructions}`, with the same text.
 coordination-kit work ready WORK --summary TEXT --evidence REF [--evidence REF]...
 ```
 
-Records a started item ready for integration after its required AI review, which refuses with
-`ai-review-no-reviewer` when no reviewer runs on the review's harness. Like
-[work review](#work-review), it runs in a worktree of the project's checkout
-(`work-checkout-mismatch`). `--summary` says what the
+Records a started item ready for integration. It runs in a worktree of the project's checkout (`work-checkout-mismatch`). `--summary` says what the
 candidate does in one line, and each `--evidence` names a check that passed by reference, such as
 `ci:run-42` or a URL, without whitespace (`ref-invalid`). The item records both on its
 `work.ready` event, which [work history](#work-history) prints. On an item that is already ready, another
@@ -1596,7 +1567,7 @@ commit, `ci` is `{sha, state, runs}` with the commit whose runs decided, `failed
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
 After the close, `next` is the Git command that removes the item's worktree and branch, or null when the item has no
-branch. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
+branch or the primary checkout is on it. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
 
 ### work sync
 
