@@ -43,8 +43,7 @@ report form, which [commands](../reference/commands.md) defines.
   ([permission mode](../reference/configuration.md#permission-mode)).
 - Coordination Kit and Delivery Kit share the rules for refusals, problem lines, usage errors, exit codes, the help and
   `--version --format json` (wk-0030).
-- Reports are text by default, and JSON with `--format json` (wk-0028). `session observe` prints JSON, because a
-  tmux hook runs it ([output](../reference/commands.md#output-and-exit-status)).
+- Reports are text by default, and JSON with `--format json` (wk-0028).
 - `status` ends with the next commands only when one applies, so that a user need not look them up
   ([status](../reference/commands.md#status)).
 - `status` also reports the work of each project, and `--instructions` how an agent tells the user about it. It replaces a skill,

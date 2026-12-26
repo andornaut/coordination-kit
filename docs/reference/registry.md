@@ -13,9 +13,10 @@
   sessions share a name, a harness and conversation, or an address and harness.
 - `address` is `PROJECT` for a project with one role and `PROJECT/ROLE` otherwise. It must be that of a
   [configured role](configuration.md#projects-and-roles) (`registry-role-unconfigured` otherwise,
-  naming it). The reserved `coordination-kit/operator` and `coordination-kit/watchdog` are refused.
+  naming it). The [reserved addresses](configuration.md#projects-and-roles) are refused.
 - `name` is the role's base, else `BASE-HARNESS` when another session has that. The base is the project ID for a
-  project with one role and `SHORT-ROLE` for a project with several. It stays until the session leaves.
+  project with one role and `SHORT-ROLE` for a project with several. It stays until the session leaves
+  or a rename changes the base.
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.
 - `hookedAt`, for a Vibe session only, is when its start hook first ran: until then its
@@ -35,7 +36,7 @@ exact retry.
 
 ## How sessions change
 
-Configuration and events name addresses, never conversation IDs. Only these write the registry:
+Only these write the registry:
 
 - [`session join`](commands.md#session-join) adds a session, or with `--harness` and `--conversation`
   adds another session, as `session start` does. It replaces the record of a stopped session on the same harness, keeping its name and place.
@@ -50,7 +51,9 @@ Configuration and events name addresses, never conversation IDs. Only these writ
 - [`session leave`](commands.md#session-leave) removes a session.
 - [`project transfer`](commands.md#project-transfer) moves a session before the others of its role, which makes it the lead.
 - [`project rename` and `role rename`](commands.md#project-rename-and-role-rename) change each session's
-  `address`; [`project remove`](commands.md#project-remove) removes the project's sessions, and
+  `address`, and its `name` when the base changes; [`role add`](commands.md#role-add) changes the
+  `address` of the sessions of a project's only role;
+  [`project remove`](commands.md#project-remove) removes the project's sessions, and
   [`project add --move`](commands.md#projects-of-another-workspace) brings those of another workspace.
 
 ## Send-time resolution

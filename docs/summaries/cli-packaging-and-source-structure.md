@@ -6,17 +6,17 @@ read-when: You change commands, configuration, exports, docs, module layout, tes
 ## Current state
 
 The package ships the `coordination-kit` CLI as `dist/cli.js`, plus the Pi extension and the Pi Roam
-plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered, lowest
-first: `core/`, `registry/`, `workfiles/`, `adapters/`, `launch/`, `store/`, the `status/` and `work/`
-services, `commands/` and the entry points.
+plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
+[source layers](../design/architecture.md#source-layers).
 
 ## Decisions
 
-- The dependency on this kit is one-way (ck-0001). The kit reads no configuration or state of a kit
-  above it, and such a runner sends notices with `msg send --from` (ck-0155).
+- The kit works without Delivery Kit (ck-0001) and reads its state only through its CLI
+  ([boundaries](../design/architecture.md#boundaries)). The delivery runner sends notices with
+  `msg send --from` (ck-0155).
 - The CLI and its JSON output are the only interface, and the package exports only `./package.json`
-  (ck-0187). `coordinationKitInterface` in `package.json` counts incompatible changes, and callers
-  check it instead of the version (ck-0257).
+  (ck-0187). `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery
+  Kit reads (ck-0288), which checks it instead of the version (ck-0257).
 - The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of
   its checkout names (ck-0287). Global options are
   accepted anywhere before `--` (ck-0217).
@@ -43,7 +43,8 @@ services, `commands/` and the entry points.
 - `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a
   new key is a schema decision of this kit alone (ck-0232).
 - What an agent has to do is in the commands. The managed `AGENTS.md` section names only the command prefix and
-  `session join`, which prints the rules, and only `init` writes it (ck-0284). The package ships no skills (ck-0251).
+  `session join`, which prints the rules (ck-0284). `init` and the commands that change projects or roles write it
+  (ck-0288). The package ships no skills (ck-0251).
 - `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the

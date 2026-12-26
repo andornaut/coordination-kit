@@ -34,19 +34,18 @@ commands; this page states the rules they follow.
    A problem line is `error: SUBJECT: MESSAGE (CODE)` or `warning: SUBJECT: MESSAGE (CODE)`, where
    `SUBJECT` is the most specific thing to fix: a file as `PATH` or `PATH:LINE`, with `PROJECT:` before
    a path relative to a project, a JSON pointer after a configuration file, else the session, address or
-   project. `check` ends with one count line, such as `2 problems, 1 warning` or `No problems`. In
-   JSON the result is `{schema, ok, problems: [{code, message, path?, line?, subject?}], warnings}`.
+   project. [Output](commands.md#output-and-exit-status) gives the JSON fields.
 10. **Status** is a read-only report in plain text lines. What it finds does not change the exit code; a
     source that it could not read does, with exit 1 after the report. A store not created yet is no failure.
 11. **JSON output** is one compact line, camelCase, with `schema` first. A command whose output
     only a program reads has one format.
 12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`,
-    `--session NAME`, `--timeout DURATION` with a unit and `--instructions`, which prints only a
+    `--session NAME` and `--instructions`, which prints only a
     command's [instructions for agents](../design/coordination.md#output-for-agents). Usage shows a repeatable flag as
     `[--flag VALUE]...`, and help starts with lowercase `usage:`.
 
 `check` is static validation of configuration and files, with no network. A destructive bulk
-action needs an explicit `ADDRESS...` or `--all`. Nothing is interactive, and commands that
+action needs an explicit `ADDRESS...` or `--all`. The only question, at the start of a session, is whether a harness may trust a directory. Commands that
 rewrite or delete state act directly.
 
 There is no `migrate` command. A migration is a one-off script run in a planned offline window.

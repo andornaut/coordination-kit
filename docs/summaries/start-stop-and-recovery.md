@@ -35,10 +35,8 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 
 - `session start` trusts no directory without the user's yes. At a terminal it asks. An agent gets the directory
   and the command with `--trust PATH`, to run once the user agrees (wk-0020).
-- The kit cannot verify that an agent asked. It accepts that because the user often answers in the
-  agent's conversation ([directory trust](../design/architecture.md#directory-trust)).
-- Claude's trust dialog is answered only when it matches word for word. One that also lists hooks or
-  permissions stays for the user ([directory trust](../design/architecture.md#directory-trust)).
+- [Directory trust](../design/architecture.md#directory-trust) says what the yes covers and when a dialog stays
+  for the user.
 
 ### Stop
 
@@ -48,10 +46,8 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
   ([Pi sessions](../design/architecture.md#session-identity)), and a Pi Roam session is archived
   ([Pi Roam sessions](../design/architecture.md#pi-roam)).
 - The user decided to keep the setting `stopTimeoutSeconds` (wk-0038).
-- Before each signal the process is read again and must still have the same PID and start time
-  ([stopping a session](../design/architecture.md#stopping)).
-- Codex runs its turns in the app server, where they outlive the frontend, so `session stop` also interrupts the
-  turn there ([stopping a session](../design/architecture.md#stopping)).
+- [Stopping](../design/architecture.md#stopping) has the time limits, the check before each signal and the turns
+  of Codex.
 
 ### Restart
 
@@ -64,9 +60,3 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 - A session can restart itself (wk-0025) or stop itself ([session stop](../reference/commands.md#session-stop)). A
   detached process does it, because the command would end with the turn that runs it
   ([restarting a session](../design/architecture.md#stopping)).
-
-## Limits
-
-- Others can have to wait up to 90 seconds for the items of a stopped Codex session, because the app
-  server unloads the conversation later
-  ([stopping a session](../design/architecture.md#stopping)).

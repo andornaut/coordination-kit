@@ -4,7 +4,7 @@ Lets Pi Roam sessions take part in Coordination Kit roles. Each command of a ses
 gets `PI_ROAM_SESSION_ID`, the session's ID, so `coordination-kit` commands act as that session.
 The server part delivers each Coordination Kit wake of a session that joined a role to the session
 as an input. A Unix socket in the server's data folder, which only its user can open, lets
-the `address` commands create, list, name, archive and restore sessions. Coordination Kit ships this folder;
+Coordination Kit create, list, name, archive and restore sessions. Coordination Kit ships this folder;
 `coordination-kit harness extension pi-roam` prints its path. Install it with
 `pi-roam plugin install FOLDER --yes`. The server serves the root that holds the package's
 `node_modules`, or the absolute path that `COORDINATION_KIT_PI_ROAM_ROOT` names in the server's

@@ -57,9 +57,8 @@ ancestor that is a Codex session. The lineage comes from each thread's rollout
 when set, agrees. At most eight generations are walked, and only UUIDv7 thread IDs, whose creation
 time bounds the dated directory, are looked up.
 
-Coordination Kit sends its own reports as the reserved `coordination-kit/watchdog`. Both reserved
-identities are addresses of the `coordination-kit` project: no configuration or registry may declare or
-bind them, and neither can receive messages.
+Coordination Kit sends its own reports as the reserved `coordination-kit/watchdog`. No
+[reserved address](configuration.md#projects-and-roles) can receive messages.
 
 Wrong-target guards apply to session callers: `recipient-mismatch` for another role's message,
 `owner-mismatch` for another role's question or work item. The operator passes them, and its writes are
@@ -85,7 +84,8 @@ The committed journal is append-only.
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                                                        |
 | `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`, where `schema` is `1`.        |
 
-Events hold an address in a field named `crew`, or several in `crews`, and a project in `app` or `apps`.
+Events hold an address in a field named `crew`, or several in `crews`, `fromAddress` as `fromCrew`, and a
+project in `app` or `apps`. The `kind` of a `name.renamed` event is `app` for a project and `crew` for a role.
 
 Coordination Kit writes these kinds:
 
@@ -140,7 +140,8 @@ is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
 3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
    clears a wake that went to that session, and closes those sent with `--fyi` with one `msg.closed`
-   each in the same transaction. A read with nothing new writes nothing.
+   each in the same transaction. A read with nothing new and no wake to clear
+   writes nothing.
 4. The message stays open until a session of the role closes it with `msg close`.
 5. `session leave` records `session.left`: the open messages sent to that session alone close, the
    messages it had taken return to `sent`, and its pending questions pass
@@ -188,8 +189,9 @@ the running check. Each wake counts the messages offered to its session that its
 takes, less work notices no longer current. A command reports one wake: the first accepted, else
 the last attempted, else `none`. One adapter per harness delivers the wake:
 
-- Claude: the session's [wake file](messages.md#wake-files) advances by one, and the
-  [wake server](messages.md#wake-channel) serving the session announces it. When the session's
+- Claude, Pi and Pi Roam: the session's [wake file](messages.md#wake-files) advances by one, and the
+  [wake server](messages.md#wake-channel) or [Pi relay](messages.md#pi-wake-relay)
+  serving the session announces it. When the session's
   [wake server file](messages.md#channel-status-file) names a server that runs code other than the
   package installed at its `dist/cli.js` (the version in the `package.json` beside it, or the
   file's digest, differs), the wake is `refused` with `wake-server-stale` and the wake file is not
@@ -256,9 +258,8 @@ payloads.
 ### Wake failure reports
 
 Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
-refused wake except one withheld by the recipient's own pending question
-(`recipient-question-pending`) or a [workspace wake pause](#workspace-wake-pause)
-(`workspace-wake-paused`), which are expected to wait. When the streak reaches 3, the watchdog stores one message to the
+refused wake except those expected to wait: `recipient-question-pending`, `workspace-wake-paused`,
+`session-not-running` and `manual-inbox-required`. When the streak reaches 3, the watchdog stores one message to the
 [report recipient](configuration.md#wake-failure-reports), the default role of the project at `.`. It
 names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `address`, `wake` and `message` with
@@ -334,7 +335,7 @@ of the project. An absent store reads as empty.
 [`session join`](commands.md#session-join) runs at a session's startup or resume, unless `session start`
 joined the session. Each join appends `session.started`
 (address, session name, harness, conversation and CLI version, plus `replaced`, the previous
-conversation, after a `/clear` or a Codex reset). The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
+conversation, after a `/clear`, a Pi `/new` or a Codex reset). The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
 `work list`, `status ADDRESS` and the reasons of blocked items.
 
 ### Rebind after /clear
@@ -393,9 +394,8 @@ and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam s
 
 Owner, scope and decisions stay in the work file, `<project path>/docs/work/<id>.md` on its
 checkout's [default branch](configuration.md#remote-and-default-branch). The store holds each
-item's live progress, keyed by project ID and work ID. Commands take `PROJECT:WORK_ID`, or a bare ID in
-the project holding the working directory or the only project (`work-project-required` otherwise). See
-[work files](work-files.md).
+item's live progress, keyed by project ID and work ID. Commands name an item by a
+[work reference](work-files.md#work-references).
 
 The owner is the role that the work file's `role` names, else the project's default role; a `role` that names no role of the project is `owner-unresolved`. The owner or the
 operator writes (`owner-mismatch` otherwise). The work file is read from the checkout's local default
@@ -406,7 +406,7 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 | ------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | [`work take`](commands.md#work-take)       | `work.started`, `work.taken` | Status `proposed` or `approved` (`work-not-open`). The first take adds `work.started`. Another parent is `parent-conflict`. |
 | [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                              |
-| [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a registered role (`owner-unknown`).                                                    |
+| [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a configured role (`owner-unknown`).                                                    |
 | [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                      |
 | [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                        |
 
@@ -414,9 +414,11 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 `{repository, id, session}`. A take from another session, a drop and `session.left` move the
 assignee to the record's `previous`. `work sync` shares `work.started` without the session.
 
-Reasons and references are single lines and refused when secret-shaped (`text-secret`).
+A block reason is one line of at most 2000 characters (`reason-invalid`) and refused when secret-shaped
+(`text-secret`).
 
-A new block naming a role sends that role a notice, and a child that closes sends its open parent's
+A new block naming a role other than the caller's sends that role a notice when it
+has a session, and a child that closes sends its open parent's
 owner a message. Each links the item, `work:PROJECT:WORK_ID`. The notice of a block or an assignment also links its transition,
 `work-action:ACTION:UUID`, where `ACTION` is `blocked` or `taken` and `UUID` the end of the
 transition's key; a transition without such a key is `work-action-source-missing`. The transition

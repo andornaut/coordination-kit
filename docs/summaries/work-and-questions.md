@@ -33,8 +33,8 @@ at `.`.
   `owner-mismatch` (ck-0184).
 - A pending question holds back no work item. An item that must wait for the answer is blocked with
   `work block --reason` and cleared with `work unblock` (ck-0278 D2).
-- Question IDs default to `q-<role>-<n>`, one above the highest in the store. A retry that must not
-  open a second question passes the ID (ck-0018).
+- Question IDs default to `q-<address>-<n>`, with `-` for `/` and `_`, one above the highest in
+  the store. A retry that must not open a second question passes the ID (ck-0018).
 - `question answer` stores the exact answer, closes the question and prints the decision line for
   the agent to add. It never edits the work file, and repeating it prints the line again (ck-0254).
 - An answer without a work ID also closes the question (ck-0089). Its decision line has the

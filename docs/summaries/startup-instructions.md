@@ -29,8 +29,6 @@ Claude shows the text again. See [startup instructions](../design/architecture.m
 - The file of a conversation's instructions keeps its name when its text changes, because the `/clear` hook
   of a running Claude session reads it
   ([cleared sessions](../design/architecture.md#cleared-reset-and-new-conversations)).
-- Each message has a key, so that a repeated send does not arrive twice
-  ([Coordination Kit interface](../design/architecture.md#source-layers)).
 - The instructions go only to a live, verified session that runs with the configured settings
   ([session instruct](../reference/commands.md#session-instruct)).
 
@@ -39,7 +37,7 @@ Claude shows the text again. See [startup instructions](../design/architecture.m
 - The others are not told that a session left its role until their next startup message, such as at the
   next `session start` of the role (wk-0035).
 - After Claude's or Vibe's `/clear` or Pi's `/new`, a session has no last message to compare with, so
-  `session start` does not tell it of a changed role (`crewChanged` in
+  `session start` does not tell it of a changed role (`sessionsChanged` in
   [`src/launch/instructions/startupMessage.ts`](../../src/launch/instructions/startupMessage.ts)).
 - Vibe after `/clear` and Pi after `/new` do not get the startup instructions again until the next launch or
   `session instruct`. The hook that shows them is only for Claude (`writeLaunchSettings` in

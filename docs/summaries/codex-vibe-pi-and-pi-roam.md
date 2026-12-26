@@ -35,8 +35,6 @@ plugin API (wk-0022). Session groups are in
 
 ### Pi
 
-- Pi overwrites its command line, so only the proof of Coordination Kit's extension verifies it. That
-  extension also delivers the wakes ([Pi sessions](../design/architecture.md#session-identity)).
 - The kit chooses the session ID and name of Pi at the launch. As for Claude and Codex, the user
   agrees before a project is trusted (wk-0022).
 
@@ -62,7 +60,5 @@ plugin API (wk-0022). Session groups are in
 - Vibe has no transport for wakes, so its sessions collect their messages themselves (wk-0012).
 - Vibe was tested only offline, without model traffic (wk-0012). The live test of several sessions in a
   role left out Vibe and the turns of Codex (wk-0020).
-- After `/fork` or `/clone`, a Pi pane runs a conversation that belongs to no role and is blocked. `session stop`
-  and `session start` return to the session's own ([Pi sessions](../design/architecture.md#session-identity)).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`
   ([permission mode](../reference/configuration.md#permission-mode)).

@@ -6,7 +6,7 @@ updated: 2026-12-26
 
 ## Current state
 
-Coordination Kit has what was Workspace Kit in `src/launch/` (ck-0287). Delivery Kit is an optional add-on. The kit
+`src/launch/` runs the sessions (ck-0287). Delivery Kit is an optional add-on. The kit
 runs the Delivery Kit CLI that is installed at the root and asks for JSON reports. When delivery is configured, it
 reports the runner, and with `launch.delivery.managed` it also starts and stops it.
 See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/delivery.md).
@@ -15,9 +15,7 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 
 ### Launch layer
 
-- `src/launch/` is used only through its entry module, and gets joins, messages, wakes and work through one typed
-  interface that the commands supply. ESLint enforces both ([source layers](../design/architecture.md#source-layers)).
-- Its commands act as the operator, not as the calling session (ck-0287).
+- The commands of `src/launch/` act as the operator, not as the calling session (ck-0287).
 
 ### Delivery Kit
 
@@ -32,13 +30,9 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
   [`src/launch/delivery/deliveryRunner.ts`](../../src/launch/delivery/deliveryRunner.ts)).
 - Only a `session start` without ADDRESS or `--session`, `session stop --all` and `session restart --all` start or
   stop a managed runner ([delivery](../guides/delivery.md#who-does-what)).
-- The runner gets no SSH agent from the caller, so its pushes use the SSH configuration of the repository
-  ([boundaries](../design/architecture.md#boundaries)).
 
 ### Wakes
 
-- `session stop --all` pauses the wakes, and the next `session start` that verifies every selected session, and the
-  runner when it manages it, resumes them ([wakes](../design/architecture.md#wakes)).
 - A wake server replaces itself after an install (wk-0018). `status` reports one that was not replaced as
   `wake-server-stale` ([stale wake server](../reference/messages.md#stale-wake-server)).
 

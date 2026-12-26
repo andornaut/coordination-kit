@@ -19,8 +19,8 @@
 | Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup --session NAME`              |
 | Finish the start of a session that did not reach its working directory | `coordination-kit session start --session NAME`                |
 
-Each harness has a tmux session, such as `claude-my-project`, with one window for each of its sessions.
-`session start` prints how to open it.
+Each harness except Pi Roam has a tmux session, such as `claude-my-project`, with one window for each of its
+sessions. `session start` prints how to open it. Pi Roam sessions are on the page of its server.
 
 ## Steps that need you
 

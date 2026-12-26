@@ -118,27 +118,29 @@ and 1 for a transient failure before the message is stored, such as `journal-bus
 `registry-unavailable`, which a retry may clear. A wake that fails after that does not change the
 exit status: `wake.status` is `failed`.
 
-The refusal codes for exit 3 are:
+The refusal codes for exit 3 include:
 
-| Code                         | Cause                                                                        |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unknown`          | `--to` names an unknown project or role.                                     |
-| `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.              |
-| `session-unknown`            | `--session` names no session.                                                |
-| `session-missing`            | The role has no session of `--harness`.                                      |
-| `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project.    |
-| `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
-| `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
-| `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
-| `empty-body`                 | The body file is empty.                                                      |
-| `body-encoding-invalid`      | The body file is not valid UTF-8.                                            |
-| `body-too-large`             | The body is larger than 1 MiB.                                               |
-| `body-secret`                | The body matches a secret shape.                                             |
-| `link-invalid`               | A link kind or reference is malformed.                                       |
-| `registry-role-unconfigured` | The registry has an address the configuration no longer declares.            |
-| `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                |
-| `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.       |
-| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.        |
+| Code                         | Cause                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `recipient-unknown`          | `--to` names an unknown project or role.                                      |
+| `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.               |
+| `project-unknown`            | `--to PROJECT:WORK_ID` names a project that is not configured.                |
+| `owner-unresolved`           | The `role` in that item's work file names no role of its project.             |
+| `session-unknown`            | `--session` names no session.                                                 |
+| `session-missing`            | The role has no session of `--harness`.                                       |
+| `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project.     |
+| `caller-unbound`             | Without `--from`, the session matches no registered role.                     |
+| `caller-ambiguous`           | Without `--from`, the environment has the session variables of two harnesses. |
+| `id-conflict`                | The key's message ID is stored for another recipient or sender.               |
+| `empty-body`                 | The body file is empty.                                                       |
+| `body-encoding-invalid`      | The body file is not valid UTF-8.                                             |
+| `body-too-large`             | The body is larger than 1 MiB.                                                |
+| `body-secret`                | The body matches a secret shape.                                              |
+| `link-invalid`               | A link kind or reference is malformed.                                        |
+| `registry-role-unconfigured` | The registry has an address the configuration no longer declares.             |
+| `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                 |
+| `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.        |
+| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.         |
 
 A runner without a session sends as its own address, configured or not:
 
@@ -190,8 +192,9 @@ An answer wakes each session of the role that has messages offered to it.
 
 `msg send` wakes the role. A wake outcome never changes message state. A send with `--session`
 wakes that session alone; any other wakes each session of the role that has messages offered to
-it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a Claude session writes its [wake file](#wake-files), which its
-[wake server](#wake-channel) announces. A wake for a Codex session goes
+it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a
+Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which its
+[wake server](#wake-channel) or [relay](#pi-wake-relay) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the
 conversation's queue. Both carry the same notice, text format
 `action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
@@ -313,8 +316,8 @@ outstanding for the next server while its messages wait, and is no problem in
 
 When it finds its session, the server writes `.coordination-kit/wake/<name>.server.json`, and
 rewrites it when the session's role or conversation changes. A failed write never stops the
-server. While the recorded process runs and its command line is still the recorded server's, the
-session [runs](commands.md#sessions) for Claude.
+server. While the recorded process runs and its command line is still the recorded server's, a
+Claude, Pi or Pi Roam session [runs](commands.md#sessions).
 
 One server serves a session. A server that finds the file naming another process's live server, for
 example after the user resumed an older conversation of the session, neither writes the file nor
@@ -370,8 +373,8 @@ session whose latest wake was refused this way under `staleServers`. Reconnect t
 <a id="pi-wake-relay"></a>
 
 Pi and Pi Roam sessions read wakes through [`wake stream`](commands.md#wake-stream), which
-works as a wake server whose notifications are JSON lines on stdout. Its parent puts each line's
-`text` in front of the session as a user message, which starts a turn when the session is idle and
+works as a wake server that polls every 2 seconds and whose notifications are JSON lines on
+stdout. Its parent puts each line's `text` in front of the session as a user message, which starts a turn when the session is idle and
 steers a running one, so the agent sees it at its next step, and ends the relay by closing its stdin, also by ending.
 
 - Pi: the extension at `harness extension pi` starts one relay for the current session at each

@@ -186,7 +186,7 @@ export const SPECS = {
       "start the sessions of every role, or of the projects (PROJECT) and roles (PROJECT/ROLE) named, in tmux " +
       "and resume their conversations, or keep those that run; --harness starts only its sessions " +
       "and creates one in each role that has none; --trust agrees that the harness trusts a " +
-      "directory; without a selection it also starts a managed delivery runner",
+      "directory; without ADDRESS or --session it also starts a managed delivery runner",
     values: { harness: HARNESS_NAMES, session: "NAME", trust: "PATH" },
   },
   "session stop": {

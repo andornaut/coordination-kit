@@ -99,9 +99,9 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 neither `workfiles/` nor, through a type, anything above it. It gets joins, messages, wakes and work through the
 `Coordination` interface of `launch/coordination.ts`, whose implementation is in `commands/launch/`.
 
-Only `bin.ts`, `cli.ts` and `commands/` read the process environment, the wall clock and the
-host name; the layers below take them as explicit leading parameters or context fields. The wait for
-CI in `work/ci.ts` alone defaults to the wall clock.
+Only `bin.ts`, `cli.ts` and `commands/` read the host name, and only they and `launch/` the process
+environment and the wall clock; the other layers take them as explicit leading parameters or context
+fields. The wait for CI in `work/ci.ts` alone defaults to the wall clock.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
@@ -111,7 +111,7 @@ record families live under `messages/`, `decisions/`, `sessions/` and `work-reco
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
 I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the
-wake channel, `launch/` the session commands, `project/` holds `init` and `project add`, and `store/` groups the message, question, session and
+wake channel, `launch/` the session commands, `setup/` holds `init` and `project add`, and `store/` groups the message, question, session and
 store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 

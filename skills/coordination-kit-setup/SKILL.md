@@ -64,7 +64,8 @@ covers steps 4 and 5, but not folder trust or a remote repository.
 
 1. For a new project, create the folder, run `git init -b main`, add a `README.md` with one line on its purpose, and
    commit it.
-2. In the project that holds the workspace, unless it has the kit already:
+2. In the project that holds the workspace, unless it has the kit already, add the lines `/.*-kit/` and
+   `/node_modules/` to `.gitignore` where they are missing. Then run:
 
    ```sh
    npm install --save-dev --ignore-scripts \
@@ -72,9 +73,8 @@ covers steps 4 and 5, but not folder trust or a remote repository.
    npx --no-install coordination-kit init
    ```
 
-   `init` refuses with `state-not-ignored` until `.gitignore` has the lines that it names, normally `/.*-kit/`
-   and `/node_modules/`. Add them and run it again. For several roles from the start, add `--role build --role review`.
-   The first is the default, which gets the messages that name only the project.
+   For several roles from the start, add `--role build --role review` to `init`. The first is the default, which
+   gets the messages that name only the project.
 
 3. For each further project, `npx --no-install coordination-kit project add PATH`, with the same `--role` options. If it
    refuses with `project-root-conflict`, the project is in another workspace. Ask the user before you add `--move`, which
@@ -88,8 +88,8 @@ covers steps 4 and 5, but not folder trust or a remote repository.
 7. Run `npx --no-install coordination-kit check`. `remote-missing` is no obstacle: only publishing needs a Git remote.
    Offer to create one, and do so only if the user agrees and says whether it is private. For `branch-unresolved`, run
    the command that the message names. Fix any other problem first; its message names the fix.
-8. Commit the files that the commands list and your edits, each in its own repository. Commit nothing else, and do not
-   push.
+8. Commit the files that the commands list, `package.json`, `package-lock.json`, `.gitignore` and your edits, each
+   in its own repository. Commit nothing else, and do not push.
 
 Write no other settings by hand when a command does it.
 
@@ -140,11 +140,8 @@ checked delivery.
    npx --no-install coordination-kit session restart --all
    ```
 
-   When `init` refuses the configuration with `config-invalid`, the release changed its format, and nothing was changed.
-   The change is in that release's `docs/reference/configuration.md` and its work file. Convert the configuration, commit
-   it and run `init` again.
-
-   If `init` refuses for another reason or fails, report the reason as it is. It leaves Delivery Kit alone, so it fails when the release
-   needs a newer one.
+   For a changed configuration format, a managed delivery runner, a newer Delivery Kit or Pi Roam, follow
+   [Upgrade](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/operations.md#upgrade). If `init`
+   refuses or fails for another reason, report the reason as it is.
 
 3. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.

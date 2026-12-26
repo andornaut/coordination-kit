@@ -138,8 +138,8 @@ A journal that cannot be read refuses with `journal-corrupt` or `journal-chain-b
 Its conversations stay in their harnesses, and its work files and instructions in its checkout.
 
 1. Run `coordination-kit session stop PROJECT`.
-2. When Delivery Kit delivers the project, follow its
-   [Remove a project](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-a-project), and
+2. When Delivery Kit delivers the project, follow the removal steps in its
+   [operations guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md), and
    remove the project's addresses from `launch.delivery.notify`.
 3. From a plain shell, run [`coordination-kit project remove PROJECT`](../reference/commands.md#project-remove). It refuses while the
    project has started work and says how to clear each item. Settle the open questions and messages that it lists.
@@ -181,9 +181,9 @@ parent, blocks and finish of each item. Sessions, assignments, messages and bloc
 Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
 branch first. When sync exits 1, unrelated items synced, and it lists the others:
 
-- **`Conflict in`**: both sides changed the item. Settle it with `work sync --resolve ID=published`, which takes the
-  published entries, or `ID=local`, which publishes this clone's form.
-- **`Not synced`**: the work file breaks a rule of `check` or differs from the journal. Fix the file, or pull the
+- **`work-journal-conflict`**: both sides changed the item. Settle it with
+  `work sync --resolve ID=published`, which takes the published entries, or `ID=local`, which publishes this clone's form.
+- **`not synced`**: the work file breaks a rule of `check` or differs from the journal. Fix the file, or pull the
   default branch, and sync again.
 
 A clone that refuses with `work-journal-diverged` saw a different tip, or the branch was rewritten: restore the accepted

@@ -10,10 +10,10 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
   Pi Roam plugin folder, are loaded by Pi and Pi Roam, not by the kit. They run `dist/cli.js`,
   which stays the only runtime entry point of the kit itself, and `harness extension` prints their
   paths.
-- **Packaged contents.** The npm package ships `dist/`, the harness files, the README, the guides and reference docs,
-  the design summaries, `LICENSE` and `SOURCE_COMMIT`. It ships no skills; the one of the repository only guides the setup. Work files are not
-  packaged, so packaged docs link to them by their repository URL, and lint checks the packaged
-  docs against `package.json` `files`.
+- **Packaged contents.** The npm package ships `dist/`, the harness files, the README, the guides and reference
+  docs, the design pages other than the simplification policy, `LICENSE` and `SOURCE_COMMIT`. It ships no
+  skills; the one of the repository only guides the setup. Work files are not packaged, so packaged docs link to
+  them by their repository URL, and lint checks the packaged docs against `package.json` `files`.
 - **Isolated checks.** The `make` targets run the checks in stock containers with a Git-selected
   snapshot of the checkout mounted read-only. CI runs the same `make` targets, and a
   docs-only change runs lint alone.

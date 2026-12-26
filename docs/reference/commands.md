@@ -1,7 +1,6 @@
 # Commands
 
-Coordination Kit follows the shared [CLI principles](cli.md): one grammar, the same global
-options, output and error format, and one vocabulary across the kits.
+The commands follow the [CLI principles](cli.md), which also define the terms.
 
 `coordination-kit --help` shows examples and the topics. `coordination-kit help work` lists a
 topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
@@ -57,8 +56,6 @@ their value as `--NAME VALUE` or `--NAME=VALUE`.
 | `-h`, `--help`        | The help of the command or topic the other words name.                         |
 | `--version`           | The version; with `--format json`, `{schema, version, interface, distSha256}`. |
 
-`--format` takes only `text` or `json`; any other value is a usage error. `help [WORDS...]` prints the help the words name.
-
 ### Root
 
 Every command reads one root: the directory holding `coordination-kit.json`. It is the first of:
@@ -106,7 +103,7 @@ command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 
 `VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
-are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
+are `caller-unbound`; a simultaneous session ID of another harness is `caller-ambiguous`. A wake whose
 target is a Vibe session, or a Claude session without a wake server, is `refused` with
 `manual-inbox-required` when the other guards clear. Pending messages
 remain in the inbox.
@@ -158,23 +155,23 @@ this reference are those of the JSON. The commands whose output a program reads 
 ignore `--format`: [wake serve](#wake-serve), [wake stream](#wake-stream) and
 [harness extension](#harness-extension).
 
-The validation result of [check](#check) reports
-`{schema, ok, problems, warnings}` plus their own facts. `problems` and `warnings` are lists of
-`{code, message, path?, line?, subject?}`: `subject` is the project or address concerned, `path` is
-relative to that project's directory, or to the root without a subject, and `line` is 1-based. A
+A report's `problems` and `warnings` are lists of `{code, message, path?, line?, subject?}`: `subject` is what
+the problem concerns, such as a project, address or session, `path` is relative to the directory of a project
+that is the subject, and `line` is 1-based. A
 problem fails the result and a warning does not. In text each is one line,
 `error: SUBJECT: MESSAGE (CODE)` or `warning: SUBJECT: MESSAGE (CODE)`, where `SUBJECT` is the most
 specific thing to fix: a file as `PROJECT:PATH` or `PROJECT:PATH:LINE`, else the session, address or project. The
-report ends with one count line, such as `2 problems, 1 warning in 12 work files of ops` or
+text of [check](#check) ends with one count line, such as `2 problems, 1 warning in 12 work files of ops` or
 `No problems in 12 work files of ops`.
 
 Stdout carries the answer to what was asked and stderr says why a command did not do it; nothing
-prints on both. Every command follows one exit status rule:
+prints on both. With `--format json` the causes that a report names are in its JSON alone. Every command
+follows one exit status rule:
 
 | Exit | Meaning                                                                                      | Stderr                                                                       |
 | ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 0    | Success.                                                                                     | Nothing.                                                                     |
-| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                                     |
+| 0    | Success.                                                                                     | Nothing, or warnings.                                                        |
+| 1    | The command ran and reports problems.                                                        | Nothing, or for a command that acts the problems as text.                    |
 | 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.          |
 | 2    | A usage error: bad arguments, a malformed value, an unknown option.                          | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`. |
 | 3    | A refusal: the command will not do this as asked.                                            | `coordination-kit: REASON (CODE)`, or `coordination-kit: CODE`.              |
@@ -187,29 +184,27 @@ adds `project` and `blockers`, and `msg close` of several messages adds the `id`
 Usage errors and exit 1 failures are text in both formats. A usage error names the option or
 argument, never a value: `unknown option --x`, `WORK is required`.
 
-Commands whose normal result can be negative print their report and exit 1 with nothing on
-stderr: [check](#check) with problems,
-[work close](#work-close) with CI runs that have not passed, and
-[summary close](#summary-close) with problems,
-[work sync](#work-sync) with conflicting or invalid items, and each
-[work transition](#sync-after-a-transition) whose sync needs handling. [status](#status) exits 1 when it could not read a source, which its report names. [work list](#work-list)
+Commands whose normal result can be negative print their report and exit 1. [check](#check) and
+[summary close](#summary-close) name their problems on stdout. [work close](#work-close) with CI runs that have
+not passed, [work sync](#work-sync) with conflicting or invalid items and each
+[work transition](#sync-after-a-transition) whose sync needs handling name theirs as text on stderr. [status](#status) exits 1 when it could not read a source, which its report names. [work list](#work-list)
 prints its report, then fails when a source could not be read. The commands that
 [run sessions](#run-sessions) print what they did on stdout, their problems and warnings as text on stderr,
-and exit 1 with problems. Retry only a transient exit 1, which prints on stderr.
+and exit 1 with problems. Retry only a transient exit 1.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                            | Cause                                                                        |
-| ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| `journal-busy`                                  | The store is locked by another writer.                                       |
-| `work-sync-busy`, `work-local-changed`          | Another sync holds the project's sync lock, or work was recorded during one. |
-| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.                  |
-| `project-git-failed`                            | Git could not read a project's checkout; `reason` names the failure.         |
-| `config-conflict`                               | `coordination-kit.json` changed during a command that changes it.            |
-| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                              |
-| `work-remote-unreachable`                       | `work sync` could not reach the remote.                                      |
-| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                     |
-| `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.              |
+| Code                                            | Cause                                                                |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| `journal-busy`                                  | The store is locked by another writer.                               |
+| `work-sync-busy`, `work-local-changed`          | Another sync of the workspace runs, or work was recorded during one. |
+| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.          |
+| `project-git-failed`                            | Git could not read a project's checkout; `reason` names the failure. |
+| `config-conflict`                               | `coordination-kit.json` changed during a command that changes it.    |
+| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                      |
+| `work-remote-unreachable`                       | `work sync` could not reach the remote.                              |
+| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.             |
+| `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.      |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` names its expected path),
@@ -304,16 +299,17 @@ for a workspace of one project and for one of several:
 `kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. An `action` is `create`, `update`, `preserve` or
 `preserve-tracked`. `unavailable` names each project whose checkout cannot be read, where nothing is written.
 
-| Refusal                    | Meaning                                                                                                               |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `checkout-not-primary`     | The folder is a linked worktree or not the top of a checkout.                                                         |
-| `state-not-ignored`        | Git does not ignore a folder that the kit needs. The reason has the lines for `.gitignore`, which `init` never edits. |
-| `state-dir-tracked`        | Git tracks files of `.coordination-kit/`.                                                                             |
-| `instructions-not-ignored` | A `.gitignore` rule overrides the exclude line of `AGENTS.md`.                                                        |
-| `project-root-conflict`    | The repository is a project of another workspace. Run [`project remove`](#project-remove) there first.                |
-| `init-config-conflict`     | The options differ from the configuration, or it changed during the command.                                          |
-| `registry-without-config`  | The state folder has a registry, but `coordination-kit.json` is gone.                                                 |
-| `path-conflict`            | A file or folder that the kit needs exists as something else.                                                         |
+| Refusal                        | Meaning                                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `checkout-not-primary`         | The folder is a linked worktree or not the top of a checkout.                                                         |
+| `state-not-ignored`            | Git does not ignore a folder that the kit needs. The reason has the lines for `.gitignore`, which `init` never edits. |
+| `state-dir-tracked`            | Git tracks files of `.coordination-kit/`.                                                                             |
+| `instructions-not-ignored`     | A `.gitignore` rule overrides the exclude line of `AGENTS.md`.                                                        |
+| `project-root-conflict`        | The repository is a project of another workspace. Run [`project remove`](#project-remove) there first.                |
+| `init-config-conflict`         | The options differ from the configuration, or it changed during the command.                                          |
+| `registry-without-config`      | The state folder has a registry, but `coordination-kit.json` is gone.                                                 |
+| `instructions-markers-invalid` | `AGENTS.md` lacks a single ordered pair of section markers, or another managed section overlaps them.                 |
+| `path-conflict`                | A file or folder that the kit needs exists as something else.                                                         |
 
 #### Upgrade
 
@@ -346,13 +342,13 @@ warning, then the count line. The JSON is
 ```text
 {schema, ok,
  projects:     [{project, path, checkout, workItems}],
- problems: [{code, message, path, line?, subject}],
- warnings: [{code, message, path, subject}]}
+ problems: [{code, message, path?, line?, subject?}],
+ warnings: [{code, message, path?, subject?}]}
 ```
 
 and exits 1 when there is any problem, 2 on a usage error. `checkout` is the absolute path of the
-checkout the project's files were read from, null when the checkout cannot be read. Each problem's
-`subject` is its project ID and its `path` is relative to that project. The work-file rules and their
+checkout the project's files were read from, null when the checkout cannot be read. The
+`subject` of a project's problem is its ID, and its `path` is relative to that project. The work-file rules and their
 codes are in [work files](work-files.md#check). A project checkout that cannot be read is
 `project-unavailable`. `warnings` names each [size limit of the summaries](work-files.md#summaries) that
 is close, and each checkout without a Git remote as `remote-missing`; a warning does not change `ok`
@@ -378,7 +374,8 @@ fix it. See [work files](work-files.md) and
 
 ```text
 coordination-kit project add PATH... [--project ID] [--name NAME] [--short SHORT] [--role ROLE]...
-coordination-kit project add [PATH...] --move [--workspace PATH]
+coordination-kit project add PATH... --move
+coordination-kit project add --move --workspace PATH
 ```
 
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
@@ -386,7 +383,8 @@ Adds the repository at each PATH, the top of a primary Git checkout, to the work
 what `init` creates in the root's, with the [workspace link](configuration.md#one-workspace-per-project) to the workspace.
 Only the operator or a session of the project at `.` may run it. It works while sessions run, and commits nothing.
 
-One that is here already changes nothing. The JSON is
+One that is here already changes nothing, and options that differ from its settings are
+`init-config-conflict`. The JSON is
 `{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next}`, where `files` lists
 what it did with each file, `commit` the files to commit, `next` the commands to run, and `moved` is null without `--move`.
 
@@ -417,7 +415,7 @@ copied, instructions, unavailable, history, config, removedConfig, next, resumed
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `session-running`       | A session of the projects runs, or that cannot be told.                                                              |
 | `move-blocked`          | A project cannot leave alone, as when it shares a checkout with one that stays or `launch.delivery.notify` names it. |
-| `move-pending`          | An earlier move is unfinished. The reason has the command that finishes it.                                          |
+| `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.          |
 | `move-same-workspace`   | The projects are in this workspace already.                                                                          |
 | `name-taken`            | A project here has the ID or short name, or had it.                                                                  |
 | `session-name-taken`    | A session here has the name.                                                                                         |
@@ -435,11 +433,11 @@ workspace with its open state, use [`project add --move`](#projects-of-another-w
 It removes:
 
 - The state directory: the project's sessions' wake files, wake server files and wake locks.
+- The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 - The registry: the project's sessions.
 - `coordination-kit.json`: the project's entry.
-- The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 
-It writes them in that order, so a run that stops in between leaves a valid root, and running it
+It removes them in that order, so a run that stops in between leaves a valid root, and running it
 again finishes the removal. The project's history stays in the journal and reads as before;
 [work list](#work-list) lists only its started, unfinished records while it is not configured,
 and a send to it is refused with `recipient-unknown`, as for any address the configuration
@@ -501,12 +499,13 @@ coordination-kit project transfer ADDRESS... --harness claude|codex|pi|pi-roam|v
 ```
 
 Makes the session of that harness the lead at each address, and of every role of a `PROJECT`. Where the harness has
-no session, it creates and starts one, and a stopped one is started, as [`session start`](#session-start)
-does. The former lead keeps running and comes next after the new one. What a session took, its items and its
+no session, it creates and starts one, as [`session start`](#session-start) does. A stopped session leads
+without being started. The former lead keeps running and comes next after the new one. What a session took, its items and its
 questions stay with it, and the messages that no session has taken go to the new lead, which is woken for
 them.
 
-The JSON is that of `session start` plus `roles: [{address, lead, harness, previous}]`, where `previous`
+The JSON is `{schema, roles: [{address, lead, harness, previous}]}`, with the fields of `session start` when it
+started a session, where `previous`
 equals `lead` when that session led already. A lead that stays as it was, because the new session is not live,
 is the problem `lead-not-changed`. `registry-conflict` means that the registry changed meanwhile; run the
 command again.
@@ -524,7 +523,7 @@ and the markers of its Vibe sessions follow the rename.
 - The unnamed role of a project without `roles` becomes `PROJECT/main`: `roles` becomes `["main", NEW]` with
   `defaultRole` `main`, and the registry and the store's history follow as in a
   [role rename](#project-rename-and-role-rename). Its work files have no `role`, so they belong to `main`.
-  `PROJECT/main` as `NEW` is `role-exists`.
+  `PROJECT/main` as `NEW` is `role-exists`, and `name-taken` when the store has history under that name.
 - A role the project already has is `role-exists`, and a project the configuration does not name
   `project-unknown`. The operator or a session of the project may add; another session is refused with
   `caller-unauthorized`, whose `reason` starts `role add is not authorized`. `PROJECT` without a role name is a usage
@@ -569,7 +568,7 @@ never configured again.
 - `project rename` with `PROJECT/ROLE`, `role rename` without, two roles of different projects and `OLD` equal
   to `NEW` are usage errors.
 - Refusals (exit 3), before anything is written: `name-reserved`, either name is
-  `coordination-kit/operator` or `coordination-kit/watchdog`; `project-unknown` or `address-unknown`, `OLD` is not
+  a [reserved address](configuration.md#roles); `project-unknown` or `address-unknown`, `OLD` is not
   configured, or was renamed to another name; `name-taken` with `NEW` as `reason`, `NEW`
   is configured, is a former name or owned work records, questions, received messages or sessions
   in the store, as a [removed](#project-remove) project did; `session-name-taken` with the
@@ -806,18 +805,18 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 
 `session start`, `stop`, `restart` and `regroup` hold one lock. Each waits up to 10 seconds for another and then
 fails. Their reports, in JSON, have `ok`, `sessions`, `problems`, `warnings` and the fields below. `ok` is true
-when `problems` is empty. A session is `{name, address, harness, state, pane?, tmuxSession, group}` with what
-the command did as `action`.
+when `problems` is empty. Each session has its `name` and `harness`. `start` and `restart` add `address`, `state`,
+`pane?`, `tmuxSession`, `group` and what they did as `action`; `stop` and `regroup` add the fields below.
 
-When the selection has the session that runs the command, a detached process in the tmux server does the work
-after its turn. The `state` is then `scheduled`, `detachedOutput` names the file with the output, and
-[`status`](#status) shows the outcome.
+When `stop`, `restart` or `regroup` selects the session that runs the command, a detached process in the tmux
+server does the work after its turn. The `state`, or for `regroup` the `action`, is then `scheduled`,
+`detachedOutput` names the file with the output, and [`status`](#status) shows the outcome.
 
 ### session start
 
 ```text
 coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
-coordination-kit session start [ADDRESS...] --session NAME... [--trust PATH]...
+coordination-kit session start [ADDRESS...] --session NAME [--session NAME]... [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
@@ -842,7 +841,7 @@ The report adds `runner`, `{action: kept | started | blocked, reason?}` or null 
 directory, with any skills and plugins in it. When Claude, Codex or Pi does not trust a directory, `session start`
 asks in a terminal, and only `y` or `yes` agrees. Without a terminal the session is not started, and
 `directory-not-trusted` gives the command to run once the user agrees. A PATH that no selected session uses is
-a usage error. Vibe and Pi Roam ask nothing.
+refused with `trust-unused`. Vibe and Pi Roam ask nothing.
 
 Each launched Claude pane is watched for up to 60 seconds. The kit confirms Claude's development-channels
 warning when it names exactly the `coordination-kit` server; any other prompt blocks the session until the
@@ -1110,7 +1109,7 @@ Body:
     The whole body, each line indented by four spaces.
 
 Other open messages of the role:
-00000000-0000-4000-8000-000000000002 from release-runner, taken by dashboard-builder-2
+00000000-0000-4000-8000-000000000002 from release-runner, taken by dashboard-builder-codex
 
 Next, once handled: msg close 00000000-0000-4000-8000-000000000001
 ```
@@ -1122,7 +1121,7 @@ exact body. `Item` is the item the message was sent to and `Links` its links. A 
 registered session of this root reads `From: SESSION of ADDRESS`, or the one name both have, followed
 by `Reply: msg send --session SESSION --body TEXT`. A message from a session of another workspace
 reads `From: SESSION of ADDRESS in PATH`, followed by `Reply: msg send --workspace PATH --session
-SESSION --body TEXT`. A message stored before release 30.2.0 names the role alone in both lines. One
+SESSION --body TEXT`. A message that records no session names the role alone in both lines. One
 from a session whose role is unknown reads `From: unknown session in PATH` and the reply with `--to
 ADDRESS` for a role to name there.
 
@@ -1200,8 +1199,8 @@ coordination-kit question answer ID [--work [PROJECT:]WORK_ID] --text TEXT
 
 Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
 belong to the question role's project (`work-project-mismatch`). On success it attempts one wake of the
-question's role, aimed at the session that asked, else the lead. When an answer fails, the text
-says whether the question is still pending.
+question's role, aimed at the session that asked, else the lead. When an answer fails and the question is
+still pending, the text says so.
 
 The JSON is `{schema: 2, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
@@ -1360,9 +1359,8 @@ as [work files](work-files.md#new-items) describes. It writes no other file and 
 commit the file and land the commit, and the item exists once the file is on the default branch.
 The file is
 `status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
-`--approved "user, 2026-12-18"`. `--role` takes one role of the item's project, `PROJECT/ROLE`, or `PROJECT`
-for its default role; another value is `project-owner-unconfigured`. Without `--role` the item's role
-is the project's default role.
+`--approved "user, 2026-12-18"`. `--role` takes the name of a role of the item's project, by default its default
+role; a name that is no role of the project is `project-owner-unconfigured`.
 An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
 [summaries](#summaries) on the default branch cover is `work-exists`. An invalid index of those
@@ -1396,8 +1394,7 @@ is `parent-conflict`.
 An item another session has is `work-taken`, whose `reason` names that session, while that session
 runs, and `work-assignee-unknown` when that cannot be told. An item whose session does not run is
 taken over, and the session that has an item may give it away with `--session`. `--reassign` takes
-it in every case. The session that had it moves to `previous`, and the next `session join` or `role
-check` of that session lists the item under `lost`.
+it in every case. The session that had it moves to `previous`, and the next `session join` of that session lists the item under `lost`.
 
 `--session NAME` assigns the item to the named session of the owner role, for the operator, a
 session of that role or one of the project at `.` (`caller-unauthorized`). A session given an item by
@@ -1527,7 +1524,7 @@ The JSON is `{schema, repository, items, tip, newJournal, conflicts, invalid, re
   (`work-file-mismatch`), and an item that depends on one of these or on a conflict
   (`work-parent-conflict`). Such an item imports nothing and is not published.
 
-`conflicts` and `invalid` exit 1 when nonempty, with nothing on stderr; the other items synced.
+`conflicts` and `invalid` exit 1 when nonempty; the other items synced.
 
 A work item exists only while its work file is on the default branch: sync neither publishes nor
 imports an item without one, and does not report it. A published item stays published, and a
@@ -1579,7 +1576,7 @@ A retry clears these transient failures, which exit 1:
   host, a refused, reset, closed or timed-out connection, an unreachable network, an HTTP 5xx
   response or a transfer cut short.
 - `work-push-unconfirmed`: the branch kept moving through three attempts to fetch, reconcile and push.
-- `work-sync-busy` and `journal-busy`: another process holds the project's sync lock or the store.
+- `work-sync-busy` and `journal-busy`: another process holds the workspace's sync lock or the store.
 - `work-local-changed`: another command recorded work while the sync ran.
 
 These need handling and exit 3:
