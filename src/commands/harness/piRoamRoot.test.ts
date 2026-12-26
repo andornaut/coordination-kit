@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { hasSession, rootCli, workspaceRoot } from "../../../extensions/pi-roam/
 import { writeLink } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
 
-it("finds the workspace of each Pi Roam session from the session's folder", () => {
+it("finds same and different real roots, with null only for confirmed absence", () => {
   const base = scratchDirectory("coordination-kit-pi-roam-root-");
   const [one, two, project] = ["one", "two", "project"].map((name) => join(base, name));
   for (const folder of [join(one!, "ada"), two!, join(project!, "src")]) {
@@ -18,12 +18,62 @@ it("finds the workspace of each Pi Roam session from the session's folder", () =
   writeLink(project!, two!);
   expect(workspaceRoot(join(one!, "ada"))).toBe(one);
   expect(workspaceRoot(join(project!, "src"))).toBe(two);
+  expect(workspaceRoot(join(one!, "ada"))).not.toBe(workspaceRoot(join(project!, "src")));
   expect(workspaceRoot(base)).toBeNull();
-  // A root that disappeared, and a link that cannot be read.
+  // A missing configuration or linked directory is confirmed absence, not a failed lookup.
   rmSync(join(two!, "coordination-kit.json"));
   expect(workspaceRoot(project!)).toBeNull();
-  writeFileSync(join(project!, ".coordination-kit", "workspace.json"), "{");
+  rmSync(two!, { recursive: true });
   expect(workspaceRoot(project!)).toBeNull();
+});
+
+it("propagates malformed workspace links", () => {
+  const base = scratchDirectory("coordination-kit-pi-roam-malformed-");
+  const project = join(base, "project");
+  const link = join(project, ".coordination-kit", "workspace.json");
+  mkdirSync(join(project, ".coordination-kit"), { recursive: true });
+  writeFileSync(link, "{");
+  expect(() => workspaceRoot(project)).toThrow(SyntaxError);
+  writeFileSync(link, JSON.stringify({ root: 42 }));
+  expect(() => workspaceRoot(project)).toThrow(/non-empty string/u);
+});
+
+it("propagates dangling workspace roots and links", () => {
+  const base = scratchDirectory("coordination-kit-pi-roam-dangling-");
+  const root = join(base, "root");
+  const project = join(base, "project");
+  const link = join(project, ".coordination-kit", "workspace.json");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
+  writeLink(project, root);
+  rmSync(root, { recursive: true });
+  symlinkSync(join(base, "missing-root"), root);
+  expect(() => workspaceRoot(project)).toThrow();
+  rmSync(root);
+  rmSync(link);
+  symlinkSync(join(base, "missing-link"), link);
+  expect(() => workspaceRoot(project)).toThrow();
+});
+
+it("propagates workspace permission failures", () => {
+  if (process.getuid?.() === 0) {
+    return;
+  }
+  const base = scratchDirectory("coordination-kit-pi-roam-permission-");
+  const root = join(base, "root");
+  const project = join(base, "project");
+  const link = join(project, ".coordination-kit", "workspace.json");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
+  writeLink(project, root);
+  chmodSync(link, 0);
+  try {
+    expect(() => workspaceRoot(project)).toThrow();
+  } finally {
+    chmodSync(link, 0o600);
+  }
 });
 
 it("trusts a root only when its own registry has a session of the server", () => {

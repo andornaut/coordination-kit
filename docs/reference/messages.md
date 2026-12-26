@@ -74,8 +74,10 @@ worktree means the same folder of the primary checkout, as for any [root](comman
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
   or the operator; an unknown session sends there as to another workspace.
 - A configuration this version cannot read is `workspace-unreadable`, with the fixed configuration
-  filename, the problem and the restore action. A registry or journal this version cannot read keeps
-  the path and problem in `workspace-unreadable`. Nothing is stored.
+  filename, the problem and the restore action. An invalid registry, a broken store or journal chain,
+  a corrupt journal, or a session of an unconfigured role maps to `workspace-unreadable` with the path
+  and problem. These permanent mappings do not include generic I/O failures, which pass through
+  unchanged under [exit status](#exit-status). Nothing is stored.
 
 A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
 has one, else the sender's own CLI.
@@ -112,11 +114,11 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, no `--to` without `--workspace` and an unreadable
-`--body-file`; 3 for a refusal;
-and 1 for a transient failure before the message is stored, such as `journal-busy` or
-`registry-unavailable`, which a retry may clear. A wake that fails after that does not change the
-exit status: `wake.status` is `failed`.
+or key, no `--to` without `--workspace` and an unreadable `--body-file`; 3 for a refusal, including
+the permanent `workspace-unreadable` mappings above; and 1 for generic I/O or a transient failure
+before the message is stored. `journal-busy` and `registry-unavailable` are transient exit 1 failures,
+which a retry may clear. A wake that fails after that does not change the exit status: `wake.status`
+is `failed`.
 
 The refusal codes for exit 3 include:
 
@@ -138,7 +140,7 @@ The refusal codes for exit 3 include:
 | `link-invalid`               | A link kind or reference is malformed.                                        |
 | `registry-role-unconfigured` | The registry has an address the configuration no longer declares.             |
 | `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                 |
-| `workspace-unreadable`       | This version cannot read the configuration, registry or journal there.        |
+| `workspace-unreadable`       | Invalid configuration or registry, broken store, or unconfigured role.        |
 | `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.         |
 
 A runner without a session sends as its own address, configured or not:
@@ -415,9 +417,11 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   both, and nothing is relayed. `pi-roam plugin remove FOLDER` with the second folder undoes it.
   `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
   over server restarts and `pi-roam plugin off` and `on`.
-- After a new package in the same folder, run `pi-roam restart`, with `--pi NAME` for a named server: `pi-roam apply`
-  and `pi-roam plugin update` keep the running plugin code. Other commands use a changed `dist/cli.js` at once, but
-  each relay keeps the `wake stream` process it started with until that restart.
+- After a new package in the same folder, run `pi-roam plugin off andornaut.coordination-kit` and then
+  `pi-roam plugin on andornaut.coordination-kit`, with `--pi NAME` for a named server. Tested on Pi Roam 1.11.0, this
+  loads the new code without a server restart. `pi-roam apply` does not, because Pi Roam ignores changes under
+  `node_modules`. Other commands use a changed `dist/cli.js` at once, but each relay keeps the `wake stream` process
+  it started with until the plugin is turned off and on.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.
@@ -427,8 +431,11 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   (`session`, `folder`; from its next turn the session works in `folder`, unless its folder is in the same workspace;
   refused when its folder is in another workspace whose registry has the session), `archive`
   (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
-  project with it). `create` uses the live Pi Roam project of that name below the Pi, which keeps its
-  folder, unless that folder is in another workspace than `projectFolder`. Otherwise it makes one in `projectFolder`, an absolute path, else in `folder`, one request at a time;
-  the session opens in `folder`. A `projectFolder` that is not a nonempty absolute path is refused.
+  project with it). `create` reuses the live Pi Roam project of that name below the Pi only when
+  successful lookups of the project's folder and `projectFolder` produce matching, non-null real
+  workspace roots, and the project keeps its folder. Null on either side never reuses a project.
+  Different roots or confirmed absence follow the new-project path in `projectFolder`, an absolute
+  path, else in `folder`, one request at a time; the session opens in `folder`. Lookup errors
+  propagate and refuse the request. A `projectFolder` that is not a nonempty absolute path is refused.
   `create` gives the session `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model,
   else the server's. It is refused when there is none, or when not exactly one provider offers `model`.

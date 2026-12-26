@@ -612,6 +612,35 @@ test("Pi's trust question is answered only when the user agrees, and holds back 
   assert.equal((await run(start, ...PI)).code, 0);
 });
 
+test("Pi's trust answer requires the complete known dialog and leaves changes to the user", async (t) => {
+  const changes = [
+    (question: string) =>
+      question.replace(" ↑↓ navigate", " It also allows network access.\n ↑↓ navigate"),
+    (question: string) => question.replace("   Do not trust\n", "   Deny access\n"),
+    (question: string) =>
+      question.replace("   Trust (this session only)", " → Trust (this session only)"),
+    (question: string) => `${question}\nLater output`,
+  ];
+  for (const change of changes) {
+    const { frontend, onLaunch, root, run, state } = workspace(t, (dir) => [
+      role("ada", { cwd: dir }),
+    ]);
+    onLaunch((launched) => {
+      const [member] = state.roles[0]!.sessions;
+      member!.frontend = null;
+      launched.dialog = change(piQuestion(root));
+    });
+    // eslint-disable-next-line no-await-in-loop
+    const result = await run(start, "--harness", "pi", "--trust", root);
+    assert.equal(result.code, 1);
+    assert.match(
+      result.report.problems[0].message,
+      /Directory-trust prompt is waiting for the user/,
+    );
+    assert.deepEqual(frontend("ada").received, []);
+  }
+});
+
 test("a frontend that shows only after a moment is still verified and instructed", async (t) => {
   const { clock, onLaunch, run, sent } = workspace(t, (dir) => [
     role("ada", { cwd: dir }, { conversation: id(1) }),

@@ -1,6 +1,8 @@
 // Pi's start. Pi blanks its command line, so only the proof that Coordination Kit's extension
 // records shows which session a pane runs, and that extension loads after Pi's question whether to
 // trust the project.
+import { join } from "node:path";
+
 import { errorMessage } from "../../core/errors.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
@@ -11,7 +13,7 @@ import type { Session } from "../types.ts";
 const TITLE = "Trust project folder?";
 const BODY =
   "This allows pi to load .pi settings and resources, install missing project packages, " +
-  "and execute project extensions. → Trust Trust parent folder ";
+  "and execute project extensions.";
 const POLL_MS = 250;
 /** Pi loads its extensions and connects its MCP servers before it reports the session. */
 const START_MS = 30_000;
@@ -26,14 +28,19 @@ function asksTrust(text: string, directory: string): boolean {
     .map((line) => line.trim())
     .filter(Boolean);
   const start = lines.lastIndexOf(TITLE);
-  return (
-    start >= 0 &&
-    lines[start + 1] === directory &&
-    lines
-      .slice(start + 2)
-      .join(" ")
-      .startsWith(BODY)
-  );
+  if (start < 0 || lines[start + 1] !== directory) {
+    return false;
+  }
+  const suffix = [
+    BODY,
+    "→ Trust",
+    `Trust parent folder (${join(directory, "..")})`,
+    "Trust (this session only)",
+    "Do not trust",
+    "Do not trust (this session only)",
+    "↑↓ navigate  enter select  escape/ctrl+c cancel",
+  ].join(" ");
+  return lines.slice(start + 2).join(" ") === suffix;
 }
 
 /**

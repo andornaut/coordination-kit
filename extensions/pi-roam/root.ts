@@ -1,34 +1,62 @@
 // The Coordination Kit root of a folder, and the CLI that serves a root. It imports nothing of Pi
 // Roam, so a test can load it.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-export const isRoot = (folder: string): boolean =>
-  existsSync(join(folder, "coordination-kit.json"));
+/** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
+function lstatIfExists(path: string): Stats | null {
+  const at = resolve(path);
+  try {
+    return lstatSync(at);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    const parent = dirname(at);
+    if (parent === at || lstatIfExists(parent) === null) {
+      return null;
+    }
+    // Resolving the parent distinguishes a missing final entry from a dangling parent symlink.
+    realpathSync(parent);
+    return null;
+  }
+}
+
+/** The real path at `path`, or null only for a confirmed absence. */
+function realpathIfExists(path: string): string | null {
+  return lstatIfExists(path) === null ? null : realpathSync(path);
+}
+
+/** Whether FOLDER holds a regular coordination-kit.json. Lookup failures throw. */
+export function isRoot(folder: string): boolean {
+  const config = realpathIfExists(join(folder, "coordination-kit.json"));
+  return config !== null && statSync(config).isFile();
+}
 
 /**
- * The real path of the root that FOLDER belongs to, or null: the nearest folder at or above it that
- * holds a coordination-kit.json, or a workspace link to one.
+ * The real path of the root that FOLDER belongs to, or null only for confirmed absence: the nearest
+ * folder at or above it that holds a coordination-kit.json, or a workspace link to one. Lookup
+ * failures throw.
  */
 export function workspaceRoot(folder: string): string | null {
-  try {
-    for (let at = resolve(folder); ; at = dirname(at)) {
-      if (isRoot(at)) {
-        return realpathSync(at);
-      }
-      const link = join(at, ".coordination-kit", "workspace.json");
-      if (existsSync(link)) {
-        const { root } = JSON.parse(readFileSync(link, "utf8")) as { root: string };
-        // The link is relative to the checkout's real path.
-        const linked = resolve(realpathSync(at), root);
-        return isRoot(linked) ? realpathSync(linked) : null;
-      }
-      if (at === dirname(at)) {
-        return null;
-      }
+  for (let at = resolve(folder); ; at = dirname(at)) {
+    if (isRoot(at)) {
+      return realpathSync(at);
     }
-  } catch {
-    return null;
+    const link = join(at, ".coordination-kit", "workspace.json");
+    if (lstatIfExists(link) !== null) {
+      const { root } = JSON.parse(readFileSync(link, "utf8")) as { root: unknown };
+      if (typeof root !== "string" || root === "") {
+        throw new Error(".coordination-kit/workspace.json root must be a non-empty string");
+      }
+      // The link is relative to the checkout's real path.
+      const linked = resolve(realpathSync(at), root);
+      const real = realpathIfExists(linked);
+      return real !== null && isRoot(real) ? real : null;
+    }
+    if (at === dirname(at)) {
+      return null;
+    }
   }
 }
 

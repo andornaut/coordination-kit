@@ -2,7 +2,13 @@
 // the built CLI's `wake stream`, a wake reaches the session as a user message, `/new` keeps the
 // role session and a fork does not.
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire, registerHooks } from "node:module";
+import type { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -128,5 +134,304 @@ describe("Pi extension", () => {
       () => expect(session(ws, address)).toMatchObject({ conversation: SECOND, frontend: null }),
       WAIT,
     );
+  });
+});
+
+const MAX_REQUEST = 64 * 1024;
+
+type Converse = (connection: Socket, answer: (line: string) => Promise<object>) => void;
+
+const PEER_NAMES = [
+  "contribute",
+  "SelectionList",
+  "sessionOf",
+  "sleep",
+  "until",
+  "untilAborted",
+  "withTicks",
+  "Workspace",
+  "Project",
+  "reportError",
+  "ThisDevice",
+  "SessionModels",
+  "makeWorkspace",
+  "OneThing",
+  "ServerRuntime",
+  "Things",
+  "nearestDefaults",
+  "AgentKind",
+  "SessionControl",
+  "SessionWorkspace",
+] as const;
+
+const dataModule = (source: string): string => `data:text/javascript,${encodeURIComponent(source)}`;
+
+const PEER_STUB = dataModule(`
+export const plugin = () => ({
+  id: (name) => name,
+  selection: (name) => ({ name }),
+});
+${PEER_NAMES.map((name) => `export function ${name}() {}`).join("\n")}
+`);
+
+/** Load the real socket source without installing the peer that the contract container lacks. */
+function loadConverse(): Converse {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      return specifier.startsWith("@earendil-works/pi-roam/")
+        ? { shortCircuit: true, url: PEER_STUB }
+        : nextResolve(specifier, context);
+    },
+  });
+  try {
+    const load = createRequire(import.meta.url);
+    const path = fileURLToPath(new URL("../../../extensions/pi-roam/socket.ts", import.meta.url));
+    return (load(path) as { readonly converse: Converse }).converse;
+  } finally {
+    hooks.deregister();
+  }
+}
+
+class Connection extends EventEmitter {
+  readonly replies: string[] = [];
+  paused = false;
+
+  setEncoding(): this {
+    return this;
+  }
+
+  setTimeout(): this {
+    return this;
+  }
+
+  pause(): this {
+    this.paused = true;
+    return this;
+  }
+
+  end(chunk: string): this {
+    this.replies.push(chunk);
+    return this;
+  }
+
+  destroy(): this {
+    return this;
+  }
+}
+
+async function reply(connection: Connection): Promise<Record<string, unknown>> {
+  await vi.waitFor(() => expect(connection.replies).toHaveLength(1), WAIT);
+  return JSON.parse(connection.replies[0]!) as Record<string, unknown>;
+}
+
+describe("Pi Roam socket requests", () => {
+  const converse = loadConverse();
+
+  it("rejects a newline in the chunk that crosses the limit", async () => {
+    const connection = new Connection();
+    const answer = vi.fn(async (line: string) => ({ ok: true, size: line.length }));
+    converse(connection as unknown as Socket, answer);
+
+    connection.emit("data", "x".repeat(MAX_REQUEST));
+    expect(answer).not.toHaveBeenCalled();
+    expect(connection.replies).toEqual([]);
+    connection.emit("data", "x\n");
+
+    expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
+    expect(answer).not.toHaveBeenCalled();
+    expect(connection.paused).toBe(true);
+  });
+
+  it("accepts a newline at the exact boundary", async () => {
+    const connection = new Connection();
+    const answer = vi.fn(async (line: string) => ({ ok: true, size: line.length }));
+    const line = "x".repeat(MAX_REQUEST);
+    converse(connection as unknown as Socket, answer);
+
+    connection.emit("data", `${line}\n`);
+
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith(line);
+    expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST });
+  });
+
+  it("rejects an oversized unterminated request", async () => {
+    const connection = new Connection();
+    const answer = vi.fn(async (line: string) => ({ ok: true, size: line.length }));
+    converse(connection as unknown as Socket, answer);
+
+    connection.emit("data", "x".repeat(MAX_REQUEST + 1));
+
+    expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
+    expect(answer).not.toHaveBeenCalled();
+    expect(connection.paused).toBe(true);
+  });
+});
+
+const RELAY_ROWS_KEY = "coordination-kit.pi-extension.relayRows";
+const RELAY_ROWS = Symbol.for(RELAY_ROWS_KEY);
+const MACHINE = "synthetic-machine";
+const RELAY_SOCKET_STUB = dataModule(`
+export const Agents = {};
+export const liveRows = async () => Reflect.get(globalThis, Symbol.for("${RELAY_ROWS_KEY}"));
+`);
+const CHORD_STUB = dataModule(`export function pluginFile() { return ""; }`);
+
+type FindSessions = (
+  known: ReadonlySet<string>,
+  host: unknown,
+  ctx: unknown,
+) => Promise<{ live: Set<string>; roots: Map<string, string[]> }>;
+
+type ControlledLocation = { machine: string; folder: string } | null | Error;
+
+/** Load the relay with its rows stubbed, but with the real workspace-root lookup. */
+function loadFindSessions(): FindSessions {
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier.startsWith("@earendil-works/pi-roam/")) {
+        return { shortCircuit: true, url: PEER_STUB };
+      }
+      if (specifier === "@earendil-works/chord/plugins") {
+        return { shortCircuit: true, url: CHORD_STUB };
+      }
+      if (
+        specifier === "./socket.ts" &&
+        context.parentURL?.endsWith("/extensions/pi-roam/relay.ts")
+      ) {
+        return { shortCircuit: true, url: RELAY_SOCKET_STUB };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  try {
+    const load = createRequire(import.meta.url);
+    const path = fileURLToPath(new URL("../../../extensions/pi-roam/relay.ts", import.meta.url));
+    return (load(path) as { readonly findSessions: FindSessions }).findSessions;
+  } finally {
+    hooks.deregister();
+  }
+}
+
+function relayHost(locations: ReadonlyMap<string, ControlledLocation>) {
+  const server = {
+    get: async (_token: unknown, params: Record<string, unknown>) => {
+      if ("kind" in params) {
+        return { thing: { value: MACHINE } };
+      }
+      const location = locations.get(String(params.thing));
+      if (location instanceof Error) {
+        throw location;
+      }
+      return { location: { value: location } };
+    },
+  };
+  return {
+    root: (callback: (server: unknown) => Promise<unknown>) => callback(server),
+  };
+}
+
+function makeRoot(base: string, name: string) {
+  const root = join(base, name);
+  const location = join(root, "location");
+  mkdirSync(location, { recursive: true });
+  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
+  return { location, root };
+}
+
+function malformedWorkspace(folder: string): void {
+  mkdirSync(join(folder, ".coordination-kit"), { recursive: true });
+  writeFileSync(join(folder, ".coordination-kit", "workspace.json"), "{");
+}
+
+describe("Pi Roam relay roots", () => {
+  const findSessions = loadFindSessions();
+  const directories: string[] = [];
+
+  afterEach(() => {
+    for (const path of directories.splice(0)) {
+      rmSync(path, { force: true, recursive: true });
+    }
+    Reflect.set(globalThis, RELAY_ROWS, []);
+  });
+
+  const temporaryFolder = (): string => {
+    const path = mkdtempSync(join(tmpdir(), "ck-pi-relay-"));
+    directories.push(path);
+    return path;
+  };
+
+  const find = (locations: ReadonlyMap<string, ControlledLocation>, ...sessions: string[]) => {
+    Reflect.set(
+      globalThis,
+      RELAY_ROWS,
+      sessions.map((session) => ({ parent: session, row: session })),
+    );
+    return findSessions(new Set<string>(), relayHost(locations), {});
+  };
+
+  it("keeps a session live without a group when its location read fails", async () => {
+    const locations = new Map<string, ControlledLocation>([[FIRST, new Error("removed")]]);
+    const { live, roots } = await find(locations, FIRST);
+    expect([...live]).toEqual([FIRST]);
+    expect(roots.size).toBe(0);
+  });
+
+  it("returns no group for a confirmed-absent folder", async () => {
+    const absent = temporaryFolder();
+    const locations = new Map<string, ControlledLocation>([
+      [FIRST, { machine: MACHINE, folder: absent }],
+    ]);
+    const { live, roots } = await find(locations, FIRST);
+    expect([...live]).toEqual([FIRST]);
+    expect(roots.size).toBe(0);
+  });
+
+  it("groups direct and symlinked locations by real root and separates different roots", async () => {
+    const base = temporaryFolder();
+    const one = makeRoot(base, "one");
+    const two = makeRoot(base, "two");
+    const alias = join(base, "alias");
+    symlinkSync(one.root, alias, "dir");
+    const locations = new Map<string, ControlledLocation>([
+      [FIRST, { machine: MACHINE, folder: one.location }],
+      [SECOND, { machine: MACHINE, folder: join(alias, "location") }],
+      [FORK, { machine: MACHINE, folder: two.location }],
+    ]);
+    const { live, roots } = await find(locations, FIRST, SECOND, FORK);
+    expect([...live]).toEqual([FIRST, SECOND, FORK]);
+    expect([...roots]).toEqual([
+      [realpathSync(one.root), [FIRST, SECOND]],
+      [realpathSync(two.root), [FORK]],
+    ]);
+  });
+
+  it("rejects a malformed workspace link", async () => {
+    const root = temporaryFolder();
+    malformedWorkspace(root);
+    const locations = new Map<string, ControlledLocation>([
+      [FIRST, { machine: MACHINE, folder: root }],
+    ]);
+    await expect(find(locations, FIRST)).rejects.toThrow(SyntaxError);
+  });
+
+  it("rejects a dangling coordination-kit.json symlink", async () => {
+    const root = temporaryFolder();
+    symlinkSync("missing-config", join(root, "coordination-kit.json"));
+    const locations = new Map<string, ControlledLocation>([
+      [FIRST, { machine: MACHINE, folder: root }],
+    ]);
+    await expect(find(locations, FIRST)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not look up the root of a location on another machine", async () => {
+    const root = temporaryFolder();
+    malformedWorkspace(root);
+    const locations = new Map<string, ControlledLocation>([
+      [FIRST, { machine: "another-machine", folder: root }],
+    ]);
+    const { live, roots } = await find(locations, FIRST);
+    expect([...live]).toEqual([FIRST]);
+    expect(roots.size).toBe(0);
   });
 });

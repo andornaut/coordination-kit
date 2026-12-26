@@ -272,9 +272,9 @@ function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
 
 /**
  * The sessions of this server that are not archived, and by the root of their folder those that are
- * not in KNOWN. A folder on another machine has none.
+ * not in KNOWN. A folder on another machine has none. Exported only as an internal test seam.
  */
-const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
+export const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
   host.root(async (server) => {
     const rows = await liveRows(Agents, server);
     const machine = (await server.get(OneThing, { kind: ThisDevice.name })).thing.value;
@@ -283,15 +283,17 @@ const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
       if (known.has(parent)) {
         continue;
       }
+      const params = { thing: row as ThingId, workspace: parent as WorkspaceId };
+      let location;
       try {
-        const params = { thing: row as ThingId, workspace: parent as WorkspaceId };
-        const location = (await server.get(AgentKind.contract, params as never)).location.value;
-        const root = location?.machine === machine ? workspaceRoot(location.folder) : null;
-        if (root !== null) {
-          roots.set(root, [...(roots.get(root) ?? []), parent]);
-        }
+        location = (await server.get(AgentKind.contract, params as never)).location.value;
       } catch {
         // Removed since the list; the next poll looks again.
+        continue;
+      }
+      const root = location?.machine === machine ? workspaceRoot(location.folder) : null;
+      if (root !== null) {
+        roots.set(root, [...(roots.get(root) ?? []), parent]);
       }
     }
     return { live: new Set<string>(rows.map(({ parent }) => parent)), roots };

@@ -279,7 +279,8 @@ async function move(request: Request, ctx: Root) {
     throw new Error(`session ${session} works on another machine`);
   }
   const root = now === null ? null : workspaceRoot(now.folder);
-  if (root !== null && root === workspaceRoot(folder)) {
+  const destination = workspaceRoot(folder);
+  if (root !== null && root === destination) {
     return {};
   }
   if (root !== null && hasSession(root, [session])) {
@@ -363,7 +364,7 @@ const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<obj
 ]);
 
 /** Answer the one request of CONNECTION with ANSWER. */
-function converse(connection: Socket, answer: (line: string) => Promise<object>): void {
+export function converse(connection: Socket, answer: (line: string) => Promise<object>): void {
   let input = "";
   let answered = false;
   connection.setEncoding("utf8");
@@ -379,7 +380,10 @@ function converse(connection: Socket, answer: (line: string) => Promise<object>)
     // One request per connection: what follows its line is not read.
     connection.removeAllListeners("data");
     connection.pause();
-    (end < 0 ? Promise.reject(new Error("the request is too long")) : answer(input.slice(0, end)))
+    (end < 0 || end > MAX_REQUEST
+      ? Promise.reject(new Error("the request is too long"))
+      : answer(input.slice(0, end))
+    )
       .catch((error: unknown) => ({
         error: error instanceof Error ? error.message : String(error),
         ok: false,
