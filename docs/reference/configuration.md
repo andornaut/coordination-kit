@@ -61,7 +61,8 @@ several remotes with `remote-ambiguous`.
 ## Apps and crews
 
 An app is a unit of identity with its own work files: a product, a kit, or the workspace itself.
-Its key in `apps` is the app ID.
+Its key in `apps` is the app ID. The [model](../design/architecture.md#model) shows how apps, crews, roles and
+sessions relate.
 
 - `path` (required): the app's directory relative to the root, inside some Git checkout. Several
   apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,

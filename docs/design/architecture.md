@@ -6,16 +6,35 @@ is, what it was asked and what it delivered, and builds on Git alone. The design
 
 ## Model
 
-| Concept   | Definition                                                                                                                                                              | Topic                                                      |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| App       | The unit of identity: a product, a kit or a workspace at a directory inside a Git checkout. One checkout can hold several apps; a standalone project is one app at `.`. | [coordination](coordination.md)                            |
-| Crew      | A position within an app, addressed as `APP` or `APP/CREW`. Every command takes that one address shape.                                                                 | [coordination](coordination.md)                            |
-| Session   | A conversation of one harness, such as Claude or Codex. It acts as the crew it joined; a plain shell is the operator.                                                   | [coordination](coordination.md), [registry](registry.md)   |
-| Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                           | [registry](registry.md)                                    |
-| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                 | [messages](messages.md), [work protocol](work-protocol.md) |
-| Message   | A message the recipient takes from its inbox and closes once handled. Taking records delivery; handling is recorded separately.                                         | [messages](messages.md)                                    |
-| Wake      | A notice without a payload that prompts a recipient to read its inbox.                                                                                                  | [messages](messages.md)                                    |
-| Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                        | [work protocol](work-protocol.md)                          |
+| Concept   | Definition                                                                                                                                                                                              | Topic                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Workspace | The apps that one `coordination-kit.json` lists, with one registry and one store. Its directory is the root.                                                                                            | [coordination](coordination.md)                            |
+| App       | The unit of identity: a product, a kit or a workspace at a directory inside a Git checkout. A project is usually one app, though one checkout can hold several. A standalone project is one app at `.`. | [coordination](coordination.md)                            |
+| Crew      | A lasting position within one app, with its own inbox and work items. It is addressed as `APP` or `APP/CREW`, the one address shape that every command takes.                                           | [coordination](coordination.md)                            |
+| Role      | What a crew is responsible for. An app's only crew covers the whole app; with several crews, each has one role, such as `build` or `review`. A role is not configured apart from its crew.              | [coordination](coordination.md)                            |
+| Session   | A conversation of one harness, such as Claude or Codex. It acts as the one crew it joined; a plain shell is the operator.                                                                               | [coordination](coordination.md), [registry](registry.md)   |
+| Lead      | The session that joined its crew first and has not left, whatever its harness. It is offered the crew's messages, except those about an item that another session works on.                             | [registry](registry.md)                                    |
+| Registry  | The sessions of each crew, each a harness and a conversation.                                                                                                                                           | [registry](registry.md)                                    |
+| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                 | [messages](messages.md), [work protocol](work-protocol.md) |
+| Message   | A message the recipient takes from its inbox and closes once handled. Taking records delivery; handling is recorded separately.                                                                         | [messages](messages.md)                                    |
+| Wake      | A notice without a payload that prompts a recipient to read its inbox.                                                                                                                                  | [messages](messages.md)                                    |
+| Work item | `APP:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                        | [work protocol](work-protocol.md)                          |
+
+A workspace has one or more apps, an app has one or more crews, and a crew has any number of sessions, from any
+harness:
+
+```text
+workspace
+├── app dash                  a project with one crew
+│   └── crew dash             covers the whole app
+│       ├── session dash      claude, lead
+│       └── session dash-2    codex
+└── app shop                  a project with two crews
+    ├── crew shop/build       role: build
+    │   └── session shop-build
+    └── crew shop/review      role: review
+        └── session shop-review
+```
 
 ## Where records live
 

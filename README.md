@@ -91,7 +91,8 @@ To have an agent do the setup, give it this README. For a workspace whose agents
 | [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry and work files      |
 | [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                      |
 
-The [documentation map](docs/README.md) adds a reading order and the work records. The
+The [model](docs/design/architecture.md#model) defines workspace, app, crew, role, session and lead, and how they
+relate. The [documentation map](docs/README.md) adds a reading order and the work records. The
 [summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md)
 state by topic what was decided, why, and the known gaps.
 
