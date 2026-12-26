@@ -19,8 +19,8 @@ function workspace(t: TestContext) {
     dk: (args) => {
       calls.push(args);
       const ok = !delivery.problems.length;
-      const apps = [{ appId: "example", config: root, ...delivery }];
-      const reply = { apps, ok, problems: [], schema: 1, warnings: [] };
+      const projects = [{ projectId: "example", config: root, ...delivery }];
+      const reply = { ok, problems: [], projects, schema: 1, warnings: [] };
       return { status: ok ? 0 : 1, stdout: JSON.stringify(reply) };
     },
     env: { HOME: root },

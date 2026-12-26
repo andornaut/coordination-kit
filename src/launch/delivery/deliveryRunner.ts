@@ -107,12 +107,12 @@ const commandName = (args: string[]) =>
 type DeliveryCheck = { report: Json; problems: Problem[]; warnings: Problem[] } | { error: string };
 
 /**
- * Normalise a `check` report, `{"schema": 1, "apps": [{"appId", "problems", "warnings", ...}],
+ * Normalise a `check` report, `{"schema": 1, "projects": [{"projectId", "problems", "warnings", ...}],
  * "ok": BOOLEAN, "problems", "warnings"}`, whose `ok` must agree with the exit status and with
  * the problems of the root and its projects. Returns null for any other output.
  */
 function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | null {
-  if (!isRecord(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.apps)) {
+  if (!isRecord(raw) || raw.schema !== 1 || raw.ok !== passed || !Array.isArray(raw.projects)) {
     return null;
   }
   const problems = normaliseProblems(raw.problems);
@@ -120,18 +120,18 @@ function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | 
   if (problems === null || warnings === null) {
     return null;
   }
-  for (const project of raw.apps as unknown[]) {
+  for (const project of raw.projects as unknown[]) {
     const projectProblems = isRecord(project) ? normaliseProblems(project.problems) : null;
     const projectWarnings = isRecord(project) ? normaliseProblems(project.warnings) : null;
     if (
       !isRecord(project) ||
-      typeof project.appId !== "string" ||
+      typeof project.projectId !== "string" ||
       projectProblems === null ||
       projectWarnings === null
     ) {
       return null;
     }
-    const subject = project.appId;
+    const subject = project.projectId;
     problems.push(
       ...projectProblems.map((entry) => ({ ...entry, subject: entry.subject ?? subject })),
     );
@@ -500,18 +500,18 @@ interface DeliveryObservation {
 function describeDelivery(status: unknown): DeliveryObservation {
   const runner = observeRunner(rootRunner(status));
   const projects: unknown[] =
-    isRecord(status) && Array.isArray(status.apps) ? (status.apps as unknown[]) : [];
+    isRecord(status) && Array.isArray(status.projects) ? (status.projects as unknown[]) : [];
   return {
     runner,
     projects: projects
-      .filter((entry) => isRecord(entry) && typeof entry.appId === "string")
+      .filter((entry) => isRecord(entry) && typeof entry.projectId === "string")
       .map((entry): ProjectDelivery => {
-        const { appId, control, delivery, deliveryMode, nextDelivery } = entry as Json;
+        const { control, delivery, deliveryMode, nextDelivery, projectId } = entry as Json;
         const desired =
           isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
         const outcome = deliveryOutcome(delivery);
         return {
-          project: appId as string,
+          project: projectId as string,
           deliveryMode:
             deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
           desiredState: desired === "enabled" || desired === "paused" ? desired : null,

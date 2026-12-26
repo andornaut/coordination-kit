@@ -207,8 +207,8 @@ test("status reports the workspace's delivery runner and each project's last out
   let runner: object = RUNNER;
   ports.dk = (args) => {
     calls.push(args);
-    const apps = [{ appId: "ada", delivery }];
-    return { status: 0, stdout: JSON.stringify({ schema: 1, runner, apps }) };
+    const projects = [{ projectId: "ada", delivery }];
+    return { status: 0, stdout: JSON.stringify({ schema: 1, runner, projects }) };
   };
   const { report } = await run(readStatus);
   assert.deepEqual(report.problems, []);

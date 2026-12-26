@@ -17,7 +17,7 @@ import {
 
 // Real Delivery Kit 31.0.0 output, with Coordination Kit 32.2.0, for one throwaway root at
 // /workspace whose project qual at /workspace/project delivers. dk-check-problem and
-// dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-apps without
+// dk-runner-start-check-problem ran with loadLimit 0, dk-check-no-projects without
 // delivery-kit.json and dk-check-kit-missing at a root without Coordination Kit.
 const captured = JSON.parse(
   readFileSync(new URL("../testing/delivery-kit.json", import.meta.url), "utf8"),
@@ -49,10 +49,10 @@ test("check carries Delivery Kit's problems with each project as subject, and a 
     const check = deliveryCheck({ ...replay(name), env }, root);
     return "error" in check ? check : check.problems;
   };
-  assert.deepEqual(problems("dk-check-no-apps"), [
+  assert.deepEqual(problems("dk-check-no-projects"), [
     {
-      code: "apps-none",
-      message: "lists no delivery apps: no listed app checkout holds delivery-kit.json",
+      code: "projects-none",
+      message: "lists no delivery projects: no listed app checkout holds delivery-kit.json",
       path: "/workspace",
     },
   ]);
@@ -76,7 +76,7 @@ test("check carries Delivery Kit's problems with each project as subject, and a 
     { status: 0, stdout: JSON.stringify({ ...report, warnings: undefined }) },
     {
       status: 0,
-      stdout: JSON.stringify({ ...report, apps: [{ appId: "qual", problems: [] }] }),
+      stdout: JSON.stringify({ ...report, projects: [{ projectId: "qual", problems: [] }] }),
     },
     { status: 0, stdout: JSON.stringify({ ...report, schema: 2 }) },
     { status: 0, stdout: "" },
@@ -131,7 +131,7 @@ test("status reports the last push's CI and deployment, and only known states", 
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const outcome = (delivery: unknown) => {
-    status.apps[0].delivery = delivery;
+    status.projects[0].delivery = delivery;
     const result = { status: 0, stdout: JSON.stringify(status), stderr: "" };
     return deliveryDiagnostics({ dk: () => result, env }, root).projects;
   };
@@ -157,24 +157,24 @@ test("status reports the last push's CI and deployment, and only known states", 
 
 test("status distinguishes configured delivery from persisted runtime controls", () => {
   const status = JSON.parse(captured["dk-status-running"]!.stdout);
-  status.apps = [
+  status.projects = [
     {
-      appId: "scheduled",
+      projectId: "scheduled",
       deliveryMode: "scheduled",
       control: { desired: { state: "paused" } },
     },
     {
-      appId: "resumed",
+      projectId: "resumed",
       deliveryMode: "one-off",
       control: { desired: { state: "enabled" } },
     },
     {
-      appId: "unclaimed",
+      projectId: "unclaimed",
       deliveryMode: "one-off",
       control: { desired: null },
     },
     {
-      appId: "invalid",
+      projectId: "invalid",
       deliveryMode: "unknown",
       control: { desired: { state: "unknown" } },
     },
