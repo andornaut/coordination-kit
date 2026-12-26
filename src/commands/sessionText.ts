@@ -18,7 +18,7 @@ export function joinText(result: JoinOutput & { readonly instructions?: string }
   const { address, cleared, counts, instructions, items, joined, lost, next, replaced, session } =
     result;
   const open = [
-    ...(counts.inbox === 0 ? [] : [counted(counts.inbox, "message")]),
+    ...(counts.messages === 0 ? [] : [counted(counts.messages, "message")]),
     ...(counts.questions === 0 ? [] : [counted(counts.questions, "pending question")]),
   ];
   return textOf([

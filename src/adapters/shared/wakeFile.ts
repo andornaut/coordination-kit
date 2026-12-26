@@ -113,8 +113,8 @@ export function writeWakeFile(
 }
 
 /**
- * The notice of every wake, naming the senders of the waiting messages and `inbox`, the exact
- * `msg inbox` command. A Codex claim records `textFormat`, `inbox` and `senders`, and its queue add
+ * The notice of every wake, naming the senders of the waiting messages and `listCommand`, the exact
+ * `msg list` command. A Codex claim records `textFormat`, `listCommand` and `senders`, and its queue add
  * sends these exact bytes.
  */
 export const WAKE_TEXT_FORMAT = "action-v6";
@@ -141,10 +141,10 @@ function waitingText(senders: readonly string[]): string {
 }
 
 /** The notice; `senders` holds the sender of each waiting message, or nothing when unknown. */
-export function wakeText(inbox: string, senders: readonly string[] = []): string {
+export function wakeText(listCommand: string, senders: readonly string[] = []): string {
   const waiting = waitingText(senders);
   const run = waiting === "" ? NOTICE_RUN : `R${NOTICE_RUN.slice(1)}`;
-  return `${NOTICE_START}${waiting}${run}${inbox}${NOTICE_END}`;
+  return `${NOTICE_START}${waiting}${run}${listCommand}${NOTICE_END}`;
 }
 
 const NOTICE_WAITING = /^(?:[1-9][0-9]* messages? from [^`]+\. R|r)un `/u;
@@ -159,8 +159,8 @@ export function isWakeText(text: unknown): boolean {
   if (start === null) {
     return false;
   }
-  const inbox = notice.slice(start[0].length);
-  return !inbox.includes("`") && inbox.endsWith(" msg inbox");
+  const listCommand = notice.slice(start[0].length);
+  return !listCommand.includes("`") && listCommand.endsWith(" msg list");
 }
 
 /**

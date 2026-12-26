@@ -20,7 +20,7 @@ import { projectAdd } from "./commands/setup/projectAdd.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
-import { inbox, msgClose, msgHistory, msgSend, msgShow } from "./commands/store/messages.ts";
+import { msgClose, msgHistory, msgList, msgSend, msgShow } from "./commands/store/messages.ts";
 import {
   questionAnswer,
   questionCancel,
@@ -111,7 +111,7 @@ const USAGE = [
   "  coordination-kit session start      Start the roles' agent sessions in tmux",
   "  coordination-kit work list          List work items and their milestones",
   "  coordination-kit check              Validate work files, role instructions and remotes",
-  "  coordination-kit msg inbox --peek   Read open messages without recording delivery",
+  "  coordination-kit msg list --peek    Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention, runs and is in progress",
   "",
   "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
@@ -148,7 +148,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   init,
   "msg close": msgClose,
   "msg history": msgHistory,
-  "msg inbox": inbox,
+  "msg list": msgList,
   "msg send": msgSend,
   "msg show": msgShow,
   "project add": projectAdd,

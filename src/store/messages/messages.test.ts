@@ -13,9 +13,9 @@ import {
   messageStatus,
   messageWithBody,
   sendMessage,
-  takeInbox,
+  takeMessages,
 } from "./messages.ts";
-import { takeAll } from "./testInbox.ts";
+import { takeAll } from "./testMessages.ts";
 
 const COORDINATOR = {
   conversation: "00000000-0000-4000-8000-00000000000a",
@@ -196,7 +196,7 @@ describe("message lifecycle", () => {
     send(store);
     const as = (session: string) => ({ ...TECH, session });
     const offer = (session: string, states: [string, RunState][], take = false) =>
-      takeInbox(
+      takeMessages(
         store,
         as(session),
         { running: new Map(states), sessions: () => ["tech", "tech-2", "tech-3"] },
@@ -240,7 +240,7 @@ describe("message lifecycle", () => {
         ["tech-2", "assumed"],
       ]),
     ).toEqual([]);
-    const other = takeInbox(store, as("tech"), {
+    const other = takeMessages(store, as("tech"), {
       running: new Map([["tech", true]]),
       sessions: () => ["tech", "tech-2"],
     }).others;
@@ -254,7 +254,7 @@ describe("message lifecycle", () => {
       ]),
       sessions: () => ["tech"],
     };
-    expect(takeInbox(store, as("tech"), left).messages.map(({ id }) => id)).toEqual([ID]);
+    expect(takeMessages(store, as("tech"), left).messages.map(({ id }) => id)).toEqual([ID]);
     expect(messageStatus(store, ID).takenBy).toBe("tech");
     store.close();
   });
@@ -264,7 +264,7 @@ describe("message lifecycle", () => {
     const address = { running: new Map([["tech", true]]), sessions: () => ["tech", "tech-2"] };
     sendMessage(store, COORDINATOR, { body: "You.", id: ID, session: "tech-2", to: TECH.address });
     const take = (session: string) =>
-      takeInbox(store, { ...TECH, session }, address).messages.map(({ id }) => id);
+      takeMessages(store, { ...TECH, session }, address).messages.map(({ id }) => id);
     expect(take("tech")).toEqual([]);
     expect(take("tech-2")).toEqual([ID]);
     expect(messageStatus(store, ID)).toMatchObject({ session: "tech-2", state: "taken" });

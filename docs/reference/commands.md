@@ -29,7 +29,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
 | [`session lead`](#session-lead)                                                                         | Changes which harness leads                                        |
 | [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
-| [`msg send`](#msg-send), [`inbox`](#msg-inbox), [`show`](#msg-show)                                     | Send and read messages                                             |
+| [`msg send`](#msg-send), [`list`](#msg-list), [`show`](#msg-show)                                       | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |
 | [`question cancel`](#question-cancel), [`list`](#question-list)                                         | Cancel or list questions                                           |
@@ -94,7 +94,7 @@ identity `coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`owner-mismatch`, `recipient-mismatch`); the operator may act on any record.
-- `session join`, `msg inbox`, `question open` and `wake serve`
+- `session join`, `msg list`, `question open` and `wake serve`
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
   With two session variables
@@ -108,8 +108,8 @@ command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
 are `caller-unbound`; a simultaneous Claude or Codex session ID is `caller-ambiguous`. A wake whose
 target is a Vibe session, or a Claude session without a wake server, is `refused` with
-`manual-inbox-required` when the other guards clear. Pending messages
-remain in the inbox.
+`manual-list-required` when the other guards clear. Pending messages
+stay open.
 
 `msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
@@ -667,7 +667,7 @@ A session runs when its wake server's process lives (Claude), its wake relay's p
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
 (Vibe). A Claude session without a wake server file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
-go to, a session known to run first, and a wake to it is refused with `manual-inbox-required`. It does not
+go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
 keep a rename or `project remove` from proceeding. It is unknown whether a Codex session runs while the control
 socket does not answer. The kit checks this only when it is needed.
 
@@ -688,12 +688,12 @@ nothing else, for a session that `session start` joined or whose context was com
 
 ```text
 {schema: 2, joined, address, session: {name, harness, conversation, lead, joinedAt},
- items: ["PROJECT:WORK_ID"], lost: [{item, session}], counts: {inbox, questions},
+ items: ["PROJECT:WORK_ID"], lost: [{item, session}], counts: {messages, questions},
  cleared?: {from}, replaced?: {from}, instructions?, next}
 ```
 
-- `joined` is false when the membership already existed. `counts.inbox` counts the role's open
-  messages that wait for this session, without those for information only. `next` names the next command: `msg inbox` with such
+- `joined` is false when the membership already existed. `counts.messages` counts the role's open
+  messages that wait for this session, without those for information only. `next` names the next command: `msg list` with such
   messages, else `question list` with pending questions, else `work show ITEM` for the
   session's first item, else null.
 - `items` are the open items the session has. `lost` are those another session, named in
@@ -1022,9 +1022,9 @@ coordination-kit wake resume
 
 Resumes workspace wakes, then tries a wake for each role with a pending message, also a role with
 a pending question. The JSON is
-`{"schema": 2, "paused": false, "wakes": [{address, status, inboxPending?}]}`, the roles in name
+`{"schema": 2, "paused": false, "wakes": [{address, status, messagesPending?}]}`, the roles in name
 order. `status` is a [wake status](messages.md#wake-notices), so a guarded wake shows as `refused`;
-roles without a wake are left out. `inboxPending`, `{"command": "msg inbox", "count": N}`, is
+roles without a wake are left out. `messagesPending`, `{"command": "msg list", "count": N}`, is
 present when the wake was not accepted and N messages to the role wait unread.
 
 ### wake serve
@@ -1110,20 +1110,20 @@ Stores a message for a role, an item or one session, then attempts its wake.
   `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. `--fyi` marks a message
   [for information only](messages.md#messages-for-information-only).
 
-Prints the message ID and whether the message woke its recipient or waits for the next inbox
+Prints the message ID and whether the message woke its recipient or waits for the next message
 check. The JSON is `{schema, message, duplicate, wake}`.
 
-### msg inbox
+### msg list
 
 ```text
-coordination-kit msg inbox [--peek]
+coordination-kit msg list [--peek]
 ```
 
 Takes the messages offered to the calling session in one transaction, including those a session
 that no longer runs or has left had taken, closes those
 [for information only](messages.md#messages-for-information-only), clears a wake that went to it and starts a new wake
 failure streak for the role. `--peek` prints the same listing and takes nothing, so a later
-`msg inbox` still offers them.
+`msg list` still offers them.
 
 Prints the messages, or one line when there are none:
 
@@ -1174,7 +1174,7 @@ coordination-kit msg show ID
 
 An unknown ID is `message-unknown`. Prints one message with its body and its latest `wake` (`outcome`,
 `reason`, and `wake`, its ID) for any caller, a plain shell included, and records nothing.
-The text shows the message as `msg inbox` does, with a `State` line that says who has it or how
+The text shows the message as `msg list` does, with a `State` line that says who has it or how
 its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried.
 
 ### msg close

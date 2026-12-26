@@ -65,9 +65,9 @@ async function lifecycle(
   const outputs = [
     sent,
     await run(ws, sender, send),
-    await run(ws, recipient, ["msg", "inbox", "--peek"]),
-    await run(ws, recipient, ["msg", "inbox"]),
-    await run(ws, recipient, ["msg", "inbox"]),
+    await run(ws, recipient, ["msg", "list", "--peek"]),
+    await run(ws, recipient, ["msg", "list"]),
+    await run(ws, recipient, ["msg", "list"]),
     await run(ws, sender, ["msg", "show", id]),
     await run(ws, recipient, close),
     await run(ws, recipient, close),

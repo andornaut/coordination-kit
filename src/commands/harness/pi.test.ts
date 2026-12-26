@@ -119,7 +119,7 @@ describe("wake stream", () => {
   it("prints each wake of a Pi session and records its frontend", async () => {
     const layout = piFixture();
     queue(layout);
-    const text = wakeText(command(undefined, layout.root, "msg inbox"), [
+    const text = wakeText(command(undefined, layout.root, "msg list"), [
       "coordination-kit/operator",
     ]);
     const { code, lines } = await relay(

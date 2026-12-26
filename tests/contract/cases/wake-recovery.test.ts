@@ -19,7 +19,7 @@ async function run(ws: Workspace, conversation: string, words: string[]) {
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-interface InboxMessage {
+interface ListedMessage {
   readonly body: string;
   readonly from: string;
   readonly id: string;
@@ -63,13 +63,13 @@ describe("wake recovery", () => {
       "failed",
       "failed",
     ]);
-    const inbox = (await run(ws, COORDINATOR, ["msg", "inbox"])) as {
-      messages: InboxMessage[];
+    const listed = (await run(ws, COORDINATOR, ["msg", "list"])) as {
+      messages: ListedMessage[];
     };
-    expect(inbox.messages).toMatchObject([
+    expect(listed.messages).toMatchObject([
       { from: "coordination-kit/watchdog", senderVerification: "verified", state: "taken" },
     ]);
-    expect(inbox.messages[0]!.body).toContain(`Wakes for ${tech} keep failing`);
+    expect(listed.messages[0]!.body).toContain(`Wakes for ${tech} keep failing`);
     const { id } = sent[1]!.message as { id: string };
     expect(await run(ws, COORDINATOR, ["msg", "show", id])).toMatchObject({
       message: { body: "Hello 2.", id, state: "sent" },

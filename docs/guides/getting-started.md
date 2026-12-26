@@ -94,7 +94,7 @@ coordination-kit session join my-project
 ```
 
 It prints what waits for the session and the rules for its work. Without a [wake](../reference/messages.md#wake-channel)
-connection such a session collects its messages with `msg inbox`. For Claude,
+connection such a session collects its messages with `msg list`. For Claude,
 [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
 `--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;
 for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
@@ -164,7 +164,7 @@ both roles elsewhere, as in `status my-project`.
 coordination-kit msg send --to my-project/review --body "Please review ops-0002."
 ```
 
-The receiving session reads it with `msg inbox` and closes it with `msg close ID` once it is handled.
+The receiving session reads it with `msg list` and closes it with `msg close ID` once it is handled.
 
 ## Add a project
 

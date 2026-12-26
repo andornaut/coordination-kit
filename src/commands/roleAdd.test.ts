@@ -117,7 +117,7 @@ describe("role add", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await send(to)).json).toMatchObject({ message: { to: MAIN }, wake: { status } });
     }
-    expect((await coordinator("msg", "inbox")).json).toMatchObject({
+    expect((await coordinator("msg", "list")).json).toMatchObject({
       messages: [
         { body: `To ${PROJECT}.`, to: MAIN },
         { body: `To ${PROJECT}.`, to: MAIN },

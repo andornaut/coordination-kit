@@ -9,7 +9,7 @@ import { Store } from "./db.ts";
 import { listQuestions } from "./decisions/questions.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
 import { closeMessage, messageStatus, sendMessage } from "./messages/messages.ts";
-import { takeAll } from "./messages/testInbox.ts";
+import { takeAll } from "./messages/testMessages.ts";
 import { recordedEvent } from "./recorded.ts";
 import { replayed, storeFixture } from "./testStore.ts";
 import { GENESIS, type JsonObject } from "./types.ts";

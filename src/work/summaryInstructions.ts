@@ -72,7 +72,7 @@ Each summary is one file in docs/summaries/, named after its title in lowercase 
 
 ---
 title: Messages and wakes
-read-when: You change sending, the inbox or how sessions are woken
+read-when: You change sending, reading or how sessions are woken
 ---
 
 ## Current state

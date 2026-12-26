@@ -13,7 +13,7 @@ import { openQuestion } from "../decisions/questions.ts";
 import { COORDINATOR, GAME, replayed, storeFixture, TECH } from "../testStore.ts";
 import { messageRows, messageStatus, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
-import { takeAll } from "./testInbox.ts";
+import { takeAll } from "./testMessages.ts";
 import { outstandingWake, wakeRecipient } from "./wake.ts";
 
 const SENDER = { conversation: COORDINATOR, address: "game-coordinator" };

@@ -1,7 +1,7 @@
 // The recorded form of events. The journal keeps the names of its first releases: an address is
-// `crew` there, a list of roles is `crews`, a project is an `app`, and a rename has the kind `app`
-// or `crew`. Event keys and hashes are made of that form. Everything outside the journal reads and
-// writes `StoredEvent`.
+// `crew` there, a list of roles is `crews`, a project is an `app`, a rename has the kind `app` or
+// `crew`, and a wake has the command `inbox` and the reason `manual-inbox-required`. Event keys and
+// hashes are made of that form. Everything outside the journal reads and writes `StoredEvent`.
 import type { Actor, EventInput, Json, JsonObject, StoredEvent } from "./types.ts";
 
 /** The journal event kind of one rename. */
@@ -20,6 +20,7 @@ export interface RecordedEvent extends Omit<StoredEvent, "actor"> {
 const RECORDED_FIELDS = new Map([
   ["address", "crew"],
   ["fromAddress", "fromCrew"],
+  ["listCommand", "inbox"],
   ["project", "app"],
   ["projects", "apps"],
   ["roles", "crews"],
@@ -42,6 +43,22 @@ function renameFields(value: Json, names: ReadonlyMap<string, string>): Json {
   );
 }
 
+/** The reason of a wake to a session that reads its messages by hand, and its recorded name. */
+export const MANUAL_LIST_REQUIRED = "manual-list-required";
+const RECORDED_MANUAL = "manual-inbox-required";
+
+/** The field that holds the reason of a wake, by the kind of its event. */
+const REASON_FIELDS = new Map([
+  ["wake.completed", "detail"],
+  ["wake.refused", "reason"],
+]);
+
+/** The payload of an event of KIND with the wake reason `from` named `to`. */
+function renameReason(kind: string, payload: JsonObject, from: string, to: string): JsonObject {
+  const field = REASON_FIELDS.get(kind);
+  return field !== undefined && payload[field] === from ? { ...payload, [field]: to } : payload;
+}
+
 /** The kind of a rename as its event and its key record it. */
 export function recordedRename(kind: "project" | "role"): "app" | "crew" {
   return kind === "role" ? "crew" : "app";
@@ -53,7 +70,12 @@ export function recordedForm({
   kind,
   payload,
 }: Pick<EventInput, "actor" | "kind" | "payload">): Pick<RecordedEvent, "actor" | "payload"> {
-  const recorded = renameFields(payload, RECORDED_FIELDS) as JsonObject;
+  const recorded = renameReason(
+    kind,
+    renameFields(payload, RECORDED_FIELDS) as JsonObject,
+    MANUAL_LIST_REQUIRED,
+    RECORDED_MANUAL,
+  );
   return {
     actor: { ...actor, crew: address },
     payload:
@@ -71,7 +93,12 @@ export function recordedEvent(event: StoredEvent): RecordedEvent {
 /** The recorded event under the names that the rest of the code reads. */
 export function readForm(event: RecordedEvent): StoredEvent {
   const { crew, ...actor } = event.actor;
-  const payload = renameFields(event.payload, FIELDS) as JsonObject;
+  const payload = renameReason(
+    event.kind,
+    renameFields(event.payload, FIELDS) as JsonObject,
+    RECORDED_MANUAL,
+    MANUAL_LIST_REQUIRED,
+  );
   return {
     ...event,
     actor: { ...actor, address: crew },

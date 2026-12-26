@@ -19,10 +19,10 @@ type Closed = Awaited<ReturnType<typeof storeQuestionCancel>>;
 
 /** The messages that still wait for the role once its question no longer holds back their wakes. */
 function waitingLine({ question, wake }: Closed): string[] {
-  const count = wake.inboxPending?.count ?? 0;
+  const count = wake.messagesPending?.count ?? 0;
   return count === 0
     ? []
-    : [`${counted(count, "message")} for ${question.address} in its inbox: msg inbox`];
+    : [`${counted(count, "message")} for ${question.address} that no session has read: msg list`];
 }
 
 export function answerText(result: AnswerOutput): string {

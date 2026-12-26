@@ -58,23 +58,23 @@ describe("wake files", () => {
       seq: 2,
       session: "game-coordinator",
     });
-    // The notice names the exact command, quoted for a shell, and no session: the inbox
+    // The notice names the exact command, quoted for a shell, and no session: the listing
     // identifies the caller.
-    const notice = wakeText(command("/opt/my kit/cli.js", "/srv/ws", "msg inbox"));
+    const notice = wakeText(command("/opt/my kit/cli.js", "/srv/ws", "msg list"));
     expect(notice).toBe(
-      "Coordination Kit notice: run `node '/opt/my kit/cli.js' --root /srv/ws msg inbox`, act on " +
+      "Coordination Kit notice: run `node '/opt/my kit/cli.js' --root /srv/ws msg list`, act on " +
         "requests within your authority and ask the user only for their decisions.",
     );
     expect(isWakeText(notice)).toBe(true);
-    expect(isWakeText(notice.replace("msg inbox", "msg send"))).toBe(false);
+    expect(isWakeText(notice.replace("msg list", "msg send"))).toBe(false);
     // It counts the waiting messages and names up to three of their senders.
-    const from = (...senders: string[]) => wakeText("ck msg inbox", senders).split(" Run `")[0];
+    const from = (...senders: string[]) => wakeText("ck msg list", senders).split(" Run `")[0];
     expect(from("a")).toBe("Coordination Kit notice: 1 message from a.");
     expect(from("a", "b/c", "a")).toBe("Coordination Kit notice: 3 messages from a and b/c.");
     expect(from("a", "b", "c", "d", "e")).toBe(
       "Coordination Kit notice: 5 messages from a, b, c and 2 others.",
     );
-    const named = wakeText("ck msg inbox", ["a", "b/c"]);
+    const named = wakeText("ck msg list", ["a", "b/c"]);
     expect(isWakeText(named)).toBe(true);
     expect(isWakeText(named.replace("2 messages", "Messages"))).toBe(false);
   });

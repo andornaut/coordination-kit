@@ -17,14 +17,14 @@ interface Message {
 }
 
 /** Answer requests; returns true once the client reports initialization. */
-function handle(write: LineWriter, inbox: string, message: Message): boolean {
+function handle(write: LineWriter, listCommand: string, message: Message): boolean {
   if (!Object.hasOwn(message, "id")) {
     return message.method === "notifications/initialized";
   }
   const { id, method, params } = message;
   let reply: Json;
   if (method === "initialize") {
-    reply = { id, jsonrpc: "2.0", result: initializeResult(params, inbox) };
+    reply = { id, jsonrpc: "2.0", result: initializeResult(params, listCommand) };
   } else if (method === "ping") {
     reply = { id, jsonrpc: "2.0", result: {} };
   } else {
@@ -35,8 +35,8 @@ function handle(write: LineWriter, inbox: string, message: Message): boolean {
 }
 
 interface ServeOptions {
-  /** The exact `msg inbox` command the handshake and each wake name. */
-  readonly inbox: string;
+  /** The exact `msg list` command the handshake and each wake name. */
+  readonly listCommand: string;
   readonly pollMs: number;
   /** Polled after every message and every poll; each seq increase emits one notification. */
   readonly wake: WakeWatcher;
@@ -116,7 +116,7 @@ export function serve(
           }
           return options.publishWake(() =>
             write(
-              `${JSON.stringify(wakeNotification(wakeText(options.inbox, senders), wake.seq))}\n`,
+              `${JSON.stringify(wakeNotification(wakeText(options.listCommand, senders), wake.seq))}\n`,
             ),
           );
         });
@@ -148,7 +148,7 @@ export function serve(
         }
         if (isRecord(message)) {
           try {
-            initialized = handle(write, options.inbox, message) || initialized;
+            initialized = handle(write, options.listCommand, message) || initialized;
           } catch {
             finish(1);
             return;

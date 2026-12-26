@@ -14,7 +14,7 @@ import { INIT_OPTIONS } from "./setup/init.ts";
 import { PROJECT_ADD_OPTIONS } from "./setup/projectAdd.ts";
 import { STATUS_OPTIONS } from "./statusInstructions.ts";
 import { STORE_PRUNE_OPTIONS } from "./store/maintenance.ts";
-import { INBOX_OPTIONS, MSG_HISTORY_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
+import { MSG_HISTORY_OPTIONS, MSG_LIST_OPTIONS, MSG_SEND_OPTIONS } from "./store/messages.ts";
 import {
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
@@ -55,9 +55,9 @@ const VALUES: Readonly<Record<string, string>> = {
   to: "ADDRESS",
   work: "[PROJECT:]WORK_ID",
 };
-const INBOX = {
+const MSG_LIST = {
   forms: [["peek?"]],
-  options: INBOX_OPTIONS,
+  options: MSG_LIST_OPTIONS,
   summary:
     "take the messages offered to your session and list them with their bodies beside your " +
     "role's other open messages, closing those for information only; close each other one with " +
@@ -269,7 +269,7 @@ export const SPECS = {
       workspace: "PATH",
     },
   },
-  "msg inbox": INBOX,
+  "msg list": MSG_LIST,
   "msg show": {
     forms: [["ID"]],
     options: {},

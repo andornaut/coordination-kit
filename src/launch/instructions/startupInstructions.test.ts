@@ -85,7 +85,7 @@ test("a Vibe session that a wake does not reach is to collect its startup messag
     state.send = () => message;
     return (await send(vibe)).nextAction;
   };
-  assert.match((await next({ wake: "refused" })) ?? "", /tell the session to run msg inbox/);
+  assert.match((await next({ wake: "refused" })) ?? "", /tell the session to run msg list/);
   assert.equal(await next({ wake: "accepted" }), undefined);
   assert.equal(await next({ wake: "refused", state: "closed" }), undefined);
 });

@@ -39,7 +39,7 @@ The kit does not do these, because each is a decision or happens in a program th
 - **An old title in the Claude app.** Run `/rename NAME` in the session.
 - **A root whose `origin` URL has a path segment named `.git`.** Claude Remote Control refuses it. Set another URL.
 - **Vibe messages.** Vibe has no transport for wakes, so the session collects its messages with
-  `coordination-kit msg inbox`.
+  `coordination-kit msg list`.
 
 ## Codex conversations
 

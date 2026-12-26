@@ -17,7 +17,7 @@ const WORK: ReadonlySet<string> = new Set(WORK_KINDS);
  * Every other kind stays: questions number their IDs from the records they keep.
  *
  * With `before`, a record goes only when it ended before it: a message by its close, a finished
- * item by its finish, a wake by its attempt and an earlier session by its start. A later inbox read
+ * item by its finish, a wake by its attempt and an earlier session by its start. A later message read
  * stays, since it settles the wakes before it.
  */
 function liveEvent(store: Store, before: string | null): (event: RecordedEvent) => boolean {

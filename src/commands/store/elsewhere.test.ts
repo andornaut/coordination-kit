@@ -56,16 +56,16 @@ describe("msg send --workspace", () => {
 
     const coordinator = cli(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const text = textAt(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const inbox = await text("msg", "inbox");
-    expect(inbox).toContain(
+    const listed = await text("msg", "list");
+    expect(listed).toContain(
       [
         `From: ${fromSession} of ${TECH_ADDRESS} in ${hereRoot}`,
         `Reply: msg send --workspace ${hereRoot} --session ${fromSession} --body TEXT`,
       ].join("\n"),
     );
-    const reply = inbox.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
+    const reply = listed.match(/^Reply: (.*) --body TEXT$/mu)![1]!.split(" ");
     expect((await coordinator(...reply, "--body", "Thanks.")).code).toBe(EXIT_OK);
-    expect((await tech("msg", "inbox")).json).toMatchObject({
+    expect((await tech("msg", "list")).json).toMatchObject({
       messages: [{ body: "Thanks.", from: "game-coordinator", fromRoot: thereRoot }],
     });
     const shown = await text("msg", "show", id);
@@ -178,7 +178,7 @@ describe("msg send --workspace", () => {
     }
     const out = await textAt(there.root, there.base, { CLAUDE_CODE_SESSION_ID: COORDINATOR })(
       "msg",
-      "inbox",
+      "list",
     );
     expect(out).toContain(
       [

@@ -15,7 +15,7 @@ export const JOIN_INSTRUCTIONS = [
   "  on the default branch; set `status: done` there with the finished change.",
   "- Work on an item in `.worktrees/<work-id>` on branch `<work-id>`. Remove both once the work is",
   "  merged or abandoned.",
-  "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg inbox`",
+  "- Send a message only when another agent must act or decide, or add `--fyi` for news. `msg list`",
   "  takes the messages for you; close each one once it is handled. `--peek` only looks.",
   "- Never answer or cancel another role's question.",
   "- Message another workspace on this machine with",

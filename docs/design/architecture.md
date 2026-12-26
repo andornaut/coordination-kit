@@ -6,19 +6,19 @@ on it. The other pages of the [design map](README.md) apply this model to one to
 
 ## Model
 
-| Concept   | Definition                                                                                                                                                                                          | Topic                                                      |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Workspace | The projects that one `coordination-kit.json` lists, with one registry and one store. Its directory is the root. Most workspaces have one project.                                                  | [configuration](../reference/configuration.md)             |
-| Project   | A directory inside a Git checkout, with its own work files: a repository, or a part of one. The project at `.` holds the workspace.                                                                 | [coordination](coordination.md)                            |
-| Role      | What sessions of a project are responsible for, such as `build` or `review`, with its own inbox, work items and instructions. A project has one default role without a name, or several named ones. | [coordination](coordination.md)                            |
-| Address   | `PROJECT` or `PROJECT/ROLE`: where a session works and where a message goes.                                                                                                                        | [addresses](../reference/commands.md#addresses)            |
-| Session   | One conversation of one harness: Claude, Codex, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                             | [registry](registry.md)                                    |
-| Lead      | The session that gets what is sent to its address: the first to join, unless `session lead` chose another harness. Messages about an item go to the session that works on it instead.               | [registry](registry.md)                                    |
-| Registry  | The sessions of each address, each a harness and a conversation.                                                                                                                                    | [registry](registry.md)                                    |
-| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                             | [messages](messages.md), [work protocol](work-protocol.md) |
-| Message   | A text that the recipient takes from its inbox and closes once handled.                                                                                                                             | [messages](messages.md)                                    |
-| Wake      | A notice without a payload that prompts a session to read its inbox.                                                                                                                                | [messages](messages.md)                                    |
-| Work item | `PROJECT:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                | [work protocol](work-protocol.md)                          |
+| Concept   | Definition                                                                                                                                                                                             | Topic                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Workspace | The projects that one `coordination-kit.json` lists, with one registry and one store. Its directory is the root. Most workspaces have one project.                                                     | [configuration](../reference/configuration.md)             |
+| Project   | A directory inside a Git checkout, with its own work files: a repository, or a part of one. The project at `.` holds the workspace.                                                                    | [coordination](coordination.md)                            |
+| Role      | What sessions of a project are responsible for, such as `build` or `review`, with its own messages, work items and instructions. A project has one default role without a name, or several named ones. | [coordination](coordination.md)                            |
+| Address   | `PROJECT` or `PROJECT/ROLE`: where a session works and where a message goes.                                                                                                                           | [addresses](../reference/commands.md#addresses)            |
+| Session   | One conversation of one harness: Claude, Codex, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                                | [registry](registry.md)                                    |
+| Lead      | The session that gets what is sent to its address: the first to join, unless `session lead` chose another harness. Messages about an item go to the session that works on it instead.                  | [registry](registry.md)                                    |
+| Registry  | The sessions of each address, each a harness and a conversation.                                                                                                                                       | [registry](registry.md)                                    |
+| Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                | [messages](messages.md), [work protocol](work-protocol.md) |
+| Message   | A text that the recipient takes and closes once handled.                                                                                                                                               | [messages](messages.md)                                    |
+| Wake      | A notice without a payload that prompts a session to read its messages.                                                                                                                                | [messages](messages.md)                                    |
+| Work item | `PROJECT:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                   | [work protocol](work-protocol.md)                          |
 
 ```text
 workspace                          the folder with coordination-kit.json
@@ -234,7 +234,7 @@ does it. The server outlives the stop, because each window keeps a shell.
 
 ### Startup instructions
 
-A launch joins the session, so it does not join by itself, and sends its startup instructions through the inbox
+A launch joins the session, so it does not join by itself, and sends its startup instructions as a message
 once it is verified. They have the facts of the session (name, address, lead, the other sessions there, working
 directory, permission mode, items held and lost), the commands of the kits, and then the project and role
 [instructions](../reference/configuration.md#instructions) verbatim. They repeat no general rules, which

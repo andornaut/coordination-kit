@@ -5,7 +5,7 @@ import { Store } from "../db.ts";
 import { listQuestions, openQuestion } from "../decisions/questions.ts";
 import { closeMessage, sendMessage } from "../messages/messages.ts";
 import { wakeFailureReportId } from "../messages/recovery.ts";
-import { takeAll } from "../messages/testInbox.ts";
+import { takeAll } from "../messages/testMessages.ts";
 import { isCurrentWorkAction, sendWorkAction } from "../messages/workActions.ts";
 import { recordSession } from "../sessions/sessions.ts";
 import { GAME, storeFixture, TECH } from "../testStore.ts";
@@ -171,7 +171,7 @@ describe("store prune", () => {
       [id(3), "closed"],
     ]);
     expect(store.index.rows("wakes").map((row) => row.id)).toEqual(["new", "newest"]);
-    // The inbox reads that settled the kept wakes stay with them.
+    // The reads that settled the kept wakes stay with them.
     expect(store.index.rows("wake_state")).toEqual([]);
     const kinds = (work: string) =>
       store

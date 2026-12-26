@@ -35,11 +35,11 @@ describe("the verb wrapper", () => {
   it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
     const flag = "--peek";
-    expect(await run({}, root, "msg", "inbox", flag, flag)).toEqual({
+    expect(await run({}, root, "msg", "list", flag, flag)).toEqual({
       code: EXIT_USAGE,
       err:
         `coordination-kit: ${flag} is given more than once\n` +
-        "Hint: run coordination-kit msg inbox --help\n",
+        "Hint: run coordination-kit msg list --help\n",
       out: "",
     });
   });
@@ -58,8 +58,8 @@ describe("the verb wrapper", () => {
 
   it("names a flag given a value without repeating it", async () => {
     const { root } = makeFixture();
-    expect((await run({}, root, "msg", "inbox", "--peek=/DO_NOT_PRINT")).err).toBe(
-      "coordination-kit: --peek takes no value\nHint: run coordination-kit msg inbox --help\n",
+    expect((await run({}, root, "msg", "list", "--peek=/DO_NOT_PRINT")).err).toBe(
+      "coordination-kit: --peek takes no value\nHint: run coordination-kit msg list --help\n",
     );
   });
 

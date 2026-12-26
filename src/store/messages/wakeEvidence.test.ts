@@ -6,7 +6,7 @@ import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, withStore } from "../testStore.ts";
-import { storeClose, storeInbox, storePeekMessage, storeSend } from "./service.ts";
+import { storeClose, storeMessageList, storePeekMessage, storeSend } from "./service.ts";
 
 const ART_ADDRESS = "archies-dog-walks/art";
 const TECH_ADDRESS = "archies-dog-walks/tech";
@@ -57,7 +57,7 @@ describe("per-message wake status", () => {
     expect(codex.adds()).toHaveLength(0);
 
     await storeSend(sender, { body: "Unrelated recipient.", key: "independent", to: TECH_ADDRESS });
-    const passive = await storeInbox(recipient, { peek: true });
+    const passive = await storeMessageList(recipient, { peek: true });
     expect(passive).toMatchObject({
       address: ART_ADDRESS,
       messages: [{ body: request.body, id: FIRST, state: "sent", to: ART_ADDRESS }],
@@ -67,14 +67,14 @@ describe("per-message wake status", () => {
       state: "sent",
       takenAt: null,
     });
-    expect(await storeInbox(recipient, { peek: true })).toEqual(passive);
+    expect(await storeMessageList(recipient, { peek: true })).toEqual(passive);
 
-    const taken = await storeInbox(recipient, {});
+    const taken = await storeMessageList(recipient, {});
     expect(taken).toMatchObject({
       messages: [{ body: request.body, id: FIRST, state: "taken" }],
     });
-    expect(await storeInbox(recipient, {})).toEqual(taken);
-    expect(await storeInbox(recipient, { peek: true })).toEqual(taken);
+    expect(await storeMessageList(recipient, {})).toEqual(taken);
+    expect(await storeMessageList(recipient, { peek: true })).toEqual(taken);
     expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject({
       outcome: "refused",
       wake: result.wake.evidence.wake,
@@ -133,7 +133,7 @@ describe("per-message wake status", () => {
     await storeSend(sender, { body: "Hello.", key: "first", to: ART_ADDRESS });
     settle();
     const later = await storeSend(sender, { body: "New arrival.", key: "second", to: ART_ADDRESS });
-    await storeInbox(recipient, {});
+    await storeMessageList(recipient, {});
     await storeClose(recipient, [FIRST]);
 
     expect((await storePeekMessage(sender, FIRST)).wake).toEqual({

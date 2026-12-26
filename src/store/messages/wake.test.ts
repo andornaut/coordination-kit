@@ -24,9 +24,9 @@ import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
 import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { StoreError } from "../types.ts";
-import { sendMessage, takeInbox } from "./messages.ts";
-import { storeInbox, storePeekMessage, storeSend } from "./service.ts";
-import { takeAll } from "./testInbox.ts";
+import { sendMessage, takeMessages } from "./messages.ts";
+import { storeMessageList, storePeekMessage, storeSend } from "./service.ts";
+import { takeAll } from "./testMessages.ts";
 import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
 import { messageWake, staleServers } from "./wakeEvidence.ts";
 
@@ -40,8 +40,8 @@ const TECH_SESSION = "archie-tech";
 const ART_SESSION = "archie-art";
 const ENTRY = "/opt/ck/cli.js";
 /** A notice an earlier claim recorded, under another CLI path and root. */
-const CLAIMED_INBOX = "node /old/cli.js --root /old/ws msg inbox";
-const CURRENT_NOTICE = wakeText(CLAIMED_INBOX, ["game-coordinator"]);
+const CLAIMED_COMMAND = "node /old/cli.js --root /old/ws msg list";
+const CURRENT_NOTICE = wakeText(CLAIMED_COMMAND, ["game-coordinator"]);
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
 it("wakes a Codex session of a single-role project in the shared Codex directory", async () => {
@@ -277,7 +277,7 @@ describe("wake targets", () => {
       ]),
     };
     const members = { ...both, sessions: () => [TECH_SESSION, TECH_2] };
-    expect(takeInbox(store, asker, members).messages.map(({ id }) => id)).toEqual([uuid(2)]);
+    expect(takeMessages(store, asker, members).messages.map(({ id }) => id)).toEqual([uuid(2)]);
   });
 
   it("keeps each session's wake apart: one neither replaces nor covers another's", async () => {
@@ -340,7 +340,7 @@ describe("wake targets", () => {
       ]),
       sessions: () => [TECH_SESSION, TECH_2],
     };
-    expect(takeInbox(store, asker, states).messages.map(({ id }) => id)).toEqual([uuid(1)]);
+    expect(takeMessages(store, asker, states).messages.map(({ id }) => id)).toEqual([uuid(1)]);
     expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({ status: "accepted" });
     expect([seq(TECH_SESSION), seq(TECH_2)]).toEqual([1, 0]);
   });
@@ -359,14 +359,16 @@ describe("wake targets", () => {
     const states = await sessionStates(context, readRegistry(context.layout).sessions);
     expect(states.get(TECH_SESSION)).toBe("assumed");
     const members = { running: states, sessions: () => [TECH_SESSION, TECH_2] };
-    expect(takeInbox(store, asker, members, true).messages.map(({ id }) => id)).toEqual([uuid(1)]);
+    expect(takeMessages(store, asker, members, true).messages.map(({ id }) => id)).toEqual([
+      uuid(1),
+    ]);
   });
 
   it("refuses a wake to a Claude session without a wake server", async () => {
     const { context, seq, store } = await address();
     sendMessage(store, SENDER, { body: "Role.", id: uuid(1), to: TECH_ADDRESS });
     expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({
-      reason: "manual-inbox-required",
+      reason: "manual-list-required",
       status: "refused",
     });
     expect(seq(TECH_SESSION)).toBe(0);
@@ -440,7 +442,7 @@ describe("Codex wakes", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(codex.calls).toEqual([]);
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    expect(await storeInbox(recipient, { peek: true })).toMatchObject({
+    expect(await storeMessageList(recipient, { peek: true })).toMatchObject({
       messages: [{ id, state: "sent" }],
     });
     expect((await storePeekMessage(recipient, id)).wake).toMatchObject(sent.wake.evidence);
@@ -488,11 +490,11 @@ describe("Codex wakes", () => {
     const accepted = await send(ART_ADDRESS);
     expect(accepted).toMatchObject({ status: "accepted" });
     const claim = store.event(`wake.claimed:${accepted.wake}`);
-    const inbox = `node ${ENTRY} --root ${layout.root} msg inbox`;
-    const notice = wakeText(inbox, ["game-coordinator"]);
+    const listCommand = `node ${ENTRY} --root ${layout.root} msg list`;
+    const notice = wakeText(listCommand, ["game-coordinator"]);
     expect(claim?.payload).toMatchObject({
       count: 1,
-      inbox,
+      listCommand,
       messages: [uuid(1)],
       senders: ["game-coordinator"],
       textFormat: "action-v6",
@@ -537,7 +539,7 @@ describe("Codex wakes", () => {
         count: 1,
         harness: "codex",
         address: ART_ADDRESS,
-        inbox: CLAIMED_INBOX,
+        listCommand: CLAIMED_COMMAND,
         senders: ["game-coordinator"],
         session: ART_SESSION,
         textFormat: format,
@@ -635,7 +637,7 @@ describe("Codex wakes", () => {
   it("does not coalesce edited notices", async () => {
     const codex = fakeCodex(ART);
     const call = codex.client.call.bind(codex.client);
-    const texts = [`${CURRENT_NOTICE} extra`, CURRENT_NOTICE.replace("inbox", "inbox --peek")];
+    const texts = [`${CURRENT_NOTICE} extra`, CURRENT_NOTICE.replace("list", "list --peek")];
     codex.client.call = async (method, params) =>
       method === "thread/queue/list"
         ? {

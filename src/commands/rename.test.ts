@@ -93,7 +93,7 @@ describe("project rename and role rename", () => {
     // The session, renamed with its role's base, keeps its membership and finds its history there.
     const joined = await coordinator("session", "join");
     expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(joined.json).toMatchObject({ counts: { inbox: 1, questions: 1 }, address: NEW });
+    expect(joined.json).toMatchObject({ counts: { messages: 1, questions: 1 }, address: NEW });
     read((store) => {
       expect(store.index.rows("messages").map((row) => row.to_address)).toEqual([NEW]);
       expect(
@@ -173,7 +173,7 @@ describe("project rename and role rename", () => {
 
     const joined = await tech("session", "join");
     expect(joined.json).toMatchObject({
-      counts: { inbox: 2 },
+      counts: { messages: 2 },
       address: NEW_TECH,
       items: [`${GAME}:adw-0001`],
     });

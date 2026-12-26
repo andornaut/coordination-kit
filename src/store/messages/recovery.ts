@@ -9,7 +9,7 @@ import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
 import { messageRow, sendMessage, waitingRows } from "./messages.ts";
 import { derivedId } from "./notices.ts";
 
-/** Counted failed or refused wakes since the role's last inbox read that trigger one report. */
+/** Counted failed or refused wakes since the role last read its messages that trigger one report. */
 const WAKE_FAILURE_THRESHOLD = 3;
 const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
@@ -34,7 +34,7 @@ function listed(ids: readonly string[]): string {
 }
 
 /**
- * The report ID for one role and pull epoch: the event key of its last inbox read, null before the
+ * The report ID for one role and pull epoch: the event key of its last read, null before the
  * first. A key, unlike a sequence number, is the same after `store prune`.
  */
 export function wakeFailureReportId(address: string, readKey: string | null): string {
@@ -62,11 +62,11 @@ export function reportWakeFailures(store: Store, layout: Layout, address: string
   const wakes = JSON.parse(row.wakes as string) as string[];
   const unread = waitingRows(store, address, ["sent"]).map((message) => message.id as string);
   const body = [
-    `Wakes for ${address} keep failing: ${Number(row.count)} refused or failed wakes since its ` +
-      "last inbox read.",
+    `Wakes for ${address} keep failing: ${Number(row.count)} refused or failed wakes since it ` +
+      "last read its messages.",
     `Wakes: ${listed(wakes)}.`,
     `Unread messages: ${unread.length === 0 ? "none" : listed(unread)}.`,
-    "Check the role's sessions, then have it read its inbox.",
+    "Check the role's sessions, then have it read its messages.",
   ].join("\n");
   sendMessage(store, WATCHDOG_ACTOR, {
     body,

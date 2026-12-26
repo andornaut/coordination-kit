@@ -96,13 +96,13 @@ describe("Pi extension", () => {
 
     const text =
       "Coordination Kit notice: 1 message from coordination-kit/operator. " +
-      `Run \`node ${CLI} --root ${ws.coordinator} msg inbox\`, act on ` +
+      `Run \`node ${CLI} --root ${ws.coordinator} msg list\`, act on ` +
       "requests within your authority and ask the user only for their decisions.";
     const wake = { options: { deliverAs: "steer" }, text };
     cli(ws, ["msg", "send", "--to", address, "--body", "one"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake]), WAIT);
     // Pi's bash tool commands carry PI_SESSION_ID.
-    cli(ws, ["msg", "inbox"], { PI_SESSION_ID: FIRST });
+    cli(ws, ["msg", "list"], { PI_SESSION_ID: FIRST });
     cli(ws, ["msg", "send", "--to", address, "--body", "two"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake, wake]), WAIT);
 

@@ -1,21 +1,21 @@
 ---
 title: Messages and wakes
-read-when: You change sending, the inbox, closing or how unread messages wake a recipient
+read-when: You change sending, reading, closing or how unread messages wake a recipient
 ---
 
 ## Current state
 
-`msg send`, `msg inbox`, `msg show`, `msg close` and `msg history` form the one message path. A send
+`msg send`, `msg list`, `msg show`, `msg close` and `msg history` form the one message path. A send
 stores the message first, then attempts a guarded wake. Recipients pull their messages. Each harness
 has one wake adapter: a wake file for Claude, Pi and Pi Roam, which `wake serve` or `wake stream`
-announces, and the control socket for Codex. A Vibe session reads its inbox by hand.
+announces, and the control socket for Codex. A Vibe session reads its messages by hand.
 
 ## Decisions
 
 - Every send is durable before any native action, and a message closes with one write (ck-0017).
   `msg close` with several IDs closes all of them or none (ck-0257).
-- `msg inbox` takes the messages offered to the calling session in one transaction (ck-0251).
-  `msg inbox --peek` prints the same listing and records nothing (ck-0219).
+- `msg list` takes the messages offered to the calling session in one transaction (ck-0251).
+  `msg list --peek` prints the same listing and records nothing (ck-0219).
 - A plain shell sends as the operator, and `--from` names a declared sender without a session. Each
   message reports its sender as `verified` or `declared`. A session that no role has is refused as
   `caller-unbound` (ck-0184).
@@ -26,7 +26,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
   returns the stored message (ck-0184). It attempts a wake only while the message is untaken and no
   wake of it still stands.
 - The wake completion event records the Codex outcome: accepted, refused, failed or ambiguous. A
-  Codex wake is sent once and nothing resends it, since a repeated wake costs one inbox check
+  Codex wake is sent once and nothing resends it, since a repeated wake costs one `msg list`
   (ck-0254).
 - Bodies over 1 MiB are refused (ck-0017).
 - A message may be closed before it is taken. This leaves other messages and the wake state
@@ -39,7 +39,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
 - Answering or cancelling a question attempts one wake for each session of the role that has
   messages offered to it (ck-0253).
 - A refused or failed wake leaves nothing outstanding, so the next send tries again (ck-0184). An
-  accepted or ambiguous wake stays outstanding until its session reads the inbox, is removed or renamed
+  accepted or ambiguous wake stays outstanding until its session reads its messages, is removed or renamed
   or moves to another conversation (ck-0253).
 - An outstanding wake covers later messages only from senders it already covers. A message from
   another sender gets a new wake, because an accepted wake may never have reached the conversation
@@ -50,7 +50,7 @@ announces, and the control socket for Codex. A Vibe session reads its inbox by h
 - A queued Codex notice is reported separately from an unreadable queue:
   `native-notice-already-queued` and `native-notice-queue-*` (ck-0062).
 - `msg show` gives the first and the latest wake of a message and the next safe action (ck-0062).
-- A wake notice gives the number of waiting messages, up to three senders and the exact inbox
+- A wake notice gives the number of waiting messages, up to three senders and the exact `msg list`
   command, never message text (ck-0261).
 
 ## Limits

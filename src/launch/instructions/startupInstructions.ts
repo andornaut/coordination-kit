@@ -106,7 +106,7 @@ export function startupInstructions(
       "now and after a context compaction.",
     "When the user asks for the status, or what is live, in progress or next, run " +
       `${kit(`status ${role.project}`)}, and for how to report it, ${kit("status --instructions")}.`,
-    ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg inbox."] : []),
+    ...(harness === "vibe" ? ["Messages do not wake you: collect them with msg list."] : []),
     "",
   ].join("\n");
   const text =
@@ -151,7 +151,7 @@ export async function queueStartupMessage(
     return {
       ...sent,
       ...(session.harness === "vibe" && sent.state !== "closed" && sent.wake !== "accepted"
-        ? { nextAction: "Vibe gets no wakes: tell the session to run msg inbox" }
+        ? { nextAction: "Vibe gets no wakes: tell the session to run msg list" }
         : {}),
     };
   } catch (error) {

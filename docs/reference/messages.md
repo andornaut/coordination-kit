@@ -1,14 +1,14 @@
 # Messages
 
 Roles exchange messages through the coordination store. Sending stores the message, then attempts
-a wake that tells a session of the role to read its inbox. A wake names the senders, never what they
+a wake that tells a session of the role to read its messages. A wake names the senders, never what they
 wrote. The session
-that reads a message with `msg inbox` takes it, and any session of the role closes it once handled.
+that reads a message with `msg list` takes it, and any session of the role closes it once handled.
 
 ```sh
 coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
-coordination-kit msg inbox --peek
-coordination-kit msg inbox
+coordination-kit msg list --peek
+coordination-kit msg list
 coordination-kit msg close 00000000-0000-4000-8000-000000000001
 ```
 
@@ -59,7 +59,7 @@ worktree means the same folder of the primary checkout, as for any [root](comman
   at `.` there; without one project at `.` it is `recipient-required`, which lists the roles.
 - From a registered session, the sender is that session's role and its own root: the target stores
   `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
-  beside it, so no reader there takes the role for one of its own. `msg inbox` and `msg show` print
+  beside it, so no reader there takes the role for one of its own. `msg list` and `msg show` print
   `From: SESSION of ADDRESS in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
@@ -85,7 +85,7 @@ has one, else the sender's own CLI.
 `msg send --fyi` sends a message that needs no action, such as a completed delivery. It goes to any
 addressee and takes the other options of a send. It wakes nobody and does not count as waiting: not
 for a wake, a start announcement, a wake failure report, `session join` or the `unread` of `status`.
-The next `msg inbox` shows it, marked, and closes it in the same transaction; `--peek` does not
+The next `msg list` shows it, marked, and closes it in the same transaction; `--peek` does not
 close it. Until then it is an open message, which `project remove` reports.
 
 ### Message keys
@@ -149,7 +149,7 @@ coordination-kit --root /path/to/workspace msg send --from release-runner \
 
 ## Read and close messages
 
-- [`msg inbox`](commands.md#msg-inbox) takes the messages offered to the calling session in one
+- [`msg list`](commands.md#msg-list) takes the messages offered to the calling session in one
   transaction, including those a session that no longer runs or has left had taken, and prints
   them with their bodies. It lists the role's other open messages without bodies, with the session
   that has each. Taking clears a wake that went to the session and starts a new wake failure streak
@@ -163,7 +163,7 @@ coordination-kit --root /path/to/workspace msg send --from release-runner \
 Message reads have no access control: any caller that can run the CLI against the store can read
 every message. Restrict filesystem access to the store instead.
 
-A message is `sent`, then `taken` when a session takes it with `msg inbox`, then `closed`. It stays
+A message is `sent`, then `taken` when a session takes it with `msg list`, then `closed`. It stays
 open until a session of the role, or the operator, runs [`msg close`](commands.md#msg-close); an
 untaken message may be closed too. A taken message stays with its session while that session runs; track a wait in the work item or question it
 depends on. [`session remove`](commands.md#session-remove) closes the open messages sent to the removed
@@ -173,7 +173,7 @@ session alone and returns the ones it had taken to `sent`, waking a running sess
 
 ## Record a user decision
 
-When a message asks for an action that needs the user's decision, take it with `msg inbox`,
+When a message asks for an action that needs the user's decision, take it with `msg list`,
 record the prompt and choices in a question, then record the user's exact
 answer. Close the message after acting within that answer, or after recording the decline.
 
@@ -201,7 +201,7 @@ notice starts at `run`.
 A caller without a CLI path names the installed `coordination-kit` command.
 
 ```text
-Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg inbox`, act on requests within your authority and ask the user only for their decisions.
+Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg list`, act on requests within your authority and ask the user only for their decisions.
 ```
 
 A Codex claim records the command and the senders with the format, and its wake sends those exact bytes, so
@@ -213,7 +213,7 @@ when no wake is due. Of several sessions woken, it reports the first accepted wa
 attempted. A sender the outstanding wake
 does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
 only further messages from the senders it covers.
-A refused wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
+A refused wake leaves the messages open. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or refused wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the
 latest outcome and reason.
@@ -228,7 +228,7 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 { "schema": 2, "seq": 3, "session": "dashboard-builder", "count": 2 }
 ```
 
-`seq` increases by one per write and `count` is the number of messages offered to the session that its next inbox read takes.
+`seq` increases by one per write and `count` is the number of messages offered to the session that its next `msg list` takes.
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
 unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
 conversation changes nothing for the server. [session remove](commands.md#session-remove) removes it. A

@@ -2,7 +2,7 @@
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import { isOpenMessageState } from "../messages/states.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
-import { RENAME_KIND } from "../recorded.ts";
+import { MANUAL_LIST_REQUIRED, RENAME_KIND } from "../recorded.ts";
 import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 function sent(index: ProjectionIndex, event: StoredEvent): void {
@@ -34,7 +34,7 @@ function sent(index: ProjectionIndex, event: StoredEvent): void {
   });
 }
 
-/** The session read its inbox or left: no wake to it is outstanding. */
+/** The session read its messages or left: no wake to it is outstanding. */
 function settleWake(index: ProjectionIndex, address: string, session: string): void {
   index.remove("wake_state", [address, session]);
 }
@@ -101,7 +101,7 @@ const RECENT_FAILURES = 20;
  * a workspace wake pause. These wakes are expected to wait, so they never count.
  */
 const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
-  "manual-inbox-required",
+  MANUAL_LIST_REQUIRED,
   "recipient-question-pending",
   "session-not-running",
   "workspace-wake-paused",

@@ -1,5 +1,5 @@
 // Messages over the store: sent to a role, an item, one session or every session of a role, taken
-// by the session that reads it with `msg inbox`, then closed by any session of the role or the
+// by the session that reads it with `msg list`, then closed by any session of the role or the
 // operator. Every function trusts its `actor`; the CLI resolves it from the calling session, an
 // explicit sender, or the operator. Wakes are separate and never change message state.
 import { randomUUID } from "node:crypto";
@@ -337,7 +337,7 @@ function itemAssignee(store: Pick<Store, "index">, item: string): string | null 
   return (row?.assignee as string | null | undefined) ?? null;
 }
 
-interface InboxResult {
+interface MessageList {
   readonly address: string;
   readonly session: string;
   /** The messages the caller has, with their bodies. */
@@ -351,12 +351,12 @@ interface InboxResult {
  * went to it, close those for information only, and list them all with their bodies beside the
  * role's other open messages. With `peek` nothing is recorded.
  */
-export function takeInbox(
+export function takeMessages(
   store: Store,
   actor: SessionActor,
   members: Members,
   peek = false,
-): InboxResult {
+): MessageList {
   const { address, session } = actor;
   return store.transaction(() => {
     const sessions = members.sessions();

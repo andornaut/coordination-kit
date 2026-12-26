@@ -33,7 +33,7 @@ import {
   type Origin,
   sendersOf,
   sendMessage,
-  takeInbox,
+  takeMessages,
   waitingRows,
   type WriteResult,
 } from "./messages.ts";
@@ -188,7 +188,7 @@ export async function storeSend(
 export interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the messages, the caller can pull them when safe. */
-  readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
+  readonly messagesPending?: { readonly count: number; readonly command: "msg list" };
 }
 
 /** Wake each session of `address` that has messages offered to it, as `wakeRecipient` does. */
@@ -201,12 +201,12 @@ export async function wakeOwner(
   const deferred = wake.status !== "accepted" && wake.status !== "none";
   const count = deferred ? waitingRows(store, address, ["sent"]).length : 0;
   return {
-    ...(count > 0 ? { inboxPending: { command: "msg inbox" as const, count } } : {}),
+    ...(count > 0 ? { messagesPending: { command: "msg list" as const, count } } : {}),
     status: wake.status,
   };
 }
 
-export interface InboxOutput {
+export interface MessageListOutput {
   readonly schema: 2;
   readonly address: string;
   readonly session: string;
@@ -218,21 +218,21 @@ export interface InboxOutput {
  * Take the messages offered to the calling session, closing those for information only, and list
  * them beside the role's other open messages. With `peek` nothing is recorded.
  */
-export async function storeInbox(
+export async function storeMessageList(
   context: StoreServiceContext,
   options: { readonly peek?: boolean } = {},
-): Promise<InboxOutput> {
+): Promise<MessageListOutput> {
   const registered = registry(context);
   const actor = identifySession(registered, context.env, context.layout);
   const address = await membersAt(context, registered, actor.address, actor.session);
   return withStore(context, (store) => ({
-    ...takeInbox(store, actor, address, options.peek === true),
+    ...takeMessages(store, actor, address, options.peek === true),
     schema: 2 as const,
   }));
 }
 
 /**
- * The sender of each message offered to `session` of `address` that waits for its next inbox read.
+ * The sender of each message offered to `session` of `address` that waits for its next `msg list`.
  */
 export async function storeWaiting(
   context: StoreServiceContext,

@@ -165,8 +165,8 @@ describe("the rebind of a Codex reset", () => {
     expect(listed.find(({ address }: { address: string }) => address === ADDRESS)).toMatchObject({
       sessions: [{ codexResetFrom: [ART], name: SESSION }],
     });
-    expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: ART })).err).toContain("caller-unbound");
-    expect((await run(["msg", "inbox"], { CODEX_THREAD_ID: NEW })).code).toBe(0);
+    expect((await run(["msg", "list"], { CODEX_THREAD_ID: ART })).err).toContain("caller-unbound");
+    expect((await run(["msg", "list"], { CODEX_THREAD_ID: NEW })).code).toBe(0);
     native({ id: NEXT }, { data: [NEXT], nextCursor: null });
     expect((await rebind(NEW, NEXT, { CODEX_THREAD_ID: NEW })).code).toBe(0);
     expect(session().codexResetFrom).toEqual([ART, NEW]);

@@ -99,8 +99,8 @@ export async function wakeServe(
   const code = await serve(
     {
       ...(holds.length === 0 ? {} : { held }),
-      inbox: command(io.entry, root, "msg inbox"),
       initialized,
+      listCommand: command(io.entry, root, "msg list"),
       pollMs: options.pollMs ?? POLL_MS,
       publishWake: (publish) =>
         withWorkspaceWake(loadLayout(root), () => {

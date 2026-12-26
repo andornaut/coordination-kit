@@ -14,7 +14,7 @@ import type { GitRunner } from "../core/git.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
 import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
-import { takeAll } from "../store/messages/testInbox.ts";
+import { takeAll } from "../store/messages/testMessages.ts";
 import { isCurrentWorkAction } from "../store/messages/workActions.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex, withStore } from "../store/testStore.ts";

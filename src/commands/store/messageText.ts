@@ -4,7 +4,7 @@ import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf } from "../../core/cli/text.ts";
 import type {
   CloseOutput,
-  InboxOutput,
+  MessageListOutput,
   storeHistory,
   storeSend,
 } from "../../store/messages/service.ts";
@@ -69,7 +69,7 @@ function messageLines(message: MessageView, position: string | null): string[] {
  */
 function nextLines(messages: readonly MessageView[]): string[] {
   if (messages.some(({ state }) => state === "sent")) {
-    return ["", "Next: msg inbox, to take the messages"];
+    return ["", "Next: msg list, to take the messages"];
   }
   const handle = messages.filter(({ fyi }) => !fyi);
   return handle.length === 0
@@ -77,7 +77,7 @@ function nextLines(messages: readonly MessageView[]): string[] {
     : ["", `Next, once handled: msg close ${handle.length === 1 ? handle[0]!.id : "ID [ID...]"}`];
 }
 
-export function inboxText({ address, messages, others, session }: InboxOutput): string {
+export function messageListText({ address, messages, others, session }: MessageListOutput): string {
   const count = messages.length;
   const lines = [
     `${counted(count, "message")} for ${session} of ${address}`,
@@ -111,15 +111,15 @@ function deliveryLine(message: MessageView, wake: string): string {
     return `taken by ${takenBy}`;
   }
   if (fyi) {
-    return `for information only; ${recipient} sees it at its next inbox check`;
+    return `for information only; ${recipient} sees it when it next reads its messages`;
   }
   switch (wake) {
     case "accepted":
       return `woke ${recipient}`;
     case "coalesced":
-      return `${recipient} is already woken for its inbox`;
+      return `${recipient} is already woken for its messages`;
     default:
-      return `${recipient} sees it at its next inbox check`;
+      return `${recipient} sees it when it next reads its messages`;
   }
 }
 

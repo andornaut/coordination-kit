@@ -110,14 +110,14 @@ export async function wakeStream(
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.waiting === undefined ? {} : { waiting: options.waiting }),
   });
-  const inbox = command(io.entry, root, "msg inbox");
+  const listCommand = command(io.entry, root, "msg list");
   const write = options.write ?? writeStdoutLine;
   const code = await relay(
     watch,
     options.pollMs ?? POLL_MS,
     (seq, senders) =>
       withWorkspaceWake(loadLayout(root), () => {
-        write(`${JSON.stringify({ seq, text: wakeText(inbox, senders) })}\n`);
+        write(`${JSON.stringify({ seq, text: wakeText(listCommand, senders) })}\n`);
         return true;
       }) === true,
     options.input ?? process.stdin,

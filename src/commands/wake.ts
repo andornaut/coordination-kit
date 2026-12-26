@@ -30,7 +30,7 @@ function resumeText({
     ...wakes.map(({ address, status }) =>
       status === "accepted"
         ? `Woke ${address}`
-        : `${address} sees its messages at its next inbox check`,
+        : `${address} sees its messages when it next reads them`,
     ),
   ]);
 }

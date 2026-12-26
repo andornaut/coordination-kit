@@ -153,7 +153,7 @@ describe("project remove", () => {
       ["session", "list"],
       ["status"],
       ["work", "list", "--all"],
-      ["msg", "inbox"],
+      ["msg", "list"],
       ["question", "list"],
       ["store", "verify"],
       ["store", "prune"],

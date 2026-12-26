@@ -16,7 +16,7 @@ session, and `status` diagnoses sessions. A session's wake file is
   change only what its role owns, and the operator may act on any record (ck-0184).
 - A caller with the session variables of two harnesses is refused as `caller-ambiguous`. No command
   takes an identity flag, and commands that only read need no identity (ck-0184), except
-  `msg inbox --peek`, which needs a session.
+  `msg list --peek`, which needs a session.
 - Subagents act as their parent session (ck-0251). A Codex child thread acts as its nearest spawn
   ancestor that is a session, proven by the rollout files over at most eight generations.
 - The first command of an unregistered Claude conversation moves a session to it when the one

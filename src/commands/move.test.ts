@@ -99,7 +99,7 @@ async function openItems(old: string) {
   const tech = claude(old, TECH);
   const coordinator = claude(old, COORDINATOR);
   const taken = await send(coordinator, TECH_ADDRESS, "Taken.");
-  await ok(tech("msg", "inbox"));
+  await ok(tech("msg", "list"));
   const unread = await send(coordinator, TECH_ADDRESS, "Unread.");
   const own = await send(at(old), TECH_ADDRESS, "From the operator.");
   const stays = await send(tech, "game-coordinator", "Stays.");
@@ -143,17 +143,17 @@ async function expectMoved(old: string, hub: string, ids: Awaited<ReturnType<typ
   expect(existsSync(moveFile(loadLayout(hub)))).toBe(false);
   expect(names(hub)).toEqual(["archie-tech", "archie-tech-pi"]);
   const tech = claude(hub, TECH);
-  const inbox = await ok(tech("msg", "inbox"));
-  expect(inbox.messages).toMatchObject([
+  const taken = await ok(tech("msg", "list"));
+  expect(taken.messages).toMatchObject([
     { body: "Taken.", from: "game-coordinator", fromRoot: old, id: ids.taken, state: "taken" },
     { body: "Unread.", from: "game-coordinator", fromRoot: old, id: ids.unread },
     { body: "From the operator.", from: "coordination-kit/operator", fromRoot: null, id: ids.own },
   ]);
-  for (const { id } of inbox.messages as { id: string }[]) {
+  for (const { id } of taken.messages as { id: string }[]) {
     // eslint-disable-next-line no-await-in-loop
     await ok(tech("msg", "close", id));
   }
-  expect((await ok(tech("msg", "inbox"))).messages).toEqual([]);
+  expect((await ok(tech("msg", "list"))).messages).toEqual([]);
   const { questions } = (await ok(tech("question", "list"))) as { questions: { id: string }[] };
   expect(questions).toMatchObject([
     { address: TECH_ADDRESS, options: [{ label: "Yes" }, { label: "No" }], title: "Ship?" },
@@ -207,7 +207,7 @@ describe("moving projects", () => {
     expect(await ok(at(old)("question", "list"))).toMatchObject({
       questions: [{ reason: `moved to ${hub}`, state: "cancelled" }],
     });
-    expect((await ok(claude(old, COORDINATOR)("msg", "inbox"))).messages).toMatchObject([
+    expect((await ok(claude(old, COORDINATOR)("msg", "list"))).messages).toMatchObject([
       { from: TECH_ADDRESS, id: ids.stays },
     ]);
     expect((await ok(at(old)("msg", "show", ids.unread))).message).toMatchObject({
@@ -232,7 +232,7 @@ describe("moving projects", () => {
       hub: { path: "." },
     });
     expect(names(hub)).toEqual(["game-coordinator", "archie-tech", "archie-tech-pi"]);
-    expect((await ok(claude(hub, COORDINATOR)("msg", "inbox"))).messages).toMatchObject([
+    expect((await ok(claude(hub, COORDINATOR)("msg", "list"))).messages).toMatchObject([
       { from: TECH_ADDRESS, fromRoot: null, id: ids.stays, senderVerification: "verified" },
     ]);
     const archive = at(join(old, ".coordination-kit", "moved"));
@@ -251,13 +251,13 @@ describe("moving projects", () => {
     await move(hub, old, [GAME]);
     await ok(at(old)("store", "prune"));
     await ok(at(hub)("store", "verify"));
-    expect((await ok(claude(old, TECH)("msg", "inbox"))).messages).toMatchObject([
+    expect((await ok(claude(old, TECH)("msg", "list"))).messages).toMatchObject([
       { id: ids.taken },
       { id: ids.unread },
       { id: ids.own },
     ]);
     await move(old, hub, [GAME]);
-    expect((await ok(claude(hub, TECH)("msg", "inbox"))).messages).toHaveLength(3);
+    expect((await ok(claude(hub, TECH)("msg", "list"))).messages).toHaveLength(3);
   });
 });
 
@@ -513,7 +513,7 @@ describe("moving projects interruptions", () => {
     }
     const late = await send(claude(old, COORDINATOR), TECH_ADDRESS, "Late.");
     await move(old, hub, [GAME]);
-    const { messages } = await ok(claude(hub, TECH)("msg", "inbox"));
+    const { messages } = await ok(claude(hub, TECH)("msg", "list"));
     expect(messages).toHaveLength(4);
     expect(messages).toContainEqual(expect.objectContaining({ body: "Late.", id: late }));
   });
@@ -525,6 +525,6 @@ describe("moving projects interruptions", () => {
     await send(claude(old, COORDINATOR), TECH_ADDRESS, "Late.");
     await interrupted(old, hub, "plan");
     await move(old, hub, [GAME]);
-    expect((await ok(claude(hub, TECH)("msg", "inbox"))).messages).toHaveLength(4);
+    expect((await ok(claude(hub, TECH)("msg", "list"))).messages).toHaveLength(4);
   });
 });

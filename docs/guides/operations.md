@@ -18,19 +18,19 @@ items, so record a wait with `work block ID --reason TEXT`.
 
 ## Recover a wake
 
-A wake only prompts a recipient: the message stays in its inbox whatever the outcome, and the
-recipient can run `coordination-kit msg inbox` at any time. Read the outcome with `coordination-kit msg show ID`.
+A wake only prompts a recipient: the message stays open whatever the outcome, and the
+recipient can run `coordination-kit msg list` at any time. Read the outcome with `coordination-kit msg show ID`.
 
-| Reason                       | Action                                                                                 |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.                     |
-| `session-not-running`        | None: start a session at the address, or wait for one; the messages wait in the inbox. |
-| `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.                      |
-| `wake-server-stale`          | Reconnect the wake server with `/mcp`, or restart the Claude session.                  |
+| Reason                       | Action                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.        |
+| `session-not-running`        | None: start a session at the address, or wait for one; the messages wait. |
+| `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.         |
+| `wake-server-stale`          | Reconnect the wake server with `/mcp`, or restart the Claude session.     |
 
-An `accepted` wake stays outstanding until the recipient reads its inbox. Further messages from
+An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from
 the senders it covers coalesce into it; a message from any other sender gets a new wake. After
-three wakes since the recipient's last inbox read that failed or were refused for a reason other
+three wakes since the recipient last read its messages that failed or were refused for a reason other
 than its own question or a wake pause, the watchdog sends one
 [wake failure report](../reference/store.md#wake-failure-reports) to the default role of the project at
 `.`. [Wakes](../reference/store.md#wakes) lists every guard and outcome.
@@ -38,7 +38,7 @@ than its own question or a wake pause, the watchdog sends one
 ## Pause wakes
 
 `coordination-kit wake pause` waits for wakes in progress, then withholds new ones across the workspace.
-Messages are still stored and inboxes stay readable. `coordination-kit wake resume` restarts wakes and
+Messages are still stored and stay readable. `coordination-kit wake resume` restarts wakes and
 `coordination-kit status` reports the pause as `wakes.paused`; see [workspace wake pause](../reference/store.md#workspace-wake-pause).
 
 ## Allow Claude Code's own session messages
@@ -47,7 +47,7 @@ Claude Code sessions can also message each other directly, without Coordination 
 session that bypasses permission prompts, such as one started with `--dangerously-skip-permissions`,
 holds a message from a session that does not, auto mode included, until you approve it. An
 interactive session drops the message when the dialog stays unanswered, after five minutes by
-default. `coordination-kit msg send` is unaffected: its message stays in the inbox.
+default. `coordination-kit msg send` is unaffected: its message stays open.
 
 To deliver these messages without a prompt, set this in `~/.claude/settings.json`, or change
 **Messages from your other sessions** in `/config`:

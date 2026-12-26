@@ -23,7 +23,7 @@ import { updateRegistry } from "../../registry/store.ts";
 import { registeredRecipient } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
-import { type Members, membersAt, takeInbox } from "../messages/messages.ts";
+import { type Members, membersAt, takeMessages } from "../messages/messages.ts";
 import { wakeRecipient } from "../messages/wake.ts";
 import { ReasonedStoreError, reasonLine, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
@@ -57,12 +57,12 @@ export interface JoinOutput {
   readonly items: readonly string[];
   /** The items another session took from this one since its last start and still has. */
   readonly lost: readonly { readonly item: string; readonly session: string }[];
-  readonly counts: { readonly inbox: number; readonly questions: number };
+  readonly counts: { readonly messages: number; readonly questions: number };
   /** Present when this join moved a Claude or Vibe session to its cleared conversation. */
   readonly cleared?: { readonly from: string };
   /** Present when this join took the place of a stopped session's conversation. */
   readonly replaced?: { readonly from: string };
-  /** The next command: read the inbox, else answer the questions, else show the first item. */
+  /** The next command: read the messages, else answer the questions, else show the first item. */
   readonly next: string | null;
 }
 
@@ -327,21 +327,21 @@ export async function storeJoin(
 
 /**
  * The role's counts, the session's items, those it lost since its last start and the next command,
- * as `session join` prints them. Read before the join records the new start; the inbox count is
- * what `msg inbox` would leave the session among `members` to handle.
+ * as `session join` prints them. Read before the join records the new start; the message count is
+ * what `msg list` would leave the session among `members` to handle.
  */
 function orientation(store: Store, actor: SessionActor, members: Members) {
   const { address, session } = actor;
   const counts = {
-    inbox: takeInbox(store, actor, members, true).messages.filter(({ fyi }) => !fyi).length,
+    messages: takeMessages(store, actor, members, true).messages.filter(({ fyi }) => !fyi).length,
     questions: store.index
       .rows("questions")
       .filter((question) => question.address === address && question.state === "pending").length,
   };
   const { items, lost } = sessionWork(store, session);
   let next: string | null = null;
-  if (counts.inbox > 0) {
-    next = "msg inbox";
+  if (counts.messages > 0) {
+    next = "msg list";
   } else if (counts.questions > 0) {
     next = "question list";
   } else if (items.length > 0) {

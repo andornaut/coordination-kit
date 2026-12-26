@@ -87,7 +87,8 @@ The committed journal is append-only.
 
 `role.removed` names the last role that `role remove` leaves, for a repeat after an interruption.
 
-Events hold an address in a field named `crew`, or several in `crews`, and a project in `app` or `apps`.
+Events hold an address in a field named `crew`, or several in `crews`, and a project in `app` or `apps`. A Codex
+wake claim holds the command of its notice in `inbox`, and `manual-list-required` is recorded as `manual-inbox-required`.
 
 Coordination Kit writes these kinds:
 
@@ -118,7 +119,7 @@ Projections, rebuilt from the events:
   `body_sha256`, links, state (`sent`, `taken` or `closed`), the
   session that took it, take and close times.
 - `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per session, the wake it has not
-  read since; per role, the refused and failed wakes since the last inbox read, with the key of
+  read since; per role, the refused and failed wakes since its last message read, with the key of
   that read; the wake log; the
   wake evidence of each message.
 - `questions`: one row per question, with its options, its answer and the thread of a Codex session's.
@@ -141,7 +142,7 @@ is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
    happens before that commit. The sender is the caller, or the address `--from` names, configured
    or not. See [send a message](messages.md#send-a-message).
 2. It then attempts its [wakes](#wakes). The wake outcome never changes the message.
-3. A session's `msg inbox` takes the messages offered to it in one `msg.taken` event, which also
+3. A session's `msg list` takes the messages offered to it in one `msg.taken` event, which also
    clears a wake that went to that session, and closes those sent with `--fyi` with one `msg.closed`
    each in the same transaction. A read with nothing new writes nothing.
 4. The message stays open until a session of the role closes it with `msg close`.
@@ -149,7 +150,7 @@ is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
    messages it had taken return to `sent`, and its pending questions pass
    to the lead.
 
-`msg inbox --peek`, `msg show` and `msg history` read without recording anything; see
+`msg list --peek`, `msg show` and `msg history` read without recording anything; see
 [read and close messages](messages.md#read-and-close-messages). A send with a
 [key](messages.md#message-keys) gets a derived ID, so a retry returns the stored message. Closing
 a closed message is a no-op. A close
@@ -176,7 +177,7 @@ no secret.
 ## Wakes
 
 A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling a
-session to read its inbox, and it grants no authority. A send to one session wakes that session
+session to read its messages, and it grants no authority. A send to one session wakes that session
 alone. Any other wake of a role, after a send to the role or an item, an answered or cancelled
 question or a removal, wakes each session of the role that has messages offered to
 it, once each, the lead first, with the role probed once for all of them. A message is offered
@@ -184,10 +185,10 @@ to its addressee, the item's assignee or else the lead, when it is known to run 
 session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
 addressee; a message taken by a session that has stopped is offered again. A Claude session
 without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
-with `manual-inbox-required`. A stopped session's wake is `refused` with `session-not-running`.
+with `manual-list-required`. A stopped session's wake is `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
 workspace pause withholds every wake, each session stands in as running without
-the running check. Each wake counts the messages offered to its session that its next inbox read
+the running check. Each wake counts the messages offered to its session that its next `msg list`
 takes, less work notices no longer current. A command reports one wake: the first accepted, else
 the last attempted, else `none`. One adapter per harness delivers the wake:
 
@@ -203,11 +204,11 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
   session is idle or Codex refuses the steer, as for a review or a compaction, it is a
   `thread/queue/add`. The outcome is `accepted` when the response matches the request, `failed`
   when Codex refuses the queue add, and `ambiguous` when no response comes or it matches another
-  request. Nothing sends that wake again; a repeated wake costs the session one inbox check.
+  request. Nothing sends that wake again; a repeated wake costs the session one `msg list`.
 
 A wake is attempted only when the role has `sent` messages the chosen session may take and that
 session has no outstanding wake that covers them. A session's wake is outstanding from its claim
-until the session reads its inbox, is removed or renamed, or the wake is refused or fails, and only while the
+until the session reads its messages, is removed or renamed, or the wake is refused or fails, and only while the
 session keeps the conversation the wake went to: after a Claude `/clear` or a Codex rebind moves
 the session, the next message wakes the new conversation. A wake to one session neither replaces
 nor covers another session's. An outstanding wake covers a later message
@@ -236,10 +237,10 @@ A wake never changes a Codex session's conversation; only
 [`session observe`](commands.md#session-observe) does, after a reset. Archiving a thread unloads it, so its session
 does not run and the wake is `session-not-running`.
 
-An inbox read by the woken session clears the outstanding wake on either harness. A `refused` or
+A message read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
-`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its inbox, leaves
-or moves to another conversation; a wake for another session of the role does not coalesce with
+`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its messages, is
+removed or moves to another conversation; a wake for another session of the role does not coalesce with
 it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
@@ -251,22 +252,22 @@ records `wake.coalesced`.
 Answering or cancelling a question wakes the affected role, since the write may clear its last
 guard. When that
 wake is deferred and messages are still unread, the result reports their count as
-`wake.inboxPending` with the command to run. A wake never answers or clears a question.
+`wake.messagesPending` with the command to run. A wake never answers or clears a question.
 
 `msg show ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads.
 
 ### Wake failure reports
 
-Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
+Each failed wake counts toward its recipient's streak since it last read its messages, and so does each
 refused wake except one withheld by the recipient's own pending question
 (`recipient-question-pending`) or a [workspace wake pause](#workspace-wake-pause)
 (`workspace-wake-paused`), which are expected to wait. When the streak reaches 3, the watchdog stores one message to the
 [report recipient](configuration.md#wake-failure-reports), the default role of the project at `.`. It
 names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `address`, `wake` and `message` with
-`event-kind:wake-failure-report`. The message ID derives from the role and its last inbox read, so
-later failures in the same streak store nothing; the role's next inbox read starts a new streak.
+`event-kind:wake-failure-report`. The message ID derives from the role and its last read, so
+later failures in the same streak store nothing; the role's next read starts a new streak.
 The store then attempts one wake of the recipient.
 
 The recipient's own failed wakes are never reported to itself.
@@ -275,7 +276,7 @@ The recipient's own failed wakes are never reported to itself.
 
 `wake pause` waits for in-flight automatic wakes, then writes the marker
 `workspace-wakes-paused.json` in the state directory and `wake resume` removes it. [status](commands.md#status) reports the pause. While paused, messages still commit and recipients can
-read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
+read their messages, but new wakes are withheld as `workspace-wake-paused` and the
 [wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
 registry sessions. An unreadable marker reads as paused. Codex input accepted before the
 pause stays in the native queue.
@@ -375,18 +376,18 @@ reuses the latest start of the session. Questions keep their original native pro
 
 ### Vibe harness
 
-Mistral Vibe sessions use the same registry, work and inbox records. The native startup hook records one
+Mistral Vibe sessions use the same registry, work and message records. The native startup hook records one
 marker per live Vibe TUI PID in `.coordination-kit/vibe-sessions/<pid>.json` with schema 2,
 `pid`, `startTime` (decimal string), `conversation`, `cwd`, `address` and `active` (Boolean).
 Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
 join; inactive markers retain successful predecessors but convey no authority. A conversation must
 identify exactly one live active marker throughout caller verification. A wake whose target is a
-Vibe session records `wake.refused` with `manual-inbox-required`. This expected guard does not
+Vibe session records `wake.refused` with `manual-list-required`. This expected guard does not
 count toward the wake failure streak. There is no native delivery attempt.
 
 ### Pi and Pi Roam harnesses
 
-Pi and Pi Roam sessions use the same registry, work and inbox records, and keep no markers. Their
+Pi and Pi Roam sessions use the same registry, work and message records, and keep no markers. Their
 wakes are [wake files](messages.md#wake-files) that the [Pi wake relay](messages.md#pi-wake-relay)
 prints. A Pi relay's status file records the Pi process as `frontend`, `{pid, startTime, cwd}`,
 which proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`

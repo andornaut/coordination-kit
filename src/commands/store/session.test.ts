@@ -104,13 +104,13 @@ describe("session join", () => {
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(managed);
     expect(first.json).toEqual({
-      counts: { inbox: 1, questions: 1 },
+      counts: { messages: 1, questions: 1 },
       address: KIT,
       instructions: JOIN_INSTRUCTIONS,
       items: [],
       joined: false,
       lost: [],
-      next: "msg inbox",
+      next: "msg list",
       schema: 2,
       session: {
         conversation: KIT_CLAUDE,
@@ -140,7 +140,7 @@ describe("session join", () => {
     // The lead runs, so the role's message is not the second session's.
     await runningServer(layout, KIT);
     expect((await codex(KIT_CODEX)("session", "join")).json).toMatchObject({
-      counts: { inbox: 0 },
+      counts: { messages: 0 },
       next: null,
     });
   });
@@ -402,7 +402,7 @@ describe("session remove", () => {
     const { kit, operator, read } = setup();
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Review.");
     const { id } = (sent.json as { message: { id: string } }).message;
-    expect((await kit("msg", "inbox")).json).toMatchObject({
+    expect((await kit("msg", "list")).json).toMatchObject({
       messages: [{ id, takenBy: KIT }],
     });
     const wakes = () =>
@@ -491,8 +491,8 @@ describe("msg send --harness", () => {
     expect((await send("--to", KIT, "--harness", "codex")).json).toMatchObject({
       message: { session: "art-kit-codex", to: KIT },
     });
-    expect((await kit("msg", "inbox")).json).toMatchObject({ messages: [] });
-    expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
+    expect((await kit("msg", "list")).json).toMatchObject({ messages: [] });
+    expect((await codex(KIT_CODEX)("msg", "list")).json).toMatchObject({
       messages: [{ body: "Hello." }],
     });
     // PROJECT is its default role.
@@ -519,21 +519,21 @@ describe("one session per harness", () => {
     const { claude, kit, layout, operator } = setup();
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
     await operator("msg", "send", "--session", KIT, "--body", "For you.");
-    await kit("msg", "inbox");
+    await kit("msg", "list");
     await kit("question", "open", "--title", "Ship it?");
     const before = readRegistry(layout).sessions.map(({ name }) => name);
     const next = claude(STRANGER);
     expect((await next("session", "join", KIT)).json).toMatchObject({
-      counts: { inbox: 2, questions: 1 },
+      counts: { messages: 2, questions: 1 },
       joined: true,
       replaced: { from: KIT_CLAUDE },
       session: { conversation: STRANGER, lead: true, name: KIT },
     });
     expect(readRegistry(layout).sessions.map(({ name }) => name)).toEqual(before);
-    expect((await next("msg", "inbox")).json).toMatchObject({
+    expect((await next("msg", "list")).json).toMatchObject({
       messages: [{ body: "Taken." }, { body: "For you." }],
     });
-    expect((await kit("msg", "inbox")).err).toBe(CALLER_UNBOUND);
+    expect((await kit("msg", "list")).err).toBe(CALLER_UNBOUND);
   });
 
   it("refuses a second session while the first runs", async () => {
@@ -556,7 +556,7 @@ describe("session lead", () => {
   it("moves the lead to a harness and offers its session the role's untaken messages", async () => {
     const { codex, kit, layout, operator, tech } = setup();
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
-    await kit("msg", "inbox");
+    await kit("msg", "list");
     const sent = await operator("msg", "send", "--to", KIT, "--body", "Waiting.");
     const { id } = (sent.json as { message: { id: string } }).message;
     expect(await tech("session", "lead", KIT, "--harness", "codex")).toMatchObject({
@@ -575,7 +575,7 @@ describe("session lead", () => {
       },
     });
     expect(leads(layout, KIT)).toEqual(["art-kit-codex", KIT]);
-    expect((await codex(KIT_CODEX)("msg", "inbox")).json).toMatchObject({
+    expect((await codex(KIT_CODEX)("msg", "list")).json).toMatchObject({
       messages: [{ id, takenBy: "art-kit-codex" }],
       others: [{ takenBy: KIT }],
     });
@@ -656,7 +656,7 @@ function clearSetup() {
 type ClearSetup = ReturnType<typeof clearSetup>;
 
 describe("the first command after /clear", () => {
-  it.each([[["session", "join"]], [["session", "join", KIT]], [["msg", "inbox"]]])(
+  it.each([[["session", "join"]], [["session", "join", KIT]], [["msg", "list"]]])(
     "%j moves the cleared Claude session to the new conversation",
     async (argv) => {
       const { cleared, kit, layout, transcript } = clearSetup();
@@ -742,7 +742,7 @@ describe("the first command after /clear", () => {
     transcript(KIT_CLAUDE);
     expect((await cleared("session", "join")).code).toBe(EXIT_OK);
     transcript(CLEARED, "project-a", "clear", CLEARED_AGAIN);
-    expect((await claudeAt(CLEARED_AGAIN)("msg", "inbox")).code).toBe(EXIT_OK);
+    expect((await claudeAt(CLEARED_AGAIN)("msg", "list")).code).toBe(EXIT_OK);
     expect(await listed()).toEqual([KIT_CLAUDE, CLEARED]);
     expect(sessionNamed(readRegistry(layout), KIT)?.conversation).toBe(CLEARED_AGAIN);
   });

@@ -1,4 +1,4 @@
-// A durable send may wake its recipient role with a fixed inbox notice. The wake goes to the
+// A durable send may wake its recipient role with a fixed notice. The wake goes to the
 // session the messages are offered to: the addressee when it is known to run, else the first
 // session of the role that is, else the addressee; a stopped one leaves the messages waiting. One
 // adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
@@ -32,6 +32,7 @@ import type { Store } from "../db.ts";
 import { questionGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
+import { MANUAL_LIST_REQUIRED } from "../recorded.ts";
 import {
   connectCodex,
   type RunningContext,
@@ -81,7 +82,7 @@ interface Target {
   readonly session: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** A Claude session without a wake server: it reads its inbox by hand. */
+  /** A Claude session without a wake server: it reads its messages by hand. */
   readonly manual?: true;
   /** The role as the choice probed it. */
   readonly members: Members;
@@ -220,11 +221,10 @@ function sameTarget(context: WakeContext, target: Target): boolean {
 }
 
 const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
-const MANUAL_INBOX_REQUIRED = "manual-inbox-required";
 
 /**
  * The local guard of a wake to `target`: the workspace pause, then the session's pending questions;
- * a session that reads its inbox by hand is refused.
+ * a session that reads its messages by hand is refused.
  */
 function checkStoreGuard(context: WakeContext, address: string, target: Target): WakeGuard {
   if (workspaceWakePaused(context.layout)) {
@@ -233,7 +233,7 @@ function checkStoreGuard(context: WakeContext, address: string, target: Target):
   context.store.refresh();
   const guard = questionGuard(context.store, address, target.session);
   return guard.status === "clear" && (target.harness === "vibe" || target.manual === true)
-    ? { reason: MANUAL_INBOX_REQUIRED, status: "blocked" }
+    ? { reason: MANUAL_LIST_REQUIRED, status: "blocked" }
     : guard;
 }
 
@@ -583,7 +583,7 @@ function claimWake(
   const notice =
     target.harness === "codex"
       ? {
-          inbox: command(context.entry, context.layout.root, "msg inbox"),
+          listCommand: command(context.entry, context.layout.root, "msg list"),
           senders: sendersOf(store, messages),
         }
       : undefined;
@@ -604,7 +604,7 @@ function claimWake(
   });
   return notice === undefined
     ? { count, target }
-    : { count, target, text: wakeText(notice.inbox, notice.senders) };
+    : { count, target, text: wakeText(notice.listCommand, notice.senders) };
 }
 
 /** Deliver the claimed wake through its harness adapter; an adapter error is a failed delivery. */

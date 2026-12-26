@@ -84,7 +84,7 @@ describe("msg send", () => {
       },
     });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    expect(await tech("msg", "inbox")).toMatchObject({
+    expect(await tech("msg", "list")).toMatchObject({
       json: {
         messages: [
           { body: "Run complete.\n", from: "delivery-kit", id },
@@ -242,19 +242,19 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { message: { id, state: "sent" }, wake: { status: "failed" } },
     });
-    expect(await coordinator("msg", "inbox", "--peek")).toMatchObject({
+    expect(await coordinator("msg", "list", "--peek")).toMatchObject({
       code: EXIT_OK,
       json: { messages: [] },
     });
     const art = cli(root, base, { CODEX_THREAD_ID: ART });
-    expect(await art("msg", "inbox", "--peek")).toMatchObject({
+    expect(await art("msg", "list", "--peek")).toMatchObject({
       json: { messages: [{ body: "Private transfer details.", id, state: "sent" }] },
     });
     expect((await art("msg", "show", id)).json).toMatchObject({
       message: { body: "Private transfer details.", id },
       wake: { outcome: "failed" },
     });
-    expect((await art("msg", "inbox")).json).toMatchObject({
+    expect((await art("msg", "list")).json).toMatchObject({
       messages: [{ body: "Private transfer details.", id, state: "taken" }],
     });
   });
@@ -273,7 +273,7 @@ describe("store message commands", () => {
     expect(existsSync(storePath(loadLayout(root)))).toBe(false);
   });
 
-  it("runs send, inbox, close, peek, history and verify with JSON output", async () => {
+  it("runs send, list, close, peek, history and verify with JSON output", async () => {
     const { base, layout, root } = storeFixture();
     await runningServer(layout, "archie-tech");
     writeFileSync(join(base, "body.txt"), "Exact body.\n\n");
@@ -324,22 +324,22 @@ describe("store message commands", () => {
       },
     });
 
-    expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({
+    expect((await tech("msg", "list", "--peek")).json).toMatchObject({
       messages: [
         { body: "Exact body.\n\n", id: ID, state: "sent" },
         { body: "Inline.", id: generatedId, state: "sent" },
       ],
       address: TECH_ADDRESS,
     });
-    const inbox = await tech("msg", "inbox");
-    expect(inbox.code, inbox.err).toBe(EXIT_OK);
-    expect(inbox.json).toMatchObject({
+    const listed = await tech("msg", "list");
+    expect(listed.code, listed.err).toBe(EXIT_OK);
+    expect(listed.json).toMatchObject({
       address: TECH_ADDRESS,
       others: [],
       schema: 2,
       session: "archie-tech",
     });
-    expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
+    expect((listed.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
 
     expect((await tech("msg", "close", ID, "--work", `${GAME}:ck-0017`)).code).toBe(EXIT_USAGE);
     const closed = await tech("msg", "close", ID);
@@ -394,12 +394,12 @@ describe("store message commands", () => {
     expect(verified.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
 
-  it("prints msg inbox and msg close as text by default, with bodies that cannot imitate the frame", async () => {
+  it("prints msg list and msg close as text by default, with bodies that cannot imitate the frame", async () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = textAt(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const empty = `No messages for archie-tech of ${TECH_ADDRESS}\n`;
-    expect(await tech("msg", "inbox")).toBe(empty);
+    expect(await tech("msg", "list")).toBe(empty);
     const send = async (...argv: string[]) => {
       const sent = await coordinator("msg", "send", "--to", TECH_ADDRESS, ...argv);
       return (sent.json!.message as { id: string }).id;
@@ -435,9 +435,9 @@ describe("store message commands", () => {
         next,
         "",
       ] as unknown[];
-    const peek = await tech("msg", "inbox", "--peek");
-    expect(peek.split("\n")).toEqual(listing("Next: msg inbox, to take the messages"));
-    const taken = await tech("msg", "inbox");
+    const peek = await tech("msg", "list", "--peek");
+    expect(peek.split("\n")).toEqual(listing("Next: msg list, to take the messages"));
+    const taken = await tech("msg", "list");
     expect(taken.split("\n")).toEqual(listing("Next, once handled: msg close ID [ID...]"));
 
     const missing = "00000000-0000-4000-8000-0000000000f3";
@@ -446,14 +446,14 @@ describe("store message commands", () => {
     );
     // An ID given twice counts once.
     expect(await tech("msg", "close", first, first)).toBe(`Closed ${first}\n`);
-    expect(await tech("msg", "inbox")).toContain(`\nNext, once handled: msg close ${second}\n`);
+    expect(await tech("msg", "list")).toContain(`\nNext, once handled: msg close ${second}\n`);
     expect(await tech("msg", "close", first, second)).toBe(
       `Already closed ${first}\nClosed ${second}\n`,
     );
-    expect(await tech("msg", "inbox")).toBe(empty);
+    expect(await tech("msg", "list")).toBe(empty);
   });
 
-  it("stores a message for information only without a wake and closes it as msg inbox takes it", async () => {
+  it("stores a message for information only without a wake and closes it as msg list takes it", async () => {
     const { base, layout, root } = storeFixture();
     await runningServer(layout, "archie-tech");
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
@@ -485,7 +485,7 @@ describe("store message commands", () => {
       storeWaiting({ ...TEST_CONTEXT, layout }, { address: TECH_ADDRESS, name: "archie-tech" });
     expect(await waiting()).toEqual([]);
     expect((await tech("session", "join")).json).toMatchObject({
-      counts: { inbox: 0 },
+      counts: { messages: 0 },
       next: null,
     });
     expect((await operator("status")).json).toMatchObject({ unread: [] });
@@ -503,15 +503,15 @@ describe("store message commands", () => {
     });
     expect(await waiting()).toHaveLength(1);
     const text = textAt(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const peek = await text("msg", "inbox", "--peek");
+    const peek = await text("msg", "list", "--peek");
     expect(peek).toContain(`\nMessage 1 of 3, for information only\nID: ${ID}\n`);
-    const inbox = await text("msg", "inbox");
-    expect(inbox).toContain(`\nMessage 1 of 3, for information only, closed\nID: ${ID}\n`);
-    expect(inbox).toContain("\nMessage 2 of 3, for information only, closed\n");
-    expect(inbox).toMatch(
+    const taken = await text("msg", "list");
+    expect(taken).toContain(`\nMessage 1 of 3, for information only, closed\nID: ${ID}\n`);
+    expect(taken).toContain("\nMessage 2 of 3, for information only, closed\n");
+    expect(taken).toMatch(
       /\nMessage 3 of 3\nID: (\S+)\n[^]*\nNext, once handled: msg close \1\n$/u,
     );
-    expect((await tech("msg", "inbox")).json).toMatchObject({
+    expect((await tech("msg", "list")).json).toMatchObject({
       messages: [{ body: "Act.", fyi: false }],
     });
     withStore(layout, (store) => {
@@ -565,7 +565,7 @@ describe("store message commands", () => {
     const mixed = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    for (const verb of [["inbox"], ["inbox", "--peek"]]) {
+    for (const verb of [["list"], ["list", "--peek"]]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await shell("msg", ...verb)).toEqual({
         code: EXIT_REFUSED,
@@ -590,7 +590,7 @@ describe("store message commands", () => {
       code: EXIT_REFUSED,
       err: refusalLine("recipient-mismatch"),
     });
-    expect((await tech("msg", "inbox")).json).toMatchObject({
+    expect((await tech("msg", "list")).json).toMatchObject({
       address: TECH_ADDRESS,
       messages: [{ id, state: "taken" }],
     });
@@ -598,7 +598,7 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { message: { state: "closed" } },
     });
-    expect((await tech("msg", "inbox", "--peek")).json).toMatchObject({
+    expect((await tech("msg", "list", "--peek")).json).toMatchObject({
       messages: [],
     });
     withStore(layout, (store) => {
@@ -664,7 +664,7 @@ describe("store message commands", () => {
       ["msg", "send", "--to", TECH_ADDRESS, "--body", "x", "--link", "work=ck-0001"],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
-      ["msg", "inbox", "extra"],
+      ["msg", "list", "extra"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);

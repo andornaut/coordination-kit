@@ -7,7 +7,7 @@ import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
-import { takeAll } from "../../store/messages/testInbox.ts";
+import { takeAll } from "../../store/messages/testMessages.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
 import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
 import { cliAt } from "../../testCli.ts";
@@ -51,15 +51,15 @@ describe("Vibe harness core", () => {
     expect((await run(["session", "join", ADDRESS], { VIBE_SESSION: "1" })).err).toContain(
       "caller-unbound",
     );
-    expect((await run(["msg", "inbox"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
+    expect((await run(["msg", "list"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
     expect(
-      (await run(["msg", "inbox"], { VIBE_SESSION: "1", CODEX_THREAD_ID: TECH_CODEX })).err,
+      (await run(["msg", "list"], { VIBE_SESSION: "1", CODEX_THREAD_ID: TECH_CODEX })).err,
     ).toContain("caller-ambiguous");
     expect(readRegistry(layout)).toEqual(before);
     expect(read((store) => store.events())).toEqual([]);
   });
 
-  it("keeps inbox messages durable and a role without a running session out of the failure streak", async () => {
+  it("keeps messages durable and a role without a running session out of the failure streak", async () => {
     const { layout } = setup();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const connect = vi.fn();
@@ -72,7 +72,7 @@ describe("Vibe harness core", () => {
         sendMessage(
           store,
           { address: "game-coordinator", conversation: COORDINATOR },
-          { id, body: "Manual inbox", to: ADDRESS },
+          { id, body: "Read by hand", to: ADDRESS },
         );
         // eslint-disable-next-line no-await-in-loop
         const result = await wakeRecipient({ store, layout, env: {}, ports: { connect } }, ADDRESS);

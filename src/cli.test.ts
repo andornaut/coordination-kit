@@ -31,7 +31,7 @@ describe("dispatcher", () => {
     const { root } = makeFixture();
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("coordination-kit msg inbox --peek");
+    expect(help.out).toContain("coordination-kit msg list --peek");
     expect(help.out).toContain("coordination-kit session join ADDRESS");
     expect(help.out).toContain("coordination-kit help work list");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
@@ -253,7 +253,7 @@ describe("configuration and registry refusals", () => {
       out: "",
     });
     writeFileSync(configFile, JSON.stringify({ ...coordinatorConfig(), extra: 1, other: 2 }));
-    expect(await run(root, "msg", "inbox")).toEqual({
+    expect(await run(root, "msg", "list")).toEqual({
       code: EXIT_REFUSED,
       err: "coordination-kit: /extra: unknown key; /other: unknown key (config-invalid)\n",
       out: "",

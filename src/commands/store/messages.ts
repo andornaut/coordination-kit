@@ -1,4 +1,4 @@
-// The `msg` verbs. Identity comes from the calling session: `msg inbox` needs one, and a plain
+// The `msg` verbs. Identity comes from the calling session: `msg list` needs one, and a plain
 // shell writes as the operator. `msg send` alone names its sender explicitly with `--from`; a
 // duplicate send exits 0 like a stored one. `msg send --workspace PATH` writes into the store of
 // another root on this machine and attempts the wake there, under that root's registry and pause.
@@ -28,7 +28,7 @@ import {
   MESSAGE_KEY,
   storeClose,
   storeHistory,
-  storeInbox,
+  storeMessageList,
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
@@ -54,7 +54,7 @@ import {
   wellFormed,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
-import { closeText, historyText, inboxText, sendText, showText } from "./messageText.ts";
+import { closeText, historyText, messageListText, sendText, showText } from "./messageText.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -74,7 +74,7 @@ export const MSG_HISTORY_OPTIONS = {
   since: { type: "string" },
 } as const;
 
-export const INBOX_OPTIONS = { peek: { type: "boolean" } } as const;
+export const MSG_LIST_OPTIONS = { peek: { type: "boolean" } } as const;
 
 /** `value` when it is a well-formed address; a malformed one is a usage error. */
 export function wellFormedAddress(value: string): string {
@@ -402,12 +402,12 @@ export const msgHistory: Handler = storeVerb(
   ["[ADDRESS...]"],
 );
 
-/** `msg inbox [--peek]`: `--peek` lists the same messages and records nothing. */
-export const inbox: Handler = storeVerb(
-  "msg inbox",
-  INBOX_OPTIONS,
-  (context, values) => storeInbox(context, { peek: values.peek === true }),
-  inboxText,
+/** `msg list [--peek]`: `--peek` lists the same messages and records nothing. */
+export const msgList: Handler = storeVerb(
+  "msg list",
+  MSG_LIST_OPTIONS,
+  (context, values) => storeMessageList(context, { peek: values.peek === true }),
+  messageListText,
 );
 
 /** `msg show ID`: one message with its body and wake diagnostics, recording nothing. */

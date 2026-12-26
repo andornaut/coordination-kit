@@ -27,9 +27,9 @@ const run = (args, input, shell = false, where = cwd) => {
 };
 const start = (id, source, nativeCwd = cwd) => run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });
 const end = id => run(["session", "end", role], { hook_event_name: "session_end", parent_session_id: null, session_id: id, cwd, reason: "clear" });
-const inbox = where => run(["msg", "inbox"], undefined, true, where);
+const list = where => run(["msg", "list"], undefined, true, where);
 const report = {};
-report.before = inbox();
+report.before = list();
 report.start = start(first, "startup");
 report.marker = marker();
 report.child = run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: first, session_id: third, cwd, source: "startup" });
@@ -37,22 +37,22 @@ report.afterChild = marker();
 report.list = run(["session", "list"]);
 const subdir = path.join(cwd, "subdir");
 fs.mkdirSync(subdir);
-report.inbox = inbox(subdir);
-report.outside = inbox(root);
+report.listed = list(subdir);
+report.outside = list(root);
 report.cross = run(["session", "join", role.replace("/tech", "/art")], undefined, true);
 fs.writeFileSync(markerPath, JSON.stringify({ ...marker(), startTime: "0" }));
-report.reused = inbox();
+report.reused = list();
 fs.writeFileSync(markerPath, JSON.stringify(report.marker));
 report.end = end(first);
 report.inactive = marker();
-report.inactiveInbox = inbox();
+report.inactiveList = list();
 report.clear = start(second, "clear");
 report.staleEnd = end(first);
 report.afterClear = marker();
-report.afterClearInbox = inbox();
+report.afterClearList = list();
 report.badStart = start(third, "clear", root);
 report.afterFailedStart = marker();
-report.afterFailedInbox = inbox();
+report.afterFailedList = list();
 report.retry = start(third, "clear");
 report.final = marker();
 console.log(JSON.stringify(report));
@@ -70,10 +70,10 @@ process.on("message", action => {
     const stat = fs.readFileSync("/proc/self/stat", "utf8");
     const startTime = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
     fs.writeFileSync(markerPath, JSON.stringify({ schema: 2, address: role, cwd, conversation: first, pid: process.pid, startTime, active: true }));
-    process.send({ reply: inbox() });
+    process.send({ reply: list() });
   }
   if (action === "end") process.send({ reply: end(first) });
-  if (action === "inbox") process.send({ reply: inbox() });
+  if (action === "list") process.send({ reply: list() });
 });
 `;
 const duplicateFixture =
@@ -91,18 +91,18 @@ const { once } = require("node:events");
   };
   try {
     report.duplicate = await ask("start");
-    report.duplicateInbox = await ask("inbox");
+    report.duplicateList = await ask("list");
     report.rejectedClear = await ask("clear");
     report.afterRejectedClear = run(["session", "list"]);
-    report.firstInbox = inbox();
+    report.firstList = list();
     report.ambiguousChild = await ask("activate");
-    report.ambiguousParent = inbox();
+    report.ambiguousParent = list();
     report.ambiguousList = run(["session", "list"]);
     report.childEnd = await ask("end");
-    report.restoredParent = inbox();
+    report.restoredParent = list();
     report.parentEnd = end(first);
     report.retry = await ask("start");
-    report.retriedInbox = await ask("inbox");
+    report.retriedList = await ask("list");
     console.log(JSON.stringify(report));
   } finally {
     child.disconnect();
@@ -180,7 +180,7 @@ describe("Vibe native hook wire", () => {
       pid: report.marker.pid,
       startTime: report.marker.startTime,
     });
-    expect(report.inbox).toMatchObject({ code: 0, json: { address: address } });
+    expect(report.listed).toMatchObject({ code: 0, json: { address: address } });
     expect(report.outside.err).toContain("caller-unbound");
     expect(report.cross.err).toContain("session-in-role");
     expect(report.reused.err).toContain("caller-unbound");
@@ -191,17 +191,17 @@ describe("Vibe native hook wire", () => {
       schema: 2,
     });
     expect(report.inactive.active).toBe(false);
-    expect(report.inactiveInbox.err).toContain("caller-unbound");
+    expect(report.inactiveList.err).toContain("caller-unbound");
     expect(report.clear.json).toMatchObject({
       cleared: { from: FIRST },
       session: { conversation: SECOND },
     });
     expect(report.staleEnd.json).toMatchObject({ conversation: FIRST, retired: false });
     expect(report.afterClear).toMatchObject({ conversation: SECOND, active: true });
-    expect(report.afterClearInbox.code).toBe(0);
+    expect(report.afterClearList.code).toBe(0);
     expect(report.badStart.err).toContain("caller-unbound");
     expect(report.afterFailedStart).toMatchObject({ conversation: SECOND, active: false });
-    expect(report.afterFailedInbox.err).toContain("caller-unbound");
+    expect(report.afterFailedList.err).toContain("caller-unbound");
     expect(report.retry.json).toMatchObject({
       cleared: { from: SECOND },
       session: { conversation: THIRD },
@@ -219,11 +219,11 @@ describe("Vibe native hook wire", () => {
     expect(report.first.code).toBe(0);
     expect(report.duplicate.reply.err).toContain("caller-unbound");
     expect(report.duplicate.marker).toBeNull();
-    expect(report.duplicateInbox.reply.err).toContain("caller-unbound");
+    expect(report.duplicateList.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.reply.err).toContain("caller-unbound");
     expect(report.rejectedClear.marker).toBeNull();
     expect(frontend(report.afterRejectedClear, address)!.conversation).toBe(FIRST);
-    expect(report.firstInbox.code).toBe(0);
+    expect(report.firstList.code).toBe(0);
     expect(report.ambiguousChild.reply.err).toContain("caller-unbound");
     expect(report.ambiguousParent.err).toContain("caller-unbound");
     expect(frontend(report.ambiguousList, address)).toBeNull();
@@ -231,6 +231,6 @@ describe("Vibe native hook wire", () => {
     expect(report.restoredParent.code).toBe(0);
     expect(report.parentEnd.json.retired).toBe(true);
     expect(report.retry.reply.code).toBe(0);
-    expect(report.retriedInbox.reply.code).toBe(0);
+    expect(report.retriedList.reply.code).toBe(0);
   });
 });

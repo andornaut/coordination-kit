@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { readForm, recordedEvent, RENAME_KIND } from "./recorded.ts";
+import { MANUAL_LIST_REQUIRED, readForm, recordedEvent, RENAME_KIND } from "./recorded.ts";
 import type { StoredEvent } from "./types.ts";
 
 const EVENT: StoredEvent = {
@@ -30,6 +30,20 @@ it("records the current field names under the names of the journal, at every dep
     crew: "dogs/tech",
     fromCrew: "project",
   });
+  expect(readForm(recorded)).toEqual(event);
+});
+
+it.each([
+  ["wake.refused", "reason"],
+  ["wake.completed", "detail"],
+])("records the command and the reason of %s under their first names", (kind, field) => {
+  const event: StoredEvent = {
+    ...EVENT,
+    kind,
+    payload: { listCommand: "ck msg list", [field]: MANUAL_LIST_REQUIRED },
+  };
+  const recorded = recordedEvent(event);
+  expect(recorded.payload).toEqual({ inbox: "ck msg list", [field]: "manual-inbox-required" });
   expect(readForm(recorded)).toEqual(event);
 });
 

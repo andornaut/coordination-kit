@@ -31,7 +31,7 @@ const report = {};
 report.start = start("startup");
 report.added = run(["role", "add", role + "/review"], undefined, true);
 report.marker = marker();
-report.inbox = run(["msg", "inbox"], undefined, true);
+report.listed = run(["msg", "list"], undefined, true);
 report.before = run(["session", "list"]);
 report.resume = start("resume");
 report.after = run(["session", "list"]);
@@ -73,7 +73,7 @@ it("keeps a running Vibe session of the only role through role add, under its ol
     }),
   );
   // A shell command of the session acts as PROJECT/main.
-  expect(report.inbox).toMatchObject({ code: 0, json: { address: MAIN } });
+  expect(report.listed).toMatchObject({ code: 0, json: { address: MAIN } });
   // The hook still names PROJECT, which is the default role: it finds the session and changes
   // nothing.
   expect(report.resume, report.resume.err).toMatchObject({

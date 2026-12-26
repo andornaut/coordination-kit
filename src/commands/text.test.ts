@@ -40,7 +40,7 @@ describe("text output", () => {
     const send = ["msg", "send", "--to", TECH_ADDRESS, "--key", "k", "--body", "Go."];
     const sent = await coordinator(...send);
     const id = UUID.exec(sent)![0];
-    const delivery = `Delivery: ${TECH_ADDRESS} sees it at its next inbox check\n`;
+    const delivery = `Delivery: ${TECH_ADDRESS} sees it when it next reads its messages\n`;
     expect(sent).toBe(`Sent message ${id} to ${TECH_ADDRESS}\n${delivery}`);
     expect(await coordinator(...send)).toBe(
       `Already sent message ${id} to ${TECH_ADDRESS}\n${delivery}`,
@@ -49,10 +49,10 @@ describe("text output", () => {
       await coordinator("msg", "send", "--to", TECH_ADDRESS, "--fyi", "--body", "News."),
     ).toMatch(
       new RegExp(
-        `\\nDelivery: for information only; ${TECH_ADDRESS} sees it at its next inbox check\\n$`,
+        `\\nDelivery: for information only; ${TECH_ADDRESS} sees it when it next reads its messages\\n$`,
       ),
     );
-    await tech("msg", "inbox");
+    await tech("msg", "list");
     expect(await coordinator("msg", "show", id)).toContain("\nState: taken by archie-tech\n");
     await tech("msg", "close", id);
     const history = await tech("msg", "history", TECH_ADDRESS);
@@ -80,7 +80,9 @@ describe("text output", () => {
     expect(answered).toMatch(
       /^Recorded the answer to question q-1\nDecision line for a work file:\n {4}- D<n> .*: A\n/u,
     );
-    expect(answered).toContain(`\n1 message for ${ART_ADDRESS} in its inbox: msg inbox\n`);
+    expect(answered).toContain(
+      `\n1 message for ${ART_ADDRESS} that no session has read: msg list\n`,
+    );
     expect(await operator("question", "answer", "q-1", "--text", "A")).toMatch(
       /^Already recorded the answer to question q-1\n/u,
     );
@@ -100,13 +102,13 @@ describe("text output", () => {
       `Already a member of ${TECH_ADDRESS} as archie-tech, its lead\n${rules}`,
     );
     await coordinator("msg", "send", "--to", TECH_ADDRESS, "--body", "Go.");
-    expect(await tech("session", "join")).toContain("\nWaiting: 1 message\nNext: msg inbox\n");
+    expect(await tech("session", "join")).toContain("\nWaiting: 1 message\nNext: msg list\n");
     expect(await stranger("session", "join", TECH_ADDRESS)).toBe(
-      `Joined ${TECH_ADDRESS} as archie-tech-pi\nWaiting: 1 message\nNext: msg inbox\n${rules}`,
+      `Joined ${TECH_ADDRESS} as archie-tech-pi\nWaiting: 1 message\nNext: msg list\n${rules}`,
     );
     // Sessions of one role write to each other, and the reply names the session.
     await stranger("msg", "send", "--session", "archie-tech", "--body", "Ready?");
-    expect(await tech("msg", "inbox", "--peek")).toContain(
+    expect(await tech("msg", "list", "--peek")).toContain(
       `\nFrom: archie-tech-pi of ${TECH_ADDRESS} (verified)\n` +
         "Reply: msg send --session archie-tech-pi --body TEXT\n",
     );
@@ -120,7 +122,7 @@ describe("text output", () => {
     );
     expect(await operator("status")).toMatch(/paused/u);
     expect(await operator("wake", "resume")).toBe(
-      `Wakes are on\n${TECH_ADDRESS} sees its messages at its next inbox check\n`,
+      `Wakes are on\n${TECH_ADDRESS} sees its messages when it next reads them\n`,
     );
     const config = join(root, "coordination-kit.json");
     const renamed = await operator("role", "rename", TECH_ADDRESS, `${GAME}/eng`);

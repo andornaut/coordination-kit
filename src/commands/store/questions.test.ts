@@ -184,8 +184,8 @@ describe("question commands", () => {
     });
     await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Independent work.");
     expect((await art("session", "join")).json).toMatchObject({
-      counts: { inbox: 1, questions: 1 },
-      next: "msg inbox",
+      counts: { messages: 1, questions: 1 },
+      next: "msg list",
     });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
       questions: [{ id: "q-codex", state: "pending" }],

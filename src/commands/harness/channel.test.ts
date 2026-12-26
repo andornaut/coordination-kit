@@ -107,7 +107,7 @@ describe("wake serve options", () => {
     // The instructions survive /clear, so they name the exact command.
     expect(initialize!.result.instructions).toBe(
       "Each event of this channel is a Coordination Kit wake: run " +
-        `\`coordination-kit --root ${fixture.layout.root} msg inbox\`. Taking a message records ` +
+        `\`coordination-kit --root ${fixture.layout.root} msg list\`. Taking a message records ` +
         "delivery, not handling.",
     );
   });
@@ -159,7 +159,7 @@ describe("wake serve options", () => {
     }
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
-        content: wakeText(`coordination-kit --root ${layout.root} msg inbox`, [
+        content: wakeText(`coordination-kit --root ${layout.root} msg list`, [
           "coordination-kit/operator",
         ]),
         meta: { kind: "wake", seq: String(seq) },
@@ -321,7 +321,7 @@ describe("wake serve options", () => {
     }
     const content = (count: number) =>
       wakeText(
-        `coordination-kit --root ${fixture.layout.root} msg inbox`,
+        `coordination-kit --root ${fixture.layout.root} msg list`,
         Array.from({ length: count }, () => "coordination-kit/operator"),
       );
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
