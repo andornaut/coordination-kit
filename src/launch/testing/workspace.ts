@@ -148,6 +148,7 @@ export function workspace(
   const signals: [number, string][] = [];
   const hooks: { launch?: (frontend: Frontend) => void } = {};
   let created = 0;
+  let madeSession = "";
   let pids = 100;
 
   const launch = (args: string[], pane: Pane): string => {
@@ -208,6 +209,11 @@ export function workspace(
           .join("\n");
       case "new-session":
       case "new-window": {
+        if (!args.includes("-n")) {
+          // The first window of a tmux session to which a pane then moves.
+          madeSession = args[args.indexOf("-s") + 1]!;
+          return "@0";
+        }
         const window = args[args.indexOf("-n") + 1]!;
         const beside = frontends.find(({ pane }) => `@${pane.pane.slice(1)}` === target);
         const tmuxSession =
@@ -217,6 +223,12 @@ export function workspace(
         }
         const pane = { pane: `%${frontends.length + 1}`, tmuxSession, window, frontends: [] };
         return launch(args, pane);
+      }
+      case "move-window": {
+        const beside = frontends.find(({ pane }) => `@${pane.pane.slice(1)}` === target);
+        frontendOf(args[args.indexOf("-s") + 1])!.pane.tmuxSession =
+          target === "@0" ? madeSession : beside!.pane.tmuxSession;
+        return "";
       }
       case "respawn-pane":
         return launch(args, frontendOf(target)!.pane);
@@ -286,7 +298,10 @@ export function workspace(
     frontends,
     clock,
     launches: () =>
-      tmuxCalls.filter(([name]) => ["new-session", "new-window", "respawn-pane"].includes(name!)),
+      tmuxCalls.filter(
+        (args) =>
+          ["new-session", "new-window", "respawn-pane"].includes(args[0]!) && args.includes("-c"),
+      ),
     /** Change each frontend as it launches. */
     onLaunch: (change: (frontend: Frontend) => void) => (hooks.launch = change),
     ports,

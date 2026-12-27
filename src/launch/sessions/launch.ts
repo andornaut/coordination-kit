@@ -194,19 +194,43 @@ function launchCommand(session: Session, socket: string, root: string): string {
   ].join(" && ");
 }
 
-/** Run COMMAND in a new window of the session's tmux session, and return its pane. */
-function openWindow(session: Session, tmux: Tmux, command: string): string {
-  let tmuxSessions: string[];
+/** The names of the running tmux sessions. */
+function tmuxSessionNames(tmux: Tmux): string[] {
   try {
-    tmuxSessions = tmux(["list-sessions", "-F", "#{session_name}"]).split("\n");
+    return tmux(["list-sessions", "-F", "#{session_name}"]).split("\n");
   } catch (error) {
     if (!missingTmuxServer(error)) {
       throw error;
     }
-    tmuxSessions = [];
+    return [];
   }
+}
+
+/** Move the window of SESSION to the workspace's own tmux session when it is in another one. */
+function moveWindow(session: Session, tmux: Tmux): Session {
+  const { moveTo, pane, title } = session;
+  if (moveTo === undefined || !pane) {
+    return session;
+  }
+  const move = (placement: string[]) => tmux(["move-window", "-d", "-s", pane, ...placement]);
+  if (tmuxSessionNames(tmux).includes(moveTo)) {
+    move(windowPlacement(tmux, moveTo, title));
+  } else {
+    // tmux makes no session without a window.
+    const first = tmux(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", moveTo]);
+    try {
+      move(["-a", "-t", first]);
+    } finally {
+      tmux(["kill-window", "-t", first]);
+    }
+  }
+  return { ...session, tmuxSession: moveTo };
+}
+
+/** Run COMMAND in a new window of the session's tmux session, and return its pane. */
+function openWindow(session: Session, tmux: Tmux, command: string): string {
   const { title, tmuxSession = "" } = session;
-  const existing = tmuxSessions.includes(tmuxSession);
+  const existing = tmuxSessionNames(tmux).includes(tmuxSession);
   return tmux([
     existing ? "new-window" : "new-session",
     "-d",
@@ -223,12 +247,13 @@ function openWindow(session: Session, tmux: Tmux, command: string): string {
 }
 
 export function launchSession(
-  session: Session,
+  planned: Session,
   socket: string,
   tmux: Tmux,
   hook: PaneHook,
 ): Session {
-  if (session.state === "live") {
+  if (planned.state === "live") {
+    const session = moveWindow(planned, tmux);
     if (session.missingMarkers) {
       markPane(session, tmux);
       tmux(["rename-window", "-t", String(session.pane), session.title]);
@@ -243,9 +268,10 @@ export function launchSession(
       action: "kept",
     };
   }
-  if (!isStopped(session)) {
-    throw new Error(`${sessionLabel(session)}: ${session.reason}`);
+  if (!isStopped(planned)) {
+    throw new Error(`${sessionLabel(planned)}: ${planned.reason}`);
   }
+  const session = moveWindow(planned, tmux);
   const command = launchCommand(session, socket, hook.root);
   let pane = String(session.pane);
   if (session.state === "dead") {

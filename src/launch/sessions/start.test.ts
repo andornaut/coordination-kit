@@ -1081,8 +1081,8 @@ test("workspaces that share a tmux session leave each other's windows alone", as
   }
 });
 
-test("a session keeps its tmux session when the workspace gets a second project", async (t) => {
-  const { frontends, launches, root, run } = workspace(
+test("start moves a session to the tmux session that a second project gives the workspace", async (t) => {
+  const { launches, root, run } = workspace(
     t,
     (dir) => [role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
     { tmuxSessionSuffix: undefined },
@@ -1095,13 +1095,14 @@ test("a session keeps its tmux session when the workspace gets a second project"
   assert.deepEqual([status.sessions[0].state, status.sessions[0].tmuxSession], ["live", "claude"]);
   const kept = await run(start);
   assert.deepEqual([kept.code, kept.report.sessions[0].action], [0, "kept"]);
-  assert.equal(kept.report.sessions[0].tmuxSession, "claude");
+  assert.equal(kept.report.sessions[0].tmuxSession, `claude-${basename(root)}`);
   assert.equal(launches().length, 1);
-  // A restart uses its pane again. Without its window it opens in the new tmux session.
-  assert.equal((await run(restart, "--all")).report.sessions[0].tmuxSession, "claude");
-  assert.equal((await run(stop, "--all")).code, 0);
-  frontends.pop();
-  assert.equal((await run(start)).report.sessions[0].tmuxSession, `claude-${basename(root)}`);
+  writeFileSync(
+    join(root, "coordination-kit.json"),
+    JSON.stringify({ launch: { tmuxSessionSuffix: "set" }, projects, schema: 4 }),
+  );
+  assert.equal((await run(restart, "--all")).report.sessions[0].tmuxSession, "claude-set");
+  assert.equal(launches().at(-1)![0], "respawn-pane");
 });
 
 test("a blocked session without a reason still gets one in its problem", () => {

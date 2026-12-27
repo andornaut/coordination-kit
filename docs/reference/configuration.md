@@ -160,9 +160,8 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
   workspace of one project has no suffix, so its tmux sessions are `claude`, `codex`, `vibe` and `pi`, which other such
   workspaces share. With several projects it is the root's directory name, in which every other character becomes a
   hyphen; when that gives no valid name, the suffix is `workspace`.
-- After a change of the suffix, also by a second project, a session keeps its window, where `status` shows it as before
-  and `session start` and `session restart` use it again. Once the window is closed, the next `session start` opens one
-  in the new tmux session.
+- `session start` and `session restart` move the window of a session that is in another tmux session, as after a change of
+  the suffix or a move of the project, to the workspace's own. Until then `status` shows it where it is.
 - One Pi Roam server can serve several workspaces. Its name has lower-case letters, digits, `-` and `_`.
 - Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 

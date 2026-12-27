@@ -174,6 +174,45 @@ test("a new window takes its alphabetical place and existing windows stay put", 
   assert.deepEqual(launchInto(""), ["-t", "codex-fixture:"]);
 });
 
+test("a window in another tmux session moves to the workspace's own before a launch", () => {
+  const launch = (state: "dead" | "live", existing: string) => {
+    const calls: string[][] = [];
+    const result = launchSession(
+      {
+        ...session(),
+        state,
+        title: "ada",
+        pane: "%1",
+        tmuxSession: "codex",
+        moveTo: "codex-fixture",
+      },
+      "/managed/socket",
+      (args) => {
+        calls.push(args);
+        const [name = ""] = args;
+        return (
+          { "list-sessions": existing, "list-windows": "@4 bea", "new-session": "@7" }[name] ?? ""
+        );
+      },
+      HOOK,
+    );
+    assert.equal(result.tmuxSession, "codex-fixture");
+    return calls
+      .filter(([name]) => /^(?:move|kill|new|respawn)-/.test(name!))
+      .map((args) => args.slice(0, 7));
+  };
+  const moved = ["move-window", "-d", "-s", "%1", "-b", "-t", "@4"];
+  assert.deepEqual(launch("live", "codex\ncodex-fixture"), [moved]);
+  const [first, second] = launch("dead", "codex\ncodex-fixture");
+  assert.deepEqual(first, moved);
+  assert.deepEqual(second!.slice(0, 3), ["respawn-pane", "-t", "%1"]);
+  assert.deepEqual(launch("live", "codex"), [
+    ["new-session", "-d", "-P", "-F", "#{window_id}", "-s", "codex-fixture"],
+    ["move-window", "-d", "-s", "%1", "-a", "-t", "@7"],
+    ["kill-window", "-t", "@7"],
+  ]);
+});
+
 test("a dead pane is respawned in its directory and stays after exit, never killed or typed in", () => {
   const calls: any[] = [];
   const current: Session = {

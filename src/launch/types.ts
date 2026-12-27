@@ -127,6 +127,8 @@ export interface Session {
   launchCwd?: string;
   /** Absent for a Pi Roam session, which has no terminal. */
   tmuxSession?: string;
+  /** The workspace's own tmux session, when the pane is in another one. */
+  moveTo?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
   remoteControl?: boolean;
   /** The permission mode that the settings give the session's harness. */

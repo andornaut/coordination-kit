@@ -213,6 +213,7 @@ const INTERNAL_FIELDS = new Set([
   "frontendStartTime",
   "marker",
   "missingMarkers",
+  "moveTo",
   "owner",
   "problemCode",
   "prompt",
@@ -531,6 +532,7 @@ function planSession(
 ): Session {
   const { address, conversation, cwd, harness, lead, name, title } = entry;
   const launchCwd = harness === "claude" && cwd !== root ? root : undefined;
+  const ownTmuxSession = harnessTmuxSession(harness, settings);
   const matcher = sessionMatcher(entry);
   const { own, ownFrontend } = matcher;
   const candidates = panes.filter(
@@ -562,8 +564,9 @@ function planSession(
     conversation,
     cwd,
     ...(launchCwd === undefined ? {} : { launchCwd }),
-    // A pane keeps its place when the settings change.
-    tmuxSession: pane?.tmuxSession ?? harnessTmuxSession(harness, settings),
+    // The next start moves a window that is elsewhere, as after a move of the project.
+    tmuxSession: pane?.tmuxSession ?? ownTmuxSession,
+    ...(pane && pane.tmuxSession !== ownTmuxSession ? { moveTo: ownTmuxSession } : {}),
     // Remote Control is a Claude launch option. Codex attaches to the control socket instead.
     ...(harness === "claude" && settings.claude.remoteControl ? { remoteControl: true } : {}),
     mode: harnessMode(settings, harness),
