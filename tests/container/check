@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+# One install and every script run share the root manifest in this container.
+npm ci --ignore-scripts --no-audit --no-fund
+
+case "$1" in
+lint)
+    npm run check && npm run lint
+    ;;
+test)
+    npm run build && npm test
+    ;;
+build)
+    npm run build && npm run package:check
+    ;;
+check)
+    npm run check && npm run lint && npm run build && npm test && npm run package:check
+    ;;
+*)
+    printf 'usage: %s {check|lint|test|build}\n' "$0" >&2
+    exit 2
+    ;;
+esac

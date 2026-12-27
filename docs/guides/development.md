@@ -19,7 +19,7 @@ preserve Git's staged/unstaged workflow.
 | -------------------- | ----------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: types, lint, build, unit and contract tests and package inspection |
 | `make lint`          | Types, Prettier, ESLint, Markdown lint, packaged docs and ShellCheck                      |
-| `make shellcheck`    | ShellCheck on the container scripts `tests/container/admit` and `tests/container/pack`    |
+| `make shellcheck`    | ShellCheck on `tests/container/admit`, `tests/container/check` and `tests/container/pack` |
 | `make test`          | Build, then unit and contract tests                                                       |
 | `make build`         | Build, then package inspection                                                            |
 | `make pack`          | The release archive of one commit; see [release](#release)                                |
@@ -30,10 +30,11 @@ working-tree snapshot from tracked files and untracked files Git does not ignore
 version on the host; they refuse outside a Git checkout. The snapshot includes staged and unstaged edits and omits
 deleted files. Node steps use the image pinned by `.nvmrc`, while ShellCheck steps use `SHELLCHECK_IMAGE`. These
 containers mount the snapshot read-only and run as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
-read-only root filesystem and no capabilities. Node steps copy the snapshot into tmpfs, install the dependencies
-with `npm ci`, then run the npm scripts below; ShellCheck steps read the snapshot directly. The lint and check
-targets also run ShellCheck on the container scripts from the same read-only snapshot. `pack` instead builds the
-exact-commit archive described under [release](#release). `npm run verify` runs `make check`.
+read-only root filesystem and no capabilities. Node steps copy the snapshot into tmpfs, then
+`tests/container/check` installs the dependencies with `npm ci` and runs the npm scripts below; ShellCheck steps read
+the snapshot directly. The lint and check targets also run ShellCheck on the container scripts from the same read-only
+snapshot. `pack` instead builds the exact-commit archive described under [release](#release). `npm run verify` runs
+`make check`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because

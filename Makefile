@@ -15,15 +15,12 @@ DOCKER_RUN := docker run --rm --cpus 4 --memory 4g --pids-limit 512 \
 	--tmpfs /tmp:exec,size=1g,mode=1777 --env HOME=/tmp
 NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /work $(NODE_IMAGE) sh -ec '\
 	cp -a /source/. .; \
-	npm ci --ignore-scripts --no-audit --no-fund; \
-	$(1)'
+	sh tests/container/check $(1)'
 SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source --entrypoint /bin/shellcheck \
-	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/pack
+	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/check tests/container/pack
 
-# The npm scripts name each step; CI runs the same make targets.
-LINT := npm run check && npm run lint
-TEST := npm run build && npm test
-BUILD := npm run build && npm run package:check
+# The package scripts name each step; tests/container/check invokes them for the Make targets,
+# locally and in CI.
 
 # tests/container/admit refuses with exit 75 while the one-minute load is at or above twice the
 # CPU count.
@@ -38,15 +35,15 @@ endef
 # shellcheck runs alone.
 .PHONY: check lint shellcheck test build pack
 check:
-	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,$(LINT) && $(TEST) && npm run package:check))
+	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,check))
 lint:
-	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,$(LINT)))
+	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,lint))
 shellcheck:
 	$(call VERIFY,$(SHELLCHECK_RUN))
 test:
-	$(call VERIFY,$(call NODE_RUN,$(TEST)))
+	$(call VERIFY,$(call NODE_RUN,test))
 build:
-	$(call VERIFY,$(call NODE_RUN,$(BUILD)))
+	$(call VERIFY,$(call NODE_RUN,build))
 
 # The release archive of the exact commit COMMIT, in the new absolute directory OUT.
 pack:
