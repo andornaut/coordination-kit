@@ -151,7 +151,6 @@ const PEER_NAMES = [
   "withTicks",
   "Workspace",
   "Project",
-  "reportError",
   "ThisDevice",
   "SessionModels",
   "makeWorkspace",
@@ -167,12 +166,17 @@ const PEER_NAMES = [
 ] as const;
 
 const dataModule = (source: string): string => `data:text/javascript,${encodeURIComponent(source)}`;
+const RELAY_ERRORS_KEY = "coordination-kit.pi-extension.relayErrors";
 
 const PEER_STUB = dataModule(`
 export const plugin = () => ({
   id: (name) => name,
   selection: (name) => ({ name }),
 });
+export function reportError(...args) {
+  const errors = Reflect.get(globalThis, Symbol.for("${RELAY_ERRORS_KEY}"));
+  if (errors !== undefined) errors.push(args);
+}
 ${PEER_NAMES.map((name) => `export function ${name}() {}`).join("\n")}
 `);
 
@@ -272,6 +276,7 @@ describe("Pi Roam socket requests", () => {
 
 const RELAY_ROWS_KEY = "coordination-kit.pi-extension.relayRows";
 const RELAY_ROWS = Symbol.for(RELAY_ROWS_KEY);
+const RELAY_ERRORS = Symbol.for(RELAY_ERRORS_KEY);
 const MACHINE = "synthetic-machine";
 const RELAY_SOCKET_STUB = dataModule(`
 export const Agents = {};
@@ -283,6 +288,7 @@ type FindSessions = (
   known: ReadonlySet<string>,
   host: unknown,
   ctx: unknown,
+  failures?: Map<string, string>,
 ) => Promise<{ live: Set<string>; roots: Map<string, string[]> }>;
 
 type ControlledLocation = { machine: string; folder: string } | null | Error;
@@ -355,6 +361,7 @@ describe("Pi Roam relay roots", () => {
       rmSync(path, { force: true, recursive: true });
     }
     Reflect.set(globalThis, RELAY_ROWS, []);
+    Reflect.set(globalThis, RELAY_ERRORS, []);
   });
 
   const temporaryFolder = (): string => {
@@ -363,14 +370,21 @@ describe("Pi Roam relay roots", () => {
     return path;
   };
 
-  const find = (locations: ReadonlyMap<string, ControlledLocation>, ...sessions: string[]) => {
+  const findWithFailures = (
+    locations: ReadonlyMap<string, ControlledLocation>,
+    failures: Map<string, string>,
+    ...sessions: string[]
+  ) => {
     Reflect.set(
       globalThis,
       RELAY_ROWS,
       sessions.map((session) => ({ parent: session, row: session })),
     );
-    return findSessions(new Set<string>(), relayHost(locations), {});
+    return findSessions(new Set<string>(), relayHost(locations), {}, failures);
   };
+
+  const find = (locations: ReadonlyMap<string, ControlledLocation>, ...sessions: string[]) =>
+    findWithFailures(locations, new Map(), ...sessions);
 
   it("keeps a session live without a group when its location read fails", async () => {
     const locations = new Map<string, ControlledLocation>([[FIRST, new Error("removed")]]);
@@ -408,22 +422,57 @@ describe("Pi Roam relay roots", () => {
     ]);
   });
 
-  it("rejects a malformed workspace link", async () => {
-    const root = temporaryFolder();
-    malformedWorkspace(root);
+  it("reports a malformed workspace link once and keeps the other roots", async () => {
+    const base = temporaryFolder();
+    const bad = join(base, "bad");
+    malformedWorkspace(bad);
+    const good = makeRoot(base, "good");
     const locations = new Map<string, ControlledLocation>([
-      [FIRST, { machine: MACHINE, folder: root }],
+      [FIRST, { machine: MACHINE, folder: bad }],
+      [SECOND, { machine: MACHINE, folder: good.location }],
     ]);
-    await expect(find(locations, FIRST)).rejects.toThrow(SyntaxError);
+    const failures = new Map<string, string>();
+    const errors: unknown[][] = [];
+    Reflect.set(globalThis, RELAY_ERRORS, errors);
+
+    const first = await findWithFailures(locations, failures, FIRST, SECOND);
+    const second = await findWithFailures(locations, failures, FIRST, SECOND);
+    for (const { live, roots } of [first, second]) {
+      expect([...live]).toEqual([FIRST, SECOND]);
+      expect([...roots]).toEqual([[realpathSync(good.root), [SECOND]]]);
+    }
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.[0]).toContain(FIRST);
+    expect(errors[0]?.[1]).toBeInstanceOf(SyntaxError);
+
+    writeFileSync(join(bad, "coordination-kit.json"), "{}\n");
+    const recovered = await findWithFailures(locations, failures, FIRST, SECOND);
+    expect([...recovered.roots]).toEqual([
+      [realpathSync(bad), [FIRST]],
+      [realpathSync(good.root), [SECOND]],
+    ]);
+    expect(failures.size).toBe(0);
+    expect(errors).toHaveLength(1);
   });
 
-  it("rejects a dangling coordination-kit.json symlink", async () => {
-    const root = temporaryFolder();
-    symlinkSync("missing-config", join(root, "coordination-kit.json"));
+  it("reports and isolates a dangling coordination-kit.json symlink", async () => {
+    const base = temporaryFolder();
+    const bad = join(base, "bad");
+    mkdirSync(bad);
+    symlinkSync("missing-config", join(bad, "coordination-kit.json"));
+    const good = makeRoot(base, "good");
     const locations = new Map<string, ControlledLocation>([
-      [FIRST, { machine: MACHINE, folder: root }],
+      [FIRST, { machine: MACHINE, folder: bad }],
+      [SECOND, { machine: MACHINE, folder: good.location }],
     ]);
-    await expect(find(locations, FIRST)).rejects.toMatchObject({ code: "ENOENT" });
+    const errors: unknown[][] = [];
+    Reflect.set(globalThis, RELAY_ERRORS, errors);
+
+    const { live, roots } = await find(locations, FIRST, SECOND);
+    expect([...live]).toEqual([FIRST, SECOND]);
+    expect([...roots]).toEqual([[realpathSync(good.root), [SECOND]]]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.[1]).toMatchObject({ code: "ENOENT" });
   });
 
   it("does not look up the root of a location on another machine", async () => {

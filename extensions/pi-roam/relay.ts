@@ -46,6 +46,18 @@ function failAgain(last: Failure | undefined): Failure {
   return { count, until: Date.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (count - 1)) };
 }
 
+/** The last reported root lookup failure of each session, by a stable error key. */
+type SessionFailures = Map<string, string>;
+
+/** A key that ignores a new error object but distinguishes a different failure. */
+function failureKey(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const code = (error as NodeJS.ErrnoException).code;
+  return `${error.name}:${code ?? ""}:${error.message}`;
+}
+
 /**
  * This package's folder. Pi Roam uses the plugin's folder in place and gives no import.meta.url:
  * the package is two folders up from this plugin's manifest.
@@ -270,15 +282,22 @@ function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
 
 /**
  * The sessions of this server that are not archived, and by the root of their folder those that are
- * not in KNOWN. A folder on another machine has none. Exported only as an internal test seam.
+ * not in KNOWN. A folder on another machine has none. A root lookup failure is reported once per
+ * continuous failure and skipped. Exported only as an internal test seam.
  */
-export const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Context) =>
+export const findSessions = (
+  known: ReadonlySet<string>,
+  host: Host,
+  ctx: Context,
+  failures: SessionFailures = new Map(),
+) =>
   host.root(async (server) => {
     const rows = await liveRows(Agents, server);
     const machine = (await server.get(OneThing, { kind: ThisDevice.name })).thing.value;
     const roots = new Map<string, string[]>();
     for (const { parent, row } of rows) {
       if (known.has(parent)) {
+        failures.delete(parent);
         continue;
       }
       const params = { thing: row as ThingId, workspace: parent as WorkspaceId };
@@ -289,12 +308,35 @@ export const findSessions = (known: ReadonlySet<string>, host: Host, ctx: Contex
         // Removed since the list; the next poll looks again.
         continue;
       }
-      const root = location?.machine === machine ? workspaceRoot(location.folder) : null;
+      let root: string | null = null;
+      if (location?.machine === machine) {
+        try {
+          root = workspaceRoot(location.folder);
+        } catch (error) {
+          const key = failureKey(error);
+          if (failures.get(parent) !== key && ctx.abortSignal?.aborted !== true) {
+            reportError(
+              `andornaut.coordination-kit: no new wake relay for session ${parent}: root lookup fails`,
+              error,
+              ctx,
+            );
+          }
+          failures.set(parent, key);
+          continue;
+        }
+      }
+      failures.delete(parent);
       if (root !== null) {
         roots.set(root, [...(roots.get(root) ?? []), parent]);
       }
     }
-    return { live: new Set<string>(rows.map(({ parent }) => parent)), roots };
+    const live = new Set<string>(rows.map(({ parent }) => parent));
+    for (const session of failures.keys()) {
+      if (!live.has(session)) {
+        failures.delete(session);
+      }
+    }
+    return { live, roots };
   }, ctx);
 
 /** Relay the wakes of the sessions of every root while the server is live. */
@@ -304,12 +346,18 @@ export function serveRelay(host: Parameters<typeof contribute>[0]): void {
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx) => {
       const relays = new Map<string, ReturnType<typeof relayRoot>>();
+      const rootFailures: SessionFailures = new Map();
       let failing = false;
       try {
         for (;;) {
           try {
             const known = new Set([...relays.values()].flatMap((relay) => relay.sessions()));
-            const { live, roots } = await findSessions(known, runtime.value.host, ctx);
+            const { live, roots } = await findSessions(
+              known,
+              runtime.value.host,
+              ctx,
+              rootFailures,
+            );
             for (const [root, relay] of relays) {
               const sessions = [...relay.sessions(), ...(roots.get(root) ?? [])];
               if (!isRoot(root) || !hasSession(root, sessions)) {
