@@ -383,7 +383,7 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   role session moves to the new conversation also when two `/new` follow each other at once. A
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
-- Pi Roam: the plugin at `harness extension pi-roam` runs in the Pi Roam server. Its worker part
+- Pi Roam: the Coordination Kit plugin runs in the Pi Roam server. Its worker part
   gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
   folder, that holds a `coordination-kit.json` or a
@@ -408,21 +408,18 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
   after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
   The new relay announces the wake again while its messages wait.
-- The plugin runs the CLI in the root's own `node_modules`, and its own copy when the root has none. It
+- The plugin runs the CLI in the root's own `node_modules` and refuses a root without that pinned kit. It
   runs nothing of a root whose `.coordination-kit/registry.json` has the ID of none of the server's unarchived sessions
   in that root, or lies behind a symbolic link. When `session list` of a root fails, the
   plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
   the others. A root that disappears loses its relays.
-- One Roam server serves all workspaces with one installed plugin folder. Pi Roam refuses a plugin name that
-  two installed folders claim, so installing the plugin of a second root on the same server turns the plugin off for
-  both, and nothing is relayed. `pi-roam plugin remove FOLDER` with the second folder undoes it.
-  `pi-roam plugin install FOLDER --yes` installs the folder in place, and the installation lasts
-  over server restarts and `pi-roam plugin off` and `on`.
-- After a new package in the same folder, run `pi-roam plugin off andornaut.coordination-kit` and then
-  `pi-roam plugin on andornaut.coordination-kit`, with `--pi NAME` for a named server. Tested on Pi Roam 1.11.0, this
-  loads the new code without a server restart. `pi-roam apply` does not, because Pi Roam ignores changes under
-  `node_modules`. Other commands use a changed `dist/cli.js` at once, but each relay keeps the `wake stream` process
-  it started with until the plugin is turned off and on.
+- One Roam server serves all workspaces with one plugin installed from
+  `git:github.com/andornaut/coordination-kit@main`. Pi Roam refuses a plugin name that two sources claim, so remove
+  an earlier folder or other source before installing this one. The install command is
+  `pi-roam plugin install git:github.com/andornaut/coordination-kit@main --yes`. The installation lasts over server
+  restarts and `pi-roam plugin off` and `on`.
+- After the git source changes, run `pi-roam plugin update git:github.com/andornaut/coordination-kit@main`, with
+  `--pi NAME` for a named server. Each workspace runs its own pinned kit; update that kit separately.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.

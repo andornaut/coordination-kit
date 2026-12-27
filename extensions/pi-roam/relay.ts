@@ -4,10 +4,8 @@
 // is not archived, and puts each wake in front of the session. The children end with their closed
 // input, also when the server is killed.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { pluginFile } from "@earendil-works/chord/plugins";
 import {
   type Context,
   contribute,
@@ -59,12 +57,6 @@ function failureKey(error: unknown): string {
 }
 
 /**
- * This package's folder. Pi Roam uses the plugin's folder in place and gives no import.meta.url:
- * the package is two folders up from this plugin's manifest.
- */
-const packageFolder = (): string => resolve(dirname(pluginFile("plugin.json")), "..", "..");
-
-/**
  * The root's pi-roam sessions by conversation, each with its name and join time, which change when
  * it is renamed or leaves and joins again. It fails when `session list` does.
  */
@@ -103,7 +95,7 @@ function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Map<st
 }
 
 /** The relays of the sessions of ROOT that this server has. */
-function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
+function relayRoot(root: string, host: Host, ctx: Context) {
   /**
    * One relay per session: its child, the session's name and join time it serves, and its start
    * in milliseconds, which makes each relay's request IDs its own.
@@ -194,7 +186,7 @@ function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
     const child = spawn(
       process.execPath,
       [
-        rootCli(root, pkg),
+        rootCli(root),
         "--root",
         root,
         "wake",
@@ -238,7 +230,7 @@ function relayRoot(root: string, pkg: string, host: Host, ctx: Context) {
     }
     let registered: Map<string, string>;
     try {
-      registered = await piRoamSessions(rootCli(root, pkg), root, ctx);
+      registered = await piRoamSessions(rootCli(root), root, ctx);
       unlisted = undefined;
     } catch (error) {
       if (unlisted === undefined && ctx.abortSignal?.aborted !== true) {
@@ -341,7 +333,6 @@ export const findSessions = (
 
 /** Relay the wakes of the sessions of every root while the server is live. */
 export function serveRelay(host: Parameters<typeof contribute>[0]): void {
-  const pkg = packageFolder();
   contribute(host, coordinationKitPlugin.id("relay"), (self) => {
     const runtime = self.registry(ServerRuntime);
     self.onLive(async (ctx) => {
@@ -367,7 +358,7 @@ export function serveRelay(host: Parameters<typeof contribute>[0]): void {
             }
             for (const [root, sessions] of roots) {
               if (!relays.has(root) && hasSession(root, sessions)) {
-                relays.set(root, relayRoot(root, pkg, runtime.value.host, ctx));
+                relays.set(root, relayRoot(root, runtime.value.host, ctx));
               }
             }
             // One `session list` at a time: the next starts after this one ended.

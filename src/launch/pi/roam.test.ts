@@ -100,7 +100,7 @@ test("each start sets the configured model and effort in the project's Session d
   for (const [refusal, message] of [
     [
       "unknown op defaults",
-      /older than this version.* plugin off (\S+) --pi default and .* plugin on \1 --pi default$/,
+      /older than this version.*plugin update git:github\.com\/andornaut\/coordination-kit@main --pi default$/,
     ],
     ["no provider of the server offers the model faux-1", /not set: .* offers the model faux-1$/],
   ] as const) {
@@ -187,7 +187,7 @@ test("a server that is down or missing blocks the session", async (t) => {
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
-    /pi-roam plugin install "\$\(node \S+ --root \S+ harness extension pi-roam\)" --pi games$/,
+    /pi-roam plugin install git:github\.com\/andornaut\/coordination-kit@main --pi games$/,
   );
   assert.equal((await run(stop, "--name", "ada")).code, 1);
   roam.failure = "missing";

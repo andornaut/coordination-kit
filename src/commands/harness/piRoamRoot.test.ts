@@ -94,11 +94,11 @@ it("trusts a root only when its own registry has a session of the server", () =>
   expect(hasSession(planted, [session])).toBe(false);
 });
 
-it("relays with the CLI installed in the root, else with the plugin's own", () => {
+it("requires the CLI installed in the root", () => {
   const root = scratchDirectory("coordination-kit-pi-roam-cli-");
-  expect(rootCli(root, "/kit")).toBe("/kit/dist/cli.js");
+  expect(() => rootCli(root)).toThrow(/run npm ci --ignore-scripts there/u);
   const dist = join(root, "node_modules", "@andornaut", "coordination-kit", "dist");
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, "cli.js"), "");
-  expect(rootCli(root, "/kit")).toBe(join(dist, "cli.js"));
+  expect(rootCli(root)).toBe(join(dist, "cli.js"));
 });

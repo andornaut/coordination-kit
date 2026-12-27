@@ -113,15 +113,15 @@ workspace, only step 4 is left.
    model provider there, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
-3. Install the plugin once for all workspaces, from the kit [on `PATH`](getting-started.md#install-on-path), run
-   outside any workspace. It then depends on no workspace, and works with those on another version of the kit:
+3. Install the plugin once for all workspaces from its git source:
 
    ```sh
-   (cd / && pi-roam plugin install "$(coordination-kit harness extension pi-roam)" --yes --pi SERVER)
+   pi-roam plugin install git:github.com/andornaut/coordination-kit@main --yes --pi SERVER
    ```
 
-   To take it from a workspace instead, run it there with `npx --no-install coordination-kit`. Pi Roam loads only one
-   copy: remove the first with `pi-roam plugin remove FOLDER` before you add another.
+   Each workspace must have its pinned kit installed in its own `node_modules`, which the plugin runs for that
+   workspace. Pi Roam loads only one copy: if an earlier folder installation exists, remove it with
+   `pi-roam plugin remove FOLDER` before installing the git source.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 
@@ -133,14 +133,12 @@ The page shows the sessions of each workspace in one Pi Roam project, named afte
 an equal name get two Pi Roam projects with that name, each in its own folder. A session stays in the Pi Roam project
 that has it, so move one that is elsewhere on the page.
 
-After an update of the kit that the plugin came from, load its new code. Sessions keep running, and wakes pause briefly:
+After the git source changes, load its new code with the command below. Update each workspace's pinned kit
+separately; the plugin runs that copy for the workspace:
 
 ```sh
-pi-roam plugin off andornaut.coordination-kit --pi SERVER
-pi-roam plugin on andornaut.coordination-kit --pi SERVER
+pi-roam plugin update git:github.com/andornaut/coordination-kit@main --pi SERVER
 ```
-
-`pi-roam apply` keeps the old code, because Pi Roam ignores changes under `node_modules`.
 
 When a systemd user unit runs the server and you need to restart it, use `systemctl --user restart UNIT` instead of
 `pi-roam restart`. The second starts a server outside the unit, and the unit then fails in a loop.

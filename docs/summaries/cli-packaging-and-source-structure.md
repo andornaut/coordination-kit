@@ -6,8 +6,9 @@ read-when: You change commands, configuration, exports, docs, module layout, tes
 ## Current state
 
 The package ships the `coordination-kit` CLI as `dist/cli.js`, plus the Pi extension and the Pi Roam
-plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
-[source layers](../design/architecture.md#source-layers).
+plugin. Delivery Kit builds on this kit through its CLI. The Pi Roam plugin installs from
+`git:github.com/andornaut/coordination-kit@main` and requires each workspace's pinned `dist/cli.js`, with no bundled
+fallback. `src/` is layered; see [source layers](../design/architecture.md#source-layers).
 
 ## Decisions
 

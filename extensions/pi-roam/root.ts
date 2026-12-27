@@ -78,8 +78,13 @@ export function hasSession(root: string, sessions: readonly string[]): boolean {
   }
 }
 
-/** The CLI installed in ROOT, whose version the root's files have, else that of the package PKG. */
-export function rootCli(root: string, pkg: string): string {
+/** The CLI installed in ROOT, whose version the root's files have. The git plugin bundles no CLI. */
+export function rootCli(root: string): string {
   const own = join(root, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js");
-  return existsSync(own) ? own : join(pkg, "dist", "cli.js");
+  if (!existsSync(own)) {
+    throw new Error(
+      `Coordination Kit is not installed in ${root}: run npm ci --ignore-scripts there to install its pinned kit`,
+    );
+  }
+  return own;
 }

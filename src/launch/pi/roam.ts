@@ -14,9 +14,9 @@ import { processFailure } from "../delivery/kitProcess.ts";
 import { type Problem, problem } from "../problems.ts";
 import { harnessMode } from "../sessions/plan.ts";
 import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
-import { kitCommand } from "../workspace.ts";
 
 const START_MS = 60_000;
+const PLUGIN_SOURCE = "git:github.com/andornaut/coordination-kit@main";
 /** An archive waits up to 10 seconds for the session's turn to stop. */
 const REQUEST_MS = 30_000;
 
@@ -95,7 +95,7 @@ export function startPiRoam(name: string, env: Env): void {
 /** The reply of the workspace's Pi Roam server to REQUEST, or an error that says what to do. */
 export function piRoam(
   ports: SystemPorts,
-  { root }: Pick<SessionList, "root">,
+  _workspace: Pick<SessionList, "root">,
   settings: Pick<SessionSettings, "pi-roam">,
   request: RoamRequest,
 ): Record<string, unknown> {
@@ -107,10 +107,9 @@ export function piRoam(
     if (error instanceof MissingPiRoam) {
       throw error;
     }
-    const folder = kitCommand(root, ports, "harness extension pi-roam");
     throw new Error(
       `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
-        `If it lacks Coordination Kit's plugin, run pi-roam plugin install "$(${folder})" --pi ${server}`,
+        `If it lacks Coordination Kit's plugin, run pi-roam plugin install ${PLUGIN_SOURCE} --pi ${server}`,
       { cause: error },
     );
   }
@@ -290,9 +289,8 @@ export function setRoamDefaults(
     const reason = errorMessage(error);
     const isOutdated = reason.endsWith("unknown op defaults");
     const message = isOutdated
-      ? "the plugin of the Pi Roam server is older than this version. Update the Coordination Kit " +
-        `that it came from, then run pi-roam plugin off andornaut.coordination-kit --pi ${server} ` +
-        `and pi-roam plugin on andornaut.coordination-kit --pi ${server}`
+      ? "the plugin of the Pi Roam server is older than this version. Run " +
+        `pi-roam plugin update ${PLUGIN_SOURCE} --pi ${server}`
       : reason;
     const subject = isOutdated ? server : project;
     return [problem("pi-roam-defaults-not-set", `Session defaults not set: ${message}`, subject)];

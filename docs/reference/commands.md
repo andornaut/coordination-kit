@@ -1074,8 +1074,8 @@ started the server works in one of the directories, no wake goes out; see
 coordination-kit wake stream --harness pi|pi-roam --conversation ID [--from ID]...
 ```
 
-The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin
-that [harness extension](#harness-extension) names. It serves the registered session with that
+The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin.
+It serves the registered session with that
 harness whose current conversation is `ID`, not one it was cleared from, and prints one JSON line
 `{"seq": N, "text": NOTICE}` per wake of it, with the same [notice](messages.md#wake-notices),
 coalescing, start and pause rules as [wake serve](#wake-serve). It records the same
@@ -1102,9 +1102,9 @@ registered is `rebind-source-mismatch`. Either is reported on stderr and the rel
 coordination-kit harness extension HARNESS
 ```
 
-`HARNESS` is `pi` or `pi-roam`. Prints the absolute path of the file Pi loads as an extension (`pi`) or of the folder Pi Roam
-installs as a plugin (`pi-roam`), inside the installed package. A package without it is
-`extension-unavailable`.
+`HARNESS` is `pi` or `pi-roam`. Prints the absolute path of the file Pi loads as an extension (`pi`) or of the
+packaged Pi Roam plugin folder (`pi-roam`). [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) installs that
+plugin from its git source. A package without it is `extension-unavailable`.
 
 ## Messages
 
