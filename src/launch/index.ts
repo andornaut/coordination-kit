@@ -9,7 +9,7 @@ export { runInstruct } from "./sessions/instruct.ts";
 export { runRegroup } from "./sessions/regroup.ts";
 export { runRestart } from "./sessions/restart.ts";
 export { runStart } from "./sessions/start.ts";
-export { runStop } from "./sessions/stop.ts";
+export { runStop, scheduleStop } from "./sessions/stop.ts";
 export { type Observation as LaunchObservation, observeStatus } from "./status.ts";
 export type { Ports as LaunchPorts, Selection, SystemPorts } from "./types.ts";
 export { whileReplaceable } from "./upgrade.ts";

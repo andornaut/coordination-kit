@@ -43,6 +43,8 @@ export function writeStdoutLine(line: string): void {
 
 export interface SessionWatch {
   readonly wake: WakeWatcher;
+  /** The session as last found. */
+  readonly session: () => SessionRecord | undefined;
   /** Whether the MCP client completed the handshake with the server this one replaced. */
   readonly initialized: boolean;
   /**
@@ -178,6 +180,7 @@ export function watchSession(io: Io, root: string, options: WatchOptions): Sessi
             }
           },
         }),
+    session: () => current,
     wake: watcher,
   };
 }

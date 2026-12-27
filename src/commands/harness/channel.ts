@@ -5,10 +5,12 @@
 // (`CLAUDE_CODE_SESSION_ID`), which Claude keeps in a server's environment after /clear, then the
 // session's conversation at each poll, so the server keeps its session after the launching
 // conversation leaves the bounded chain, also through its self-replacement. With `--hold-in DIR` no
-// wake goes out while the Claude process, its parent, works in DIR.
+// wake goes out while the Claude process, its parent, works in DIR. Once the user archives the
+// session in the Claude app, the server has a detached `session stop` end it.
 import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
+import { claudeArchived } from "../../adapters/claude/archive.ts";
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
 import { claudeProjectsDir } from "../../adapters/claude/lineage.ts";
 import { parentDirectory } from "../../adapters/shared/process.ts";
@@ -17,14 +19,18 @@ import type { Io } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { scheduleStop } from "../../launch/index.ts";
 import { clearedClaudeSession } from "../../store/context.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import { fail, parseOptions, wellFormed } from "../args.ts";
+import { coordinationOf } from "../launch/coordination.ts";
 import { SPECS } from "../spec.ts";
 import { type AskWaiting, watchSession, writeStdoutLine } from "./watch.ts";
 
 const POLL_MS = 5000;
+/** How long after a stop was scheduled the next one is: it waits 10 minutes for a busy session. */
+const STOP_AGAIN_MS = 11 * 60_000;
 
 interface ChannelOptions {
   /** The MCP client's messages; defaults to stdin. */
@@ -39,6 +45,8 @@ interface ChannelOptions {
   readonly parentDirectory?: () => string | null;
   /** The senders of the waiting messages; defaults to a child process of the CLI. */
   readonly waiting?: AskWaiting;
+  /** Stops the session NAME once it is idle; defaults to a detached `session stop`. */
+  readonly stop?: (name: string) => void;
 }
 
 /** Whether `directory` is one of `holds`, which need not exist. */
@@ -87,7 +95,7 @@ export async function wakeServe(
     const at = directory();
     return at === null || isOneOf(holds, at);
   };
-  const { close, initialized, replace, wake } = watchSession(io, root, {
+  const { close, initialized, replace, session, wake } = watchSession(io, root, {
     // A conversation in a session's /clear chain is that session's, as the launch ID stays after
     // /clear.
     find: (registry, known) =>
@@ -96,11 +104,34 @@ export async function wakeServe(
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.waiting === undefined ? {} : { waiting: options.waiting }),
   });
+  const now = options.now ?? Date.now;
+  const stop =
+    options.stop ??
+    ((name: string) => {
+      const entry = io.entry === undefined ? {} : { entry: io.entry };
+      scheduleStop({ ...entry, coordination: coordinationOf(io, root), env: io.env }, root, name);
+    });
+  let stopAfter = 0;
+  const stopArchived = () => {
+    const served = session();
+    if (served === undefined || now() < stopAfter) {
+      return;
+    }
+    try {
+      if (claudeArchived(io.env, loadLayout(root).varDir, served.conversation)) {
+        stopAfter = now() + STOP_AGAIN_MS;
+        stop(served.name);
+      }
+    } catch {
+      // Stopping never ends the server; a later poll tries again.
+    }
+  };
   const code = await serve(
     {
       ...(holds.length === 0 ? {} : { held }),
       initialized,
       listCommand: command(io.entry, root, "msg list"),
+      onPoll: stopArchived,
       pollMs: options.pollMs ?? POLL_MS,
       publishWake: (publish) =>
         withWorkspaceWake(loadLayout(root), () => {

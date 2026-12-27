@@ -9,7 +9,13 @@ import { setTimeout } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { claudeFixture, RECIPIENT, writeTranscript } from "../../adapters/claude/testFixture.ts";
+import {
+  ARCHIVE_RECORD,
+  claudeFixture,
+  RECIPIENT,
+  writeRecords,
+  writeTranscript,
+} from "../../adapters/claude/testFixture.ts";
 import {
   wakeFilePath,
   wakeServerPath,
@@ -167,6 +173,43 @@ describe("wake serve options", () => {
         meta: { kind: "wake", seq: String(seq) },
       },
     ]);
+  });
+
+  it("has an archived session stopped, and again only after that stop gave up", async () => {
+    const { base, layout } = claudeFixture();
+    const caller = io();
+    caller.env.CLAUDE_CONFIG_DIR = join(base, "claude");
+    const { input, write } = feed();
+    const stops: string[] = [];
+    let now = Date.parse("2099-01-02T00:00:00Z");
+    let polls = 0;
+    const done = wakeServe(caller, layout.root, [], {
+      input,
+      now: () => {
+        polls += 1;
+        return now;
+      },
+      pollMs: 5,
+      stop: (name) => void stops.push(name),
+      write,
+    });
+    const morePolls = async () => {
+      const from = polls;
+      await vi.waitFor(() => expect(polls).toBeGreaterThan(from + 3));
+    };
+    try {
+      await morePolls();
+      expect(stops).toEqual([]);
+      writeRecords(join(base, "claude", "projects", "project"), RECIPIENT, [ARCHIVE_RECORD]);
+      await vi.waitFor(() => expect(stops).toEqual(["game-coordinator"]));
+      await morePolls();
+      expect(stops).toHaveLength(1);
+      now += 11 * 60_000;
+      await vi.waitFor(() => expect(stops).toHaveLength(2));
+    } finally {
+      input.end();
+      expect(await done).toBe(EXIT_OK);
+    }
   });
 
   it("reads as running and announces the next wake once after a removal and a join between polls", async () => {

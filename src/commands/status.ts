@@ -3,6 +3,7 @@
 // not tell is unknown in it. It exits 1 when a source could not be read, whatever the report found.
 import { lstatSync } from "node:fs";
 
+import { claudeArchived } from "../adapters/claude/archive.ts";
 import { sessionArgs } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler, Io, Problem } from "../core/cli/io.ts";
@@ -84,7 +85,8 @@ function nextSteps(
   }
   // A start opens a terminal for a Codex conversation that only the app server has.
   const startable = sessions.filter(
-    ({ harness, state }) => state === "stopped" || (state === "unknown" && harness === "codex"),
+    ({ archived, harness, state }) =>
+      archived !== true && (state === "stopped" || (state === "unknown" && harness === "codex")),
   );
   const replaced = startable
     .filter(({ name }) => lost.has(name))
@@ -149,6 +151,11 @@ export function statusCommand(system: SystemPorts = {}): Handler {
           members.map(({ lead, record }) => ({ ...facts(record), lead })),
           seen.sessions,
           new Map(checks.sessions.map(({ record, run }) => [record.name, run])),
+        ).map((session) =>
+          session.harness === "claude" &&
+          claudeArchived(io.env, layout.varDir, session.conversation)
+            ? { ...session, archived: true as const }
+            : session,
         ),
         warnings: [...checks.problems.filter(noCodexServer), ...checks.warnings],
       });

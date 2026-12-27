@@ -617,7 +617,7 @@ changing          whether a command that changes sessions is at work
 runner            {status: running | not running | not configured | unavailable, reason?, runnerLockHeld,
                   idle, notify, identityStatus, deliveryKitVersion}
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
-                  reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?}]
+                  reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?, archived?}]
 work              [{project, live: {commit, tag, at}, shipsNext, delivery: {mode, state, next, pushed, ci,
                   deployment}, branches, items: [{id, title, milestone, blocked, session}]}]
 rolesWithoutSession
@@ -645,6 +645,8 @@ instructions      the command that prints how to report this
   the last [regroup](#session-regroup) of its conversation.
 - `waitsForAnswer` is true for a live Claude session that shows a question to the user. A stopped session with
   a `pane` left one behind, which its next start uses again.
+- `archived` is true for a session that the user [archived in the Claude app](#archived-sessions). `next` names no
+  start of it.
 
 `status` exits 0 when it read every source, whatever it found, and 1 with `complete: false` when it could not.
 Each unreadable source is a problem whose code ends in `-unavailable`. Without a report it refuses, as with
@@ -859,6 +861,19 @@ When `stop`, `restart` or `regroup` selects the session that runs the command, i
 detached process in the tmux server does that one, by the same rule. Its `state`, or for `regroup` its `action`, is `scheduled`,
 `detachedOutput` names the file with the output, and [`status`](#status) shows the outcome.
 
+### Archived sessions
+
+Archiving or ending a session in the Claude app only disconnects Remote Control, which Claude records in the
+transcript. From then on the kit counts the session as stopped: its role's messages go to the next session that runs,
+and its work items are free. Its [wake server](messages.md#wake-server) sees the archive within 5 seconds and has a
+detached [`session stop`](#session-stop) end the process once it is idle, which keeps the conversation. That stop, like
+any other of an archived session, makes the first other live session of the role the lead when the archived one led, and
+adds the `leads` of [`session lead`](#session-lead). Without another live session the lead stays, the messages wait and
+a send reports `session-not-running`.
+
+A launch by the kit after the archive, a reconnected Remote Control or a prompt that the user types there ends this
+state. `session start ADDRESS --harness claude` brings the session back.
+
 ### session start
 
 ```text
@@ -868,7 +883,8 @@ coordination-kit session start [ADDRESS...] --harness HARNESS --lead [--trust PA
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
 and fails when the addresses have no session. With `--harness` it creates one at each address that has none on
-that harness. Running sessions stay as they are, so it is also the command after a reboot or a crash.
+that harness. Running sessions stay as they are, so it is also the command after a reboot or a crash. An
+[archived](#archived-sessions) session starts only when `ADDRESS` names it.
 
 With `--lead` each of those sessions that is live then becomes the lead of its role, as [`session lead`](#session-lead)
 does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
@@ -933,7 +949,7 @@ coordination-kit session restart --all [--now]
 ```
 
 Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that their conversations go on with the installed kit
-and the current settings. One that does not run is started too. `--all` pauses wakes before it waits, and at the end restarts a managed runner and resumes the wakes. The
+and the current settings. One that does not run is started too, except an [archived](#archived-sessions) one that no `ADDRESS` names. `--all` pauses wakes before it waits, and at the end restarts a managed runner and resumes the wakes. The
 report is that of [`session start`](#session-start), with `endedBy`, `interrupted` and `draftLost`. A session
 that did not stop is `blocked` and still runs. When the start fails as a whole, the error names the command
 that starts the stopped sessions.

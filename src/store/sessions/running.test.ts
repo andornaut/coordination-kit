@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { claudeFixture, writeTranscript } from "../../adapters/claude/testFixture.ts";
+import {
+  ARCHIVE_RECORD,
+  claudeFixture,
+  runningServer,
+  writeRecords,
+  writeTranscript,
+} from "../../adapters/claude/testFixture.ts";
 import { wakeServerPath } from "../../adapters/shared/wakeFile.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR } from "../../core/testFixtures.ts";
@@ -75,6 +81,20 @@ it("reports a dangling wake status symlink as unknown instead of using the trans
   symlinkSync("missing-status-target", path);
   const states = await sessionStates({ env: { CLAUDE_CONFIG_DIR: config }, layout }, [session]);
   expect(states.get(session.name)).toBeNull();
+});
+
+it("counts a Claude session that the user archived as stopped while its server runs", async () => {
+  const { base, layout } = claudeFixture();
+  const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
+  await runningServer(layout, session.name);
+  const config = join(base, "claude");
+  const state = async () =>
+    (await sessionStates({ env: { CLAUDE_CONFIG_DIR: config }, layout }, [session])).get(
+      session.name,
+    );
+  expect(await state()).toBe(true);
+  writeRecords(join(config, "projects", "project"), session.conversation, [ARCHIVE_RECORD]);
+  expect(await state()).toBe(false);
 });
 
 it("counts a Pi session without a wake server as stopped", async () => {

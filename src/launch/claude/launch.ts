@@ -5,13 +5,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
+import { claudeSettingsFile } from "../../adapters/claude/archive.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 import type { SessionEntry } from "../coordination.ts";
 import { type Problem, problem } from "../problems.ts";
 import { movePathReason } from "../sessions/plan.ts";
-import { frontendFile, writePrivate } from "../sessions/privateFile.ts";
+import { writePrivate } from "../sessions/privateFile.ts";
 import type { Env, Layout, Session, SessionSettings } from "../types.ts";
 
 /** The settings that are read from one file. Its other content never leaves the reader. */
@@ -239,7 +240,7 @@ export function writeLaunchSettings<
   if (session.harness !== "claude") {
     return session;
   }
-  const path = frontendFile(stateDir, session.conversation, "settings.json");
+  const path = claudeSettingsFile(stateDir, session.conversation);
   const settings = session.launchCwd ? launchSettings(session.cwd, env) : {};
   const show = {
     matcher: "clear",

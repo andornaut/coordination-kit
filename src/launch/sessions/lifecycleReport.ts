@@ -12,7 +12,7 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
   sessions: S[];
   runner: RunnerResult | null;
   wakes: Json | null;
-  /** The leads after a start with --lead. */
+  /** The leads after a start with --lead, or after a stop of archived leads. */
   leads?: readonly LeadChange[];
   /**
    * The output file of the detached process that does the command or a regroup; see runDetached.

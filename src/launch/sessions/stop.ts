@@ -2,9 +2,11 @@
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
 import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
+import { isArchived, startableSessions } from "../claude/archived.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
+import type { LeadChange } from "../coordination.ts";
 import {
   type RunnerResult,
   stopCommandTimeout,
@@ -16,7 +18,7 @@ import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
 import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
-import { selectedSessions, sessionEntry } from "../sessionList.ts";
+import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import { callersOf, detachedCli, runDetachedFor } from "./grouping.ts";
@@ -365,7 +367,10 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
 ): Promise<LifecycleReport<SessionIdentity & { state?: string }>> {
   const { ports, sessionList, settings } = context;
   const { root } = sessionList;
-  const names = selectedSessions(sessionList, request);
+  const names =
+    verb === "restart"
+      ? startableSessions(ports, sessionList, request)
+      : selectedSessions(sessionList, request);
   const selected = observeSessions(sessionList, settings, ports, names);
   const own = callersOf(context, selected.map(target));
   if (own.length) {
@@ -417,6 +422,44 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   };
 }
 
+/**
+ * Pass the lead of each archived session of STOPPED to the first other session of its role that is
+ * live. Without one the lead stays, and the messages of the role wait.
+ */
+async function passLeads(
+  { ports, settings }: SessionContext,
+  stopped: StopResult[],
+): Promise<{ leads: LeadChange[]; problems: Problem[] }> {
+  const leads: LeadChange[] = [];
+  const problems: Problem[] = [];
+  const sessionList = ports.coordination.sessionList();
+  const archived = stopped.filter(({ name, state }) => {
+    const entry = Object.hasOwn(sessionList.sessions, name) ? sessionList.sessions[name]! : null;
+    return state === "stopped" && entry?.lead === true && isArchived(ports, sessionList, entry);
+  });
+  for (const { address, name } of archived) {
+    const others = roleEntry(sessionList, address).sessions.filter((other) => other !== name);
+    const next = observeSessions(sessionList, settings, ports, others).find(
+      (session) => session.state === "live" && !isArchived(ports, sessionList, session),
+    );
+    if (next) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- each change writes the registry
+        leads.push(...(await ports.coordination.setLead([address], next.harness)));
+      } catch (error) {
+        const reason = `the lead of the role did not change: ${errorMessage(error)}`;
+        problems.push(problem("lead-not-changed", reason, address));
+      }
+    }
+  }
+  return { leads, problems };
+}
+
+/** Have a detached process stop the session NAME of ROOT once it is idle. */
+export function scheduleStop(ports: Ports, root: string, name: string): void {
+  runDetachedFor(requestContext(ports, { root }), "stop", name);
+}
+
 /** End the sessions that REQUEST selects. */
 export async function runStop(ports: Ports, request: StopRequest): Promise<Report> {
   const context = requestContext(ports, request);
@@ -441,7 +484,12 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
       problems: turnProblems(stopped),
     }),
   });
-  return lifecycleReport(report);
+  const { leads, problems } = await passLeads(context, stopped);
+  return lifecycleReport({
+    ...report,
+    ...(leads.length ? { leads } : {}),
+    problems: [...report.problems, ...problems],
+  });
 }
 
 /** The runner that ERROR, another command that changes sessions, kept from a change. */

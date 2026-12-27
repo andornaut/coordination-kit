@@ -186,7 +186,8 @@ to its addressee, the item's assignee or else the lead, when it is known to run 
 session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
 addressee; a message taken by a session that has stopped is offered again. A Claude session
 without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
-with `manual-list-required`. A stopped session's wake is `refused` with `session-not-running`.
+with `manual-list-required`. A stopped session's wake, also that of one [archived in the Claude
+app](commands.md#archived-sessions), is `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
 workspace pause withholds every wake, each session stands in as running without
 the running check. Each wake counts the messages offered to its session that its next `msg list`

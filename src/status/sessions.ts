@@ -19,6 +19,8 @@ export interface StatusSession extends SessionFacts {
   readonly reason?: string;
   readonly pane?: string;
   readonly waitsForAnswer?: boolean;
+  /** The user archived it in its app, so only a start that names its address brings it back. */
+  readonly archived?: true;
 }
 
 const OUTSIDE = "It runs, but in no tmux pane of the kit";

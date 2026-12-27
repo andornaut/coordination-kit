@@ -14,6 +14,7 @@
 | Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`                                  |
 | Move the whole workspace to another harness                            | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
 | Stop one harness, such as one whose quota runs out                     | `coordination-kit session stop --harness H`                                            |
+| Retire a Claude session from the Claude app                            | Archive it there; see [archived sessions](../reference/commands.md#archived-sessions)  |
 | Stop everything before a reboot                                        | `coordination-kit session stop --all`                                                  |
 | Remove a stopped session for good                                      | `coordination-kit session remove ADDRESS --harness H`                                  |
 | Apply a new release, permission mode or Remote Control setting         | `coordination-kit session restart --all`, or `ADDRESS --harness H`                     |

@@ -1,9 +1,11 @@
 // Whether a session runs: its wake server's process lives (Claude, Pi and Pi Roam), the Codex
 // control socket lists its thread as loaded (Codex), or its live marker exists (Vibe). A Claude
-// session that never started a wake server runs while its conversation exists.
+// session that never started a wake server runs while its conversation exists, and one that the user
+// archived in the Claude app counts as stopped, although its process goes on until it is stopped.
 import { accessSync, constants, lstatSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
+import { claudeArchived } from "../../adapters/claude/archive.ts";
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
@@ -86,6 +88,9 @@ export function offerTarget(
 }
 
 function claudeRunning(context: RunningContext, session: SessionRecord): RunState {
+  if (claudeArchived(context.env, context.layout.varDir, session.conversation)) {
+    return false;
+  }
   const state = wakeServerLive(context.layout, session.name);
   if (state !== false) {
     return state;

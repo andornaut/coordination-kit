@@ -89,3 +89,21 @@ export async function runningServer(
   writeWakeServerStatus(layout, written);
   return written;
 }
+
+/** What Claude records when the user archives the session, later than any launch of a test. */
+export const ARCHIVE_RECORD = {
+  content:
+    "Remote Control disconnected — this session was ended or archived from another device or app (code 4090)",
+  subtype: "informational",
+  timestamp: "2099-01-01T00:00:00.000Z",
+  type: "system",
+};
+
+/** Write RECORDS as the transcript of `session` in the project directory `project`. */
+export function writeRecords(project: string, session: string, records: readonly object[]): void {
+  mkdirSync(project, { recursive: true });
+  writeFileSync(
+    join(project, `${session}.jsonl`),
+    records.map((record) => `${JSON.stringify(record)}\n`).join(""),
+  );
+}

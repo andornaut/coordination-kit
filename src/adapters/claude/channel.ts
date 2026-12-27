@@ -56,6 +56,8 @@ interface ServeOptions {
   readonly initialized: boolean;
   /** Called on every timed poll that holds no partial input; may replace the process. */
   readonly replace?: (initialized: boolean) => void;
+  /** Called on every timed poll that holds no partial input, before `replace`. */
+  readonly onPoll?: () => void;
   /** Whether wakes must wait; asked only while one is outstanding. */
   readonly held?: () => boolean;
 }
@@ -138,6 +140,7 @@ export function serve(
     };
     const timer = setInterval(() => {
       if (buffer === "") {
+        options.onPoll?.();
         options.replace?.(initialized);
       }
       drain();

@@ -18,6 +18,9 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 - A role has at most one session of each harness (wk-0043). The first is the lead (wk-0020), and
   `session lead` makes the session of another harness the lead. `session start --lead` starts or creates it first
   (ck-0289).
+- A Claude session that the user archives in its app is stopped, and the next live session of its role leads for good.
+  The archive is read from the transcript, never from the pane, where a conversation can quote it.
+  See [archived sessions](../reference/commands.md#archived-sessions).
 - No harness is a default or preferred (wk-0020). A plain `session start` resumes each session on its own harness
   (wk-0025).
 - A session keeps its work items through a stop or a crash, but another session can take them while it does not run,

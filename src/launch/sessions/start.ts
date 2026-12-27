@@ -7,6 +7,7 @@ import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
+import { startableSessions } from "../claude/archived.ts";
 import { settleClaude, unfinishedClaude } from "../claude/start.ts";
 import {
   codexDirectories,
@@ -543,9 +544,9 @@ export async function startSessions(
   const roles = namedRoles(before, request).map(({ address }) => address);
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (sessionList: SessionList) =>
-    selectedSessions(sessionList, request).map((name) => sessionEntry(sessionList, name));
+    startableSessions(ports, sessionList, request).map((name) => sessionEntry(sessionList, name));
   const existing = select(before);
-  if (!existing.length && request.harness === undefined) {
+  if (!selectedSessions(before, request).length && request.harness === undefined) {
     throw new Error(
       "The selected roles have no session. Create one in each with --harness HARNESS",
     );

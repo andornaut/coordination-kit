@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ARCHIVE_RECORD, writeRecords } from "../adapters/claude/testFixture.ts";
 import { connectControl } from "../adapters/codex/rpc.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -325,6 +326,18 @@ describe("status", () => {
     const empty = await report(root, GAME);
     expect(empty.rolesWithoutSession).toEqual([`${GAME}/art`, `${GAME}/gameplay`, TECH_ADDRESS]);
     expect(empty.next).toEqual([`node ${ENTRY} --root ${root} session start --harness HARNESS`]);
+  });
+
+  it("shows an archived session and starts it only by its address", async () => {
+    const root = buildFixture();
+    for (const conversation of [CLAUDE_COORDINATOR, CLAUDE_TECH]) {
+      writeRecords(join(root, ".claude", "projects", "project"), conversation, [ARCHIVE_RECORD]);
+    }
+    const { out } = await run(root, [TECH_ADDRESS], IDLE, "text");
+    expect(out).toContain(
+      `- ${TECH_ADDRESS} (claude, lead): stopped, archived in the Claude app\n`,
+    );
+    expect(out).not.toContain("session start");
   });
 
   it("replaces a Codex session whose conversation is missing instead of starting it", async () => {
