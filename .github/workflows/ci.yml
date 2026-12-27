@@ -15,6 +15,7 @@ jobs:
   # report as skipped. Anything it cannot classify runs every job.
   changes:
     runs-on: ubuntu-latest
+    # A job that reaches its cap has hung rather than failed; the default cap is six hours.
     timeout-minutes: 5
     outputs:
       code: ${{ steps.classify.outputs.code }}
@@ -76,8 +77,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Contract cases include timed observer waits; at 30 minutes a run has hung rather than
-    # finished normally.
+    # Contract cases include timed observer waits; the cap is 30 minutes.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
