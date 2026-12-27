@@ -3,8 +3,7 @@
 ## Set up
 
 Clone the repository with Node 26.15.1 or later, Git and Docker, then install the dependencies and
-the Git hooks. The packaged CLI still supports Node 24.24.0 or later; the newer development pin is
-required by the Pi Roam extension's development declarations:
+the Git hooks. Node 26.15.1 or later is required for development and the packaged CLI:
 
 ```sh
 npm ci --ignore-scripts && npm run prepare

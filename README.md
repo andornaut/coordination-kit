@@ -11,7 +11,7 @@ run together.
 
 ## Get started
 
-You need Node 24.24.0 or later, Git, `flock`, tmux and an agent harness. Open an agent in your project and tell it:
+You need Node 26.15.1 or later, Git, `flock`, tmux and an agent harness. Open an agent in your project and tell it:
 
 ```text
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.

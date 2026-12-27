@@ -80,8 +80,8 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
   stubbed (ck-0222, [`vitest.config.ts`](../../vitest.config.ts)).
 - Package inspection emits one receipt with the archive digest and the package and CLI versions,
   claims no source commit, and removes its scratch on success and failure (ck-0118).
-- `.nvmrc` pins Node 26.15.1 for local checks and CI (ck-0125, ck-0295), required by the Pi Roam
-  development declarations. The packaged CLI minimum remains Node 24.24.0 (ck-0262).
+- `.nvmrc` pins Node 26.15.1 for local checks and CI (ck-0125, ck-0295). Node 26.15.1 or later is
+  required for development and the packaged CLI (ck-0304).
 - `typescript` is an alias of TypeScript 6, because `typescript-eslint` accepts no version from 6.1 on. `npm run check`
   uses TypeScript 7 through the alias `typescript-7`. Use one version once `typescript-eslint` supports 7 (ck-0145,
   [`package.json`](../../package.json)).

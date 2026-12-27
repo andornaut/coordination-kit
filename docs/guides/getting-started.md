@@ -5,7 +5,7 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
 
 ## Prerequisites
 
-- Node 24.24.0 or later with npm, Git, `flock` (from util-linux) and tmux.
+- Node 26.15.1 or later with npm, Git, `flock` (from util-linux) and tmux.
 - The agent harnesses that you use. Vibe needs its
   [identity hooks](run-sessions.md#configure-vibes-identity-hooks), and Pi Roam a server with
   [the kit's plugin](run-sessions.md#set-up-pi-roam).
