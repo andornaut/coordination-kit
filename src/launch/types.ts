@@ -17,13 +17,10 @@ export interface ProcessResult {
 /** Run the workspace's Delivery Kit CLI with ARGS. */
 export type DkPort = (args: string[], env?: Env) => ProcessResult;
 
-/**
- * A Codex conversation, its working directory, the directory that groups it and the workspace root.
- */
+/** A Codex conversation, its working directory and the workspace root, which groups it. */
 export interface CodexTarget {
   threadId: string;
   cwd: string;
-  nativeCwd: string;
   root: string;
 }
 
@@ -300,6 +297,8 @@ export type RoamRequest =
       workspaceRoot: string;
     }
   | { op: "enable"; session: string }
+  /** FOLDER is that of the project. */
+  | { op: "defaults"; project: string; folder: string; model?: string; thinking?: string }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "move"; session: string; folder: string }

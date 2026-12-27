@@ -267,7 +267,7 @@ describe("the rebind of a Codex reset", () => {
     },
   );
 
-  it("rebinds a single-role project at the shared directory and preserves its checkout", async () => {
+  it("rebinds a session at the shared directory and preserves its checkout", async () => {
     const { base, native, rebind, root, run, session } = setup("game-kit");
     native({ cwd: root }, undefined, { cwd: root, projectId: PROJECT });
     expect((await rebind()).code).toBe(0);

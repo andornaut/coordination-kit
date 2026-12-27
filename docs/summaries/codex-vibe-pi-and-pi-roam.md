@@ -47,9 +47,9 @@ plugin API (wk-0022). Session groups are in
 - One server serves several workspaces, with one page and one sign-in. The plugin finds each session's
   workspace from confirmed `workspaceRoot` metadata, not its folder, so nothing lists the workspaces (ck-0290,
   [Pi wake relay](../reference/messages.md#pi-wake-relay)).
-- The sessions of all projects with one role share one Pi Roam project, and a project with several roles has its
-  own, as in the Claude and Codex apps. A Pi Roam project that `session start` makes for the workspace opens in the root.
-  Existing sessions stay in their project (wk-0024).
+- The sessions of all projects of a workspace share one Pi Roam project, as in the Claude and Codex apps (ck-0300). A
+  Pi Roam project that `session start` makes for the workspace opens in the root. Existing sessions stay in their
+  project (wk-0024).
 - `pi-roam start` prints a sign-in link, so the kit discards its output (`startPiRoam` in
   [`src/launch/pi/roam.ts`](../../src/launch/pi/roam.ts)).
 

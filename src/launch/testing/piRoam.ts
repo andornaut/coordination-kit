@@ -55,6 +55,8 @@ export function fakePiRoam(options: FakePiRoamOptions = {}) {
   const roam = {
     asked: [] as RoamRequest[],
     failure: undefined as string | undefined,
+    /** The error of each request for Session defaults. */
+    refusal: undefined as string | undefined,
     enableFailure: options.enableFailure,
     enableRefusal: options.enableRefusal,
     sessions: new Map<string, { name: string; folder: string; state: WireSessionState }>(),
@@ -179,6 +181,9 @@ export function fakePiRoam(options: FakePiRoamOptions = {}) {
         deferred = undefined;
       }
       return ok(deferred === undefined ? { session: id } : { session: id, deferred });
+    }
+    if (request.op === "defaults") {
+      return roam.refusal === undefined ? ok({}) : { ok: false, error: roam.refusal };
     }
     const session = roam.sessions.get(request.session);
     if (!session) {

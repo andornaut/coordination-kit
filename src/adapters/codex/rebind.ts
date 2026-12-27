@@ -1,5 +1,5 @@
-// A reset thread must be explicitly loaded, unnamed and in the role's checkout or the workspace
-// root, where the conversations of a project are grouped while it has one role.
+// A reset thread must be explicitly loaded, unnamed and in the workspace root, which groups the
+// conversations, or in the role's checkout, where one is until it is grouped.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient } from "./queue.ts";

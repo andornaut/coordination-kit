@@ -28,7 +28,7 @@ import {
 } from "../core/configuration/workspaceLink.ts";
 import { systemGit, type Worktree } from "../core/git.ts";
 import { checkSessions } from "../launch/index.ts";
-import { claudeLaunchDirectory, workingDirectory } from "../registry/roleDirectory.ts";
+import { workingDirectory } from "../registry/roleDirectory.ts";
 import { readRegistry } from "../registry/store.ts";
 import { journalRenames } from "../store/context.ts";
 import { listProjects, type Project, projectNamed } from "../work/projects.ts";
@@ -271,7 +271,6 @@ function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   const root = realpathSync(layout.root);
   const directories = (address: string) => ({
     address,
-    claudeLaunchCwd: claudeLaunchDirectory(root, config, address),
     cwd: workingDirectory(root, config, address),
   });
   const { sessions } = readRegistry(layout);

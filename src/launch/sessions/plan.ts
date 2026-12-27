@@ -357,7 +357,7 @@ export function plan(
   processes: ProcessInfo[],
 ): Session[] {
   return names.map((name) =>
-    planSession(sessionEntry(sessionList, name), settings, panes, processes),
+    planSession(sessionList.root, sessionEntry(sessionList, name), settings, panes, processes),
   );
 }
 
@@ -523,13 +523,14 @@ const harnessTmuxSession = (
 ): string => (tmuxSessionSuffix === null ? harness : `${harness}-${tmuxSessionSuffix}`);
 
 function planSession(
+  root: string,
   entry: SessionEntry,
   settings: SessionSettings,
   panes: Pane[],
   processes: ProcessInfo[],
 ): Session {
-  const { address, claudeLaunchCwd, conversation, cwd, harness, lead, name, title } = entry;
-  const launchCwd = harness === "claude" && claudeLaunchCwd !== cwd ? claudeLaunchCwd : undefined;
+  const { address, conversation, cwd, harness, lead, name, title } = entry;
+  const launchCwd = harness === "claude" && cwd !== root ? root : undefined;
   const matcher = sessionMatcher(entry);
   const { own, ownFrontend } = matcher;
   const candidates = panes.filter(

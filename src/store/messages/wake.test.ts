@@ -44,7 +44,7 @@ const CLAIMED_COMMAND = "node /old/cli.js --root /old/ws msg list";
 const CURRENT_NOTICE = wakeText(CLAIMED_COMMAND, ["game-coordinator"]);
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
-it("wakes a Codex session of a single-role project in the shared Codex directory", async () => {
+it("wakes a Codex session in the shared Codex directory", async () => {
   const address = "game-kit";
   const { layout, root } = storeFixture((sessions) => {
     sessions.find(({ address }) => address === ART_ADDRESS)!.address = address;

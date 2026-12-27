@@ -88,9 +88,9 @@ export function startupInstructions(
     ...(others === null ? [] : [others]),
     `Working directory: ${cwd}`,
     `Permission mode: ${harnessMode(settings, harness)}.`,
-    ...(harness === "codex" && role.codexNativeCwd !== cwd
+    ...(harness === "codex" && root !== cwd
       ? [
-          `The Codex app lists this conversation under ${role.codexNativeCwd}. ` +
+          `The Codex app lists this conversation under ${root}. ` +
             "Work only in the working directory.",
         ]
       : []),

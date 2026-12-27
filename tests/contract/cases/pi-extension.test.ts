@@ -171,6 +171,7 @@ const PEER_NAMES = [
   "makeThing",
   "nearestDefaults",
   "SessionControl",
+  "SessionDefaultsKind",
   "SessionWorkspace",
 ] as const;
 
@@ -1367,6 +1368,7 @@ export const People = "People";
 export const ServerRuntime = "ServerRuntime";
 export const Things = "Things";
 export const AgentKind = { contract: "AgentKind.contract", name: "AgentKind" };
+export const SessionDefaultsKind = { contract: "SessionDefaults.contract", name: "SessionDefaults" };
 export const SessionControl = "SessionControl";
 export const SessionWorkspace = { name: "SessionWorkspace" };
 export const ModelChoice = { kind: "model" };
@@ -1455,7 +1457,13 @@ function loadOperationModule(): OperationModule {
     },
   });
   try {
-    for (const name of ["socket.ts", "contract.ts", "currentWatch.ts", "plugin.ts"]) {
+    for (const name of [
+      "socket.ts",
+      "contract.ts",
+      "currentWatch.ts",
+      "defaults.ts",
+      "plugin.ts",
+    ]) {
       copyFileSync(fileURLToPath(new URL(name, folder)), join(directory, name));
     }
     const load = createRequire(import.meta.url);

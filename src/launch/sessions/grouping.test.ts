@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
@@ -45,8 +45,7 @@ const startClaude = command(runStart, "--harness", "claude");
 const conversation = (index: number) => `00000000-0000-4000-8000-00000000000${index}`;
 
 /**
- * A workspace with the single-role projects NAMES, each with a Claude session that launches in the
- * root.
+ * A workspace with the projects NAMES, each with a Claude session.
  */
 function workspace(t: TestContext, names = ["project"], directory = "workspace") {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "session-grouping-")));
@@ -73,7 +72,7 @@ function workspace(t: TestContext, names = ["project"], directory = "workspace")
       mkdirSync(cwd(name));
       return role(
         name,
-        { cwd: cwd(name), claudeLaunchCwd: root },
+        { cwd: cwd(name) },
         { harness: "claude", conversation: conversation(index) },
       );
     }),
@@ -241,14 +240,14 @@ test("start reconnects a resumed conversation without a record, and later trusts
   );
 });
 
-test("start reconnects a session that launches in its working directory there, without a move", async (t) => {
-  const { claudes, cwd, run, sent, state } = workspace(t);
-  state.roles[0]!.claudeLaunchCwd = cwd("project");
+test("start reconnects a session that works in the root there, without a move", async (t) => {
+  const { claudes, root, run, sent, state } = workspace(t);
+  state.roles[0]!.cwd = root;
   const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { createdIn, registration, submitted } = claudes.project!;
   assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control"]);
-  assert.equal(createdIn[registration!], cwd("project"));
+  assert.equal(createdIn[registration!], root);
   assert.equal(sent.length, 1);
 });
 
@@ -326,9 +325,9 @@ test("a slow registration delays only its own session", async (t) => {
   assert.equal(claudes.slow!.submitted.length, 1);
 });
 
-test("regroup gives sessions a new registration in their launch directory, once", async (t) => {
+test("regroup gives sessions a new registration in the root, once", async (t) => {
   const { cwd, live, root, run, state, tmuxCalls } = workspace(t, ["project", "tools"]);
-  state.roles[1]!.claudeLaunchCwd = cwd("tools");
+  state.roles[1]!.cwd = root;
   const stopped = await run(regroup, "--name", "project");
   assert.deepEqual([stopped.code, stopped.report.schema], [0, 6]);
   assert.deepEqual(
@@ -345,13 +344,13 @@ test("regroup gives sessions a new registration in their launch directory, once"
     report.sessions.map(({ action, group, name }: any) => [name, action, group]),
     [
       ["project", "regrouped", { state: "verified", directory: root }],
-      ["tools", "regrouped", { state: "verified", directory: cwd("tools") }],
+      ["tools", "regrouped", { state: "verified", directory: root }],
     ],
   );
   assert.deepEqual(project.submitted, sequence(root, "project", cwd("project")));
   assert.deepEqual(
     tools.submitted,
-    sequence(root, "tools", cwd("tools")).filter((command) => !command.startsWith("/cd")),
+    sequence(root, "tools", root).filter((command) => !command.startsWith("/cd")),
   );
   assert.equal(project.createdIn[project.registration!], groupDir(root));
   assert.equal(statSync(groupDir(root)).mode & 0o777, 0o700);
@@ -571,7 +570,6 @@ test("regroup gives up after its bounded wait and says why", async (t) => {
 test("regroup sets a Codex directory, skips a busy thread and reports Vibe as unsupported", async (t) => {
   const { extra, ports, root, run, state, tmuxCalls } = workspace(t, ["codex", "vibe"]);
   const [codex, vibe] = state.roles as [any, any];
-  Object.assign(codex, { codexNativeCwd: root, claudeLaunchCwd: codex.cwd });
   codex.sessions[0].harness = "codex";
   const proof = { conversation: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
   const vibeProcess: ProcessInfo = {
@@ -592,8 +590,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   ports.codexThreadGroup = async () => ({ directory, idle });
   ports.codexThreadGrouping = async (_socket, target, verify) => {
     verify();
-    writes.push(target.nativeCwd);
-    directory = target.nativeCwd;
+    writes.push(target.root);
+    directory = target.root;
     return "set";
   };
   const codexProcess: ProcessInfo = {
@@ -680,7 +678,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     {
       code: "group-unverified",
       message:
-        "the session's group in its project is not verified: no answer. " +
+        "the session's group in its app is not verified: no answer. " +
         "Run session regroup codex --harness codex",
       subject: "codex (codex)",
     },
@@ -694,51 +692,70 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   assert.equal((await run(regroup, "--name", "codex")).report.sessions[0].action, "scheduled");
 });
 
-test("a record of another launch directory does not verify a resumed conversation", async (t) => {
-  const { claudes, cwd, launch, root, run, state } = workspace(t);
-  state.failures = { project: "conversation-missing" };
-  await run(startClaude, "project");
-  delete state.failures;
-  const old = claudes.project!.registration!;
-  claudes.project!.running = false;
-  state.roles[0]!.claudeLaunchCwd = cwd("project");
-  launch.register = (claude) => claude.register(old);
-  const { code, report } = await run(startClaude, "project");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  const { createdIn, registration } = claudes.project!;
-  assert.notEqual(registration, old);
-  assert.equal(createdIn[registration!], cwd("project"));
-  // status compares the live record with the launch directory too.
-  state.roles[0]!.claudeLaunchCwd = root;
-  const { group } = (await run(readStatus, "--name", "project")).report.sessions[0];
-  assert.equal(group.state, "unverified");
-  assert.equal(group.directory, cwd("project"));
-});
-
-test("a second role leaves the first one's session live, and its next start moves it", async (t) => {
-  const { claudes, cwd, run, state, tmuxCalls } = workspace(t);
-  state.failures = { project: "conversation-missing" };
-  await run(startClaude, "project");
-  delete state.failures;
-  const old = claudes.project!.registration!;
-  // `role add project/ops`, while the session runs under its name.
-  const [first] = state.roles;
-  const work = { base: "project", cwd: cwd("project") };
-  state.roles = [
-    { ...role("project/main", work), sessions: first!.sessions },
-    role("project/ops", { cwd: cwd("project") }),
-  ];
-  const [live] = (await run(readStatus, "--name", "project")).report.sessions;
-  assert.deepEqual([live.state, live.address], ["live", "project/main"]);
-  claudes.project!.running = false;
-  tmuxCalls.length = 0;
-  const { code, report } = await run(start, "project/main");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  const { createdIn, registration } = claudes.project!;
-  assert.notEqual(registration, old);
-  assert.equal(createdIn[registration!], cwd("project"));
-  const launch = tmuxCalls.flat().find((text) => text.includes("--resume"));
-  assert.ok(launch?.includes(conversation(0)), JSON.stringify(tmuxCalls));
+test("a session that registered in its project's directory is moved under the workspace", async (t) => {
+  for (const command of ["regroup", "start"] as const) {
+    const { claudes, cwd, launch, live, recordFile, root, run, state, tmuxCalls } = workspace(t);
+    const work = cwd("project");
+    state.roles = [
+      {
+        ...role("project/main", { base: "project", cwd: work }),
+        sessions: state.roles[0]!.sessions,
+      },
+      role("project/ops", { cwd: work }),
+    ];
+    const old = live("project");
+    const { registration } = old;
+    const { pid, startTime } = old.process;
+    mkdirSync(dirname(recordFile()), { mode: 0o700, recursive: true });
+    const record = {
+      registration,
+      directory: work,
+      at: "2026-01-01T00:00:00.000Z",
+      pid,
+      startTime,
+    };
+    writeFileSync(recordFile(), JSON.stringify(record), { mode: 0o600 });
+    const launches = () => tmuxCalls.filter(([name]) => name === "new-session");
+    // eslint-disable-next-line no-await-in-loop
+    const status = (await run(readStatus, "--name", "project")).report;
+    assert.deepEqual(
+      [status.sessions[0].state, status.sessions[0].group],
+      [
+        "live",
+        { state: "unverified", directory: work, reason: `The session registered in ${work}` },
+      ],
+    );
+    assert.deepEqual(codes(status), ["group-unverified"]);
+    // eslint-disable-next-line no-await-in-loop
+    const kept = (await run(startClaude, "project/main")).report;
+    assert.deepEqual([kept.sessions[0].action, kept.sessions[0].state], ["kept", "live"]);
+    assert.deepEqual([launches(), old.submitted], [[], []]);
+    if (command === "regroup") {
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal((await run(regroup, "project/main")).code, 0);
+      assert.deepEqual(old.submitted, sequence(root, "project", work));
+    } else {
+      // What a restart does: Claude reattaches the conversation to its earlier registration.
+      old.running = false;
+      launch.register = (claude) => claude.register(registration!);
+      // eslint-disable-next-line no-await-in-loop
+      const { code, report } = await run(startClaude, "project/main");
+      assert.equal(code, 0, JSON.stringify(report.problems));
+      assert.equal(launches().length, 1);
+      assert.ok(
+        launches()[0]!
+          .at(-1)!
+          .includes(`--resume ${conversation(0)}`),
+      );
+    }
+    const { createdIn, process, registration: corrected } = claudes.project!;
+    assert.notEqual(corrected, registration);
+    assert.equal(createdIn[corrected!], command === "regroup" ? groupDir(root) : root);
+    assert.equal(process.cwd, work);
+    // eslint-disable-next-line no-await-in-loop
+    const { group } = (await run(readStatus, "--name", "project")).report.sessions[0];
+    assert.deepEqual(group, { state: "verified", directory: root });
+  }
 });
 
 test("no menu key reaches the prompt when a message closes the menu", async (t) => {

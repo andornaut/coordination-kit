@@ -120,7 +120,6 @@ test("instructions state the facts, the command of the kit, and the project and 
   writeFileSync(join(documents, "tech.md"), own);
   state.projectInstructions = { ada: join(documents, "ada.md") };
   state.roles[0]!.instructions = join(documents, "tech.md");
-  state.roles[0]!.codexNativeCwd = root;
   const { code, report } = await run(instruct, "ada/tech");
   // It writes the instructions also of a session that is not live, and sends them only to a live
   // one.

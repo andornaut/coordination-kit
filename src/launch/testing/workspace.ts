@@ -85,6 +85,10 @@ export class Frontend {
     ) {
       this.exit();
     } else if (input === "Enter") {
+      if (this.dialog === null && this.draft.startsWith("/cd ")) {
+        this.process.cwd = this.draft.slice("/cd ".length);
+        this.draft = "";
+      }
       this.dialog = null;
     }
   }
@@ -233,9 +237,16 @@ export function workspace(
       case "send-keys":
         frontendOf(target)!.receive(args.at(-1)!);
         return "";
-      case "if-shell":
-        frontendOf(target)!.receive(/ (\S+) ;/.exec(args.at(-1)!)![1]!);
+      case "if-shell": {
+        const keys = args.at(-1)!;
+        const text = / -l "(.*)" ;/.exec(keys)?.[1];
+        if (text === undefined) {
+          frontendOf(target)!.receive(/ (\S+) ;/.exec(keys)![1]!);
+        } else {
+          frontendOf(target)!.draft += text;
+        }
         return "sent";
+      }
       default:
         return "";
     }
@@ -264,7 +275,7 @@ export function workspace(
     codexThreadStart: async () => id(900 + ++created),
     codexThreadName: async () => "unchanged",
     codexThreadGrouping: async () => "unchanged",
-    codexThreadGroup: async (_socket, { nativeCwd }) => ({ directory: nativeCwd, idle: true }),
+    codexThreadGroup: async (_socket, { root: directory }) => ({ directory, idle: true }),
     codexInterrupt: async () => false,
   };
   return {

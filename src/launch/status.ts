@@ -164,13 +164,9 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
           .flatMap((session) => sessionProblems(context, session)),
         ...unverifiedGroupProblems(sessions),
       ].filter(({ code }) => !changing || !PASSING.has(code)),
-      ...remoteOriginProblems(
-        settings,
-        root,
-        sessions
-          .filter(({ harness }) => harness === "claude")
-          .map(({ cwd, launchCwd }) => launchCwd ?? cwd),
-      ),
+      ...(sessions.some(({ harness }) => harness === "claude")
+        ? remoteOriginProblems(settings, root)
+        : []),
       ...(unanswered
         ? [problem("delivery-unavailable", String(delivery.runner.reason), "delivery-kit")]
         : []),

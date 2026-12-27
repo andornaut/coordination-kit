@@ -75,9 +75,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   const state: FixtureState = {
     root,
     revision: 1,
-    roles: [
-      role("project", { cwd, claudeLaunchCwd: root }, { harness: "claude", conversation: id }),
-    ],
+    roles: [role("project", { cwd }, { harness: "claude", conversation: id })],
   };
   const world = {
     moves,
@@ -344,12 +342,12 @@ test("a live session without its instructions is a problem that does not block i
   );
 });
 
-test("a session whose launch directory is its working directory launches there without a move", async (t) => {
-  const { cwd, launches, run, sent, state, typed } = workspace(t);
-  state.roles[0]!.claudeLaunchCwd = cwd;
+test("a session that works in the root launches there without a move", async (t) => {
+  const { launches, root, run, sent, state, typed } = workspace(t);
+  state.roles[0]!.cwd = root;
   assert.equal((await run(start, "project")).code, 0);
   const [launch] = launches();
-  assert.equal(launch![launch!.indexOf("-c") + 1], cwd);
+  assert.equal(launch![launch!.indexOf("-c") + 1], root);
   assert.doesNotMatch(launch!.at(-1)!, /\/cd |'--'/);
   assert.deepEqual(typed(), []);
   assert.equal(sent.length, 1);
@@ -374,13 +372,13 @@ test("an unusable working directory or settings file refuses the launch with its
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
   await refused("claude-settings-invalid");
   const unsupported = join(dir, "my project");
-  Object.assign(state.roles[0]!, { cwd: unsupported, codexNativeCwd: unsupported });
+  state.roles[0]!.cwd = unsupported;
   mkdirSync(unsupported);
   await refused("working-directory-unsupported");
 });
 
-test("a rejected root origin is reported only for Remote Control launches from the root", async (t) => {
-  const { configure, cwd, root, run, state } = workspace(t);
+test("a rejected root origin is reported only with Remote Control", async (t) => {
+  const { configure, root, run } = workspace(t);
   const codes = async () => {
     const status = await run(readStatus, "--name", "project");
     const checked = await run(check);
@@ -399,9 +397,6 @@ test("a rejected root origin is reported only for Remote Control launches from t
     assert.equal(messages.length, 1);
     assert.doesNotMatch(messages[0], /SECRET/);
   }
-  state.roles[0]!.claudeLaunchCwd = cwd;
-  assert.deepEqual(await codes(), [[], []], "no session launches from the root");
-  state.roles[0]!.claudeLaunchCwd = root;
   origin("set-url", "origin", "git@host:owner/project.git");
   assert.deepEqual(await codes(), [[], []], "an accepted origin");
 });

@@ -109,7 +109,6 @@ test("a Claude session that moves needs readable settings in its working directo
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   writeFileSync(join(cwd, ".claude/settings.json"), "{");
   const session = {
-    claudeLaunchCwd: root,
     address: "example/ops",
     cwd,
     harness: "claude" as const,

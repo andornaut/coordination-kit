@@ -10,15 +10,15 @@ type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
 /**
- * Whether DIRECTORY, which a thread records, belongs to TARGET. A thread that began in the
- * workspace root stays there until it is moved, also when its project gets a second role. After a
- * rename of the workspace root the recorded path no longer exists, or is a link to the new one.
+ * Whether DIRECTORY, which a thread records, belongs to TARGET. One that records the
+ * working directory stays there until it is moved to the root. After a rename of the workspace root
+ * the recorded path no longer exists, or is a link to the new one.
  */
-function belongs(directory: unknown, { cwd, nativeCwd, root }: CodexTarget): directory is string {
+function belongs(directory: unknown, { cwd, root }: CodexTarget): directory is string {
   if (typeof directory !== "string" || !isAbsolute(directory)) {
     return false;
   }
-  const own = [cwd, nativeCwd, root];
+  const own = [cwd, root];
   if (own.includes(directory)) {
     return true;
   }
@@ -82,17 +82,17 @@ export async function groupCodexThread(
   target: CodexTarget,
   verifyBinding: () => Promise<void>,
 ): Promise<"unchanged" | "set" | "deferred"> {
-  const { nativeCwd, threadId } = target;
+  const { root, threadId } = target;
   return withThread(open, timeoutMs, socket, target, async (read, call) => {
     const before = await read();
-    if (before.cwd === nativeCwd) {
+    if (before.cwd === root) {
       return "unchanged";
     }
     if (!isIdle(before)) {
       return "deferred";
     }
     await verifyBinding();
-    await call("thread/settings/update", { threadId, cwd: nativeCwd });
+    await call("thread/settings/update", { threadId, cwd: root });
     for (let attempt = 0; attempt < 20; attempt++) {
       // Readback can lag the successful settings response.
       // eslint-disable-next-line no-await-in-loop
@@ -100,7 +100,7 @@ export async function groupCodexThread(
       if (after.projectId !== before.projectId) {
         throw new Error(`Codex conversation ${threadId} changed projects during grouping`);
       }
-      if (after.cwd === nativeCwd) {
+      if (after.cwd === root) {
         // eslint-disable-next-line no-await-in-loop
         await verifyBinding();
         return "set";

@@ -14,7 +14,7 @@ export interface CheckedWorkspace {
   root: string;
   projects: object;
   roles: Record<string, Pick<RoleEntry, "cwd">>;
-  sessions: Record<string, Pick<SessionEntry, "claudeLaunchCwd" | "address" | "cwd" | "harness">>;
+  sessions: Record<string, Pick<SessionEntry, "address" | "cwd" | "harness">>;
 }
 
 /**

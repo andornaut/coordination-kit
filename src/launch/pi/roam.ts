@@ -9,8 +9,9 @@ import { launchSettings, type LaunchValues } from "../../core/configuration/laun
 import { readUserConfig } from "../../core/configuration/userConfig.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
-import type { RoleEntry, SessionEntry, SessionList } from "../coordination.ts";
+import type { SessionEntry, SessionList } from "../coordination.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
+import { type Problem, problem } from "../problems.ts";
 import { harnessMode } from "../sessions/plan.ts";
 import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
 import { kitCommand } from "../workspace.ts";
@@ -124,27 +125,43 @@ export function piRoam(
 }
 
 /**
- * Let the joined SESSION work in FOLDER, that of its project, unless its own folder is in the
- * workspace: the server relays the wakes of the workspaces that its sessions' folders are in.
- * LAUNCH is what the workspace sets. Gives why that failed, or undefined.
+ * Let the joined SESSION work in FOLDER, that of its project, unless its own
+ * folder is in the workspace: the server relays the wakes of the workspaces that its sessions'
+ * folders are in. Also set the Session defaults of the workspace's project. LAUNCH is what the workspace
+ * sets. Gives why either failed, or undefined.
  */
 export function placePiRoam(
   ports: SystemPorts,
   workspace: Pick<SessionList, "root">,
   launch: LaunchValues,
-  { folder, session }: { folder: string; session: string },
+  {
+    folder,
+    session,
+    sessionList,
+  }: { folder: string; session: string; sessionList: () => SessionList },
 ): string | undefined {
+  const warnings: string[] = [];
+  let settings: Pick<SessionSettings, "pi-roam"> | undefined;
   try {
-    const settings = launchSettings(launch, readUserConfig()).harnesses;
+    settings = launchSettings(launch, readUserConfig()).harnesses;
     piRoam(ports, workspace, settings, { op: "move", session, folder });
-    return undefined;
   } catch (error) {
-    return (
+    warnings.push(
       `The session may get no wakes: ${errorMessage(error)}. ` +
-      "Permanently remove the session from Pi Roam, clean any registry membership with " +
-      `session remove here, then recreate it at ${folder}`
+        "Permanently remove the session from Pi Roam, clean any registry membership with " +
+        `session remove here, then recreate it at ${folder}`,
     );
   }
+  try {
+    if (settings) {
+      const joined = { harness: "pi-roam", state: "live" };
+      const unset = setRoamDefaults(ports, sessionList(), settings, [joined]);
+      warnings.push(...unset.map(({ message }) => message));
+    }
+  } catch (error) {
+    warnings.push(`Session defaults not set: ${errorMessage(error)}`);
+  }
+  return warnings.length ? warnings.join(". ") : undefined;
 }
 
 /** The sessions ENTRIES as their server reports them. An archived one is stopped. */
@@ -257,16 +274,48 @@ export function launchPiRoam(
   return { ...session, action: launched ? "started" : "kept" };
 }
 
-/**
- * The Pi Roam project of ADDRESS's sessions: its project, or for the role of a single-role project
- * the one project of the workspace, named after the root's own project or else the root.
- */
-export function roamProject({ roles, root }: SessionList, role: RoleEntry): string {
-  if (role.codexNativeCwd !== root) {
-    return role.project;
-  }
+/** The workspace's one Pi Roam project, named after the root's own project or else the root. */
+export function roamProject({ roles, root }: SessionList): string {
   return (
     Object.values(roles).find(({ cwd }) => cwd === root)?.project ??
     basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
   );
+}
+
+/**
+ * Set the configured model and effort in the Session defaults of the workspace's project when one of
+ * SESSIONS is live in Pi Roam, and return a warning when that failed.
+ */
+export function setRoamDefaults(
+  ports: SystemPorts,
+  sessionList: SessionList,
+  settings: Pick<SessionSettings, "pi-roam">,
+  sessions: { harness: string; state?: string | undefined }[],
+): Problem[] {
+  const { effort, model, server } = settings["pi-roam"];
+  const isServed = sessions.some(({ harness, state }) => harness === "pi-roam" && state === "live");
+  if (!isServed || (effort === undefined && model === undefined)) {
+    return [];
+  }
+  const project = roamProject(sessionList);
+  try {
+    piRoam(ports, sessionList, settings, {
+      op: "defaults",
+      project,
+      folder: sessionList.root,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { thinking: effort }),
+    });
+    return [];
+  } catch (error) {
+    const reason = errorMessage(error);
+    const isOutdated = reason.endsWith("unknown op defaults");
+    const message = isOutdated
+      ? "the plugin of the Pi Roam server is older than this version. Update the Coordination Kit " +
+        `that it came from, then run pi-roam plugin off andornaut.coordination-kit --pi ${server} ` +
+        `and pi-roam plugin on andornaut.coordination-kit --pi ${server}`
+      : reason;
+    const subject = isOutdated ? server : project;
+    return [problem("pi-roam-defaults-not-set", `Session defaults not set: ${message}`, subject)];
+  }
 }

@@ -305,8 +305,7 @@ test("a session with several or unreadable processes gets no key or signal", asy
 });
 
 test("a session that never reached its working directory stops too", async (t) => {
-  const { frontend, root, run, state } = await running(t);
-  state.roles[0]!.claudeLaunchCwd = root;
+  const { frontend, root, run } = await running(t);
   frontend("ada").process.cwd = root;
   const { code, report } = await run(stop, "--name", "ada");
   assert.equal(code, 0);

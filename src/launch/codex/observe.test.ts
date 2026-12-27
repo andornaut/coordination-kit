@@ -85,7 +85,7 @@ function codexPane(t: TestContext) {
   writeSettings(root, { tmuxSessionSuffix: "fixture" });
   const entry = role(
     "kit",
-    { cwd: join(root, "kit"), codexNativeCwd: root },
+    { cwd: join(root, "kit") },
     { conversation: oldId },
     { conversation: otherId },
   );
@@ -186,7 +186,6 @@ function codexPane(t: TestContext) {
       assert.deepEqual(target, {
         threadId: member.conversation,
         cwd: entry.cwd,
-        nativeCwd: root,
         root,
       });
       await verify();

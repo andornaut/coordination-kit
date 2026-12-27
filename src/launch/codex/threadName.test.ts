@@ -17,7 +17,7 @@ const threadId = "019a0000-0000-7000-8000-000000000001";
 test.each(["idle", "systemError"])(
   "groups an exact Codex conversation in state %s with bounded readback",
   async (type) => {
-    const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
+    const target = { threadId, cwd: "/checkout", root: "/workspace" };
     let changed = false;
     let readsAfterWrite = 0;
     let verifications = 0;
@@ -26,7 +26,7 @@ test.each(["idle", "systemError"])(
         return [{ id, result: { userAgent: "codex-tui/0.179.0" } }];
       }
       if (method === "thread/read") {
-        const cwd = changed && ++readsAfterWrite > 1 ? target.nativeCwd : target.cwd;
+        const cwd = changed && ++readsAfterWrite > 1 ? target.root : target.cwd;
         return [
           {
             id,
@@ -37,7 +37,7 @@ test.each(["idle", "systemError"])(
         ];
       }
       if (method === "thread/settings/update") {
-        assert.deepEqual(params, { threadId, cwd: target.nativeCwd });
+        assert.deepEqual(params, { threadId, cwd: target.root });
         changed = true;
         return [{ id, result: {} }];
       }
@@ -61,7 +61,7 @@ test.each(["idle", "systemError"])(
 );
 
 test("defers Codex conversations in other states and refuses an unrelated working directory", async () => {
-  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
+  const target = { threadId, cwd: "/checkout", root: "/workspace" };
   for (const [cwd, status] of [
     [target.cwd, { type: "active" }],
     [target.cwd, { type: "notLoaded" }],
@@ -114,19 +114,16 @@ test("defers Codex conversations in other states and refuses an unrelated workin
 test("groups a conversation that records the workspace root's earlier path", async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "codex-root-")));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
-  const [nativeCwd, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
-  // The thread began in the root when its project had one role, and now belongs in its working
-  // directory.
-  const root = join(dir, "root");
-  mkdirSync(nativeCwd);
+  const [root, link, other] = [join(dir, "new"), join(dir, "link"), join(dir, "other")];
   mkdirSync(root);
   mkdirSync(other);
-  symlinkSync(nativeCwd, link);
-  const target = { threadId, cwd: join(dir, "project"), nativeCwd, root };
+  symlinkSync(root, link);
+  const project = join(dir, "project");
+  const target = { threadId, cwd: project, root };
   for (const [recorded, accepted] of [
     [join(dir, "old"), true],
     [link, true],
-    [root, true],
+    [project, true],
     [other, false],
     ["old", false],
   ] as const) {
@@ -152,7 +149,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
       assert.deepEqual(await read(), { directory: recorded, idle: true, unloaded: false });
       // eslint-disable-next-line no-await-in-loop
       assert.equal(await group(), "set");
-      assert.equal(cwd, nativeCwd);
+      assert.equal(cwd, root);
     } else {
       // eslint-disable-next-line no-await-in-loop
       await assert.rejects(read(), /did not confirm the exact root conversation/);
@@ -163,7 +160,7 @@ test("groups a conversation that records the workspace root's earlier path", asy
 });
 
 test("refuses a thread that is not the exact root conversation, or that changes projects", async () => {
-  const target = { threadId, cwd: "/checkout", nativeCwd: "/workspace", root: "/workspace" };
+  const target = { threadId, cwd: "/checkout", root: "/workspace" };
   const exact = { id: threadId, cwd: target.cwd, source: "cli", projectId: null };
   const group = (thread: (written: boolean) => object, verify: () => Promise<void>) => {
     let written = false;

@@ -19,6 +19,7 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
    */
   detachedOutput?: string;
   problems: Problem[];
+  warnings?: Problem[];
 }
 
 /**
@@ -32,6 +33,7 @@ export function lifecycleReport({
   runner,
   sessions,
   wakes,
+  warnings = [],
 }: LifecycleReport): Report {
   return reported(6, {
     sessions: sessions.map((session) => reportedSession(session)),
@@ -40,7 +42,7 @@ export function lifecycleReport({
     ...(leads ? { leads } : {}),
     ...(detachedOutput ? { detachedOutput } : {}),
     problems,
-    warnings: [],
+    warnings,
   });
 }
 

@@ -113,12 +113,15 @@ workspace, only step 4 is left.
    model provider there, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
-3. Install the plugin from the root of one workspace. A second copy, from another root, turns the plugin off
-   for all of them:
+3. Install the plugin once for all workspaces, from the kit [on `PATH`](getting-started.md#install-on-path), run
+   outside any workspace. It then depends on no workspace:
 
    ```sh
-   pi-roam plugin install "$(npx --no-install coordination-kit harness extension pi-roam)" --pi SERVER
+   (cd / && pi-roam plugin install "$(coordination-kit harness extension pi-roam)" --pi SERVER)
    ```
+
+   To take it from a workspace instead, run it there with `npx --no-install coordination-kit`. Pi Roam loads only one
+   copy: remove the first with `pi-roam plugin remove FOLDER` before you add another.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 
@@ -138,9 +141,9 @@ hazard, or a trusted unfiltered existence proof.
 Pending sessions get no bash export or wake relay. See the
 [Pi wake relay reference](../reference/messages.md#pi-wake-relay) for the confirmation rules.
 
-The page shows the sessions of each workspace in Pi Roam projects of their own: one named after the workspace,
-and one for each project with several roles. Two workspaces with an equal project name get two Pi Roam projects
-with that name, each in its own folder.
+The page shows the sessions of each workspace in one Pi Roam project, named after the workspace. Two workspaces with
+an equal name get two Pi Roam projects with that name, each in its own folder. A session stays in the Pi Roam project
+that has it, so move one that is elsewhere on the page.
 
 ### Create, enable and move
 
@@ -218,15 +221,14 @@ Cross-root moves are refused because metadata is authoritative at creation time.
 
 ### Update the plugin
 
-After a change to the plugin code in the workspace that the plugin came from, run
-`pi-roam plugin off andornaut.coordination-kit` and then
-`pi-roam plugin on andornaut.coordination-kit`, with `--pi SERVER` for a named server. Tested on Pi Roam 1.11.0,
-this loads the new plugin code without a server restart. `pi-roam apply` does not load changes under
-`node_modules`. Other commands use a changed `dist/cli.js` on their next invocation, and each `wake stream`
-relay replaces itself on a timed poll, so those CLI changes need no plugin restart.
+After an update of the kit that the plugin came from, load its new code. Sessions keep running, and wakes pause briefly:
 
-Before you delete that workspace, remove its plugin folder with `pi-roam plugin remove`, and install the plugin
-from another one.
+```sh
+pi-roam plugin off andornaut.coordination-kit --pi SERVER
+pi-roam plugin on andornaut.coordination-kit --pi SERVER
+```
+
+`pi-roam apply` keeps the old code, because Pi Roam ignores changes under `node_modules`.
 
 When a systemd user unit runs the server and you need to restart the server, use
 `systemctl --user restart UNIT` instead of `pi-roam restart`. The second starts a server outside the unit, and

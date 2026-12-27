@@ -1,6 +1,7 @@
 // `session restart`: stop sessions as `stop` does, and then start the same ones.
 import { errorMessage } from "../../core/errors.ts";
 import { assertNotifyAddresses, type RunnerResult } from "../delivery/deliveryRunner.ts";
+import { setRoamDefaults } from "../pi/roam.ts";
 import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
 import { sessionEntry } from "../sessionList.ts";
@@ -39,7 +40,7 @@ class Restart {
     this.#request = request;
   }
 
-  run(): Promise<LifecycleReport> {
+  run() {
     return endSessions<StartResult>(this.#context, "restart", this.#request, {
       act: (context, names) => this.#act(context, names),
       finish: (names, own) => this.#finish(names, own),
@@ -162,5 +163,8 @@ export async function runRestart(ports: Ports, request: StopRequest): Promise<Re
   const context = requestContext(ports, request);
   // The start refuses these too, but only once the sessions have ended.
   assertNotifyAddresses(context.sessionList, context.settings.deliveryNotify);
-  return lifecycleReport(await new Restart(context, request).run());
+  const report = await new Restart(context, request).run();
+  const { sessionList, settings } = context;
+  const warnings = setRoamDefaults(ports, sessionList, settings, report.sessions);
+  return lifecycleReport({ ...report, warnings });
 }

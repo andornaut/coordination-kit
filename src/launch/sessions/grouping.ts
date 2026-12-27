@@ -39,10 +39,9 @@ const claude: HarnessGrouping = {
 };
 
 /** The control socket and target of a Codex session. */
-export function codexTarget({ sessionList }: SessionContext, { conversation, cwd, name }: Session) {
+export function codexTarget({ sessionList }: SessionContext, { conversation, cwd }: Session) {
   const { codexControlSocket: socket, root } = sessionList;
-  const nativeCwd = sessionEntry(sessionList, name).codexNativeCwd;
-  return { socket, target: { threadId: conversation, cwd, nativeCwd, root } };
+  return { socket, target: { threadId: conversation, cwd, root } };
 }
 
 /** Why a thread in any state but `idle` and `systemError` keeps its directory. */
@@ -50,15 +49,15 @@ export const CODEX_NOT_IDLE =
   "Codex does not report the conversation as idle: it runs a turn or is not loaded";
 
 /**
- * The group of a Codex thread that NATIVE-CWD groups, after codexThreadGrouping returned STATUS.
+ * The group of a Codex thread that ROOT groups, after codexThreadGrouping returned STATUS.
  */
 export const codexGroup = (
   status: Awaited<ReturnType<typeof codexThreadGrouping>>,
-  nativeCwd: string,
+  root: string,
 ): Group =>
   status === "deferred"
     ? { state: "unverified", directory: null, reason: CODEX_NOT_IDLE }
-    : { state: "verified", directory: nativeCwd };
+    : { state: "verified", directory: root };
 
 async function applyCodex(context: SessionContext, session: Session): Promise<Regrouped> {
   const { socket, target } = codexTarget(context, session);
@@ -81,7 +80,7 @@ async function applyCodex(context: SessionContext, session: Session): Promise<Re
       ...(status === "deferred"
         ? { action: "skipped", reason: CODEX_NOT_IDLE }
         : { action: status === "set" ? "regrouped" : "unchanged" }),
-      group: codexGroup(status, target.nativeCwd),
+      group: codexGroup(status, target.root),
     };
   } catch (error) {
     const reason = errorMessage(error);
@@ -95,12 +94,12 @@ const codex: HarnessGrouping = {
     try {
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
       const { directory } = await read(socket, target);
-      return directory === target.nativeCwd
+      return directory === target.root
         ? { state: "verified", directory }
         : {
             state: "unverified",
             directory,
-            reason: `The conversation is in ${directory}, not ${target.nativeCwd}`,
+            reason: `The conversation is in ${directory}, not ${target.root}`,
           };
     } catch (error) {
       return { state: "unverified", directory: null, reason: errorMessage(error) };
@@ -148,7 +147,7 @@ export function unverifiedGroupProblems(
     .map(({ address, group, harness, regroup }) =>
       problem(
         "group-unverified",
-        `the session's group in its project is not verified: ${String(group?.reason)}. ${
+        `the session's group in its app is not verified: ${String(group?.reason)}. ${
           regroup?.action === "scheduled"
             ? "A regroup is scheduled for when the session is idle"
             : `Run session regroup ${sessionArgs({ address, harness })}`

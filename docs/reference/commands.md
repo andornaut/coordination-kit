@@ -23,7 +23,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`project add`](#project-add), [`remove`](#project-remove), [`rename`](#project-rename-and-role-rename) | Change the projects                                                |
 | [`role add`](#role-add), [`remove`](#role-remove), [`rename`](#project-rename-and-role-rename)          | Change the roles of a project                                      |
 | [`session start`](#session-start), [`stop`](#session-stop), [`restart`](#session-restart)               | Run sessions in tmux or on a Pi Roam server                        |
-| [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the project group, and send startup instructions           |
+| [`session regroup`](#session-regroup), [`instruct`](#session-instruct)                                  | Correct the group in the app, and send startup instructions        |
 | [`session join`](#session-join), [`remove`](#session-remove)                                            | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
 | [`session lead`](#session-lead)                                                                         | Changes which harness leads                                        |
@@ -723,8 +723,9 @@ the rules, for a session that `session start` joined or whose context was compac
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
   from. For Pi Roam, `session join` asks the plugin to move a session outside that directory from its next turn.
   The plugin discovers the session's workspace from confirmed `workspaceRoot` metadata, not its folder. Same-root
-  folder moves may continue; cross-root moves are refused because metadata is authoritative at creation. When the
-  move fails, the join holds and `warning`, a line on stderr in the text, says why. To change roots, remove and
+  folder moves may continue; cross-root moves are refused because metadata is authoritative at creation. The join
+  also sets the [Session defaults](configuration.md#model-and-effort) of the workspace's Pi Roam project. When either
+  fails, the join holds and `warning`, a line on stderr in the text, says why. To change roots, remove and
   recreate the session as [move to another root](../guides/run-sessions.md#move-to-another-root) describes.
 - `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
   worktrees, the paths of its project and role [instructions](configuration.md#instructions), and the rules.
@@ -797,9 +798,8 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
   [short and display names](configuration.md#projects-and-roles), each defaulting to its ID.
 - `cwd` is where the role works, its project's directory in the project's primary checkout
   ([working directories](configuration.md#working-directories)), reported whether or not it exists.
-  `codexNativeCwd` is the directory used for Codex grouping: `root` for a project with one role and
-  `cwd` for a project with several. `claudeLaunchCwd` follows the same rule and is where the kit
-  starts a Claude session, so the Claude app groups it by workspace.
+  `codexNativeCwd`, where a Codex conversation is saved, and `claudeLaunchCwd`, where the kit starts a
+  Claude session, are always `root`, so the apps group every session by workspace.
 - A project's `instructions` are its [project instructions](configuration.md#instructions), which apply
   to every role of the project; a role's are its own, null for the role of a project without `roles`.
   Each is null when the file is missing.
@@ -1012,6 +1012,7 @@ fix as `subject`:
 | `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
+| `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
 | `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
 | `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |

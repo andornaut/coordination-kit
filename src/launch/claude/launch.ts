@@ -259,15 +259,10 @@ export function hasGitSegment(url: string): boolean {
 
 /**
  * The problem of a workspace root whose origin Claude Remote Control refuses, when Remote Control
- * is on and one of the Claude launch DIRECTORIES is the root. The URL can hold a credential, so the
- * message omits it.
+ * is on. The URL can hold a credential, so the message omits it.
  */
-export function remoteOriginProblems(
-  settings: SessionSettings,
-  root: string,
-  directories: string[],
-): Problem[] {
-  if (!settings.claude.remoteControl || !directories.includes(root)) {
+export function remoteOriginProblems(settings: SessionSettings, root: string): Problem[] {
+  if (!settings.claude.remoteControl) {
     return [];
   }
   let url: string;
@@ -295,7 +290,7 @@ export function remoteOriginProblems(
 export function claudeLaunchProblems(
   settings: SessionSettings,
   root: string,
-  entries: Pick<SessionEntry, "claudeLaunchCwd" | "address" | "cwd" | "harness">[],
+  entries: Pick<SessionEntry, "address" | "cwd" | "harness">[],
   env: Env,
 ): Problem[] {
   const claude = entries.filter((entry) => entry.harness === "claude");
@@ -310,13 +305,9 @@ export function claudeLaunchProblems(
         seenAddresses.add(entry.address);
         return true;
       })
-      .filter((entry) => entry.claudeLaunchCwd !== entry.cwd)
+      .filter((entry) => entry.cwd !== root)
       .map((entry) => moveProblem(entry.address, entry.cwd, env))
       .filter((found) => found !== null),
-    ...remoteOriginProblems(
-      settings,
-      root,
-      claude.map((entry) => entry.claudeLaunchCwd),
-    ),
+    ...(claude.length ? remoteOriginProblems(settings, root) : []),
   ];
 }

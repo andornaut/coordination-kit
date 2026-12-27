@@ -10,18 +10,10 @@ export interface FrontendProof {
   readonly startTime: string;
 }
 
-/** The directories of a role's sessions. */
-interface Directories {
-  /** Where the sessions work: the project's directory in its primary checkout. */
-  readonly cwd: string;
-  /** The directory that groups the Codex conversations: the root or `cwd`. */
-  readonly codexNativeCwd: string;
-  /** Where a Claude session launches: the root or `cwd`. */
-  readonly claudeLaunchCwd: string;
-}
-
-export interface RoleEntry extends Directories {
+export interface RoleEntry {
   readonly address: string;
+  /** Where its sessions work: the project's directory in its primary checkout. */
+  readonly cwd: string;
   readonly project: string;
   /** The title of its sessions, unique in the root but for a project named like another's role. */
   readonly base: string;
@@ -32,13 +24,15 @@ export interface RoleEntry extends Directories {
 }
 
 /** A session. Its conversation identifies it: several sessions share one directory. */
-export interface SessionEntry extends Directories {
+export interface SessionEntry {
   /** The key of the session, unique in the root. No text shows it. */
   readonly name: string;
   /** What its harness and its tmux window call it: the base of its role. */
   readonly title: string;
   /** The address of its role. */
   readonly address: string;
+  /** Where it works: that of its role. */
+  readonly cwd: string;
   readonly project: string;
   readonly harness: Harness;
   readonly conversation: string;
@@ -54,6 +48,7 @@ export interface SessionEntry extends Directories {
 /** The projects by ID, the roles by address and the sessions by name. */
 export interface SessionList {
   readonly revision: number;
+  /** Where Claude sessions launch and Codex conversations are saved, which their apps group by. */
   readonly root: string;
   readonly codexControlSocket: string;
   /** The absolute path of each project's instructions, null when the file is missing. */

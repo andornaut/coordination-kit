@@ -11,11 +11,7 @@ import type { Handler } from "../core/cli/io.ts";
 import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
-import {
-  claudeLaunchDirectory,
-  codexNativeDirectory,
-  workingDirectory,
-} from "../registry/roleDirectory.ts";
+import { workingDirectory } from "../registry/roleDirectory.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { sessionBase, sessionsAt } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
@@ -62,9 +58,9 @@ export interface RoleEntry {
   readonly base: string;
   /** Where the role works: its project's directory in the project's primary checkout. */
   readonly cwd: string;
-  /** The saved Codex conversation directory used by the client to group conversations. */
+  /** The root: the saved directory of a Codex conversation, by which the Codex app groups it. */
   readonly codexNativeCwd: string;
-  /** Where a launcher starts a Claude session of the role, which the Claude app groups it by. */
+  /** The root: where a Claude session launches, by which the Claude app groups it. */
   readonly claudeLaunchCwd: string;
   /**
    * The declared role's own instructions file, or null when it is missing or the role is a
@@ -150,8 +146,8 @@ export function sessionList(
     return {
       address: key,
       base: sessionBase(layout.config, key),
-      claudeLaunchCwd: claudeLaunchDirectory(root, layout.config, key),
-      codexNativeCwd: codexNativeDirectory(root, layout.config, key),
+      claudeLaunchCwd: root,
+      codexNativeCwd: root,
       cwd: workingDirectory(root, layout.config, key),
       default: entry.defaultRole === key,
       instructions: roleInstructions(root, layout.config, key),

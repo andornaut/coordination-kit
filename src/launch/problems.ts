@@ -19,6 +19,7 @@ export type ProblemCode =
   | "wake-server-invalid"
   | "tmux-unavailable"
   | "pi-roam-unavailable"
+  | "pi-roam-defaults-not-set"
   | "delivery-unavailable"
   | "session-blocked"
   | "working-directory-not-reached"

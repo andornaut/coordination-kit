@@ -6,8 +6,8 @@ updated: 2026-12-26
 
 ## Current state
 
-The Claude and Codex apps group sessions by directory. The sessions of a project with one role belong under
-the workspace, and those of a project with several under the project.
+The Claude and Codex apps group sessions by directory. Every session belongs under its workspace, also when its
+project has several roles (ck-0300).
 `status` reports each group, and `session regroup` corrects the group of a live session. See
 [working and launch directories](../design/architecture.md#working-and-launch-directories) and
 [session groups](../design/architecture.md#session-groups).
@@ -16,7 +16,7 @@ the workspace, and those of a project with several under the project.
 
 ### Claude
 
-- `session list` reports the launch directory as `claudeLaunchCwd` (wk-0014).
+- `session list` reports the launch directory, always the root, as `claudeLaunchCwd` (wk-0014, ck-0300).
 - The move waits for the registration for a bounded time, because Claude takes the group from the
   directory in which it registers. A launch prompt with `/cd` can move a long conversation first. Without
   a registration in time, the session moves and `session start` reports that its group is not verified (wk-0017).
@@ -42,8 +42,8 @@ the workspace, and those of a project with several under the project.
 
 ### Regroup
 
-- `session regroup` corrects live sessions without a restart (wk-0018). It moves a Claude session that launches
-  in the root through `.coordination-kit/launch/group` and not through the root, because the root's instruction
+- `session regroup` corrects live sessions without a restart (wk-0018). It moves a Claude session
+  through `.coordination-kit/launch/group` and not through the root, because the root's instruction
   files would stay in the conversation ([session groups](../design/architecture.md#session-groups)).
 - It waits for a session that is busy, holds a draft or has a pending question, skips and reports one that stays so, and
   goes on with the others (ck-0289).

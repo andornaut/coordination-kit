@@ -173,14 +173,9 @@ async function groupThread(
   verified: Observation,
   id: string,
 ) {
-  const nativeCwd = verified.entry.codexNativeCwd;
   const verifyBinding = async () => {
     const latest = look();
-    if (
-      !samePane(original, latest, id) ||
-      latest.entry.codexNativeCwd !== nativeCwd ||
-      !(await verifiedCurrent(ports, latest))
-    ) {
+    if (!samePane(original, latest, id) || !(await verifiedCurrent(ports, latest))) {
       throw new Error("Exact live Codex binding changed during grouping");
     }
   };
@@ -189,10 +184,10 @@ async function groupThread(
   try {
     const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
       verified.sessionList.codexControlSocket,
-      { threadId: id, cwd: verified.entry.cwd, nativeCwd, root },
+      { threadId: id, cwd: verified.entry.cwd, root },
       verifyBinding,
     );
-    group = codexGroup(status, nativeCwd);
+    group = codexGroup(status, root);
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {

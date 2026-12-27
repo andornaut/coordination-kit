@@ -154,12 +154,11 @@ terminal. The kit cannot verify that the agent asked. The message of `directory-
 
 ### Working and launch directories
 
-Every session works in its project's directory. Claude and the Codex app group sessions by a directory of their own,
-though, and a project with one role should appear under the workspace. So the sessions of such a project launch, or are
-saved, in the root, and those of a project with several roles in the working directory. `session list` gives these
-as `claudeLaunchCwd` and `codexNativeCwd`.
+Every session works in its project's directory. The Claude and Codex apps group sessions by a directory of their own,
+though, and every session should appear under its workspace, as in tmux. So Claude sessions launch in the root, and Codex
+conversations are saved there. `session list` gives the root as `claudeLaunchCwd` and `codexNativeCwd`.
 
-Claude launched in the root moves with `/cd WORKING_DIRECTORY` once it has registered Remote Control. Its
+Claude moves from the root with `/cd WORKING_DIRECTORY` once it has registered Remote Control. Its
 process, instructions, skills, settings and tool hooks are then those of the working directory. `/cd` does not
 load two things, which the kit passes with `--settings` in a private file that each launch rewrites:
 
@@ -174,12 +173,12 @@ waits.
 
 ### Session groups
 
-| Harness     | Group in its app                                                                  | Correction                                                                        |
-| ----------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Claude      | The Git repository of the directory where it registered Remote Control            | Disconnect and reconnect Remote Control in the launch directory                   |
-| Codex       | The conversation's native directory                                               | Set the directory through the control socket while no turn runs, and read it back |
-| Pi Roam     | The Pi Roam project that has it. The sessions of projects with one role share one | None: the user may move a session                                                 |
-| Pi and Vibe | None                                                                              | None                                                                              |
+| Harness     | Group in its app                                                       | Correction                                                                        |
+| ----------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude      | The Git repository of the directory where it registered Remote Control | Disconnect and reconnect Remote Control in the root's repository                  |
+| Codex       | The conversation's native directory                                    | Set the directory through the control socket while no turn runs, and read it back |
+| Pi Roam     | The Pi Roam project that has it. New sessions of a workspace share one | None: the user may move a session                                                 |
+| Pi and Vibe | None                                                                   | None                                                                              |
 
 Claude shows a registration only in its pane, and a resumed conversation reattaches to its earlier one,
 wherever that was made. So the kit records each registration that it sees created, with the directory and the
@@ -187,10 +186,10 @@ frontend's process ID and start time. A Claude group is `verified` when the live
 launch directory and the pane shows no other registration and no later disconnection. A session whose group
 cannot be verified still works, and is reported as `group-unverified`.
 
-`session regroup` works in the pane: it disconnects, renames, moves with `/cd` to a launch directory, reconnects
+`session regroup` works in the pane: it disconnects, renames, moves with `/cd`, reconnects
 and moves back. Each step waits a bounded time for the exact screen or directory and is never repeated, and a
-failed step stops the sequence. For the root it uses `.coordination-kit/launch/group`, a private directory in
-the same repository. `/cd` adds the instruction files of a directory to the conversation for good, and the one
+failed step stops the sequence. It moves to `.coordination-kit/launch/group`, a private directory in
+the repository of the root. `/cd` adds the instruction files of a directory to the conversation for good, and the one
 file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`.
 
 ### Pi Roam

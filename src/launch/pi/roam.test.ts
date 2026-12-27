@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
+import type { SessionList } from "../coordination.ts";
+import { causeText } from "../report.ts";
+import { runRestart } from "../sessions/restart.ts";
 import { runStart, startSessions } from "../sessions/start.ts";
 import { runStop } from "../sessions/stop.ts";
 import { withWorkspaceLifecycle } from "../sessions/workspaceLifecycle.ts";
@@ -21,6 +24,7 @@ import { askPiRoam, MissingPiRoam, placePiRoam, startPiRoam } from "./roam.ts";
 const readStatus = command(observeStatus);
 const start = command(runStart);
 const stop = command(runStop);
+const restart = command(runRestart);
 const ROAM = ["--harness", "pi-roam"];
 
 const world = (t: TestContext, settings = {}) =>
@@ -122,8 +126,8 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   assert.equal(state.roles[0]!.sessions[0]!.conversation, conversation);
   assert.deepEqual(roam.asked[0], {
     op: "create",
-    project: "ada",
-    projectFolder: join(root, "ada"),
+    project: basename(root),
+    projectFolder: root,
     folder: join(root, "ada"),
     name: "ada",
     workspaceRoot: root,
@@ -150,9 +154,9 @@ test("the server does not inherit the identity of the session that starts it", (
   assert.doesNotMatch(seen, /COORDINATION_KIT_ROOT/);
 });
 
-test("the sessions of single-role projects share the workspace's project", async (t) => {
+test("the sessions of every project share the workspace's project", async (t) => {
   const { roam, root, run } = workspace(t, (dir) => [
-    role("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
+    role("ada", { cwd: join(dir, "ada") }),
     role("bob/art", { cwd: join(dir, "bob") }),
     role("bob/tech", { cwd: join(dir, "bob") }),
     role("hub", { cwd: dir }),
@@ -168,11 +172,81 @@ test("the sessions of single-role projects share the workspace's project", async
     ),
     [
       ["ada", "hub", root, join(root, "ada"), root],
-      ["bob-art", "bob", bob, bob, root],
-      ["bob-tech", "bob", bob, bob, root],
+      ["bob-art", "hub", root, bob, root],
+      ["bob-tech", "hub", root, bob, root],
       ["hub", "hub", root, root, root],
     ],
   );
+});
+
+test("each start sets the configured model and effort in the project's Session defaults", async (t) => {
+  const harnesses = { "pi-roam": { effort: "high", model: "faux-1" } };
+  const { roam, root, run } = world(t, { harnesses });
+  const sent = () => roam.asked.filter(({ op }) => op === "defaults");
+  const expected = {
+    op: "defaults",
+    project: basename(root),
+    folder: root,
+    model: "faux-1",
+    thinking: "high",
+  };
+  await run(start, ...ROAM);
+  assert.deepEqual(sent(), [expected]);
+  await run(start, ...ROAM);
+  assert.deepEqual(sent(), [expected, expected]);
+
+  for (const [refusal, message] of [
+    [
+      "unknown op defaults",
+      /older than this version.* plugin off (\S+) --pi default and .* plugin on \1 --pi default$/,
+    ],
+    ["no provider of the server offers the model faux-1", /not set: .* offers the model faux-1$/],
+  ] as const) {
+    roam.refusal = refusal;
+    // eslint-disable-next-line no-await-in-loop -- each start uses the refusal set before it
+    const { code, report } = await run(start, ...ROAM);
+    assert.deepEqual([code, report.ok, report.sessions[0].action], [0, true, "kept"]);
+    assert.deepEqual(codes({ problems: report.warnings }), ["pi-roam-defaults-not-set"]);
+    assert.match(report.warnings[0].message, message);
+  }
+});
+
+test("a restart sets the Session defaults once, a detached one by itself", async (t) => {
+  const settings = { harnesses: { "pi-roam": { model: "faux-1" } } };
+  const roles = (dir: string) =>
+    ["bob/art", "bob/tech"].map((at) => role(at, { cwd: join(dir, "bob") }));
+  const { ports, roam, root, run, tmuxCalls } = workspace(t, roles, settings);
+  await run(start, ...ROAM);
+  const restarted = async (...args: string[]) => {
+    roam.asked.length = 0;
+    const { code, report } = await run(restart, ...args);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    return { report, sent: roam.asked.filter(({ op }) => op === "defaults") };
+  };
+  const expected = { op: "defaults", project: basename(root), folder: root, model: "faux-1" };
+  assert.deepEqual((await restarted(...ROAM)).sent, [expected]);
+
+  // The session that runs the command: a detached command restarts it and sets the defaults.
+  const [conversation] = roam.sessions.keys();
+  ports.env = { ...ports.env, PI_ROAM_SESSION_ID: conversation! };
+  const own = await restarted("bob/art", ...ROAM);
+  assert.deepEqual([own.report.sessions[0].state, own.sent], ["scheduled", []]);
+  assert.match(String(tmuxCalls.at(-1)), /session restart bob\/art --harness pi-roam >.* 2>&1$/);
+  delete ports.env.PI_ROAM_SESSION_ID;
+  // eslint-disable-next-line require-atomic-updates -- the commands run one after another
+  roam.refusal = "unknown op defaults";
+  const detached = await restarted("bob/art", ...ROAM);
+  assert.deepEqual(detached.sent, [expected]);
+  // The text goes to stderr, which the output file of the detached command holds.
+  assert.match(causeText(detached.report).err!, /^warning: default: Session defaults not set: /);
+});
+
+test("a restart of another harness does not ask the Pi Roam server", async (t) => {
+  const { roam, run } = world(t, { harnesses: { "pi-roam": { model: "faux-1" } } });
+  await run(start, "--harness", "claude");
+  const { code, report } = await run(restart, "ada", "--harness", "claude");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(roam.asked, []);
 });
 
 test("stop waits for the turn, archives the session, and start restores it", async (t) => {
@@ -542,9 +616,18 @@ test("a joined session allows same-root moves and refuses cross-root moves", () 
     rootOf: (folder) => (folder === "/w" || folder.startsWith("/w/") ? "/w" : "/other"),
   });
   const session = "10000000-0000-4000-8000-000000000001";
-  const settings = { harnesses: { "pi-roam": { server: "games" } } };
-  const place = (folder: string) =>
-    placePiRoam({ piRoam }, { root: "/w" }, settings, { folder, session });
+  const ada = role("ada", { cwd: "/w/ada" });
+  const place = (folder: string, settings: object = { server: "games" }) =>
+    placePiRoam(
+      { piRoam },
+      { root: "/w" },
+      { harnesses: { "pi-roam": settings } },
+      {
+        folder,
+        session,
+        sessionList: () => ({ root: "/w", roles: { ada } }) as unknown as SessionList,
+      },
+    );
   roam.sessions.set(session, { name: "mine", folder: "/w/scratch", state: "idle" });
   const unconfirmed = piRoam("default", { op: "list", sessions: [session] }) as { ok: boolean };
   assert.equal(unconfirmed.ok, false);
@@ -560,6 +643,18 @@ test("a joined session allows same-root moves and refuses cross-root moves", () 
   assert.match(cross, /session remove/);
   assert.match(cross, /recreate/);
   assert.equal(roam.sessions.get(session)!.folder, "/w/ada");
+  assert.equal(place("/w/ada", { effort: "high" }), undefined);
+  assert.deepEqual(roam.asked.at(-1), {
+    op: "defaults",
+    project: "w",
+    folder: "/w",
+    thinking: "high",
+  });
+  roam.refusal = "no default model";
+  assert.match(
+    place("/w/ada", { effort: "high" })!,
+    /^Session defaults not set: .* no default model$/,
+  );
   roam.sessions.clear();
   assert.match(place("/w/ada")!, /^The session may get no wakes: .*games refused move:/);
 });

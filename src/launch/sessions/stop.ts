@@ -362,7 +362,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   verb: "restart" | "stop",
   request: StopRequest,
   { act, finish }: Ending<S>,
-): Promise<LifecycleReport> {
+): Promise<LifecycleReport<SessionIdentity & { state?: string }>> {
   const { ports, sessionList, settings } = context;
   const { root } = sessionList;
   const names = selectedSessions(sessionList, request);

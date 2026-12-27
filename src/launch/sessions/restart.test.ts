@@ -210,7 +210,7 @@ test("restart uses the user's configuration, and stops nothing when it is refuse
   ports.ask = undefined;
   const { code, report } = await run(restart, "--harness", "codex");
   assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.deepEqual(granted, [join(root, "ada")]);
+  assert.deepEqual(granted, [root, join(root, "ada")]);
   // A detached command reads the same file, whatever the environment of the tmux server.
   ports.pid = frontend("ada").process.pid!;
   tmuxCalls.length = 0;

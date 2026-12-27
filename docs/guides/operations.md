@@ -122,7 +122,7 @@ Run every command from a plain shell outside the workspace's sessions.
 3. Run `check`.
 4. Run `session restart --all`, or `session start` after a stop. A wake server
    [replaces itself](../reference/messages.md#replacement-after-an-install), but Pi keeps the extension that it
-   loaded. For Pi Roam also run `pi-roam restart`, or `systemctl --user restart UNIT` when a unit runs it.
+   loaded. For Pi Roam, [turn the plugin off and on](run-sessions.md#set-up-pi-roam) when its kit was updated.
 5. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
 
 ## Back up, verify and restore the store

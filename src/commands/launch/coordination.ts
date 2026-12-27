@@ -22,7 +22,7 @@ import { storeContext } from "../store/context.ts";
 import { resumeWakes } from "../wake.ts";
 
 /** The roles and sessions of `layout`, keyed for the launch layer. */
-function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
+export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   // Launch consumes roles, sessions and instructions, not branch, so it needs no Git read.
   const all = { addresses: [], harness: undefined, resolveBranches: false };
   const { codexControlSocket, projects, revision, roles, root } = sessionList(
@@ -33,12 +33,10 @@ function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   );
   const sessions = roles.flatMap((role) =>
     role.sessions.map((session): SessionEntry => {
-      const { address, base, claudeLaunchCwd, codexNativeCwd, cwd, project } = role;
+      const { address, base, cwd, project } = role;
       return {
         ...session,
         address,
-        claudeLaunchCwd,
-        codexNativeCwd,
         cwd,
         project,
         title: base,

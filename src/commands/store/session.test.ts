@@ -147,6 +147,16 @@ describe("session join", () => {
         /^The session may get no wakes: .*pi-roam paths failed: refused/u,
       ),
     });
+    // With a configured model it also says that the Session defaults were not set.
+    const path = join(root, "coordination-kit.json");
+    const config = JSON.parse(readFileSync(path, "utf8")) as object;
+    const launch = { harnesses: { "pi-roam": { model: "faux-1" } } };
+    writeFileSync(path, JSON.stringify({ ...config, launch }));
+    const again = await cliAt(root, base, { ...env, HOME: base })("session", "join");
+    expect(again.code).toBe(EXIT_OK);
+    expect(again.json!.warning).toMatch(/no wakes: .* Session defaults not set: .*: refused/u);
+    const other = { CLAUDE_CODE_SESSION_ID: KIT_CLAUDE, PATH: process.env.PATH };
+    expect((await cliAt(root, base, other)("session", "join")).json).not.toHaveProperty("warning");
   });
 
   it("counts only the messages the joining session would take", async () => {

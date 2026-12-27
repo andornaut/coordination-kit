@@ -16,22 +16,3 @@ export function workingDirectory(
 ): string {
   return resolve(root, config.projects[splitAddress(address).project]!.path);
 }
-
-/**
- * A single-role project is grouped with its workspace, a multi-role project under its own checkout.
- */
-function groupDirectory(
-  root: string,
-  config: Pick<WorkspaceConfig, "projects">,
-  address: string,
-): string {
-  return config.projects[splitAddress(address).project]!.roles.length === 1
-    ? root
-    : workingDirectory(root, config, address);
-}
-
-/** The saved Codex conversation directory, by which the Codex client groups conversations. */
-export const codexNativeDirectory = groupDirectory;
-
-/** Where a launcher starts the role's Claude session, by which the Claude app groups sessions. */
-export const claudeLaunchDirectory = groupDirectory;

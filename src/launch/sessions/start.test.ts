@@ -165,13 +165,13 @@ test("a start with --lead makes its session the lead once it is live, and tells 
 });
 
 test("a session that cannot be created is a problem of its role only", async (t) => {
-  const { frontends, ports, run, state } = workspace(t, (dir) => [
+  const { frontends, ports, root, run, state } = workspace(t, (dir) => [
     role("ada/art", { cwd: join(dir, "ada") }),
     role("ada/tech", { cwd: join(dir, "ada") }),
   ]);
   let calls = 0;
   ports.codexThreadStart = async (socket, cwd, name) => {
-    assert.deepEqual([socket, cwd], [SOCKET, state.roles[0]!.cwd]);
+    assert.deepEqual([socket, cwd], [SOCKET, root]);
     if (++calls === 1) {
       throw new Error(`Codex did not save ${name}`);
     }
@@ -836,9 +836,7 @@ test("start, stop and regroup wait for a command that holds the lifecycle lock",
 });
 
 test("Codex records its trust below a trusted parent, and asks only about the rest", async (t) => {
-  const { ports, root, run } = workspace(t, (dir) => [
-    role("ada", { cwd: join(dir, "src/ada"), codexNativeCwd: dir }),
-  ]);
+  const { ports, root, run } = workspace(t, (dir) => [role("ada", { cwd: join(dir, "src/ada") })]);
   const granted: string[] = [];
   ports.codexTrust = async (_socket, directory, grant) => {
     if (grant) {
@@ -856,15 +854,15 @@ test("Codex records its trust below a trusted parent, and asks only about the re
   assert.deepEqual(granted, [root, join(root, "src/ada")]);
 });
 
-test("Codex launches only where it trusts both directories or the user agrees", async (t) => {
+test("Codex launches only where it trusts the working directory or the user agrees", async (t) => {
   const { frontends, ports, root, run, state } = workspace(t, (dir) => [
     // One role needs a new conversation, and the other resumes one.
-    role("ada", { cwd: join(dir, "ada"), codexNativeCwd: dir }),
-    role("eve", { cwd: join(dir, "eve"), codexNativeCwd: dir }, { conversation: id(1) }),
-    role("ops", { cwd: join(dir, "ops") }),
+    role("ada", { cwd: join(dir, "ada") }),
+    role("eve", { cwd: join(dir, "eve") }, { conversation: id(1) }),
+    role("ops", { cwd: dir }),
   ]);
-  const [ada, eve, ops] = [join(root, "ada"), join(root, "eve"), join(root, "ops")];
-  const trusted = new Set([ops]);
+  const [ada, eve] = [join(root, "ada"), join(root, "eve")];
+  const trusted = new Set([root]);
   const granted: string[] = [];
   ports.codexTrust = async (_socket, directory, grant) => {
     if (grant) {
@@ -883,24 +881,24 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   const command = [
     `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
       "session start --harness codex",
-    ...[root, ada, eve].map((path) => `--trust ${path}`),
+    ...[ada, eve].map((path) => `--trust ${path}`),
   ].join(" ");
   const first = await run(start, ...CODEX);
   assert.deepEqual(codes(first.report), ["directory-not-trusted", "directory-not-trusted"]);
   for (const { message } of first.report.problems) {
     assert.ok(message.endsWith(command), message);
   }
-  assert.deepEqual([created, granted], [[ops], []]);
+  assert.deepEqual([created, granted], [[root], []]);
   assert.deepEqual(
     frontends.map(({ process }) => process.cwd),
-    [ops],
+    [root],
     "only the trusted role starts",
   );
   // The working directory needs its own agreement, and nothing is recorded without all of them.
   const partial = await run(start, "ada", ...CODEX, "--trust", root);
   assert.deepEqual(codes(partial.report), ["directory-not-trusted"]);
   assert.ok(partial.report.problems[0].message.includes(`does not trust ${ada}. Ask the user`));
-  assert.deepEqual([created, granted, frontends.length], [[ops], [], 1]);
+  assert.deepEqual([created, granted, frontends.length], [[root], [], 1]);
   await assert.rejects(run(start, "ops", ...CODEX, "--trust", ada), /no selected session uses/);
   const questions: string[] = [];
   ports.ask = async (question) => {
@@ -912,8 +910,8 @@ test("Codex launches only where it trusts both directories or the user agrees", 
   assert.deepEqual(questions, [
     `Trust ${ada}, ${eve}, with any skills and plugins in there, for codex? [y/N] `,
   ]);
-  assert.deepEqual(granted, [root, ada, eve]);
-  assert.deepEqual(created, [ops, root]);
+  assert.deepEqual(granted, [ada, eve]);
+  assert.deepEqual(created, [root, root]);
   assert.equal(frontends.length, 3);
   // A running session needs no trust, and a grant that Codex does not keep starts nothing.
   ports.codexTrust = async () => false;

@@ -53,8 +53,6 @@ export function role(
   return {
     address,
     project,
-    codexNativeCwd: cwd,
-    claudeLaunchCwd: cwd,
     instructions: null,
     ...fields,
     base,
@@ -123,21 +121,18 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
         ]),
       ),
       sessions: Object.fromEntries(
-        state.roles.flatMap(
-          ({ address, base, claudeLaunchCwd, codexNativeCwd, cwd, project, sessions }) =>
-            sessions.map((member, index) => [
-              member.name,
-              {
-                ...structuredClone(member),
-                title: base,
-                address,
-                project,
-                lead: index === 0,
-                cwd,
-                codexNativeCwd,
-                claudeLaunchCwd,
-              },
-            ]),
+        state.roles.flatMap(({ address, base, cwd, project, sessions }) =>
+          sessions.map((member, index) => [
+            member.name,
+            {
+              ...structuredClone(member),
+              title: base,
+              address,
+              project,
+              lead: index === 0,
+              cwd,
+            },
+          ]),
         ),
       ),
     }),

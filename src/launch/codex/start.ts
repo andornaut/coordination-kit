@@ -10,12 +10,12 @@ import { codexTrust } from "./thread.ts";
 import { codexThreadName } from "./threadName.ts";
 
 /**
- * The directories of ADDRESS that Codex must trust: that of its conversations' group, and where
- * they work.
+ * The directories of ADDRESS that Codex must trust: the root, which groups its conversations,
+ * and where they work.
  */
 export const codexDirectories = (sessionList: SessionList, address: string): string[] => {
-  const { codexNativeCwd, cwd } = roleEntry(sessionList, address);
-  return [...new Set([codexNativeCwd, cwd])];
+  const { cwd } = roleEntry(sessionList, address);
+  return [...new Set([sessionList.root, cwd])];
 };
 
 /** Those of DIRECTORIES that Codex does not trust, or cannot say so of. */

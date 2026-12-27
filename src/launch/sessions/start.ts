@@ -31,7 +31,7 @@ import {
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
 import { type MessageReason, sessionsChanged } from "../instructions/startupMessage.ts";
-import { piRoam, roamProject, startPiRoam } from "../pi/roam.ts";
+import { piRoam, roamProject, setRoamDefaults, startPiRoam } from "../pi/roam.ts";
 import { settlePi } from "../pi/start.ts";
 import { type Problem, problem, type ProblemCode, problemCodeOf } from "../problems.ts";
 import type { Report } from "../report.ts";
@@ -182,11 +182,11 @@ async function addSession(
 ): Promise<Joined> {
   let conversation: string = randomUUID();
   if (harness === "codex") {
-    const { base, codexNativeCwd } = roleEntry(sessionList, address);
+    const { base } = roleEntry(sessionList, address);
     await trustCodex(ports, sessionList, address, trust);
     conversation = await (ports.codexThreadStart ?? startCodexThread)(
       sessionList.codexControlSocket,
-      codexNativeCwd,
+      sessionList.root,
       base,
       settings.codex,
     );
@@ -201,8 +201,8 @@ async function addSession(
     try {
       const reply = ask({
         op: "create",
-        project: roamProject(sessionList, entry),
-        projectFolder: entry.codexNativeCwd,
+        project: roamProject(sessionList),
+        projectFolder: sessionList.root,
         folder: entry.cwd,
         name: entry.base,
         workspaceRoot: sessionList.root,
@@ -362,17 +362,20 @@ function scheduleBusy(context: SessionContext, result: StartResult): StartResult
 export async function runStart(ports: Ports, request: StartRequest): Promise<Report> {
   const settings = readWorkspaceSettings(request.root);
   return lifecycleReport(
-    await withWorkspaceLifecycle(workspaceLayout(request), () =>
-      startSessions(ports, settings, request),
-    ),
+    await withWorkspaceLifecycle(workspaceLayout(request), async () => {
+      const report = await startSessions(ports, settings, request);
+      const sessionList = ports.coordination.sessionList();
+      const warnings = setRoamDefaults(ports, sessionList, settings, report.sessions);
+      return { ...report, warnings };
+    }),
   );
 }
 
 /** The directories of ADDRESS that HARNESS can ask to trust. */
 function trustDirectories(sessionList: SessionList, address: string, harness: Harness): string[] {
-  const { claudeLaunchCwd, cwd } = roleEntry(sessionList, address);
+  const { cwd } = roleEntry(sessionList, address);
   return {
-    claude: [claudeLaunchCwd, cwd],
+    claude: [sessionList.root, cwd],
     codex: codexDirectories(sessionList, address),
     vibe: [],
     pi: [cwd],

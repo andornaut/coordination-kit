@@ -193,7 +193,8 @@ in `bypass`.
 uses its own default.
 
 A new conversation starts with both, and a resumed one keeps what it has, also what you chose inside the session. A
-changed setting therefore applies to new sessions only, except for Claude's effort, which every launch passes.
+changed setting therefore applies to new sessions only, except for Claude's effort, which every launch passes, and the
+Session defaults of the Pi Roam project.
 
 | Harness   | `model`                                             | `model` passed as                      | `effort` passed as                                  |
 | --------- | --------------------------------------------------- | -------------------------------------- | --------------------------------------------------- |
@@ -214,6 +215,13 @@ error in the session at its first turn.
 - **Pi Roam.** `PROVIDER` is the provider's name on the server's page. `effort` without `model` applies to the server's
   default model. Without `effort` the model runs at the thinking level of the Session defaults, else `medium`. A plugin
   older than this setting creates the session and ignores `effort`.
+- **Session defaults of the Pi Roam project.** Each `session start`, `session restart` and `session join` of
+  a Pi Roam session also sets `model`, with its provider, and `effort` in the Session defaults of the workspace's own
+  Pi Roam project, so that sessions made on the page there start with them. They replace what was chosen on the page. A
+  key that is not set changes nothing, and removing one keeps the last value. The other Session defaults, those of the
+  server and existing sessions stay as they are. When it fails, as with an older plugin, a renamed project or one moved
+  out of the workspace, the command still succeeds and gives a warning: `pi-roam-defaults-not-set` in the report of a
+  start or restart.
 
 Pi Roam saves the model at once, and the other harnesses with the first turn. A session that stops before that can
 resume with the defaults of the harness. So does a Pi session whose first start failed, as after a refused model.

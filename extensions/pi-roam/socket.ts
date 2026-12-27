@@ -17,6 +17,9 @@
 //   {"op":"enable","session"}                  completes deferred creation from present valid
 //                                               metadata and AgentKind state; idempotent when enabled.
 //                                               Missing, empty, unknown or invalid metadata is refused.
+//   {"op":"defaults","project","folder"}        sets the optional "model" and "thinking" in the
+//                                               Session defaults of the project PROJECT, whose folder
+//                                               is in the workspace of FOLDER
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
@@ -87,6 +90,7 @@ import {
   withCurrentWatch,
   withLiveReference,
 } from "./currentWatch.ts";
+import { setDefaults } from "./defaults.ts";
 import { coordinationKitPlugin } from "./plugin.ts";
 import { canonicalFolder, canonicalWorkspaceRoot, workspaceRoot } from "./root.ts";
 
@@ -921,6 +925,28 @@ async function enable(request: Request, ctx: Root) {
   return {};
 }
 
+async function defaults(request: Request, ctx: Root) {
+  const folder = text(request, "folder");
+  const project = text(request, "project");
+  const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+  const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
+  const root = requiredWorkspaceRoot(canonicalFolder(folder));
+  const found = await findProject(project, pi, ctx, root, machine);
+  if (!found) {
+    throw new Error(`the server has no project ${project} for this workspace`);
+  }
+  const change = {
+    ...(request.model === undefined
+      ? {}
+      : { model: await offeredModel(text(request, "model"), found.workspace, ctx) }),
+    ...(request.thinking === undefined
+      ? {}
+      : { thinking: text(request, "thinking") as ModelChoice["thinking"] }),
+  };
+  await setDefaults(found.workspace, folder, change, ctx);
+  return {};
+}
+
 async function list(request: Request, ctx: Root) {
   const { sessions } = request;
   if (!Array.isArray(sessions) || !sessions.every((id) => typeof id === "string")) {
@@ -1232,6 +1258,7 @@ async function restore(request: Request, ctx: Root) {
 const OPERATIONS = new Map<unknown, Operation>([
   ["archive", archive],
   ["create", create],
+  ["defaults", defaults],
   ["enable", enable],
   ["list", list],
   ["move", move],

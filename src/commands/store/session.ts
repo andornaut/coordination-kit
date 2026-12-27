@@ -18,6 +18,7 @@ import {
   storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
+import { launchSessions } from "../launch/coordination.ts";
 import {
   endText,
   joinText,
@@ -35,8 +36,14 @@ export const JOIN_OPTIONS = {
   "vibe-hook": { type: "boolean" },
 } as const;
 
-/** The result of a join, for a Pi Roam session with why its server gives it no folder, if so. */
-function placed({ entry, layout }: StoreServiceContext, joined: JoinOutput): SessionJoinOutput {
+/**
+ * The result of a join, for a Pi Roam session with why its server gives it no folder or its project
+ * no Session defaults, if so.
+ */
+function placed(
+  { entry, env, layout }: StoreServiceContext,
+  joined: JoinOutput,
+): SessionJoinOutput {
   const { conversation, harness } = joined.session;
   if (harness !== "pi-roam") {
     return joined;
@@ -45,6 +52,7 @@ function placed({ entry, layout }: StoreServiceContext, joined: JoinOutput): Ses
   const warning = placePiRoam(entry === undefined ? {} : { entry }, layout, config.launch, {
     folder: resolve(root, config.projects[parseAddress(joined.address).project]!.path),
     session: conversation,
+    sessionList: () => launchSessions(layout, env),
   });
   return warning === undefined ? joined : { ...joined, warning };
 }
