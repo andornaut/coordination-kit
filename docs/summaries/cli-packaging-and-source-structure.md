@@ -14,30 +14,35 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
 - The kit works without Delivery Kit (ck-0001) and reads its state only through its CLI
   ([boundaries](../design/architecture.md#boundaries)). The delivery runner sends notices with
   `msg send --from` (ck-0155).
-- The CLI and its JSON output are the only interface, and the package exports only `./package.json`
-  (ck-0187). `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery
-  Kit reads (ck-0288), which checks it instead of the version (ck-0257).
+- The [numbered interface](../reference/commands.md#interface) lists what Delivery Kit reads,
+  including the CLI, JSON output and work files. The package exports only `./package.json` (ck-0187).
+  `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery Kit reads
+  (ck-0288), which checks it instead of the version (ck-0257).
 - The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of
   its checkout names (ck-0287). Global options are
   accepted anywhere before `--` (ck-0217).
 - One command specification drives both parsing and help (ck-0032). `--help` on a command prints its
   syntax and summary (ck-0071).
-- Every command takes the same address shape, `PROJECT` or `PROJECT/ROLE`, and work items are `PROJECT:WORK_ID`
-  (ck-0184).
+- Commands that take an address use `PROJECT` or `PROJECT/ROLE`. A work reference is
+  `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the only
+  project ([addresses](../reference/commands.md#addresses)).
 - Uniquely determined selections are defaults. A value stays explicit when it identifies a target,
   supplies evidence or chooses between materially different actions (ck-0077). Commands that rewrite
   or delete state act directly, without a preview (ck-0217).
-- `parseOptions` parses every command, and `verbFamily` in `src/commands/args.ts` runs most verbs. A
+- `parseOptions` parses the command verbs other than `help`, and `verbFamily` in
+  `src/commands/args.ts` runs most of them; `src/cli.ts` handles global options, help and version. A
   repeated single-value option exits 2, while list options repeat (ck-0050).
 - Surplus or blank positionals and blank values are usage errors. A usage error exits 2, names the
-  option but never its value, and adds one `Hint:` line (ck-0217). A refusal exits 3 as
-  `REASON (CODE)`, or as one JSON line with `--format json`, and a transient failure exits 1
-  (ck-0262).
-- Commands print text by default and JSON with `--format json` (ck-0259). A closed stdout pipe keeps
-  the exit result and prints no stack trace (ck-0130).
-- Library code takes the clock, environment and host name as explicit parameters or context fields.
-  Only `bin.ts`, `cli.ts` and `commands/` read the real ones (ck-0050), except the CI wait in
-  `work/ci.ts`, which defaults to the wall clock.
+  option or argument but never an option's value, and adds one `Hint:` line (ck-0217). A refusal exits
+  3 as `coordination-kit: REASON (CODE)` or `coordination-kit: CODE`, or as one JSON line with
+  `--format json`; a transient failure exits 1 (ck-0262).
+- Commands print text by default and JSON with `--format json`, except `wake serve`, `wake stream`
+  and `harness extension`, which print one format (ck-0259). A closed stdout pipe keeps the exit
+  result and prints no stack trace (ck-0130).
+- Library code takes the clock, environment and host name as explicit parameters or context fields
+  (ck-0050). Only `bin.ts`, `cli.ts` and `commands/` read the host name. The process environment is read
+  there, in `launch/` and in `core/configuration/userConfig.ts` (ck-0297). The wall clock is read in
+  `commands/` and `launch/`, with `work/ci.ts` the only other default.
 - `--version --format json` reports the version, the interface number and the SHA-256 of
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
 - `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a
@@ -62,8 +67,9 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
 - Check and release containers have a fixed 4 GiB memory limit (ck-0030). Local check containers
   receive only tracked and non-ignored working files (ck-0132).
 - Routine tests use representative cases for the shared parser and keep distinct recovery,
-  durability, authorization and external contract checks (ck-0101). The contract cases run as the
-  `contract` Vitest project against the built `dist/cli.js` (ck-0222).
+  durability, authorization and external contract checks (ck-0101). The `contract` Vitest project runs
+  black-box cases against the built `dist/cli.js` and focused source-module cases with external peers
+  stubbed (ck-0222, [`vitest.config.ts`](../../vitest.config.ts)).
 - Package inspection emits one receipt with the archive digest and the package and CLI versions,
   claims no source commit, and removes its scratch on success and failure (ck-0118).
 - `.nvmrc` pins Node 26.15.1 for local checks and CI (ck-0125, ck-0295), required by the Pi Roam

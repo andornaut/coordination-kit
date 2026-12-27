@@ -38,6 +38,6 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 
 ## Limits
 
-- `check` reports an unsupported Delivery Kit version, also without configured delivery (wk-0032), but
-  calls to the runner do not enforce the range (`deliveryCli` in
+- A `check` without `PROJECT` reports an unsupported Delivery Kit version when delivery is configured,
+  but calls to the runner do not enforce the range ([`src/launch/check.ts`](../../src/launch/check.ts),
   [`src/launch/delivery/installedKits.ts`](../../src/launch/delivery/installedKits.ts)).

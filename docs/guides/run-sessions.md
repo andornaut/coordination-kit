@@ -117,7 +117,7 @@ workspace, only step 4 is left.
    outside any workspace. It then depends on no workspace, and works with those on another version of the kit:
 
    ```sh
-   (cd / && pi-roam plugin install "$(coordination-kit harness extension pi-roam)" --pi SERVER)
+   (cd / && pi-roam plugin install "$(coordination-kit harness extension pi-roam)" --yes --pi SERVER)
    ```
 
    To take it from a workspace instead, run it there with `npx --no-install coordination-kit`. Pi Roam loads only one

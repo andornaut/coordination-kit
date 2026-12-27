@@ -575,7 +575,7 @@ never configured again.
 - `project rename` with `PROJECT/ROLE`, `role rename` without, two roles of different projects and `OLD` equal
   to `NEW` are usage errors.
 - Refusals (exit 3), before anything is written: `name-reserved`, either name is
-  a [reserved address](configuration.md#roles); `project-unknown` or `address-unknown`, `OLD` is not
+  a [reserved address](configuration.md#projects-and-roles); `project-unknown` or `address-unknown`, `OLD` is not
   configured, or was renamed to another name; `name-taken` with `NEW` as `reason`, `NEW`
   is configured, is a former name or owned work records, questions, received messages or sessions
   in the store, as a [removed](#project-remove) project did; `session-name-taken` with the
@@ -600,7 +600,7 @@ coordination-kit status [ADDRESS...]
 
 Read-only report of every project, or of the projects and roles named: pending questions, unread messages (without
 those [for information only](messages.md#messages-for-information-only)), sessions, the delivery runner, work,
-and what to do next. It uses no network and changes nothing. A source that does not answer within five
+and what to do next. It uses no network and changes nothing. A launch source that does not answer within five
 seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
@@ -669,13 +669,15 @@ rename changes the base. No command takes it, and [`session list`](#session-list
 shows the key only for a session that is gone. A key that another role's session has is refused with
 `session-name-taken`.
 
-The lead is the session that joined first, unless [`session lead`](#session-lead) chose another. Stopping a session does
-not remove it, so its next start resumes the conversation.
+The lead is the session that joined first, unless [`session lead`](#session-lead) or
+[`session start --lead`](#session-start) chose another. Stopping a session does not remove it, so its next start
+resumes the conversation.
 
-A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi),
-the Codex control socket lists its thread as loaded (Codex) or its live marker exists (Vibe). Pi Roam uses the
-socket's `list` state instead: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable
-reply or an unknown state is blocked. Its wake relay's status file does not establish liveness. A Claude session
+A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
+and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
+(Vibe). For launch and `status` observation, a Pi Roam session's socket `list` state takes
+precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
+or an unknown state is blocked. A Claude session
 without a wake server file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
 go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
@@ -1077,8 +1079,9 @@ that [harness extension](#harness-extension) names. It serves the registered ses
 harness whose current conversation is `ID`, not one it was cleared from, and prints one JSON line
 `{"seq": N, "text": NOTICE}` per wake of it, with the same [notice](messages.md#wake-notices),
 coalescing, start and pause rules as [wake serve](#wake-serve). It records the same
-[status file](messages.md#channel-status-file). For Pi, the live relay process makes the session count as running;
-Pi Roam liveness comes from the socket's `list` state as [sessions](#sessions) describes. The relay
+[status file](messages.md#channel-status-file). For Pi and Pi Roam, the live relay process makes the session
+count as running in the store. Launch and `status` observation of Pi Roam also reads the socket's `list`
+state, which takes precedence there as [sessions](#sessions) describes. The relay
 [replaces itself](messages.md#replacement-after-an-install) after an install. It ends with exit 0
 when its stdin closes, so it ends with the process that started it, and with exit 1 when its
 output fails. It reads its wake file every 2 seconds. A noncanonical ID is a usage error. See [Pi wake relay](messages.md#pi-wake-relay).
@@ -1250,8 +1253,8 @@ coordination-kit question answer ID [--work [PROJECT:]WORK_ID] --text TEXT
 ```
 
 Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
-belong to the question role's project (`work-project-mismatch`). On success it attempts one wake of the
-question's role, aimed at the session that asked, else the lead. When an answer fails and the question is
+belong to the question role's project (`work-project-mismatch`). On success it attempts to wake each session
+of the question's role that has messages offered to it. When an answer fails and the question is
 still pending, the text says so.
 
 The JSON is `{schema: 2, question, duplicate, decisionLine, wake}`. `decisionLine` is the
@@ -1268,7 +1271,7 @@ the question. Repeating the same answer prints it with `duplicate: true`; a diff
 coordination-kit question cancel ID --reason TEXT
 ```
 
-Cancels a pending question and attempts one wake of its role.
+Cancels a pending question and attempts to wake each session of its role that has messages offered to it.
 
 ### question list
 
@@ -1451,7 +1454,7 @@ run once the file is committed.
 output names: the number after the project's highest, with that item's prefix. It counts the work files on the default branch, in the
 checkout and in the caller's worktree, the items in the store and those the summaries cover. The first item of
 a project takes its prefix from the project's [`short`](configuration.md#projects-and-roles) name, without dashes,
-underscores and leading digits.
+underscores and leading digits, and uses `work` when nothing remains.
 
 A title, scope or approval that holds a home-directory path, a UUID or this machine's host name is
 `text-not-public`, because [check](#check) rejects it in a work file. Name an approval by person and

@@ -33,8 +33,8 @@ report form, which [commands](../reference/commands.md) defines.
 
 - Addresses and `--harness HARNESS` select sessions. `session stop`, `session restart`, `session regroup` and
   `session instruct` need a selection or `--all` (wk-0030).
-- `check` takes projects, and without one also checks what sessions need and Delivery Kit
-  ([check](../reference/commands.md#check)).
+- `check` takes projects; without one it also checks what sessions need and, when delivery is
+  configured, Delivery Kit ([check](../reference/commands.md#check)).
 - A command is a noun and a verb, except `init`, `check`, `status` and `help` ([usage](../reference/commands.md#usage)).
 - `session start` prints how to open each tmux session with a selected live session, from a terminal and from
   inside tmux. It names no address of a Pi Roam page, because `pi-roam start` prints a sign-in link

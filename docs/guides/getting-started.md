@@ -131,8 +131,8 @@ must survive a restart. The agent usually runs these commands; in a plain shell,
 3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
    commit both together.
 
-4. Run the project's checks and land it by the project's own procedure: a pull request, or a fast-forward push of the default branch. The kit
-   takes no action in the forge.
+4. In the project's primary checkout, run the project's checks and land it by the project's own procedure:
+   a pull request, or a fast-forward push of the default branch. The kit takes no action in the forge.
 
    ```sh
    git merge --ff-only my-0001 && git push origin main

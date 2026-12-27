@@ -13,10 +13,12 @@ at `.`.
 
 - Work that gets its own branch, goes to another agent or must survive a restart has a work item. A
   small fix needs none (ck-0251). `proposed` is a valid state (ck-0020).
-- Every item has a work file, which `work new` writes and the user or agent commits (ck-0220).
-  Without `--role` it belongs to the project's default role (ck-0251).
-- Work records are keyed by project ID and work ID. Only a session of the owner role or the operator may
-  write. The owner is the front-matter `role`, else the default role (ck-0251).
+- `work new` writes the work file of a new item, which the user or agent commits (ck-0220). The item
+  belongs to the project's default role without `--role` (ck-0251).
+- Work records are keyed by project ID and work ID. The owner role's sessions and the operator may
+  write; a session of the project at `.` may also assign with `work take --harness`
+  ([`work take`](../reference/commands.md#work-take)). The owner is the front-matter `role`, else the
+  default role (ck-0251).
 - `work take` reads the work file from the local default branch (ck-0199). It starts a `proposed` or
   `approved` item and approves a proposed one (ck-0251).
 - An item belongs to a session only while that session runs. After that another session of the role
@@ -25,9 +27,11 @@ at `.`.
   (ck-0251). A superseded item needs a successor there whose `supersedes` names it, otherwise it is
   refused as `successor-missing` (ck-0046).
 - A `done` item closes once it is released: the commit that set `done` is on the remote's default
-  branch and every CI run on it passed. The close records that commit (ck-0224). When the commit has
-  no runs (ck-0261), or a run was cancelled and none failed, the first later commit with a complete
-  result decides. Without one, a commit with a cancelled run stays open (ck-0278 D4).
+  branch when a remote exists, and every CI run on it passed. The close records that commit (ck-0224). When the
+  commit has no complete result, the first of the next 20 commits with a complete result or runs in progress
+  decides (ck-0261, ck-0278 D4). With no runs on the released or later commits, the wait passes after
+  120 seconds, or at once with `--ci-timeout 0`; a shorter timeout leaves the item open, as does a
+  cancelled run without a deciding later commit ([`src/work/ci.ts`](../../src/work/ci.ts)).
 - Questions belong to the asking role on every harness. Any of its sessions or the operator can
   answer or cancel them, without native evidence (ck-0044). Another role is refused as
   `owner-mismatch` (ck-0184).
@@ -41,7 +45,8 @@ at `.`.
   placeholder `D<n>` instead of a number. A different work ID than the question's is
   `work-mismatch`.
 - A failed answer to a pending question says that the question is still pending (ck-0089).
-- The decision number is one above the highest in the work file (ck-0254), and the line carries the
+- If no existing line answers the question, the new line is numbered one above the work file's
+  highest, or `D<n>` when the file cannot be read or several lines answer it (ck-0254). It carries the
   UTC date of the answer (ck-0018).
 - Decision text refuses secret shapes, home-directory paths, UUIDs and the local host name, since it
   lands in a public work file (ck-0018).

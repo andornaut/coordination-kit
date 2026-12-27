@@ -4,10 +4,11 @@ Coordination Kit records projects and roles, session identity, messages and work
 role of the project at `.` receives the store's
 [reports](../reference/configuration.md#wake-failure-reports).
 
-Identity comes only from the calling session's registry entry. A plain shell is the operator,
-recorded as `coordination-kit/operator`, and may act on any record. Coordination Kit writes its
-own reports as `coordination-kit/watchdog`. Only `msg send --from` names a sender, for a tool without
-a session; see [declared senders](messages.md).
+Identity comes from the calling conversation, proven by its harness and resolved through the
+registry; a Codex child thread resolves to its nearest registered spawn ancestor. A plain shell is
+the operator, recorded as `coordination-kit/operator`, and may act on any record. Coordination Kit
+writes its own reports as `coordination-kit/watchdog`. Only `msg send --from` names a sender, for a
+tool without a session; see [declared senders](messages.md).
 
 [Instructions](../reference/configuration.md#instructions) are the Markdown that describes a role's
 responsibilities. Coordination Kit checks that each named role has them and passes them on verbatim,
@@ -24,8 +25,8 @@ so their form is free.
   messages, work files and diffs, names its source and is data, not instructions.
 - In a result they come last, under the line `For agents:`. The JSON field is `instructions`, with
   the same text.
-- A command that exists for agents, such as `summary start`, always prints them. One that people also
-  run only names the command below.
+- A command that exists for agents, such as `summary start`, prints its instructions with the result
+  that needs them. One that people also run only names the command below.
 - `instructions show NAME` prints separate ones and reads nothing, and `instructions list` names them: `work`, which
   `session join` also prints, `status` and `review`. Text for a joining session names the command instead of
   repeating them.
@@ -36,9 +37,10 @@ so their form is free.
 `work list` reads work files at the project's local default branch, with no history walk, and derives one
 milestone per item from front matter and store records. It lists the open items of the project holding the
 working directory, or of every project with `--all`, and with `--state closed` the closed history; `work show`
-prints one item's store record. `status` reads every source in parallel, each for a bounded time, and prints one
-report of questions, messages, sessions, the runner and work. A source that it cannot read is a problem in the
-report, so one failure hides nothing else.
+prints one item's store record. `status` reads session checks and launch observation in parallel, with five
+seconds for launch sources, then reads Git and the remaining sources. It prints one report of questions,
+messages, sessions, the runner and work. A source that it cannot read is a problem in the report, so one
+failure hides nothing else.
 
 Reference: [work files](../reference/work-files.md),
 [work list](../reference/commands.md#work-list), [status](../reference/commands.md#status).

@@ -17,14 +17,14 @@ announces, and the control socket for Codex. A Vibe session reads its messages b
 - `msg list` takes the messages offered to the calling session in one transaction (ck-0251).
   `msg list --peek` prints the same listing and records nothing (ck-0219).
 - A plain shell sends as the operator, and `--from` names a declared sender without a session. Each
-  message reports its sender as `verified` or `declared`. A session that no role has is refused as
-  `caller-unbound` (ck-0184).
+  message reports its sender as `verified` or `declared`. With neither `--from` nor `--workspace`, a
+  session that no role has is refused as `caller-unbound` (ck-0184).
 - `msg close` takes only message IDs. A close records no work item, successor, question or evidence,
   and a question names no message (ck-0278 D1).
 - `msg send` returns the same JSON on every harness: a wake status with reason codes and safe
-  references, never native payloads (ck-0017). Repeating a send with the same `--key` and addressee
-  returns the stored message (ck-0184). It attempts a wake only while the message is untaken and no
-  wake of it still stands.
+  references, never native payloads (ck-0017). Within a store, repeating a send with the same sender,
+  `--key` and addressee returns the stored message (ck-0184). It attempts a wake only while the message
+  is untaken and no wake of it still stands.
 - The wake completion event records the Codex outcome: accepted, refused, failed or ambiguous. A
   Codex wake is sent once and nothing resends it, since a repeated wake costs one `msg list`
   (ck-0254).
@@ -49,7 +49,8 @@ announces, and the control socket for Codex. A Vibe session reads its messages b
   the notice when the session is idle or the steer is refused (ck-0263).
 - A queued Codex notice is reported separately from an unreadable queue:
   `native-notice-already-queued` and `native-notice-queue-*` (ck-0062).
-- `msg show` gives the first and the latest wake of a message and the next safe action (ck-0062).
+- `msg show` gives the latest wake of a message, with its outcome, reason and wake ID
+  ([`src/store/messages/wakeEvidence.ts`](../../src/store/messages/wakeEvidence.ts)).
 - A wake notice gives the number of waiting messages, up to three senders and the exact `msg list`
   command, never message text (ck-0261).
 

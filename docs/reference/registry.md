@@ -50,6 +50,8 @@ Only these write the registry:
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
 - [`session remove`](commands.md#session-remove) removes a session.
 - [`session lead`](commands.md#session-lead) moves a session before the others of its role, which makes it the lead.
+- [`role remove`](commands.md#role-remove) removes the role's sessions and, when one role remains, changes
+  the remaining sessions' `address` to `PROJECT`.
 - [`project rename` and `role rename`](commands.md#project-rename-and-role-rename) change each session's
   `address`, and its `name` when the base changes; [`role add`](commands.md#role-add) changes the
   `address` of the sessions of a project's only role;

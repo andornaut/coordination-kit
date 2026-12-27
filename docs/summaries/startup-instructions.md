@@ -6,11 +6,13 @@ updated: 2026-12-26
 
 ## Current state
 
-Each session gets its startup instructions as a Coordination Kit message: its facts, the kits' commands, and
-the project and role instructions verbatim. The first message of a conversation has the whole text, and later
-ones only the changes. `session start` and `session restart` send it, and so do `session regroup` for a session that it brings to
-its working directory and `session observe` after a Codex reset. `session instruct` sends it on request, and `/clear` in
-Claude shows the text again. See [startup instructions](../design/architecture.md#startup-instructions).
+Each session gets its startup instructions: its facts, the kits' commands, and the project and role
+instructions verbatim. The kit sends them as a Coordination Kit message; `session join` prints them for a
+session that the user opened ([session join](../reference/commands.md#session-join)). The first message of a
+conversation has the whole text, and later ones only the changes. `session start` and `session restart` send
+it, and so do `session regroup` for a session that it brings to its working directory and `session observe`
+after a Codex reset. `session instruct` sends it on request, and `/clear` in Claude shows the text again. See
+[startup instructions](../design/architecture.md#startup-instructions).
 
 ## Decisions
 

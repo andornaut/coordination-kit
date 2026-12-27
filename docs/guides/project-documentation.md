@@ -29,8 +29,9 @@ When one checkout holds several projects, each keeps this layout under its confi
   authoritative document. Choose topic names that suit the project. Games can keep a
   full rulebook under `docs/design/gameplay/`. A small topic can be one file.
 - Keep historical work items at their existing `docs/work/<id>.md` paths. `work list` lists the
-  items from their files, so no index table is needed. Coordination Kit ignores a hand-written
-  one.
+  items from their files, so no index table is needed. Only `docs/work/*.md` files other than
+  `README.md` are work items; index pages in subdirectories such as `docs/work/index/` are ordinary
+  documentation.
 - Give each rule or procedure one authoritative page. Link to it from navigation, setup
   guides, local agent instructions and skills, with a short cue about when to use it.
 - For a changed or reverted requirement, update its authoritative text and link the new

@@ -62,7 +62,8 @@ npx --no-install coordination-kit status
 - Message bodies, and work reasons and references, that match a common secret shape are refused
   ([secret shapes](docs/reference/store.md#message-lifecycle)). The check is a safeguard; do not
   put credentials in messages.
-- Sessions run in the harness's automatic permission mode by default. `bypass` turns its prompts off
+- Claude, Codex and Vibe sessions run in automatic permission mode by default. `bypass` turns their
+  prompts off. Pi and Pi Roam always run in `bypass` and have no permission prompts
   ([permission mode](docs/reference/configuration.md#permission-mode)).
 
 ## Documentation

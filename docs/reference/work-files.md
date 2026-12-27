@@ -24,8 +24,8 @@ Verification and Outcome. The file passes [`check`](#check) as written, and it i
 `work new` writes. Commit it to the default branch; until then the item does not exist for the
 other `work` verbs. Approve a `proposed` item by setting
 `status: approved` and `approved` on the default branch, or take it with
-[work take](commands.md#work-take): a take approves the item, and the file's status changes with
-the work. A taken proposed item's `supersedes` counts as an approved one's does.
+[work take](commands.md#work-take): a take approves the item without editing the work file. A taken proposed item's
+`supersedes` counts as an approved one's does.
 
 ## Work references
 
@@ -112,9 +112,8 @@ separate journals. The remote is the checkout's only Git remote; see
 ## Close on release
 
 An item is done once it is released: its work file says `done` on the default branch, that commit is
-on the remote's default branch, and every CI run on it passed; when it has no runs or cancelled
-ones, the first later commit with a complete result decides. Its owner closes it, and a `superseded`
-or `cancelled` item, with [work close](commands.md#work-close).
+on the remote's default branch when a remote exists, and the CI wait of [work close](commands.md#work-close)
+passes. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
 
 ## Summaries
 

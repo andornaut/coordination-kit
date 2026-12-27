@@ -103,9 +103,10 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 neither `workfiles/` nor, through a type, anything above it. It gets joins, messages, wakes and work through the
 `Coordination` interface of `launch/coordination.ts`, whose implementation is in `commands/launch/`.
 
-Only `bin.ts`, `cli.ts` and `commands/` read the host name, and only they and `launch/` the process
-environment and the wall clock; the other layers take them as explicit leading parameters or context
-fields. The wait for CI in `work/ci.ts` alone defaults to the wall clock.
+Only `bin.ts`, `cli.ts` and `commands/` read the host name. The process environment is read there, in
+`launch/` and in `core/configuration/userConfig.ts`. The wall clock is read in `commands/` and `launch/`,
+with `work/ci.ts` the only other default. The remaining layers take these inputs as explicit leading
+parameters or context fields.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its

@@ -87,14 +87,15 @@ The address of a role is `PROJECT` in a project without `roles`, and `PROJECT/RO
 addresses of the [registry](registry.md); `PROJECT` as an [address](commands.md#addresses) also targets every
 role of the project.
 
-No command turns a project with several roles back into one without. After removing `roles` by hand, with the
-project's sessions stopped, change the `address` of its sessions in `.coordination-kit/registry.json` from
-`PROJECT/ROLE` to `PROJECT`. Until then every command that reads the registry refuses with
-`registry-role-unconfigured`.
+Use [`role remove`](commands.md#role-remove) to reduce a project to one role. Removing `roles` by hand does not
+update the registry: with the project's sessions stopped, change each session's `address` in
+`.coordination-kit/registry.json` from `PROJECT/ROLE` to `PROJECT`. Until then every command that reads the
+registry refuses with `registry-role-unconfigured`.
 
 Project IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
-an uppercase letter or a leading dash or underscore is refused with an error naming the value.
+an uppercase letter or a leading dash or underscore is refused. The error's cause and action do not
+repeat the value.
 
 The addresses `coordination-kit/operator`, `coordination-kit/watchdog` and `coordination-kit/workspace`
 are reserved: no project may declare, bind or send as them. A plain shell writes as the

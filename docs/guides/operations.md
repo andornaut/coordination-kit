@@ -29,9 +29,10 @@ recipient can run `coordination-kit msg list` at any time. Read the outcome with
 | `wake-server-stale`          | Reconnect the wake server with `/mcp`, or restart the Claude session.     |
 
 An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from
-the senders it covers coalesce into it; a message from any other sender gets a new wake. After
-three wakes since the recipient last read its messages that failed or were refused for a reason other
-than its own question or a wake pause, the watchdog sends one
+the senders it covers coalesce into it; a message from any other sender gets a new wake. A failed wake,
+or a refused wake for any reason other than `recipient-question-pending`, `session-not-running`,
+`workspace-wake-paused` or `manual-list-required`, counts toward a streak since the recipient last read
+its messages. At three, the watchdog sends one
 [wake failure report](../reference/store.md#wake-failure-reports) to the default role of the project at
 `.`. [Wakes](../reference/store.md#wakes) lists every guard and outcome.
 
@@ -63,7 +64,8 @@ settings can only make the value stricter (`hold` or `refuse`). See Claude Code'
 ## Rename a project or a role
 
 [`project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`](../reference/commands.md#project-rename-and-role-rename) rename it in
-the configuration, the registry, the history, the work files and the name of the instructions file in `docs/roles`.
+the configuration, the registry, the history and the name of the instructions file in `docs/roles`. A role
+rename also updates the work files whose `role` names the former role.
 
 1. Stop its sessions, since their names can change.
 2. Run the rename from a plain shell or a session of the project.
@@ -186,7 +188,7 @@ one retries a transient failure ([outcomes](../reference/commands.md#sync-after-
 parent, blocks and finish of each item. Sessions, assignments, messages and block reasons stay local.
 
 Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
-branch first. When sync exits 1, unrelated items synced, and it lists the others:
+branch first. When sync reports conflicts or invalid items, it exits 1, syncs unrelated items and lists the others:
 
 - **`work-journal-conflict`**: both sides changed the item. Settle it with
   `work sync --resolve ID=published`, which takes the published entries, or `ID=local`, which publishes this clone's form.
@@ -207,9 +209,9 @@ recent message history.
 The prune holds the writer lock while it writes a fresh journal of the events that still carry live
 state and swaps it in. Open messages, outstanding wakes, the latest start of each session, open work
 records and the finish of each finished item, and every question and rename stay. Closed messages,
-settled wakes, earlier session starts and the other events of finished work go. Writers that meet
-the lock wait, then retry on the transient `journal-busy`. An interrupted prune leaves the old or
-the new journal whole; the next write finishes or discards the swap.
+settled wakes, earlier session starts and the other events of finished work go. A writer that meets
+the lock waits up to five seconds, then refuses with the transient `journal-busy`; retry the command. An
+interrupted prune leaves the old or the new journal whole; the next write finishes or discards the swap.
 
 ## Summarize old work
 

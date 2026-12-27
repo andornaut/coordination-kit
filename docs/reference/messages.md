@@ -94,8 +94,8 @@ close it. Until then it is an open message, which `project remove` reports.
 
 `--key KEY` makes a send safe to retry. A key is 1 to 256 characters from `A-Z`, `a-z`, `0-9` and
 `.`, `_`, `:`, `-`. The message ID is the UUIDv5, in the URL namespace, of
-`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role address, also with
-`--harness`; from another workspace it is the JSON array `["ROOT","ADDRESS"]` for a session, with the
+`coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role address; from another
+workspace it is the JSON array `["ROOT","ADDRESS"]` for a session, with the
 resolved root, and `[null,"coordination-kit/operator"]` for the operator. So:
 
 - the same sender, key and addressee again returns the stored message with `duplicate: true` and
@@ -388,7 +388,8 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
   folder, that holds a `coordination-kit.json` or a
   [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
-  left alone. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
+  left alone. A root lookup failure skips that session for the poll and is reported once per continuous
+  failure. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
   Pi Roam's default scratch folder, to its project's folder. It does not move a
   session that also has a role in the workspace of its folder: a session belongs to one workspace, and a second one can
   get no relay for it. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and

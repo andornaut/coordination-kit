@@ -12,12 +12,16 @@ including the [Verification plan](../reference/work-files.md#verification).
 
 - Work that gets its own branch, goes to another agent or must survive a restart gets a work file; a
   small fix needs none. A request not yet approved is a `proposed` stub; a refused one becomes `cancelled`, and an approved one `approved`.
-- Only `main` edits approved scope. Approval, or a `proposed` stub, commits the work-file stub on
-  `main`, and that commit allocates the ID.
-- Workers edit only their own work file and the design prose that ships with their feature.
-  Integration sets `status: done` in the merge.
-- A changed or reverted decision is a new work item with `supersedes`. A finished item's outcome
-  is never rewritten.
+- The work file on the project's default branch is authoritative. `work new` allocates the ID and
+  writes the stub without committing it. Commit the file there before using the other `work`
+  verbs. Approval sets `status: approved` and `approved` there, or `work take` approves a proposed
+  item.
+- Workers edit only their own work file and the design prose that ships with their feature. The
+  worker sets `status: done` with the finished change and records its outcome. After the change
+  lands, `work close` records closure once its release checks pass.
+- A changed or reverted decision uses a new decision line whose `supersedes` names its predecessor;
+  a replacement work item uses front-matter `supersedes`. A finished item's outcome is never
+  rewritten.
 - Work files are public: no session IDs, hostnames, local home-directory paths or quoted
   conversation, only short approval references.
 - This repository has no `coordination-kit.json`, so `coordination-kit check` is unavailable here.

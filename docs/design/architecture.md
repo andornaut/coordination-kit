@@ -14,12 +14,12 @@ apply this model to one topic each.
 | Role      | What sessions of a project are responsible for, such as `build` or `review`, with its own messages, work items and instructions. A project has one default role without a name, or several named ones. | [coordination](coordination.md)                            |
 | Address   | `PROJECT` or `PROJECT/ROLE`: where a session works and where a message goes.                                                                                                                           | [addresses](../reference/commands.md#addresses)            |
 | Session   | One conversation of one harness: Claude, Codex, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                                | [registry](registry.md)                                    |
-| Lead      | The session that gets what is sent to its address: the first to join, unless `session lead` chose another harness. Messages about an item go to the session that works on it instead.                  | [registry](registry.md)                                    |
+| Lead      | Gets its address's messages: the first to join, unless `session lead` or `session start --lead` chose another harness. Item messages go to the item's assignee instead.                                | [registry](registry.md)                                    |
 | Registry  | The sessions of each address, each a harness and a conversation.                                                                                                                                       | [registry](registry.md)                                    |
 | Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                | [messages](messages.md), [work protocol](work-protocol.md) |
 | Message   | A text that the recipient takes and closes once handled.                                                                                                                                               | [messages](messages.md)                                    |
 | Wake      | A notice without a payload that prompts a session to read its messages.                                                                                                                                | [messages](messages.md)                                    |
-| Work item | `PROJECT:WORK_ID`, described by a tracked work file. The store records its progress.                                                                                                                   | [work protocol](work-protocol.md)                          |
+| Work item | `PROJECT:WORK_ID`, normally described by a tracked work file. The store records its progress.                                                                                                          | [work protocol](work-protocol.md)                          |
 
 ```text
 workspace                          the folder with coordination-kit.json
@@ -40,7 +40,7 @@ workspace                          the folder with coordination-kit.json
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `coordination-kit.json`, role instructions, work files and their decisions            | Tracked in Git                                                            | They are the lasting record of what was decided, where a later agent can read the project's history |
 | Messages, wakes, questions, sessions, the registry, work transitions and launch files | The ignored `.coordination-kit/` directory of the root's primary checkout | This state is transactional and has no value once the work ships                                    |
-| Which workspace a project belongs to                                                  | The ignored `.coordination-kit/workspace.json` of the project's checkout  | Commands find the root from inside the project, and a public repository does not name the others    |
+| Which workspace a project outside the root's checkout belongs to                      | The ignored `.coordination-kit/workspace.json` of that checkout           | Commands find the root from inside the project, and a public repository does not name the others    |
 
 A project that sets `workSync` also shares its work records with its other clones on a
 [journal branch](../reference/work-files.md#journal-branch). See
@@ -158,9 +158,10 @@ Every session works in its project's directory. The Claude and Codex apps group 
 though, and every session should appear under its workspace, as in tmux. So Claude sessions launch in the root, and Codex
 conversations are saved there. `session list` gives the root as `claudeLaunchCwd` and `codexNativeCwd`.
 
-Claude moves from the root with `/cd WORKING_DIRECTORY` once it has registered Remote Control. Its
-process, instructions, skills, settings and tool hooks are then those of the working directory. `/cd` does not
-load two things, which the kit passes with `--settings` in a private file that each launch rewrites:
+Claude moves from the root with `/cd WORKING_DIRECTORY`, after attempting Remote Control registration
+there when that setting is on. Its process, instructions, skills, settings and tool hooks are then those of the
+working directory. `/cd` does not load two things, which the kit passes with `--settings` in a private
+file that each launch rewrites:
 
 - `autoMemoryDirectory`, from the working directory's settings, else the default of its repository;
 - the `SessionStart` command hooks of the working directory for `startup` and `resume`. Each runs there with

@@ -76,7 +76,7 @@ The committed journal is append-only.
 | Field      | Content                                                                                                                                 |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `seq`      | 1, 2, 3, ... in commit order.                                                                                                           |
-| `key`      | Unique key per write, such as `msg.sent:<id>`; a second write with a stored key is `event-key-conflict`.                                |
+| `key`      | Unique key per event, such as `msg.sent:<id>`; an idempotent retry returns it, but reuse by a new transition is `event-key-conflict`.   |
 | `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                                                             |
 | `actor`    | `crew`, which holds the address, and `conversation`: the calling session, the operator or the watchdog. Wake events have a null `crew`. |
 | `at`       | ISO 8601 UTC time of the write.                                                                                                         |

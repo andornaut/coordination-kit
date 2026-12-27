@@ -12,8 +12,10 @@ default branch with the store records into one milestone per item. Both print te
 
 ## Decisions
 
-- `status` writes nothing and performs no network access (ck-0020). It reads Git without a fetch, and every source in
-  parallel with a bounded time (ck-0287).
+- `status` writes nothing and performs no network access (ck-0020). It reads Git without a fetch. Session
+  checks and launch observation run in parallel before the Git reads, and launch sources have five seconds
+  to answer ([`src/commands/status.ts`](../../src/commands/status.ts),
+  [`src/launch/status.ts`](../../src/launch/status.ts)).
 - `status` accepts the addresses `PROJECT` and `PROJECT/ROLE`. An unknown one is refused as
   `address-unknown` (ck-0184).
 - A project whose checkout cannot be read stays in the output of `work list` as unavailable, with its
@@ -26,7 +28,7 @@ default branch with the store records into one milestone per item. Both print te
   (ck-0224). `work list` marks a blocked item, and `work show` gives the reason and the role that
   can clear it.
 - The store's close decides the milestone first, then supersession, then a closing status in the
-  work file, then the store's start (ck-0224).
+  work file, then the store's start, then `approved`, else `proposed` (ck-0224).
 - The released commit that `work close` recorded is the only shipment evidence. `work list` walks no
   Git history (ck-0224).
 - An item closed only in its work file has no close time or released commit in the store (ck-0224).

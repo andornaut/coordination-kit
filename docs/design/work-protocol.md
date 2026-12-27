@@ -2,13 +2,16 @@
 
 Work uses [tracked work files](../reference/work-files.md) and
 [store records](../reference/store.md) for scope, ownership and evidence. A work item belongs to
-a project and is named `PROJECT:WORK_ID`. An item is described by its work file on the project's
+a project and is named `PROJECT:WORK_ID`. A new item starts with its work file on the project's
 [default branch](../reference/configuration.md#remote-and-default-branch), which `work new` writes
-and the owner commits; the file's status records its approval, and starting it approves it.
+and the owner commits. Approval sets `status: approved` and `approved` there, or `work take` approves a
+proposed item without editing the file.
 
-An item is done when it is released: the commit that set its work file to `done` is on the
-remote's default branch and every [CI](../reference/configuration.md#ci) run the forge reports on
-it passed. `work close` checks that and records the commit on the close; nothing records stages
+An item is done when it is released: with a remote, the commit that set its work file to `done` is on
+the remote's default branch, and every [CI](../reference/configuration.md#ci) run in the deciding
+result passed. When that commit has no runs or cancelled ones, the first later commit with a
+complete result decides. Without a later result, a commit with no runs can pass after the forge's
+settling wait. `work close` checks that and records the commit on the close; nothing records stages
 or shipment by hand, and `work list` reads the work files and those records without walking Git
 history. Deployment and acceptance follow under the project's own process.
 
@@ -16,8 +19,9 @@ Items land through the forge or a fast-forward push of the default branch, by th
 procedure, so no merge setting or check list is configured. Coordination Kit
 observes the landing with `work close`.
 
-## One kind per item
+## One way to create an item
 
-Every item is a work-file item. A store-only item would have no file to review, link or carry
-history, and would need its own lifecycle verbs, so `work new` writes the work file and the store
-records only progress, as `work.*` events.
+Nothing creates a store-only item: `work new` writes the work file, and the store records only
+progress, as `work.*` events. `work show` and `work history` still read a record whose work file is
+absent, including an older store-only record; for a configured project, `work list` keeps it unless
+a summary covers it.
