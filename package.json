@@ -18,8 +18,6 @@
     "dist",
     "extensions/pi.ts",
     "extensions/pi-roam/README.md",
-    "extensions/pi-roam/contract.ts",
-    "extensions/pi-roam/currentWatch.ts",
     "extensions/pi-roam/defaults.ts",
     "extensions/pi-roam/package.json",
     "extensions/pi-roam/plugin.json",

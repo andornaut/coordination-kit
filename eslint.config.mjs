@@ -183,6 +183,11 @@ export default defineConfig(
       "@typescript-eslint/no-import-type-side-effects": "error",
     },
   },
+  // The plugin's requests to one server are serial on purpose, and one loop owns its state.
+  {
+    files: ["extensions/pi-roam/**/*.ts"],
+    rules: { "no-await-in-loop": "off", "require-atomic-updates": "off" },
+  },
   // Tests and tooling: they verify or produce what ships rather than being it.
   {
     files: [...TEST_FILES, "*.ts", "*.js", "*.mjs", "scripts/**/*.mjs", "scripts/**/*.ts"],

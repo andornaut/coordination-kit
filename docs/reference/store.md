@@ -392,10 +392,7 @@ Pi and Pi Roam sessions use the same registry, work and message records, and kee
 wakes are [wake files](messages.md#wake-files) that the [Pi wake relay](messages.md#pi-wake-relay)
 prints. A Pi relay's status file records the Pi process as `frontend`, `{pid, startTime, cwd}`,
 which proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`
-and `replaced` set to the conversation it left. The CLI reads Pi identity from extension reports and Pi Roam
-state through the plugin socket, not by reading either native session store directly. The plugin separately reads
-native AgentKind and SessionSettings model state for confirmation and discovers each Pi Roam session's workspace
-from confirmed `workspaceRoot` metadata, not its folder.
+and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam session store.
 
 ## Work records
 

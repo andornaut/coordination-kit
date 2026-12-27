@@ -1,7 +1,7 @@
 // The Coordination Kit root of a folder, and the CLI that serves a root. It imports nothing of Pi
 // Roam, so a test can load it.
 import { existsSync, lstatSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
 function lstatIfExists(path: string): Stats | null {
@@ -58,70 +58,6 @@ export function workspaceRoot(folder: string): string | null {
       return null;
     }
   }
-}
-
-/** Whether ROOT is an absolute, real Coordination Kit root. Lookup failures throw. */
-export function canonicalWorkspaceRoot(root: string): string {
-  if (!isAbsolute(root)) {
-    throw new Error("workspaceRoot must be an absolute path");
-  }
-  if (realpathSync(root) !== root) {
-    throw new Error("workspaceRoot must be unchanged by realpathSync");
-  }
-  if (!isRoot(root)) {
-    throw new Error("workspaceRoot is not a Coordination Kit root");
-  }
-  return root;
-}
-
-declare const canonicalFolderBrand: unique symbol;
-
-/** A destination path returned by canonicalFolder, not an unchecked input path. */
-export type CanonicalFolder = string & { readonly [canonicalFolderBrand]: true };
-
-/**
- * The absolute real existing destination for both root lookup and the subsequent make or move.
- * Missing paths, dangling links, permissions and malformed paths propagate as errors.
- */
-export function canonicalFolder(folder: string): CanonicalFolder {
-  if (folder === "" || !isAbsolute(folder) || folder.includes("\0")) {
-    throw new Error("folder must be a non-empty absolute path without NUL");
-  }
-  const real = realpathSync(folder);
-  if (!statSync(real).isDirectory()) {
-    throw new Error("folder is not a directory");
-  }
-  return real as CanonicalFolder;
-}
-
-/** Every caller identity variable shared with the CLI and the wake relay. */
-export const CALLER_VARIABLES = [
-  "CLAUDE_CODE_SESSION_ID",
-  "CODEX_THREAD_ID",
-  "PI_SESSION_ID",
-  "PI_ROAM_SESSION_ID",
-  "COORDINATION_KIT_VIBE_ADDRESS",
-  "PI_SESSION_FILE",
-  "VIBE_SESSION",
-] as const;
-
-/** The shell prefix for a bash command whose root and session have both been confirmed. */
-export function shellPrefix(root: string, session: string): string {
-  return [
-    "unset COORDINATION_KIT_ROOT",
-    ...CALLER_VARIABLES.map((name) => `unset ${name}`),
-    `export PI_ROAM_SESSION_ID=${shellQuote(session)}`,
-    `export COORDINATION_KIT_ROOT=${shellQuote(root)}`,
-    "",
-  ].join("\n");
-}
-
-/** One shell word, with every character except NUL preserved literally. */
-function shellQuote(value: string): string {
-  if (value.includes("\0")) {
-    throw new Error("shell values must not contain NUL");
-  }
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 /**

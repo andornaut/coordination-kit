@@ -3,9 +3,9 @@
 // wakes resume once every started session and the runner are verified.
 import { randomUUID } from "node:crypto";
 
-import { sessionArgs, sessionLabel } from "../../core/address.ts";
+import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { CONVERSATION_ID_PATTERN, type Json } from "../../core/validate.ts";
+import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { settleClaude, unfinishedClaude } from "../claude/start.ts";
 import {
@@ -15,13 +15,7 @@ import {
   untrustedByCodex,
 } from "../codex/start.ts";
 import { startCodexServer, startCodexThread } from "../codex/thread.ts";
-import type {
-  LeadChange,
-  SessionCheckReport,
-  SessionEntry,
-  SessionList,
-  Work,
-} from "../coordination.ts";
+import type { LeadChange, SessionCheckReport, SessionEntry, SessionList } from "../coordination.ts";
 import {
   assertNotifyAddresses,
   type RunnerPorts,
@@ -72,8 +66,6 @@ import { pruneConversations } from "./prune.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
-type Joined = Work & { name: string };
-
 /**
  * Launch the session NAME, or keep it when it is live. CHECK is the session check before the
  * launch, and FRESH is whether start added the session.
@@ -84,7 +76,6 @@ async function startSession(
   name: string,
   fresh: boolean,
   trust: Trust,
-  joined: Joined | undefined,
 ): Promise<StartResult> {
   const entry = sessionEntry(context.sessionList, name);
   const { address, harness } = entry;
@@ -114,7 +105,6 @@ async function startSession(
     session = await launchPlanned(context, {
       create,
       name,
-      ...(harness === "pi-roam" && joined !== undefined ? { joined } : {}),
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
     });
   } catch (error) {
@@ -147,31 +137,7 @@ async function startSession(
   };
 }
 
-type PiRoamStage = "the create request" | "reply validation" | "registry join" | "enable";
-
-/** The manual recovery of an incomplete Pi Roam creation. */
-function incompletePiRoam(
-  settings: SessionSettings,
-  address: string,
-  conversation: string | undefined,
-  stage: PiRoamStage,
-  error: unknown,
-): Error {
-  const args = sessionArgs({ address, harness: "pi-roam" });
-  const subject =
-    conversation === undefined ? "Pi Roam creation" : `Deferred Pi Roam session ${conversation}`;
-  return new Error(
-    `${errorMessage(error)}. ${subject} is incomplete after ${stage}. ` +
-      "Automatic later retry is intentionally not attempted. " +
-      "Permanently remove the incomplete session from Pi Roam server " +
-      `${settings["pi-roam"].server}, clean any registry membership with ` +
-      `coordination-kit session remove ${args}, then recreate it with ` +
-      `coordination-kit session start ${args}.`,
-    { cause: error },
-  );
-}
-
-/** Add a session of ADDRESS and return its first registry join. */
+/** Choose the conversation of a new session of ADDRESS, join it, and return the session's name. */
 async function addSession(
   ports: Ports,
   sessionList: SessionList,
@@ -179,7 +145,7 @@ async function addSession(
   harness: Harness,
   trust: Trust,
   settings: SessionSettings,
-): Promise<Joined> {
+): Promise<string> {
   let conversation: string = randomUUID();
   if (harness === "codex") {
     const { base } = roleEntry(sessionList, address);
@@ -191,41 +157,28 @@ async function addSession(
       settings.codex,
     );
   }
-  const join = () => ports.coordination.joinSession({ conversation, address, harness });
+  const join = async () =>
+    (await ports.coordination.joinSession({ conversation, address, harness })).name;
   if (harness === "pi-roam") {
     const entry = roleEntry(sessionList, address);
     const ask = (request: RoamRequest) => piRoam(ports, sessionList, settings, request);
     const { effort, model } = settings["pi-roam"];
-    let stage: PiRoamStage = "the create request";
-    let incomplete: string | undefined;
+    const { session } = ask({
+      op: "create",
+      project: roamProject(sessionList),
+      projectFolder: sessionList.root,
+      folder: entry.cwd,
+      name: entry.base,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { thinking: effort }),
+    });
+    conversation = String(session);
     try {
-      const reply = ask({
-        op: "create",
-        project: roamProject(sessionList),
-        projectFolder: sessionList.root,
-        folder: entry.cwd,
-        name: entry.base,
-        workspaceRoot: sessionList.root,
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { thinking: effort }),
-      });
-      stage = "reply validation";
-      const { deferred, session } = reply;
-      if (typeof session !== "string" || !CONVERSATION_ID_PATTERN.test(session)) {
-        throw new Error("Pi Roam returned no conversation ID");
-      }
-      incomplete = session;
-      if (deferred !== true) {
-        throw new Error("Pi Roam returned an invalid deferred creation reply");
-      }
-      conversation = session;
-      stage = "registry join";
-      const joined = await join();
-      stage = "enable";
-      ask({ op: "enable", session: conversation });
-      return joined;
+      return await join();
     } catch (error) {
-      throw incompletePiRoam(settings, address, incomplete, stage, error);
+      // A session outside every role would stay in Pi Roam.
+      ask({ op: "archive", session: conversation });
+      throw error;
     }
   }
   return join();
@@ -239,8 +192,8 @@ async function fillRoles(
   harness: Harness,
   trust: Trust,
   settings: SessionSettings,
-): Promise<{ added: Map<string, Joined>; problems: Problem[] }> {
-  const added = new Map<string, Joined>();
+): Promise<{ added: Set<string>; problems: Problem[] }> {
+  const added = new Set<string>();
   const problems: Problem[] = [];
   for (const address of roles) {
     const { sessions } = roleEntry(sessionList, address);
@@ -249,8 +202,7 @@ async function fillRoles(
     }
     try {
       // eslint-disable-next-line no-await-in-loop
-      const joined = await addSession(ports, sessionList, address, harness, trust, settings);
-      added.set(joined.name, joined);
+      added.add(await addSession(ports, sessionList, address, harness, trust, settings));
     } catch (error) {
       problems.push(
         problem(
@@ -482,7 +434,7 @@ async function launchSessions(
   context: SessionContext,
   check: SessionCheckReport,
   sessions: SessionEntry[],
-  added: ReadonlyMap<string, Joined>,
+  added: Set<string>,
   trusts: Map<Harness, Trust>,
   unserved: Map<Harness, string>,
 ): Promise<StartResult[]> {
@@ -492,14 +444,7 @@ async function launchSessions(
     launched.push(
       reason === undefined
         ? // eslint-disable-next-line no-await-in-loop
-          await startSession(
-            context,
-            check,
-            name,
-            added.has(name),
-            trusts.get(harness)!,
-            harness === "pi-roam" ? added.get(name) : undefined,
-          )
+          await startSession(context, check, name, added.has(name), trusts.get(harness)!)
         : { name, address, harness, created: false, state: "blocked", reason },
     );
   }
@@ -627,7 +572,7 @@ export async function startSessions(
   const wakesWerePaused = coordination.wakesPaused();
   const { added, problems: notCreated } =
     request.harness === undefined
-      ? { added: new Map<string, Joined>(), problems: [] }
+      ? { added: new Set<string>(), problems: [] }
       : await fillRoles(
           ports,
           before,

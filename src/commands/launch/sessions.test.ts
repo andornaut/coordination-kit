@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 
 import { expect, it } from "vitest";
 
@@ -25,23 +25,7 @@ function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
   for (const project of Object.values(layout.config.projects)) {
     mkdirSync(resolve(root, project.path), { recursive: true });
   }
-  // Model this fixture's one workspace: its configured project checkouts resolve to its root.
-  const projectFolders = Object.values(layout.config.projects).map(({ path }) =>
-    resolve(root, path),
-  );
-  const { piRoam, roam } = fakePiRoam({
-    rootOf: (folder) => {
-      if (!isAbsolute(folder)) {
-        return null;
-      }
-      const absolute = resolve(folder);
-      const mapped = projectFolders.some((projectFolder) => {
-        const rel = relative(projectFolder, absolute);
-        return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-      });
-      return mapped ? root : null;
-    },
-  });
+  const { piRoam, roam } = fakePiRoam();
   const tmux: string[][] = [];
   const commands = sessionCommands({
     codexThreadGroup: () => Promise.resolve({ directory: root, idle: true }),
@@ -79,7 +63,7 @@ function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
 }
 
 it("starts a session that joins its role, and gets its instructions from the operator", async () => {
-  const { layout, names, roam, root, run } = setup();
+  const { layout, names, root, run } = setup();
   const { code, json } = await run("sessionStart", [COORDINATOR, "--harness", "pi-roam"]);
   expect(json.problems).toEqual([]);
   expect(code).toBe(EXIT_OK);
@@ -94,7 +78,6 @@ it("starts a session that joins its role, and gets its instructions from the ope
   ]);
   expect(names(COORDINATOR)).toEqual([COORDINATOR, `${COORDINATOR}-pi-roam`]);
   const { conversation } = readRegistry(layout).sessions.at(-1)!;
-  expect(roam.metadata.get(conversation)).toEqual({ model: null, workspaceRoot: root });
   expect(
     readFileSync(
       join(root, `.coordination-kit/launch/startup-instructions/${conversation}.md`),
@@ -117,7 +100,7 @@ it("prints a report as text, with its problems on stderr", async () => {
 });
 
 it("makes the sessions that it starts the leads with --lead", async () => {
-  const { names, roam, root, run } = setup();
+  const { names, roam, run } = setup();
   await run("sessionStart", [`${GAME}/art`, "--harness", "pi-roam"]);
   const args = [ADDRESS, `${GAME}/art`, "--harness", "pi-roam", "--lead"];
   const { code, json } = await run("sessionStart", args);
@@ -140,9 +123,6 @@ it("makes the sessions that it starts the leads with --lead", async () => {
     ],
   });
   expect(roam.sessions.size).toBe(2);
-  expect(
-    roam.asked.flatMap((request) => (request.op === "create" ? [request.workspaceRoot] : [])),
-  ).toEqual([root, root]);
   expect(names(ADDRESS)).toEqual(["archie-tech-pi-roam", "archie-tech"]);
   expect((await run("sessionStart", args, "text")).out).toContain(
     `${ADDRESS} (pi-roam) already leads the role\n${GAME}/art (pi-roam) already leads the role\n`,

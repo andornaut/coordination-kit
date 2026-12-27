@@ -98,10 +98,8 @@ identity `coordination-kit/operator`. No command takes an identity flag.
   set, the caller is `caller-ambiguous`.
 - Read-only commands need no identity.
 
-Pi gives each command of its bash tool `PI_SESSION_ID`. The Coordination Kit plugin gives a Pi Roam bash
-command `PI_ROAM_SESSION_ID` only after confirmed root metadata and matching, non-null AgentKind and
-SessionSettings models; an unconfirmed session gets no export. The prefix always unsets ambient root and caller
-variables before any confirmed export.
+Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
+command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 
 `VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
@@ -721,12 +719,10 @@ the rules, for a session that `session start` joined or whose context was compac
   another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
-  from. For Pi Roam, `session join` asks the plugin to move a session outside that directory from its next turn.
-  The plugin discovers the session's workspace from confirmed `workspaceRoot` metadata, not its folder. Same-root
-  folder moves may continue; cross-root moves are refused because metadata is authoritative at creation. The join
-  also sets the [Session defaults](configuration.md#model-and-effort) of the workspace's Pi Roam project. When either
-  fails, the join holds and `warning`, a line on stderr in the text, says why. To change roots, remove and
-  recreate the session as [move to another root](../guides/run-sessions.md#move-to-another-root) describes.
+  from. A Pi Roam session whose folder is outside the workspace is moved to that directory from its next turn, because
+  its server [relays wakes](messages.md#pi-wake-relay) by folder. The join also sets the
+  [Session defaults](configuration.md#model-and-effort) of the workspace's Pi Roam project. When either fails, the join holds
+  and `warning`, a line on stderr in the text, says why.
 - `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
   worktrees, the paths of its project and role [instructions](configuration.md#instructions), and the rules.
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that

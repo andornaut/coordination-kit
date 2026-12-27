@@ -427,8 +427,6 @@ export async function instructMoved(
 interface LaunchRequest {
   create: boolean;
   name: string;
-  /** The complete first registry join of a fresh Pi Roam session. */
-  joined?: Work & { name: string };
   /** Wait for the launched session, when that takes more than its process. */
   settle?: () => Promise<Session | undefined>;
 }
@@ -458,7 +456,7 @@ const endedReason = (session: SessionIdentity, pane: string | undefined, said: s
  */
 export async function launchPlanned(
   context: SessionContext,
-  { create, joined, name, settle }: LaunchRequest,
+  { create, name, settle }: LaunchRequest,
 ): Promise<Session> {
   const { ports, sessionList, settings, stateDir } = context;
   const { codexControlSocket, root } = sessionList;
@@ -492,7 +490,7 @@ export async function launchPlanned(
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
         });
-    work = joined ?? (await ports.coordination.joinSession(planned));
+    work = await ports.coordination.joinSession(planned);
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
