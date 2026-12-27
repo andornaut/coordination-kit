@@ -15,12 +15,13 @@ import {
   validateConfig,
 } from "../../core/configuration/layout.ts";
 import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
-import { writeJsonDurable } from "../../core/files/durable.ts";
+import { writeDurable } from "../../core/files/durable.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, refuseBlankValues, text, Usage, type Values } from "../args.ts";
+import { configText } from "../configEdit.ts";
 import { applyCheckout, checkoutPlan } from "./checkouts.ts";
 import { initText, writtenPaths } from "./initText.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
@@ -162,7 +163,7 @@ function initProject(
     const kit = pinning(io, git, repo, ports)();
     const config = existing ?? requested.config;
     if (existing === undefined) {
-      writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
+      writeDurable(configFile, configText(requested.source), { exclusive: true, mode: 0o644 });
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);

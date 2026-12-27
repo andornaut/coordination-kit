@@ -57,9 +57,32 @@ export function withSettings(
   return { ...raw, projects: { ...projects, [project]: Object.fromEntries(entry) } };
 }
 
+/** The longest line on which `configText` puts an array, the default width of Prettier. */
+const LINE_WIDTH = 80;
+const SCALAR = String.raw`(?:"(?:[^"\\]|\\.)*"|[\w.+-]+)`;
+const EXPANDED_ARRAY = new RegExp(
+  String.raw`^(.*)\[\n((?:\s+${SCALAR},\n)*\s+${SCALAR})\n\s*\](,?)$`,
+  "gmu",
+);
+
+/**
+ * The text of the configuration `value`: indented JSON, with an array of plain values on one line when it
+ * fits, as Prettier writes it, so that an edit changes only its own lines of a formatted file.
+ */
+export function configText(value: unknown): string {
+  const text = JSON.stringify(value, null, 2).replace(
+    EXPANDED_ARRAY,
+    (expanded, before: string, items: string, comma: string) => {
+      const line = `${before}[${items.trim().replace(/,\n\s+/gu, ", ")}]${comma}`;
+      return line.length > LINE_WIDTH ? expanded : line;
+    },
+  );
+  return `${text}\n`;
+}
+
 /** Write the configuration `next`, keeping the file's mode. */
 export function writeConfig(layout: Layout, next: Record<string, unknown>): void {
-  writeDurable(layout.configFile, `${JSON.stringify(next, null, 2)}\n`, {
+  writeDurable(layout.configFile, configText(next), {
     mode: lstatSync(layout.configFile).mode & 0o777,
   });
 }
