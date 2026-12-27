@@ -2,6 +2,11 @@
   "name": "@andornaut/coordination-kit",
   "version": "0.39.1",
   "coordinationKitInterface": 5,
+  "chord": {
+    "plugins": [
+      "extensions/pi-roam"
+    ]
+  },
   "description": "Project and role coordination, durable messaging and agent task tracking.",
   "license": "MIT",
   "type": "module",
