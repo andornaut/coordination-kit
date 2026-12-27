@@ -1,7 +1,6 @@
 ---
 title: Setup, commands and docs
 read-when: You change `init`, the setup skill, options, output, exit codes, the docs or the tests
-updated: 2026-12-26
 ---
 
 ## Current state
@@ -18,7 +17,8 @@ report form, which [commands](../reference/commands.md) defines.
 - The docs name the skill first, then guided examples, then the command reference. Daily use needs no
   skill (wk-0036).
 - `init` makes a repository a workspace with itself as its first project. `project add` and `role add` add to it, and a
-  separate folder for the workspace is an option (ck-0287). Repeating them is safe. They answer no trust prompt
+  separate folder for the workspace is an option (ck-0287). Repeating `init` or `project add` is safe, and a finished
+  `role add` is refused as `role-exists`. They answer no trust prompt
   (wk-0021), start no session and commit nothing ([init](../reference/commands.md#init)).
 - A project without named roles has one, and a project with several names at least two (wk-0036).
 - `init` leaves Delivery Kit to the user (wk-0032).
@@ -43,8 +43,7 @@ report form, which [commands](../reference/commands.md) defines.
   ([permission mode](../reference/configuration.md#permission-mode)).
 - Coordination Kit and Delivery Kit share the rules for refusals, problem lines, usage errors, exit codes, the help and
   `--version --format json` (wk-0030).
-- Reports are text by default, and JSON with `--format json` (wk-0028).
-- `status` ends with the next commands only when one applies, so that a user need not look them up
+- `status` lists the next commands only when one applies, so that a user need not look them up
   ([status](../reference/commands.md#status)).
 - `status` also reports the work of each project, and `instructions show status` tells how an agent tells the user about it. It replaces a skill,
   because no kit needs an installed skill (wk-0039)
@@ -52,7 +51,7 @@ report form, which [commands](../reference/commands.md) defines.
 - `instructions show NAME` prints how an agent works or uses a result, and a command that people also run only names it, so
   that they do not read text for agents (wk-0040)
   ([instructions for agents](../design/coordination.md#output-for-agents)).
-- `status` exits 1 only when it could not read a source. Problems that it lists do not count (wk-0030).
+- `status` exits 1 only when it could not read a source. Other problems that it lists do not count (wk-0030).
 
 ### Docs and tests
 

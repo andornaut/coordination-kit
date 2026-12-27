@@ -87,7 +87,7 @@ spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` 
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
 conversation. A plain shell, with no such variable set, is the operator, recorded as the reserved
-identity `coordination-kit/operator`. No command takes an identity flag.
+identity `coordination-kit/operator`. No command but `msg send`, with `--from`, takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`owner-mismatch`, `recipient-mismatch`); the operator may act on any record.

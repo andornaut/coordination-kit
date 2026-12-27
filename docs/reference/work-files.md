@@ -109,6 +109,8 @@ for a project in a subdirectory. Projects that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
 [remote and default branch](configuration.md#remote-and-default-branch).
 
+The reasons for its rules are in the [summary of work sync](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/work-sync.md).
+
 ## Close on release
 
 An item is done once it is released: its work file says `done` on the default branch, that commit is

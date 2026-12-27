@@ -1,0 +1,66 @@
+---
+title: Work sync
+read-when: You change `work sync`, the journal branch, the cursor or what a work command does after it records a change
+---
+
+## Current state
+
+A project that sets `workSync` shares its work records with its other clones through a journal branch of its Git
+remote. `work sync` fetches the branch, reconciles it with the store, imports what the store lacks and pushes the
+result. The work commands that record a change run the same sync afterwards. A cursor file in the state directory keeps the
+last tip this clone saw and the unresolved conflicts. See [work sync](../reference/commands.md#work-sync) and
+[share work through Git](../guides/operations.md#share-work-through-git).
+
+## Decisions
+
+### When it runs
+
+- Sync is off unless the project sets `workSync`. Without it `work sync` is refused before any Git work, and the
+  work commands that record a change report `sync` as null (ck-0231).
+- A sync removes or rewrites no entry of the local store (ck-0231). It appends the published entries, which can change
+  the state of an item, such as by clearing a block
+  ([`src/work/journalSync.ts`](../../src/work/journalSync.ts)).
+- After a work command, a failure that a retry can clear leaves the sync `pending` and the exit code as it was. Conflicts,
+  invalid items and other failures exit 1, because someone has to handle them (ck-0231,
+  [sync after a transition](../reference/commands.md#sync-after-a-transition)).
+- The push runs the `pre-push` hooks of the repository (ck-0278 D10).
+
+### What it shares
+
+- An item without a work file on the default branch is neither newly published nor imported. It is reported only when its
+  parent did not sync (ck-0236 D2).
+- An item with something to publish or import syncs only when its work file on the default branch passes the field rules
+  of `check`, has the journal's owner and a status that fits the journal. Otherwise it is listed in `invalid` with its cause, and
+  the rest sync (ck-0229, ck-0236 D3).
+- A published item that breaks the journal rules for one item stays published as it is and takes no part in the sync, so
+  that one old item does not stop every sync (ck-0236 D1). A valid local item with its ID replaces it. A published file
+  that is no journal item refuses the sync.
+- Nothing may follow a close, so a sync imports nothing into an item that is closed locally. Otherwise a pruned item
+  takes its published history back, and the store refuses every later sync (ck-0268 D4).
+
+### Conflicts
+
+- Entries match by their store key, so an item has one start and one close. A conflict keeps its local form unpublished and returns on every sync until `work sync --resolve` settles it (ck-0231), the
+  sides become equal, its work file is gone or the published journal no longer has the item, as when this clone starts a
+  fresh branch.
+- `conflicts` lists only the items that diverged, which `--resolve` settles once their work file matches. An item that
+  depends on a conflicting or invalid one goes to `invalid`, unless it diverged too (ck-0236 D3).
+- A resolved item stays held until its resolution is published (ck-0231).
+
+### The journal branch
+
+- When the branch was deleted or renamed after this clone last saw it, the sync starts a fresh one (ck-0229). Its root commit names the
+  previous tip in a trailer, and the other clones whose cursor has that tip follow (ck-0230). The trailer keeps
+  the tree at one file per item (ck-0230).
+- Any other branch that no longer contains the cursor's tip is refused as `work-journal-diverged` (ck-0230). A tip that
+  this clone does not hold, even after the fetch, counts as no tip (ck-0236).
+
+## Limits
+
+- The journal has no sessions, assignments, messages or block reasons, which stay in each clone
+  ([share work through Git](../guides/operations.md#share-work-through-git)).
+- A clone whose cursor has an earlier tip than the one that a fresh branch names follows only when it holds the named commit
+  too. Otherwise its sync fails as `work-git-failed` (`succeeds` in [`src/work/sync.ts`](../../src/work/sync.ts)).
+- `--resolve ID=published` fails as `work-journal-invalid` when the published item is closed and the local one has an entry
+  that the published one lacks, because nothing may follow a close (`validate` in
+  [`src/work/journal.ts`](../../src/work/journal.ts)).

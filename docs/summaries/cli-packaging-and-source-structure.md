@@ -21,34 +21,43 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
 - The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of
   its checkout names (ck-0287). Global options are
   accepted anywhere before `--` (ck-0217).
-- One command specification drives both parsing and help (ck-0032). `--help` on a command prints its
+- One specification gives the options of a command for both parsing and help (ck-0032). `--help` on a command prints its
   syntax and summary (ck-0071).
+- A test checks that the help of each command names every option that the command parses, because the two had drifted
+  apart (ck-0238).
 - Commands that take an address use `PROJECT` or `PROJECT/ROLE`. A work reference is
   `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the only
-  project ([addresses](../reference/commands.md#addresses)).
+  project; `msg send --to` needs the full form ([addresses](../reference/commands.md#addresses)).
 - Uniquely determined selections are defaults. A value stays explicit when it identifies a target,
   supplies evidence or chooses between materially different actions (ck-0077). Commands that rewrite
   or delete state act directly, without a preview (ck-0217).
 - `parseOptions` parses the command verbs other than `help`, and `verbFamily` in
   `src/commands/args.ts` runs most of them; `src/cli.ts` handles global options, help and version. A
   repeated single-value option exits 2, while list options repeat (ck-0050).
-- Surplus or blank positionals and blank values are usage errors. A usage error exits 2, names the
-  option or argument but never an option's value, and adds one `Hint:` line (ck-0217). A refusal exits
-  3 as `coordination-kit: REASON (CODE)` or `coordination-kit: CODE`, or as one JSON line with
-  `--format json`; a transient failure exits 1 (ck-0262).
-- Commands print text by default and JSON with `--format json`, except `wake serve`, `wake stream`
+- Surplus or blank positionals and blank values are usage errors. A usage error exits 2, names the option or the missing argument, though not a surplus or blank
+  positional, never gives an option's value, and adds one `Hint:` line (ck-0217). A refusal exits
+  3 as `coordination-kit: REASON (CODE)` or `coordination-kit: CODE`, then a line for each blocker, or as one JSON
+  line with `--format json`. Any other failure exits 1, such as a transient one, and so does a report that finds problems, except that
+  `status` counts only the sources that it could not read (ck-0262).
+- A duration option takes a whole number with a unit, such as `30s` or `15m`, or `0`. Another bare number is a usage error
+  (ck-0220).
+- A Boolean that can be omitted should default to `false`, in options, configuration and code. Where the other default is
+  wanted, it takes a positive name for the other state, or becomes an enum (ck-0233, ck-0234,
+  [simplification policy](../design/simplification.md#trust-and-metadata)).
+- Commands print text by default and JSON with `--format json`, except `help`, `wake serve`, `wake stream`
   and `harness extension`, which print one format (ck-0259). A closed stdout pipe keeps the exit
   result and prints no stack trace (ck-0130).
 - Library code takes the clock, environment and host name as explicit parameters or context fields
-  (ck-0050). Only `bin.ts`, `cli.ts` and `commands/` read the host name. The process environment is read
-  there, in `launch/` and in `core/configuration/userConfig.ts` (ck-0297). The wall clock is read in
+  (ck-0050). Only `commands/` reads the host name. Only `bin.ts`, `launch/` and
+  `core/configuration/userConfig.ts` read the process environment (ck-0297). The wall clock is read in
   `commands/` and `launch/`, with `work/ci.ts` the only other default.
 - `--version --format json` reports the version, the interface number and the SHA-256 of
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
 - `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a
   new key is a schema decision of this kit alone (ck-0232).
 - What an agent has to do is in the commands. The kit neither reads nor writes `AGENTS.md`:
-  `session start` and `session join` print the command prefix and the rules (ck-0292). The package ships no skills (ck-0251).
+  `session join` prints the command prefix and the rules, and the startup message of `session start` gives the prefix and names
+  `instructions show work` for the rules (ck-0292). The package ships no skills (ck-0251).
 - `package.json` `files` is the only list of packaged docs. Each entry is an exact path or a
   deliberate `!` exclusion (ck-0011).
 - `npm run lint:docs` runs in the lint job that CI always runs, because docs-only changes skip the
@@ -59,8 +68,7 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
   work, and the root README is a landing page (ck-0082). Each project names its own design topics
   (ck-0067).
 - ESLint guards imports over `src/`, `scripts/`, `tests/`, `extensions/*.ts` and
-  `extensions/pi-roam/**/*`. `import-x/no-cycle` rejects runtime cycles across those five path groups, and one
-  `no-restricted-imports` boundary per `src/` layer also rejects upward type-only imports and re-exports.
+  `extensions/pi-roam/**/*`. `import-x/no-cycle` rejects runtime cycles across those five path groups, and a `no-restricted-imports` boundary for each folder of `src/`, except in tests and their helpers, also rejects upward type-only imports and re-exports.
   Type-only cycles within a layer are allowed (ck-0048).
 - `@typescript-eslint/no-import-type-side-effects` requires `import type` when every specifier is a
   type, because an inline type-only import still loads its module at runtime (ck-0054).
@@ -74,3 +82,6 @@ plugin. Delivery Kit builds on this kit through its CLI. `src/` is layered; see
   claims no source commit, and removes its scratch on success and failure (ck-0118).
 - `.nvmrc` pins Node 26.15.1 for local checks and CI (ck-0125, ck-0295), required by the Pi Roam
   development declarations. The packaged CLI minimum remains Node 24.24.0 (ck-0262).
+- `typescript` is an alias of TypeScript 6, because `typescript-eslint` accepts no version from 6.1 on. `npm run check`
+  uses TypeScript 7 through the alias `typescript-7`. Use one version once `typescript-eslint` supports 7 (ck-0145,
+  [`package.json`](../../package.json)).

@@ -1,7 +1,6 @@
 ---
 title: Session groups and working directories
 read-when: You change where Claude launches, the move to the working directory, `session regroup` or a session's group in its app
-updated: 2026-12-26
 ---
 
 ## Current state
@@ -23,8 +22,8 @@ project has several roles (ck-0300).
 - With Remote Control off, no registration is awaited (wk-0017), and the session has no group
   ([status](../reference/commands.md#status)).
 - `/cd` does not load the working directory's auto memory directory and its `SessionStart` hooks for startup
-  and resume, so a launch in the root passes them with `--settings` (wk-0014). The
-  [launch directory](../design/architecture.md#working-and-launch-directories) section has the exceptions.
+  and resume, so a launch in the root passes them with `--settings` (wk-0014). `launchSettings` in
+  [`src/launch/claude/launch.ts`](../../src/launch/claude/launch.ts) has the exceptions.
 - A session gets its startup instructions only once its process directory is the working directory. One
   that did not get there is reported (wk-0014).
 - `session start` and `session regroup` type the command of each step once, only in a verified session at an empty prompt
@@ -35,8 +34,8 @@ project has several roles (ck-0300).
 - Claude shows a registration only in its pane, and a resumed conversation returns to its earlier one. So
   a Claude group is verified only by a record of a registration that the kit saw created for the
   launch directory (wk-0018).
-- A group that `session start` cannot verify is a problem and makes it exit 1, but the session keeps running
-  (wk-0018).
+- A group that `session start` cannot verify for a session that it launched or continued is a problem and makes it exit 1,
+  but the session keeps running (wk-0018).
 - Each harness implements one grouping interface, `src/launch/sessions/grouping.ts`. One without a group reports
   `unsupported` (wk-0018).
 
@@ -45,17 +44,17 @@ project has several roles (ck-0300).
 - `session regroup` corrects live sessions without a restart (wk-0018). It moves a Claude session
   through `.coordination-kit/launch/group` and not through the root, because the root's instruction
   files would stay in the conversation ([session groups](../design/architecture.md#session-groups)).
-- It waits for a session that is busy, holds a draft or has a pending question, skips and reports one that stays so, and
-  goes on with the others (ck-0289).
+- It waits for a busy session as [`session stop`](start-stop-and-recovery.md) does, but only when its group
+  or directory needs a correction. It skips and reports one that stays busy. A draft or a pending question counts as busy too (ck-0289).
 - A session that runs `session regroup` for itself is regrouped by a detached process once it is idle (wk-0018).
-- Codex grouping accepts a recorded directory that is the workspace root or the working directory, or
-  that no longer exists, as after a rename of the root. It refuses any other existing directory (wk-0019).
+- Codex grouping accepts a recorded directory that is the workspace root or the working directory, also through a link, or that no longer exists, as
+  after a rename of the root. It refuses any other existing directory (wk-0019).
 
 ## Limits
 
 - Claude Remote Control refuses a root whose `origin` URL has a path segment `.git`. The user has to set
   another URL ([steps that need you](../guides/run-sessions.md#steps-that-need-you)).
-- A session that was registered under another name keeps its old title in the Claude app until the user
+- A session that was registered under another name keeps its old title in the Claude app until its next launch, the user
   or a `session regroup` that reconnects it renames it
   ([steps that need you](../guides/run-sessions.md#steps-that-need-you),
   [session groups](../design/architecture.md#session-groups)).

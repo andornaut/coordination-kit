@@ -19,11 +19,13 @@ default branch with the store records into one milestone per item. Both print te
 - `status` accepts the addresses `PROJECT` and `PROJECT/ROLE`. An unknown one is refused as
   `address-unknown` (ck-0184).
 - A project whose checkout cannot be read stays in the output of `work list` as unavailable, with its
-  reason (ck-0055). When a source is unreadable, `status` names it as a problem and exits 1 (ck-0287).
+  reason (ck-0055). When the store, a project or a launch source is unreadable, `status` names it as a problem and exits 1 (ck-0287). A Codex group that cannot be read is the
+  problem `group-unverified`, which leaves the exit code at 0.
   `work list` prints the partial report, then fails: exit 3 with the store's own refusal, else 1 with `status-incomplete` (ck-0200).
-- `work list` keeps a store record whose work file is gone, unless the summaries on the default
-  branch cover the item, since `summary close` leaves the store alone (ck-0277).
-- `work list` resolves an item's owner with the same rules as the other `work` commands (ck-0056).
+- `work list` keeps a store record whose work file is gone, unless the summaries on the default branch cover the item, since `summary close` leaves the store alone (ck-0277). Of a
+  project that is not configured, it lists only the started, unfinished records.
+- `work list` resolves an item's owner with the same rules as the other `work` commands (ck-0056), and shows the owner in the
+  store where they refuse with `owner-unresolved`.
 - An item is proposed, approved, in-progress, done, cancelled or superseded
   (ck-0224). `work list` marks a blocked item, and `work show` gives the reason and the role that
   can clear it.
@@ -34,8 +36,7 @@ default branch with the store records into one milestone per item. Both print te
 - An item closed only in its work file has no close time or released commit in the store (ck-0224).
 - Coordination Kit records no deployment. Deployment and acceptance follow under the project's own
   process (ck-0224).
-- A work file supersedes another only when it is not cancelled (ck-0020). A proposed one
-  counts once its item is started (ck-0262).
-- Pending questions stay visible in `status` whatever their age. `--since` applies only to
-  `work list --state closed` and uses the store's close time, so items closed only in their work
+- For `work list`, a work file supersedes another only when it is not cancelled (ck-0020), and a proposed one once its item
+  is started (ck-0262). `work close` accepts a successor of any status.
+- Pending questions stay visible in `status` whatever their age. In `work list`, `--since` needs `--state closed` and uses the store's close time, so items closed only in their work
   file are left out (ck-0224).

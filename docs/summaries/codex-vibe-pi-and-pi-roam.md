@@ -1,7 +1,6 @@
 ---
 title: Codex, Vibe, Pi and Pi Roam
 read-when: You change what is specific to a harness other than Claude, or add a harness
-updated: 2026-12-26
 ---
 
 ## Current state
@@ -13,6 +12,13 @@ plugin API (wk-0022). Session groups are in
 
 ## Decisions
 
+### Model and effort
+
+- The model and the reasoning effort of each harness are optional settings and independent of each other. The kit does not check
+  whether a model supports an effort (ck-0290, ck-0298).
+- New conversations get both. A resumed one keeps its model. Claude gets the effort at every launch, because it does not
+  keep it with the conversation (ck-0298).
+
 ### Codex
 
 - A `/clear` or `/new` in Codex is recognised by the pane title, which shows the full new ID and its
@@ -23,7 +29,7 @@ plugin API (wk-0022). Session groups are in
   old value, so a tmux format should also hide it for a dead pane
   ([session observe](../reference/commands.md#session-observe)).
 - A `session start` of Codex sessions first starts the Codex app server, unless it runs
-  ([session start](../reference/commands.md#session-start)).
+  ([recovery](../design/architecture.md#recovery)).
 
 ### Vibe
 
@@ -35,8 +41,7 @@ plugin API (wk-0022). Session groups are in
 
 ### Pi
 
-- The kit chooses the session ID and name of Pi at the launch. As for Claude and Codex, the user
-  agrees before a project is trusted (wk-0022).
+- The kit chooses the session ID and name of Pi at the launch (wk-0022).
 
 ### Pi Roam
 
@@ -47,9 +52,13 @@ plugin API (wk-0022). Session groups are in
 - One server serves several workspaces, with one page and one sign-in. The plugin finds the workspace of each
   session from the session's folder, so nothing lists the workspaces (ck-0290,
   [Pi wake relay](../reference/messages.md#pi-wake-relay)).
-- The sessions of all projects of a workspace share one Pi Roam project, as in the Claude and Codex apps (ck-0300). A
-  Pi Roam project that `session start` makes for the workspace opens in the root. Existing sessions stay in their
-  project (wk-0024).
+- The sessions that the kit creates for a workspace share one Pi Roam project, as in the Claude and Codex apps. One that the
+  kit makes opens in the root. Existing sessions, and those that the user moves, stay in the Pi Roam project that has them (ck-0300).
+- `session start`, `session restart` and `session join` set the configured model and effort in the Session defaults of
+  the workspace's Pi Roam project, in place of a value chosen on the page. A failure is only a warning, because the sessions
+  run without them (ck-0299).
+- `session join` moves a session whose folder is outside the workspace to its project's folder (ck-0293), unless that folder
+  is in another workspace that has the session, because a session belongs to one workspace (ck-0294).
 - `pi-roam start` prints a sign-in link, so the kit discards its output (`startPiRoam` in
   [`src/launch/pi/roam.ts`](../../src/launch/pi/roam.ts)).
 

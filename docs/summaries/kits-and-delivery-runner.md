@@ -1,7 +1,6 @@
 ---
 title: Kits and delivery runner
-read-when: You change how sessions reach the store, the calls to Delivery Kit, its supported versions, wake pauses or the delivery runner
-updated: 2026-12-26
+read-when: You change the calls to Delivery Kit, its supported versions or the delivery runner
 ---
 
 ## Current state
@@ -22,9 +21,9 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 - Delivery is configured by a project's `delivery-kit.json`, by `launch.delivery.managed: true` or by a
   `launch.delivery.notify` address. Without any of them, the commands and the startup instructions leave
   delivery out (wk-0032).
-- With configured delivery and no Delivery Kit, `check` reports `kit-missing` with the files that
-  configure it, and a managed runner is reported as blocked (wk-0032).
-- `status` leaves out the identity of the running runner. A `session start` that launches the runner verifies it
+- With configured delivery and no Delivery Kit, `check` without `PROJECT` reports `kit-missing` with the accepted versions, and
+  `session start` reports a managed runner as blocked (wk-0032).
+- `status` leaves out the process ID of the running runner. A `session start` that launches the runner verifies it
   by the startup receipt and its lock (wk-0003). A stop counts only with a receipt that says
   that the runner stopped, else the runner is `blocked` (`stopManagedRunner` in
   [`src/launch/delivery/deliveryRunner.ts`](../../src/launch/delivery/deliveryRunner.ts)).
@@ -34,7 +33,7 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 ### Wakes
 
 - A wake server replaces itself after an install (wk-0018). `status` reports one that was not replaced as
-  `wake-server-stale` ([stale wake server](../reference/messages.md#stale-wake-server)).
+  `wake-server-stale` once a wake to it was refused for that ([stale wake server](../reference/messages.md#stale-wake-server)).
 
 ## Limits
 
