@@ -29,8 +29,14 @@ function keyed(item: Item): Map<string, Entry> {
 
 const isClosed = (item: Item) => item.entries.some(({ kind }) => kind === "work.finished");
 
-/** `remote` followed by the entries of `local` whose keys it lacks. */
+/**
+ * `remote` followed by the entries of `local` whose keys it lacks, or `remote` alone when it is
+ * closed, because nothing may follow a close.
+ */
 function union(remote: Item, local: Item): Item {
+  if (isClosed(remote)) {
+    return remote;
+  }
   const published = keyed(remote);
   return {
     ...remote,
@@ -118,7 +124,7 @@ export type Resolution = "local" | "published";
  * `held` items diverged in an earlier sync and stay diverged until the sides are the same or
  * `resolve` settles them; it applies only to held items. `local` publishes the local form;
  * `published` imports the published entries the local side lacks and publishes the local entries
- * the published side lacks.
+ * the published side lacks, unless that is closed.
  */
 export function reconcile(
   base: Journal,
@@ -450,7 +456,9 @@ export function transport(
         const previous = restartOf(tip);
         if (
           previous !== null &&
-          (previous === base || succeeds(["merge-base", "--is-ancestor", base, previous]))
+          (previous === base ||
+            // A tip that this clone does not hold cannot prove that it contains `base`.
+            (has(previous) && succeeds(["merge-base", "--is-ancestor", base, previous])))
         ) {
           return { restart: previous, tip };
         }

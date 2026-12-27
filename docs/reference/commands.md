@@ -271,7 +271,7 @@ In a repository without `coordination-kit.json` it creates:
   with other characters as `-`. An ID over eight characters gets a `short`, unless `--short` gives one.
   `--name` sets its [display name](configuration.md#projects-and-roles). `--role`, given at least twice, names
   its roles, the first as the default one;
-- `docs/work/.gitkeep`, and `docs/roles/ROLE.md` for each named role, for you to
+- `docs/work/.gitkeep` when that folder is empty or missing, and `docs/roles/ROLE.md` for each named role, for you to
   [fill in](configuration.md#instructions);
 - a line in `.git/info/exclude` for `/.worktrees/`, when Git does not ignore it already.
 
@@ -1621,7 +1621,8 @@ A conflicting item keeps its local form, which is not published, and imports not
   published form then reports the item as a conflict.
 - `published` imports the published entries the local item lacks, appended as new local entries;
   a start or close the store already holds stays. The local entries the published item lacks
-  stay and are published with it.
+  stay and are published with it, unless the published item is closed: then they stay local, because
+  nothing may follow a close.
 
 `--resolve` names only items the cursor holds as conflicts; any other ID refuses with
 `work-resolve-unneeded`, whose `reason` names it, before any Git work. A resolved item stays held
@@ -1638,7 +1639,8 @@ after the fetch, counts as no tip: the sync runs as a first sync.
 When the cursor records a tip and the branch was deleted or renamed since, the sync starts a fresh
 branch from the local items. Its root commit records the previous tip in a
 `Coordination-Kit-Previous-Tip: <sha>` trailer. Another clone whose cursor has that tip, or an
-earlier one that it contains, follows the fresh branch and publishes its local items on it. The old
+earlier one that it contains, follows the fresh branch and publishes its local items on it. A clone at an
+earlier tip that does not hold the recorded one refuses with `work-journal-diverged`. The old
 journal still says which published entries that clone saw.
 
 #### Sync failures

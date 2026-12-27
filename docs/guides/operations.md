@@ -132,7 +132,7 @@ Run every command from a plain shell outside the workspace's sessions.
 The state directory `.coordination-kit/` is ignored by Git, so back it up separately from the
 repository. `coordination-kit store verify` verifies the event hash chain and writes nothing.
 
-A journal that cannot be read refuses with `journal-corrupt` or `journal-chain-broken`, and
+A journal that cannot be read refuses with `journal-corrupt`, `journal-chain-broken` or `chain-broken`, and
 `coordination-kit status` reports the store as unavailable with that code. To restore:
 
 1. Stop every kit session and all Delivery Kit writers, and confirm they have stopped.

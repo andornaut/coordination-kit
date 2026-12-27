@@ -120,6 +120,28 @@ describe("journal reconcile", () => {
     expect(reconcile(unseen, pruned, open).diverged).toEqual(["sk-0001"]);
   });
 
+  it("publishes no local entry after a published close, in the resolving and in later syncs", () => {
+    const remote = journal(item("sk-0001", started, finished));
+    const resolved = reconcile(
+      remote,
+      journal(item("sk-0001", started, blocked)),
+      remote,
+      undefined,
+      {
+        held: new Set(["sk-0001"]),
+        resolve: new Map([["sk-0001", "published"]]),
+      },
+    );
+    expect(resolved.incoming.get("sk-0001")).toEqual([finished]);
+    expect(resolved.merged).toEqual(remote);
+    const imported = journal(item("sk-0001", started, blocked, finished));
+    const later = reconcile(remote, imported, remote);
+    expect(later.diverged).toEqual([]);
+    expect([...later.incoming]).toEqual([]);
+    expect(later.merged).toEqual(remote);
+    expect(reason(() => validate(later.merged, PROJECT, "the merged journal"))).toBeNull();
+  });
+
   it("applies a resolution only to a held item", () => {
     const local = journal(item("sk-0001", started));
     const remote = journal(item("sk-0001", started, ready));

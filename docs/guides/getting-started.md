@@ -39,7 +39,7 @@ In the project's primary checkout, not a linked worktree:
    would track.
 
    ```sh
-   printf '/.*-kit/\n/node_modules/\n' >> .gitignore
+   printf '\n/.*-kit/\n/node_modules/\n' >> .gitignore
    ```
 
 3. Run [`init`](../reference/commands.md#init). It makes the repository a workspace with itself as the first project.

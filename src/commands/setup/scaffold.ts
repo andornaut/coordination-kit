@@ -1,6 +1,6 @@
 // What every form of `init` does at a checkout: file checks, the init lock, and role
 // instructions.
-import { existsSync, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { namedRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
@@ -112,7 +112,7 @@ export function assertIgnored(git: GitRunner, root: string, installs: boolean): 
   }
 }
 
-/** The work folder of the project at `path`, and its independent Git keep file. */
+/** The work folder of the project at `path`, and its Git keep file, which only an empty folder needs. */
 export function workFolder(path: string) {
   const folder = join(path, "docs", "work");
   const keep = join(folder, ".gitkeep");
@@ -130,7 +130,9 @@ export function workFolder(path: string) {
       "the managed directory is not a directory: replace it with a directory",
     );
   }
-  return { folder, keep, keepMissing: !regularFile(keep), missing: found === undefined };
+  const kept = regularFile(keep);
+  const empty = found === undefined || readdirSync(folder).length === 0;
+  return { folder, keep, keepMissing: !kept && empty, missing: found === undefined };
 }
 
 export function ensureWorkFolder({

@@ -60,7 +60,7 @@ last tip this clone saw and the unresolved conflicts. See [work sync](../referen
 - The journal has no sessions, assignments, messages or block reasons, which stay in each clone
   ([share work through Git](../guides/operations.md#share-work-through-git)).
 - A clone whose cursor has an earlier tip than the one that a fresh branch names follows only when it holds the named commit
-  too. Otherwise its sync fails as `work-git-failed` (`succeeds` in [`src/work/sync.ts`](../../src/work/sync.ts)).
-- `--resolve ID=published` fails as `work-journal-invalid` when the published item is closed and the local one has an entry
-  that the published one lacks, because nothing may follow a close (`validate` in
-  [`src/work/journal.ts`](../../src/work/journal.ts)).
+  too. Otherwise its sync is refused as `work-journal-diverged` (`fetch` in
+  [`src/work/sync.ts`](../../src/work/sync.ts)).
+- When the published item is closed, `--resolve ID=published` keeps the entries that only the local item has out of the
+  journal, because nothing may follow a close (`union` in [`src/work/sync.ts`](../../src/work/sync.ts)).

@@ -41,7 +41,7 @@ it("uses fixed labels and actions for path conflicts without echoing supplied pa
   expect(directoryReason).not.toContain("DO_NOT_PRINT");
 });
 
-it("creates only a missing keep file in an existing work directory", () => {
+it("creates a missing keep file only in an empty work directory", () => {
   const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
   onTestFinished(() => rmSync(root, { recursive: true }));
   const folder = join(root, "docs", "work");
@@ -57,6 +57,9 @@ it("creates only a missing keep file in an existing work directory", () => {
   expect(repeat.keepMissing).toBe(false);
   ensureWorkFolder(repeat);
   expect(readFileSync(keep, "utf8")).toBe("mine\n");
+  rmSync(keep);
+  writeFileSync(join(folder, "sk-0001.md"), "");
+  expect(workFolder(root).keepMissing).toBe(false);
 });
 
 it("refuses a symlinked keep entry without changing its target", () => {

@@ -307,23 +307,27 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     expect((await b.ok("work", "sync")).newJournal).toBeNull();
     expect((await a.ok("work", "sync")).tip).toBe(followed.tip);
     expect(await state(a, "sample-0005")).toBe("started");
-    // A restart that records another previous tip is refused.
-    const restarted = a.git(
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.test",
-      "--git-dir",
-      bare,
-      "commit-tree",
-      "coordination-kit-work^{tree}",
-      "-m",
-      `Restart work journal\n\nCoordination-Kit-Previous-Tip: ${tip}`,
-    );
-    a.git("--git-dir", bare, "update-ref", "refs/heads/coordination-kit-work", restarted);
-    const refused = await b.invoke("work", "sync");
-    expect(refused.code).toBe(3);
-    expect(refused.err).toContain("work-journal-diverged");
+    // A restart that records another previous tip, or one that this clone does not hold, is refused.
+    for (const previous of [tip, "b".repeat(40)]) {
+      const restarted = a.git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "--git-dir",
+        bare,
+        "commit-tree",
+        "coordination-kit-work^{tree}",
+        "-m",
+        `Restart work journal\n\nCoordination-Kit-Previous-Tip: ${previous}`,
+      );
+      a.git("--git-dir", bare, "update-ref", "refs/heads/coordination-kit-work", restarted);
+      // One clone at a time shares the scratch folder.
+      // eslint-disable-next-line no-await-in-loop
+      const refused = await b.invoke("work", "sync");
+      expect(refused.code).toBe(3);
+      expect(refused.err).toContain("work-journal-diverged");
+    }
   } finally {
     cleanup();
   }
