@@ -10,8 +10,9 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
 - **Files a harness loads.** `extensions/pi.ts`, the Pi extension, and `extensions/pi-roam/`, the
   Pi Roam plugin folder, are loaded by Pi and Pi Roam, not by the kit. They run `dist/cli.js`,
   which stays the only runtime entry point of the kit itself, and `harness extension` prints their
-  paths. The Pi Roam plugin installs from `git:github.com/andornaut/coordination-kit@main` and runs the
+  paths. The Pi Roam plugin installs from `git:github.com/andornaut/coordination-kit@vX.Y.Z` and runs the
   `dist/cli.js` pinned in each workspace's `node_modules`; that kit is required, with no bundled fallback.
+  [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) gives the release-tag procedure.
 - **Packaged contents.** The npm package ships `dist/`, the harness files, the README, the guides and reference
   docs, the design pages other than the simplification policy, `LICENSE` and `SOURCE_COMMIT`. It ships no
   skills; the one of the repository only guides the setup. Work files are not packaged, so packaged docs link to

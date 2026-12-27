@@ -414,12 +414,11 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
   the others. A root that disappears loses its relays.
 - One Roam server serves all workspaces with one plugin installed from
-  `git:github.com/andornaut/coordination-kit@main`. Pi Roam refuses a plugin name that two sources claim, so remove
-  an earlier folder or other source before installing this one. The install command is
-  `pi-roam plugin install git:github.com/andornaut/coordination-kit@main --yes`. The installation lasts over server
-  restarts and `pi-roam plugin off` and `on`.
-- After the git source changes, run `pi-roam plugin update git:github.com/andornaut/coordination-kit@main`, with
-  `--pi NAME` for a named server. Each workspace runs its own pinned kit; update that kit separately.
+  `git:github.com/andornaut/coordination-kit@vX.Y.Z`. Pi Roam refuses a plugin name that two sources claim, so remove
+  an earlier folder or other source before installing this one. Follow
+  [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) to find the latest tag, install it and move to a new one.
+  The installation lasts over server restarts and `pi-roam plugin off` and `on`. Each workspace runs its own pinned
+  kit; update that kit separately.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
   gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.

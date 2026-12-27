@@ -113,15 +113,30 @@ workspace, only step 4 is left.
    model provider there, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
-3. Install the plugin once for all workspaces from its git source:
+3. Install the plugin once for all workspaces from the latest release tag. Find the tag with
+   `gh release view -R andornaut/coordination-kit --json tagName`, or on the
+   [releases page](https://github.com/andornaut/coordination-kit/releases). Replace `vX.Y.Z` in this
+   source with that tag:
 
    ```sh
-   pi-roam plugin install git:github.com/andornaut/coordination-kit@main --yes --pi SERVER
+   pi-roam plugin install git:github.com/andornaut/coordination-kit@vX.Y.Z --yes --pi SERVER
    ```
 
    Each workspace must have its pinned kit installed in its own `node_modules`, which the plugin runs for that
    workspace. Pi Roam loads only one copy: if an earlier folder installation exists, remove it with
-   `pi-roam plugin remove FOLDER` before installing the git source.
+   `pi-roam plugin remove FOLDER` before installing the tagged source.
+
+   To move to a new tag, remove the old source and install the new one. Pi Roam keys a source without its ref,
+   so `plugin update` does not move a pinned tag:
+
+   ```sh
+   pi-roam plugin remove OLD_SOURCE --pi SERVER
+   pi-roam plugin install NEW_SOURCE --yes --pi SERVER
+   ```
+
+   `OLD_SOURCE` and `NEW_SOURCE` are the full old and new
+   `git:github.com/andornaut/coordination-kit@vX.Y.Z` sources. Update each workspace's pinned kit separately;
+   the plugin runs that copy for the workspace.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 
@@ -132,13 +147,6 @@ since, set it on the page or join again.
 The page shows the sessions of each workspace in one Pi Roam project, named after the workspace. Two workspaces with
 an equal name get two Pi Roam projects with that name, each in its own folder. A session stays in the Pi Roam project
 that has it, so move one that is elsewhere on the page.
-
-After the git source changes, load its new code with the command below. Update each workspace's pinned kit
-separately; the plugin runs that copy for the workspace:
-
-```sh
-pi-roam plugin update git:github.com/andornaut/coordination-kit@main --pi SERVER
-```
 
 When a systemd user unit runs the server and you need to restart it, use `systemctl --user restart UNIT` instead of
 `pi-roam restart`. The second starts a server outside the unit, and the unit then fails in a loop.

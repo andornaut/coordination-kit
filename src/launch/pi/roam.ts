@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 
+import workspacePackage from "../../../package.json" with { type: "json" };
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { sessionArgs } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
@@ -16,7 +17,7 @@ import { harnessMode } from "../sessions/plan.ts";
 import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
 
 const START_MS = 60_000;
-const PLUGIN_SOURCE = "git:github.com/andornaut/coordination-kit@main";
+const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
 /** An archive waits up to 10 seconds for the session's turn to stop. */
 const REQUEST_MS = 30_000;
 
@@ -290,7 +291,8 @@ export function setRoamDefaults(
     const isOutdated = reason.endsWith("unknown op defaults");
     const message = isOutdated
       ? "the plugin of the Pi Roam server is older than this version. Run " +
-        `pi-roam plugin update ${PLUGIN_SOURCE} --pi ${server}`
+        `pi-roam plugin remove OLD_SOURCE --pi ${server} and then ` +
+        `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`
       : reason;
     const subject = isOutdated ? server : project;
     return [problem("pi-roam-defaults-not-set", `Session defaults not set: ${message}`, subject)];

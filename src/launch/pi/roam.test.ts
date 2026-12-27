@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
+import workspacePackage from "../../../package.json" with { type: "json" };
 import type { SessionList } from "../coordination.ts";
 import { causeText } from "../report.ts";
 import { runRestart } from "../sessions/restart.ts";
@@ -22,6 +23,8 @@ const start = command(runStart);
 const stop = command(runStop);
 const restart = command(runRestart);
 const ROAM = ["--harness", "pi-roam"];
+const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
+const PLUGIN_SOURCE_PATTERN = PLUGIN_SOURCE.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const world = (t: TestContext, settings = {}) =>
   workspace(t, (dir) => [role("ada", { cwd: join(dir, "ada") })], settings);
@@ -100,7 +103,10 @@ test("each start sets the configured model and effort in the project's Session d
   for (const [refusal, message] of [
     [
       "unknown op defaults",
-      /older than this version.*plugin update git:github\.com\/andornaut\/coordination-kit@main --pi default$/,
+      new RegExp(
+        `older than this version.*plugin remove OLD_SOURCE --pi default and then ` +
+          `pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi default$`,
+      ),
     ],
     ["no provider of the server offers the model faux-1", /not set: .* offers the model faux-1$/],
   ] as const) {
@@ -187,7 +193,7 @@ test("a server that is down or missing blocks the session", async (t) => {
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
-    /pi-roam plugin install git:github\.com\/andornaut\/coordination-kit@main --pi games$/,
+    new RegExp(`pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --pi games$`),
   );
   assert.equal((await run(stop, "--name", "ada")).code, 1);
   roam.failure = "missing";
