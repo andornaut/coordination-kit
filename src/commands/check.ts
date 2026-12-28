@@ -14,7 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 
 import type { Handler, Problem } from "../core/cli/io.ts";
 import { counted, fileSubject, problemCount, problemLine, textOf } from "../core/cli/text.ts";
-import { otherWorkspacesWith } from "../core/configuration/findWorkspace.ts";
+import { otherWorkspacesWith, unreadableRecords } from "../core/configuration/findWorkspace.ts";
 import {
   namedRole,
   projectInstructionsPath,
@@ -302,6 +302,16 @@ function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   return checkSessions({ env }, roles, config);
 }
 
+/** The unreadable records of the user's workspaces, whose project IDs are not compared. */
+const recordWarnings = (): Problem[] =>
+  unreadableRecords().map((path) => ({
+    code: "workspace-record-unreadable",
+    message:
+      "it cannot be read, so the project IDs of the workspace that it names are not compared: " +
+      "delete it, and the next command in that workspace records it again",
+    subject: path,
+  }));
+
 export const check: Handler = storeVerb(
   "check",
   {},
@@ -331,7 +341,7 @@ export const check: Handler = storeVerb(
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
       problems.push(...lostState(layout), ...sessions.problems);
-      warnings.push(...sessions.warnings);
+      warnings.push(...sessions.warnings, ...recordWarnings());
     }
     const ok = problems.length === 0;
     return { ok, problems, projects: checked.map(({ report }) => report), schema: 2, warnings };

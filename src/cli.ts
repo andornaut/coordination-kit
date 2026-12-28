@@ -507,10 +507,11 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   };
   try {
     const resolved = resolveRoot(io, root, args);
-    if (!ROOTLESS.test(found.command)) {
+    const code = await HANDLERS[found.command](formatted, resolved, found.rest);
+    if (code === EXIT_OK && !ROOTLESS.test(found.command)) {
       rememberWorkspace(resolved);
     }
-    return await HANDLERS[found.command](formatted, resolved, found.rest);
+    return code;
   } catch (error) {
     return fail(formatted, error, found.command);
   }

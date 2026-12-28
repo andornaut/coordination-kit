@@ -10,6 +10,7 @@ import {
   isUnreadable,
   otherWorkspacesWith,
   ProjectAmbiguous,
+  unreadableRecords,
   unreadableWorkspaces,
   workspaceWith,
 } from "../core/configuration/findWorkspace.ts";
@@ -52,12 +53,19 @@ export function refuseTakenProjects(
   }
 }
 
-/** The workspaces whose file cannot be read, so that they may have a project too, or null. */
+/** The workspaces and records that cannot be read, so that they may have a project too, or null. */
 export function unreadableNote(): string | null {
   const roots = unreadableWorkspaces();
-  return roots.length === 0
-    ? null
-    : `${CONFIG_FILE_NAME} cannot be read, so its projects are unknown, in ${roots.join(", ")}`;
+  const records = unreadableRecords();
+  const notes = [
+    ...(roots.length === 0
+      ? []
+      : [
+          `${CONFIG_FILE_NAME} cannot be read, so its projects are unknown, in ${roots.join(", ")}`,
+        ]),
+    ...(records.length === 0 ? [] : [`cannot be read, so delete it: ${records.join(", ")}`]),
+  ];
+  return notes.length === 0 ? null : notes.join("; ");
 }
 
 /** The refusal of a command that runs outside any workspace and names a project that none has. */

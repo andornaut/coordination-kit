@@ -5,6 +5,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -15,11 +16,12 @@ import { join } from "node:path";
 
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { rememberWorkspace, workspaceWith } from "../core/configuration/findWorkspace.ts";
 import * as lock from "../core/files/lock.ts";
 import { scratchDirectory, writeFixtureJson } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
+import { unreadableNote } from "./namedWorkspace.ts";
 
 const CONFIG = "coordination-kit.json";
 const ENV = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
@@ -184,4 +186,51 @@ it("works with a state directory that cannot be written", async () => {
   } finally {
     chmodSync(process.env.XDG_STATE_HOME!, 0o700);
   }
+});
+
+/** The files of the records. */
+const recorded = () => (existsSync(records()) ? readdirSync(records()) : []);
+
+it("a linked worktree is no workspace, also with a record of an earlier release", async () => {
+  const root = repository("one");
+  expect((await run(root, "init", "--project", "app")).code).toBe(EXIT_OK);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...args], {
+      cwd: root,
+    });
+  git("add", "-A");
+  git("commit", "-qm", "First");
+  const tree = join(root, ".worktrees", "w1");
+  git("worktree", "add", "-q", tree);
+  const before = recorded();
+  const refused = await run(tree, "--root", tree, "init");
+  expect(refused.err).toContain("checkout-not-primary");
+  rememberWorkspace(tree);
+  expect(recorded()).toEqual(before);
+  writeFileSync(join(records(), "0".repeat(16)), `${tree}\n`);
+  expect(workspaceWith("app")).toBe(root);
+  const { json } = await run(root, "check");
+  expect(JSON.stringify(json)).not.toContain("name-taken");
+});
+
+it("a command records its workspace only when it succeeds", async () => {
+  const root = repository("one");
+  configure(root, "app");
+  expect((await run(root, "msg", "show", "none")).code).not.toBe(EXIT_OK);
+  expect((await run(root, "msg", "list", "--no-such-option")).code).toBe(EXIT_USAGE);
+  expect(recorded()).toEqual([]);
+  expect((await run(root, "session", "list")).code).toBe(EXIT_OK);
+  expect(recorded()).toHaveLength(1);
+});
+
+it("an unreadable record stops no command, and check names it", async () => {
+  const root = workspace("app", "one");
+  const stray = join(records(), "stray");
+  mkdirSync(stray);
+  const { json } = await run(root, "check");
+  expect(json!.warnings).toContainEqual(
+    expect.objectContaining({ code: "workspace-record-unreadable", subject: stray }),
+  );
+  expect((await run(repository("two"), "init")).code).toBe(EXIT_OK);
+  expect(unreadableNote()).toContain(stray);
 });

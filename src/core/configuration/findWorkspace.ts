@@ -1,4 +1,4 @@
-// The workspaces on this machine. Each command that runs in a workspace records its folder, one file
+// The workspaces on this machine. Each command that succeeds in a workspace records its folder, one file
 // each, in the user's state directory, so an address finds its workspace from any folder. Nothing
 // else follows from being recorded: it grants no trust. A project ID is unique among them, so that an
 // address names one role on the machine.
@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
 import { sha256Hex } from "../ids.ts";
@@ -39,10 +39,24 @@ const recordsDirectory = (): string => join(userStateDirectory(), "workspaces");
 
 const recordFile = (root: string): string => join(recordsDirectory(), sha256Hex(root).slice(0, 16));
 
+/**
+ * Whether the checkout at `root` is a linked worktree, which has the configuration of its primary
+ * checkout and is no workspace. The Git directory of one names the common one in `commondir`.
+ */
+function isLinkedWorktree(root: string): boolean {
+  try {
+    const [, directory] = /^gitdir: (.+)$/mu.exec(readFileSync(join(root, ".git"), "utf8")) ?? [];
+    return directory !== undefined && existsSync(join(resolve(root, directory), "commondir"));
+  } catch {
+    // A folder, as in a primary checkout, or nothing.
+    return false;
+  }
+}
+
 /** Record the workspace at `folder`. A state directory that cannot be written is no error. */
 export function rememberWorkspace(folder: string): void {
   try {
-    if (!existsSync(join(folder, CONFIG_FILE_NAME))) {
+    if (!existsSync(join(folder, CONFIG_FILE_NAME)) || isLinkedWorktree(folder)) {
       return;
     }
     const root = realpathSync(folder);
@@ -82,15 +96,42 @@ function realRoot(root: string): string {
   }
 }
 
+/** The folders that the records name, and the paths of the records that cannot be read. */
+function readRecords(): { readonly folders: string[]; readonly unreadable: string[] } {
+  const directory = recordsDirectory();
+  const folders: string[] = [];
+  const unreadable: string[] = [];
+  let names: string[] = [];
+  try {
+    names = readdirSync(directory).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      unreadable.push(directory);
+    }
+  }
+  for (const name of names) {
+    const path = join(directory, name);
+    try {
+      folders.push(readFileSync(path, "utf8").trimEnd());
+    } catch {
+      unreadable.push(path);
+    }
+  }
+  return { folders, unreadable };
+}
+
+/**
+ * The entries of the records that cannot be read. A command goes on without them; `check` names
+ * them.
+ */
+export const unreadableRecords = (): readonly string[] => readRecords().unreadable;
+
 /** The recorded workspaces that still have a configuration with projects, or an unreadable one. */
 export function workspaceRoots(): string[] {
-  const directory = recordsDirectory();
-  if (!existsSync(directory)) {
-    return [];
-  }
-  const roots = readdirSync(directory)
-    .map((name) => readFileSync(join(directory, name), "utf8").trimEnd())
-    .filter((root) => isAbsolute(root) && projectsAt(root)?.length !== 0)
+  const roots = readRecords()
+    .folders.filter(
+      (root) => isAbsolute(root) && projectsAt(root)?.length !== 0 && !isLinkedWorktree(root),
+    )
     .map(realRoot);
   return [...new Set(roots)].sort();
 }
