@@ -208,7 +208,7 @@ indented block for a body, with control characters escaped. The wording may chan
 
 With `--format json` a command prints one JSON object, whose first keys are `schema` and `workspace`, the folder of the
 [workspace](#root) that it reports on, an absolute path with links resolved. The commands that need no workspace leave
-`workspace` out, and so does a refusal; the shapes below do not repeat it. The other fields in
+`workspace` out; the shapes below do not repeat it. A refusal has neither key. The other fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
 ignore `--format`: [wake next](#wake-next), [service unit](#service-unit), [completion](#completion) and
 [harness extension](#harness-extension).

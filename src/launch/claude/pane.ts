@@ -107,24 +107,31 @@ function showsTurn(lines: string[]): boolean {
     .some((line, index) => index !== Math.min(prompt, 6) && /\besc to interrupt\b/.test(line));
 }
 
+export const COPY_MODE = "The pane is in copy mode";
 const DRAFT = "The prompt holds a draft, which this command does not clear";
 
 /** Why VIEW does not show an idle session with an empty prompt, or null when it does. */
 export const idleObstacle = (view: PaneView): string | null =>
   view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
 
+/** The screen of PANE, captured with OPTIONS, and whether the pane is in copy mode. */
+export function readScreen(tmux: Tmux, pane: string, ...options: string[]) {
+  const inMode = ["display-message", "-p", "-t", pane, "#{pane_in_mode}"];
+  const capture = ["capture-pane", ...options, "-p", "-t", pane];
+  const [mode, ...screen] = tmux([...inMode, ";", ...capture]).split("\n");
+  return { copyMode: mode !== "0", text: screen.join("\n") };
+}
+
 /** Read a Claude pane. */
 export function viewPane(tmux: Tmux, pane: string): PaneView {
-  const inMode = ["display-message", "-p", "-t", pane, "#{pane_in_mode}"];
-  const capture = ["capture-pane", "-e", "-p", "-t", pane];
-  const [mode, ...screen] = tmux([...inMode, ";", ...capture]).split("\n");
-  const cells = styledLines(screen.join("\n"));
+  const { copyMode, text } = readScreen(tmux, pane, "-e");
+  const cells = styledLines(text);
   const lines = cells.map(plain);
   const kind = classifyPane(lines.join("\n"));
   const typed = typedText(cells);
   let obstacle: string | null = null;
-  if (mode !== "0") {
-    obstacle = "The pane is in copy mode";
+  if (copyMode) {
+    obstacle = COPY_MODE;
   } else if (kind !== "none") {
     obstacle = PROMPT_REASONS[kind];
   } else if (typed === null) {

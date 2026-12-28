@@ -2,7 +2,7 @@
 // each is acted on as soon as it is idle, and one that stays busy is left alone.
 import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { idleObstacle, viewPane } from "../claude/pane.ts";
+import { COPY_MODE, idleObstacle, readScreen, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
 import { classifyPane, PROMPT_REASONS } from "../panes/prompt.ts";
 import { sessionEntry } from "../sessionList.ts";
@@ -48,7 +48,10 @@ function paneReason({ ports }: SessionContext, { harness, state }: Session, pane
     if (harness === "claude") {
       return idleObstacle(viewPane(ports.tmux, pane));
     }
-    const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
+    const { copyMode, text } = readScreen(ports.tmux, pane);
+    if (copyMode) {
+      return COPY_MODE;
+    }
     if (showsTurn(harness, text)) {
       return BUSY;
     }

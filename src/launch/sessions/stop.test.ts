@@ -358,6 +358,22 @@ test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async 
   assert.deepEqual([frontend("ada").received, signals.length], [["SIGTERM"], 1]);
 });
 
+test("stop waits while the pane of a harness other than Claude is in copy mode", async (t) => {
+  const { clock, ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  assert.equal((await run(start, "--harness", "pi")).code, 0);
+  const { tmux } = ports;
+  let mode = "1";
+  ports.tmux = (args) =>
+    args.includes("#{pane_in_mode}") ? tmux!(args).replace(/^0/, mode) : tmux!(args);
+  const notices: string[] = [];
+  ports.notice = (line) => notices.push(line);
+  const began = clock.now();
+  clock.at(began + 20000, () => (mode = "0"));
+  assert.equal((await run(stop, "--name", "ada")).code, 0);
+  assert.ok(clock.now() - began >= 20000);
+  assert.deepEqual(notices, ["waiting for ada (pi): The pane is in copy mode"]);
+});
+
 test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {
   const { frontends, ports, root, run, state } = await running(t, { delivery: { managed: true } });
   const receipt = { method: "none", pid: null, problems: [], stopped: true, warnings: [] };

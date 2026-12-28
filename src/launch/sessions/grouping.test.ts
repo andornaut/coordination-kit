@@ -626,7 +626,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     },
   ];
   const { tmux } = ports;
-  ports.tmux = (args) => (args[0] === "capture-pane" ? "" : tmux!(args));
+  ports.tmux = (args) =>
+    args[0] === "capture-pane" ? "" : args.includes("#{pane_in_mode}") ? "0\n" : tmux!(args);
   const status = (await run(readStatus, "--name", "codex", "--name", "vibe")).report;
   assert.equal(status.sessions[0].group.state, "unverified");
   assert.equal(status.sessions[1].state, "live");
