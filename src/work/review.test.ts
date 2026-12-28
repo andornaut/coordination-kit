@@ -85,6 +85,14 @@ else console.log(JSON.stringify({ type: "result", subtype: "success", is_error: 
   };
 }
 
+/** Rewrite the start of both branches so that no commit has the work file yet. */
+function dropWorkFile({ kit, tree }: ReturnType<typeof reviewed>): void {
+  git(kit, "rm", "-q", FILE);
+  git(kit, "commit", "-q", "--amend", "-m", "No work file yet");
+  expect(git(kit, "log", "--format=%H", "--", FILE)).toBe("");
+  git(tree, "reset", "-q", "--hard", "main");
+}
+
 describe("work review and the review that work close needs", () => {
   it("passes the committed change and closes it once it landed, also when done comes later", async () => {
     const at = reviewed({ effort: "high", harness: "claude", model: "opus" });
@@ -300,6 +308,28 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).code).toBe(0);
   });
 
+  it("counts a file whose change on the default branch a merge in the item's branch undoes", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
+    commit(at.kit, "Another item", { "other.txt": "x\n" });
+    git(at.tree, "merge", "-q", "-s", "ours", "--no-edit", "main");
+    expect((await at.review()).code).toBe(0);
+    git(at.kit, "checkout", "-q", "sk-0001", "--", "change.txt", "docs");
+    commit(at.kit, "Landed without the reversal", {});
+    git(at.kit, "worktree", "remove", at.tree);
+    git(at.kit, "branch", "-q", "-D", "sk-0001");
+    expect((await at.close()).err).toContain("(review-required)");
+  });
+
+  it("keeps a pass when the branch then only sets the item to done and lands by fast-forward", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    expect((await at.review()).code).toBe(0);
+    commit(at.tree, "Complete sk-0001", DONE);
+    at.land();
+    expect(await at.close()).toMatchObject({ code: 0, err: "" });
+  });
+
   it("needs a new review, or no branch, after a rebase that lands by fast-forward", async () => {
     const at = reviewed();
     commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
@@ -413,8 +443,7 @@ describe("work review and the review that work close needs", () => {
   it("needs a branch that has what landed, and then reads the whole item", async () => {
     const at = reviewed();
     // The branch adds the work file, so before it the default branch has the other item already.
-    commit(at.kit, "No work file yet", { [FILE]: null });
-    git(at.tree, "merge", "-q", "--ff-only", "main");
+    dropWorkFile(at);
     commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n", "kept.txt": "kept\n" });
     commit(at.kit, "Another item", { "other.txt": "other\n" });
     git(at.kit, "merge", "-q", "--squash", "sk-0001");
@@ -432,6 +461,29 @@ describe("work review and the review that work close needs", () => {
     expect(prompt).not.toContain("other.txt");
     at.land();
     expect((await at.close()).code).toBe(0);
+  });
+
+  it("reads all that a merge landed when the branch added the work file late", async () => {
+    const at = reviewed();
+    dropWorkFile(at);
+    commit(at.tree, "Change", { "change.txt": "early\n" });
+    commit(at.tree, "Add the item", DONE);
+    git(at.kit, "merge", "-q", "--no-ff", "-m", "Merged", "sk-0001");
+    expect((await at.review()).code).toBe(0);
+    expect(at.lastRun().prompt).toContain("+early");
+    expect(await at.close()).toMatchObject({ code: 0, err: "" });
+  });
+
+  it("refuses a landed item whose history before it the clone lacks", async () => {
+    const at = reviewed();
+    const landed = commit(at.kit, "Change", { ...DONE, "change.txt": "new\n" });
+    commit(at.kit, "Later", { "later.txt": "x\n" });
+    git(at.kit, "worktree", "remove", at.tree);
+    git(at.kit, "branch", "-q", "-D", "sk-0001");
+    writeFileSync(join(at.kit, ".git", "shallow"), `${landed}\n`);
+    const refused = await at.run(at.kit, "work", "review", WORK);
+    expect(refused).toMatchObject({ code: 3, out: "" });
+    expect(refused.err).toContain("git fetch --unshallow, then retry (review-history-shallow)");
   });
 
   it("needs a new review once the branch goes on before done", async () => {

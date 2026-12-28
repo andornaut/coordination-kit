@@ -1654,6 +1654,7 @@ These refusals record nothing:
 | `review-diff-empty`      | No change is committed, or only the work file.                                                                            |
 | `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                |
 | `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed. |
+| `review-history-shallow` | The clone lacks the history before the item landed. Run `git fetch --unshallow`, then retry.                              |
 | `review-prompt-invalid`  | The file that `prompt` names is missing or empty.                                                                         |
 
 ### work close
@@ -1685,14 +1686,16 @@ In a project that sets [`review`](configuration.md#review), a `done` item also n
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review covers it
 when both of these hold, before and after the CI wait:
 
-1. Branch `WORK_ID`, if it exists, has nothing that was not reviewed: the reviewed commit contains it, or it
-   changes the same files to the same content.
+1. Branch `WORK_ID`, if it exists, has nothing that was not reviewed: the reviewed commit contains it, only the item's
+   work file changed since, or it changes the same files to the same content.
 2. The default branch has a commit, not before the `done` one, with the reviewed content of every file that a commit of
    the reviewed change touches, deletions and modes included. The first one is the released commit.
 
 - A squash, a rebase and a merge on the forge keep the pass. When another item changed one of the same files between the
   review and the landing, the item needs a new review.
-- After a local rebase that landed by fast-forward, delete the branch or review the item again.
+- After a local rebase that landed by fast-forward, or a rebase of a fix to a `done` item, delete the branch or review
+  the item again.
+- An item that lands in the first commit of a repository is not reviewed, as nothing comes before it.
 - Not seen, once branch `WORK_ID` is deleted: an additional commit that landed and touches other files.
 - `--unreviewed REASON` closes the item without that pass, as when the reviewer is unavailable or wrong. Only the user may
   give it, in a plain shell (`caller-unauthorized`). [work history](#work-history) shows the reason.

@@ -32,9 +32,11 @@ Keep secrets out of the report.
 ## Findings
 
 - A blocking finding requires a concrete violation of the scope, a reproducible regression, or a
-  correctness or security flaw with an identifiable failure path.
-- Report style, optional improvements and out-of-scope changes as advisory findings when they are
-  useful. Avoid speculative edge cases.
+  correctness or security flaw with an identifiable failure path. Someone must be able to meet it in
+  ordinary use by the documented steps, or it must lose data, expose a secret or let an outsider act.
+- A flaw that takes unusual steps, a rare setup or several independent mistakes is advisory, also when
+  it breaks a stated rule. So are style, optional improvements and out-of-scope changes; report them
+  when they are useful. Avoid speculative edge cases.
 - Give each finding a stable id that names its root cause, and keep that id across rounds.
 - During a re-review, check each unresolved finding, confirm each claimed fix and inspect new
   changes for regressions. Omit findings the candidate resolves.
