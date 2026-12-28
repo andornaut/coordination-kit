@@ -500,7 +500,11 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
           : `unknown option ${optionName(args[0])}`;
     return usage(io, topic === "" ? null : topic, new Usage(problem));
   }
-  const formatted = { ...io, format: format ?? "text" };
+  const formatted = {
+    ...io,
+    format: format ?? "text",
+    rootGiven: Boolean(root ?? io.env.COORDINATION_KIT_ROOT),
+  };
   try {
     const resolved = resolveRoot(io, root, args);
     if (!ROOTLESS.test(found.command)) {

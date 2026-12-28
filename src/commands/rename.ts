@@ -17,6 +17,7 @@ import {
   unknownAddress,
 } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
+import { withProjectNames } from "../core/configuration/findWorkspace.ts";
 import {
   projectInstructionsPath,
   roleInstructionsPath,
@@ -28,6 +29,7 @@ import {
   type WorkspaceConfig,
 } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
+import type { LockHandle } from "../core/files/lock.ts";
 import type { Registry } from "../registry/schema.ts";
 import { sessionBase } from "../registry/sessions.ts";
 import { renameRegistry, writtenRegistry } from "../registry/store.ts";
@@ -55,6 +57,7 @@ import {
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { refuseTakenProjects } from "./namedWorkspace.ts";
 import { renameText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -119,7 +122,10 @@ function plan(config: WorkspaceConfig, store: Store, from: string, to: string): 
       : config.projects[project]?.roles.includes(name);
   if (!configured(from)) {
     // An interrupted rename leaves the configuration naming TO; FROM is renamed to nothing else.
-    const elsewhere = steps.some((step) => step.from === from && step.to !== to);
+    // A role step from a project ID is that of its only role, which `role add` named.
+    const elsewhere = steps.some(
+      (step) => step.kind === kind && step.from === from && step.to !== to,
+    );
     if (configured(to) && !elsewhere) {
       const roles =
         kind === "project"
@@ -397,7 +403,10 @@ export async function renameNames(
               [oldRole, ...(change.dropped ?? [])],
               newRole,
             );
-      return withUnchangedConfig(layout, configBytes, (raw, lock) => {
+      const apply = (raw: Record<string, unknown>, lock: LockHandle) => {
+        if (step.kind === "project" && !step.resumed) {
+          refuseTakenProjects([to], [layout.root], "choose another name");
+        }
         const next = step.resumed ? undefined : change.config(raw, step);
         const config = next === undefined ? layout.config : validateConfig(next, layout.configFile);
         const instructions = instructionsMove(layout, config, step);
@@ -446,7 +455,10 @@ export async function renameNames(
           to,
           workFiles,
         };
-      });
+      };
+      return withUnchangedConfig(layout, configBytes, (raw, lock) =>
+        withProjectNames(() => apply(raw, lock)),
+      );
     });
   });
   // The journal records the rename once the files name TO, from a store that reads them; a rerun

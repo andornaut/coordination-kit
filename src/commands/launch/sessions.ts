@@ -4,6 +4,7 @@ import { sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import { EFFORTS, type ModelConfig } from "../../core/configuration/launch.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import {
   causeText,
   type LaunchPorts,
@@ -27,6 +28,7 @@ import {
   verbFamily,
   wellFormed,
 } from "../args.ts";
+import { refuseTakenProjects } from "../namedWorkspace.ts";
 import { leadText } from "../sessionText.ts";
 import { coordinationOf } from "./coordination.ts";
 import {
@@ -118,6 +120,16 @@ export function sessionCommands(system: SystemPorts = {}) {
       ["[ADDRESS...]"],
       ({ ok }) => (ok ? undefined : "problems"),
     );
+  /** Refuse to start sessions whose addresses name roles of two workspaces. */
+  const refuseShared = (root: string, addresses: readonly string[]) => {
+    const { projects } = loadLayout(root).config;
+    const named = addresses.map((address) => address.split("/")[0]!);
+    refuseTakenProjects(
+      Object.keys(projects).filter((id) => named.length === 0 || named.includes(id)),
+      [root],
+      "rename the project in one of them with project rename",
+    );
+  };
   const stopRequest = (root: string, values: Values, addresses: readonly string[]) => ({
     ...explicitSelection(values, addresses),
     all: values.all === true,
@@ -148,9 +160,11 @@ export function sessionCommands(system: SystemPorts = {}) {
     sessionRegroup: sessions("session regroup", REGROUP_OPTIONS, (ports, root, values, addresses) =>
       runRegroup(ports, { ...explicitSelection(values, addresses), root }),
     ),
-    sessionRestart: sessions("session restart", STOP_OPTIONS, (ports, root, values, addresses) =>
-      runRestart(ports, stopRequest(root, values, addresses)),
-    ),
+    sessionRestart: sessions("session restart", STOP_OPTIONS, (ports, root, values, addresses) => {
+      const request = stopRequest(root, values, addresses);
+      refuseShared(root, addresses);
+      return runRestart(ports, request);
+    }),
     sessionStart: sessions("session start", START_OPTIONS, (ports, root, values, addresses) => {
       const selected = selection(values, addresses);
       const lead = values.lead === true;
@@ -162,6 +176,7 @@ export function sessionCommands(system: SystemPorts = {}) {
         throw new Usage("--model and --effort need --harness");
       }
       const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
+      refuseShared(root, addresses);
       return runStart(ports, { ...selected, choice, lead, root, trust });
     }),
     sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>

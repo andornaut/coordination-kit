@@ -72,8 +72,9 @@ Without `--root` and `COORDINATION_KIT_ROOT`, a command whose first argument nam
 `status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
 root above does not have it. `msg send --to` finds it also with a root given. The kit remembers each workspace that a command of the user
 ran in, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
-of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped. A project that several of them have
-is `project-ambiguous`, which `--root` settles.
+of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped. Only one of them
+may have a [project ID](configuration.md#projects-and-roles). A duplicate is `project-ambiguous`: `project rename` in one of them repairs
+it, and until then `--root` names the workspace for every command but `msg send`.
 
 No folder above the working directory is searched. A folder in a linked worktree means the same folder of
 that repository's primary checkout, so a command run in an item's worktree reads the primary checkout's
@@ -312,6 +313,7 @@ the command with which such an agent joins. An `action` is `create`, `update` or
 | `state-not-ignored`       | Git does not ignore a folder that the kit needs. The reason has the lines for `.gitignore`, which `init` never edits. |
 | `state-dir-tracked`       | Git tracks files of `.coordination-kit/`.                                                                             |
 | `project-root-conflict`   | The repository is a project of another workspace. Run [`project remove`](#project-remove) there first.                |
+| `name-taken`              | Another workspace has a project with the ID. Give another with `--project`.                                           |
 | `init-config-conflict`    | The options differ from the configuration, or it changed during the command.                                          |
 | `registry-without-config` | The state folder has a registry, but `coordination-kit.json` is gone.                                                 |
 | `path-conflict`           | A file or folder that the kit needs exists as something else.                                                         |
@@ -362,7 +364,8 @@ or the exit status.
 The [workspace link](configuration.md#one-workspace-per-project) of a project's checkout outside the root's must name this
 workspace: a missing or wrong one is `link-invalid`, which `init` repairs, one whose workspace cannot be read
 is `workspace-unknown`, and a checkout of two workspaces, or a project with its own `coordination-kit.json`, is
-`project-root-conflict`. Each role the project declares in
+`project-root-conflict`. A project ID that [another workspace](configuration.md#projects-and-roles) has too is `name-taken`, naming that
+workspace. Each role the project declares in
 `roles` needs its own [instructions](configuration.md#instructions): when its file or the root
 directory is missing, an `instructions-missing` problem; when its file is also a project's
 instructions, an `instructions-name-conflict` problem. Their `subject` and `path` locate the project
@@ -397,6 +400,7 @@ agent that you opened yourself, and `moved` is null without `--move`.
 - `project-root-conflict`: the project is in another workspace. Add `--move` to bring it over.
 - `project-id-unavailable`: another project has the ID, or the directory's name gives none. Add the project alone, with
   `--project`.
+- `name-taken`: another workspace has a project with the ID. Add the project alone, with `--project`.
 - `checkout-not-primary`: a PATH is not the top of a primary checkout.
 - `workspace-unknown`: the workspace that the checkout names cannot be read.
 
@@ -422,7 +426,7 @@ copied, unavailable, history, config, removedConfig, next, resumed}`.
 | `move-blocked`          | A project cannot leave alone, as when it shares a checkout with one that stays or `launch.delivery.notify` names it. |
 | `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.          |
 | `move-same-workspace`   | The projects are in this workspace already.                                                                          |
-| `name-taken`            | A project here has the ID or short name, or had it.                                                                  |
+| `name-taken`            | A project here has the ID or short name, or a third workspace has the ID.                                            |
 | `session-name-taken`    | A session here has the [key](#sessions) of one.                                                                      |
 | `item-taken`            | This store has a message, question or work item with the ID.                                                         |
 | `instructions-conflict` | Another instructions file is where one would be copied.                                                              |
@@ -588,7 +592,8 @@ never configured again.
   a [reserved address](configuration.md#projects-and-roles); `project-unknown` or `address-unknown`, `OLD` is not
   configured, or was renamed to another name; `name-taken` with `NEW` as `reason`, `NEW`
   is configured, is a former name or owned work records, questions, received messages or sessions
-  in the store, as a [removed](#project-remove) project did; `session-name-taken` with the
+  in the store, as a [removed](#project-remove) project did; `name-taken` with the folder, a project of another
+  workspace has the ID `NEW`; `session-name-taken` with the
   key as `reason`, a session at another address has the new [key](#sessions) of one; `session-running` with the
   sessions as `reason`, a session to rename is known to run or its state is unknown; `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
@@ -907,6 +912,9 @@ Without `--lead` no lead changes.
 `--model` and `--effort` choose the [model and effort](configuration.md#model-and-effort) of the sessions that this start
 creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
 on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
+
+A selected project whose ID [another workspace](configuration.md#projects-and-roles) has too is refused with `name-taken`,
+here and in [session restart](#session-restart).
 
 Without `ADDRESS` it takes every address, and also starts the delivery runner when the
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,

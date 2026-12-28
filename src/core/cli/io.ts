@@ -19,6 +19,8 @@ export interface Io {
   readonly entry?: string;
   /** The global `--format`; text without one. A command that prints one format ignores it. */
   readonly format?: OutputFormat;
+  /** Whether `--root` or COORDINATION_KIT_ROOT gave the root, which then must be a workspace. */
+  readonly rootGiven?: boolean;
 }
 
 /**

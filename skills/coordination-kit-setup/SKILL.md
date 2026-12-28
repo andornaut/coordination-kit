@@ -79,7 +79,9 @@ covers steps 4 and 5, but not folder trust or a remote repository.
 
 3. For each further project, `npx --no-install coordination-kit project add PATH`, with the same `--role` options. If it
    refuses with `project-root-conflict`, the project is in another workspace. Ask the user before you add `--move`, which
-   brings it over with its sessions, messages and work, and needs its sessions stopped.
+   brings it over with its sessions, messages and work, and needs its sessions stopped. If this or `init` refuses with
+   `name-taken`, another workspace has a project of that name: ask the user for another one, and give it with
+   `--project ID`.
 4. For a role of a project that is there, `npx --no-install coordination-kit role add PROJECT/ROLE`. The present role of
    a project without named roles is then called `main`, or as it was before
    its other roles were removed.

@@ -1,7 +1,8 @@
 // `check [PROJECT]`: read-only validation of every configured project, or of one. For each project
 // it checks work-file front matter and the topic summaries in the working tree. From a linked
 // worktree of a project's checkout, it reads that worktree. A project other than the root with its
-// own coordination-kit.json is a finding: a project belongs to exactly one root. So is a role the
+// own coordination-kit.json is a finding: a project belongs to exactly one root. So is a project ID
+// that another workspace of the user has. So is a role the
 // project declares in `roles` without its instructions file, or whose file is also a project's
 // instructions. So is a checkout outside the root's whose link does not name this workspace. So is
 // a checkout with several Git remotes, and one whose remote has no HEAD ref. A checkout without a
@@ -13,6 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 
 import type { Handler, Problem } from "../core/cli/io.ts";
 import { counted, fileSubject, problemCount, problemLine, textOf } from "../core/cli/text.ts";
+import { otherWorkspacesWith } from "../core/configuration/findWorkspace.ts";
 import {
   namedRole,
   projectInstructionsPath,
@@ -51,6 +53,16 @@ interface ProjectCheck {
   readonly checkout: string | null;
   readonly workItems: number;
 }
+
+/** A project whose ID another workspace has too, so that its addresses name two roles. */
+const nameFindings = (layout: Layout, { id }: Project): Finding[] =>
+  otherWorkspacesWith(id, layout.root).map((root) => ({
+    code: "name-taken",
+    message:
+      `another workspace has a project of this name, ${root}: ` +
+      `rename one with project rename ${id} NEW`,
+    path: ".",
+  }));
 
 /**
  * A project other than the root that is a root of its own: a coordination-kit.json in its directory
@@ -209,6 +221,7 @@ function checkProject(
   readonly warnings: readonly (Finding | SummaryWarning)[];
 } {
   const layoutFindings = [
+    ...nameFindings(layout, project),
     ...rootConflicts(layout, project),
     ...linkFindings(layout, project),
     ...instructionsFindings(layout, project),

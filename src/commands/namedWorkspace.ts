@@ -7,23 +7,57 @@ import { slugProblem } from "../core/address.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import {
   hasProject,
+  isUnreadable,
+  otherWorkspacesWith,
   ProjectAmbiguous,
+  unreadableWorkspaces,
   workspaceWith,
 } from "../core/configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME } from "../core/configuration/layout.ts";
 import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 
-/** The root of the one workspace that has `project`, or null; `project-ambiguous` for several. */
-export function workspaceNamed(project: string): string | null {
+/**
+ * The root of the one workspace that has `project`, or null; `project-ambiguous` for several. The
+ * one at `own` counts without a record.
+ */
+export function workspaceNamed(project: string, own?: string): string | null {
   try {
-    return workspaceWith(project);
+    return workspaceWith(project, own);
   } catch (error) {
     if (error instanceof ProjectAmbiguous) {
-      const reason = `${error.message}; name the workspace with --root`;
+      const reason = `run project rename ${project} NEW in one of the workspaces; ${error.message}`;
       throw new ReasonedStoreError("project-ambiguous", reasonLine(reason));
     }
     throw error;
   }
+}
+
+/**
+ * Refuse project IDs that a workspace other than those at `own` has; `advice` says what to do. Call
+ * it before the first write, under `withProjectNames`.
+ */
+export function refuseTakenProjects(
+  projects: readonly string[],
+  own: readonly string[],
+  advice: string,
+): void {
+  for (const project of projects) {
+    const [other] = otherWorkspacesWith(project, ...own);
+    if (other !== undefined) {
+      throw new ReasonedStoreError(
+        "name-taken",
+        reasonLine(`${advice}; another workspace has a project ${project}: ${other}`),
+      );
+    }
+  }
+}
+
+/** The workspaces whose file cannot be read, so that they may have a project too, or null. */
+export function unreadableNote(): string | null {
+  const roots = unreadableWorkspaces();
+  return roots.length === 0
+    ? null
+    : `${CONFIG_FILE_NAME} cannot be read, so its projects are unknown, in ${roots.join(", ")}`;
 }
 
 /** The refusal of a command that runs outside any workspace and names a project that none has. */
@@ -31,7 +65,12 @@ export function projectNowhere(code: string, project: string): ReasonedStoreErro
   return new ReasonedStoreError(
     code,
     reasonLine(
-      `no workspace that this user has used has a project ${project}; name it with --root`,
+      [
+        `no workspace that this user has used has a project ${project}; name it with --root`,
+        unreadableNote() ?? [],
+      ]
+        .flat()
+        .join("; "),
     ),
   );
 }
@@ -59,11 +98,12 @@ function namedProject({ forms, options }: CommandSpec, args: readonly string[]):
 
 /**
  * The root for a command that was given none: OWN, that of the working directory, unless the command
- * names a project that only another workspace has.
+ * names a project that only another workspace has. An own configuration that cannot be read may
+ * have it, so the command reports that.
  */
 export function rootNamed(own: string, spec: CommandSpec, args: readonly string[]): string {
   const project = namedProject(spec, args);
-  if (project === null || hasProject(own, project)) {
+  if (project === null || hasProject(own, project) || isUnreadable(own)) {
     return own;
   }
   const found = workspaceNamed(project);

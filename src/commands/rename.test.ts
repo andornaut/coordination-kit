@@ -9,6 +9,7 @@ import { connectionPath, sessionWakeFiles, wakeFilePath } from "../adapters/shar
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
+import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
@@ -422,6 +423,62 @@ describe("rename sequences and races", () => {
       '{"error":"project-unknown","reason":"there is no project art-kit; session list prints the projects"}\n',
     );
   });
+
+  it.each([
+    ["after the configuration", "renameRegistry", "before"],
+    ["after the registry", "renameRegistry", "after"],
+    ["before the journal", "append", "before"],
+    ["after the journal", "append", "after"],
+  ] as const)(
+    "finishes a rename of a project with a former only role, stopped %s",
+    async (_place, write, when) => {
+      const { layout, operator, read, root } = setup();
+      registerSessions(layout, [
+        { address: "art-kit", conversation: "00000000-0000-4000-8000-0000000000f8" },
+      ]);
+      expect((await operator("msg", "send", "--to", "art-kit", "--body", "Old.")).code).toBe(
+        EXIT_OK,
+      );
+      const added = await operator("role", "add", "art-kit/paint");
+      expect(added.code, added.err).toBe(EXIT_OK);
+      const stopped = (real: () => void): never => {
+        if (when === "after") {
+          real();
+        }
+        throw new Error("stopped");
+      };
+      const { renameRegistry } = registryStore;
+      const { append } = Store.prototype;
+      const spy =
+        write === "append"
+          ? vi.spyOn(Store.prototype, "append").mockImplementation(function (this: Store, event) {
+              return stopped(() => append.call(this, event));
+            })
+          : vi
+              .spyOn(registryStore, "renameRegistry")
+              .mockImplementation((...args) => stopped(() => renameRegistry(...args)));
+      try {
+        expect((await operator(...rename("art-kit", "brush-kit"))).err).toContain("stopped");
+      } finally {
+        spy.mockRestore();
+      }
+      const resumed = await operator(...rename("art-kit", "brush-kit"));
+      expect(resumed.code, resumed.err).toBe(EXIT_OK);
+      expect(resumed.json).toMatchObject({ resumed: true });
+      read((store) => {
+        expect(store.index.rows("messages").map((row) => row.to_address)).toEqual([
+          "brush-kit/main",
+        ]);
+        expect(store.renameSteps().map(({ from, to }) => [from, to])).toEqual([
+          ["art-kit", "art-kit/main"],
+          ["art-kit", "brush-kit"],
+        ]);
+      });
+      const { sessions } = readRegistry(loadLayout(root));
+      expect(sessions.map(({ address }) => address)).toContain("brush-kit/main");
+      expect((await operator("session", "list")).code).toBe(EXIT_OK);
+    },
+  );
 
   it("exits 1 with config-conflict when the configuration changes before the lock", async () => {
     const { configFile, layout, operator } = setup();

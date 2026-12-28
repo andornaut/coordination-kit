@@ -61,7 +61,10 @@ several remotes with `remote-ambiguous`.
 
 ## Projects and roles
 
-A project has its own work files. Its key in `projects` is the project ID. The
+A project has its own work files. Its key in `projects` is the project ID, which is unique among the
+[workspaces of the user](commands.md#root) on the machine, and so is every address. `init`, `project add` and
+`project rename` refuse an ID that another workspace has with `name-taken`. When a clone or an edit by hand brings a duplicate,
+`check` reports it, `session start` and `session restart` refuse, and `project rename` in one of the workspaces repairs it. The
 [model](../design/architecture.md#model) shows how projects, roles and sessions relate.
 
 - `path` (required): the project's directory relative to the root, inside some Git checkout. Several

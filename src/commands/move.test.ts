@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+import { rememberWorkspace } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   coordinatorConfig,
@@ -281,6 +282,53 @@ const edit = (root: string, change: (raw: ReturnType<typeof config>) => void) =>
 };
 
 describe("moving projects refusals", () => {
+  it("refuses a project ID of a third workspace, but not that of the source, also when repeated", async () => {
+    vi.stubEnv("XDG_STATE_HOME", scratchDirectory("user-state-"));
+    const { base, hub, old } = workspaces();
+    const third = join(base, "third");
+    repository(third);
+    writeFixtureJson(join(third, "coordination-kit.json"), {
+      projects: { "art-kit": { path: "." } },
+      schema: 4,
+    });
+    for (const root of [old, hub, third]) {
+      rememberWorkspace(root);
+    }
+    const before = state(old, hub);
+    await expect(move(old, hub, ["art-kit"])).rejects.toMatchObject({
+      code: "name-taken",
+      reason: expect.stringContaining(`another workspace has a project art-kit: ${third}`),
+    });
+    expect(state(old, hub)).toEqual(before);
+
+    const stop = (step: string) => {
+      if (step === "target configuration") {
+        throw new Error("stopped");
+      }
+    };
+    await expect(move(old, hub, [GAME], { wrote: stop })).rejects.toThrow("stopped");
+    expect(await move(old, hub, [GAME])).toMatchObject({ projects: [{ project: GAME }] });
+  });
+
+  it("refuses the ID of a checkout without a workspace before it moves another", async () => {
+    vi.stubEnv("XDG_STATE_HOME", scratchDirectory("user-state-"));
+    const { base, game, hub, old } = workspaces();
+    const third = join(base, "elsewhere", "paint");
+    const paint = join(base, "paint");
+    repository(third);
+    repository(paint);
+    writeFixtureJson(join(third, "coordination-kit.json"), {
+      projects: { paint: { path: "." } },
+      schema: 4,
+    });
+    rememberWorkspace(third);
+    await ok(at(old)("init"));
+    const before = state(old, hub);
+    const { err } = await at(hub)("project", "add", game, paint, "--move");
+    expect(err).toContain('"error":"name-taken"');
+    expect(state(old, hub)).toEqual(before);
+  });
+
   type Roots = ReturnType<typeof workspaces>;
   it.each<[string, string, (roots: Roots) => Promise<unknown> | void]>([
     [

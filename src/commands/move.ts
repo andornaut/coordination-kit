@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress, sessionLabel } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
+import { withProjectNames } from "../core/configuration/findWorkspace.ts";
 import {
   projectInstructionsPath,
   roleInstructionsPath,
@@ -74,6 +75,7 @@ import {
   StoreError,
 } from "../store/types.ts";
 import { withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { refuseTakenProjects } from "./namedWorkspace.ts";
 import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./setup/checkouts.ts";
 
 type Raw = Record<string, unknown>;
@@ -222,8 +224,20 @@ const withEntries = (raw: Raw, entries: MovePlan["entries"]): Raw => ({
   projects: { ...(raw.projects as Raw), ...entries },
 });
 
-/** Refuse a project ID, short name or session that the target has. */
-function checkNames(target: Side, { entries, sessions }: Pick<MovePlan, "entries" | "sessions">) {
+/**
+ * Refuse a project ID, short name or session that the target has, and a project ID of a third
+ * workspace.
+ */
+function checkNames(
+  source: Side,
+  target: Side,
+  { entries, sessions }: Pick<MovePlan, "entries" | "sessions">,
+) {
+  refuseTakenProjects(
+    Object.keys(entries),
+    [source.root, target.root],
+    "rename the project in one of them first",
+  );
   const project = Object.keys(entries).find((id) =>
     Object.hasOwn(target.layout.config.projects, id),
   );
@@ -261,7 +275,7 @@ function planMove(
   checkSeparable(git, source, projects);
   const move = { from: source.root, id: randomUUID() as string, projects };
   const moved = { ...movedEntries(source, target, projects), sessions };
-  checkNames(target, moved);
+  checkNames(source, target, moved);
   const items = openMovedItems(source.store, target.store, move, sessions);
   const taken = takenItem(target.store, items);
   if (taken !== undefined) {
@@ -563,11 +577,13 @@ export async function moveProjects(
         { layout: source, root: sourceRoot, store },
         { layout: target, root: targetRoot, store: targetStore },
         (one, two) =>
-          applyMove(
-            context,
-            { source: one, target: two },
-            { actor, pending, projects, registry, sessions },
-            wrote,
+          withProjectNames(() =>
+            applyMove(
+              context,
+              { source: one, target: two },
+              { actor, pending, projects, registry, sessions },
+              wrote,
+            ),
           ),
       );
     }),

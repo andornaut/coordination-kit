@@ -1,10 +1,19 @@
 // The workspaces on this machine. Each command that runs in a workspace records its folder, one file
 // each, in the user's state directory, so an address finds its workspace from any folder. Nothing
-// else follows from being recorded: it grants no trust.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+// else follows from being recorded: it grants no trust. A project ID is unique among them, so that an
+// address names one role on the machine.
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
 import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
 import { CONFIG_FILE_NAME } from "./layout.ts";
@@ -28,13 +37,18 @@ export const userStateDirectory = (): string =>
 
 const recordsDirectory = (): string => join(userStateDirectory(), "workspaces");
 
-/** Record the workspace at `root`, a real path. A state directory that cannot be written is no error. */
-export function rememberWorkspace(root: string): void {
-  const directory = recordsDirectory();
-  const path = join(directory, sha256Hex(root).slice(0, 16));
+const recordFile = (root: string): string => join(recordsDirectory(), sha256Hex(root).slice(0, 16));
+
+/** Record the workspace at `folder`. A state directory that cannot be written is no error. */
+export function rememberWorkspace(folder: string): void {
   try {
-    if (!existsSync(path) && existsSync(join(root, CONFIG_FILE_NAME))) {
-      mkdirSync(directory, { mode: 0o700, recursive: true });
+    if (!existsSync(join(folder, CONFIG_FILE_NAME))) {
+      return;
+    }
+    const root = realpathSync(folder);
+    const path = recordFile(root);
+    if (!existsSync(path)) {
+      mkdirSync(recordsDirectory(), { mode: 0o700, recursive: true });
       writeFileSync(path, `${root}\n`, { mode: 0o600 });
     }
   } catch {
@@ -42,31 +56,64 @@ export function rememberWorkspace(root: string): void {
   }
 }
 
-/** The IDs of the projects of the workspace at `root`, none when its file cannot be read. */
-function projectsAt(root: string): readonly string[] {
+/** Whether the user has used a workspace at `root`, a real path. */
+export const isRecorded = (root: string): boolean => existsSync(recordFile(root));
+
+/**
+ * The IDs of the projects of the workspace at `root`: none without a configuration there, and null
+ * when it cannot be read.
+ */
+function projectsAt(root: string): readonly string[] | null {
   try {
     const config: unknown = JSON.parse(readFileSync(join(root, CONFIG_FILE_NAME), "utf8"));
-    return isRecord(config) && isRecord(config.projects) ? Object.keys(config.projects) : [];
-  } catch {
-    return [];
+    return isRecord(config) && isRecord(config.projects) ? Object.keys(config.projects) : null;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR" ? [] : null;
   }
 }
 
-/** The recorded workspaces that still have projects, in order. */
+/** The real path of `root`, or `root` itself without one. */
+function realRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch {
+    return root;
+  }
+}
+
+/** The recorded workspaces that still have a configuration with projects, or an unreadable one. */
 export function workspaceRoots(): string[] {
   const directory = recordsDirectory();
   if (!existsSync(directory)) {
     return [];
   }
-  return readdirSync(directory)
+  const roots = readdirSync(directory)
     .map((name) => readFileSync(join(directory, name), "utf8").trimEnd())
-    .filter((root) => isAbsolute(root) && projectsAt(root).length > 0)
-    .sort();
+    .filter((root) => isAbsolute(root) && projectsAt(root)?.length !== 0)
+    .map(realRoot);
+  return [...new Set(roots)].sort();
 }
 
-/** The root of the one workspace that has `project`, or null. */
-export function workspaceWith(project: string): string | null {
-  const roots = workspaceRoots().filter((root) => projectsAt(root).includes(project));
+/** The recorded workspaces whose projects are unknown, because their file cannot be read. */
+export const unreadableWorkspaces = (): string[] =>
+  workspaceRoots().filter((root) => projectsAt(root) === null);
+
+/** The recorded workspaces other than those at `own` that have `project`. */
+export function otherWorkspacesWith(project: string, ...own: readonly string[]): string[] {
+  const except = new Set(own.map(realRoot));
+  return workspaceRoots().filter((root) => !except.has(root) && hasProject(root, project));
+}
+
+/**
+ * The root of the one workspace that has `project`, or null. The one at `own` counts without a
+ * record.
+ */
+export function workspaceWith(project: string, own?: string): string | null {
+  const roots =
+    own !== undefined && hasProject(own, project)
+      ? [realRoot(own), ...otherWorkspacesWith(project, own)].sort()
+      : otherWorkspacesWith(project);
   if (roots.length > 1) {
     throw new ProjectAmbiguous(project, roots);
   }
@@ -75,4 +122,29 @@ export function workspaceWith(project: string): string | null {
 
 /** Whether the workspace at `root` has `project`. */
 export const hasProject = (root: string, project: string): boolean =>
-  projectsAt(root).includes(project);
+  projectsAt(root)?.includes(project) === true;
+
+/** Whether the workspace at `root` has a configuration that cannot be read. */
+export const isUnreadable = (root: string): boolean => projectsAt(root) === null;
+
+/**
+ * Run `change`, which checks and writes project IDs, while no other command of the user does. Take
+ * every other lock first. A state directory that cannot be written is no error: then nothing
+ * excludes the other commands.
+ */
+export function withProjectNames<T>(change: () => T): T {
+  let lock: LockHandle | undefined;
+  try {
+    mkdirSync(userStateDirectory(), { mode: 0o700, recursive: true });
+    lock = holdLock(join(userStateDirectory(), "projects.lock"), { timeoutSeconds: 30 });
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      throw error;
+    }
+  }
+  try {
+    return change();
+  } finally {
+    lock?.release();
+  }
+}

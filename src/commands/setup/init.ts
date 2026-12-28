@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import { rememberWorkspace, withProjectNames } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   loadLayout,
@@ -22,6 +23,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, refuseBlankValues, text, Usage, type Values } from "../args.ts";
 import { configText } from "../configEdit.ts";
+import { refuseTakenProjects } from "../namedWorkspace.ts";
 import { applyCheckout, checkoutPlan } from "./checkouts.ts";
 import { initText, writtenPaths } from "./initText.ts";
 import { type InitPorts, lastingEntry, npmInstall, pinning } from "./pin.ts";
@@ -147,6 +149,11 @@ function initProject(
   const requested = proposedConfig(values, repo, configured);
   checkInit(configured, requested);
   scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
+  const refuseTaken = () =>
+    refuseTakenProjects([requested.config.project.id], [repo], "choose an ID with --project ID");
+  if (configured === undefined) {
+    refuseTaken();
+  }
   // Refuse known conflicts before creating the lock. The call under it re-reads pin state.
   pinning(io, git, repo, ports);
   return withInitLock(repo, (varDir) => {
@@ -163,7 +170,11 @@ function initProject(
     const kit = pinning(io, git, repo, ports)();
     const config = existing ?? requested.config;
     if (existing === undefined) {
-      writeDurable(configFile, configText(requested.source), { exclusive: true, mode: 0o644 });
+      withProjectNames(() => {
+        refuseTaken();
+        writeDurable(configFile, configText(requested.source), { exclusive: true, mode: 0o644 });
+        rememberWorkspace(repo);
+      });
     }
     const layout = loadLayout(repo);
     const registry = readRegistry(layout);

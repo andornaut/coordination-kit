@@ -4,19 +4,21 @@
 // writes into that root's store and attempts the wake there, under its registry and pause.
 import { isUtf8 } from "node:buffer";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
 import { commandRoot, rootAt } from "../../core/cli/root.ts";
-import { hasProject, workspaceRoots } from "../../core/configuration/findWorkspace.ts";
+import { hasProject, isRecorded, workspaceRoots } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   ConfigInvalid,
   ConfigMissing,
   type Layout,
   loadLayout,
+  STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
+import { linkedWorkspace } from "../../core/configuration/workspaceLink.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
@@ -54,7 +56,8 @@ import {
   type Values,
   wellFormed,
 } from "../args.ts";
-import { projectNowhere, workspaceNamed } from "../namedWorkspace.ts";
+import { exists } from "../configEdit.ts";
+import { projectNowhere, unreadableNote, workspaceNamed } from "../namedWorkspace.ts";
 import { sessionLookup } from "../sessionLookup.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
 import { closeText, historyText, messageListText, sendText, showText } from "./messageText.ts";
@@ -200,31 +203,55 @@ export function workspaceLayout(env: NodeJS.ProcessEnv, path: string): Layout {
   }
 }
 
-interface OwnRoot {
-  readonly root: string;
-  /** Null when this version cannot read the root. */
-  readonly layout: Layout | null;
+/**
+ * The workspace that `folder`, a real path without a configuration of its own, is or was in, or
+ * null: the nearest one at or above it, or the one that the link of a checkout there names.
+ */
+function enclosingWorkspace(folder: string): string | null {
+  for (let at = folder; ; at = dirname(at)) {
+    if (exists(join(at, CONFIG_FILE_NAME))) {
+      return at;
+    }
+    const linked = linkedWorkspace(at);
+    if (linked !== null) {
+      return linked;
+    }
+    // A move that took every project away leaves its state, and no workspace, behind.
+    const state = join(at, STATE_DIR_NAME);
+    if (exists(state) && isRecorded(at) && !exists(join(state, "moved", CONFIG_FILE_NAME))) {
+      return at;
+    }
+    if (at === dirname(at)) {
+      return null;
+    }
+  }
 }
 
-/** The caller's own root, or null without one. */
-function ownRoot(root: string): OwnRoot | null {
-  let path: string;
+/**
+ * The caller's own workspace, or null outside one. A root that was given, or that the working
+ * directory lies in, and that cannot be read is an error: its projects are unknown, so an address
+ * could find the project of another workspace instead.
+ */
+function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
   try {
-    path = realpathSync(root);
-  } catch {
-    return null;
-  }
-  try {
-    return { layout: loadLayout(path), root: path };
+    return workspaceLayout(io.env, root);
   } catch (error) {
-    return error instanceof ConfigMissing ? null : { layout: null, root: path };
+    const missing = error instanceof StoreError && error.code === "workspace-missing";
+    if (io.rootGiven === true || !missing) {
+      throw error;
+    }
   }
+  const around = enclosingWorkspace(realpathSync(root));
+  if (around !== null) {
+    workspaceLayout(io.env, around);
+  }
+  return null;
 }
 
 /** The layout of each root that can know the caller: its own, the working directory's, any other. */
-function* callerLayouts(io: Parameters<Handler>[0], own: OwnRoot | null): Generator<Layout> {
-  if (own?.layout) {
-    yield own.layout;
+function* callerLayouts(io: Parameters<Handler>[0], own: Layout | null): Generator<Layout> {
+  if (own !== null) {
+    yield own;
   }
   for (const root of [() => [commandRoot({ cwd: io.cwd, env: {} }, undefined)], workspaceRoots]) {
     let paths: string[] = [];
@@ -248,9 +275,9 @@ function* callerLayouts(io: Parameters<Handler>[0], own: OwnRoot | null): Genera
  * session's role in the root that has it, or a session without a known role when none does, so that
  * the message never reads as the user's.
  */
-function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
+function origin(io: Parameters<Handler>[0], own: Layout | null): Origin | "operator" {
   try {
-    if (sessionOf(io.env, own?.layout ?? undefined) === null) {
+    if (sessionOf(io.env, own ?? undefined) === null) {
       return "operator";
     }
   } catch {
@@ -309,16 +336,12 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
 }
 
 /**
- * The root of the project of the address `to` when it is not the own one; null for the own one, or
- * when no workspace has the project, which the own root then reports.
+ * The root of `project` when it is not the own one; null for the own one, or when no workspace has
+ * the project, which the own root then reports.
  */
-function otherRoot(own: OwnRoot | null, to: string): string | null {
-  const { project } = parseAddress(to);
-  if (own !== null && hasProject(own.root, project)) {
-    return null;
-  }
-  const found = workspaceNamed(project);
-  if (found === null && own === null) {
+function otherRoot(own: Layout | null, project: string): string | null {
+  const found = workspaceNamed(project, own?.root);
+  if (found === null && (own === null || unreadableNote() !== null)) {
     throw projectNowhere("recipient-unknown", project);
   }
   return found === own?.root ? null : found;
@@ -357,8 +380,15 @@ export const msgSend: Handler = async (io, root, args) => {
       text = bytes.toString("utf8");
     }
     const body = text!;
-    const own = ownRoot(root);
-    const there = request.own ? null : otherRoot(own, request.target.to);
+    const own = ownLayout(io, root);
+    const { to } = request.target;
+    const project = to.includes(":") ? to.slice(0, to.indexOf(":")) : parseAddress(to).project;
+    let there: string | null = null;
+    if (!request.own) {
+      there = otherRoot(own, project);
+    } else if (own !== null && hasProject(own.root, project)) {
+      workspaceNamed(project, own.root);
+    }
     if (there !== null) {
       const layout = workspaceLayout(io.env, there);
       const from = origin(io, own);
@@ -375,6 +405,10 @@ export const msgSend: Handler = async (io, root, args) => {
           },
         );
         print(io, result, (sent) => sendText(sent, sessionLookup(there)));
+        const note = unreadableNote();
+        if (note !== null) {
+          io.err(`coordination-kit: warning: ${note}\n`);
+        }
         return EXIT_OK;
       } catch (error) {
         throw fromWorkspace(there, error);

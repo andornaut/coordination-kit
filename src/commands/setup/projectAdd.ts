@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { command } from "../../core/cli/command.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { textOf } from "../../core/cli/text.ts";
+import { withProjectNames } from "../../core/configuration/findWorkspace.ts";
 import {
   type Layout,
   loadLayout,
@@ -23,6 +24,7 @@ import { callerIn, rootCaller } from "../../store/sessions/identity.ts";
 import { Usage, type Values } from "../args.ts";
 import { withUnchangedConfig, writeConfig } from "../configEdit.ts";
 import { interruptedMove, type MoveOutput, moveProjects, projectsAt } from "../move.ts";
+import { refuseTakenProjects } from "../namedWorkspace.ts";
 import type { SessionLookup } from "../sessionLookup.ts";
 import { moveCommit, moveText } from "../sessionText.ts";
 import { storeVerb } from "../store/context.ts";
@@ -103,6 +105,8 @@ function planFiles(
   };
 }
 
+const TAKEN = "add the project alone with --project ID and an unused ID";
+
 /** Apply `project add PATH...`. */
 function addProjects(
   context: StoreServiceContext & { readonly cwd: string },
@@ -141,12 +145,16 @@ function addProjects(
   const next = { ...raw, projects };
   const config = validated(next, added[0]!.project, values);
   const write = planFiles(context, config, added);
-  const { commit, files } = withUnchangedConfig(layout, before, () => {
-    const written = write();
-    writeConfig(layout, next);
-    return written;
-  });
-  const names = added.map(({ project }) => project).join(" ");
+  const ids = added.map(({ project }) => project);
+  const { commit, files } = withUnchangedConfig(layout, before, () =>
+    withProjectNames(() => {
+      refuseTakenProjects(ids, [root], TAKEN);
+      const written = write();
+      writeConfig(layout, next);
+      return written;
+    }),
+  );
+  const names = ids.join(" ");
   return {
     ...report,
     commit: [report.config, ...commit],
@@ -220,6 +228,12 @@ async function bringProjects(
     moved = await moving(interrupted.source, interrupted.projects);
   } else if (other !== null) {
     const source = loadLayout(other);
+    // The checkouts that come from no workspace are added after the move, so refuse them before it.
+    const raw = JSON.parse(readFileSync(layout.configFile, "utf8")) as Json;
+    const fresh = checkouts.filter((path) => workspaceOf(path) !== other);
+    const { results } = planProjects(root, { config: layout.config, raw }, fresh, {});
+    const ids = results.filter(({ duplicate }) => !duplicate).map(({ project }) => project);
+    refuseTakenProjects(ids, [root], TAKEN);
     moved = await moving(source, projectsAt(other, source.config.projects, checkouts));
   }
   if (moved === null) {

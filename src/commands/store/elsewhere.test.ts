@@ -1,6 +1,15 @@
 // Addresses of another workspace: where a command finds them, and who a message is from there.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -10,7 +19,8 @@ import { readWakeFile, wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { ELSEWHERE, OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
 import { rememberWorkspace } from "../../core/configuration/findWorkspace.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
+import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { writeLink } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory, writeFixtureJson } from "../../core/testFixtures.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { storeFixture, TECH, withStore } from "../../store/testStore.ts";
@@ -56,6 +66,10 @@ function workspaces() {
   const outside = realpathSync(scratchDirectory("coordination-kit-outside-"));
   return { here, hereRoot: realpathSync(here.root), outside, parent, there };
 }
+
+/** How many messages the store of `layout` has. */
+const messages = (layout: Layout): number =>
+  withStore(layout, (store) => store.events({ kinds: ["msg.sent"] }).length);
 
 const sent = (...rest: string[]) => ["msg", "send", ...rest, "--body", "Ready."];
 
@@ -147,12 +161,112 @@ describe("msg send to another workspace", () => {
     expect((await shell(...sent("--to", "depot"))).err).toBe(
       `${JSON.stringify({
         error: "project-ambiguous",
-        reason: `several workspaces have a project depot: ${there.root}, ${twin.root}; name the workspace with --root`,
+        reason:
+          "run project rename depot NEW in one of the workspaces; " +
+          `several workspaces have a project depot: ${there.root}, ${twin.root}`,
       })}\n`,
     );
-    const named = await cliAt(twin.root, outside, { HOME })(...sent("--to", "depot"));
-    expect(named.code, named.err).toBe(EXIT_OK);
-    expect(existsSync(join(twin.root, ".coordination-kit", "coordination"))).toBe(true);
+  });
+
+  it("refuses a name of two workspaces from inside one of them, where commands still read", async () => {
+    const { outside, parent, there } = workspaces();
+    const twin = workspace(parent, "twin");
+    const runs = [
+      runCli(twin.root, { HOME }, ["--format=json", ...sent("--to", "depot/yard")]),
+      runCli(twin.root, claude(DESK), ["--format=json", ...sent("--to", "depot")]),
+      cliAt(twin.root, outside, { HOME })(...sent("--to", "depot")),
+      cliAt(twin.root, outside, { HOME })(...sent("--to", "depot", "--from", "depot/yard")),
+    ];
+    for (const { code, err } of await Promise.all(runs)) {
+      expect(code).toBe(EXIT_REFUSED);
+      expect(err).toContain('"error":"project-ambiguous"');
+    }
+    expect(messages(there.layout) + messages(twin.layout)).toBe(0);
+    const listed = await runCli(twin.root, { HOME }, ["session", "list", "depot"]);
+    expect(listed.code, listed.err).toBe(EXIT_OK);
+  });
+
+  it("counts an own workspace that has no record", async () => {
+    const { parent, there } = workspaces();
+    const twin = workspace(parent, "twin");
+    known(there.root);
+    // The state directory cannot be written, as in a sandbox, so the command records nothing.
+    const records = join(process.env.XDG_STATE_HOME!, "coordination-kit/workspaces");
+    chmodSync(records, 0o500);
+    const { err } = await runCli(twin.root, { HOME }, ["--format=json", ...sent("--to", "depot")]);
+    chmodSync(records, 0o700);
+    expect(err).toContain('"error":"project-ambiguous"');
+  });
+
+  it.each([
+    ["broken", "workspace-unreadable", (file: string) => writeFileSync(file, "{")],
+    ["gone", "workspace-missing", (file: string) => rmSync(file)],
+  ])("sends nothing from a workspace whose configuration is %s", async (_state, error, damage) => {
+    const { outside, parent, there } = workspaces();
+    const twin = workspace(parent, "twin");
+    const below = join(twin.root, "src");
+    mkdirSync(below);
+    const checkout = join(parent, "checkout");
+    mkdirSync(join(checkout, ".git"), { recursive: true });
+    writeLink(checkout, twin.root);
+    damage(join(twin.root, "coordination-kit.json"));
+    const send = ["--format=json", ...sent("--to", "depot")];
+    const runs = [
+      runCli(twin.root, { HOME }, send),
+      runCli(below, { HOME }, send),
+      runCli(outside, { HOME }, ["--root", twin.root, ...send]),
+      runCli(outside, { COORDINATION_KIT_ROOT: twin.root, HOME }, send),
+    ];
+    for (const { code, err } of await Promise.all(runs)) {
+      expect(code).toBe(EXIT_REFUSED);
+      expect(err).toContain(`"error":"${error}"`);
+    }
+    expect((await runCli(checkout, { HOME }, send)).code).not.toBe(EXIT_OK);
+    expect(messages(there.layout)).toBe(0);
+  });
+
+  it("reads no other workspace for a command inside one whose configuration is broken", async () => {
+    const { parent } = workspaces();
+    const twin = workspace(parent, "twin");
+    writeFileSync(join(twin.root, "coordination-kit.json"), "{");
+    expect((await runCli(twin.root, { HOME }, ["session", "list", "depot"])).code).not.toBe(
+      EXIT_OK,
+    );
+  });
+
+  it("refuses a root that is given and is no workspace, and sends from a workspace's old folder", async () => {
+    const { outside, there } = workspaces();
+    const given = await cliAt(outside, outside, { HOME })(...sent("--to", "depot"));
+    expect(given.err).toContain('"error":"workspace-missing"');
+    // Every project of the folder's workspace moved away.
+    const left = realpathSync(storeFixture().root);
+    rememberWorkspace(left);
+    mkdirSync(join(left, ".coordination-kit", "moved"), { recursive: true });
+    const file = "coordination-kit.json";
+    renameSync(join(left, file), join(left, ".coordination-kit", "moved", file));
+    const sentThere = await runCli(left, { HOME }, sent("--to", "depot"));
+    expect(sentThere.code, sentThere.err).toBe(EXIT_OK);
+    expect(messages(there.layout)).toBe(1);
+  });
+
+  it("names the workspaces that it cannot read", async () => {
+    const { hereRoot, outside, parent } = workspaces();
+    const broken = join(parent, "broken");
+    mkdirSync(broken);
+    writeFileSync(join(broken, "coordination-kit.json"), "{");
+    rememberWorkspace(broken);
+    const note = `coordination-kit.json cannot be read, so its projects are unknown, in ${broken}`;
+    const delivered = await runCli(outside, { HOME }, sent("--to", "depot"));
+    expect(delivered).toMatchObject({
+      code: EXIT_OK,
+      err: `coordination-kit: warning: ${note}\n`,
+    });
+    for (const cwd of [outside, hereRoot]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err } = await runCli(cwd, { HOME }, sent("--to", "nobody"));
+      expect(code).toBe(EXIT_REFUSED);
+      expect(err).toContain(note);
+    }
   });
 
   it("refuses a workspace that this version cannot read", async () => {

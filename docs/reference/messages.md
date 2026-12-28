@@ -49,8 +49,8 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 
 An address of a project that the sender's root does not have finds its [workspace](commands.md#root) by itself.
 `msg send --to ADDRESS` then stores the message in the store of that root, on the same machine, and attempts the wake
-there under that root's registry and [wake pause](commands.md#wake-pause). Nothing checks the sender. With `--root PATH`
-it goes to the workspace at PATH, also when several have the project.
+there under that root's registry and [wake pause](commands.md#wake-pause). Nothing checks the sender. A project
+that several workspaces have is `project-ambiguous`, also from inside one of them or with `--root`.
 
 - From a registered session, the sender is the role and root that the session has, whatever root the command names: the
   target stores `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
@@ -58,9 +58,12 @@ it goes to the workspace at PATH, also when several have the project.
   `From: ADDRESS (HARNESS) in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
-- A send is never refused for its sender. A session whose role cannot be found, also because the registry or
-  configuration of its own root is unreadable, sends as a
+- A session whose role cannot be found, also because the registry of its own root is unreadable, sends as a
   [session without a role](#sessions-without-a-role).
+- A root that `--root` or `COORDINATION_KIT_ROOT` gives, or that the working directory lies in, must have a configuration
+  that can be read, else the send is `workspace-missing` or `workspace-unreadable`: the address could be of that root.
+- When the configuration of some other recorded workspace cannot be read, a send to another workspace prints a warning
+  that names it on stderr, and the refusal of an address that none has names it too.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
   by the root's resolved path. With `--from`, a `PROJECT:WORK_ID` recipient or a `work` link the address must be of the
   sender's root.
@@ -139,7 +142,8 @@ The refusal codes for exit 3 include:
 | `body-secret`                | The body matches a secret shape.                                          |
 | `link-invalid`               | A link kind or reference is malformed.                                    |
 | `registry-role-unconfigured` | The registry has an address the configuration no longer declares.         |
-| `project-ambiguous`          | Several workspaces have the project of `--to`; name one with `--root`.    |
+| `project-ambiguous`          | Several workspaces have the project of `--to`; rename it in one.          |
+| `workspace-missing`          | The root of the command has no configuration.                             |
 | `workspace-unreadable`       | Invalid configuration or registry, broken store, or unconfigured role.    |
 
 A runner without a session sends as its own address, configured or not:

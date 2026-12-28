@@ -2,7 +2,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -11,7 +10,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -27,6 +25,7 @@ import {
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
+import { scratchDirectory } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { CALLER_UNBOUND, refusalLine } from "../../testCli.ts";
 import { init } from "./init.ts";
@@ -41,7 +40,7 @@ const IGNORE = "/.*-kit/\n";
 
 /** A project directory, a Git repository unless `plain`. */
 function fixture(plain = false): string {
-  const root = mkdtempSync(join(tmpdir(), "single-project-"));
+  const root = scratchDirectory("single-project-");
   if (!plain) {
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(join(root, ".gitignore"), IGNORE);
