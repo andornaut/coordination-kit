@@ -49,17 +49,26 @@ type Json = Record<string, unknown>;
 
 /** Close the socket on an oversized line or anything other than a JSON object. */
 export function readLines(socket: Socket, line: (value: Json) => void): void {
-  let buffer = "";
-  socket.setEncoding("utf8");
-  socket.on("data", (chunk: string) => {
-    buffer += chunk;
-    for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
-      const text = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      if (Buffer.byteLength(text) > MAX_LINE) {
+  const parts: Buffer[] = [];
+  let bytes = 0;
+  socket.on("data", (chunk: Buffer) => {
+    let start = 0;
+    while (start < chunk.length) {
+      const newline = chunk.indexOf("\n", start);
+      const part = chunk.subarray(start, newline < 0 ? chunk.length : newline);
+      bytes += part.length;
+      if (bytes > MAX_LINE) {
         socket.destroy();
         return;
       }
+      parts.push(part);
+      if (newline < 0) {
+        return;
+      }
+      const text = Buffer.concat(parts, bytes).toString("utf8");
+      parts.length = 0;
+      bytes = 0;
+      start = newline + 1;
       let value: unknown;
       try {
         value = JSON.parse(text);
@@ -74,9 +83,6 @@ export function readLines(socket: Socket, line: (value: Json) => void): void {
       if (socket.destroyed) {
         return;
       }
-    }
-    if (Buffer.byteLength(buffer) > MAX_LINE) {
-      socket.destroy();
     }
   });
 }

@@ -276,18 +276,41 @@ it.each([
   readLines(socket, receive);
   const available = 1024 * 1024 - Buffer.byteLength(JSON.stringify({ x: "" }));
   const line = JSON.stringify({ x: "é".repeat(available / 2) });
-  socket.emit("data", `${line}\n`);
+  socket.emit("data", Buffer.from(`${line}\n`));
   expect(receive).toHaveBeenCalledTimes(1);
-  socket.emit("data", `${line} ${suffix}`);
+  socket.emit("data", Buffer.from(`${line} ${suffix}`));
   expect(socket.destroyed).toBe(true);
   expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("closes immediately when an incomplete UTF-8 character exceeds 1 MiB", () => {
+  const socket = new Socket();
+  const receive = vi.fn();
+  readLines(socket, receive);
+  socket.emit("data", Buffer.alloc(1024 * 1024, " "));
+  expect(socket.destroyed).toBe(false);
+  socket.emit("data", Buffer.from([0xc3]));
+  expect(socket.destroyed).toBe(true);
+  expect(receive).not.toHaveBeenCalled();
+});
+
+it("decodes a UTF-8 character split across chunks", () => {
+  const socket = new Socket();
+  const receive = vi.fn();
+  readLines(socket, receive);
+  const line = Buffer.from('{"x":"é"}\n');
+  const split = line.indexOf("é") + 1;
+  socket.emit("data", line.subarray(0, split));
+  socket.emit("data", line.subarray(split));
+  expect(receive).toHaveBeenCalledWith({ x: "é" });
+  socket.destroy();
 });
 
 it("stops reading buffered lines when the receiver closes the socket", () => {
   const socket = new Socket();
   const receive = vi.fn(() => socket.destroy());
   readLines(socket, receive);
-  socket.emit("data", "{}\n{}\n");
+  socket.emit("data", Buffer.from("{}\n{}\n"));
   expect(receive).toHaveBeenCalledTimes(1);
 });
 
