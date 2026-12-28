@@ -92,7 +92,7 @@ describe("project remove", () => {
     );
     expect(sent.code, sent.err).toBe(EXIT_OK);
     connect(layout, TECH_SESSION, GONE);
-    writeWakeFile(layout, { count: 1, session: TECH_SESSION });
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: TECH_SESSION });
     const closedIds = async () =>
       (
         (await operator("work", "list", "--all", "--state", "closed")).json!.items as {
@@ -450,7 +450,7 @@ describe("project remove interruptions", () => {
   ])("finishes a removal interrupted after %s", async (_after, interrupt) => {
     const { layout, root } = claudeFixture();
     const operator = cli(root);
-    writeWakeFile(layout, { count: 1, session: "archie-tech" });
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: "archie-tech" });
     const spy = interrupt(layout);
     try {
       expect((await operator("project", "remove", GAME)).code).toBe(EXIT_INVALID);

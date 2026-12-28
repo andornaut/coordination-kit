@@ -7,7 +7,12 @@ import { mkdirSync, rmSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 
 import type { Layout } from "../../core/configuration/layout.ts";
-import { lstatIfExists, readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
+import {
+  JsonSyntaxError,
+  lstatIfExists,
+  readJsonIfExists,
+  writeJsonDurable,
+} from "../../core/files/durable.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { type Frontend, type FrontendProcess, processIdentity } from "./process.ts";
@@ -43,17 +48,23 @@ export function writeConnection(layout: Layout, connection: Connection): void {
   writeJsonDurable(path, connection);
 }
 
-/** The recorded connection, or a sentinel when it is absent or cannot be read. */
-export function readConnection(layout: Layout, session: string): Connection | "absent" | "unknown" {
+/**
+ * The recorded connection; "absent" only for confirmed absence, "invalid" for a file that holds no
+ * connection and "unreadable" for one that cannot be read.
+ */
+export function readConnection(
+  layout: Layout,
+  session: string,
+): Connection | "absent" | "invalid" | "unreadable" {
   const path = connectionPath(layout, session);
   let value: unknown;
   try {
     value = readJsonIfExists(path);
     if (value === undefined) {
-      return lstatIfExists(path) === null ? "absent" : "unknown";
+      return lstatIfExists(path) === null ? "absent" : "unreadable";
     }
-  } catch {
-    return "unknown";
+  } catch (error) {
+    return error instanceof JsonSyntaxError ? "invalid" : "unreadable";
   }
   return isRecord(value) &&
     value.schema === 1 &&
@@ -63,7 +74,7 @@ export function readConnection(layout: Layout, session: string): Connection | "a
     isCanonicalUuid(value.conversation) &&
     isProcess(value.client)
     ? (value as unknown as Connection)
-    : "unknown";
+    : "invalid";
 }
 
 /** Remove the connection file of `session` if the subscription `id` wrote it. */
@@ -78,12 +89,16 @@ const lives = ({ client }: Connection): boolean =>
   processIdentity(client.pid)?.startTime === client.startTime;
 
 /**
- * Whether the process that holds the session's connection still runs; null when the file cannot be
- * read.
+ * Whether the process that holds the session's connection still runs; null when the file does not
+ * say.
  */
 export function connectionLive(layout: Layout, session: string): boolean | null {
   const connection = readConnection(layout, session);
-  return connection === "unknown" ? null : connection !== "absent" && lives(connection);
+  return connection === "absent"
+    ? false
+    : typeof connection === "string"
+      ? null
+      : lives(connection);
 }
 
 /**

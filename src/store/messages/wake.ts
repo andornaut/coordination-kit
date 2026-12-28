@@ -289,7 +289,10 @@ const fileWake: WakeAdapter = async (context, address, target, wake) => {
   if (guard.status !== "clear") {
     return refused(address, guard);
   }
-  writeWakeFile(context.layout, { count: wake.count, session: target.session });
+  writeWakeFile(() => new Date(context.store.now()), context.layout, {
+    count: wake.count,
+    session: target.session,
+  });
   // The service announces the file whenever it comes back, so the wake is not lost. It is refused,
   // so that the sender hears of it and the next send tries again.
   const { state } = await probeService(process.env);

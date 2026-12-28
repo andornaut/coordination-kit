@@ -2,9 +2,11 @@
 // harness has its conversation, whether it runs and which items it has. It sends nothing. A session
 // that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
+import { readConnection } from "../adapters/shared/connection.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { connectionPath } from "../adapters/shared/wakeFile.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
-import { sessionLabel } from "../core/address.ts";
+import { sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
@@ -155,6 +157,16 @@ export async function sessionChecks(
         warnings.push({
           code: "conversation-unknown",
           message: "whether its harness has the conversation cannot be read",
+          subject,
+        });
+      }
+      if (readConnection(layout, name) === "invalid") {
+        warnings.push({
+          code: "connection-invalid",
+          message:
+            `${connectionPath(layout, name)} is broken, so whether the session runs is unknown. ` +
+            "A running session writes it again at its next message. " +
+            `If it does not run, run session start ${sessionArgs(session)}`,
           subject,
         });
       }

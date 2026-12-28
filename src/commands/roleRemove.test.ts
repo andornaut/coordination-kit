@@ -7,6 +7,7 @@ import { runningClient } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
 import { GAME, storeFixture, TECH, withStore } from "../store/testStore.ts";
@@ -70,7 +71,7 @@ describe("role remove", () => {
     const instructions = join(root, "docs", "roles", "art.md");
     mkdirSync(join(root, "docs", "roles"), { recursive: true });
     writeFileSync(instructions, "Draw.\n");
-    writeWakeFile(layout, { count: 1, session: "archie-art" });
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: "archie-art" });
     const sent = await operator("msg", "send", "--to", ART, "--body", "Go.");
     const { id } = (sent.json as { message: { id: string } }).message;
 

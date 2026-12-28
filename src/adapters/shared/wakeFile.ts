@@ -5,8 +5,14 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import type { Clock } from "../../core/clock.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import { lstatIfExists, readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
+import {
+  JsonSyntaxError,
+  lstatIfExists,
+  readJsonIfExists,
+  writeJsonDurable,
+} from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isRecord } from "../../core/validate.ts";
 import { SESSION_NAME_PATTERN } from "../../registry/schema.ts";
@@ -54,16 +60,19 @@ function positive(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
-/** The wake at `path`; "absent" only for confirmed absence, "invalid" when unreadable or malformed. */
-export function readWakeFile(path: string): Wake | "absent" | "invalid" {
+/**
+ * The wake at `path`; "absent" only for confirmed absence, "invalid" for a file that holds no wake
+ * and "unreadable" for one that cannot be read.
+ */
+export function readWakeFile(path: string): Wake | "absent" | "invalid" | "unreadable" {
   let value: unknown;
   try {
     value = readJsonIfExists(path);
     if (value === undefined) {
-      return lstatIfExists(path) === null ? "absent" : "invalid";
+      return lstatIfExists(path) === null ? "absent" : "unreadable";
     }
-  } catch {
-    return "invalid";
+  } catch (error) {
+    return error instanceof JsonSyntaxError ? "invalid" : "unreadable";
   }
   if (
     !isRecord(value) ||
@@ -81,10 +90,11 @@ export function readWakeFile(path: string): Wake | "absent" | "invalid" {
 
 /**
  * Record a wake for `session`: replace its wake file atomically with the next `seq`, under a
- * per-session lock. Returns the new seq. A torn or malformed file is refused, because its seq is
- * unknown.
+ * per-session lock. Returns the new seq. The seq of a file that holds no wake is lost, so the time
+ * of `clock`, which no count reaches, replaces it. A file that cannot be read is refused.
  */
 export function writeWakeFile(
+  clock: Clock,
   layout: Layout,
   wake: { readonly session: string; readonly count: number },
 ): number {
@@ -95,10 +105,11 @@ export function writeWakeFile(
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
   return withLock(wakeLockPath(layout, wake.session), () => {
     const current = readWakeFile(path);
-    if (current === "invalid") {
+    if (current === "unreadable") {
       throw new Error(`wake file is unreadable: ${path}`);
     }
-    const seq = (current === "absent" ? 0 : current.seq) + 1;
+    const last = current === "absent" ? 0 : current === "invalid" ? clock().getTime() : current.seq;
+    const seq = last + 1;
     writeJsonDurable(
       path,
       Object.fromEntries([

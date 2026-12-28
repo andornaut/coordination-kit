@@ -180,7 +180,8 @@ function connected(
   const current = readConnection(layout, name);
   const known = typeof current === "string" ? undefined : current;
   const own = known?.client.pid === client.pid && known.client.startTime === client.startTime;
-  if (!own && connectionLive(layout, name) !== false) {
+  // A file that holds no connection names no other client, so this one writes it again.
+  if (!own && current !== "invalid" && connectionLive(layout, name) !== false) {
     return false;
   }
   if (!own || known.id !== id || known.conversation !== conversation || known.address !== address) {
@@ -239,13 +240,11 @@ async function next(
   const file = readWakeFile(wakeFilePath(layout, name));
   const idle = { ...later, notices: [], watch };
   const kept: State = seen === undefined ? base : { ...base, seen };
-  if (file === "invalid") {
-    return { ...idle, state: kept };
-  }
   // A first look asks for messages that came before it, which may have no wake file.
-  const seq = file === "absent" ? 0 : file.seq;
+  const seq = typeof file === "string" ? 0 : file.seq;
   if (seen !== undefined && seq <= seen) {
-    return { ...idle, state: kept };
+    // A file that was lost counts from the start again.
+    return { ...idle, state: { ...base, seen: seq } };
   }
   const senders = await waiting(io, root, session, seq > 0);
   if (senders === null) {

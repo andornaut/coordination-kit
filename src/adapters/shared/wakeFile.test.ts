@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { command } from "../../core/cli/command.ts";
+import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { claudeFixture } from "../claude/testFixture.ts";
 import {
   connectionPath,
@@ -35,8 +36,8 @@ describe("wake files", () => {
     );
     expect(existsSync(path)).toBe(false);
     expect(readWakeFile(path)).toBe("absent");
-    expect(writeWakeFile(layout, WAKE)).toBe(1);
-    expect(writeWakeFile(layout, { ...WAKE, count: 3 })).toBe(2);
+    expect(writeWakeFile(TEST_CLOCK, layout, WAKE)).toBe(1);
+    expect(writeWakeFile(TEST_CLOCK, layout, { ...WAKE, count: 3 })).toBe(2);
     expect(readWakeFile(path)).toEqual({
       count: 3,
       session: "game-coordinator",
@@ -71,16 +72,20 @@ describe("wake files", () => {
     expect(isWakeText(named.replace("2 messages", "Messages"))).toBe(false);
   });
 
-  it("refuses an invalid wake and a torn file whose seq is unknown", () => {
+  it("refuses an invalid wake, and replaces a broken file with a seq above every earlier one", () => {
     const { layout } = claudeFixture();
-    expect(() => writeWakeFile(layout, { count: 0, session: "game-coordinator" })).toThrow();
-    expect(() => writeWakeFile(layout, { count: 1, session: "../x" })).toThrow();
+    expect(() =>
+      writeWakeFile(TEST_CLOCK, layout, { count: 0, session: "game-coordinator" }),
+    ).toThrow();
+    expect(() => writeWakeFile(TEST_CLOCK, layout, { count: 1, session: "../x" })).toThrow();
     expect(() => wakeFilePath(layout, "../x")).toThrow();
     const path = wakeFilePath(layout, SESSION);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, '{"schema":2,"seq":');
     expect(readWakeFile(path)).toBe("invalid");
-    expect(() => writeWakeFile(layout, WAKE)).toThrow(/unreadable/);
+    const seq = TEST_CLOCK().getTime() + 1;
+    expect(writeWakeFile(TEST_CLOCK, layout, WAKE)).toBe(seq);
+    expect(writeWakeFile(TEST_CLOCK, layout, WAKE)).toBe(seq + 1);
     for (const value of [
       { count: 1, schema: 2, seq: 0, session: "game-coordinator" },
       { count: 1, schema: 1, seq: 1, session: "game-coordinator" },
@@ -89,12 +94,12 @@ describe("wake files", () => {
     ]) {
       writeFileSync(path, JSON.stringify(value));
       expect(readWakeFile(path), JSON.stringify(value)).toBe("invalid");
-      expect(() => writeWakeFile(layout, WAKE), JSON.stringify(value)).toThrow(/unreadable/);
+      expect(writeWakeFile(TEST_CLOCK, layout, WAKE), JSON.stringify(value)).toBe(seq);
     }
   });
 
   it.each(["final component", "parent"] as const)(
-    "treats a dangling %s as invalid and refuses to write it",
+    "treats a dangling %s as unreadable and refuses to write it",
     (kind) => {
       const { layout } = claudeFixture();
       const path = wakeFilePath(layout, SESSION);
@@ -106,8 +111,8 @@ describe("wake files", () => {
         rmSync(directory, { recursive: true });
       }
       symlinkSync(target, link);
-      expect(readWakeFile(path)).toBe("invalid");
-      expect(() => writeWakeFile(layout, WAKE)).toThrow();
+      expect(readWakeFile(path)).toBe("unreadable");
+      expect(() => writeWakeFile(TEST_CLOCK, layout, WAKE)).toThrow();
       expect(lstatSync(link).isSymbolicLink()).toBe(true);
       expect(existsSync(target)).toBe(false);
     },

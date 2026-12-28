@@ -223,7 +223,7 @@ only further messages from the senders it covers.
 A refused wake leaves the messages open. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or refused wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the
-latest outcome and reason.
+latest outcome and reason. As text, the send says when no wake service answered and what to do.
 
 ## Wake files
 
@@ -253,7 +253,8 @@ session's wake file or the [pause](commands.md#wake-pause) changes. A run announ
 
 The first run of a connection announces what waits, once: with the wake file's `seq`, or 0 without a wake file, as when
 the first message came before the session connected. So does the first run after a rename, or after a removal and a join.
-When the senders cannot be read, the wake is announced without them. A torn or malformed wake file announces nothing.
+When the senders cannot be read, the wake is announced without them. A broken wake file announces
+nothing; the next wake replaces it, with the time in milliseconds as its `seq`, which is above every earlier one.
 
 A run finds the session by its conversation each time, so a later join, a rename and a `/clear` need no new connection. A Claude
 session keeps its launch ID after a `/clear`; the run follows the [clear chain](registry.md#clear-chain), and the
@@ -281,7 +282,7 @@ also while the service is stopped.
 
 `client` is Claude's connector, the Pi process or the Pi Roam server, and `id` is the service's name for the connection.
 One process serves a session. A second one, for example after the user resumed an older conversation of the session,
-gets no wakes until the first has ended. After a restart of the service, the same process takes over from its earlier
+gets no wakes until the first has ended. A broken file is written again by the next run. After a restart of the service, the same process takes over from its earlier
 connection.
 
 ## Claude connector

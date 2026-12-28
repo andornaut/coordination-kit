@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -99,7 +99,7 @@ function queue(layout: Layout, to = SESSION, session = SESSION): number {
   withStore(layout, (store) =>
     sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to }),
   );
-  return writeWakeFile(layout, { count: 1, session });
+  return writeWakeFile(TEST_CLOCK, layout, { count: 1, session });
 }
 
 describe("wake next", () => {
@@ -134,15 +134,35 @@ describe("wake next", () => {
     expect(await client(layout, RECIPIENT).seqs("open")).toEqual([1]);
   });
 
-  it("announces nothing for messages that the session already read, nor for a torn file", async () => {
+  it("announces nothing for messages that the session already read, nor for a broken file", async () => {
     const { layout } = claudeFixture();
     const { run, seqs } = client(layout, RECIPIENT);
-    writeWakeFile(layout, { count: 1, session: SESSION });
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: SESSION });
     withStore(layout, () => undefined);
     expect(await seqs("open")).toEqual([]);
     const path = join(layout.varDir, "wake", `${SESSION}.json`);
     writeFileSync(path, "{");
     expect((await run()).notices).toEqual([]);
+  });
+
+  it("announces what waits when the wake file broke, and each wake after it", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    await run("open");
+    queue(layout);
+    expect(await seqs()).toEqual([1]);
+    const path = join(layout.varDir, "wake", `${SESSION}.json`);
+    writeFileSync(path, "{");
+    expect(await seqs()).toEqual([]);
+    // A service that starts now announces what waits.
+    expect(await client(layout, RECIPIENT, { pid: process.pid }).seqs("open")).toEqual([0]);
+    queue(layout);
+    expect(await seqs()).toEqual([TEST_CLOCK().getTime() + 1]);
+    // A file that was removed counts from the start again.
+    rmSync(path);
+    expect(await seqs()).toEqual([]);
+    queue(layout);
+    expect(await seqs()).toEqual([1]);
   });
 
   it("waits for the end of a pause, whose file it watches", async () => {
@@ -227,6 +247,17 @@ describe("the connection of wake next", () => {
     // Without the file, nothing would show that a Claude session stopped.
     await two.run("close");
     expect(readConnection(layout, SESSION)).toMatchObject({ id: two.id });
+  });
+
+  it("writes a broken connection file again", async () => {
+    const { layout } = claudeFixture();
+    const path = connectionPath(layout, SESSION);
+    mkdirSync(join(layout.varDir, "wake"), { recursive: true });
+    writeFileSync(path, "{");
+    expect(readConnection(layout, SESSION)).toBe("invalid");
+    const { id, run } = client(layout, RECIPIENT);
+    await run("open");
+    expect(readConnection(layout, SESSION)).toMatchObject({ id });
   });
 
   it("waits while another process holds the session, then takes over", async () => {
