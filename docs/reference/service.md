@@ -78,7 +78,8 @@ The service runs the command of a subscription, one run at a time, with one JSON
 { "event": "open", "id": "UUID", "state": null }
 ```
 
-`event` is `open` for the first run, `change` for later ones and `close` for the last, after the client has left. `id`
+`event` is `open` for the first run, `change` for later ones and `close` for the last, after the client has left. A service that is stopped gives no last run, because its clients live on
+and connect to the next one. `id`
 names the subscription. `state` is what the last run returned, `null` at first; the service does not read it. The command
 prints one object and exits 0:
 

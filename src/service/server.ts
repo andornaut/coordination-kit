@@ -196,12 +196,12 @@ interface Shared {
   readonly retryMs: number;
 }
 
-/** Runs the command of one client until `close`, which gives it a last run. */
+/** Runs the command of one client until `close`, which gives it a last run when the client `left`. */
 function serve(
   subscription: Subscription,
   { folders, log, retryMs, turns }: Shared,
   notify: (notice: unknown) => void,
-): { readonly close: () => Promise<void> } {
+): { readonly close: (left: boolean) => Promise<void> } {
   const id = randomUUID();
   let state: unknown = null;
   let event: RunInput["event"] = "open";
@@ -283,11 +283,14 @@ function serve(
   };
   start();
   return {
-    close: async () => {
+    close: async (left) => {
       closed = true;
       clearTimeout(timer);
       uses.forEach((release) => release());
       await running;
+      if (!left) {
+        return;
+      }
       try {
         await turns.take(() => run(subscription, { event: "close", id, state }));
       } catch (error) {
@@ -320,7 +323,10 @@ export interface ServiceOptions {
   readonly sweepMs?: number;
 }
 
-/** Start the service at `path`; `close` ends it, with a last run for each client. */
+/**
+ * Start the service at `path`. `close` ends it without a last run for its clients, which live on and
+ * connect to the next service.
+ */
 export async function startService({
   log,
   path,
@@ -338,11 +344,11 @@ export async function startService({
   const clients = new Map<Socket, ReturnType<typeof serve>>();
   const ending = new Set<Promise<void>>();
   const greeting: Greeting = { protocols: PROTOCOLS, service: "coordination-kit", version };
-  const end = (socket: Socket): void => {
+  const end = (socket: Socket, left: boolean): void => {
     const client = clients.get(socket);
     if (client !== undefined) {
       clients.delete(socket);
-      const last = client.close().finally(() => ending.delete(last));
+      const last = client.close(left).finally(() => ending.delete(last));
       ending.add(last);
     }
   };
@@ -351,7 +357,7 @@ export async function startService({
       socket.write(`${JSON.stringify(value)}\n`);
     };
     socket.on("error", () => undefined);
-    socket.on("close", () => end(socket));
+    socket.on("close", () => end(socket, true));
     readLines(socket, (request) => {
       const subscription = subscriptionOf(request.subscribe);
       if (!PROTOCOLS.includes(request.protocol as number) || clients.has(socket)) {
@@ -384,7 +390,7 @@ export async function startService({
         server.close(done);
       });
       for (const socket of [...clients.keys()]) {
-        end(socket);
+        end(socket, false);
         socket.destroy();
       }
       await Promise.all(ending);

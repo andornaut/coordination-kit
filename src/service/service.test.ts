@@ -124,7 +124,8 @@ it("has its clients connect again after a restart", async () => {
   await vi.waitFor(() => expect(served.runs().length).toBeGreaterThan(0));
   await served.service.current.close();
   const before = served.runs();
-  expect(before.at(-1)!.event).toBe("close");
+  // The client lives on, so the command gets no last run.
+  expect(before.at(-1)!.event).not.toBe("close");
   await served.start().then((service) => {
     served.service.current = service;
   });

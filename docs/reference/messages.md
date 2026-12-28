@@ -260,8 +260,9 @@ wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`
 
 ### Connection file
 
-A run records who holds the session's connection in `.coordination-kit/wake/<name>.connection.json`, and the last run
-removes it. While the recorded process lives, the session [runs](commands.md#sessions).
+A run records who holds the session's connection in `.coordination-kit/wake/<name>.connection.json`, and the last run,
+after the process closed the connection, removes it. While the recorded process lives, the session [runs](commands.md#sessions),
+also while the service is stopped.
 
 ```json
 {
