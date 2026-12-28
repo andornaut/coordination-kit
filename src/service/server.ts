@@ -189,10 +189,17 @@ class Turns {
   }
 }
 
+/** How grave a line of the log is, by the names that systemd gives the levels. */
+export type Level = "error" | "warning" | "info" | "debug";
+export type Log = (level: Level, line: string) => void;
+
+const duration = (ms: number): string =>
+  ms < 60_000 ? `${Math.ceil(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`;
+
 interface Shared {
   readonly folders: Folders;
   readonly turns: Turns;
-  readonly log: (line: string) => void;
+  readonly log: Log;
   readonly retryMs: number;
 }
 
@@ -206,6 +213,9 @@ function serve(
   let state: unknown = null;
   let event: RunInput["event"] = "open";
   let failures = 0;
+  /** Why the last run failed. */
+  let cause: string | undefined;
+  const { cwd } = subscription;
   let closed = false;
   let due = false;
   let running: Promise<void> | undefined;
@@ -243,11 +253,19 @@ function serve(
       const output = await turns.take(() => run(subscription, { event, id, state }));
       state = output.state;
       event = "change";
+      if (failures > 0) {
+        const times = failures === 1 ? "1 failure" : `${failures} failures`;
+        log("info", `${cwd}: works again after ${times}`);
+      }
       failures = 0;
+      cause = undefined;
       if (closed) {
         return;
       }
       output.notices.forEach(notify);
+      if (output.notices.length > 0) {
+        log("debug", `${cwd}: sent a notice to its session`);
+      }
       if (follow(output.watch)) {
         due = true;
       }
@@ -258,7 +276,10 @@ function serve(
       if (!closed) {
         failures += 1;
         const wait = Math.min(RETRY_MAX_MS, retryMs * 2 ** (failures - 1));
-        log(`${subscription.cwd}: ${(error as Error).message}; next try in ${wait} ms`);
+        const { message } = error as Error;
+        const level = message === cause ? "debug" : "warning";
+        cause = message;
+        log(level, `${cwd}: ${message}; next try in ${duration(wait)}`);
         timer = setTimeout(start, wait);
       }
     }
@@ -281,10 +302,14 @@ function serve(
       look();
     })();
   };
+  log("debug", `${cwd}: a session connected`);
   start();
   return {
     close: async (left) => {
       closed = true;
+      if (left) {
+        log("debug", `${cwd}: a session left`);
+      }
       clearTimeout(timer);
       uses.forEach((release) => release());
       await running;
@@ -294,7 +319,7 @@ function serve(
       try {
         await turns.take(() => run(subscription, { event: "close", id, state }));
       } catch (error) {
-        log(`${subscription.cwd}: ${(error as Error).message}`);
+        log("warning", `${cwd}: ${(error as Error).message}`);
       }
     },
   };
@@ -317,7 +342,7 @@ export class ServiceRunning extends Error {}
 export interface ServiceOptions {
   readonly path: string;
   readonly version: string;
-  readonly log: (line: string) => void;
+  readonly log: Log;
   /** The first delay after a failed run. */
   readonly retryMs?: number;
   readonly sweepMs?: number;

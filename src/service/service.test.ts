@@ -33,7 +33,12 @@ async function fixture() {
   writeFileSync(join(cwd, "command.mjs"), COMMAND);
   const log: string[] = [];
   const start = () =>
-    startService({ log: (line) => log.push(line), path, retryMs: 20, version: "9.9.9" });
+    startService({
+      log: (level, line) => log.push(`${level} ${line}`),
+      path,
+      retryMs: 20,
+      version: "9.9.9",
+    });
   const service = { current: await start() };
   onTestFinished(() => service.current.close());
   return {
@@ -113,9 +118,17 @@ it("tries a command that fails again, and says why", async () => {
   writeFileSync(join(served.cwd, "broken"), "");
   writeFileSync(join(served.cwd, "note"), "later");
   const { notices } = client(served);
-  await vi.waitFor(() => expect(served.log[0]).toContain("ended with 3: broken install"));
+  // Only the first failure of a cause is a warning.
+  await vi.waitFor(() => expect(served.log.length).toBeGreaterThan(3));
   rmSync(join(served.cwd, "broken"));
   await vi.waitFor(() => expect(notices).toEqual([{ seq: 1, text: "later" }]));
+  const failed = `${served.cwd}: the command ended with 3: broken install; next try in 1 s`;
+  expect(served.log.slice(0, 3)).toEqual([
+    `debug ${served.cwd}: a session connected`,
+    `warning ${failed}`,
+    `debug ${failed}`,
+  ]);
+  expect(served.log.at(-2)).toMatch(/^info .*: works again after \d+ failures$/u);
 });
 
 it("has its clients connect again after a restart", async () => {

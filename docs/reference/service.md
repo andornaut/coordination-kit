@@ -95,8 +95,23 @@ prints one object and exits 0:
 | `watch`   | The files whose next change starts a run. They need not exist. |
 | `after`   | Optional: milliseconds after which a run starts in any case.   |
 
-`journalctl --user -u coordination-kit` shows the log of the systemd unit, and `-p warning` only its failures.
-On macOS launchd writes the log to `~/Library/Logs/coordination-kit.log`.
-
 A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to 10
 minutes. The service compares every watched file each 30 seconds, which finds a change that the kernel did not report.
+
+## Log
+
+`journalctl --user -u coordination-kit` shows the log of the systemd unit. On macOS launchd writes it to
+`~/Library/Logs/coordination-kit.log`. Delivery Kit's runner logs in the same form.
+
+A line is `SUBJECT: MESSAGE (CODE)`. The subject is the folder of a session, and a line about the service itself has
+none. Only what has a stable code shows one. Outside the journal the local time and the level come first, as in
+`2026-12-28T02:00:00-05:00 info stopped`.
+
+| Level     | Meaning                                          | Here                                             |
+| --------- | ------------------------------------------------ | ------------------------------------------------ |
+| `error`   | It does not mend itself, or a person has to act. | The service cannot start                         |
+| `warning` | It failed and is tried again, or runs with less. | A run failed for the first time, or a new reason |
+| `info`    | A start, a stop, a change or a result.           | `started`, `stopping`, `stopped`, `works again`  |
+| `debug`   | Routine, and the same failure again.             | A session came or left, a notice was sent        |
+
+`-p warning` shows only what is wrong, and `-p info` leaves out the routine.

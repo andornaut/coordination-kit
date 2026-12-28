@@ -1,10 +1,15 @@
 import { expect, it } from "vitest";
 
-import { launchAgent, logLines, systemdUnit } from "./service.ts";
+import { launchAgent, logLine, systemdUnit } from "./service.ts";
 
-it("gives each line of the log its severity only in the journal", () => {
-  expect(logLines(4, "run failed\nfor a reason\n", true)).toBe("<4>run failed\n<4>for a reason\n");
-  expect(logLines(4, "run failed\n", false)).toBe("run failed\n");
+it("gives a line of the log its level, and its time only outside the journal", () => {
+  const now = new Date("2026-12-28T07:00:00Z");
+  expect(logLine("warning", "/w: failed\nfor a reason\n", true, now)).toBe(
+    "<4>/w: failed\\nfor a reason\n",
+  );
+  const line = logLine("info", "stopped", false, now);
+  expect(line).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00[+-]\d\d:\d\d info stopped\n$/u);
+  expect(new Date(line.split(" ")[0]!)).toEqual(now);
 });
 
 it("keeps each word of the command in the file for the system", () => {

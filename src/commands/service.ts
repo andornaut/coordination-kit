@@ -2,11 +2,11 @@
 import { fstatSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { servicePath } from "../../extensions/pi-roam/service.ts";
+import { PROTOCOLS, servicePath } from "../../extensions/pi-roam/service.ts";
 import { EXIT_OK, type Handler, type Io, type Problem } from "../core/cli/io.ts";
 import { VERSION } from "../core/cli/version.ts";
 import { probeService, type ServiceProbe } from "../service/probe.ts";
-import { ServiceRunning, startService } from "../service/server.ts";
+import { type Level, type Log, ServiceRunning, startService } from "../service/server.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { fail, parseOptions, verbFamily } from "./args.ts";
 import { SPECS } from "./spec.ts";
@@ -15,11 +15,11 @@ const isMac = process.platform === "darwin";
 /** The log of the service that launchd runs. */
 const LOG_FILE = "~/Library/Logs/coordination-kit.log";
 
-/** Until SIGTERM or SIGINT. */
-const stopped = (): Promise<void> =>
+/** The signal that stops the service, once it comes. */
+const stopped = (): Promise<NodeJS.Signals> =>
   new Promise((done) => {
-    process.once("SIGTERM", () => done());
-    process.once("SIGINT", () => done());
+    process.once("SIGTERM", done);
+    process.once("SIGINT", done);
   });
 
 /** Whether stderr is the systemd journal, and not a variable that an ancestor's journal left. */
@@ -31,35 +31,52 @@ function writesToJournal({ JOURNAL_STREAM: stream }: NodeJS.ProcessEnv): boolean
   return stream === `${dev}:${ino}`;
 }
 
-/** TEXT as log lines. The journal reads the severity LEVEL from a prefix of each line. */
-export const logLines = (level: 3 | 4 | 6, text: string, journal: boolean): string =>
-  text
-    .trimEnd()
-    .split("\n")
-    .map((line) => `${journal ? `<${level}>` : ""}${line}\n`)
-    .join("");
+/** NOW in local time to the second, with its offset. */
+function localTime(now: Date): string {
+  const minutes = -now.getTimezoneOffset();
+  const two = (value: number) => String(Math.floor(Math.abs(value))).padStart(2, "0");
+  const local = new Date(now.getTime() + minutes * 60_000).toISOString().slice(0, 19);
+  return `${local}${minutes < 0 ? "-" : "+"}${two(minutes / 60)}:${two(minutes % 60)}`;
+}
+
+const PRIORITIES = { debug: 7, error: 3, info: 6, warning: 4 } as const satisfies Record<
+  Level,
+  number
+>;
+
+/**
+ * TEXT as one line of the log. The journal reads the level from a prefix and adds the time itself.
+ * Delivery Kit writes its log in the same form: docs/reference/service.md#log.
+ */
+export function logLine(level: Level, text: string, journal: boolean, now = new Date()): string {
+  const line = text.trimEnd().replaceAll("\n", "\\n");
+  return journal ? `<${PRIORITIES[level]}>${line}\n` : `${localTime(now)} ${level} ${line}\n`;
+}
 
 export const serviceRun: Handler = async (io, _root, args) => {
   const journal = writesToJournal(process.env);
+  const log: Log = (level, text) => io.err(logLine(level, text, journal));
   try {
     parseOptions(SPECS["service run"].options, args);
+  } catch (error) {
+    return fail(io, error, "service run");
+  }
+  try {
     const path = servicePath();
-    const service = await startService({
-      // The service logs only failures, which it tries again.
-      log: (line) => io.err(logLines(4, line, journal)),
-      path,
-      version: VERSION,
-    }).catch((error: unknown) => {
+    const service = await startService({ log, path, version: VERSION }).catch((error: unknown) => {
       throw error instanceof ServiceRunning
         ? new ReasonedStoreError("service-running", error.message)
         : error;
     });
-    io.err(logLines(6, `coordination-kit ${VERSION} serves wakes at ${path}`, journal));
-    await stopped();
+    log("info", `started ${VERSION}: protocol ${PROTOCOLS.join(", ")} at ${path}`);
+    log("info", `stopping: ${await stopped()}`);
     await service.close();
+    log("info", "stopped");
     return EXIT_OK;
   } catch (error) {
-    return fail({ ...io, err: (text) => io.err(logLines(3, text, journal)) }, error, "service run");
+    // The log names the program itself.
+    const err = (text: string) => log("error", text.replace(/^coordination-kit: /u, ""));
+    return fail({ ...io, err }, error, "service run");
   }
 };
 
@@ -133,6 +150,8 @@ export const systemdUnit = (command: readonly string[]): string =>
     "Restart=always",
     "RestartSec=2",
     "SyslogIdentifier=coordination-kit",
+    // What has no level of its own, such as a crash.
+    "SyslogLevel=warning",
     "",
     "[Install]",
     "WantedBy=default.target",
