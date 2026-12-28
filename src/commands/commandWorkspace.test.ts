@@ -371,7 +371,7 @@ describe("a command that names a message or question", () => {
     }
     const answer = ["question", "answer", "colour", "--text", "Blue"];
     expect(runs(parent, {}, "msg", "show", id)).toBe(depot);
-    for (const argv of [["msg", "show", STRANGER], answer]) {
+    for (const argv of [["msg", "show", STRANGER], ["msg", "close", id, STRANGER], answer]) {
       // eslint-disable-next-line no-await-in-loop
       const { code, err } = await json(parent, {}, ...argv);
       expect(code).toBe(EXIT_REFUSED);

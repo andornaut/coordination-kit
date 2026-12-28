@@ -116,7 +116,7 @@ function attempt<T>(read: () => T, without: T): T {
 
 /**
  * The one workspace that has the messages or questions `ids`, or null when none has any. A message ID is
- * random, so a workspace that has it is the one. A question ID is chosen and an answer is final, so every
+ * random, so a workspace that has all of them is the one. A question ID is chosen and an answer is final, so every
  * other workspace must be readable to say that only one has it.
  */
 function workspaceWithIds(
@@ -134,8 +134,8 @@ function workspaceWithIds(
     new DetailedStoreError(code, reasonLine(reason), { workspaces: [...workspaces] });
   const looked = workspaceRoots()
     .filter((root) => root !== own)
-    .map((root) => ({ has: attempt(() => idsIn(root, rule, rest).length > 0, null), root }));
-  const having = looked.filter(({ has }) => has === true).map(({ root }) => root);
+    .map((root) => ({ has: attempt(() => idsIn(root, rule, rest).length, null), root }));
+  const having = looked.filter(({ has }) => has !== null && has > 0).map(({ root }) => root);
   const unread = looked.filter(({ has }) => has === null).map(({ root }) => root);
   if (having.length > 0 && here.length > 0) {
     throw refuse(
@@ -148,7 +148,8 @@ function workspaceWithIds(
     const reason = `several workspaces have the ${rule}; name one with --workspace: ${rest.join(", ")}`;
     throw refuse("workspace-ambiguous", reason, having);
   }
-  if (unread.length > 0 && (rule === "question" || having.length === 0)) {
+  const located = looked.some(({ has }) => has === rest.length);
+  if (unread.length > 0 && (rule === "question" || !located)) {
     throw refuse(
       "workspace-unreadable",
       `these workspaces cannot be read and may have the ${rule}; name its workspace with ` +
