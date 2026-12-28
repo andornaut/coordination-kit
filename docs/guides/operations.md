@@ -1,7 +1,8 @@
 # Operations
 
-`coordination-kit` stands for the command [on `PATH`](getting-started.md#install-on-path), run in the root or in the
-checkout of a project. [Commands](../reference/commands.md) gives each command's syntax and output.
+`coordination-kit` stands for the command [on `PATH`](getting-started.md#install-on-path), run in or below the root or the
+checkout of a project. Elsewhere, name a project or give `--workspace ROOT`; without either, `status`, `session list` and `work list` show every
+workspace ([which one a command uses](../reference/commands.md#root)). [Commands](../reference/commands.md) gives each command's syntax and output.
 
 ## Check what needs attention
 
