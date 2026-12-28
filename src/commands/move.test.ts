@@ -25,7 +25,7 @@ import { moveProjects } from "./move.ts";
 const HUB = "00000000-0000-4000-8000-0000000000e6";
 const PI = "00000000-0000-4000-8000-0000000000e5";
 const TECH_ADDRESS = `${GAME}/tech`;
-const ENV = { HOME: "/home/fixture", PATH: process.env.PATH };
+const ENV = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
 
 type Run = (...argv: string[]) => Promise<CliRun>;
 const at =

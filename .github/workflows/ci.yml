@@ -104,12 +104,6 @@ jobs:
       - run: npm run build
       - name: Run the service with launchd
         run: sh tests/macos/service
-      # CLEANUP (added 2026-12-28): remove once the slow tests on macOS are explained.
-      - name: Time what the slow tests do
-        run: |
-          mkdir -p ~/t ~/probe
-          TMPDIR=~/t PROBE_DIR=~/probe NODE_OPTIONS="--require $PWD/tests/macos/probe.cjs" npx vitest run --project unit --testTimeout 60000 src/work/live.test.ts src/work/summarize.test.ts
-          cat ~/probe/*.txt
       # The default folder is a link with a path too long for the sockets of the tests.
       - name: Unit and contract tests
         run: mkdir -p ~/t && TMPDIR=~/t npm test

@@ -23,7 +23,7 @@ function setup() {
     execFileSync("git", ["init", "-q", resolve(root, path)]);
   }
   const as = (env: NodeJS.ProcessEnv) =>
-    textAt(root, base, { HOME: "/home/fixture", PATH: process.env.PATH, ...env });
+    textAt(root, base, { HOME: "/nonexistent/fixture", PATH: process.env.PATH, ...env });
   return {
     art: as({ CODEX_THREAD_ID: ART }),
     coordinator: as({ CLAUDE_CODE_SESSION_ID: COORDINATOR }),
@@ -157,7 +157,7 @@ describe("text output", () => {
 
   it("prints one line per file of init and per problem of check", async () => {
     const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "Item", "started") } });
-    const env = { HOME: "/home/fixture", PATH: process.env.PATH };
+    const env = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
     const text = textAt(fixture.root, fixture.kit, env);
     const created = await text("init");
     expect(created).toContain(`Kept ${join(fixture.root, "coordination-kit.json")}\n`);
@@ -206,7 +206,7 @@ describe("text output", () => {
     const work = (...argv: string[]) =>
       textAt(fixture.root, fixture.kit, {
         CLAUDE_CODE_SESSION_ID: IDS.kit,
-        HOME: "/home/fixture",
+        HOME: "/nonexistent/fixture",
         PATH: process.env.PATH,
       })("work", ...argv);
     const item = `${KIT}:sk-0001`;

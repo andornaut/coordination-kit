@@ -27,7 +27,7 @@ const ART_ADDRESS = "archies-dog-walks/art";
 const ID = keyedMessageId("game-coordinator", "review");
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
-  return cliAt(root, cwd, { HOME: "/home/fixture", ...env });
+  return cliAt(root, cwd, { HOME: "/nonexistent/fixture", ...env });
 }
 
 describe("msg send", () => {

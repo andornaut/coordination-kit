@@ -22,7 +22,7 @@ import { removeProject } from "./remove.ts";
 
 function cli(root: string, session?: string) {
   return cliAt(root, root, {
-    HOME: "/home/fixture",
+    HOME: "/nonexistent/fixture",
     PATH: process.env.PATH,
     ...(session === undefined ? {} : { CLAUDE_CODE_SESSION_ID: session }),
   });
@@ -357,7 +357,7 @@ describe("project remove with work open", () => {
       removeProject(
         {
           clock: TEST_CLOCK,
-          env: { HOME: "/home/fixture", PATH: process.env.PATH },
+          env: { HOME: "/nonexistent/fixture", PATH: process.env.PATH },
           layout,
           ports: { connect },
         },

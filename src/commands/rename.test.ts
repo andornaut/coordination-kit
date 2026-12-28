@@ -35,7 +35,7 @@ function setup() {
   const configFile = join(fixture.root, "coordination-kit.json");
   const env = (variables: NodeJS.ProcessEnv) => ({
     ...variables,
-    HOME: "/home/fixture",
+    HOME: "/nonexistent/fixture",
     PATH: process.env.PATH,
   });
   return {

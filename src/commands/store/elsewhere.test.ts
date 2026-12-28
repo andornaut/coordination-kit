@@ -19,7 +19,7 @@ import { cliAt, runCli, textAt } from "../../testCli.ts";
 const TECH_ADDRESS = "archies-dog-walks/tech";
 const DESK = "00000000-0000-4000-8000-0000000000f1";
 const STRANGER = "00000000-0000-4000-8000-0000000000f2";
-const HOME = "/home/fixture";
+const HOME = "/nonexistent/fixture";
 
 const claude = (conversation: string) => ({ CLAUDE_CODE_SESSION_ID: conversation, HOME });
 

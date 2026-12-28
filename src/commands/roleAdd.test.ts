@@ -34,7 +34,7 @@ function setup() {
   const cli = (variables: NodeJS.ProcessEnv) =>
     cliAt(fixture.root, fixture.root, {
       ...variables,
-      HOME: "/home/fixture",
+      HOME: "/nonexistent/fixture",
       PATH: process.env.PATH,
     });
   return {
@@ -130,7 +130,7 @@ describe("role add", () => {
   it("gives a work file without a role to the former only role", async () => {
     const fixture = kitFixture();
     const operator = cliAt(fixture.root, fixture.root, {
-      HOME: "/home/fixture",
+      HOME: "/nonexistent/fixture",
       PATH: process.env.PATH,
     });
     const added = await operator("role", "add", `${KIT}/review`);
@@ -182,7 +182,7 @@ describe("role add", () => {
   it("prints what the add changed and the next steps", async () => {
     const { configFile, root } = setup();
     const [main, review] = ["main", "review"].map((name) => join(root, `docs/roles/${name}.md`));
-    const env = { HOME: "/home/fixture", PATH: process.env.PATH };
+    const env = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
     expect((await runCli(root, env, ["--root", root, "role", "add", REVIEW])).out).toBe(
       `Added role ${REVIEW}\nRole ${PROJECT} is now ${MAIN}\n` +
         `Created ${main}\nCreated ${review}\n` +

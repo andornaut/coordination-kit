@@ -26,7 +26,7 @@ function setup() {
     }
   });
   const { layout, root } = fixture;
-  const env = { HOME: "/home/fixture", PATH: process.env.PATH };
+  const env = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
   const checkout = resolve(root, layout.config.projects[GAME]!.path);
   const work = join(checkout, "docs", "work");
   mkdirSync(work, { recursive: true });

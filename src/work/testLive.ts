@@ -182,7 +182,8 @@ function prefixed(files: Record<string, string> | undefined): Record<string, str
  */
 export function live(fixture: LiveFixture, conversation?: string, cwd = fixture.root): WorkContext {
   const env: NodeJS.ProcessEnv = {
-    HOME: "/home/fixture",
+    // Not below /home, where macOS takes 0.1 s to find that a folder does not exist.
+    HOME: "/nonexistent/fixture",
     PATH: process.env.PATH,
     ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
   };
@@ -203,7 +204,7 @@ export function liveIo(
     cwd,
     env: {
       COORDINATION_KIT_ROOT: fixture.root,
-      HOME: "/home/fixture",
+      HOME: "/nonexistent/fixture",
       PATH: process.env.PATH,
       ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
     },
