@@ -138,8 +138,8 @@ export interface Coordination {
   }) => Promise<void>;
   /** Whether the message ID is closed. One that was never sent is not. */
   messageClosed: (id: string) => Promise<boolean>;
-  /** Remove the session NAME, which has stopped, from its role. */
-  removeStopped: (name: string) => Promise<void>;
+  /** Remove a session that has stopped from its role, unless its name now has another. */
+  removeStopped: (session: SessionEntry) => Promise<void>;
   /** Wake SESSION, when it runs, for the messages that wait. With AGAIN also for those of an earlier wake. */
   wakeSession: (session: Pick<SessionEntry, "address" | "name">, again: boolean) => Promise<void>;
   store: () => CoordinationStore;

@@ -92,7 +92,7 @@ export function coordinationOf(caller: Io, root: string): Coordination {
     rebindSession: async (reset) => {
       await storeSessionRebind(context(), { ...reset, version: VERSION });
     },
-    removeStopped: (name) => storeStoppedRemove(context(), name),
+    removeStopped: (session) => storeStoppedRemove(context(), session),
     sendAsCaller: (message) => sendAsCaller(caller, root, message),
     sendMessage: async (request) => {
       const { message, wake } = await storeSend(context(), request);

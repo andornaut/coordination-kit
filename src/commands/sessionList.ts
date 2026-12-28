@@ -13,7 +13,7 @@ import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { workingDirectory } from "../registry/roleDirectory.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
-import { sessionBase, sessionsAt, withTasks } from "../registry/sessions.ts";
+import { isLead, sessionBase, sessionsAt, withTasks } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listProjects, projectCheckout } from "../work/projects.ts";
@@ -156,14 +156,14 @@ export function sessionList(
       instructions: roleInstructions(root, layout.config, key),
       project,
       role,
-      sessions: sessionsAt(registry, key).map((session, index) => ({
+      sessions: sessionsAt(registry, key).map((session) => ({
         clearedFrom: session.clearedFrom ?? [],
         codexResetFrom: session.codexResetFrom ?? [],
         conversation: session.conversation,
         frontend: frontendOf(layout, key, session),
         harness: session.harness,
         joinedAt: session.joinedAt,
-        lead: index === 0,
+        lead: isLead(registry, session),
         name: session.name,
       })),
       short: entry.short,

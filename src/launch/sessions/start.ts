@@ -68,7 +68,7 @@ import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
 import { pruneConversations } from "./prune.ts";
 import { endArchived } from "./stop.ts";
-import { sendTask } from "./task.ts";
+import { pruneTasks, sendTask } from "./task.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import { updateHarnesses } from "./update.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
@@ -710,6 +710,7 @@ export async function startSessions(
         );
   const sessionList = added.size ? coordination.sessionList() : before;
   pruneConversations(sessionList);
+  pruneTasks(sessionList);
   const context = sessionContext(ports, created, sessionList, launchReason);
   if (request.harness === "claude" && request.choice?.effort !== undefined) {
     for (const name of added) {

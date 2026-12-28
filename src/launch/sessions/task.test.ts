@@ -42,10 +42,7 @@ async function world(t: TestContext, harness: Harness = "codex") {
       task: text,
       trust: [],
     });
-  const files = () =>
-    readdirSync(join(found.root, ".coordination-kit/launch/session-frontends")).filter((name) =>
-      name.endsWith(".task.json"),
-    );
+  const files = () => readdirSync(join(found.root, ".coordination-kit/launch/tasks"));
   const addresses = () =>
     found.state.roles.flatMap(({ address, sessions }) => sessions.map(() => address));
   return { ...found, addresses, bodies, files, task };
@@ -133,7 +130,7 @@ test("the task says where the result goes and how it ends", async (t) => {
 });
 
 test("a stop keeps the session of an open task, and removes that of a closed one", async (t) => {
-  const { addresses, bodies, files, frontend, run, state, task } = await world(t);
+  const { addresses, bodies, ck, files, frontend, run, state, task } = await world(t);
   await task("ada");
   const args = ["ada/task-1", "--harness", "codex"];
   const kept = await run(stop, ...args);
@@ -146,7 +143,8 @@ test("a stop keeps the session of an open task, and removes that of a closed one
   assert.equal((await run(start)).code, 0);
   assert.ok(frontend("ada-task-1").running);
   assert.equal(frontend("ada-task-1").pane.window, "ada-task-1");
-  assert.equal(files().length, 1);
+  assert.deepEqual(files(), ["ada-task-1.json"]);
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
 
   state.closed = new Set([bodies[0]!.id]);
   // A restart never removes it.
@@ -158,6 +156,11 @@ test("a stop keeps the session of an open task, and removes that of a closed one
   assert.deepEqual([code, report.sessions[0].removed], [0, true]);
   assert.deepEqual(addresses(), ["ada", "game/art"]);
   assert.deepEqual(files(), []);
+  const [removed] = callsOf(ck, "removeStopped") as any[];
+  assert.deepEqual(
+    [removed[0].name, removed[0].address, removed[0].conversation],
+    ["ada-task-1", "ada/task-1", conversation],
+  );
   assert.ok(frontend("ada").running, "the session of the role goes on");
 });
 
@@ -170,6 +173,18 @@ test("a stop removes the session of a closed task that had crashed", async (t) =
   const found = report.sessions.find(({ address }: any) => address === "ada/task-1");
   assert.deepEqual([found.action, found.removed], ["already-stopped", true]);
   assert.deepEqual(addresses(), ["ada", "game/art"]);
+});
+
+test("the task stays with its session when its first conversation is forgotten", async (t) => {
+  const { bodies, files, frontend, ports, root, run, state, task, tmuxCalls } = await world(t);
+  await task("ada");
+  frontend("ada-task-1").exit();
+  // After more clears than the registry records.
+  Object.assign(state.roles.at(-1)!.sessions[0]!, { clearedFrom: [], conversation: id(77) });
+  assert.equal((await run(start, "ada")).code, 0);
+  assert.deepEqual(files(), ["ada-task-1.json"]);
+  assert.deepEqual(endTasks(ports, root, [bodies[0]!.id]), []);
+  assert.equal(stops(tmuxCalls).length, 1);
 });
 
 test("a removal that fails is a problem, and the next stop repeats it", async (t) => {
@@ -270,7 +285,7 @@ test("the close of a task schedules the stop of its session alone", async (t) =>
 });
 
 test("the conversation of an ended task ends no session of a role", async (t) => {
-  const { bodies, ck, files, ports, root, state, task, tmuxCalls } = await world(t);
+  const { bodies, ck, files, ports, root, run, state, task, tmuxCalls } = await world(t);
   await task("ada");
   const [member] = state.roles.at(-1)!.sessions;
   // As after a removal by hand, which leaves the file until the next start.
@@ -280,4 +295,7 @@ test("the conversation of an ended task ends no session of a role", async (t) =>
   assert.deepEqual(endTasks(ports, root, [bodies[0]!.id]), []);
   assert.equal(stops(tmuxCalls).length, 0);
   assert.equal(callsOf(ck, "removeStopped").length, 0);
+  // The next start deletes it.
+  assert.equal((await run(start, "ada")).code, 0);
+  assert.deepEqual(files(), []);
 });

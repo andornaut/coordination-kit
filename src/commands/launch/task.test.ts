@@ -11,6 +11,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { ART, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, textAt } from "../../testCli.ts";
 import { closeCommand } from "../store/messages.ts";
+import { coordinationOf } from "./coordination.ts";
 import { sessionCommands } from "./sessions.ts";
 
 const ADDRESS = `${GAME}/tech`;
@@ -118,12 +119,8 @@ it.each([
 
 it("refuses a task that no message can carry, and one for a task", async () => {
   const { roam, run, start } = setup();
-  const long = await run("sessionStart", [
-    ADDRESS,
-    ...HARNESS,
-    "--task",
-    "x".repeat(1024 * 1024 + 1),
-  ]);
+  // The body has the ending as well.
+  const long = await run("sessionStart", [ADDRESS, ...HARNESS, "--task", "x".repeat(1024 * 1024)]);
   expect([long.code, long.err]).toEqual([EXIT_REFUSED, expect.stringContaining("body-too-large")]);
   expect(roam.sessions.size).toBe(0);
   expect((await start()).code).toBe(EXIT_OK);
@@ -247,13 +244,58 @@ it("gives a task none of the role's messages, lead or work", async () => {
     // eslint-disable-next-line no-await-in-loop
     const status = await cli(OPERATOR_ENV)("status", target);
     expect(status.out, target).toContain(address);
+    expect(listed.json, target).toMatchObject({
+      roles: expect.arrayContaining([
+        expect.objectContaining({ address, sessions: [expect.objectContaining({ lead: false })] }),
+      ]),
+    });
+    expect(status.json, target).toMatchObject({
+      sessions: expect.arrayContaining([expect.objectContaining({ address, lead: false })]),
+    });
   }
+  const lead = await cli(OPERATOR_ENV)("session", "lead", address, ...HARNESS);
+  expect([lead.code, lead.err]).toEqual([EXIT_REFUSED, expect.stringContaining("has no lead")]);
   // What a removed task left open still shows with its role.
   await cli(own(address))(...asked.with(2, "q-later"));
   await run("sessionStop", [address, ...HARNESS, "--now"], OPERATOR_ENV);
   const removed = await cli(OPERATOR_ENV)("session", "remove", address, ...HARNESS);
   expect(removed.code, removed.err).toBe(EXIT_OK);
   expect(await attention()).toMatchObject([{ address, id: "q-later" }]);
+});
+
+it("lets any session remove a stopped task, but no other session of another role", async () => {
+  const { addresses, cli, run, start } = setup();
+  const { address } = (await start(ART_ENV)).json.sessions[0];
+  await run("sessionStop", [address, ...HARNESS], ART_ENV);
+  const removed = await cli(ART_ENV)("session", "remove", address, ...HARNESS);
+  expect(removed.code, removed.err).toBe(EXIT_OK);
+  expect(removed.json).toMatchObject({ address, lead: null });
+  expect(addresses()).not.toContain(address);
+  const other = await cli(ART_ENV)("session", "remove", ADDRESS);
+  expect([other.code, other.err]).toEqual([
+    EXIT_REFUSED,
+    expect.stringContaining("caller-unauthorized"),
+  ]);
+});
+
+it("removes only the registration that was stopped", async () => {
+  const { addresses, layout, root, start } = setup();
+  const { address } = (await start()).json.sessions[0];
+  const io = { cwd: root, env: { HOME: root }, err: () => undefined, out: () => undefined };
+  const { removeStopped, sessionList } = coordinationOf(io, root);
+  const entry = Object.values(sessionList().sessions).find(
+    (session) => session.address === address,
+  )!;
+  for (const other of [{ conversation: ART }, { address: ADDRESS }]) {
+    // eslint-disable-next-line no-await-in-loop
+    await expect(removeStopped({ ...entry, ...other })).rejects.toMatchObject({
+      code: "registry-conflict",
+    });
+  }
+  expect(addresses()).toContain(address);
+  expect(withStore(layout, (store) => store.events({ kinds: ["session.left"] }))).toEqual([]);
+  await removeStopped(entry);
+  expect(addresses()).not.toContain(address);
 });
 
 it("refuses to change the names of a project while a task of it is open", async () => {

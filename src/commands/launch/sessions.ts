@@ -1,5 +1,7 @@
 // `session start`, `session stop`, `session restart`, `session regroup`, `session instruct` and
 // `session observe`.
+import { randomUUID } from "node:crypto";
+
 import { isTask, sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
@@ -17,6 +19,7 @@ import {
   runStop,
   type Selection,
   type SystemPorts,
+  taskBody,
 } from "../../launch/index.ts";
 import { registeredRecipient } from "../../store/addresses.ts";
 import { checkBody } from "../../store/messages/messages.ts";
@@ -91,8 +94,17 @@ function modelChoice({ effort, model }: Values): ModelConfig {
   };
 }
 
-/** The one-off task that the command line gives to one new session, or undefined without one. */
-function taskOf(values: Values, { addresses, harness }: Selection, cwd: string) {
+/**
+ * The one-off task that the command line gives to one new session, or undefined without one. It is
+ * refused when no message can carry it, before anything starts.
+ */
+function taskOf(
+  ports: LaunchPorts,
+  root: string,
+  values: Values,
+  { addresses, harness }: Selection,
+  cwd: string,
+) {
   const file = text(values, "task-file");
   const given = text(values, "task");
   if (file === undefined && given === undefined) {
@@ -114,7 +126,9 @@ function taskOf(values: Values, { addresses, harness }: Selection, cwd: string) 
   if (task.trim() === "") {
     throw new Usage("the task is blank");
   }
-  checkBody(task);
+  const role = registeredRecipient(loadLayout(root), addresses[0]!, "address-unknown");
+  // The body for the operator is the longer one.
+  checkBody(taskBody(ports, { id: randomUUID(), role, root, task }, false));
   return task;
 }
 
@@ -216,7 +230,7 @@ export function sessionCommands(system: SystemPorts = {}) {
         if (Object.keys(choice).length > 0 && selected.harness === undefined) {
           throw new Usage("--model and --effort need --harness");
         }
-        const task = taskOf(values, selected, cwd);
+        const task = taskOf(ports, root, values, selected, cwd);
         const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
         refuseShared(root, addresses);
         return runStart(ports, {

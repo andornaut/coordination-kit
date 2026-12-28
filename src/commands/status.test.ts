@@ -295,6 +295,20 @@ describe("status", () => {
     });
   });
 
+  it("shows no one-off task as a lead when the launch layer fails", async () => {
+    const root = buildFixture();
+    const address = `${TECH_ADDRESS}/task-1`;
+    registerSessions(loadLayout(root), [
+      { address, conversation: "00000000-0000-4000-8000-0000000000fa" },
+    ]);
+    const invalid = { CODEX_CONTROL_SOCKET: "relative.sock" };
+    const { out } = await run(root, [TECH_ADDRESS], IDLE, undefined, invalid);
+    expect((JSON.parse(out) as Status).sessions).toMatchObject([
+      { address: TECH_ADDRESS, lead: true },
+      { address, lead: false },
+    ]);
+  });
+
   it("names the command that starts what is stopped, else the one that resumes the wakes", async () => {
     const root = buildFixture();
     const start = `node ${ENTRY} --root ${root} session start`;

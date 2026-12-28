@@ -135,7 +135,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
               title: base,
               address,
               project,
-              lead: index === 0,
+              lead: index === 0 && !isTask(address),
               cwd,
             },
           ]),
@@ -221,7 +221,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       state.tasked?.(message);
     },
     messageClosed: async (id) => state.closed?.has(id) === true,
-    removeStopped: async (name) => {
+    removeStopped: async ({ name }) => {
       for (const role of state.roles) {
         role.sessions = role.sessions.filter((member) => member.name !== name);
       }

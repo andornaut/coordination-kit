@@ -787,8 +787,8 @@ records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
 `{schema: 2, session, address, harness, lead}`, where `lead` is the role's lead afterwards or null. A session
-may name itself; naming another needs the operator or a session of the project at `.`
-(`caller-unauthorized`), and another session known to run, not only assumed to, is
+may name itself or one with a [one-off task](#one-off-tasks); naming another needs the operator or a session of the
+project at `.` (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
 
@@ -988,11 +988,13 @@ The task is a message from the caller, whose ID the session has as `task` in the
 result to the sender, or to the role when the operator started it, and then to close the message. `msg close` of it, by
 anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle. That stop also
 removes the session and its address, and the conversation stays in its harness. A task that is not closed stays: idleness does
-not end it, and after a stop or a crash the next start resumes it. `session restart` never removes it.
+not end it, and after a stop or a crash the next start resumes it. `session restart` never removes it. To end a task early,
+any session of the workspace, or the operator, can run `session stop` and then [`session remove`](#session-remove) with its
+address.
 
 `--all` and a start without `ADDRESS` include the open tasks. In `session start`, `stop`, `restart`, `regroup` and
 `instruct`, `PROJECT` and `PROJECT/ROLE` do not: give the address of the task. `status` and `session list` show the tasks of a
-role with it. No other session can join a task (`address-unknown`), and no message can be sent to one that ended
+role with it. A task has no lead, so `lead` is false for its session. No other session can join a task (`address-unknown`), and no message can be sent to one that ended
 (`session-missing`). While a task of the project is open, `project rename`, `role rename`, `role remove`, a move of the project
 and a `role add` that names its first role are refused with `task-open`.
 

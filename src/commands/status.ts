@@ -14,7 +14,7 @@ import { errorMessage } from "../core/errors.ts";
 import { localGit } from "../core/git.ts";
 import { type LaunchObservation, observeStatus, type SystemPorts } from "../launch/index.ts";
 import type { SessionRecord } from "../registry/schema.ts";
-import { sessionsAt, withTasks } from "../registry/sessions.ts";
+import { isLead, sessionsAt, withTasks } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { collectStatus, selectedRoles, type StatusReport } from "../status/collect.ts";
 import { statusSessions } from "../status/sessions.ts";
@@ -125,7 +125,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
       const registry = readRegistry(layout);
       const roles = withTasks(registry, selectedRoles(layout, addresses));
       const members = roles.flatMap((address) =>
-        sessionsAt(registry, address).map((record, index) => ({ lead: index === 0, record })),
+        sessionsAt(registry, address).map((record) => ({ lead: isLead(registry, record), record })),
       );
       const records = members.map(({ record }) => record);
       const ports = {

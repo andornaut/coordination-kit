@@ -26,6 +26,10 @@ export function leadAt(registry: Registry, address: string): SessionRecord | und
   return registry.sessions.find((session) => session.address === address);
 }
 
+/** Whether `session` leads its role. The session of a one-off task leads none. */
+export const isLead = (registry: Registry, { address, name }: SessionRecord): boolean =>
+  !isTask(address) && leadAt(registry, address)?.name === name;
+
 /** Make the session `name` its role's lead: move it before the role's other sessions. */
 export function makeLead(draft: RegistryDraft, name: string): void {
   const lead = draft.sessions.find((session) => session.name === name)!;

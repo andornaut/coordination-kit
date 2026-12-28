@@ -13,6 +13,7 @@ import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
 import {
+  isLead,
   leadAt,
   makeLead,
   moveSession,
@@ -100,7 +101,7 @@ function sessionView(registered: Registry, session: SessionRecord): SessionView 
     conversation: session.conversation,
     harness: session.harness,
     joinedAt: session.joinedAt,
-    lead: leadAt(registered, session.address)?.name === session.name,
+    lead: isLead(registered, session),
     name: session.name,
   };
 }
@@ -509,24 +510,31 @@ async function leaveRole(
   return lead;
 }
 
-/** Remove the session `name`, which the caller stopped, from its role, as the operator. */
+/**
+ * Remove the session `stopped`, which the caller stopped, from its role, as the operator. Another
+ * registration under its name is `registry-conflict`.
+ */
 export async function storeStoppedRemove(
   context: StoreServiceContext,
-  name: string,
+  stopped: Pick<SessionRecord, "address" | "conversation" | "name">,
 ): Promise<void> {
   const registered = registry(context);
-  const record = sessionNamed(registered, name);
-  if (record !== undefined) {
-    await leaveRole(context, registered, OPERATOR_ACTOR, record);
+  const record = sessionNamed(registered, stopped.name);
+  if (record === undefined) {
+    return;
   }
+  if (record.address !== stopped.address || record.conversation !== stopped.conversation) {
+    throw new StoreError("registry-conflict");
+  }
+  await leaveRole(context, registered, OPERATOR_ACTOR, record);
 }
 
 /**
  * `session remove [ADDRESS]`: remove the calling session, or the one of a role; see `oneSession`. A
- * session may name itself; naming another needs the operator or a session of the project at `.`. The store records
- * the removal, which closes the messages sent to that session alone, returns what it had taken and
- * passes its pending questions to the lead; a running session of the role is woken for the returned
- * messages.
+ * session may name itself or one with a one-off task; naming another needs the operator or a session
+ * of the project at `.`. The store records the removal, which closes the messages sent to that session
+ * alone, returns what it had taken and passes its pending questions to the lead; a running session of
+ * the role is woken for the returned messages.
  */
 export async function storeSessionRemove(
   context: StoreServiceContext,
@@ -549,10 +557,10 @@ export async function storeSessionRemove(
           request.harness,
         );
   const { name } = record;
-  // Removing another session needs the operator or a session of the project at `.`, and that it
-  // stops.
+  // Removing another session needs the operator or a session of the project at `.`, unless it has a
+  // one-off task, which any session can start and so end. It must have stopped.
   const other = isOperator(actor) || (actor as SessionActor).session !== name;
-  if (other) {
+  if (other && !isTask(record.address)) {
     rootCaller(context.layout, actor);
   }
   if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
@@ -578,6 +586,12 @@ export async function storeLead(
   const registered = registry(context);
   const { harness } = request;
   const leads = request.roles.map((address) => {
+    if (isTask(address)) {
+      throw new ReasonedStoreError(
+        "address-unknown",
+        `${address} is a one-off task, which has no lead`,
+      );
+    }
     const session = sessionOnHarness(registered, address, harness);
     if (session === undefined) {
       throw new ReasonedStoreError(
