@@ -118,6 +118,8 @@ const USAGE = [
   "  coordination-kit check              Validate work files, role instructions and remotes",
   "  coordination-kit msg list --peek    Read open messages without recording delivery",
   "  coordination-kit status             Show what needs attention, runs and is in progress",
+  "  coordination-kit instructions show use",
+  "                                      Tell an agent without a role how to use the kit",
   "",
   "A command without a noun, such as init, check or status, acts on the whole workspace. One with a",
   "noun, such as session start or project add, acts on something in it.",
@@ -378,8 +380,8 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
   }
 }
 
-/** The commands of the user's service, which belong to no workspace. */
-const ROOTLESS = /^service\b/u;
+/** The commands that belong to no workspace: the user's service, and the text that sets one up. */
+const ROOTLESS = /^(?:service\b|instructions show setup$)/u;
 
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
@@ -399,8 +401,9 @@ export function pinnedCli(
   } catch {
     return undefined;
   }
-  // One service runs for all workspaces, so none of them supplies it.
-  if (ROOTLESS.test(args[0] ?? "")) {
+  // One service runs for all workspaces, so none of them supplies it, and an upgrade reads the setup
+  // text of the new release.
+  if (ROOTLESS.test(args.join(" "))) {
     return undefined;
   }
   let resolved: string;

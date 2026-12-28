@@ -95,6 +95,16 @@ describe("dist/cli.js", () => {
       pin("0.1.0");
       expect(run(workspace, ["init"])[1]).not.toContain("pinned");
       expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
+      // An upgrade reads the setup text of the new release, also where an older one is installed.
+      const [status, setup] = run(workspace, ["instructions", "show", "setup"]);
+      const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+        version: string;
+      };
+      expect([status, setup]).toEqual([
+        0,
+        expect.stringContaining(`/v${version}/coordination-kit-${version}.tgz`),
+      ]);
+      expect(run(workspace, ["instructions", "show", "use"])[1]).toContain("pinned");
       pin("999.0.0");
       expect(run(workspace, ["init"])).toEqual([3, "pinned init\n"]);
       // Without a pinned copy, and as that copy itself, it runs.

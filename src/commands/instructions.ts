@@ -8,18 +8,25 @@ import { localGit } from "../core/git.ts";
 import { listProjects, projectAt } from "../work/projects.ts";
 import { REVIEW_INSTRUCTIONS } from "../work/reviewInstructions.ts";
 import { verbFamily, wellFormed } from "./args.ts";
+import { SETUP_INSTRUCTIONS } from "./setupInstructions.ts";
 import { STATUS_INSTRUCTIONS } from "./statusInstructions.ts";
+import { USE_INSTRUCTIONS } from "./useInstructions.ts";
 import { REVIEW_RULE, WORK_INSTRUCTIONS } from "./workInstructions.ts";
 
 /** Each text by its name, with the line that `instructions list` prints. */
 const INSTRUCTIONS = {
   review: { summary: "how to review a change", text: REVIEW_INSTRUCTIONS },
+  setup: {
+    summary: "how to set up the kit, add to a workspace and upgrade the kit",
+    text: SETUP_INSTRUCTIONS,
+  },
   status: { summary: "how to report the status to the user", text: STATUS_INSTRUCTIONS },
+  use: { summary: "how to use the kit without a role", text: USE_INSTRUCTIONS },
   work: { summary: "the rules for work in a role", text: WORK_INSTRUCTIONS },
 } as const;
 
 type Name = keyof typeof INSTRUCTIONS;
-const NAMES: readonly Name[] = ["work", "status", "review"];
+const NAMES: readonly Name[] = ["use", "setup", "work", "status", "review"];
 
 const verb = verbFamily((io, root) => ({ io, root }));
 
@@ -53,7 +60,7 @@ export const instructionsShow: Handler = verb(
       "NAME",
       name!,
       (value) => (NAMES as readonly string[]).includes(value),
-      "work, status or review",
+      "use, setup, work, status or review",
     ) as Name;
     const extra = found === "work" && needsReview(context) ? REVIEW_RULE : "";
     return { instructions: INSTRUCTIONS[found].text + extra, schema: 1 };

@@ -93,6 +93,11 @@ function packageDependencies(field: string, value: unknown): Json {
   return value;
 }
 
+/** The archive of the release `version`. */
+export const releaseArchive = (version: string): string =>
+  `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +
+  `coordination-kit-${version}.tgz`;
+
 /**
  * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always
  * for the root's own copy, a CLI run from source and a root whose package.json does not name the
@@ -116,9 +121,7 @@ function planPin(
   if (own || !isRelease(running) || named[PACKAGE] === undefined) {
     return null;
   }
-  const archive =
-    `https://github.com/andornaut/coordination-kit/releases/download/v${running}/` +
-    `coordination-kit-${running}.tgz`;
+  const archive = releaseArchive(running);
   const from = copy === undefined ? namedVersion(named[PACKAGE]) : copy.version;
   if (from !== null && olderVersion(from, running)) {
     return { archive, from };

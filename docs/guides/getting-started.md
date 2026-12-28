@@ -19,8 +19,9 @@ Open an agent in the project and tell it:
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
 ```
 
-It asks a few questions, does everything that follows and starts the sessions. The same text adds a project, a role or a
-harness later, and upgrades the kit. Nothing of it stays installed.
+It asks a few questions, does everything that follows and starts the sessions. To add a project, a role or a harness later,
+or to upgrade the kit, tell an agent in the workspace what you want and to follow
+`npx --no-install coordination-kit instructions show setup`.
 
 ## Set up a project by hand
 
@@ -144,6 +145,9 @@ registered when it is resumed or compacted. Give the line again in a new convers
 [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
 `--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;
 for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
+
+An agent that only has to send a message or see the status needs no role: tell it to run
+`coordination-kit instructions show use`.
 
 A plain shell is the operator, which may act on any record.
 

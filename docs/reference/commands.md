@@ -87,8 +87,8 @@ configured [path](configuration.md#projects-and-roles) under the root.
 
 When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
-that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands always run
-the copy that was called.
+that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands and
+[`instructions show setup`](#instructions-show) always run the copy that was called.
 
 ### Identity
 
@@ -1436,10 +1436,17 @@ coordination-kit instructions show NAME
 ```
 
 Prints one text. In a project that sets [`review`](configuration.md#review), `work` also says when to run it. The
-JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error.
+JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error. `setup` names the release
+of the copy that was called, so read it with the release to install:
+
+```sh
+npx --yes --ignore-scripts RELEASE_URL instructions show setup
+```
 
 | `NAME`   | Tells                                                                           |
 | -------- | ------------------------------------------------------------------------------- |
+| `use`    | How an agent without a role sends messages, sees the status and runs sessions   |
+| `setup`  | How to set up the kit, add to a workspace and upgrade the kit                   |
 | `work`   | The rules for work in a role, which [`session join`](#session-join) also prints |
 | `status` | How to report the [`status`](#status) to the user                               |
 | `review` | How to review a change, with or without a work item                             |

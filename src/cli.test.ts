@@ -73,7 +73,9 @@ describe("dispatcher", () => {
 
   it.each([
     ["review", /^# Work review\n/u],
+    ["setup", /^# Set up Coordination Kit\n/u],
     ["status", /one table: Work, State, Next step/u],
+    ["use", /^# Use Coordination Kit\n/u],
     ["work", /^- A session joins its role once/u],
   ])("prints the %s instructions in both formats, without a configuration", async (name, body) => {
     expect((await dispatch("instructions", "list")).out).toMatch(new RegExp(`^${name}: `, "mu"));
@@ -88,7 +90,7 @@ describe("dispatcher", () => {
     expect(await dispatch("instructions", "show", "nope")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: NAME must be work, status or review\n" +
+        "coordination-kit: NAME must be use, setup, work, status or review\n" +
         "Hint: run coordination-kit instructions show --help\n",
       out: "",
     });

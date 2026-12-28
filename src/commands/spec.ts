@@ -323,7 +323,8 @@ export const SPECS = {
     forms: [["NAME"]],
     options: {},
     summary:
-      "print the instructions for agents that NAME names: work, the rules for work in a role; status, how " +
+      "print the instructions for agents that NAME names: use, how to use the kit without a role; setup, " +
+      "how to set it up, add to a workspace and upgrade it; work, the rules for work in a role; status, how " +
       "to report the status to the user; review, how to review a change; needs no session",
   },
   "work list": {
