@@ -199,6 +199,8 @@ export function callersOf({ ports, sessionList }: SessionContext, sessions: Sess
 export const DETACHED = "COORDINATION_KIT_DETACHED";
 /** The value of DETACHED for a stop that ends the session only while it is archived. */
 export const WHILE_ARCHIVED = "while-archived";
+/** The value of DETACHED for a stop that ends a one-off session only while its work is finished. */
+export const WHILE_FINISHED = "while-finished";
 
 /** The private file that holds the output of the last command of runDetached at ROOT. */
 export const detachedOutput = (root: string): string =>

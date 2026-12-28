@@ -7,7 +7,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
-import type { LeadChange } from "../coordination.ts";
+import type { LeadChange, SessionEntry } from "../coordination.ts";
 import {
   type RunnerResult,
   stopCommandTimeout,
@@ -23,12 +23,19 @@ import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { isArchived, startableSessions } from "./archived.ts";
 import { requestContext, type SessionContext } from "./context.ts";
-import { callersOf, DETACHED, detachedCli, runDetachedFor, WHILE_ARCHIVED } from "./grouping.ts";
+import {
+  callersOf,
+  DETACHED,
+  detachedCli,
+  runDetachedFor,
+  WHILE_ARCHIVED,
+  WHILE_FINISHED,
+} from "./grouping.ts";
 import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
 import { isStopped } from "./plan.ts";
-import { removeFinished } from "./task.ts";
+import { endOnce, isFinished, removeFinished } from "./task.ts";
 import { LifecycleBusy, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long the frontend's exit may take, and then SIGTERM. */
@@ -42,7 +49,7 @@ const POLL_MS = 250;
 const CLOSE_MS = 2000;
 
 export interface StopResult extends Pick<Session, "address" | "harness" | "name" | "problemCode"> {
-  state: "stopped" | "blocked";
+  state: "stopped" | "scheduled" | "blocked";
   action?: "already-stopped";
   /** The step that ended the frontend. */
   endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
@@ -456,6 +463,11 @@ interface Ending<S> {
   /** Act on idle sessions; see actWhenIdle. */
   act: (context: SessionContext, names: string[]) => Promise<Map<string, S | StopResult>>;
   /**
+   * Whether the session NAME no longer has to end. The command then acts on it at once, and otherwise
+   * waits for as long as it is busy.
+   */
+  returned?: (context: SessionContext, name: string) => Promise<boolean>;
+  /**
    * Finish the command once each of the sessions NAMES has its result. OWN is whether the caller's
    * session, which is not among them, follows.
    */
@@ -472,7 +484,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   context: SessionContext,
   verb: "restart" | "stop",
   request: StopRequest,
-  { act, finish }: Ending<S>,
+  { act, finish, returned }: Ending<S>,
 ): Promise<LifecycleReport<SessionIdentity & { state?: string }>> {
   const { ports, sessionList, settings } = context;
   const { root } = sessionList;
@@ -503,7 +515,14 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   const results: (S | StopResult)[] = await actWhenIdle(ports, settings, others, {
     ...(request.now
       ? {}
-      : { look: (now: SessionContext, session: Session) => busyReason(now, target(session)) }),
+      : {
+          look: async (now: SessionContext, session: Session) =>
+            // A read that fails does not end the wait: `act` reads again.
+            (await returned?.(now, session.name).catch(() => false))
+              ? null
+              : busyReason(now, target(session)),
+        }),
+    patient: returned !== undefined,
     act,
     leave: (name, reason, busy) =>
       blocked(
@@ -569,25 +588,89 @@ export function scheduleStop(ports: Ports, root: string, name: string): void {
   runDetachedFor(requestContext(ports, { root }), "stop", name, [], WHILE_ARCHIVED);
 }
 
-/** End the sessions that REQUEST selects. */
+/**
+ * Why a stop that was scheduled with MARK no longer ends the session ENTRY, or null. Its reason can end
+ * while the stop waits: the user returns to an archived session, or a finished one gets its item again.
+ */
+async function returnReason(
+  context: SessionContext,
+  entry: SessionEntry,
+  mark: string | undefined,
+): Promise<string | null> {
+  if (mark === WHILE_ARCHIVED && !isArchived(context.ports, context.sessionList, entry)) {
+    return "The session is no longer archived. It keeps running";
+  }
+  return mark === WHILE_FINISHED && !(await isFinished(context, entry))
+    ? "The session has its work again. It keeps running"
+    : null;
+}
+
+/**
+ * End the sessions that REQUEST selects. The scheduled stop of a finished session leaves it to an earlier
+ * one that still waits.
+ */
 export async function runStop(ports: Ports, request: StopRequest): Promise<Report> {
   const context = requestContext(ports, request);
-  const { settings } = context;
+  const mark = (ports.env ?? process.env)[DETACHED];
+  if (mark !== WHILE_FINISHED) {
+    return endSelected(context, request, mark);
+  }
+  // It was scheduled for one session.
+  const [name] = selectedSessions(context.sessionList, request);
+  const { address, harness } = sessionEntry(context.sessionList, name!);
+  const waited: StopResult = {
+    address,
+    harness,
+    name: name!,
+    reason: "Another process already waits to end it",
+    state: "scheduled",
+  };
+  return (
+    (await endOnce(context.stateDir, name!, () => endSelected(context, request, mark))) ??
+    lifecycleReport({
+      problems: [],
+      runner: null,
+      sessions: [waited],
+      wakes: null,
+    })
+  );
+}
+
+async function endSelected(
+  context: SessionContext,
+  request: StopRequest,
+  mark: string | undefined,
+): Promise<Report> {
+  const { ports, settings } = context;
   const stopped: StopResult[] = [];
-  // The user can return to the session while the stop waits.
-  const whileArchived = (ports.env ?? process.env)[DETACHED] === WHILE_ARCHIVED;
   const report = await endSessions<StopResult>(context, "stop", request, {
+    ...(mark === WHILE_FINISHED
+      ? {
+          returned: async (now: SessionContext, name: string) =>
+            (await returnReason(now, sessionEntry(now.sessionList, name), mark)) !== null,
+        }
+      : {}),
     act: async (current, names) => {
       const { sessionList } = current;
-      const returned = names
-        .map((name) => sessionEntry(sessionList, name))
-        .filter((entry) => whileArchived && !isArchived(ports, sessionList, entry))
-        .map(({ address, harness, name }): StopResult => {
-          const reason = "The session is no longer archived. It keeps running";
-          return { address, harness, name, reason, state: "blocked" };
-        });
+      const returned: StopResult[] = [];
+      const unread = new Set<string>();
+      for (const entry of names.map((name) => sessionEntry(sessionList, name))) {
+        let reason: string | null;
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          reason = await returnReason(current, entry, mark);
+        } catch {
+          // Unknown for now, so it has no result and the wait goes on.
+          unread.add(entry.name);
+          continue;
+        }
+        if (reason !== null) {
+          const { address, harness, name } = entry;
+          returned.push({ address, harness, name, reason, state: "blocked" });
+        }
+      }
       const left = byName(returned);
-      const others = names.filter((name) => !left.has(name));
+      const others = names.filter((name) => !left.has(name) && !unread.has(name));
       const ended = await stopSessions(current, others, request.now);
       const closed = await closePanes(current, ended);
       const results = [...returned, ...(await removeAllFinished(current, closed))];

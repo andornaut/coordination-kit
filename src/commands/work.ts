@@ -6,8 +6,6 @@ import { hostname } from "node:os";
 import { slugProblem } from "../core/address.ts";
 import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
-import { localGit } from "../core/git.ts";
 import { readRegistry } from "../registry/store.ts";
 import { findNamedWork } from "../status/discovery.ts";
 import {
@@ -18,7 +16,6 @@ import {
   inventoryStoreFailure,
   type WorkInventory,
 } from "../status/inventory.ts";
-import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure } from "../store/types.ts";
 import { type Author, gitAuthor } from "../store/work-records/author.ts";
@@ -47,7 +44,6 @@ import { otherStarter } from "../work/otherStart.ts";
 import {
   isWorkRef,
   type ItemRef,
-  listProjects,
   type Project,
   projectAt,
   resolveItem,
@@ -61,14 +57,15 @@ import {
   isoInstant,
   type Outcome,
   required,
-  systemClock,
   text,
   Usage,
   type Values,
   verbFamily,
   wellFormed,
 } from "./args.ts";
+import { endingItems } from "./launch/itemEnd.ts";
 import type { SessionLookup } from "./sessionLookup.ts";
+import { workContext, workRef } from "./workContext.ts";
 import {
   blockText,
   checkout,
@@ -111,26 +108,10 @@ export const WORK_LIST_OPTIONS = {
   state: { type: "string" },
 } as const;
 
-export function workContext(io: Io, root: string): WorkContext {
-  const git = localGit(io.env);
-  const layout = loadLayout(root);
-  return {
-    clock: systemClock,
-    cwd: io.cwd,
-    projects: listProjects(git, layout, journalRenames(layout)),
-    ...(io.entry === undefined ? {} : { entry: io.entry }),
-    env: io.env,
-    git,
-    layout,
-  };
-}
+const work = verbFamily((io, root) => ({ ...workContext(io, root), io }));
 
-const work = verbFamily(workContext);
-
-/** A work reference given as `what`, well formed: a malformed one is a usage error. */
-function workRef(what: string, value: string): string {
-  return wellFormed(what, value, isWorkRef, "[PROJECT:]ID, such as ck-0001");
-}
+/** The context of a verb, and where its warnings go. */
+type VerbContext = WorkContext & { readonly io: Io };
 
 const WORK_NEW_FORM =
   "[PROJECT:]PREFIX-NNNN: a prefix, a dash and four or more digits, such as ck-0001";
@@ -139,7 +120,7 @@ const WORK_NEW_FORM =
 function verb<Result>(
   command: string,
   options: Options,
-  action: (context: WorkContext, values: Values, item: ItemRef) => Result | Promise<Result>,
+  action: (context: VerbContext, values: Values, item: ItemRef) => Result | Promise<Result>,
   render: (result: Result, find: SessionLookup) => string | Rendered,
   outcome?: (result: Result) => Outcome,
 ) {
@@ -162,7 +143,7 @@ function verb<Result>(
  * A state change on a work-file item: `action` records it, then the project's work sync runs when
  * the project enables `workSync`. The output adds `sync`, null when disabled. A sync that needs
  * handling exits 1 after the output; a transient failure leaves the change to the next sync and
- * exits as `outcome` says.
+ * exits as `outcome` says. Then the one-off sessions whose work is finished end.
  */
 function transition<Result extends object>(
   command: string,
@@ -175,7 +156,9 @@ function transition<Result extends object>(
     command,
     options,
     async (context, values, item) =>
-      withSync(context, item.project, await action(context, values, item)),
+      endingItems(context.io, context, {}, async () =>
+        withSync(context, item.project, await action(context, values, item)),
+      ),
     render,
     (result) => syncOutcome(result, outcome),
   );
@@ -233,13 +216,15 @@ export const workNew = work(
       ? { id: undefined, project: selectProject(git, projects, cwd, value?.slice(0, -1)) }
       : resolveItem(git, projects, cwd, value);
     const approved = text(values, "approved");
-    const created = await createWork(hostname(), context, item, {
+    const input = {
       ...(approved === undefined ? {} : { approved }),
       owner: ownerOf(item.project, text(values, "role")),
       scope: required(values, "scope"),
       title: required(values, "title"),
-    });
-    return withSync(context, item.project, created);
+    };
+    return endingItems(context.io, context, {}, async () =>
+      withSync(context, item.project, await createWork(hostname(), context, item, input)),
+    );
   },
   newText,
   ["[WORK]"],

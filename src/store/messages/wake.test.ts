@@ -27,7 +27,13 @@ import { StoreError } from "../types.ts";
 import { sendMessage, takeMessages } from "./messages.ts";
 import { storeMessageList, storePeekMessage, storeSend, storeWakeWaiting } from "./service.ts";
 import { takeAll } from "./testMessages.ts";
-import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
+import {
+  ABANDONED_CLAIM_MS,
+  missedWake,
+  outstandingWake,
+  type WakePorts,
+  wakeRecipient,
+} from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 const SENDER = {
@@ -176,7 +182,8 @@ describe("wakes behind an accepted wake", () => {
       }
       vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", path);
       onTestFinished(() => void vi.unstubAllEnvs());
-      expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
+      const refused = await send(TECH_ADDRESS);
+      expect([refused.status, missedWake(refused)]).toEqual(["refused", null]);
       expect(wakes()).toMatchObject([{ detail: `wake-service-${state}`, outcome: "refused" }]);
       expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ seq: START + 1 });
       vi.unstubAllEnvs();
@@ -791,7 +798,8 @@ describe("Codex wakes", () => {
           })
         : call(method, params);
     const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_ADDRESS)).toMatchObject({ status: "refused" });
+    const refused = await send(ART_ADDRESS);
+    expect([refused.status, missedWake(refused)]).toEqual(["refused", "state-unavailable"]);
     expect(codex.adds()).toEqual([]);
     expect(store.index.rows("wakes")[0]?.detail).toBe("state-unavailable");
   });

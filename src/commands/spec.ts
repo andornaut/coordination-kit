@@ -188,6 +188,7 @@ export const SPECS = {
       ["[ADDRESS...]", "trust?"],
       ["[ADDRESS...]", "harness", "lead?", "model?", "effort?", "trust?"],
       ["ADDRESS", "harness", "task|task-file", "model?", "effort?", "trust?"],
+      ["ADDRESS", "harness", "work", "reassign?", "model?", "effort?", "trust?"],
     ],
     options: START_OPTIONS,
     summary:
@@ -199,7 +200,9 @@ export const SPECS = {
       "that it creates; --trust agrees that the harness trusts a " +
       "directory; without ADDRESS it also starts a managed delivery runner; --task runs a one-off task of " +
       "the role in a session of its own at the address ADDRESS/task-N, beside any others, and msg close of " +
-      "the task ends it; --task-file - reads stdin",
+      "the task ends it; --task-file - reads stdin; --work gives such a session an open item of the role, at " +
+      "ADDRESS/WORK_ID, and it ends once the item is closed, dropped or given to another session; --reassign takes " +
+      "the item from a session that runs",
     values: {
       effort: EFFORTS.join("|"),
       harness: HARNESS_NAMES,
@@ -207,13 +210,14 @@ export const SPECS = {
       task: "TEXT",
       "task-file": "FILE",
       trust: "PATH",
+      work: "[PROJECT:]WORK_ID",
     },
   },
   "session stop": {
     forms: STOP_FORMS,
     options: STOP_OPTIONS,
     summary:
-      "end sessions, keeping their conversations, and remove those whose one-off task is closed; " +
+      "end sessions, keeping their conversations, and remove one-off ones whose task or work item is finished; " +
       "waits up to 10 minutes for each to be idle and leaves one that stays busy running; " +
       "--now does not wait and interrupts a turn; --all also pauses wakes first and stops a " +
       "managed delivery runner; a session that stops itself is stopped by a process of its own; " +
@@ -398,6 +402,7 @@ export const SPECS = {
     summary:
       "close an item as its work file on the default branch says: a done item once its released " +
       "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once; " +
+      "a one-off session of the item then ends; " +
       "--unreviewed, for the user in a plain shell, closes it without the review that its project needs",
     values: { "ci-timeout": "DURATION", unreviewed: "REASON" },
   },

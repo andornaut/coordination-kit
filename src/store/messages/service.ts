@@ -10,6 +10,7 @@ import { sessionNamed, sessionsAt } from "../../registry/sessions.ts";
 import { harnessSession, oneSession, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { Store } from "../db.ts";
+import type { ProjectionRow } from "../projectionIndex.ts";
 import { identifyCaller, identifySession, OPERATOR_ACTOR } from "../sessions/identity.ts";
 import { reachable, sessionStates } from "../sessions/running.ts";
 import {
@@ -28,17 +29,27 @@ import {
   type HistoryEntry,
   membersAt,
   messageHistory,
+  messageRow,
   messageStatus,
   messageWithBody,
   offeredIds,
   type Origin,
+  readersOf,
   sendersOf,
   sendMessage,
   takeMessages,
   waitingRows,
   type WriteResult,
 } from "./messages.ts";
-import { retryWakeNeeded, wakeRecipient, type WakeStatus } from "./wake.ts";
+import { OPEN_MESSAGE_STATES } from "./states.ts";
+import {
+  firstWake,
+  missedWake,
+  retryWakeNeeded,
+  wakeRecipient,
+  type WakeResult,
+  type WakeStatus,
+} from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -127,6 +138,20 @@ function addressed(
     : { session: harnessSession(registered, to, request.harness).name, to };
 }
 
+/** Wake those who are offered the open messages ROWS, or `session` alone, as `wakeRecipient` does. */
+async function wakeReaders(
+  context: StoreServiceContext & { readonly store: Store },
+  rows: readonly ProjectionRow[],
+  session?: string,
+): Promise<WakeResult> {
+  const results: WakeResult[] = [];
+  for (const address of new Set(rows.flatMap((row) => readersOf(context.store, row)))) {
+    // eslint-disable-next-line no-await-in-loop
+    results.push(await wakeRecipient(context, address, session));
+  }
+  return firstWake(results);
+}
+
 /**
  * Commit the message, then attempt its wakes. A repeated key from the same sender to the
  * same addressee returns the stored message without storing it again; it attempts a wake only
@@ -173,8 +198,8 @@ export async function storeSend(
     });
     const ports = { ...context, store };
     const attempt =
-      !sent.message.fyi && (!sent.duplicate || retryWakeNeeded(ports, target.to, id))
-        ? (await wakeRecipient(ports, target.to, target.session)).status
+      !sent.message.fyi && (!sent.duplicate || retryWakeNeeded(ports, id))
+        ? (await wakeReaders(ports, [messageRow(store, id)!], target.session)).status
         : undefined;
     const message = messageStatus(store, id);
     const evidence = messageWake(store, id);
@@ -239,6 +264,30 @@ export async function wakeOwner(
     ...(count > 0 ? { messagesPending: { command: "msg list" as const, count } } : {}),
     status: wake.status,
   };
+}
+
+/** Wake the one-off session at `address` for its message, and return why it may not see that, or null. */
+export const wakeOneOff = (context: StoreServiceContext, address: string): Promise<string | null> =>
+  withStore(context, async (store) =>
+    missedWake(await wakeRecipient({ ...context, store }, address)),
+  );
+
+/**
+ * Wake whoever is offered the open messages to the item `item` now, which follow it. The change of hands
+ * is committed, so an error fails nothing: the messages wait for the next read.
+ */
+export async function wakeForItem(context: StoreServiceContext, item: string): Promise<void> {
+  try {
+    await withStore(context, async (store) => {
+      const open = waitingRows(store, null, OPEN_MESSAGE_STATES);
+      await wakeReaders(
+        { ...context, store },
+        open.filter((row) => row.item === item && row.session == null),
+      );
+    });
+  } catch {
+    // See above.
+  }
 }
 
 export interface MessageListOutput {

@@ -7,6 +7,7 @@ import { MEMORY, Store } from "../db.ts";
 import { openQuestion } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import type { RunState } from "../sessions/running.ts";
+import { finishWork, takeWork } from "../work-records/work.ts";
 import {
   closeMessage,
   messageHistory,
@@ -341,6 +342,49 @@ describe("message lifecycle", () => {
     const newest = messageHistory(store, { limit: 3 });
     expect(newest.omitted).toBe(1);
     expect(newest.events.map(({ detail }) => detail.id)).toEqual(ids.slice(1));
+    store.close();
+  });
+});
+
+describe("a message to an item", () => {
+  it("is for the running session that has the item, whoever took it before, and else for the role", () => {
+    const store = open();
+    const ref = { id: "adw-0001", repository: "archies-dog-walks" };
+    const sessions = ["lead", "second", "third"];
+    const members = {
+      running: new Map<string, RunState>([
+        ["lead", true],
+        ["second", true],
+        ["third", false],
+      ]),
+      sessions: () => sessions,
+    };
+    /** The sessions that a read gives the message. */
+    const readers = () =>
+      sessions.filter(
+        (session) => takeMessages(store, { ...TECH, session }, members, true).messages.length > 0,
+      );
+    const give = (session: string, holder: string | null) =>
+      takeWork(store, TECH, {
+        holder,
+        owner: TECH.address,
+        parent: null,
+        ref,
+        session: { conversation: TECH.conversation, harness: "claude", name: session },
+      });
+    const item = `${ref.repository}:${ref.id}`;
+    sendMessage(store, COORDINATOR, { body: "Leave out maps.", id: ID, item, to: TECH.address });
+    expect(readers()).toEqual(["lead"]);
+    takeMessages(store, { ...TECH, session: "lead" }, members);
+    give("second", null);
+    expect(readers()).toEqual(["second"]);
+    // It does not wait unseen for a session that does not run.
+    give("third", "second");
+    expect(readers()).toEqual(["lead"]);
+    members.running.set("third", true);
+    expect(readers()).toEqual(["third"]);
+    finishWork(store, TECH, { owner: TECH.address, ref });
+    expect(readers()).toEqual(["lead"]);
     store.close();
   });
 });

@@ -11,6 +11,7 @@
 | Start the sessions of one project or role                              | `coordination-kit session start ADDRESS`                                               |
 | Make another harness the lead, and start its session                   | `coordination-kit session start ADDRESS --harness H --lead`                            |
 | Run a one-off task in a session of its own                             | `coordination-kit session start ADDRESS --harness H --task TEXT`                       |
+| Give a work item to a session of its own                               | `coordination-kit session start ADDRESS --harness H --work WORK`                       |
 | Make another harness the lead whose session exists                     | `coordination-kit session lead ADDRESS --harness H`                                    |
 | Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`                                  |
 | Move the whole workspace to another harness                            | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
@@ -28,7 +29,9 @@ lose no question. Answer what a session asks, or add `--now` to `stop` or `resta
 
 A [one-off task](../reference/commands.md#one-off-tasks) runs beside the role's own sessions at an address such as
 `PROJECT/task-3`. The session sends its result to who started it, closes the task and ends. Its conversation stays in the
-harness's app. To end one early, stop it and run `session remove` with its address.
+harness's app. To end one early, stop it and run `session remove` with its address. With
+[`--work`](../reference/commands.md#one-off-sessions-for-work-items) the session works on a work item instead, and ends once
+the item is closed, dropped or given to another session.
 
 Each harness except Pi Roam has a tmux session with one window for each of its sessions: `claude` in a workspace of one
 project, else `claude-` and the [suffix](../reference/configuration.md#launch) of the workspace. Several workspaces of one

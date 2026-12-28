@@ -107,19 +107,26 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { harness, root, task } = this.#request;
+    const { harness, root, task, work } = this.#request;
     // Only Codex asks before it has the session, and one that exists refuses a choice.
     const choice = (this.#harness === "codex" && this.#request.choice) || {};
-    // Codex also asks before the one-off session has its task and its address.
-    const untasked = this.#harness === "codex" && task !== undefined;
+    // Codex also asks before the one-off session has its task or item, and its address.
+    const oneOff =
+      this.#harness !== "codex"
+        ? []
+        : work !== undefined
+          ? [`--work ${work.item}${work.reassign ? " --reassign" : ""}`]
+          : task !== undefined
+            ? ["--task TEXT"]
+            : [];
     const { addresses } = this.#request;
     const args = [
       "session start",
-      ...(untasked ? addresses.map(roleOf) : addresses),
+      ...(oneOff.length ? addresses.map(roleOf) : addresses),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
       ...(choice.model === undefined ? [] : [`--model ${shellWord(choice.model)}`]),
       ...(choice.effort === undefined ? [] : [`--effort ${choice.effort}`]),
-      ...(untasked ? ["--task TEXT"] : []),
+      ...oneOff,
       ...this.#needed.map((path) => `--trust ${shellWord(path)}`),
     ].join(" ");
     return new ProblemError(

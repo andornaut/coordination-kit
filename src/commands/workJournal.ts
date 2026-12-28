@@ -4,10 +4,12 @@ import { syncProblems, syncProject } from "../work/journalSync.ts";
 import { ITEM_ID, selectProject } from "../work/projects.ts";
 import type { Resolution } from "../work/sync.ts";
 import { Usage, type Values, verbFamily } from "./args.ts";
-import { WORK_SYNC_OPTIONS, workContext } from "./work.ts";
+import { endingItems } from "./launch/itemEnd.ts";
+import { WORK_SYNC_OPTIONS } from "./work.ts";
+import { workContext } from "./workContext.ts";
 import { syncText } from "./workText.ts";
 
-const journal = verbFamily(workContext);
+const journal = verbFamily((io, root) => ({ context: workContext(io, root), io }));
 
 /** `--resolve ID=local|published`, repeatable: how to settle each conflicting item. */
 function resolutions(values: Values): Map<string, Resolution> {
@@ -28,11 +30,13 @@ function resolutions(values: Values): Map<string, Resolution> {
 export const workSync = journal(
   "work sync",
   WORK_SYNC_OPTIONS,
-  (context, values, [name]) =>
-    syncProject(
-      context,
-      selectProject(context.git, context.projects, context.cwd, name),
-      resolutions(values),
+  ({ context, io }, values, [name]) =>
+    endingItems(io, context, {}, async () =>
+      syncProject(
+        context,
+        selectProject(context.git, context.projects, context.cwd, name),
+        resolutions(values),
+      ),
     ),
   syncText,
   ["[PROJECT]"],

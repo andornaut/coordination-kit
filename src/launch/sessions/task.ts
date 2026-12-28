@@ -1,17 +1,25 @@
-// The one-off task that `session start --task` gives a session at an address of its own. A private file
-// names the message that carries the task. Once that message is closed, `session stop` ends the session for good.
+// The work of a one-off session, at an address of its own: the task that `session start --task` sends it, or
+// the item of `--work`. A private file names the message that carries a task. Once that message is closed, or
+// the session no longer has the item, `session stop` ends the session for good.
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { isOneOff, roleOf, sessionArgs, sessionLabel } from "../../core/address.ts";
+import { isOneOff, itemOf, roleOf, sessionArgs, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
+import {
+  holdLock,
+  holdLockAsync,
+  LockBusy,
+  type LockHandle,
+  LockMissing,
+} from "../../core/files/lock.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports } from "../types.ts";
 import { kitCommand, workspaceLayout } from "../workspace.ts";
 import { requestContext, type SessionContext } from "./context.ts";
-import { runDetachedFor } from "./grouping.ts";
+import { runDetachedFor, WHILE_FINISHED } from "./grouping.ts";
 import { readPrivateJson, writePrivate } from "./privateFile.ts";
 
 const taskDirectory = (stateDir: string) => resolve(stateDir, "tasks");
@@ -19,6 +27,10 @@ const taskDirectory = (stateDir: string) => resolve(stateDir, "tasks");
 /** The file of the session NAME, which keeps its name also after a clear. */
 const taskFile = (stateDir: string, name: string) =>
   resolve(taskDirectory(stateDir), `${name}.json`);
+
+/** The lock of the process that waits to end the session NAME. */
+const endFile = (stateDir: string, name: string) =>
+  resolve(taskDirectory(stateDir), `${name}.lock`);
 
 /** The ID of the message with the task of a session, or undefined without a task. */
 function taskOf(stateDir: string, { address, name }: SessionEntry): string | undefined {
@@ -32,7 +44,7 @@ export function pruneTasks(sessionList: SessionList): void {
   const kept = new Set(
     Object.values(sessionList.sessions)
       .filter(({ address }) => isOneOff(address))
-      .map(({ name }) => `${name}.json`),
+      .flatMap(({ name }) => [`${name}.json`, `${name}.lock`]),
   );
   const directory = taskDirectory(stateDir);
   for (const name of existsSync(directory) ? readdirSync(directory) : []) {
@@ -89,40 +101,111 @@ export async function sendTask(
 }
 
 /**
- * Remove the stopped session NAME, and with it its address, when the message with its task is closed.
- * Returns whether it did.
+ * Whether ENTRY is a one-off session whose task is closed, or that lost its item. One that never got
+ * it goes on with a repeated start. LOSERS are the sessions that lost theirs, by default read now.
  */
-export async function removeFinished(
-  { ports, sessionList, stateDir }: SessionContext,
-  name: string,
+export async function isFinished(
+  { ports, stateDir }: Pick<SessionContext, "ports" | "stateDir">,
+  entry: SessionEntry,
+  losers?: readonly string[],
 ): Promise<boolean> {
-  const entry = sessionEntry(sessionList, name);
+  if (itemOf(entry.address) !== undefined) {
+    return (losers ?? (await ports.coordination.itemLosers())).includes(entry.name);
+  }
   const id = taskOf(stateDir, entry);
-  if (id === undefined || !(await ports.coordination.messageClosed(id))) {
+  return id !== undefined && (await ports.coordination.messageClosed(id));
+}
+
+/**
+ * Remove the stopped session NAME, and with it its address, when its work is finished. Returns whether
+ * it did.
+ */
+export async function removeFinished(context: SessionContext, name: string): Promise<boolean> {
+  const { ports, sessionList, stateDir } = context;
+  const entry = sessionEntry(sessionList, name);
+  if (!(await isFinished(context, entry))) {
     return false;
   }
   await ports.coordination.removeStopped(entry);
-  rmSync(taskFile(stateDir, name), { force: true });
+  for (const file of [taskFile(stateDir, name), endFile(stateDir, name)]) {
+    rmSync(file, { force: true });
+  }
   return true;
 }
 
 /**
- * Have a detached process stop each session of ROOT whose task is in one of the closed messages IDS,
- * once it is idle. Returns a warning for each one that could not be scheduled.
+ * Have a detached process stop each one-off session of ROOT whose work is finished, once it
+ * is idle, unless one waits for that already. Returns a warning for each one
+ * that could not be scheduled.
  */
-export function endTasks(ports: Ports, root: string, ids: readonly string[]): string[] {
-  const { stateDir } = workspaceLayout({ root });
-  return Object.values(ports.coordination.sessionList().sessions)
-    .filter((entry) => ids.includes(taskOf(stateDir, entry) ?? ""))
-    .flatMap((entry) => {
+export async function endFinished(ports: Ports, root: string): Promise<string[]> {
+  const context = requestContext(ports, { root });
+  const oneOffs = Object.values(context.sessionList.sessions).filter(({ address }) =>
+    isOneOff(address),
+  );
+  const losers = oneOffs.some(({ address }) => itemOf(address) !== undefined)
+    ? await ports.coordination.itemLosers()
+    : [];
+  const warnings: string[] = [];
+  for (const entry of oneOffs) {
+    // eslint-disable-next-line no-await-in-loop
+    if ((await isFinished(context, entry, losers)) && !isEnding(context.stateDir, entry.name)) {
       try {
-        runDetachedFor(requestContext(ports, { root }), "stop", entry.name);
-        return [];
+        runDetachedFor(context, "stop", entry.name, [], WHILE_FINISHED);
       } catch (error) {
-        return [
-          `${sessionLabel(entry)} still runs, although its task is closed: ${errorMessage(error)}. ` +
+        warnings.push(
+          `${sessionLabel(entry)} still runs, although its work is finished: ${errorMessage(error)}. ` +
             `Run session stop ${sessionArgs(entry)}`,
-        ];
+        );
       }
-    });
+    }
+  }
+  return warnings;
+}
+
+/** Whether a process waits to end the finished session NAME. */
+function isEnding(stateDir: string, name: string): boolean {
+  try {
+    holdLock(endFile(stateDir, name), {
+      nonBlocking: true,
+      readOnly: true,
+      shared: true,
+    }).release();
+    return false;
+  } catch (error) {
+    if (error instanceof LockMissing) {
+      return false;
+    }
+    if (error instanceof LockBusy) {
+      return true;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Run END, the scheduled stop of the finished session NAME, unless another process already waits to end
+ * it. Then it returns null.
+ */
+export async function endOnce<T>(
+  stateDir: string,
+  name: string,
+  end: () => Promise<T>,
+): Promise<T | null> {
+  mkdirSync(taskDirectory(stateDir), { mode: 0o700, recursive: true });
+  let lock: LockHandle;
+  try {
+    // The wait outlasts isEnding, which holds the lock for a moment.
+    lock = await holdLockAsync(endFile(stateDir, name), { timeoutSeconds: 1 });
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      return null;
+    }
+    throw error;
+  }
+  try {
+    return await end();
+  } finally {
+    lock.release();
+  }
 }

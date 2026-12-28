@@ -211,6 +211,12 @@ describe("nextSessionName", () => {
     expect(name(`${tech}/task-3`)).toBe("archie-tech-task-3");
     expect(name("game-coordinator/task-4")).toBe("game-coordinator-task-4");
     expect(name(`${tech}/task-3`, "archie-tech-task-3")).toMatch(uuid);
+    // A work ID that begins with the base is the whole name.
+    expect(name(`${tech}/dogs-0012`)).toBe("archie-tech-dogs-0012");
+    expect(sessionBase({ projects: {} }, "ada/ada-0012")).toBe("ada-0012");
+    expect(sessionBase({ projects: {} }, "ada/adam-0012")).toBe("ada-adam-0012");
+    // Only a work ID is shortened.
+    expect(sessionBase({ projects: {} }, "task/task-1")).toBe("task-task-1");
     const long = `archies-dog-walks/${"r".repeat(55)}/task-3`;
     expect(sessionBase(layout.config, long)).toBe(`archie-${"r".repeat(55)}-task-3`);
     expect(name(long)).toMatch(uuid);

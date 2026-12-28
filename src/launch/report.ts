@@ -1,6 +1,7 @@
 // The reports of the commands: what --format json prints, and their text.
 import { isAbsolute } from "node:path";
 
+import { itemOf } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
 import { isRecord as isRow } from "../core/validate.ts";
 import type { Problem } from "./problems.ts";
@@ -53,8 +54,12 @@ function sessionLine(session: Row): string {
     interrupted ? "turn interrupted" : "",
     draftLost ? "draft lost" : "",
     session.paneClosed ? "tmux pane closed" : "",
-    session.removed ? "removed, because its task is closed" : "",
-    session.task ? "task sent" : "",
+    session.removed
+      ? itemOf(String(address)) === undefined
+        ? "removed, because its task is closed"
+        : "removed, because its work item is no longer its own"
+      : "",
+    session.item ? `has ${String(session.item)}` : session.task ? "task sent" : "",
     instructionsWords(startupMessage.state),
     startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",

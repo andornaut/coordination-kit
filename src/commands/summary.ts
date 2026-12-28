@@ -16,7 +16,7 @@ import { selectProject } from "../work/projects.ts";
 import { closeSummary, startSummary, type SummarySelection } from "../work/summarize.ts";
 import { formatCovers, parseIds, SUMMARY_DIR, SUMMARY_INDEX } from "../workfiles/summaries.ts";
 import { isoInstant, text, Usage, type Values, verbFamily } from "./args.ts";
-import { workContext } from "./work.ts";
+import { workContext } from "./workContext.ts";
 
 export const SUMMARY_START_OPTIONS = {
   before: { type: "string" },

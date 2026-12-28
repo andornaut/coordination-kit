@@ -1,7 +1,18 @@
 // What the launch layer needs of the roles, messages and work of one root. The commands supply it,
-// so that this layer imports no store. Every call reads anew, and all but `sendAsCaller` act as the
-// operator.
+// so that this layer imports no store. Every call reads anew, and all but `sendAsCaller`,
+// `itemAddress` and `giveItem` act as the operator.
 import type { Harness } from "../registry/schema.ts";
+
+/** The work item that `session start --work` gives to a one-off session of its own. */
+export interface ItemStart {
+  /** The role that owns it. */
+  readonly address: string;
+  readonly harness: Harness;
+  /** `PROJECT:WORK_ID`. */
+  readonly item: string;
+  /** Take it from a session that runs. */
+  readonly reassign: boolean;
+}
 
 /** The process that is proven to run a conversation. */
 export interface FrontendProof {
@@ -117,6 +128,23 @@ export interface Coordination {
   sessionCheck: (roles: readonly string[]) => Promise<SessionCheckReport>;
   /** The address of the next one-off task of the role ADDRESS; the caller holds the lifecycle lock. */
   nextTask: (address: string) => Promise<string>;
+  /** The address of the one-off session for an item, or the refusal of its start, for the caller. */
+  itemAddress: (start: ItemStart) => Promise<string>;
+  /**
+   * Assign the item to its one-off session as the caller, with the message ID that tells the session, and
+   * wake it. Again for a session that has the item, it sends only what an earlier call did not. It throws
+   * only when nothing was stored.
+   */
+  giveItem: (start: ItemStart) => Promise<{
+    readonly id: string;
+    /** Why the assignment is not shared with other clones, or null. */
+    readonly unshared: string | null;
+    /** Why the session was not woken for the message, or null. */
+    readonly unwoken: string | null;
+    readonly warnings: readonly { readonly code: string; readonly message: string }[];
+  }>;
+  /** The names of the one-off sessions that had the item that they were started for and lost it. */
+  itemLosers: () => Promise<readonly string[]>;
   /** Join a conversation to its role for its launch, also when it is a member. */
   joinSession: (
     session: Pick<SessionEntry, "conversation" | "address" | "harness">,

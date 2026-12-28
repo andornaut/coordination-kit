@@ -144,6 +144,10 @@ describe("validateConfig", () => {
       "/projects/a/roles/1: is the name of a one-off session",
     ],
     [
+      { projects: { a: { defaultRole: "x", path: ".", roles: ["x", "web-2024"] } }, schema: 4 },
+      "/projects/a/roles/1: is the name of a one-off session",
+    ],
+    [
       { projects: { a: { path: ".", roles: ["x", "y"] } }, schema: 4 },
       "/projects/a/defaultRole: is required with roles",
     ],

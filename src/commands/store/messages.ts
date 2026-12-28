@@ -6,7 +6,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
-import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
 import { rootAt } from "../../core/cli/root.ts";
 import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
@@ -18,10 +18,9 @@ import {
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
 import { linkedWorkspace } from "../../core/configuration/workspaceLink.ts";
-import { errorMessage } from "../../core/errors.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { endTasks, type SystemPorts } from "../../launch/index.ts";
+import type { SystemPorts } from "../../launch/index.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
 import { historyAddresses } from "../../store/addresses.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
@@ -54,7 +53,7 @@ import {
   wellFormed,
 } from "../args.ts";
 import { exists } from "../configEdit.ts";
-import { launchPorts } from "../launch/coordination.ts";
+import { endFinishedSessions } from "../launch/itemEnd.ts";
 import { projectNowhere, unreadableNote, workspaceNamed } from "../namedWorkspace.ts";
 import { sessionLookup } from "../sessionLookup.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
@@ -365,10 +364,10 @@ export const msgSend: Handler = async (io, root, args) => {
  * `system` in place of the real tmux in a test.
  */
 export const closeCommand = (system: SystemPorts = {}): Handler =>
-  verbFamily((io, root) => ({ context: storeContext(io, root), io, root }))(
+  verbFamily((io, root) => ({ context: storeContext(io, root), io }))(
     "msg close",
     {},
-    async ({ context, io, root }, _values, ids) => {
+    async ({ context, io }, _values, ids) => {
       const closed = await storeClose(
         context,
         ids.map((id) => messageId("ID", id)),
@@ -377,27 +376,14 @@ export const closeCommand = (system: SystemPorts = {}): Handler =>
         ({ message }) => message,
       );
       // A task is a message to one session.
-      const sent = messages.filter(({ session }) => session !== null).map(({ id }) => id);
-      for (const warning of sent.length === 0 ? [] : endedTasks(io, root, system, sent)) {
-        io.err(`coordination-kit: warning: ${warning}\n`);
+      if (messages.some(({ session }) => session !== null)) {
+        await endFinishedSessions(io, context, system);
       }
       return closed;
     },
     closeText,
     ["ID..."],
   );
-
-/** `endTasks` for a close that is done, which no error may fail. */
-function endedTasks(io: Io, root: string, system: SystemPorts, ids: string[]): string[] {
-  try {
-    return endTasks({ ...launchPorts(io, root), ...system }, root, ids);
-  } catch (error) {
-    return [
-      `whether a session ends with a closed task is unknown: ${errorMessage(error)}. ` +
-        "If one was started for it, run session stop ADDRESS --harness HARNESS",
-    ];
-  }
-}
 
 export const msgHistory: Handler = storeVerb(
   "msg history",

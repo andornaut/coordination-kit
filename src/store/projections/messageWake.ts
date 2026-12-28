@@ -45,7 +45,9 @@ function exactMessages(index: ProjectionIndex, event: StoredEvent): void {
     return;
   }
   for (const id of messages) {
-    if (typeof id !== "string" || index.get("messages", [id])?.to_address !== address) {
+    const row = typeof id === "string" ? index.get("messages", [id]) : undefined;
+    // The one-off session that has an item reads its messages at an address of its own.
+    if (typeof id !== "string" || (row?.to_address !== address && row?.item == null)) {
       continue;
     }
     const key = [id, wake];

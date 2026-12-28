@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { payloadText as text } from "../eventCodec.ts";
+import { closeWorkStarts } from "../messages/messages.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { secretShape } from "../secrets.ts";
@@ -296,6 +297,9 @@ function transitionKey(kind: string, ref: WorkRef): string {
   return `${kind}:${ref.repository}:${ref.id}:${randomUUID()}`;
 }
 
+/** The item as messages name it. */
+const itemKey = ({ id, repository }: WorkRef) => `${repository}:${id}`;
+
 /** The Git author of a transition, recorded with each one that `work sync` shares. */
 interface Authored {
   readonly author?: Author | undefined;
@@ -366,6 +370,7 @@ export function takeWork(
         },
       });
     }
+    closeWorkStarts(store, actor, itemKey(ref));
     store.record({
       actor,
       key: transitionKey("work.taken", ref),
@@ -390,6 +395,7 @@ export function dropWork(store: Store, actor: Actor, input: { readonly ref: Work
     if (existing.assignee === null) {
       return { duplicate: true, record: existing };
     }
+    closeWorkStarts(store, actor, itemKey(ref));
     store.record({
       actor,
       key: transitionKey("work.dropped", ref),
@@ -504,6 +510,7 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
   );
   ensure(input.sha === undefined || (status === "done" && SHA.test(input.sha)), "sha-invalid");
   return store.transaction(() => {
+    closeWorkStarts(store, actor, itemKey(ref));
     const appended = store.append({
       actor,
       key: finishKey(ref),

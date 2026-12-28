@@ -65,6 +65,8 @@ export const USE_INSTRUCTIONS = [
   "",
   "- It shares the checkout with the role's sessions: for a change of code, have it work in a worktree.",
   "- To end it early, run `session stop` and then `session remove` with its address.",
+  "- For an existing work item, a session with a role or the user gives `--work PROJECT:WORK_ID` instead of",
+  "  `--task`. The session ends once the item is closed, and the result is in the work file.",
   "",
   "## Start and stop sessions",
   "",

@@ -1,6 +1,7 @@
 // A durable send may wake its recipient role with a fixed notice. The wake goes to the
-// session the messages are offered to: the addressee when it is known to run, else the first
-// session of the role that is, else the addressee; a stopped one leaves the messages waiting. One
+// session the messages are offered to: the one that has the item of a message while it runs, else the lead
+// when it is known to run, else the first session of the role that is, else the lead; a stopped one leaves
+// the messages waiting. One
 // adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
 // the wake service announces, and Codex through the control socket, into the running turn or the
 // queue.
@@ -31,6 +32,7 @@ import { probeService } from "../../service/probe.ts";
 import type { Store } from "../db.ts";
 import { questionGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
+import { EXPECTED_GUARDS } from "../projections/messages.ts";
 import { blockerPayload, safeWakeBlocker, safeWakeReason } from "../projections/messageWake.ts";
 import { MANUAL_LIST_REQUIRED } from "../recorded.ts";
 import {
@@ -50,6 +52,7 @@ import {
   type Members,
   memberState,
   offeredIds,
+  probedAt,
   senderKey,
   sendersOf,
   waitingRows,
@@ -71,7 +74,7 @@ interface WakeContext {
 
 export type WakeStatus = WakeOutcome | "coalesced" | "none";
 
-interface WakeResult {
+export interface WakeResult {
   readonly status: WakeStatus;
   readonly wake?: string;
   readonly reason?: string;
@@ -152,6 +155,7 @@ async function plannedWakes(
     return [{ chosen: { harness: null, reason: registryWakeReason(error) }, messages: untaken }];
   }
   const members = sessionsAt(registry, address);
+  const others = probedAt(registry, address).filter((one) => one.address !== address);
   const names = members.map(({ name }) => name);
   const aimed = members.filter(({ name }) => session === undefined || name === session);
   if (aimed.length === 0) {
@@ -159,8 +163,8 @@ async function plannedWakes(
     return [{ chosen: { harness, reason: SESSION_NOT_RUNNING }, messages: untaken }];
   }
   const running = workspaceWakePaused(context.layout)
-    ? new Map<string, RunState>(aimed.map(({ name }) => [name, true]))
-    : await sessionStates(context, aimed);
+    ? new Map<string, RunState>([...aimed, ...others].map(({ name }) => [name, true]))
+    : await sessionStates(context, [...aimed, ...others]);
   const membersAt: Members = { running, sessions: () => names };
   const state = memberState(membersAt, names);
   return aimed.map((member) => ({
@@ -235,6 +239,23 @@ function checkStoreGuard(context: WakeContext, address: string, target: Target):
   return guard.status === "clear" && (target.harness === "vibe" || target.manual === true)
     ? { reason: MANUAL_LIST_REQUIRED, status: "blocked" }
     : guard;
+}
+
+const NOTICE_QUEUED = "native-notice-already-queued";
+
+/**
+ * Why nothing shows the session the messages of the wake RESULT later, or null. A refusal is no failure
+ * when something else does: its connection, its start, the end of a pause, an answer, or the notice that
+ * is queued already. The wake service announces the wake file once it runs again.
+ */
+export function missedWake({ reason, status }: WakeResult): string | null {
+  const later =
+    status !== "failed" &&
+    (status !== "refused" ||
+      reason === NOTICE_QUEUED ||
+      reason?.startsWith("wake-service-") === true ||
+      EXPECTED_GUARDS.has(reason ?? null));
+  return later ? null : (reason ?? status);
 }
 
 const SYSTEM: Actor = { address: null, conversation: null };
@@ -407,10 +428,10 @@ const ADAPTERS: Readonly<Record<Exclude<Harness, "vibe">, WakeAdapter>> = {
  * attempt that failed before recording anything leaves the retry to wake under the same guards as
  * a first send.
  */
-export function retryWakeNeeded(context: WakeContext, address: string, id: string): boolean {
+export function retryWakeNeeded(context: WakeContext, id: string): boolean {
   const { store } = context;
   const message = store.index.get("messages", [id]);
-  if (message?.state !== "sent" || message.to_address !== address) {
+  if (message?.state !== "sent") {
     return false;
   }
   let registry: Registry;
@@ -422,7 +443,7 @@ export function retryWakeNeeded(context: WakeContext, address: string, id: strin
   const conversation = (name: string) => sessionNamed(registry, name)?.conversation;
   return !store.index.rows("message_wakes").some((link) => {
     const wake = link.message_id === id ? store.index.get("wakes", [link.wake_id as string]) : null;
-    return wake?.address === address && wakeStands(wake, conversation);
+    return wake != null && wakeStands(wake, conversation);
   });
 }
 
@@ -466,12 +487,16 @@ async function wakeSessions(
   for (const planned of await plannedWakes(context, address, session)) {
     // eslint-disable-next-line no-await-in-loop
     const result = await wakeOnce(context, address, planned, again);
-    if (result.status !== "none") {
-      results.push(result);
-    }
+    results.push(result);
   }
+  return firstWake(results);
+}
+
+/** The first accepted wake of RESULTS, else the last one attempted, else `none`. */
+export function firstWake(results: readonly WakeResult[]): WakeResult {
+  const attempted = results.filter(({ status }) => status !== "none");
   return (
-    results.find(({ status }) => status === "accepted") ?? results.at(-1) ?? { status: "none" }
+    attempted.find(({ status }) => status === "accepted") ?? attempted.at(-1) ?? { status: "none" }
   );
 }
 
@@ -678,7 +703,8 @@ async function wakeOnce(
   return {
     status: delivery.outcome,
     wake,
-    ...(delivery.outcome === "failed" && delivery.detail !== null
+    ...((delivery.outcome === "failed" || delivery.outcome === "refused") &&
+    delivery.detail !== null
       ? { reason: delivery.detail }
       : {}),
   };

@@ -181,10 +181,10 @@ A wake carries no message payload: it is a fixed [notice](messages.md#wake-notic
 session to read its messages, and it grants no authority. A send to one session wakes that session
 alone. Any other wake of a role, after a send to the role or an item, an answered or cancelled
 question or a removal, wakes each session of the role that has messages offered to
-it, once each, the lead first, with the role probed once for all of them. A message is offered
-to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
+it, once each, the lead first, with the role probed once for all of them. A message to an item is offered to the
+session that has the item while that session is known to run or is a Codex session whose state is unknown. Any other is offered to the lead when it is known to run or is a Codex
 session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
-addressee; a message taken by a session that has stopped is offered again. A Claude session
+lead; a message taken by a session that has stopped is offered again. A Claude session
 without a connection to the wake service is only assumed to run: it keeps what it took, but a wake to it is `refused`
 with `manual-list-required`. A stopped session's wake, also that of one [archived in the Claude
 app](commands.md#archived-sessions), is `refused` with `session-not-running`.

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   isMalformedAddress,
   isOneOff,
+  isOneOffName,
+  itemOf,
   parseAddress,
   type ProjectRoles,
   resolveRecipient,
@@ -67,6 +69,22 @@ describe("addresses", () => {
     expect(resolveRecipient(PROJECTS, "dogs/art/task-3")).toBe("dogs/art/task-3");
     expect(resolveRecipient(PROJECTS, "delivery-kit/task-1")).toBe("delivery-kit/task-1");
     expect(() => parseAddress("dogs/tech/task-1/task-2")).toThrow("address must be PROJECT");
+  });
+
+  it("reads a work ID after an address as a one-off session, and names its item", () => {
+    expect(parseAddress("dogs/tech/dogs-0012")).toEqual({
+      oneOff: "dogs-0012",
+      project: "dogs",
+      role: "tech",
+    });
+    expect(resolveTargets(PROJECTS, "dogs/dogs-0012")).toEqual(["dogs/tech/dogs-0012"]);
+    expect(itemOf("dogs/tech/dogs-0012")).toBe("dogs:dogs-0012");
+    // `task-N` is a task, whatever its length.
+    for (const address of ["dogs/tech", "dogs/tech/task-3", "dogs/tech/task-1000"]) {
+      expect(itemOf(address)).toBeUndefined();
+    }
+    const names = ["task-1", "dogs-0012", "web-2024", "art", "art-2", "art-123", "a_b-0001"];
+    expect(names.filter(isOneOffName)).toEqual(["task-1", "dogs-0012", "web-2024"]);
   });
 
   it("targets every role of a project for PROJECT and one role for PROJECT/ROLE", () => {

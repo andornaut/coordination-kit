@@ -2,8 +2,9 @@
 // or `PROJECT/ROLE` (one role). A single-recipient command (`msg send --to`, `session join`) takes
 // `PROJECT` as the project's default role. A single-role project's one role is addressed, and
 // stored, as `PROJECT`. A one-off session of a role has the role's stored address plus `/task-N` for a
-// task. That address exists only while the session is registered.
+// task, or plus `/WORK_ID` for a work item. That address exists only while the session is registered.
 // Project IDs and role names are slugs.
+import { WORK_ID_SOURCE } from "./ids.ts";
 
 /** The accepted characters of a project ID or role name, for validation diagnostics. */
 export const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
@@ -13,8 +14,10 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The unanchored source of a slug, for patterns that embed one. */
 export const SLUG = SLUG_PATTERN.source.slice(1, -1);
+const TASK_SOURCE = "task-[0-9]+";
 /** The last part of the address of a one-off session, which no role may have as its name. */
-const ONE_OFF_SOURCE = "task-[0-9]+";
+const ONE_OFF_SOURCE = `(?:${TASK_SOURCE}|${WORK_ID_SOURCE})`;
+const TASK_NAME = new RegExp(`^${TASK_SOURCE}$`);
 const ONE_OFF_NAME = new RegExp(`^${ONE_OFF_SOURCE}$`);
 const ONE_OFF_END = new RegExp(`/(${ONE_OFF_SOURCE})$`);
 /** The unanchored source of an address, and so of a well-formed address. */
@@ -72,6 +75,9 @@ export function isMalformedAddress(error: unknown): error is AddressError {
   return error instanceof AddressError && error.kind === "malformed";
 }
 
+/** Whether `name` is `task-N`, which never names a work item in an address. */
+export const isTaskName = (name: string): boolean => TASK_NAME.test(name);
+
 /** Whether a role may not be named `name`, because the addresses of one-off sessions end so. */
 export const isOneOffName = (name: string): boolean => ONE_OFF_NAME.test(name);
 
@@ -80,6 +86,16 @@ export const isOneOff = (address: string): boolean => ONE_OFF_END.test(address);
 
 /** The address of the role that `address` names, or whose one-off session it names. */
 export const roleOf = (address: string): string => address.replace(ONE_OFF_END, "");
+
+/** The `PROJECT:WORK_ID` item that the one-off session at `address` was started for, if any. */
+export function itemOf(address: string): string | undefined {
+  const { oneOff, project } = splitAddress(address);
+  return oneOff === undefined || isTaskName(oneOff) ? undefined : `${project}:${oneOff}`;
+}
+
+/** The base of a one-off session: `base`, that of its role, and `oneOff`, or a work ID alone when it begins so. */
+export const oneOffBase = (base: string, oneOff: string): string =>
+  !isTaskName(oneOff) && oneOff.startsWith(`${base}-`) ? oneOff : `${base}-${oneOff}`;
 
 /** Why `value` is not a slug, or null when it is. */
 export function slugProblem(value: string): string | null {
@@ -111,12 +127,12 @@ export interface Address {
   readonly project: string;
   /** The named role, or null for `PROJECT` alone or with a one-off session. */
   readonly role: string | null;
-  /** The last part of the address of a one-off session: `task-N`. */
+  /** The last part of the address of a one-off session: `task-N` or a work ID. */
   readonly oneOff?: string;
 }
 
 /**
- * Parse `PROJECT` or `PROJECT/ROLE`, or either with `/task-N`. A malformed AddressError names the bad
+ * Parse `PROJECT` or `PROJECT/ROLE`, or either with `/task-N` or `/WORK_ID`. A malformed AddressError names the bad
  * part, not its value.
  */
 export function parseAddress(value: string): Address {
@@ -226,8 +242,9 @@ export function unknownSession(name: string): string {
 
 /**
  * The addresses an address targets: `PROJECT` is every role of the project, `PROJECT/ROLE` that one
- * role. `PROJECT/task-N` is a one-off session of the default role, which may have ended. Throws a malformed
- * AddressError for a bad value and an unknown one for an unknown project or role.
+ * role. `PROJECT/task-N` and `PROJECT/WORK_ID` are one-off sessions of the default role, which may have
+ * ended. Throws a malformed AddressError for a bad value and an unknown one for an unknown project or
+ * role.
  */
 export function resolveTargets(
   projects: Readonly<Record<string, ProjectRoles>>,

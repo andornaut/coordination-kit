@@ -2,7 +2,8 @@ import { isRecord } from "../../core/validate.ts";
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { type Actor, ensure, type WorkRef } from "../types.ts";
-import { sendMessage } from "./messages.ts";
+import type { WorkRecord } from "../work-records/work.ts";
+import { closeWorkStarts, messageRow, sendMessage } from "./messages.ts";
 import { derivedId } from "./notices.ts";
 
 type WorkAction = "blocked" | "taken";
@@ -45,6 +46,34 @@ export function sendWorkAction(
     ...(session === undefined ? {} : { session }),
   });
   ensure(!sent.duplicate, "event-key-conflict");
+  return id;
+}
+
+/**
+ * Send `session`, the one-off session that has the item of `record`, the message with `body`, which gets
+ * the ID of the message. One message goes out for each take and conversation, so a repeated start sends
+ * none that an earlier one sent. After a `/clear` the new message closes the earlier one.
+ */
+export function sendWorkStart(
+  store: Store,
+  actor: Actor,
+  { assignee, id: item, repository }: WorkRecord,
+  session: { readonly address: string; readonly conversation: string; readonly name: string },
+  body: (id: string) => string,
+): string {
+  const work = `${repository}:${item}`;
+  const id = derivedId("work-start", work, assignee!.takenAt, session.conversation);
+  if (messageRow(store, id) === undefined) {
+    closeWorkStarts(store, actor, work);
+    sendMessage(store, actor, {
+      body: body(id),
+      id,
+      item: work,
+      links: [{ kind: "work", ref: work }],
+      session: session.name,
+      to: session.address,
+    });
+  }
   return id;
 }
 

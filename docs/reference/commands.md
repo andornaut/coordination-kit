@@ -137,8 +137,10 @@ an option's choice. A well-formed address that names no configured role is a ref
 and `msg history`, which take the address of a project the configuration does not declare as a
 declared sender label.
 
-Either form with `/task-N` is a [one-off task](#one-off-tasks), `PROJECT/task-N` one of the default role. So no role can be named
-`task-` and digits (`name-reserved`, and `config-invalid` in the configuration).
+Either form with `/task-N` is a [one-off task](#one-off-tasks), and with `/WORK_ID` the
+[one-off session of a work item](#one-off-sessions-for-work-items). `PROJECT/task-N` and `PROJECT/WORK_ID` are those of the
+default role. So no role can be named `task-` and digits or have the form of a work ID, such as `ck-0001`: letters and
+digits, a dash and four or more digits (`name-reserved`, and `config-invalid` in the configuration).
 
 A work item is `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the
 only project. Every work reference takes this form: the item of a `work` verb, `--work`
@@ -925,6 +927,7 @@ warning `session-archived`.
 coordination-kit session start [ADDRESS...] [--trust PATH]...
 coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 coordination-kit session start ADDRESS --harness HARNESS (--task TEXT | --task-file FILE) [--model MODEL] [--effort LEVEL] [--trust PATH]...
+coordination-kit session start ADDRESS --harness HARNESS --work [PROJECT:]WORK_ID [--reassign] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none and fails
@@ -942,7 +945,8 @@ Without `--lead` no lead changes.
 creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
 on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
 
-`--task`, or `--task-file` with `-` for standard input, starts a [one-off task](#one-off-tasks).
+`--task`, or `--task-file` with `-` for standard input, starts a [one-off task](#one-off-tasks). `--work`
+starts a [one-off session for a work item](#one-off-sessions-for-work-items).
 
 A selected project whose ID [another workspace](configuration.md#projects-and-roles) has too is refused with `name-taken`,
 here and in [session restart](#session-restart).
@@ -987,17 +991,55 @@ In the harness's app and as its tmux window it is called like a session of the r
 
 The task is a message from the caller, whose ID the session has as `task` in the report. It asks the session to send the
 result to the sender, or to the role when the operator started it, and then to close the message. `msg close` of it, by
-anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle. That stop also
-removes the session and its address, and the conversation stays in its harness. A task that is not closed stays: idleness does
-not end it, and after a stop or a crash the next start resumes it. `session restart` never removes it. To end a task early,
-any session of the workspace, or the operator, can run `session stop` and then [`session remove`](#session-remove) with its
-address.
+anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle, however long
+that takes. That stop also removes the session and its address, and the conversation stays in its harness. A task that
+is not closed stays: idleness does not end it, and after a stop or a crash the next start resumes it. `session restart`
+never removes it. To end a task early, any session of the workspace, or the operator, can run `session stop` and then
+[`session remove`](#session-remove) with its address.
 
 `--all` and a start without `ADDRESS` include the open tasks. In `session start`, `stop`, `restart`, `regroup` and
 `instruct`, `PROJECT` and `PROJECT/ROLE` do not: give the address of the task. `status` and `session list` show the tasks of a
 role with it. A task has no lead, so `lead` is false for its session. No other session can join a task (`address-unknown`), and no message can be sent to one that ended
 (`session-missing`). While a task of the project is open, `project rename`, `role rename`, `role remove`, a move of the project
 and a `role add` that names its first role are refused with `task-open`.
+
+### One-off sessions for work items
+
+`session start ADDRESS --harness HARNESS --work WORK` gives an open work item to a session of its own and tells it to work on
+the item. Everything about [one-off tasks](#one-off-tasks) holds for it, except for what this section says. A bare `WORK_ID` is of the
+project of `ADDRESS`.
+
+`ADDRESS` must be the role that owns the item (`owner-mismatch`, whose `reason` has the right command). The session gets the
+address of the role plus the ID, such as `ada/ada-0012` or `game/art/game-0012`. Its harness and tmux window call it like a
+session of the role, with the ID behind that name, as in `game-art-game-0012`, or by the ID alone when that begins with the
+name and a dash, as `ada-0012` does for the role `ada`. An item whose ID is `task-` and digits is refused with `name-reserved`.
+
+The start follows the rules of [work take](#work-take) for `--harness`: who may give the item, that a proposed item
+becomes approved, and that an item of a session that runs needs `--reassign`. It refuses before it updates or creates
+anything. When it fails later, the same command goes on with the same session, and ignores `--model` and `--effort` once
+that exists. A session that did not get its item is the problem `work-not-assigned`, and an assignment that
+[work sync](#work-sync) could not share is `work-not-synced`. A session that runs, but whose wake
+failed twice, a second apart, may not see its message, which is `session-not-woken`. A session that does not run or has not
+connected yet is no such problem, because it gets the message when it connects or starts. In both cases the session has its
+item. The report has the item as `item` and the ID of the message as `task`.
+
+The session gets one message, with the item, the command that `work take` names next and what ends the session. It
+closes that message when it starts, which ends nothing. When the session loses the item, the message closes too. It sends
+no result: that is in the work file. An open message
+[to the item](messages.md#send-a-message) follows the item: it goes to the session that has it, and to the role while that
+session does not run or when no session has the item.
+The session can run the `work` commands on its own item only.
+
+The session ends once it is idle and has lost its item: the item is closed, dropped or given to another session. Every
+`work` command that changes an item or syncs, `session start --work`, and `msg close` of a message to one session have a
+detached `session stop` end each one-off session whose item is lost or whose task is closed, also one that an earlier
+stop missed. The stop waits for as long as the session is busy, and leaves a session that has its item again. When a
+stop cannot be scheduled, or the kit cannot tell which sessions are finished, a warning on stderr has the command to
+run.
+
+A `session stop` before the item ends keeps the session and the item, which another session can then take. A session
+that never got its item, because its start failed, does not end by itself: repeat the start, or run `session stop` and
+then [`session remove`](#session-remove). A removal leaves the item without a session.
 
 ### session stop
 
@@ -1009,7 +1051,8 @@ coordination-kit session stop --all [--now]
 
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
 turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
-session whose [one-off task](#one-off-tasks) is closed is removed, also when it had stopped already.
+[one-off session](#one-off-tasks) is removed once its task is closed or its item is no longer its own, also when it had
+stopped already.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
@@ -1024,7 +1067,7 @@ session stayed busy. The wakes stay paused, also when you interrupt the command,
 | `interrupted` | `true` when `--now` interrupted a turn                                                    |
 | `draftLost`   | `true` when `--now` ended Claude with text at its prompt that was not submitted           |
 | `paneClosed`  | `true` when the pane that the session left was closed                                     |
-| `removed`     | `true` when the session was removed, because its one-off task is closed                   |
+| `removed`     | `true` when the session was removed, because its one-off task or work item is finished    |
 
 A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without
@@ -1132,9 +1175,12 @@ fix as `subject`:
 | `session-archived`                                 | A warning: a start of all sessions left out one that the user [archived](#archived-sessions).                                                                                                       |
 | `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
-| `session-not-removed`                              | A session whose [one-off task](#one-off-tasks) is closed stopped, but was not removed. The message has the command that repeats it.                                                                 |
+| `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                               |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
 | `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                |
+| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                          |
+| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                            |
+| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                            |
 | `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                       |
 | `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
@@ -1256,7 +1302,8 @@ Stores a message for a role, an item or one session, then attempts its wake.
 - `--to` takes one role, as [addresses](#addresses) define it, or `PROJECT:WORK_ID` for the role that
   owns the open item. `--to ADDRESS`
   with `--harness` takes the role's session on that harness, and is refused with `session-missing` when it has
-  none. The message records `session` and `item`.
+  none. The message records `session` and `item`. [Send a message](messages.md#send-a-message)
+  says which session gets a message to an item.
 - The sender is the calling session's role, the operator at a plain shell, or the address `--from`
   names, which need not be configured or registered: a configured project's address must name one of its
   roles, `PROJECT` alone being its default role, and any other well-formed address except a reserved
@@ -1635,8 +1682,8 @@ it in every case. The session that had it moves to `previous`, and the next `ses
 `--harness HARNESS` assigns the item to the session of the owner role on that harness, for the operator, a
 session of that role or one of the project at `.` (`caller-unauthorized`). A session given an item by
 another caller gets one message about it, which `notice` names as `{id, recipient, session}`. A role
-without such a session is `session-missing`. A session of another role that takes the item is `owner-mismatch`. The
-operator needs `--harness` only when the role has several sessions (`harness-required`).
+without such a session is `session-missing`. A session of another role that takes the item is `owner-mismatch`, and so is a [one-off session](#one-off-sessions-for-work-items)
+that takes any item but its own. The operator needs `--harness` only when the role has several sessions (`harness-required`).
 
 In a project that sets [`workSync`](configuration.md#projects-and-roles), it first imports the published work, so an item
 that another clone started keeps that start and its parent, and one that another clone closed is `work-finished`. A
@@ -1662,7 +1709,7 @@ coordination-kit work drop WORK
 ```
 
 Gives up the item: it keeps its history and state and has no session. Only the session that has it,
-or the operator, may (`work-taken` otherwise). An item that no session has writes nothing. `next` is
+or the operator, may (`work-taken` otherwise). A [one-off session](#one-off-sessions-for-work-items) that had it ends. An item that no session has writes nothing. `next` is
 null.
 
 ### work block
@@ -1741,6 +1788,8 @@ Closes an item as its work file on the project's
   [work list](#work-list) and [work show](#work-show) report as `commit`.
 - `superseded`: when a successor on that branch names it (`successor-missing` otherwise).
 - `cancelled`: at once.
+
+The [one-off session](#one-off-sessions-for-work-items) that has the item then ends.
 
 An item is released when all of these hold:
 

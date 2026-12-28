@@ -11,7 +11,7 @@ import { codes, id, workspace } from "../testing/workspace.ts";
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
-import { endTasks } from "./task.ts";
+import { endFinished, endOnce } from "./task.ts";
 
 const start = command(runStart);
 const stop = command(runStop);
@@ -183,7 +183,8 @@ test("the task stays with its session when its first conversation is forgotten",
   Object.assign(state.roles.at(-1)!.sessions[0]!, { clearedFrom: [], conversation: id(77) });
   assert.equal((await run(start, "ada")).code, 0);
   assert.deepEqual(files(), ["ada-task-1.json"]);
-  assert.deepEqual(endTasks(ports, root, [bodies[0]!.id]), []);
+  state.closed = new Set([bodies[0]!.id]);
+  assert.deepEqual(await endFinished(ports, root), []);
   assert.equal(stops(tmuxCalls).length, 1);
 });
 
@@ -272,13 +273,15 @@ test("a blocked session has its task when a later start brings it up", async (t)
 });
 
 test("the close of a task schedules the stop of its session alone", async (t) => {
-  const { bodies, ports, root, task, tmuxCalls } = await world(t);
+  const { bodies, ports, root, state, task, tmuxCalls } = await world(t);
   await task("ada");
   await task("ada");
   const scheduled = () => stops(tmuxCalls);
-  assert.deepEqual(endTasks(ports, root, [id(1)]), []);
+  state.closed = new Set([id(1)]);
+  assert.deepEqual(await endFinished(ports, root), []);
   assert.equal(scheduled().length, 0);
-  assert.deepEqual(endTasks(ports, root, [bodies[1]!.id]), []);
+  state.closed = new Set([bodies[1]!.id]);
+  assert.deepEqual(await endFinished(ports, root), []);
   assert.equal(scheduled().length, 1);
   assert.match(scheduled()[0]!.at(-1)!, / session stop ada\/task-2 --harness codex >/);
   assert.match(scheduled()[0]!.at(-1)!, /-u CLAUDE_CODE_SESSION_ID/);
@@ -292,10 +295,216 @@ test("the conversation of an ended task ends no session of a role", async (t) =>
   state.roles.pop();
   state.roles[0]!.sessions = [member!];
   assert.equal(files().length, 1);
-  assert.deepEqual(endTasks(ports, root, [bodies[0]!.id]), []);
+  state.closed = new Set([bodies[0]!.id]);
+  assert.deepEqual(await endFinished(ports, root), []);
   assert.equal(stops(tmuxCalls).length, 0);
   assert.equal(callsOf(ck, "removeStopped").length, 0);
   // The next start deletes it.
   assert.equal((await run(start, "ada")).code, 0);
   assert.deepEqual(files(), []);
+});
+
+/** The world with the start of the work item ITEM for the role ada. */
+async function itemWorld(t: TestContext, harness: Harness = "codex") {
+  const found = await world(t, harness);
+  const work = (item = "ada:ada-0012", role = "ada"): Promise<any> =>
+    runStart(found.ports, {
+      addresses: [role],
+      harness,
+      names: [],
+      root: found.root,
+      trust: [],
+      work: { item, reassign: false },
+    });
+  return { ...found, work };
+}
+
+test("a work item gets a session at the address of its role and its ID", async (t) => {
+  for (const harness of ["claude", "codex", "pi", "pi-roam"] as const) {
+    // eslint-disable-next-line no-await-in-loop
+    const { addresses, bodies, frontends, roam, work } = await itemWorld(t, harness);
+    // eslint-disable-next-line no-await-in-loop
+    const reports = [await work(), await work("game:game-0012", "game/art")];
+    assert.deepEqual(
+      reports.map(({ problems, sessions }) => [problems, sessions[0].address, sessions[0].item]),
+      [
+        [[], "ada/ada-0012", "ada:ada-0012"],
+        [[], "game/art/game-0012", "game:game-0012"],
+      ],
+    );
+    assert.deepEqual(addresses(), ["ada", "game/art", "ada/ada-0012", "game/art/game-0012"]);
+    const titles = ["ada", "game-art", "ada-0012", "game-art-game-0012"];
+    assert.deepEqual(
+      harness === "pi-roam"
+        ? [...roam.sessions.values()].map(({ name }) => name)
+        : frontends.map(({ pane }) => pane.window),
+      titles,
+    );
+    // Its message comes with the assignment.
+    assert.deepEqual(bodies, []);
+  }
+});
+
+test("the startup instructions name the work item of the session", async (t) => {
+  const { root, state, work } = await itemWorld(t);
+  await work();
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
+  const path = join(root, `.coordination-kit/launch/startup-instructions/${conversation}.md`);
+  assert.match(
+    readFileSync(path, "utf8"),
+    /\nYou run the work item ada:ada-0012 at an address of your own: the messages of the role do not/,
+  );
+});
+
+test("a refused item creates and updates nothing", async (t) => {
+  const { addresses, ports, state, work } = await itemWorld(t);
+  const updated: string[] = [];
+  ports.updateHarness = async (harness: string) => void updated.push(harness);
+  state.refuseItem = "another session has it";
+  await assert.rejects(work(), /another session has it/);
+  assert.deepEqual([addresses(), updated], [["ada", "game/art"], []]);
+});
+
+test("a repeated start gives the item to the session that an earlier one left without it", async (t) => {
+  const { addresses, ck, ports, root, run, state, tmuxCalls, work } = await itemWorld(t);
+  const { giveItem } = ports.coordination;
+  Object.assign(ports.coordination, {
+    giveItem: async () => {
+      throw new Error("the store is busy");
+    },
+  });
+  const failed = await work();
+  assert.deepEqual(await endFinished(ports, root), []);
+  assert.equal(stops(tmuxCalls).length, 0, "it had no item to lose");
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, undefined);
+  assert.deepEqual([failed.ok, codes(failed)], [false, ["work-not-assigned"]]);
+  assert.match(failed.problems[0].message, /the store is busy\. Run the same command again/);
+  assert.equal(failed.sessions[0].item, undefined);
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
+  Object.assign(ports.coordination, { giveItem });
+  const again = await work();
+  assert.deepEqual([again.problems, again.sessions[0].item], [[], "ada:ada-0012"]);
+  assert.equal(callsOf(ck, "giveItem").length, 1);
+  assert.deepEqual(addresses(), ["ada", "game/art", "ada/ada-0012"]);
+  assert.equal(state.roles.at(-1)!.sessions[0]!.conversation, conversation);
+});
+
+test("a start that creates no session says how to repeat it with the item", async (t) => {
+  const { addresses, ck, ports, work } = await itemWorld(t);
+  ports.codexTrust = async () => false;
+  ports.ask = undefined;
+  const refused = await work();
+  assert.deepEqual(codes(refused), ["directory-not-trusted", "work-not-assigned"]);
+  assert.match(
+    refused.problems[0].message,
+    / session start ada --harness codex --work ada:ada-0012 --trust /,
+  );
+  assert.deepEqual([addresses(), callsOf(ck, "giveItem")], [["ada", "game/art"], []]);
+});
+
+test("a stop removes the session once its item is no longer its own", async (t) => {
+  const { addresses, frontend, run, state, work } = await itemWorld(t);
+  await work();
+  const args = ["ada/ada-0012", "--harness", "codex"];
+  assert.equal((await run(stop, ...args)).report.sessions[0].removed, undefined);
+  assert.ok(addresses().includes("ada/ada-0012"));
+  assert.equal((await run(start, ...args)).code, 0);
+  assert.ok(frontend("ada-0012").running);
+  state.work = {};
+  assert.equal((await run(stop, ...args)).report.sessions[0].removed, true);
+  assert.deepEqual(addresses(), ["ada", "game/art"]);
+});
+
+/** The item world whose commands run as the stop that is scheduled for ada-0012 after it lost its item. */
+async function scheduledWorld(t: TestContext) {
+  const found = await itemWorld(t);
+  const { ports, root, state, tmuxCalls, work } = found;
+  await work();
+  const held = state.work!;
+  assert.deepEqual(await endFinished(ports, root), []);
+  assert.equal(stops(tmuxCalls).length, 0);
+  state.work = {};
+  assert.deepEqual(await endFinished(ports, root), []);
+  const [scheduled] = stops(tmuxCalls);
+  const [, mark] = / COORDINATION_KIT_DETACHED=(\S+) .* session stop ada\/ada-0012 /.exec(
+    scheduled!.at(-1)!,
+  )!;
+  ports.env = { ...ports.env, COORDINATION_KIT_DETACHED: mark };
+  return { ...found, held };
+}
+
+const HOUR = 3_600_000;
+
+test("a scheduled stop waits for as long as the finished session is busy", async (t) => {
+  const { addresses, clock, frontend, ports, root, run, tmuxCalls } = await scheduledWorld(t);
+  const ada = frontend("ada-0012");
+  ada.busy = true;
+  const began = clock.now();
+  const before = stops(tmuxCalls).length;
+  let warnings: Promise<string[]> | undefined;
+  clock.at(began + HOUR / 5, () => (warnings = endFinished(ports, root)));
+  clock.at(began + HOUR, () => (ada.busy = false));
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, true);
+  assert.ok(clock.now() - began >= HOUR);
+  assert.deepEqual(
+    [await warnings, stops(tmuxCalls).length],
+    [[], before],
+    "it is not scheduled again",
+  );
+  assert.deepEqual(addresses(), ["ada", "game/art"]);
+});
+
+test("a scheduled stop outlasts reads that fail", async (t) => {
+  const { ports, run } = await scheduledWorld(t);
+  const { itemLosers, store } = ports.coordination;
+  let failures = 0;
+  /** READ, whose first COUNT calls fail. */
+  const failing = <T>(count: number, read: () => T) => {
+    let calls = 0;
+    return () => {
+      calls++;
+      if (calls <= count) {
+        failures++;
+        throw new Error("the store is busy");
+      }
+      return read();
+    };
+  };
+  // While it waits, twice, then under the lock and when it acts.
+  const losers = failing(4, itemLosers);
+  Object.assign(ports.coordination, { itemLosers: async () => losers(), store: failing(1, store) });
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, true);
+  assert.equal(failures, 5);
+});
+
+test("a scheduled stop ends its wait when a busy session has its item again", async (t) => {
+  const { clock, frontend, held, run, state } = await scheduledWorld(t);
+  const ada = frontend("ada-0012");
+  ada.busy = true;
+  clock.at(clock.now() + HOUR, () => (state.work = held));
+  const { report } = await run(stop, "ada/ada-0012");
+  assert.match(report.sessions[0].reason, /has its work again\. It keeps running/);
+  assert.ok(ada.running && ada.busy);
+});
+
+test("a second scheduled stop leaves the session to the one that waits", async (t) => {
+  const { frontend, root, run } = await scheduledWorld(t);
+  const second = await endOnce(join(root, ".coordination-kit/launch"), "ada-0012", () =>
+    run(stop, "ada/ada-0012"),
+  );
+  const [session] = second!.report.sessions;
+  assert.deepEqual([second!.code, session.state], [0, "scheduled"]);
+  assert.match(session.reason, /Another process already waits/);
+  assert.ok(frontend("ada-0012").running);
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, true);
+});
+
+test("a scheduled stop keeps a session that has its item again", async (t) => {
+  const { frontend, held, run, state } = await scheduledWorld(t);
+  state.work = held;
+  const kept = await run(stop, "ada/ada-0012");
+  assert.match(kept.report.sessions[0].reason, /has its work again\. It keeps running/);
+  assert.ok(frontend("ada-0012").running);
+  state.work = {};
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, true);
 });

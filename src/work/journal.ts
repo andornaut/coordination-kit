@@ -1,8 +1,10 @@
 // Portable item history. Only these fields cross the repository boundary. Local events keep
 // their message identity, private references, ordering, and links to operational records.
+import { roleOf } from "../core/address.ts";
 import { sha256Hex } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
+import { closeWorkStarts } from "../store/messages/messages.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
 import { ADDRESS, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { type Author, isAuthor, recordedAuthor } from "../store/work-records/author.ts";
@@ -76,7 +78,9 @@ export function localItems(store: Store, repository: string): Journal {
     const id = payload.id as string;
     const item = items.get(id) ?? { entries: [] as Entry[], id, repository, schema: 1 };
     const data = portable(kind, payload);
-    const crew = actor.address ?? (typeof payload.owner === "string" ? payload.owner : null);
+    const by = actor.address ?? (typeof payload.owner === "string" ? payload.owner : null);
+    // The address of a one-off session means nothing to another clone.
+    const crew = by === null ? null : roleOf(by);
     // An item started or finished under both a former and the current project ID keeps the first.
     // So does one recorded ready again: the summary and evidence that changed are not shared.
     if (
@@ -284,10 +288,11 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
       repository,
       ...(kind === "work.blocked" ? { reason: "Blocked in shared journal" } : {}),
     };
-    if (
-      store.append({ actor: { address: crew, conversation: null }, at, key, kind, payload })
-        .duplicate
-    ) {
+    const actor = { address: crew, conversation: null };
+    if (kind === "work.finished") {
+      closeWorkStarts(store, actor, `${repository}:${id}`);
+    }
+    if (store.append({ actor, at, key, kind, payload }).duplicate) {
       throw new ReasonedStoreError("work-journal-conflict", id);
     }
   }

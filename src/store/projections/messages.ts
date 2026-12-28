@@ -44,7 +44,8 @@ function taken(index: ProjectionIndex, event: StoredEvent): void {
   const session = text(event.payload, "session")!;
   for (const id of (event.payload.messages as readonly string[] | undefined) ?? []) {
     const row = index.get("messages", [id]);
-    if (row?.to_address === address && isOpenMessageState(row.state)) {
+    // The one-off session that has an item reads its messages at an address of its own.
+    if ((row?.to_address === address || row?.item != null) && isOpenMessageState(row.state)) {
       updateRow(index, "messages", [id], {
         state: "taken",
         taken_at: event.at,
@@ -81,7 +82,7 @@ function left(index: ProjectionIndex, event: StoredEvent): void {
   const address = text(event.payload, "address")!;
   const session = text(event.payload, "session")!;
   for (const row of index.rows("messages")) {
-    if (row.to_address !== address || !isOpenMessageState(row.state)) {
+    if (!isOpenMessageState(row.state)) {
       continue;
     }
     const id = row.id as string;
@@ -100,7 +101,7 @@ const RECENT_FAILURES = 20;
  * Guard reasons the recipient's own state explains: its pending question, no running session and
  * a workspace wake pause. These wakes are expected to wait, so they never count.
  */
-const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
+export const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
   MANUAL_LIST_REQUIRED,
   "recipient-question-pending",
   "session-not-running",

@@ -29,7 +29,7 @@ export const WORK_INSTRUCTIONS = [
   "- Never answer or cancel another role's question.",
   "- Run a one-off task in another harness with `session start ADDRESS --harness H --task TEXT`, never",
   "  through that harness's own command, such as `codex exec`: its session then shows in the harness's",
-  "  app, and closing the task ends it.",
+  "  app, and closing the task ends it. `--work ITEM` instead of `--task` gives it an existing work item.",
   "- `msg send --to` also reaches the projects of the other workspaces on this machine.",
   "",
 ].join("\n");

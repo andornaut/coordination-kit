@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
-import { isOneOff, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
+import { isOneOff, isTaskName, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -161,7 +161,7 @@ export async function storeNextTask(
   const registered = registry(context).sessions.map((session) => session.address);
   const last = [...started, ...registered]
     .map((used) => splitAddress(used))
-    .filter(({ oneOff, project: other }) => other === project && oneOff !== undefined)
+    .filter(({ oneOff, project: other }) => other === project && isTaskName(oneOff ?? ""))
     .reduce((highest, { oneOff }) => Math.max(highest, Number(oneOff!.slice("task-".length))), 0);
   return `${role}/task-${last + 1}`;
 }
@@ -505,7 +505,8 @@ async function leaveRole(
       );
     });
     removeWakeFiles(context, name);
-    await wakeRecipient({ ...context, store }, record.address);
+    // The messages to the item of a one-off session return to its role.
+    await wakeRecipient({ ...context, store }, roleOf(record.address));
   });
   return lead;
 }

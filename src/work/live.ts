@@ -3,17 +3,18 @@
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
 import type { ForgeCi } from "../adapters/forge/index.ts";
-import { isOneOff, sessionNamer } from "../core/address.ts";
+import { isOneOff, isTaskName, itemOf, roleOf, sessionNamer } from "../core/address.ts";
+import { command, shellWord } from "../core/cli/command.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
-import { leadAt, sessionNamed } from "../registry/sessions.ts";
+import { leadAt, sessionNamed, sessionOnHarness } from "../registry/sessions.ts";
 import { oneSession, registeredRecipient } from "../store/addresses.ts";
 import { openStore, registry, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { wakeOwner } from "../store/messages/service.ts";
-import { sendWorkAction, sendWorkClosed } from "../store/messages/workActions.ts";
+import { wakeForItem, wakeOneOff, wakeOwner } from "../store/messages/service.ts";
+import { sendWorkAction, sendWorkClosed, sendWorkStart } from "../store/messages/workActions.ts";
 import {
   identifyCaller,
   isOperator,
@@ -146,14 +147,19 @@ function authorAt(context: WorkContext, { project }: Target): Author | undefined
   return gitAuthor(context.git, project.checkout!);
 }
 
+/** Whether the caller is a session of the role that owns the item, or the one-off session of the item. */
+const worksFor = (at: Target, { address }: Actor): boolean =>
+  address === at.owner ||
+  (address !== null && itemOf(address) === itemName(at) && roleOf(address) === at.owner);
+
 /** The caller, who must be the item's owner unless the caller is the operator. */
 function callerFor(context: WorkContext, at: Target): Actor {
   const caller = identifyCaller(at.registry, context.env, context.layout);
-  if (!isOperator(caller) && caller.address !== at.owner) {
+  if (!isOperator(caller) && !worksFor(at, caller)) {
     if (isOneOff(caller.address!)) {
       throw new ReasonedStoreError(
         "owner-mismatch",
-        "a session with a one-off task has no work items; its task is its message",
+        "a one-off session works on no item but the one it was started for",
       );
     }
     throw new StoreError("owner-mismatch");
@@ -303,13 +309,14 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
 
 /**
  * The session a take assigns the item to: the caller. For the operator, and with `harness` also for
- * a session of the project at `.` or of the owner role, a session of the owner role; see
- * `oneSession`.
+ * a session of the project at `.` or of the owner role, a session at `address`, by default the owner
+ * role; see `oneSession`.
  */
 function taker(
   context: WorkContext,
   at: Target,
   harness: Harness | undefined,
+  address = at.owner,
 ): {
   readonly actor: Actor;
   readonly session: Taker;
@@ -319,10 +326,125 @@ function taker(
     const { session } = callerFor(context, at) as SessionActor;
     return { actor, session: sessionNamed(at.registry, session)! };
   }
-  if (actor.address !== at.owner) {
+  authorizeGiver(context, at, actor);
+  return { actor, session: oneSession(at.registry, address, harness) };
+}
+
+/** Refuse a caller that may not give the item to another session. */
+function authorizeGiver(context: WorkContext, at: Target, actor: Actor): void {
+  if (!worksFor(at, actor)) {
     rootCaller(context.layout, actor);
   }
-  return { actor, session: oneSession(at.registry, at.owner, harness) };
+}
+
+/**
+ * Refuse to take the item from `holder` for the session `taker`, undefined for one to come, while
+ * the holder may run. The holder may give its own item away.
+ */
+async function refuseHeld(
+  context: WorkContext,
+  at: Target,
+  actor: Actor,
+  holder: string | undefined,
+  taker: string | undefined,
+): Promise<void> {
+  if (
+    holder === undefined ||
+    holder === taker ||
+    (!isOperator(actor) && holder === (actor as SessionActor).session)
+  ) {
+    return;
+  }
+  const running = await sessionRunning(context, at.registry, holder);
+  if (mayHold(running)) {
+    throw new ReasonedStoreError(
+      running === null ? "work-assignee-unknown" : "work-taken",
+      reasonLine(
+        `${sessionNamer(at.registry.sessions)(holder)} has the item and ` +
+          `${running === null ? "may run" : "runs"}; ` +
+          `it can run work drop ${itemName(at)}, or take the item from it with --reassign`,
+      ),
+    );
+  }
+}
+
+/** The address of the one-off session of an item. */
+const oneOffAddress = (at: Target): string => `${at.owner}/${at.ref.id}`;
+
+/**
+ * The address at which `session start --work` runs a session of `harness` for the item, or the refusal
+ * of that start. `role` must own the item, and the other rules are those of `work take`.
+ */
+export async function workStartAddress(
+  context: WorkContext,
+  item: ItemRef,
+  input: { readonly role: string; readonly harness: Harness; readonly reassign: boolean },
+): Promise<string> {
+  const at = target(context, item);
+  const { harness, reassign, role } = input;
+  if (role !== at.owner) {
+    const right = `session start ${at.owner} --harness ${harness} --work ${itemName(at)}`;
+    throw new ReasonedStoreError(
+      "owner-mismatch",
+      reasonLine(`${at.owner} owns ${itemName(at)}, not ${role}; run ${right}`),
+    );
+  }
+  if (isTaskName(at.ref.id)) {
+    throw new ReasonedStoreError(
+      "name-reserved",
+      `${at.ref.id} is the name of a one-off task, so it can be no address; use work take`,
+    );
+  }
+  const actor = identifyCaller(at.registry, context.env, context.layout);
+  authorizeGiver(context, at, actor);
+  requireStatus(at, OPEN_STATUSES, "work-not-open");
+  const record = await withStore(context, (store) => readWorkRecord(store, at.ref), {
+    existingOnly: true,
+  });
+  if (record?.finishedAt != null) {
+    throw new StoreError("work-finished");
+  }
+  const address = oneOffAddress(at);
+  if (!reassign) {
+    const taker = sessionOnHarness(at.registry, address, harness)?.name;
+    await refuseHeld(context, at, actor, record?.assignee?.session, taker);
+  }
+  return address;
+}
+
+/** The body of the message `id` that gives the item to its one-off session; `next` is its first command. */
+function startBody(context: WorkContext, at: Target, id: string, next: string): string {
+  const kit = (args: string) => command(context.entry, context.layout.root, args);
+  return [
+    `You have the work item ${itemName(at)}, and this session was started for it. Its work file is ` +
+      `${at.file.path}.`,
+    "",
+    `1. Run \`${kit(`msg close ${id}`)}\` now. That does not end this session.`,
+    `2. Run \`${next.startsWith("work ") ? kit(next) : next}\`${
+      next.startsWith("work ") ? " once the work is done" : ""
+    }. The rules of your work name the steps that follow.`,
+    "",
+    "This session and its address end once it is idle and the item is closed, dropped with " +
+      `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. The conversation stays. ` +
+      "Nobody waits for a message with the result: it belongs in the work file.",
+    "",
+  ].join("\n");
+}
+
+/** The command after a take: the item's worktree, or with one what follows the work. */
+function nextStep(context: WorkContext, at: Target, record: WorkRecord): string {
+  const { id } = at.ref;
+  const { branch, worktree } = itemWorktree(context.git, at.project, id);
+  if (worktree !== null) {
+    return afterWork(context, at, record);
+  }
+  const git = `git -C ${shellWord(at.project.checkout!)} worktree`;
+  if (branch === null) {
+    return `${git} add -b ${id} .worktrees/${id} ${shellWord(at.project.branch)}`;
+  }
+  // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
+  const stale = listedWorktree(context.git, at.project.checkout!, id) !== undefined;
+  return `${stale ? `${git} prune && ` : ""}${git} add .worktrees/${id} ${id}`;
 }
 
 /** The journal that `work take` pulled, for the sync after it; kept out of the JSON report. */
@@ -338,10 +460,51 @@ export const pulledJournal = Symbol("pulledJournal");
 export async function workTake(
   context: WorkContext,
   item: ItemRef,
-  input: { readonly parent?: string; readonly harness?: Harness; readonly reassign?: boolean } = {},
+  input: Omit<TakeInput, "oneOff"> = {},
 ) {
+  const { at, notice, pulled, self, warnings, written } = await recordTake(context, item, input);
+  const placed = await placement(context, at, written.record, self);
+  const next = nextStep(context, at, written.record);
+  const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
+  await wakeForItem(context, itemName(at));
+  return { ...result, ...placed, [pulledJournal]: pulled, warnings };
+}
+
+/**
+ * `session start --work`: assign the item to its one-off session on `harness` by the rules of `workTake`,
+ * after the journal that the caller `pulled`, with the message that tells the session. Both are stored
+ * once this returns; `wake` then wakes the session for the message `id`, and returns why it may not see that,
+ * or null.
+ */
+export async function workStart(
+  context: WorkContext,
+  item: ItemRef,
+  input: Required<Pick<TakeInput, "harness" | "reassign">> & { readonly pulled: Pulled | null },
+) {
+  const { harness, pulled, reassign } = input;
+  const taken = await recordTake(context, item, { harness, oneOff: { pulled }, reassign });
+  const { id, recipient } = taken.notice.notice!;
+  return {
+    id,
+    wake: () => wakeOneOff(context, recipient),
+    warnings: taken.warnings,
+  };
+}
+
+interface TakeInput {
+  readonly parent?: string;
+  readonly harness?: Harness;
+  readonly reassign?: boolean;
+  /** The one-off session of the item takes it, after the journal that its start pulled. */
+  readonly oneOff?: { readonly pulled: Pulled | null };
+}
+
+/** The checks and the record of a take, with the message to the session that gets the item from another. */
+async function recordTake(context: WorkContext, item: ItemRef, input: TakeInput) {
   const at = target(context, item);
-  const { actor, session } = taker(context, at, input.harness);
+  const { oneOff } = input;
+  const address = oneOff === undefined ? at.owner : oneOffAddress(at);
+  const { actor, session } = taker(context, at, input.harness, address);
   requireStatus(at, OPEN_STATUSES, "work-not-open");
   let parent: { id: string; project: Project } | null = null;
   if (input.parent !== undefined) {
@@ -354,28 +517,12 @@ export async function workTake(
   const holder = await withStore(context, (store) => readWorkRecord(store, at.ref)?.assignee, {
     existingOnly: true,
   });
-  // The holder may give its own item away.
-  if (
-    holder != null &&
-    holder.session !== session.name &&
-    holder.session !== self &&
-    input.reassign !== true
-  ) {
-    const running = await sessionRunning(context, at.registry, holder.session);
-    if (mayHold(running)) {
-      throw new ReasonedStoreError(
-        running === null ? "work-assignee-unknown" : "work-taken",
-        reasonLine(
-          `${sessionNamer(at.registry.sessions)(holder.session)} has the item and ` +
-            `${running === null ? "may run" : "runs"}; ` +
-            `it can run work drop ${itemName(at)}, or take the item from it with --reassign`,
-        ),
-      );
-    }
+  if (input.reassign !== true) {
+    await refuseHeld(context, at, actor, holder?.session, session.name);
   }
-  const pulled = await pullJournal(context, at.project);
+  const pulled = oneOff === undefined ? await pullJournal(context, at.project) : oneOff.pulled;
   const author = authorAt(context, at);
-  const { notice, warnings, written } = withWorkWrite(context, (store) => {
+  const recorded = withWorkWrite(context, (store) => {
     const warnings = takeWarnings(store, at.ref, pulled, author);
     const taken = takeWork(store, actor, {
       author,
@@ -387,31 +534,20 @@ export async function workTake(
     });
     // A session given the item by another learns of it from a message in the same transaction.
     const id =
-      taken.duplicate || session.name === self
-        ? null
-        : sendWorkAction(store, actor, at.ref, "taken", at.owner, session.name);
+      oneOff !== undefined
+        ? sendWorkStart(store, actor, taken.record, { ...session, address }, (message) =>
+            startBody(context, at, message, nextStep(context, at, taken.record)),
+          )
+        : taken.duplicate || session.name === self
+          ? null
+          : sendWorkAction(store, actor, at.ref, "taken", at.owner, session.name);
     return {
-      notice: id === null ? {} : { notice: { id, recipient: at.owner, session: session.name } },
+      notice: id === null ? {} : { notice: { id, recipient: address, session: session.name } },
       warnings,
       written: taken,
     };
   });
-  const placed = await placement(context, at, written.record, self);
-  const checkout = at.project.checkout!;
-  // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
-  const stale =
-    placed.branch !== null &&
-    placed.worktree === null &&
-    listedWorktree(context.git, checkout, at.ref.id) !== undefined;
-  const add = `git -C ${checkout} worktree add`;
-  const next =
-    placed.worktree !== null
-      ? afterWork(context, at, written.record)
-      : placed.branch === null
-        ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
-        : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
-  const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
-  return { ...result, ...placed, [pulledJournal]: pulled, warnings };
+  return { ...recorded, at, pulled, self };
 }
 
 /** The warnings of a take, before it is recorded; none for a project that does not share its work. */
@@ -430,10 +566,10 @@ function takeWarnings(
 }
 
 /** `work drop`: the item's assignee gives it up. Only it or the operator may. */
-export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
+export async function workDrop(context: WorkContext, item: ItemRef): Promise<WorkOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  return withWorkWrite(context, (store) => {
+  const dropped = withWorkWrite(context, (store) => {
     const holder = readWorkRecord(store, at.ref)?.assignee ?? null;
     if (
       holder !== null &&
@@ -448,6 +584,8 @@ export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
     }
     return output(at, dropWork(store, actor, { ref: at.ref }));
   });
+  await wakeForItem(context, itemName(at));
+  return dropped;
 }
 
 /** `work block`: record the block and wake the role `owner` names to clear it. */
@@ -695,6 +833,7 @@ export async function workClose(
       sendWorkClosed(store, actor, at.ref, status, recipient),
     );
   });
+  await wakeForItem(context, itemName(at));
   return wakeWorkNotice(context, closed);
 }
 

@@ -1,6 +1,6 @@
 // The roles, messages and work of a root for the launch layer, which imports no store. Every call
-// loads the layout and the registry anew, and all but `sendAsCaller` act as the operator, whichever
-// session runs the command.
+// loads the layout and the registry anew, and all but `sendAsCaller`, `itemAddress` and `giveItem` act
+// as the operator, whichever session runs the command.
 import type { Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -27,6 +27,7 @@ import { sessionList } from "../sessionList.ts";
 import { storeContext } from "../store/context.ts";
 import { sendAsCaller } from "../store/sender.ts";
 import { resumeWakes } from "../wake.ts";
+import { itemLosers, itemStarts } from "./itemStart.ts";
 
 /** The roles and sessions of `layout`, keyed for the launch layer. */
 export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
@@ -72,6 +73,8 @@ export function coordinationOf(caller: Io, root: string): Coordination {
   const io = { ...caller, env: withoutSession(caller.env) };
   const context = () => storeContext(io, root);
   return {
+    ...itemStarts(caller, root),
+    itemLosers: () => itemLosers(context()),
     joinSession: async ({ address, conversation, harness }) => {
       const request = { address, conversation, harness, start: true, version: VERSION };
       const { items, lost, session } = await storeRecordJoin(context(), request);

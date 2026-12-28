@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -53,6 +53,21 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const NO_CI = () => Promise.resolve(undefined);
 
 describe("work verbs on work-file items", () => {
+  it("names a worktree command that a shell runs for any path of the checkout", async () => {
+    const fixture = kitFixture();
+    const folder = "the kit; $(exit 1) 'x'";
+    const checkout = join(fixture.base, folder);
+    renameSync(fixture.kit, checkout);
+    const config = join(fixture.root, "coordination-kit.json");
+    const parsed = JSON.parse(readFileSync(config, "utf8"));
+    parsed.projects[KIT].path = `../${folder}`;
+    writeFileSync(config, JSON.stringify(parsed));
+    const kit = live(fixture, IDS.kit);
+    const { next } = await workTake(kit, itemOf(kit, KIT, "sk-0001"));
+    execFileSync("sh", ["-c", next!], { cwd: fixture.base, stdio: "ignore" });
+    expect(existsSync(join(checkout, ".worktrees/sk-0001"))).toBe(true);
+  });
+
   it("wakes a Codex role through its own recorded conversation", async () => {
     const fixture = liveFixture(
       {
@@ -136,15 +151,36 @@ describe("work verbs on work-file items", () => {
     expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
   });
 
-  it("tells a session with a one-off task that it has no work items", async () => {
-    const task = "00000000-0000-4000-8000-0000000000fa";
+  it("lets a one-off session work on its own item alone", async () => {
+    const [task, first] = [
+      "00000000-0000-4000-8000-0000000000fa",
+      "00000000-0000-4000-8000-0000000000fb",
+    ];
     const fixture = kitFixture();
-    registerSessions(loadLayout(fixture.root), [{ address: `${KIT}/task-1`, conversation: task }]);
-    const own = live(fixture, task, fixture.kit);
-    await expect(workTake(own, itemOf(own, KIT, "sk-0001"))).rejects.toMatchObject({
-      code: "owner-mismatch",
-      reason: expect.stringContaining("one-off task"),
-    });
+    registerSessions(loadLayout(fixture.root), [
+      { address: `${KIT}/task-1`, conversation: task },
+      { address: `${KIT}/sk-0001`, conversation: first },
+    ]);
+    for (const [conversation, item] of [
+      [task, "sk-0001"],
+      [first, "sk-0002"],
+    ] as const) {
+      const own = live(fixture, conversation, fixture.kit);
+      // eslint-disable-next-line no-await-in-loop
+      await expect(workTake(own, itemOf(own, KIT, item))).rejects.toMatchObject({
+        code: "owner-mismatch",
+        reason: expect.stringContaining("one-off session"),
+      });
+    }
+    const own = live(fixture, first, fixture.kit);
+    const item = itemOf(own, KIT, "sk-0001");
+    expect((await workTake(own, item)).assignee?.session).toBe(`${KIT}-sk-0001`);
+    await workBlock(own, item, { reason: "Waits" });
+    expect(workUnblock(own, item).next).toBe(`work close ${KIT}:sk-0001`);
+    // It may give the item to the session of its role.
+    const given = await workTake(own, item, { harness: "claude" });
+    expect(given.notice).toMatchObject({ recipient: KIT, session: KIT });
+    expect(await refusal(async () => workDrop(own, item))).toBe("work-taken");
   });
 
   it("attributes each write to its caller: the owner's session or the operator", async () => {
@@ -235,7 +271,7 @@ describe("work verbs on work-file items", () => {
     });
     await workTake(other, sk, { reassign: true });
     expect(notice().current).toBe(false);
-    expect(workDrop(other, sk)).toMatchObject({ duplicate: false, next: null });
+    expect(await workDrop(other, sk)).toMatchObject({ duplicate: false, next: null });
     expect((await workShow(kit, sk)).previous.map(({ session }) => session)).toEqual([
       KIT,
       `${KIT}-pi`,

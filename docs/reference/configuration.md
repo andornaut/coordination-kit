@@ -99,7 +99,8 @@ registry refuses with `registry-role-unconfigured`.
 Project IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
 an uppercase letter or a leading dash or underscore is refused. The error's cause and action do not
-repeat the value.
+repeat the value. A role name cannot be `task-` and digits or have the form of a work ID, such as `ck-0001`, because the
+addresses of [one-off sessions](commands.md#one-off-tasks) end so.
 
 The addresses `coordination-kit/operator`, `coordination-kit/watchdog` and `coordination-kit/workspace`
 are reserved: no project may declare, bind or send as them. A plain shell writes as the

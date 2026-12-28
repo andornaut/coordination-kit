@@ -40,7 +40,7 @@ function finish(record: {
 
 type Item = { readonly project: string; readonly id: string };
 type Synced = { readonly sync: SyncNote | null };
-type Written = ReturnType<typeof workDrop> & Synced;
+type Written = Awaited<ReturnType<typeof workDrop>> & Synced;
 
 const name = ({ id, project }: Item) => `${project}:${id}`;
 

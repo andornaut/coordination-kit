@@ -219,7 +219,8 @@ recent message history.
 The prune holds the writer lock while it writes a fresh journal of the events that still carry live
 state and swaps it in. Open messages, outstanding wakes, the latest start of each session, open work
 records and the finish of each finished item, and every question and rename stay. Closed messages,
-settled wakes, earlier session starts and the other events of finished work go. A writer that meets
+settled wakes, earlier session starts and the other events of finished work go, except the task or item of a
+[one-off session](../reference/commands.md#one-off-tasks) that still exists. A writer that meets
 the lock waits up to five seconds, then refuses with the transient `journal-busy`; retry the command. An
 interrupted prune leaves the old or the new journal whole; the next write finishes or discards the swap.
 

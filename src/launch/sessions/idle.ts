@@ -126,6 +126,8 @@ type Look = string | Error | null;
 interface Steps<T> {
   /** See busyReason. Without it, no session is waited for. */
   look?: (context: SessionContext, session: Session) => Promise<string | null>;
+  /** Wait for as long as a session is busy or cannot be read, and not only for IDLE_WAIT_MS. */
+  patient?: boolean;
   /**
    * Act on the sessions NAMES, which can be acted on, and return what became of each. One without a
    * result is busy again.
@@ -191,7 +193,7 @@ export async function actWhenIdle<T>(
     }
     const looks = await lookAt(steps, context, known);
     for (const [name, look] of looks) {
-      if (look instanceof Error) {
+      if (look instanceof Error && steps.patient !== true) {
         results.set(name, steps.leave(name, look.message, true));
       }
       reasons.set(name, typeof look === "string" ? look : BUSY);
@@ -227,7 +229,7 @@ export async function actWhenIdle<T>(
     if (idle.length) {
       await actOn(idle);
     }
-    if (waited >= IDLE_WAIT_MS) {
+    if (waited >= IDLE_WAIT_MS && steps.patient !== true) {
       for (const name of pending()) {
         const reason = `Still busy after 10 minutes: ${reasons.get(name) ?? BUSY}`;
         results.set(name, steps.leave(name, reason, true));

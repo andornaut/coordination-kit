@@ -1,10 +1,17 @@
 // `session start`: resume the sessions of the selected roles, and with --harness also create the
 // missing ones. A start of the whole workspace also starts a managed Delivery Kit runner. Paused
-// wakes resume once every started session and the runner are verified. With --task it creates one session
-// and sends it a one-off task.
+// wakes resume once every started session and the runner are verified. With --task or
+// --work it creates one session and gives it a one-off task or a work item.
 import { randomUUID } from "node:crypto";
 
-import { isOneOff, roleOf, sessionArgs, sessionLabel, splitAddress } from "../../core/address.ts";
+import {
+  isOneOff,
+  oneOffBase,
+  roleOf,
+  sessionArgs,
+  sessionLabel,
+  splitAddress,
+} from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -16,7 +23,13 @@ import {
   untrustedByCodex,
 } from "../codex/start.ts";
 import { startCodexServer, startCodexThread } from "../codex/thread.ts";
-import type { LeadChange, SessionCheckReport, SessionEntry, SessionList } from "../coordination.ts";
+import type {
+  ItemStart,
+  LeadChange,
+  SessionCheckReport,
+  SessionEntry,
+  SessionList,
+} from "../coordination.ts";
 import {
   assertNotifyAddresses,
   type RunnerPorts,
@@ -336,11 +349,16 @@ function updateLaunched(
 /** Start the sessions that ASKED selects, and create those that its harness lacks. */
 export async function runStart(ports: Ports, asked: StartRequest): Promise<Report> {
   const settings = readWorkspaceSettings(asked.root);
-  /** What was asked, for a one-off session with the address that it gets now. */
-  const current = async (): Promise<StartRequest> =>
-    asked.task === undefined
-      ? asked
-      : { ...asked, addresses: [await ports.coordination.nextTask(asked.addresses[0]!)] };
+  /** What was asked, for a one-off session with the address that it gets now, or its refusal. */
+  const current = async (): Promise<StartRequest> => {
+    const { coordination } = ports;
+    const item = itemStart(asked);
+    return item !== undefined
+      ? { ...asked, addresses: [await coordination.itemAddress(item)] }
+      : asked.task !== undefined
+        ? { ...asked, addresses: [await coordination.nextTask(asked.addresses[0]!)] }
+        : asked;
+  };
   const updates = await updateLaunched(ports, settings, await current());
   return lifecycleReport(
     await withWorkspaceLifecycle(workspaceLayout(asked), async () => {
@@ -349,8 +367,10 @@ export async function runStart(ports: Ports, asked: StartRequest): Promise<Repor
       const started = await startSessions(ports, settings, request);
       const sessionList = ports.coordination.sessionList();
       const context = sessionContext(ports, settings, sessionList);
-      const report = await giveTask(context, request, started);
+      const given = await giveTask(context, request, started);
+      const report = await giveItem(context, itemStart(asked), given);
       const warnings = [
+        ...report.warnings,
         ...updates,
         ...archivedWarnings(ports, settings, request),
         ...setRoamDefaults(ports, sessionList, settings, report.sessions),
@@ -394,6 +414,53 @@ async function giveTask(
       `${errorMessage(error)}. Run session stop ${args} and session remove ${args}, ` +
         "then give session start the task again",
     );
+  }
+}
+
+/** The start of the work item that REQUEST names, if any. */
+const itemStart = ({ addresses, harness, work }: StartRequest): ItemStart | undefined =>
+  work === undefined || harness === undefined
+    ? undefined
+    : { address: addresses[0]!, harness, ...work };
+
+/**
+ * Give the item of START, if any, to the session that the start created or found. As a task, a session
+ * that is blocked gets it too.
+ */
+async function giveItem(
+  { ports }: SessionContext,
+  start: ItemStart | undefined,
+  report: LifecycleReport<StartResult>,
+): Promise<LifecycleReport<StartResult> & { warnings: Problem[] }> {
+  if (start === undefined) {
+    return { ...report, warnings: [] };
+  }
+  const { item } = start;
+  const failed = (reason: string) => ({
+    ...report,
+    problems: [
+      ...report.problems,
+      problem("work-not-assigned", `not assigned: ${reason}. Run the same command again`, item),
+    ],
+    warnings: [],
+  });
+  if (!report.sessions.length) {
+    return failed("no session was created");
+  }
+  try {
+    const { id, unshared, unwoken, warnings } = await ports.coordination.giveItem(start);
+    return {
+      ...report,
+      problems: [
+        ...report.problems,
+        ...(unshared === null ? [] : [problem("work-not-synced", unshared, item)]),
+        ...(unwoken === null ? [] : [problem("session-not-woken", unwoken, item)]),
+      ],
+      sessions: report.sessions.map((result) => ({ ...result, item, task: id })),
+      warnings: warnings.map((warning) => ({ ...warning, subject: item })),
+    };
+  } catch (error) {
+    return failed(errorMessage(error));
   }
 }
 
@@ -600,17 +667,18 @@ export async function settleWakes(
 
 /**
  * SETTINGS with the model and effort that REQUEST chooses for the sessions it creates. Refuses a
- * choice when roles, FILLED, already have a session of the harness, which keeps its own.
+ * choice when roles, FILLED, already have a session of the harness, which keeps its own. The repeated start of a
+ * work item is no refusal: it goes on with its session.
  */
 function createdSettings(
   settings: WorkspaceSettings,
-  { choice = {}, harness }: StartRequest,
+  { choice = {}, harness, work }: StartRequest,
   filled: string[],
 ): WorkspaceSettings {
   if (harness === undefined || Object.keys(choice).length === 0) {
     return settings;
   }
-  if (filled.length > 0) {
+  if (filled.length > 0 && work === undefined) {
     const labels = filled.map((address) => sessionLabel({ address, harness })).join(", ");
     throw new Refusal(
       "session-exists",
@@ -621,14 +689,19 @@ function createdSettings(
   return { ...settings, [harness]: { ...settings[harness], ...choice } };
 }
 
+/** Whether REQUEST gives work to a one-off session of its own. */
+const startsOneOff = ({ task, work }: StartRequest): boolean =>
+  task !== undefined || work !== undefined;
+
 /** SESSION-LIST with the address of the one-off session that REQUEST starts, as another of its role. */
-function withOneOff(sessionList: SessionList, { addresses, task }: StartRequest): SessionList {
-  if (task === undefined) {
+function withOneOff(sessionList: SessionList, request: StartRequest): SessionList {
+  const address = request.addresses[0]!;
+  // A repeated start of a work item finds its session.
+  if (!startsOneOff(request) || Object.hasOwn(sessionList.roles, address)) {
     return sessionList;
   }
-  const address = addresses[0]!;
   const role = roleEntry(sessionList, roleOf(address));
-  const base = `${role.base}-${splitAddress(address).oneOff}`;
+  const base = oneOffBase(role.base, splitAddress(address).oneOff!);
   const entry = { ...role, address, base, sessions: [] };
   return { ...sessionList, roles: { ...sessionList.roles, [address]: entry } };
 }
@@ -640,7 +713,7 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
   const filled = selectedRoles(before, request).map(({ address }) => address);
   // The address of a one-off session has only those that were started there.
   const lacking = roles.filter(
-    (address) => !filled.includes(address) && (request.task !== undefined || !isOneOff(address)),
+    (address) => !filled.includes(address) && (startsOneOff(request) || !isOneOff(address)),
   );
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (sessionList: SessionList) =>

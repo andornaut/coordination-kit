@@ -20,14 +20,16 @@ goes to one of:
 - a role, `--to PROJECT/ROLE`, or `--to PROJECT` for the project's default role: it is offered to the role's
   lead;
 - an item, `--to PROJECT:WORK_ID`: it goes to the role that owns the open item and is offered to the
-  item's assignee, else the lead;
+  session that has the item while that session runs, whoever took the message before. So an open message follows the item
+  to its next session. When that session does not run, no session has the item, or the item is closed, the message is
+  offered as one to the role;
 - one session, `--to PROJECT/ROLE --harness HARNESS`, or `--to PROJECT` for the default role: it is offered to and wakes
   only the role's session on that harness, whether it leads or not. Any
   caller may send it, also to another session of its own role. While that session does not run, the
   message waits for it; to reach whoever runs, send to the role.
 
-When the session a role or item message is offered to does not run, the first session
-of the role that runs, in the order of `session list`, may take it.
+When the lead does not run, the first session of the role that runs, in the order of `session list`, may take a message
+to the role.
 
 Each message reports `senderVerification`:
 
@@ -171,8 +173,8 @@ every message. Restrict filesystem access to the store instead.
 
 A message is `sent`, then `taken` when a session takes it with `msg list`, then `closed`. It stays
 open until a session of the role, or the operator, runs [`msg close`](commands.md#msg-close); an
-untaken message may be closed too. A taken message stays with its session while that session runs; track a wait in the work item or question it
-depends on. [`session remove`](commands.md#session-remove) closes the open messages sent to the removed
+untaken message may be closed too. A taken message stays with its session while that session runs, unless it is to an item
+that a running session has; track a wait in the work item or question it depends on. [`session remove`](commands.md#session-remove) closes the open messages sent to the removed
 session alone and returns the ones it had taken to `sent`, waking a running session of the role.
 
 `msg close` takes several IDs and closes them all, or none if any of them cannot be closed.
@@ -196,7 +198,7 @@ An answer wakes each session of the role that has messages offered to it.
 
 `msg send` wakes the role. A wake outcome never changes message state. A send with `--harness`
 wakes that session alone; any other wakes each session of the role that has messages offered to
-it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a
+it, the session that has the item or the lead for the new message; see [wakes](store.md#wakes). A wake for a
 Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which the
 [wake service](#announcing-a-wake) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the

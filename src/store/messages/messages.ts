@@ -4,10 +4,9 @@
 // explicit sender, or the operator. Wakes are separate and never change message state.
 import { randomUUID } from "node:crypto";
 
-import { ELSEWHERE } from "../../core/address.ts";
+import { ELSEWHERE, roleOf } from "../../core/address.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
-import type { Registry } from "../../registry/schema.ts";
-import { sessionsAt } from "../../registry/sessions.ts";
+import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { sessionNamesAt } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { normalizeLinks } from "../eventCodec.ts";
@@ -17,6 +16,7 @@ import { isOperator, type SessionActor, systemSender } from "../sessions/identit
 import {
   mayHold,
   offerTarget,
+  reachable,
   type RunningContext,
   type RunState,
   sessionStates,
@@ -108,7 +108,35 @@ export function messageRow(store: Pick<Store, "index">, id: string): Row | undef
   return store.index.get("messages", [id]);
 }
 
-/** Message rows in send order, optionally narrowed to a recipient and states. */
+/**
+ * The session that has the item of the message `row`, or null: one of the role, or the one-off session of
+ * the item, which has an address of its own.
+ */
+function itemHolder(
+  { index }: Pick<Store, "index">,
+  row: Row,
+): { readonly address: string; readonly name: string } | null {
+  if (row.item == null || row.session != null) {
+    return null;
+  }
+  const item = row.item as string;
+  const at = item.indexOf(":");
+  const work = index.get("work", [item.slice(0, at), item.slice(at + 1)]);
+  if (work?.assignee == null || work.finished_at != null) {
+    return null;
+  }
+  const name = work.assignee as string;
+  const role = row.to_address as string;
+  const address = (index.get("sessions", [name])?.address as string | undefined) ?? role;
+  return roleOf(address) === role ? { address, name } : null;
+}
+
+/** The addresses whose sessions can be offered the message `row`: the role, and first that of its item's holder. */
+export const readersOf = (store: Pick<Store, "index">, row: Row): string[] => [
+  ...new Set([itemHolder(store, row)?.address, row.to_address as string].filter((a) => a != null)),
+];
+
+/** Message rows in send order, optionally narrowed to those that `address` can be offered and to states. */
 export function messageRows(
   store: Pick<Store, "index">,
   address: string | null,
@@ -118,7 +146,7 @@ export function messageRows(
     .rows("messages")
     .filter(
       (row) =>
-        (address === null || row.to_address === address) &&
+        (address === null || readersOf(store, row).includes(address)) &&
         (states === undefined || states.includes(row.state as MessageState)),
     )
     .sort((a, b) => Number(a.sent_seq) - Number(b.sent_seq));
@@ -245,7 +273,8 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
 }
 
 /**
- * The role's sessions, the lead first, read when called, and the state of each as read before.
+ * The role's sessions, the lead first, read when called, and the state of each as read before, with that of
+ * the one-off sessions of the role.
  * A session that left is stopped; one the states lack joined since, and its state is unknown.
  */
 export interface Members {
@@ -269,6 +298,12 @@ export function memberState(
         : null;
 }
 
+/** The sessions whose state tells who is offered the messages of `address`: its own and its one-off ones. */
+export const probedAt = (registry: Registry, address: string): SessionRecord[] =>
+  registry.sessions.filter((session) =>
+    [session.address, roleOf(session.address)].includes(address),
+  );
+
 /**
  * The state of `address` for its session `self`, which runs this command: the others are probed.
  */
@@ -278,34 +313,47 @@ export async function membersAt(
   address: string,
   self: string,
 ): Promise<Members> {
-  const others = sessionsAt(registry, address).filter(({ name }) => name !== self);
+  const others = probedAt(registry, address).filter(({ name }) => name !== self);
   const running = await sessionStates(context, others);
   running.set(self, true);
   return { running, sessions: () => sessionNamesAt(context.layout, address) };
 }
 
 /**
- * Whether the open message is offered to `caller`. A message to one session is offered to that
- * session. Any other message stays with the session that took it while that session may hold it.
- * Else it goes to the `offerTarget` of its addressee, the item's assignee or else the lead.
+ * Whether the open message is offered to the session `caller` at `address`. A message to one session is
+ * offered to that session, and one to an item to the session that has it while that runs, whoever took it
+ * before. Any other message is for the role: it stays with the session that took it while that session
+ * may hold it, and else goes to the `offerTarget` of the lead.
  */
 function offered(
   store: Reader,
   row: Row,
-  caller: string,
+  { address, name: caller }: { readonly address: string; readonly name: string },
+  members: Members,
   sessions: readonly string[],
-  state: (name: string) => RunState,
 ): boolean {
   if (row.session != null) {
     return row.session === caller;
   }
-  const holder = (row.taken_by as string | null) ?? null;
-  if (holder !== null && mayHold(state(holder))) {
-    return holder === caller;
+  const state = memberState(members, sessions);
+  const taker = (row.taken_by as string | null) ?? null;
+  const holder = itemHolder(store, row)?.name;
+  if (holder !== undefined) {
+    const running = sessions.includes(holder)
+      ? state(holder)
+      : (members.running.get(holder) ?? false);
+    if (reachable(running) || (taker === holder && mayHold(running))) {
+      return holder === caller;
+    }
   }
-  const addressee =
-    (row.item == null ? null : itemAssignee(store, row.item as string)) ?? sessions[0];
-  return addressee !== undefined && offerTarget(sessions, state, addressee) === caller;
+  if (row.to_address !== address) {
+    return false;
+  }
+  if (taker !== null && mayHold(state(taker))) {
+    return taker === caller;
+  }
+  const [lead] = sessions;
+  return lead !== undefined && offerTarget(sessions, state, lead) === caller;
 }
 
 /**
@@ -319,9 +367,9 @@ export function offeredIds(
   members: Members,
 ): string[] {
   const sessions = members.sessions();
-  const state = memberState(members, sessions);
+  const caller = { address, name: session };
   return waitingRows(store, address, OPEN_MESSAGE_STATES)
-    .filter((row) => row.taken_by !== session && offered(store, row, session, sessions, state))
+    .filter((row) => row.taken_by !== session && offered(store, row, caller, members, sessions))
     .map(({ id }) => id as string);
 }
 
@@ -333,13 +381,6 @@ export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): 
     const { from } = senderOf(messageRow(store, id)!);
     return from === ELSEWHERE ? "a session without a known role" : from;
   });
-}
-
-/** The session an `PROJECT:WORK_ID` item is assigned to, or null. */
-function itemAssignee(store: Pick<Store, "index">, item: string): string | null {
-  const at = item.indexOf(":");
-  const row = store.index.get("work", [item.slice(0, at), item.slice(at + 1)]);
-  return (row?.assignee as string | null | undefined) ?? null;
 }
 
 interface MessageList {
@@ -365,9 +406,9 @@ export function takeMessages(
   const { address, session } = actor;
   return store.transaction(() => {
     const sessions = members.sessions();
-    const state = memberState(members, sessions);
+    const caller = { address, name: session };
     const open = messageRows(store, address, OPEN_MESSAGE_STATES);
-    const mine = open.filter((row) => offered(store, row, session, sessions, state));
+    const mine = open.filter((row) => offered(store, row, caller, members, sessions));
     const taking = mine.filter((row) => row.taken_by !== session).map((row) => row.id as string);
     // A read with nothing new still records itself when it settles a wake to the session.
     const woken = store.index.get("wake_state", [address, session]) !== undefined;
@@ -403,10 +444,18 @@ function storedRow(store: Pick<Store, "index">, id: string): Row {
   return row;
 }
 
-/** A message to the caller's role; the operator may act on any role's message. */
+/**
+ * A message to the caller's role, to the item that the caller has, or that the caller took last; the
+ * operator may act on any role's message.
+ */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
   const row = storedRow(store, id);
-  ensure(isOperator(actor) || row.to_address === actor.address, "recipient-mismatch");
+  ensure(
+    isOperator(actor) ||
+      readersOf(store, row).includes(actor.address!) ||
+      row.taken_by === (actor as SessionActor).session,
+    "recipient-mismatch",
+  );
   return row;
 }
 
@@ -425,6 +474,16 @@ function appendClose(store: Store, actor: Actor, row: Row): WriteResult {
   const closed = messageRow(store, id)!;
   ensure(closed.state === "closed", "message-close-conflict");
   return { duplicate: false, message: rowView(store, closed, false) };
+}
+
+/**
+ * Close the open messages that `session start --work` sent for the item `work`, which alone name both a
+ * session and an item. Whatever takes the item from its session calls this in the same transaction.
+ */
+export function closeWorkStarts(store: Store, actor: Actor, work: string): void {
+  messageRows(store, null, OPEN_MESSAGE_STATES)
+    .filter((row) => row.session != null && row.item === work)
+    .forEach((row) => appendClose(store, actor, row));
 }
 
 export interface WriteResult {

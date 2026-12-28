@@ -1,5 +1,12 @@
 // The roles, messages and work of a root in memory.
-import { isOneOff, OPERATOR, roleOf, splitAddress } from "../../core/address.ts";
+import {
+  isOneOff,
+  itemOf,
+  oneOffBase,
+  OPERATOR,
+  roleOf,
+  splitAddress,
+} from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type {
@@ -77,6 +84,8 @@ export interface FixtureState {
   send?: (message: Message) => Partial<StoredMessage> | undefined;
   /** How many one-off tasks got an address. */
   tasks?: number;
+  /** Why no work item can start. */
+  refuseItem?: string;
   /** What becomes of a message that the caller sends. */
   tasked?: (message: Parameters<Coordination["sendAsCaller"]>[0]) => void;
   /** The IDs of the closed messages. */
@@ -108,6 +117,8 @@ export const callsOf = (
  */
 export function coordinationKit(state: FixtureState): FixtureCoordination {
   const calls: { name: Name; args: readonly unknown[] }[] = [];
+  /** The sessions that got an item. */
+  const given = new Set<string>();
   const roleAt = (address: string) => state.roles.find((entry) => entry.address === address)!;
   const coordination: Coordination = {
     sessionList: () => ({
@@ -163,11 +174,33 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       );
       return { sessions };
     },
+    itemAddress: async ({ address, item }) => {
+      if (state.refuseItem !== undefined) {
+        throw new Error(state.refuseItem);
+      }
+      return `${address}/${item.split(":")[1]!}`;
+    },
+    giveItem: async ({ address, harness, item }) => {
+      const { sessions } = roleAt(`${address}/${item.split(":")[1]!}`);
+      const { name } = sessions.find((member) => member.harness === harness)!;
+      given.add(name);
+      state.work = { ...state.work, [name]: { items: [item], lost: [] } };
+      return { id: keyedMessageId(OPERATOR, item), unshared: null, unwoken: null, warnings: [] };
+    },
+    itemLosers: async () =>
+      state.roles.flatMap(({ address, sessions }) =>
+        sessions
+          .filter(
+            ({ name }) =>
+              given.has(name) && state.work?.[name]?.items.includes(itemOf(address)!) !== true,
+          )
+          .map(({ name }) => name),
+      ),
     nextTask: async (address) => `${address}/task-${(state.tasks ?? 0) + 1}`,
     joinSession: async ({ address, conversation, harness }) => {
       const parent = roleAt(roleOf(address));
       if (isOneOff(address) && !roleAt(address)) {
-        const base = `${parent.base}-${splitAddress(address).oneOff}`;
+        const base = oneOffBase(parent.base, splitAddress(address).oneOff!);
         state.roles.push({ ...parent, address, base, sessions: [] });
         state.tasks = (state.tasks ?? 0) + 1;
       }

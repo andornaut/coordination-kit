@@ -1,11 +1,12 @@
 // Roles and their sessions in the registry. A session's name is its role's base, else
 // `BASE-HARNESS` when another session has that; the base is the project ID for a project with one
-// role and `SHORT-ROLE` for a project with several, then `-task-N` for a one-off task.
+// role and `SHORT-ROLE` for a project with several, then `-task-N` for a one-off task. A session for a
+// work item adds the work ID, or has it alone when it begins with the base and a dash.
 // The lead is the role's first session in the registry: the first to join, unless `session lead` chose
 // another.
 import { randomUUID } from "node:crypto";
 
-import { isOneOff, roleOf, splitAddress } from "../core/address.ts";
+import { isOneOff, oneOffBase, roleOf, splitAddress } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   type Harness,
@@ -79,7 +80,7 @@ export const withOneOffs = (registry: Registry, addresses: readonly string[]): s
 export function sessionBase(config: Pick<WorkspaceConfig, "projects">, key: string): string {
   const { oneOff, project, role } = splitAddress(key);
   const base = role === null ? project : `${config.projects[project]?.short ?? project}-${role}`;
-  return oneOff === undefined ? base : `${base}-${oneOff}`;
+  return oneOff === undefined ? base : oneOffBase(base, oneOff);
 }
 
 /**

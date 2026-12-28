@@ -233,8 +233,10 @@ export interface StartResult extends Pick<
   created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
-  /** The ID of the message with its one-off task. */
+  /** The ID of the message with its one-off task or work item. */
   task?: string;
+  /** The `PROJECT:WORK_ID` item that the start gave it. */
+  item?: string;
   /** The outcome of the channels prompt. Only a session that has it can be typed in. */
   prompt?: string;
   /** The Codex thread name outcome, `failed` with `nameReason`. */
@@ -267,6 +269,11 @@ export interface StartRequest extends Request {
    * creates its session of HARNESS there.
    */
   task?: string;
+  /**
+   * The `PROJECT:WORK_ID` item for a one-off session of HARNESS, whose address is below the one role of
+   * ADDRESSES. REASSIGN takes it from a session that runs.
+   */
+  work?: { item: string; reassign: boolean };
   /** Make the sessions of HARNESS that are live the leads of their roles. */
   lead?: boolean;
 }

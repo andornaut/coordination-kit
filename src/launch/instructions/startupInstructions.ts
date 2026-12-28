@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { isOneOff, OPERATOR, sessionLabel, sessionNamer } from "../../core/address.ts";
+import { isOneOff, itemOf, OPERATOR, sessionLabel, sessionNamer } from "../../core/address.ts";
 import { command } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
@@ -78,12 +78,14 @@ export function startupInstructions(
   const delivery = deliverySources(root, sessionList, settings).length
     ? installedCli(root, deliveryCli)
     : null;
+  const item = itemOf(session.address);
   const others = sessionsLine(sessionList, name);
   const taken = lost.map(({ item, session: taker }) => `${item} by ${labelOf(taker)}`);
   const facts = [
     `You are the session ${sessionLabel(session)}. It has joined the role: do not run session join.`,
     isOneOff(session.address)
-      ? "You run a one-off task at an address of your own: the messages of the role do not come to you."
+      ? `You run ${item === undefined ? "a one-off task" : `the work item ${item}`} at an address of your own: ` +
+        "the messages of the role do not come to you."
       : lead
         ? "You lead the role: its messages come to you, unless they name another session or its item."
         : `${labelOf(role.sessions[0]!)} leads the role, and the role's messages go there.`,

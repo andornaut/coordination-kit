@@ -11,7 +11,6 @@ import { readRegistry } from "../../registry/store.ts";
 import { ART, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, textAt } from "../../testCli.ts";
 import { closeCommand } from "../store/messages.ts";
-import { USE_INSTRUCTIONS } from "../useInstructions.ts";
 import { coordinationOf } from "./coordination.ts";
 import { sessionCommands } from "./sessions.ts";
 
@@ -104,7 +103,10 @@ it.each([
   [[ADDRESS, "--task", "x"], "--task needs --harness and one ADDRESS"],
   [[...HARNESS, "--task", "x"], "--task needs --harness and one ADDRESS"],
   [[ADDRESS, GAME, ...HARNESS, "--task", "x"], "--task needs --harness and one ADDRESS"],
-  [[ADDRESS, ...HARNESS, "--task", "x", "--task-file", "y"], "give one of --task and --task-file"],
+  [
+    [ADDRESS, ...HARNESS, "--task", "x", "--task-file", "y"],
+    "give one of --task, --task-file and --work",
+  ],
   [[ADDRESS, ...HARNESS, "--task", "x", "--lead"], "--task cannot be combined with --lead"],
   [[ADDRESS, "--harness", "vibe", "--task", "x"], "--task cannot use vibe"],
   [[ADDRESS, ...HARNESS, "--task-file", "missing"], "--task-file cannot be read (ENOENT)"],
@@ -172,6 +174,8 @@ it("ends a task that its own session or another one closes, and never reuses its
   expect((await run("close", [two.task], OPERATOR_ENV)).code).toBe(EXIT_OK);
   expect(scheduled).toEqual([
     expect.stringContaining(` session stop ${one.address} --harness pi-roam `),
+    // It did not end yet, so the next close looks at it again.
+    expect.stringContaining(` session stop ${one.address} --harness pi-roam `),
     expect.stringContaining(` session stop ${two.address} --harness pi-roam `),
   ]);
   for (const { address } of [one, two]) {
@@ -185,29 +189,6 @@ it("ends a task that its own session or another one closes, and never reuses its
   // Its address took no message after it.
   const late = await cli(TECH_ENV)("msg", "send", "--to", one.address, "--body", "Late.");
   expect([late.code, late.err]).toEqual([EXIT_REFUSED, expect.stringContaining("session-missing")]);
-});
-
-it("names an ended session by its address in the history", async () => {
-  const { base, cli, own, root, run, start, stop } = setup();
-  const { address, task } = (await start(OPERATOR_ENV)).json.sessions[0];
-  await cli(own(address))("msg", "list");
-  await cli(own(address))("msg", "send", "--to", ADDRESS, "--body", "12 files.");
-  await run("close", [task], own(address));
-  expect((await stop(address)).json.sessions[0].removed).toBe(true);
-  const text = await textAt(root, base, { HOME: base })("msg", "history", ADDRESS, address);
-  const lines = text.split("\n").map((line) => line.replace(/^- \S+ /u, ""));
-  expect(lines).toContain(`${OPERATOR} sent ${task} to ${address}`);
-  expect(lines).toContain(`${address} closed ${task}`);
-  expect(lines).toContainEqual(
-    expect.stringMatching(new RegExp(`^${address} took .*${task}`, "u")),
-  );
-  // The result line, as the guide shows it.
-  const [, shown] = /says `(PROJECT\/task-3 [^`]+)`/u.exec(USE_INSTRUCTIONS)!;
-  const result = shown!
-    .replace(/ADDRESS$/u, ADDRESS)
-    .replace(" ID ", " \\S+ ")
-    .replace("PROJECT/task-3", address);
-  expect(lines).toContainEqual(expect.stringMatching(new RegExp(`^${result}$`, "u")));
 });
 
 it("closes the task with a warning when its stop cannot be scheduled", async () => {
@@ -351,6 +332,8 @@ it("reserves the names of one-off sessions", async () => {
   for (const args of [
     ["role", "add", `${GAME}/task-7`],
     ["role", "rename", ADDRESS, `${GAME}/task-7`],
+    ["role", "add", `${GAME}/dogs-0012`],
+    ["role", "rename", ADDRESS, `${GAME}/dogs-0012`],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     const { code, err } = await operator(...args);

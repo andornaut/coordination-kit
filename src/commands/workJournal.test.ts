@@ -20,12 +20,13 @@ import { holdLock } from "../core/files/lock.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
+import { sendMessage } from "../store/messages/messages.ts";
 import { RENAME_KIND } from "../store/recorded.ts";
 import { renameEventKey } from "../store/renames.ts";
 import { withStore } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import { takeAs } from "../store/work-records/testWork.ts";
-import { blockWork, unblockWork } from "../store/work-records/work.ts";
+import { blockWork, takeWork, unblockWork } from "../store/work-records/work.ts";
 import { runCli } from "../testCli.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { cursorPath } from "../work/sync.ts";
@@ -381,7 +382,22 @@ it("shares work and its released commit without assignments or private reference
     git(a.kit, "push", "-q", "origin", "main");
     await run(a, "close", id);
     const closed = await run(a, "sync");
+    // The message of a one-off session of the other clone closes with the item.
+    const layout = loadLayout(b.root);
+    const message = "00000000-0000-4000-8000-000000000001";
+    withStore(layout, (store) =>
+      sendMessage(store, OPERATOR_ACTOR, {
+        body: "You have the item.",
+        id: message,
+        item: `${KIT}:${id}`,
+        session: KIT,
+        to: KIT,
+      }),
+    );
     expect((await run(b, "sync")).tip).toBe(closed.tip);
+    expect(withStore(layout, (store) => store.index.get("messages", [message])!.state)).toBe(
+      "closed",
+    );
     expect((await run(b, "show", id)).record).toMatchObject({
       commit: released,
       finishedStatus: "done",
@@ -898,6 +914,56 @@ it("neither shares nor reports an item whose work file left the default branch",
       invalid: [],
       tip: synced.tip,
     });
+  } finally {
+    cleanup();
+  }
+});
+
+it("ends the one-off session of an item that another clone closed", async () => {
+  const { a, b, cleanup } = await fixture(true);
+  try {
+    const conversation = "00000000-0000-4000-8000-0000000000fa";
+    const [first, second] = ["sample-0001", "sample-0002"].map((id) => ({
+      address: `sample/${id}`,
+      conversation: conversation.replace(/fa$/, id.slice(-2)),
+      harness: "claude" as const,
+      name: id,
+    }));
+    const layout = loadLayout(b.cwd);
+    registerSessions(layout, [first!, second!]);
+    withStore(layout, (store) => {
+      for (const session of [first!, second!]) {
+        takeWork(store, session, {
+          holder: null,
+          owner: "sample",
+          parent: null,
+          ref: { id: session.name, repository: "sample" },
+          session,
+        });
+      }
+    });
+    const { tip } = await b.ok("work", "sync");
+    // The journal names the role, which every clone has.
+    const shared = JSON.parse(b.git("show", `${tip}:sample-0002.json`));
+    expect(shared.entries).toMatchObject([{ crew: "sample", kind: "work.started" }]);
+
+    await a.ok("work", "sync");
+    const file = join(a.cwd, "docs/work/sample-0001.md");
+    writeFileSync(file, workFile("sample-0001", "Item 1", "cancelled"));
+    a.git("commit", "-aqm", "Cancel");
+    a.git("push", "-q", "origin", "main");
+    await a.ok("work", "close", "sample-0001");
+    b.git("pull", "-q", "origin", "main");
+    // The CLI that the stop would run is missing here, so the warning shows what it ends.
+    const synced = await b.invoke("work", "sync");
+    expect(synced.code).toBe(0);
+    expect(synced.err).toMatch(/^coordination-kit: warning: .*still runs/);
+    expect(synced.err).toContain("Run session stop sample/sample-0001 --harness claude\n");
+    expect(synced.err).not.toContain("sample-0002");
+    // The next command looks again, whichever it is.
+    const later = await b.invoke("work", "drop", "sample-0002");
+    expect(later.err).toContain("Run session stop sample/sample-0001 --harness claude\n");
+    expect(later.err).toContain("Run session stop sample/sample-0002 --harness claude\n");
   } finally {
     cleanup();
   }
