@@ -423,6 +423,8 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
     `2. Run \`${next.startsWith("work ") ? kit(next) : next}\`${
       next.startsWith("work ") ? " once the work is done" : ""
     }. The rules of your work name the steps that follow.`,
+    `3. Finish the item yourself, up to \`${kit(`work close ${itemName(at)}`)}\`: you are its main session, not a worker of ` +
+      "another one, so also bring the change to the default branch.",
     "",
     "This session and its address end once it is idle and the item is closed, dropped with " +
       `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. The conversation stays. ` +
