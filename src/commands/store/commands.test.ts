@@ -473,7 +473,7 @@ describe("store message commands", () => {
     expect((await operator("wake", "resume")).code).toBe(EXIT_OK);
     const waiting = () =>
       storeWaiting({ ...TEST_CONTEXT, layout }, { address: TECH_ADDRESS, name: "archie-tech" });
-    expect(await waiting()).toEqual([]);
+    expect(await waiting()).toEqual({ ids: [], senders: [] });
     expect((await tech("session", "join")).json).toMatchObject({
       counts: { messages: 0 },
       next: null,
@@ -491,7 +491,7 @@ describe("store message commands", () => {
     ).toMatchObject({
       wake: { status: "accepted" },
     });
-    expect(await waiting()).toHaveLength(1);
+    expect((await waiting()).ids).toHaveLength(1);
     const text = textAt(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const peek = await text("msg", "list", "--peek");
     expect(peek).toContain(`\nMessage 1 of 3, for information only\nID: ${ID}\n`);

@@ -341,7 +341,9 @@ conversation, after a `/clear`, a Pi `/new` or a Codex reset). The kit keeps no 
 
 ### Rebind after /clear
 
-A Claude `/clear` starts a new conversation ID. The first command of a conversation that no
+A Claude `/clear` starts a new conversation ID. For a session that `session start` launched, the hook that shows
+the startup instructions records it at once, in the background, by the ID that the session was launched with. For
+any other, or when that failed, the first command of a conversation that no
 session has records it on a session when every condition holds:
 
 - `CLAUDE_CODE_SESSION_ID` is a canonical UUID, and exactly one transcript

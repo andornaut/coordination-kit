@@ -126,7 +126,8 @@ Two harnesses need more than the command line:
 
 After `/clear` a Claude frontend keeps its launch ID in its command line, which the registry has in
 `clearedFrom`. The launch settings of every Claude session hold a `SessionStart` hook for `clear`, which prints
-the session's startup instructions into the new conversation. A Codex reset is observed by a hook on the pane's
+the session's startup instructions into the new conversation and, in the background, moves the session to it. After
+`/new`, the Pi extension moves the session and gives the new one the name of the earlier one. A Codex reset is observed by a hook on the pane's
 title, which runs [`session observe`](../reference/commands.md#session-observe): an unnamed new thread shows its
 full UUID there, because launches request `tui.terminal_title=["thread-title","thread-id"]`.
 

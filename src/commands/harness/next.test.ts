@@ -13,13 +13,22 @@ import {
   writeTranscript,
 } from "../../adapters/claude/testFixture.ts";
 import { readConnection } from "../../adapters/shared/connection.ts";
+import { lastAct, recordAct } from "../../adapters/shared/kitAct.ts";
 import { processFrontend } from "../../adapters/shared/process.ts";
-import { connectionPath, wakeText, writeWakeFile } from "../../adapters/shared/wakeFile.ts";
+import {
+  connectionPath,
+  readWakeFile,
+  wakeFilePath,
+  wakeText,
+  writeWakeFile,
+} from "../../adapters/shared/wakeFile.ts";
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { scratchDirectory, TEST_CLOCK } from "../../core/testFixtures.ts";
+import { clearedCommand } from "../../launch/claude/launch.ts";
+import { shellWords } from "../../launch/testing/workspace.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
@@ -102,6 +111,32 @@ function queue(layout: Layout, to = SESSION, session = SESSION): number {
   return writeWakeFile(TEST_CLOCK, layout, { count: 1, session });
 }
 
+describe("the /clear hook of a Claude session", () => {
+  it("moves the session at once, also after a second /clear, and never back", async () => {
+    const { layout } = claudeFixture();
+    const hook = async (to: string, fields = {}) => {
+      const caller = io();
+      const input = { hook_event_name: "SessionStart", session_id: to, source: "clear", ...fields };
+      const [, , ...args] = shellWords(clearedCommand(RECIPIENT));
+      const code = await wakeNextWith({ input: () => JSON.stringify(input) })(
+        caller,
+        layout.root,
+        args.map((word) => (word === '"$PPID"' ? "42" : word)),
+      );
+      expect(caller.output).toEqual([]);
+      const { clearedFrom, conversation } = sessionNamed(readRegistry(layout), SESSION)!;
+      return { clearedFrom, code, conversation };
+    };
+    const first = { clearedFrom: [RECIPIENT], code: EXIT_OK, conversation: NEXT };
+    expect(await hook(NEXT)).toEqual(first);
+    expect(await hook(NEXT)).toEqual(first);
+    const second = { clearedFrom: [RECIPIENT, NEXT], code: EXIT_OK, conversation: LATER };
+    expect(await hook(LATER)).toEqual(second);
+    expect(await hook(NEXT)).toEqual(second);
+    expect(await hook("not-an-id")).toEqual({ ...second, code: EXIT_USAGE });
+  });
+});
+
 describe("wake next", () => {
   it("announces each increase of the wake file once, with the senders", async () => {
     const { layout } = claudeFixture();
@@ -132,6 +167,73 @@ describe("wake next", () => {
     expect(await early.seqs()).toEqual([]);
     queue(layout);
     expect(await client(layout, RECIPIENT).seqs("open")).toEqual([1]);
+  });
+
+  it("announces the messages of its first look once more only with a new one", async () => {
+    const { layout } = claudeFixture();
+    queue(layout);
+    const { run, seqs } = client(layout, RECIPIENT);
+    expect(await seqs("open")).toEqual([1]);
+    await run();
+    // The retry of a start.
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: SESSION });
+    expect(await seqs()).toEqual([]);
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: SESSION });
+    expect(await seqs()).toEqual([3]);
+    const other = client(layout, RECIPIENT);
+    expect(await other.seqs("open")).toEqual([3]);
+    queue(layout);
+    expect(await other.seqs()).toEqual([4]);
+  });
+
+  describe("of a Pi Roam session that the role's Pi session joined", () => {
+    const setup = async () => {
+      const { layout } = claudeFixture();
+      registerSessions(layout, [
+        { address: PI_ROLE, conversation: FIRST, harness: "pi-roam" },
+        { address: PI_ROLE, conversation: SECOND, harness: "pi" },
+      ]);
+      const [roam, pi] = readRegistry(layout).sessions.filter(({ address }) => address === PI_ROLE);
+      const launchDir = join(layout.varDir, "launch");
+      const act = () => lastAct(launchDir, roam!)?.act;
+      const record = (what: "started" | "stopped") => recordAct(launchDir, roam!, what);
+      const send = () => {
+        withStore(layout, (store) =>
+          sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to: PI_ROLE }),
+        );
+      };
+      return { act, layout, pi: pi!, record, roam: roam!, send };
+    };
+
+    it("wakes one that the user restored before its connection ended, and no archived one", async () => {
+      const { act, layout, record, send } = await setup();
+      let restored = false;
+      const ports = { runs: () => restored };
+      const { run, seqs } = client(layout, FIRST, { harness: "pi-roam", ports });
+      const { watch } = await run("open");
+      record("stopped");
+      expect(watch.some((path) => path.endsWith(`${FIRST}.act.json`))).toBe(true);
+      send();
+      expect(await run()).toMatchObject({ after: 2000, notices: [] });
+      expect(act()).toBe("stopped");
+      restored = true;
+      expect(await seqs()).toEqual([1]);
+      expect(act()).toBe("started");
+      expect(await seqs()).toEqual([]);
+    });
+
+    it("gives what waits to the role's running session once an archive ended the connection", async () => {
+      const { layout, pi, send } = await setup();
+      const roamClient = client(layout, FIRST, { harness: "pi-roam" });
+      await roamClient.run("open");
+      const piClient = client(layout, SECOND, { harness: "pi" });
+      expect(await piClient.seqs("open")).toEqual([]);
+      send();
+      expect(await piClient.seqs()).toEqual([]);
+      expect(readWakeFile(wakeFilePath(layout, pi.name))).toBe("absent");
+      await roamClient.run("close");
+      expect(await piClient.seqs()).toEqual([1]);
+    });
   });
 
   it("announces nothing for messages that the session already read, nor for a broken file", async () => {

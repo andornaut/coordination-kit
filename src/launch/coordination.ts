@@ -124,6 +124,8 @@ export interface Coordination {
   rebindSession: (reset: { name: string; from: string; to: string }) => Promise<void>;
   /** Store a message to SESSION once for each KEY, and wake the session. */
   sendMessage: (message: { session: string; key: string; body: string }) => Promise<StoredMessage>;
+  /** Wake SESSION, when it runs, for the messages that wait. With AGAIN also for those of an earlier wake. */
+  wakeSession: (session: Pick<SessionEntry, "address" | "name">, again: boolean) => Promise<void>;
   store: () => CoordinationStore;
   wakesPaused: () => boolean;
   /** Pause the wakes, or resume them and wake the sessions whose messages wait. */

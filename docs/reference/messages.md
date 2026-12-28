@@ -211,6 +211,11 @@ A caller without a CLI path names the installed `coordination-kit` command.
 Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg list`, act on requests within your authority and ask the user only for their decisions.
 ```
 
+A stopped session's messages wait. `session start` and `session restart` wake each session that they start or keep
+for them, and a Claude, Pi or Pi Roam session also gets them when it [connects](#announcing-a-wake). Vibe gets no wakes.
+When the connection of a Pi Roam session ends, as after an archive on its page, the messages wake another running
+session of the role.
+
 A Codex claim records the command and the senders with the format, and its wake sends those exact bytes, so
 an open claim still reads after the CLI path or root changes.
 
@@ -250,6 +255,9 @@ session's wake file or the [pause](commands.md#wake-pause) changes. A run announ
   one wake;
 - messages offered to the session still wait. A session that already read them gets no wake;
 - wakes are not paused. The wake goes out after `wake resume`.
+
+The next wake within a minute after the first run of a connection is not announced when only messages that the first
+run announced wait: it can be the retry of a `session start`.
 
 The first run of a connection announces what waits, once: with the wake file's `seq`, or 0 without a wake file, as when
 the first message came before the session connected. So does the first run after a rename, or after a removal and a join.

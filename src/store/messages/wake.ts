@@ -424,15 +424,16 @@ export function retryWakeNeeded(context: WakeContext, address: string, id: strin
  * to it or when an outstanding wake to it covers every sender of the later messages; a guard may
  * refuse it. The result is the first accepted wake, else the last one attempted, else `none`. An
  * error is a `failed` wake: the write the wake follows is committed, and a command that failed here
- * would be run again.
+ * would be run again. With `again`, no outstanding wake holds it back, for a session that started since.
  */
 export async function wakeRecipient(
   context: WakeContext,
   address: string,
   session?: string,
+  again = false,
 ): Promise<WakeResult> {
   try {
-    return await wakeSessions(context, address, session);
+    return await wakeSessions(context, address, session, again);
   } catch (error) {
     return { reason: wakeErrorReason(error), status: "failed" };
   }
@@ -442,6 +443,7 @@ async function wakeSessions(
   context: WakeContext,
   address: string,
   session: string | undefined,
+  again: boolean,
 ): Promise<WakeResult> {
   const { store } = context;
   store.refresh();
@@ -455,7 +457,7 @@ async function wakeSessions(
   const results: WakeResult[] = [];
   for (const planned of await plannedWakes(context, address, session)) {
     // eslint-disable-next-line no-await-in-loop
-    const result = await wakeOnce(context, address, planned);
+    const result = await wakeOnce(context, address, planned, again);
     if (result.status !== "none") {
       results.push(result);
     }
@@ -523,6 +525,7 @@ function claimWake(
   address: string,
   { chosen, messages: listed }: Planned,
   wake: string,
+  again: boolean,
 ): Claimed {
   const { store } = context;
   const messages = listed();
@@ -531,7 +534,7 @@ function claimWake(
     return { status: "none" };
   }
   const target = currentTarget(context, chosen);
-  const outstanding = coveringWake(context, address, target, messages);
+  const outstanding = again ? null : coveringWake(context, address, target, messages);
   if (outstanding !== null) {
     const last = outstanding.coalesced.at(-1);
     if (last !== undefined) {
@@ -635,10 +638,11 @@ async function wakeOnce(
   context: WakeContext,
   address: string,
   planned: Planned,
+  again: boolean,
 ): Promise<WakeResult> {
   const { store } = context;
   const wake = randomUUID();
-  const claim = store.transaction(() => claimWake(context, address, planned, wake));
+  const claim = store.transaction(() => claimWake(context, address, planned, wake, again));
   if ("status" in claim) {
     const { reported, ...result } = claim;
     await wakeCoordinator(context, reported);

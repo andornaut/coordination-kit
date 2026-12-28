@@ -1,9 +1,10 @@
 // `wake next`: what the wake service runs for a session when its client connects, when one of the
 // files that the last run named changes, and when the client leaves. It finds the session again each
 // time, so a rename, a `/clear` or a later join applies, and prints the wakes to announce and the
-// files to watch. src/service/server.ts describes its input and output.
+// files to watch. src/service/server.ts describes its input and output. The `/clear` hook of a Claude
+// session runs it too, with the hook's own input, to move the session to the new conversation.
 import { readFileSync, realpathSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import { claudeArchived } from "../../adapters/claude/archive.ts";
 import { claudeProjectsDir } from "../../adapters/claude/lineage.ts";
@@ -13,6 +14,7 @@ import {
   removeConnection,
   writeConnection,
 } from "../../adapters/shared/connection.ts";
+import { actFile, lastAct, recordAct } from "../../adapters/shared/kitAct.ts";
 import {
   type FrontendProcess,
   processDirectory,
@@ -37,12 +39,12 @@ import {
 } from "../../core/configuration/workspaceWake.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
-import { configuredModel, followCleared, scheduleStop } from "../../launch/index.ts";
+import { configuredModel, followCleared, piRoamRuns, scheduleStop } from "../../launch/index.ts";
 import type { SessionRecord } from "../../registry/schema.ts";
-import { sessionWithConversation } from "../../registry/sessions.ts";
+import { sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { clearedClaudeSession } from "../../store/context.ts";
-import { storeWaiting } from "../../store/messages/service.ts";
+import { clearedClaudeSession, moveClearedSession } from "../../store/context.ts";
+import { storeWaiting, storeWakeWaiting } from "../../store/messages/service.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";
 import { coordinationOf } from "../launch/coordination.ts";
@@ -54,6 +56,10 @@ type WakeHarness = (typeof HARNESSES)[number];
 
 /** How soon a wake that must wait is tried again. */
 const HELD_MS = 1_000;
+/** How often the Pi Roam server is asked about a stopped session that it still connects. */
+const RESTORED_MS = 2_000;
+/** How soon after a first look the retry of a start comes. */
+const START_MS = 60_000;
 /** How often a Claude session is checked for an archive, which no file of the kit shows. */
 const ARCHIVE_MS = 5 * 60_000;
 /** How often a second client of a session looks whether the first one ended. */
@@ -66,6 +72,11 @@ interface State {
   readonly session?: { readonly name: string; readonly joinedAt: string };
   /** The last `seq` handled for that session record. */
   readonly seen?: number;
+  /**
+   * The messages that the first look announced and when, until the next wake. One that comes soon can be
+   * the retry of a start, which does not know that the harness connected.
+   */
+  readonly first?: { readonly at: number; readonly ids: readonly string[] };
 }
 
 interface Input {
@@ -88,6 +99,8 @@ export interface NextPorts {
   readonly input?: () => string;
   /** The working directory of the process that started the client, or null. */
   readonly parentDirectory?: (client: number) => string | null;
+  /** Whether the Pi Roam server says that the session NAME runs. */
+  readonly runs?: (name: string) => boolean;
   /** Stops the session NAME once it is idle. */
   readonly stop?: (name: string) => void;
 }
@@ -126,8 +139,17 @@ function parse(args: string[]): Request {
   };
 }
 
-function readInput(text: string): Input {
-  const value: unknown = JSON.parse(text);
+/** The conversation that a `/clear` started, by the input of a SessionStart hook, else null. */
+function clearedTo(value: unknown): string | null {
+  return isRecord(value) &&
+    value.hook_event_name === "SessionStart" &&
+    value.source === "clear" &&
+    typeof value.session_id === "string"
+    ? conversationId("session_id", value.session_id)
+    : null;
+}
+
+function readInput(value: unknown): Input {
   if (!isRecord(value) || typeof value.id !== "string") {
     throw new Usage("wake next reads what the wake service writes; it is not run by hand");
   }
@@ -153,19 +175,22 @@ function isOneOf(holds: readonly string[], directory: string): boolean {
   });
 }
 
-/** The senders that a notice names, none when they cannot be read; null when nothing waits. */
+/**
+ * The messages that wait and the senders that a notice names, none when they cannot be read; null when
+ * nothing waits.
+ */
 async function waiting(
   io: Io,
   root: string,
   session: SessionRecord,
   announced: boolean,
-): Promise<readonly string[] | null> {
+): Promise<{ readonly ids: readonly string[]; readonly senders: readonly string[] } | null> {
   try {
-    const senders = await storeWaiting(storeContext(io, root), session);
-    return senders.length === 0 ? null : senders;
+    const found = await storeWaiting(storeContext(io, root), session);
+    return found.ids.length === 0 ? null : found;
   } catch {
     // Without a wake there may be no store yet.
-    return announced ? [] : null;
+    return announced ? { ids: [], senders: [] } : null;
   }
 }
 
@@ -206,6 +231,56 @@ function modelAfter(root: string, { from, launch }: Request): ModelConfig {
     : {};
 }
 
+/**
+ * Whether `session stop` ended the Pi Roam SESSION and it did not come back. The server connects an
+ * archived session for some seconds, so one that the user restored meanwhile never connects again: the
+ * server tells, and the messages whose sends were refused get their wake.
+ */
+async function staysStopped(
+  io: Io,
+  root: string,
+  layout: Layout,
+  session: SessionRecord,
+  runs: (name: string) => boolean,
+): Promise<boolean> {
+  const { address, harness, name } = session;
+  const launchDir = join(layout.varDir, "launch");
+  if (harness !== "pi-roam" || lastAct(launchDir, session)?.act !== "stopped") {
+    return false;
+  }
+  if (!runs(name)) {
+    return true;
+  }
+  recordAct(launchDir, session, "started");
+  await wakeWaiting(io, root, address, name);
+  return false;
+}
+
+/** Wake the running sessions of ADDRESS, or SESSION alone, for messages that wait; see storeWakeWaiting. */
+async function wakeWaiting(io: Io, root: string, address: string, session?: string): Promise<void> {
+  try {
+    if (!workspaceWakePaused(loadLayout(root))) {
+      const again = session === undefined ? {} : { again: true, session };
+      await storeWakeWaiting(storeContext(io, root), { address, ...again });
+    }
+  } catch (error) {
+    io.err(`coordination-kit: ${errorMessage(error)}\n`);
+  }
+}
+
+/**
+ * Forget the connection ID of the session NAME. Messages for a Pi Roam session that the user archived go to
+ * another session of its role, which a send before this did not wake.
+ */
+async function left(io: Io, root: string, harness: WakeHarness, name: string, id: string) {
+  const layout = loadLayout(root);
+  removeConnection(layout, name, id);
+  const session = harness === "pi-roam" ? sessionNamed(readRegistry(layout), name) : undefined;
+  if (session !== undefined && connectionLive(layout, name) === false) {
+    await wakeWaiting(io, root, session.address);
+  }
+}
+
 async function next(
   io: Io,
   root: string,
@@ -241,26 +316,42 @@ async function next(
       watch: [registryFile, connectionPath(layout, name)],
     };
   }
-  const watch = [registryFile, wakeFilePath(layout, name), wakePauseFile(layout)];
+  const watch = [
+    registryFile,
+    wakeFilePath(layout, name),
+    wakePauseFile(layout),
+    ...(harness === "pi-roam" ? [actFile(join(layout.varDir, "launch"), conversation)] : []),
+  ];
   const later = harness === "claude" ? { after: ARCHIVE_MS } : {};
   if (harness === "claude" && claudeArchived(io.env, layout.varDir, conversation)) {
     (ports.stop ?? ((own) => scheduleStop(launchPorts(io, root), root, own)))(name);
     return { ...later, notices: [], state: base, watch };
   }
   const seen = same ? state.seen : undefined;
+  const runs = ports.runs ?? ((own) => piRoamRuns(launchPorts(io, root), root, own));
+  const first = same ? state.first : undefined;
+  const kept: State = {
+    ...base,
+    ...(seen === undefined ? {} : { seen }),
+    ...(first === undefined ? {} : { first }),
+  };
+  if (await staysStopped(io, root, layout, session, runs)) {
+    return { after: RESTORED_MS, notices: [], state: kept, watch };
+  }
   const file = readWakeFile(wakeFilePath(layout, name));
   const idle = { ...later, notices: [], watch };
-  const kept: State = seen === undefined ? base : { ...base, seen };
   // A first look asks for messages that came before it, which may have no wake file.
   const seq = typeof file === "string" ? 0 : file.seq;
   if (seen !== undefined && seq <= seen) {
     // A file that was lost counts from the start again.
+    return { ...idle, state: { ...kept, seen: seq } };
+  }
+  const found = await waiting(io, root, session, seq > 0);
+  const shown = first !== undefined && Date.now() - first.at < START_MS ? first.ids : [];
+  if (found === null || (found.ids.length > 0 && found.ids.every((id) => shown.includes(id)))) {
     return { ...idle, state: { ...base, seen: seq } };
   }
-  const senders = await waiting(io, root, session, seq > 0);
-  if (senders === null) {
-    return { ...idle, state: { ...base, seen: seq } };
-  }
+  const { ids, senders } = found;
   const at = holds.length === 0 ? null : (ports.parentDirectory ?? parentDirectory)(client);
   const held = holds.length > 0 && (at === null || isOneOf(holds, at));
   const text = wakeText(command(io.entry, root, "msg list"), senders);
@@ -270,7 +361,8 @@ async function next(
     const paused = !held && workspaceWakePaused(layout);
     return { ...(paused ? later : { after: HELD_MS }), notices: [], state: kept, watch };
   }
-  return { ...later, notices, state: { ...base, seen: seq }, watch };
+  const announced = seen === undefined ? { first: { at: Date.now(), ids } } : {};
+  return { ...later, notices, state: { ...base, seen: seq, ...announced }, watch };
 }
 
 /** The handler, with `ports` in place of the real process and input in a test. */
@@ -279,12 +371,18 @@ export const wakeNextWith =
   async (io, root, args) => {
     try {
       const request = parse(args);
-      const input = readInput((ports.input ?? (() => readFileSync(0, "utf8")))());
+      const value: unknown = JSON.parse((ports.input ?? (() => readFileSync(0, "utf8")))());
+      const to = request.harness === "claude" ? clearedTo(value) : null;
+      if (to !== null) {
+        moveClearedSession(storeContext(io, root), { from: request.launch, to });
+        return EXIT_OK;
+      }
+      const input = readInput(value);
       if (input.event === "close") {
         // The file of an ended connector shows that its Claude session stopped. Pi and the Pi Roam
         // server live on after a session that they leave.
         if (request.harness !== "claude" && input.state?.session !== undefined) {
-          removeConnection(loadLayout(root), input.state.session.name, input.id);
+          await left(io, root, request.harness, input.state.session.name, input.id);
         }
         io.out(`${JSON.stringify({ notices: [], state: input.state, watch: [] })}\n`);
         return EXIT_OK;

@@ -57,6 +57,23 @@ function changes(before: string, now: string): string {
 const sentCopy = (stateDir: string, conversation: string) =>
   resolve(stateDir, "startup-instructions", `${conversation}-sent.md`);
 
+const isMessageOf = (conversation: string, file: string): boolean =>
+  file.startsWith(`${conversation}-`) && file.endsWith(".message.md");
+
+/** Forget what CONVERSATION was sent, so that it gets its instructions whole. */
+export function forgetInstructions(stateDir: string, conversation: string): void {
+  const directory = resolve(stateDir, "startup-instructions");
+  const messages = existsSync(directory)
+    ? readdirSync(directory).filter((file) => isMessageOf(conversation, file))
+    : [];
+  for (const path of [
+    sentCopy(stateDir, conversation),
+    ...messages.map((file) => resolve(directory, file)),
+  ]) {
+    rmSync(path, { force: true });
+  }
+}
+
 /**
  * Whether the role of a session has other sessions now than the last message of its conversation
  * named.
@@ -91,8 +108,7 @@ export async function sendStartupMessage(
   const text = readFileSync(instructions.path, "utf8");
   const known = existsSync(sent) ? readFileSync(sent, "utf8") : text;
   const changed = known === text ? "" : changes(known, text);
-  const isMessage = (file: string) =>
-    file.startsWith(`${conversation}-`) && file.endsWith(".message.md");
+  const isMessage = (file: string) => isMessageOf(conversation, file);
   if (known !== text && !changed) {
     // Only spacing or the order of lines differs, so the last message stands for this text too.
     const last = readdirSync(directory).find(isMessage);
@@ -103,7 +119,12 @@ export async function sendStartupMessage(
   // A retry sends the same message, whose key keeps it from arriving twice.
   if (!existsSync(path) || !readFileSync(path, "utf8").endsWith(END)) {
     const [opening, body] = !changed
-      ? ["These are your startup instructions. They need no reply.", text.trimEnd()]
+      ? [
+          // The time makes the message of a conversation that began again a new one.
+          `These are your startup instructions of ${new Date(ports.now?.() ?? Date.now()).toISOString()}. ` +
+            "They need no reply.",
+          text.trimEnd(),
+        ]
       : [
           `Your startup instructions changed since your copy of ${statSync(sent).mtime.toISOString()}. ` +
             "Only the changes follow, and they need no reply.",

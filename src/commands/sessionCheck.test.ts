@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { writeTranscript } from "../adapters/claude/testFixture.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
+import { writeConnection } from "../adapters/shared/connection.ts";
+import { processFrontend } from "../adapters/shared/process.ts";
 import { connectionPath } from "../adapters/shared/wakeFile.ts";
 import { sessionLabel } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -163,6 +165,18 @@ describe("session check", () => {
         ["game-coordinator", "conversation-unknown"],
       ]);
     }
+    const connection = connectionPath(LAYOUT, "archie-tech");
+    onTestFinished(() => rmSync(connection, { force: true }));
+    writeConnection(LAYOUT, {
+      address: `${GAME}/tech`,
+      client: processFrontend(process.pid)!,
+      conversation: CLAUDE_TECH,
+      id: "client",
+      schema: 1,
+      session: "archie-tech",
+    });
+    expect((await problems({ HOME: home(CLAUDE_COORDINATOR) }))[0]).toEqual(["archie-tech", null]);
+    rmSync(connection);
     const config = home(CLAUDE_TECH);
     expect(await problems({ CLAUDE_CONFIG_DIR: join(config, ".claude"), HOME: home() })).toEqual([
       ["archie-tech", null],

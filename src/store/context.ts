@@ -91,6 +91,41 @@ export function registry(
 }
 
 /**
+ * Move the Claude session that was launched with the conversation `from` to `to`, which a `/clear` in it
+ * started. Nothing changes when no session has or had `from`, or one has or had `to`.
+ */
+export function moveClearedSession(
+  context: Pick<StoreServiceContext, "clock" | "layout">,
+  { from, to }: { readonly from: string; readonly to: string },
+): void {
+  for (let attempt = 0; ; attempt++) {
+    const current = readValid(context.layout);
+    const session = clearedClaudeSession(current, null, from, true)?.session;
+    if (
+      session === undefined ||
+      current.sessions.some(
+        (each) => each.conversation === to || each.clearedFrom?.includes(to) === true,
+      )
+    ) {
+      return;
+    }
+    try {
+      updateRegistry(context.clock, context.layout, current.revision, (draft) => {
+        moveSession(draft, session.name, to, {
+          field: "clearedFrom",
+          from: [session.conversation],
+        });
+      });
+      return;
+    } catch (error) {
+      if (!(error instanceof RevisionConflict) || attempt > 0) {
+        throw registryConflict(error);
+      }
+    }
+  }
+}
+
+/**
  * The Claude session that has `conversation`, else the one its transcripts prove it was cleared
  * from, in one or more /clears, with `chain`, the conversations between them, oldest first; empty
  * for the session that has it. With `history`, a conversation in a session's `clearedFrom` is that

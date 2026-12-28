@@ -672,7 +672,7 @@ Each unreadable source is a problem whose code ends in `-unavailable`. Without a
 and without a Codex server its sessions get a warning.
 
 A session whose harness does not have its conversation gets the warning `conversation-missing`, as before its
-first launch, and one whose Claude or Codex conversation could not be read `conversation-unknown`.
+first launch, unless it runs: Claude saves a conversation only at its first turn. One whose Claude or Codex conversation could not be read gets `conversation-unknown`.
 A broken [connection file](messages.md#connection-file) is `connection-invalid`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
 and `wake-service-incompatible` say that no Claude, Pi or Pi Roam session is woken; see [wake service](service.md).
@@ -704,7 +704,8 @@ resumes the conversation.
 A session runs when the process that holds its [connection](messages.md#connection-file) lives (Claude, Pi
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
 (Vibe). The app server keeps the thread of an ended session loaded, so a Codex session that
-[`session stop`](#session-stop) ended counts as stopped until its next `session start` or `session join`. For launch and `status` observation, a Pi Roam session's socket `list` state takes
+[`session stop`](#session-stop) ended counts as stopped until its next `session start` or `session join`. So does a Pi Roam session that it ended,
+until the server says that the user restored it. For launch and `status` observation, a Pi Roam session's socket `list` state takes
 precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
 or an unknown state is blocked. A Claude session
 without a connection file is assumed to run while its conversation exists or
@@ -1043,10 +1044,14 @@ coordination-kit session observe --pane %ID
 ```
 
 Records the thread that a Codex session runs after `/clear` or `/new`. You do not run it: `session start`
-installs a tmux hook on the title of each Codex pane that runs it. It verifies the pane, its process and the new
+installs tmux hooks on the title and the end of each Codex pane that run it. It verifies the pane, its process and the new
 thread, records the thread in the [registry](registry.md#how-sessions-change), repairs the thread's name and group,
 gives the new thread the [configured model and effort](configuration.md#model-and-effort), and sends it its startup
 instructions. When Codex refuses the model or effort, the JSON has a `warning`, and tmux shows it.
+
+When the pane's process ended, as after `/quit`, and no other process runs the session, it records the session as
+stopped, as `session stop` does: messages wait for the next `session start`, although the Codex app server keeps the
+thread loaded for a while.
 
 | `state`      | Meaning                                                  | Exit |
 | ------------ | -------------------------------------------------------- | ---- |
@@ -1137,6 +1142,9 @@ oldest first. When no session has `ID` or left it, the session with the latest o
 conversations it left to `clearedFrom`. Its connection file, when it has one, must name the same Pi process, else
 `rebind-frontend-mismatch`; none of them registered is `rebind-source-mismatch`. Either goes to stderr, and the
 connection waits for a join of `ID`. A session that moved gets its startup instructions, once.
+
+The `/clear` hook of a Claude session that `session start` launched runs it with the hook's own input and the launch ID
+as `ID`. It then moves the session to the new conversation and prints nothing.
 
 The Pi extension also runs it itself after `/new`, with the `event` `model`. It then prints only the `model` and `effort`
 that a new Pi session gets.

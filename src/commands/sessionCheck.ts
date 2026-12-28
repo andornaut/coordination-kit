@@ -142,8 +142,9 @@ export async function sessionChecks(
       // One serial call per session over the shared connection.
       // eslint-disable-next-line no-await-in-loop
       const exists = await conversationExists(env, layout, client ?? null, session);
-      // A session recorded before its first launch has no conversation yet: a warning.
-      if (exists === false) {
+      // A session recorded before its first launch has no conversation yet: a warning. Claude writes the
+      // transcript of a running one, as after a `/clear`, only at its first turn.
+      if (exists === false && running.get(name) !== true) {
         warnings.push({
           code: "conversation-missing",
           message: "its harness has no such conversation",

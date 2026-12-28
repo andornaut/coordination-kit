@@ -14,7 +14,6 @@ import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
 import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { lastAct } from "../../adapters/shared/kitAct.ts";
-import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import { vibeSessionView } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
@@ -104,21 +103,11 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
 }
 
 /**
- * Whether `session stop` ended the session and nothing shows it running since. The Pi Roam server
- * holds the connection of an archived session for some seconds; a later connection is that of a session
- * which the user restored there.
+ * Whether `session stop` ended the session. The Pi Roam server holds the connection of an archived
+ * session for some seconds; `wake next` records one that the user restored there.
  */
-function stoppedByKit({ layout }: RunningContext, session: SessionRecord): boolean {
-  const last = lastAct(join(layout.varDir, "launch"), session);
-  if (last?.act !== "stopped") {
-    return false;
-  }
-  const connected =
-    session.harness === "pi-roam"
-      ? statSync(connectionPath(layout, session.name), { throwIfNoEntry: false })
-      : undefined;
-  return (connected?.mtimeMs ?? 0) <= last.at;
-}
+const stoppedByKit = ({ layout }: RunningContext, session: SessionRecord): boolean =>
+  lastAct(join(layout.varDir, "launch"), session)?.act === "stopped";
 
 /** A control connection within `ms`; `ports.connect` replaces the resolved control socket. */
 export function connectCodex(

@@ -13,8 +13,10 @@ import { isRecord } from "../../core/validate.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import { type Problem, problem } from "../problems.ts";
+import { sessionEntry } from "../sessionList.ts";
 import { harnessMode } from "../sessions/plan.ts";
-import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
+import type { Env, Ports, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
+import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
 const START_MS = 60_000;
 const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
@@ -238,6 +240,13 @@ export function observePiRoam(
         };
     }
   });
+}
+
+/** Whether the Pi Roam server of ROOT says that the session NAME runs. */
+export function piRoamRuns(ports: Ports, root: string, name: string): boolean {
+  const entry = sessionEntry(ports.coordination.sessionList(), name);
+  const [session] = observePiRoam(ports, readWorkspaceSettings(root), [entry]);
+  return session?.state === "live";
 }
 
 /**

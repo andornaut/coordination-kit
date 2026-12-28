@@ -229,8 +229,16 @@ export function moveProblem(subject: string, cwd: string, env: Env): Problem | n
 }
 
 /**
+ * What the `/clear` hook of the Claude session launched with CONVERSATION runs of the kit. Claude writes
+ * the new conversation's ID to its stdin, and the parent of its shell is the Claude process.
+ */
+export const clearedCommand = (conversation: string): string =>
+  `wake next --harness claude --conversation ${conversation} --client "$PPID"`;
+
+/**
  * Write the settings file of a Claude session: what a launch outside its working directory needs,
- * a hook that shows the startup INSTRUCTIONS again after `/clear`, and without Remote Control the value
+ * a hook that shows the startup INSTRUCTIONS again after `/clear` and runs CLEARED, the command that
+ * moves the session to the new conversation, and without Remote Control the value
  * that keeps the user's `remoteControlAtStartup` from turning it on. It is private, because hook
  * commands are the user's. Each launch replaces it.
  */
@@ -240,6 +248,7 @@ export function writeLaunchSettings<
   { stateDir }: Pick<Layout, "stateDir">,
   session: S,
   instructions: string,
+  cleared: string,
   env: Env,
 ): S & Pick<Session, "settingsFile"> {
   if (session.harness !== "claude") {
@@ -247,9 +256,12 @@ export function writeLaunchSettings<
   }
   const path = claudeSettingsFile(stateDir, session.conversation);
   const settings = session.launchCwd ? launchSettings(session.cwd, env) : {};
+  // In the background and without output, so that it neither delays nor fails the hook. A shell gives
+  // a background command no stdin of its own accord.
+  const move = `{ ${cleared} <&3 >/dev/null 2>&1 & } 3<&0`;
   const show = {
     matcher: "clear",
-    hooks: [{ type: "command", command: `cat ${shellWord(instructions)}` }],
+    hooks: [{ type: "command", command: `${move}; cat ${shellWord(instructions)}` }],
   };
   if (session.remoteControl !== true) {
     settings.remoteControlAtStartup = false;

@@ -207,6 +207,24 @@ test("a server that is down or missing blocks the session", async (t) => {
   );
 });
 
+test("a start says once what several addresses need of the server", async (t) => {
+  const { roam, run } = workspace(t, (dir) => [
+    role("ada", { cwd: join(dir, "ada") }),
+    role("bob", { cwd: join(dir, "bob") }),
+  ]);
+  const messages = async (failure: string | undefined) => {
+    roam.failure = failure;
+    return (await run(start, ...ROAM)).report.problems.map(({ message }: any) => message);
+  };
+  const none = await messages("its socket does not answer: ENOENT");
+  assert.match(none[0], /^no pi-roam session created: .* pi-roam plugin install /);
+  assert.deepEqual(none.slice(1), ["the cause is that of ada"]);
+  assert.deepEqual(await messages(undefined), []);
+  const blocked = await messages("its socket does not answer: ENOENT");
+  assert.match(blocked[0], / pi-roam plugin install /);
+  assert.deepEqual(blocked.slice(1), ["the cause is that of ada (pi-roam)"]);
+});
+
 test("a session that Pi Roam no longer has is not created again", async (t) => {
   const { roam, run } = world(t);
   await run(start, ...ROAM);

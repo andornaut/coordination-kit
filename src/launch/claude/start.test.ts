@@ -26,6 +26,9 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
     if (args[0] === "display-message") {
       return args.includes("%4") ? "1" : "0";
     }
+    if (args.includes("%4") && !args.includes("-S")) {
+      return "Pane is dead (status 1)";
+    }
     const queue = screens[String(args.at(-1))]!;
     return queue.length > 1 ? queue.shift() : queue[0];
   }) as Tmux;

@@ -88,6 +88,8 @@ describe("Claude connector", () => {
     let seq = 1;
     while (!existsSync(runs)) {
       seq += 1;
+      // The connector's first look announced the message before.
+      await message(ws);
       wake(ws, seq, 1);
 
       await announced(channel, seq);

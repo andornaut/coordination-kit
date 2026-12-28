@@ -22,7 +22,7 @@ after a Codex reset. `session instruct` sends it on request, and `/clear` in Cla
   (wk-0028), for a session that lost the text to a context compaction
   ([startup instructions](../design/architecture.md#startup-instructions)).
 - When the text changed, the message after `session restart` says that the kit restarted the session. An unchanged text
-  is not sent again (`sendStartupMessage` in
+  is not sent again, unless the harness lost the conversation and the start creates it anew (`sendStartupMessage` in
   [`src/launch/instructions/startupMessage.ts`](../../src/launch/instructions/startupMessage.ts)). The text names the
   permission mode, so that a changed one shows (wk-0034).
 - The text does not name the kit versions, because no session has to act on them (wk-0038).
@@ -37,6 +37,12 @@ after a Codex reset. `session instruct` sends it on request, and `/clear` in Cla
 
 ## Limits
 
+- Pi does not tell whether it still has a conversation, so one that it lost begins again without the instructions
+  until `session start` finds them changed (`conversationExists` in
+  [`src/commands/sessionCheck.ts`](../../src/commands/sessionCheck.ts)).
+- After two quick `/new` in Pi, the second conversation can get the message for the first one too, because that
+  one ended before it read the message (`followCleared` in
+  [`src/launch/instructions/cleared.ts`](../../src/launch/instructions/cleared.ts)).
 - The others are not told that a session left its role until their next startup message, such as at the
   next `session start` of the role (wk-0035).
 - After Claude's or Vibe's `/clear`, a session has no last message to compare with, so

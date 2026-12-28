@@ -7,12 +7,16 @@ import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { moveProblem, writeLaunchSettings } from "../claude/launch.ts";
+import { clearedCommand, moveProblem, writeLaunchSettings } from "../claude/launch.ts";
 import { installCodexPaneHook, type PaneHook, setCodexThreadShort } from "../codex/pane.ts";
 import type { Work } from "../coordination.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { startupInstructions } from "../instructions/startupInstructions.ts";
-import { type MessageReason, sendStartupMessage } from "../instructions/startupMessage.ts";
+import {
+  forgetInstructions,
+  type MessageReason,
+  sendStartupMessage,
+} from "../instructions/startupMessage.ts";
 import { CHANNEL_SERVER, namePrompt } from "../panes/prompt.ts";
 import { missingTmuxServer } from "../panes/tmux.ts";
 import { launchPiRoam } from "../pi/roam.ts";
@@ -24,7 +28,7 @@ import {
   startCommand,
 } from "../problems.ts";
 import type { Layout, Session, Sleep, StartupMessage, SystemPorts, Tmux } from "../types.ts";
-import { laterCli } from "../workspace.ts";
+import { kitCommand, laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
 import { groupingFor } from "./grouping.ts";
 import { groupDirectory, isStopped, launchArgs, unappliedSetting } from "./plan.ts";
@@ -458,9 +462,34 @@ interface LaunchRequest {
   settle?: () => Promise<Session | undefined>;
 }
 
+/**
+ * Wake the live SESSION for messages that came while it was stopped, whether or not its harness connects
+ * to the wake service again. LAUNCHED is whether this command started it, which ended the turn of an
+ * earlier wake, unless STARTUP-MESSAGE made a new one.
+ */
+async function wakeWaiting(
+  { ports }: SessionContext,
+  session: Session,
+  launched: boolean,
+  startupMessage: StartupMessage | undefined,
+): Promise<void> {
+  try {
+    // The end of a pause wakes every session whose messages wait.
+    if (!ports.coordination.wakesPaused()) {
+      const again = launched && startupMessage?.wake !== "accepted";
+      await ports.coordination.wakeSession(session, again);
+    }
+  } catch {
+    // The session runs, and its messages still wait.
+  }
+}
+
+/** Lines above the visible screen to search: tmux scrolls it when it writes "Pane is dead". */
+const HISTORY_LINES = 50;
+
 /** The last lines that a frontend left in PANE, as a sentence: a harness prints there why it ended. */
 function lastWords(tmux: Tmux, pane: string): string {
-  const lines = tmux(["capture-pane", "-p", "-J", "-t", pane])
+  const lines = tmux(["capture-pane", "-p", "-J", "-S", `-${HISTORY_LINES}`, "-t", pane])
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("Pane is dead"));
@@ -544,6 +573,10 @@ export async function launchPlanned(
           ...(extension ? { extension } : {}),
         });
     work = await ports.coordination.joinSession(planned);
+    if (create) {
+      // The harness can have lost a conversation with this ID that had them.
+      forgetInstructions(stateDir, planned.conversation);
+    }
     oweInstructions(stateDir, planned.conversation, work);
     // A regroup that was scheduled for the earlier frontend ended with it.
     rmSync(frontendFile(stateDir, planned.conversation, "regroup.json"), { force: true });
@@ -552,6 +585,7 @@ export async function launchPlanned(
         { stateDir },
         configured,
         startupInstructions(context, planned, work).path,
+        kitCommand(root, ports, clearedCommand(planned.conversation)),
         ports.env ?? process.env,
       );
     }
@@ -582,19 +616,20 @@ export async function launchPlanned(
       )
     : ((observed && namePrompt(tmux, observed, true).reason) ??
       "The session could not be verified after launch");
+  const startupMessage = !work
+    ? undefined
+    : moving
+      ? notSent("The session was not ready in its working directory")
+      : await sendInstructions(context, name, work, context.launchReason);
+  if (live && planned.harness !== "vibe") {
+    await wakeWaiting(context, planned, launched, startupMessage);
+  }
   const reported: Session = {
     ...result,
     ...(grouped ? { group: grouped.group } : {}),
     // Only a launch schedules the regroup of a conversation that is not idle.
     ...(launched && grouped?.action === "skipped" ? { busy: true } : {}),
-    ...(work
-      ? {
-          work,
-          startupMessage: moving
-            ? notSent("The session was not ready in its working directory")
-            : await sendInstructions(context, name, work, context.launchReason),
-        }
-      : {}),
+    ...(work && startupMessage ? { work, startupMessage } : {}),
     ...(live ? {} : { reason }),
     state: live ? "live" : "blocked",
   };

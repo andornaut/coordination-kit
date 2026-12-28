@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningClient, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { wakeFilePath, wakeText } from "../../adapters/shared/wakeFile.ts";
 import type { Clock } from "../../core/clock.ts";
 import {
@@ -24,7 +25,7 @@ import { type RunState, sessionStates } from "../sessions/running.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH, withStore } from "../testStore.ts";
 import { StoreError } from "../types.ts";
 import { sendMessage, takeMessages } from "./messages.ts";
-import { storeMessageList, storePeekMessage, storeSend } from "./service.ts";
+import { storeMessageList, storePeekMessage, storeSend, storeWakeWaiting } from "./service.ts";
 import { takeAll } from "./testMessages.ts";
 import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
@@ -402,6 +403,36 @@ describe("Codex wakes", () => {
       messages: [{ id, state: "sent" }],
     });
     expect((await storePeekMessage(recipient, id)).wake).toMatchObject(sent.wake.evidence);
+  });
+
+  it("wakes a session once for the messages to it or its role that waited while it was stopped", async () => {
+    const { layout } = storeFixture();
+    const codex = fakeCodex(ART);
+    const ports = { connect: async () => codex.client };
+    const sender = { clock: TEST_CLOCK, env: { HOME: layout.root }, layout, ports };
+    const launchDir = join(layout.varDir, "launch");
+    for (const target of [{ to: ART_ADDRESS }, { session: ART_SESSION }]) {
+      recordAct(launchDir, { conversation: ART, harness: "codex" }, "stopped");
+      const { length } = codex.adds();
+      // eslint-disable-next-line no-await-in-loop
+      const sent = await storeSend(sender, { body: "Waiting.", ...target });
+      expect(sent.wake).toMatchObject({
+        evidence: { reason: "session-not-running" },
+        status: "refused",
+      });
+      recordAct(launchDir, { conversation: ART, harness: "codex" }, "started");
+      // eslint-disable-next-line no-await-in-loop
+      await storeWakeWaiting(sender, { address: ART_ADDRESS, session: ART_SESSION });
+      // eslint-disable-next-line no-await-in-loop
+      await storeWakeWaiting(sender, { address: ART_ADDRESS, session: ART_SESSION });
+      expect(codex.adds()).toHaveLength(length + 1);
+      // A restart can have ended the turn of that wake.
+      // eslint-disable-next-line no-await-in-loop
+      await storeWakeWaiting(sender, { address: ART_ADDRESS, again: true, session: ART_SESSION });
+      expect(codex.adds()).toHaveLength(length + 2);
+      // eslint-disable-next-line no-await-in-loop
+      await storeMessageList({ clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout });
+    }
   });
 
   it("waits for an in-flight Codex queue add before completing a workspace pause", async () => {

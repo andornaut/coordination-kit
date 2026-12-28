@@ -4,7 +4,7 @@ export { runObserve } from "./codex/observe.ts";
 export type { Coordination, RoleEntry, SessionEntry, SessionList } from "./coordination.ts";
 export { deliveryKitProblem } from "./delivery/installedKits.ts";
 export { configuredModel, followCleared } from "./instructions/cleared.ts";
-export { placePiRoam } from "./pi/roam.ts";
+export { piRoamRuns, placePiRoam } from "./pi/roam.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
 export { causeText, type Report as LaunchReport } from "./report.ts";
 export { runInstruct } from "./sessions/instruct.ts";

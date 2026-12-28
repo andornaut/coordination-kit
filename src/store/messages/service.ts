@@ -6,11 +6,12 @@ import { randomUUID } from "node:crypto";
 import { ELSEWHERE, unknownSession } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
-import { sessionNamed } from "../../registry/sessions.ts";
+import { sessionNamed, sessionsAt } from "../../registry/sessions.ts";
 import { harnessSession, registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import type { Store } from "../db.ts";
+import { Store } from "../db.ts";
 import { identifyCaller, identifySession, OPERATOR_ACTOR } from "../sessions/identity.ts";
+import { reachable, sessionStates } from "../sessions/running.ts";
 import {
   type Actor,
   DetailedStoreError,
@@ -185,6 +186,31 @@ export async function storeSend(
   });
 }
 
+/**
+ * Wake the running sessions of `address`, or `session` alone, for the messages that wait for them. One
+ * that does not run, or has no connection to the wake service, gets them when it connects. With
+ * `again`, also when an earlier wake covers them.
+ */
+export async function storeWakeWaiting(
+  context: StoreServiceContext,
+  { address, again, session }: { address: string; again?: boolean; session?: string },
+): Promise<void> {
+  const sessions = sessionsAt(registry(context), address).filter(
+    ({ harness, name }) => harness !== "vibe" && (session === undefined || name === session),
+  );
+  if (![...(await sessionStates(context, sessions)).values()].some(reachable)) {
+    return;
+  }
+  // Without a store no message waits.
+  const existing = Store.readLayout(context.layout);
+  existing?.close();
+  if (existing !== null) {
+    await withStore(context, (store) =>
+      wakeRecipient({ ...context, store }, address, session, again),
+    );
+  }
+}
+
 export interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the messages, the caller can pull them when safe. */
@@ -232,16 +258,20 @@ export async function storeMessageList(
 }
 
 /**
- * The sender of each message offered to `session` of `address` that waits for its next `msg list`.
+ * The messages offered to `session` of `address` that wait for its next `msg list`, and the sender of
+ * each.
  */
 export async function storeWaiting(
   context: StoreServiceContext,
   session: { readonly address: string; readonly name: string },
-): Promise<string[]> {
+): Promise<{ readonly ids: string[]; readonly senders: string[] }> {
   const members = await membersAt(context, registry(context), session.address, session.name);
   return withStore(
     context,
-    (store) => sendersOf(store, offeredIds(store, session.address, session.name, members)),
+    (store) => {
+      const ids = offeredIds(store, session.address, session.name, members);
+      return { ids, senders: sendersOf(store, ids) };
+    },
     { existingOnly: true },
   );
 }

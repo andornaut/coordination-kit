@@ -204,6 +204,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       wake: "accepted",
       ...state.send?.(message),
     }),
+    wakeSession: async () => undefined,
     store: () => ({
       status: "available",
       pendingQuestions: [],

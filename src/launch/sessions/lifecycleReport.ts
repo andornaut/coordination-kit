@@ -22,6 +22,19 @@ export interface LifecycleReport<S extends { state?: string } = { state?: string
   warnings?: Problem[];
 }
 
+const ROAM_CODES: ProblemCode[] = ["pi-roam-unavailable", "session-not-created"];
+
+/** PROBLEMS, where what one says about the shared Pi Roam server stands for the same of the others. */
+const saidOnce = (problems: Problem[]): Problem[] =>
+  problems.map((found) => {
+    const first = problems.find(
+      ({ code, message }) => code === found.code && message === found.message,
+    )!;
+    return first !== found && ROAM_CODES.includes(found.code as ProblemCode)
+      ? { ...found, message: `the cause is that of ${first.subject}` }
+      : found;
+  });
+
 /**
  * What start, stop and restart print. `runner` is null when the command left the root's Delivery
  * Kit runner alone, and `wakes` when it left the wake pause alone.
@@ -41,7 +54,7 @@ export function lifecycleReport({
     wakes,
     ...(leads ? { leads } : {}),
     ...(detachedOutput ? { detachedOutput } : {}),
-    problems,
+    problems: saidOnce(problems),
     warnings,
   });
 }

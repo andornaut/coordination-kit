@@ -11,7 +11,7 @@ import {
 import type { Coordination, SessionEntry, SessionList } from "../../launch/index.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { readAttention, selectedRoles } from "../../status/collect.ts";
-import { storeSend } from "../../store/messages/service.ts";
+import { storeSend, storeWakeWaiting } from "../../store/messages/service.ts";
 import { withoutSession } from "../../store/sessions/identity.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
 import { storeLead, storeRecordJoin } from "../../store/sessions/service.ts";
@@ -97,6 +97,8 @@ export function coordinationOf(caller: Io, root: string): Coordination {
       const { pendingQuestions, store } = readAttention(layout, selectedRoles(layout, []));
       return { ...store, pendingQuestions: pendingQuestions ?? [] };
     },
+    wakeSession: ({ address, name }, again) =>
+      storeWakeWaiting(context(), { address, again, session: name }),
     wakesPaused: () => workspaceWakePaused(context().layout),
   };
 }

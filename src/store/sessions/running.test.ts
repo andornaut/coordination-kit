@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -120,8 +120,4 @@ it("counts a Pi Roam session as stopped while its server still holds the connect
   expect(await state()).toBe(true);
   recordAct(join(layout.varDir, "launch"), session, "stopped");
   expect(await state()).toBe(false);
-  // The user restores it in Pi Roam, which connects it again.
-  const later = new Date(Date.now() + 1000);
-  utimesSync(connectionPath(layout, session.name), later, later);
-  expect(await state()).toBe(true);
 });

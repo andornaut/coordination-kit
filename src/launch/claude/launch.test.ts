@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import type { SessionSettings } from "../types.ts";
 import {
@@ -208,33 +208,58 @@ test("only the first Claude session of an address reports a move problem", (t) =
   );
 });
 
+const CLEARED = "kit cleared";
+
+test("the /clear hook gives the kit its input, and prints only the instructions, also when that fails", async (t) => {
+  const { cwd, dir, env } = checkout(t);
+  const layout = { stateDir: join(dir, "state") };
+  const session = { harness: "claude" as const, conversation: "conversation", cwd };
+  const instructions = join(dir, "instructions.md");
+  writeFileSync(instructions, "Instructions.\n");
+  const taken = join(dir, "taken");
+  const shown = (cleared: string) => {
+    const { settingsFile } = writeLaunchSettings(layout, session, instructions, cleared, env);
+    const [group] = passed(JSON.parse(readFileSync(String(settingsFile), "utf8")));
+    const { command: hook } = (group!.hooks as { command: string }[])[0]!;
+    return execFileSync("sh", ["-c", hook], { encoding: "utf8", input: "from Claude" });
+  };
+  assert.equal(shown("sh -c 'echo noise; echo noise >&2; exit 9'"), "Instructions.\n");
+  assert.equal(shown(`tee ${taken}`), "Instructions.\n");
+  await vi.waitFor(() => assert.equal(readFileSync(taken, "utf8"), "from Claude"));
+});
+
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {
   const { cwd, dir, env, project } = checkout(t);
   const layout = { stateDir: join(dir, "state") };
   const session = { harness: "claude" as const, conversation: "conversation", cwd, launchCwd: dir };
-  const { settingsFile } = writeLaunchSettings(layout, session, "/state/it's.md", env);
+  const { settingsFile } = writeLaunchSettings(layout, session, "/state/it's.md", CLEARED, env);
   assert.equal(settingsFile, join(dir, "state/session-frontends/conversation.settings.json"));
   assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
   project(sessionStart({ hooks: [command("x")] }));
-  writeLaunchSettings(layout, session, "/state/it's.md", env);
+  writeLaunchSettings(layout, session, "/state/it's.md", CLEARED, env);
   const [own, shown, ...rest] = passed(JSON.parse(readFileSync(settingsFile, "utf8")));
   assert.equal(own!.matcher, "startup|resume");
   assert.deepEqual(shown, {
     matcher: "clear",
-    hooks: [{ type: "command", command: String.raw`cat '/state/it'\''s.md'` }],
+    hooks: [
+      {
+        type: "command",
+        command: String.raw`{ ${CLEARED} <&3 >/dev/null 2>&1 & } 3<&0; cat '/state/it'\''s.md'`,
+      },
+    ],
   });
   assert.deepEqual(rest, []);
   const atStartup = () =>
     JSON.parse(readFileSync(settingsFile, "utf8")).remoteControlAtStartup as unknown;
   assert.equal(atStartup(), false);
-  writeLaunchSettings(layout, { ...session, remoteControl: true }, "/state/it's.md", env);
+  writeLaunchSettings(layout, { ...session, remoteControl: true }, "/state/it's.md", CLEARED, env);
   assert.equal(atStartup(), undefined);
   rmSync(settingsFile);
   const other = join(dir, "other");
   writeFileSync(other, "kept");
   symlinkSync(other, settingsFile);
   assert.throws(
-    () => writeLaunchSettings(layout, session, "/state/it's.md", env),
+    () => writeLaunchSettings(layout, session, "/state/it's.md", CLEARED, env),
     /not an owned file/,
   );
   assert.equal(readFileSync(other, "utf8"), "kept");

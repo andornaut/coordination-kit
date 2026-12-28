@@ -193,6 +193,76 @@ test("a session that cannot be created is a problem of its role only", async (t)
   );
 });
 
+test("a start or restart wakes each session but Vibe's for the messages that waited, unless paused", async (t) => {
+  const { ck, run, sent, state } = workspace(t, (dir) => [
+    role(
+      "ada",
+      { cwd: dir },
+      { conversation: id(1) },
+      { harness: "vibe", conversation: id(2) },
+      { harness: "pi", conversation: id(3) },
+    ),
+  ]);
+  const woken = () =>
+    callsOf(ck, "wakeSession").map(([session, again]) => [(session as Session).name, again]);
+  state.send = (message) => {
+    sent.push(message);
+    // The session has read the message already.
+    return { state: "taken", wake: "none" };
+  };
+  assert.equal((await run(start)).code, 0);
+  await run(stop, "ada");
+  const before = woken().length;
+  const { key } = sent.find(({ session }) => session === "ada")!;
+  assert.equal((await run(start)).code, 0);
+  assert.equal(sent.findLast(({ session }) => session === "ada")!.key, key, "the same message");
+  assert.deepEqual(woken().slice(before), [
+    ["ada", true],
+    ["ada-3", true],
+  ]);
+  await run(start);
+  assert.deepEqual(woken().at(-1), ["ada-3", false], "one that was kept");
+  const { length } = woken();
+  await run(restart, "ada");
+  assert.deepEqual(woken().slice(length), [
+    ["ada", true],
+    ["ada-3", true],
+  ]);
+
+  ck.wakeSession = async () => {
+    throw new Error("unreadable store");
+  };
+  await run(stop, "ada");
+  assert.equal((await run(start)).code, 0);
+
+  ck.wakeSession = async () => assert.fail("woken while paused");
+  state.paused = true;
+  await run(stop, "ada");
+  ck.setWakesPaused = async () => undefined;
+  await run(start);
+});
+
+test("a conversation that its harness lost gets the instructions whole when it begins again", async (t) => {
+  const { run, sent, state } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  assert.equal((await run(start)).code, 0);
+  await run(stop, "ada");
+  assert.equal((await run(start)).code, 0);
+  const [first, resumed] = sent;
+  assert.equal(resumed!.key, first!.key);
+  await run(stop, "ada");
+  state.failures = { ada: "conversation-missing" };
+  const { report } = await run(start);
+  assert.deepEqual(work(report), [["ada", "live", "created"]]);
+  const again = sent.at(-1)!;
+  assert.notEqual(again.key, first!.key);
+  assert.match(again.body, /These are your startup instructions/);
+  state.failures = {};
+  await run(start);
+  assert.equal(sent.at(-1)!.key, again.key);
+});
+
 test("a session that Coordination Kit cannot vouch for is blocked, and the others start", async (t) => {
   const { ck, frontends, run, state } = workspace(t, (dir) => [
     role("ada", { cwd: dir }, { conversation: id(1) }, { conversation: id(2) }),
