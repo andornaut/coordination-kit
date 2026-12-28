@@ -1,4 +1,4 @@
-// The reviewer process of `work review`: one fresh `claude` or `codex` run without tools, in an
+// The reviewer process of `work review`: one fresh `claude` or `codex` run without shell or web, in an
 // empty scratch folder, that reads its prompt on standard input. Its report comes only from the
 // channel of the harness for structured output, never from text that it prints.
 import { spawnSync } from "node:child_process";
@@ -72,7 +72,8 @@ function failed(reason: string): ReasonedStoreError {
 }
 
 function codexArguments({ effort, model }: ReviewConfig): string[] {
-  // Every feature that gives the model a tool or runs the user's own code.
+  // What reads the machine, reaches out or runs the user's own code. Web search is a setting of its
+  // own; Codex has no switch for all of its tools.
   const off = ["shell_tool", "apps", "plugins", "hooks", "browser_use", "computer_use"];
   return [
     ...["--ask-for-approval", "never"],
@@ -81,6 +82,7 @@ function codexArguments({ effort, model }: ReviewConfig): string[] {
     ...["--sandbox", "read-only", "--skip-git-repo-check"],
     ...(model === undefined ? [] : ["--model", model]),
     ...(effort === undefined ? [] : ["-c", `model_reasoning_effort=${effort}`]),
+    ...["-c", "web_search=disabled"],
     ...["--output-schema", "schema.json", "--output-last-message", "report.json", "-"],
   ];
 }

@@ -123,7 +123,9 @@ describe("work review and the review that work close needs", () => {
       "- blocking blank-input at change.txt:1: Blank input is dropped.\n",
     );
     expect(at.lastRun().args).toEqual(
-      expect.arrayContaining(["read-only", "never", "model_reasoning_effort=low"]),
+      expect.arrayContaining([
+        ...["read-only", "never", "model_reasoning_effort=low", "web_search=disabled"],
+      ]),
     );
     commit(at.tree, "Fix", { "change.txt": "right\n" });
     at.land();
@@ -380,7 +382,7 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).code).toBe(0);
   });
 
-  it("reads a fix after a squash without the item that landed in between", async () => {
+  it("needs a branch that has what landed, and then reads the whole item", async () => {
     const at = reviewed();
     // The branch adds the work file, so before it the default branch has the other item already.
     commit(at.kit, "No work file yet", { [FILE]: null });
@@ -389,17 +391,34 @@ describe("work review and the review that work close needs", () => {
     commit(at.kit, "Another item", { "other.txt": "other\n" });
     git(at.kit, "merge", "-q", "--squash", "sk-0001");
     commit(at.kit, "Squashed", {});
-    at.says(CHANGES);
-    expect((await at.review()).code).toBe(1);
     commit(at.tree, "Fix", { "change.txt": "right\n" });
-    at.says(PASS);
+    const refused = await at.review();
+    expect(refused).toMatchObject({ code: 3, out: "" });
+    expect(refused.err).toContain("rebase it onto main, or delete it once it landed");
+    expect(refused.err).toContain("(review-branch-diverged)");
+    git(at.tree, "rebase", "-q", "main");
     expect((await at.review()).code).toBe(0);
     const { prompt } = at.lastRun();
     expect(prompt).toContain("+right");
     expect(prompt).toContain("+kept");
     expect(prompt).not.toContain("other.txt");
-    commit(at.kit, "Fix, squashed", { "change.txt": "right\n" });
+    at.land();
     expect((await at.close()).code).toBe(0);
+  });
+
+  it("needs a new review once the branch goes on before done", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    expect((await at.review()).code).toBe(0);
+    const show = async () => (await at.run(at.kit, "work", "show", WORK)).out;
+    expect(await show()).toContain("Review: passed");
+    commit(at.kit, "Another item", { "other.txt": "x\n" });
+    git(at.tree, "rebase", "-q", "main");
+    expect(await show()).toContain("Review: passed");
+    commit(at.tree, "More", { "more.txt": "new\n" });
+    expect(await show()).not.toContain("Review: passed");
+    expect(await show()).toContain(`run work review ${WORK}\n`);
+    expect((await at.run(at.kit, "work", "take", WORK)).out).toContain(`work review ${WORK}\n`);
   });
 
   it("reads and covers a fix that landed without its branch before its review", async () => {
@@ -510,7 +529,7 @@ describe("work review and the review that work close needs", () => {
   it("tells agents of the review only in a project with the setting", async () => {
     const at = reviewed();
     const shown = (cwd: string) => at.run(cwd, "instructions", "show", "work");
-    expect((await shown(at.tree)).out).toContain("work review");
+    expect((await shown(at.tree)).out).toContain("Land an item whole");
     expect((await shown(at.game)).out).not.toContain("work review");
     expect((await at.run(at.kit, "work", "take", WORK)).out).toContain(
       `Next: commit the finished change, then work review ${WORK}\n`,

@@ -1512,7 +1512,7 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
 - `worktree`: `{path, dirty}` for the worktree on that branch, or null, also when Git lists a
   worktree whose folder is gone; `dirty` is whether it has uncommitted changes.
 - `review`: only for an open item of a project that sets [`review`](configuration.md#review), `missing`,
-  `changes-required`, `outdated` (the released change is not the reviewed one) or `passed`. The record's `review`
+  `changes-required`, `outdated` (the item's branch or the default branch has other content than the reviewed one) or `passed`. The record's `review`
   holds the latest one. The text lists the findings to fix.
 
 ### work history
@@ -1626,13 +1626,16 @@ It takes minutes, and is stopped after 15.
 
 The change is read from the first of these that applies, without the item's own work file:
 
-1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base. Once the item is `done`, from where
-   the branch left the commit before the work file, so that the review covers the whole item and not a later fix alone.
+1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base. Once the item is `done`, from before
+   the commit that added its work file; the branch must then have the `done` commit.
 2. The item is not `done` and the caller's `HEAD` has such commits: from their merge base.
 3. Otherwise: from before the commit that added the work file to the one that set it to `done`, or to the end of the
    default branch when the item is not `done` or was reviewed before. This includes what other items landed in between.
 
-The reviewer has no tools, no session identity and an empty folder, so it cannot write to the checkout. It gets the
+Land an item whole, once its review passed: a part that landed before `done` is not in the diff of 1 and 2. A part that
+must land earlier is an item of its own.
+
+The reviewer has no shell, no web search, no session identity and an empty folder, so it cannot write to the checkout. It gets the
 diff, the scope, the findings of the previous review and its [prompt](configuration.md#review). The kit marks the
 diff as material with a random mark, and takes the report only from the structured output of the harness.
 
@@ -1643,13 +1646,14 @@ the fixes on branch `WORK_ID` and run it again, also for an item that already la
 
 These refusals record nothing:
 
-| Code                    | Meaning                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------- |
-| `review-not-configured` | The project does not set `review`.                                                    |
-| `review-failed`         | The reviewer failed, took too long or gave no valid report. `reason` gives the cause. |
-| `review-diff-empty`     | The item changes nothing but its work file.                                           |
-| `review-diff-too-large` | The diff has more than 250,000 characters.                                            |
-| `review-prompt-invalid` | The file that `prompt` names is missing or empty.                                     |
+| Code                     | Meaning                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `review-not-configured`  | The project does not set `review`.                                                                                        |
+| `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                     |
+| `review-diff-empty`      | The item changes nothing but its work file.                                                                               |
+| `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                |
+| `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed. |
+| `review-prompt-invalid`  | The file that `prompt` names is missing or empty.                                                                         |
 
 ### work close
 

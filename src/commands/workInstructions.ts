@@ -36,6 +36,7 @@ export const REVIEW_RULE = [
   "- This project needs a review of each work item. Before you land one, commit it and run `work review",
   "  ID` in the background, since it takes minutes. Fix its blocking findings and run it again until it",
   "  passes; `work close` refuses without it. Only the user may close work without its review.",
+  "  Land an item whole, once its review passed: a part that must land earlier is an item of its own.",
   "",
 ].join("\n");
 
