@@ -25,6 +25,10 @@ async function message(ws: Workspace): Promise<void> {
   expect((await execute(bare(ws, ["--root", ws.coordinator, ...send]))).code).toBe(0);
 }
 
+/** Wait for the wake SEQ. One without a wake file, seq 0, may come before it. */
+const announced = (channel: Channel, seq: number) =>
+  channel.waitFor(() => channel.channel().at(-1)?.params.meta.seq === String(seq));
+
 describe("Claude connector", () => {
   const workspace = workspaces();
 
@@ -42,8 +46,8 @@ describe("Claude connector", () => {
     await channel.collect(300);
     expect(channel.channel()).toEqual([]);
     channel.initialized();
-    await channel.waitFor(() => channel.channel().length === 1);
-    expect(channel.channel()[0]!.params).toEqual({
+    await announced(channel, 1);
+    expect(channel.channel().at(-1)!.params).toEqual({
       content:
         "Coordination Kit notice: 1 message from coordination-kit/operator. " +
         `Run \`node ${CLI} --root ${ws.coordinator} msg list\`, act on ` +
@@ -64,7 +68,7 @@ describe("Claude connector", () => {
     channel.initialized();
     await message(ws);
     wake(ws, 1, 1);
-    await channel.waitFor(() => channel.channel().length === 1);
+    await announced(channel, 1);
 
     // The next run is of the new CLI, without a restart of the connector or the service.
     const runs = join(ws.coordinator, "runs");
@@ -73,7 +77,7 @@ describe("Claude connector", () => {
       `\nprocess.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(runs)}, "run\\n");\n`,
     );
     wake(ws, 2, 1);
-    await channel.waitFor(() => channel.channel().length === 2);
+    await announced(channel, 2);
     expect(existsSync(runs)).toBe(true);
 
     // A wake written while no service runs goes out once one is back.
@@ -91,8 +95,7 @@ describe("Claude connector", () => {
     onTestFinished(async () => {
       await service.stop();
     });
-    await channel.waitFor(() => channel.channel().length === 3);
-    expect(channel.channel().at(-1)!.params.meta.seq).toBe("3");
+    await announced(channel, 3);
     expect((await channel.close()).code).toBe(0);
   });
 
@@ -121,8 +124,7 @@ describe("Claude connector", () => {
     await channel.waitFor(() => channel.messages.some(({ id }) => id === 2));
     expect(channel.channel()).toEqual([]);
     process.kill(channel.resident.child.pid!, "SIGUSR2");
-    await channel.waitFor(() => channel.channel().length === 1);
-    expect(channel.channel()[0]!.params.meta.seq).toBe("1");
+    await announced(channel, 1);
     expect((await channel.close()).code).toBe(0);
   });
 });

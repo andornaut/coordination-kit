@@ -116,7 +116,9 @@ describe("store messages", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     const server = await Channel.serve(ws, TECH, "fixture-tech");
     try {
-      const announced = () => server.waitFor(() => server.channel().length === 1);
+      // A first look that comes before the wake file announces the message as seq 0.
+      const wakes = () => server.channel().filter(({ params }) => params.meta.seq === "1");
+      const announced = () => server.waitFor(() => wakes().length === 1);
       const claude = await lifecycle(
         ws,
         `${ws.game}/tech`,
@@ -152,7 +154,7 @@ describe("store messages", () => {
         seq: 1,
         session: "fixture-tech",
       });
-      expect(server.channel()).toHaveLength(1);
+      expect(wakes()).toHaveLength(1);
       const adds = socket.callsOf("thread/queue/add");
       expect(adds.map((call) => call.params.input)).toEqual([
         [
