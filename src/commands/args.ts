@@ -22,7 +22,7 @@ import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configur
 import { UserConfigInvalid } from "../core/configuration/userConfig.ts";
 import { WorkspaceUnknown } from "../core/configuration/workspaceLink.ts";
 import { errorMessage } from "../core/errors.ts";
-import { CONVERSATION_ID_PATTERN, isRecord } from "../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, isRecord, type ValidationError } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured, RevisionConflict } from "../registry/store.ts";
@@ -348,6 +348,10 @@ interface Refusal {
   readonly details?: JsonObject;
 }
 
+/** The file that ERROR is about, and what is wrong in it. */
+const fileIssues = ({ issues, subject }: ValidationError): string =>
+  reasonLine(`${subject}: ${issues.join("; ")}`);
+
 /** The refusal code and own short reason of a domain error, or undefined for anything else. */
 function domainRefusal(error: unknown): Refusal | undefined {
   if (error instanceof StoreError) {
@@ -372,13 +376,13 @@ function domainRefusal(error: unknown): Refusal | undefined {
     return { code: "workspace-unknown", reason: reasonLine(error.message) };
   }
   if (error instanceof ConfigInvalid) {
-    return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };
+    return { code: "config-invalid", reason: fileIssues(error) };
   }
   if (error instanceof UserConfigInvalid) {
     return { code: "user-config-invalid", reason: reasonLine(error.message) };
   }
   if (error instanceof RegistryInvalid) {
-    return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };
+    return { code: "registry-invalid", reason: fileIssues(error) };
   }
   if (error instanceof RegistryRoleUnconfigured) {
     return REASON.test(error.key)

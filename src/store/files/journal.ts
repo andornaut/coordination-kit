@@ -117,7 +117,13 @@ function verifyEvents(events: readonly unknown[], after: JournalHead): RecordedE
 
 /** `journal-corrupt` naming the file in `journal/batches/` that cannot be read as a batch. */
 function corrupt(filename: string): StoreError {
-  return new ReasonedStoreError("journal-corrupt", reasonLine(`batches/${filename}`));
+  return new ReasonedStoreError(
+    "journal-corrupt",
+    reasonLine(
+      `batches/${filename} is no batch of the journal; restore .coordination-kit/ from a backup, ` +
+        "as docs/guides/operations.md describes",
+    ),
+  );
 }
 
 function parseBatch(bytes: Buffer, filename: string): RecordedEvent[] {

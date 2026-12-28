@@ -133,7 +133,7 @@ The keys of `msg.taken` and of the work transitions after the start (`work.taken
 
 [store verify](commands.md#store-verify) verifies the whole hash chain, writes nothing and prints
 the number of events and the head sequence. A batch file that cannot be read, or a stray file among the batches,
-is `journal-corrupt` with `batches/FILE` as `reason`; a break in the chain is
+is `journal-corrupt`, whose `reason` names `batches/FILE`; a break in the chain is
 `journal-chain-broken` with `at seq N`.
 
 ## Message lifecycle

@@ -327,7 +327,11 @@ export async function workTake(
     if (mayHold(running)) {
       throw new ReasonedStoreError(
         running === null ? "work-assignee-unknown" : "work-taken",
-        reasonLine(sessionNamer(at.registry.sessions)(holder.session)),
+        reasonLine(
+          `${sessionNamer(at.registry.sessions)(holder.session)} has the item and ` +
+            `${running === null ? "may run" : "runs"}; ` +
+            `it can run work drop ${itemName(at)}, or take the item from it with --reassign`,
+        ),
       );
     }
   }
@@ -379,7 +383,10 @@ export function workDrop(context: WorkContext, item: ItemRef): WorkOutput {
       holder.session !== (actor as SessionActor).session
     ) {
       const holding = sessionNamer(at.registry.sessions)(holder.session);
-      throw new ReasonedStoreError("work-taken", reasonLine(holding));
+      throw new ReasonedStoreError(
+        "work-taken",
+        reasonLine(`${holding} has the item; only that session or the operator can drop it`),
+      );
     }
     return output(at, dropWork(store, actor, { ref: at.ref }));
   });

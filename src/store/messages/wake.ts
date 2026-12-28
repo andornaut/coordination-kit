@@ -123,7 +123,7 @@ type WakeAdapter = (
 export const ABANDONED_CLAIM_MS = 10 * 60_000;
 
 /** The reason a role's messages wait: no session of it runs. */
-const SESSION_NOT_RUNNING = "session-not-running";
+export const SESSION_NOT_RUNNING = "session-not-running";
 
 /** A wake to make: to `chosen`, for the messages `messages` lists when the wake is claimed. */
 interface Planned {

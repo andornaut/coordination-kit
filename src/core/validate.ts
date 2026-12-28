@@ -4,11 +4,14 @@ import { CANONICAL_UUID } from "./ids.ts";
 
 export class ValidationError extends Error {
   readonly issues: readonly string[];
+  /** The file or value that has the issues. */
+  readonly subject: string;
 
   constructor(subject: string, issues: readonly string[]) {
     super(`${subject} is invalid:\n${issues.map((issue) => `  ${issue}`).join("\n")}`);
     this.name = "ValidationError";
     this.issues = issues;
+    this.subject = subject;
   }
 }
 

@@ -7,12 +7,21 @@ import type { Tmux } from "../types.ts";
 /** Run tmux, for at most MS when it is given. */
 export const tmuxWithin =
   (ms?: number): Tmux =>
-  (args) =>
-    execFileSync("tmux", args, {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: ms,
-    }).replace(/\r?\n$/u, "");
+  (args) => {
+    try {
+      return execFileSync("tmux", args, {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: ms,
+      }).replace(/\r?\n$/u, "");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        const missing = new Error("tmux is not installed, or not on PATH", { cause: error });
+        throw Object.assign(missing, { code: "ENOENT" });
+      }
+      throw error;
+    }
+  };
 
 export const runTmux: Tmux = tmuxWithin();
 

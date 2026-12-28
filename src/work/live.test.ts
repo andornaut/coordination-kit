@@ -189,6 +189,11 @@ describe("work verbs on work-file items", () => {
     await runningClient(layout, KIT);
     expect(await refusal(() => workTake(other, sk))).toBe("work-taken");
     expect(await refusal(async () => workDrop(other, sk))).toBe("work-taken");
+    await expect(workTake(other, sk)).rejects.toMatchObject({
+      reason:
+        `${KIT} (claude) has the item and runs; it can run work drop ${KIT}:sk-0001, ` +
+        "or take the item from it with --reassign",
+    });
     const reassigned = await workTake(other, sk, { reassign: true });
     // The taker runs the take, so it shows running without a probe.
     expect(reassigned).toMatchObject({

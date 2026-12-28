@@ -61,6 +61,7 @@ import {
 import type { SessionLookup } from "./sessionLookup.ts";
 import {
   blockText,
+  checkout,
   closeText,
   dropText,
   historyText,
@@ -288,7 +289,10 @@ export const workClose = transition(
 export const workShow = verb(
   "work show",
   {},
-  (context, _values, item) => showFile(context, item),
+  async (context, _values, item) => ({
+    ...(await showFile(context, item)),
+    [checkout]: item.project.checkout,
+  }),
   showText,
 );
 

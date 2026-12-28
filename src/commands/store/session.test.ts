@@ -488,7 +488,8 @@ describe("session remove", () => {
     const { base, kit, layout, operator, root } = setup();
     await runningClient(layout, KIT);
     expect((await operator("session", "remove", KIT, "--harness", "claude")).err).toBe(
-      '{"error":"session-running","reason":"art-kit (claude)"}\n',
+      '{"error":"session-running","reason":"art-kit (claude) runs; stop it first with ' +
+        'session stop art-kit --harness claude"}\n',
     );
     expect((await kit("session", "remove")).code).toBe(EXIT_OK);
     // TECH has a conversation and no connection to the wake service: it is assumed to run, and can be removed.

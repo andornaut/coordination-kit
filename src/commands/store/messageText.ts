@@ -16,6 +16,7 @@ import type {
   storeHistory,
   storeSend,
 } from "../../store/messages/service.ts";
+import { SESSION_NOT_RUNNING } from "../../store/messages/wake.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
 import { type SessionLookup, shownSession } from "../sessionLookup.ts";
 
@@ -131,7 +132,12 @@ export function messageListText(
 }
 
 /** Who has the message, or how its recipient gets it. */
-function deliveryLine(message: MessageView, wake: string, find: SessionLookup): string {
+function deliveryLine(
+  message: MessageView,
+  wake: string,
+  reason: string | null,
+  find: SessionLookup,
+): string {
   const { fyi, session, state, takenBy, to } = message;
   const recipient = session === null ? to : shownSession(find, session);
   if (state === "closed") {
@@ -139,6 +145,11 @@ function deliveryLine(message: MessageView, wake: string, find: SessionLookup): 
   }
   if (state === "taken") {
     return `taken by ${shownSession(find, takenBy!)}`;
+  }
+  if (reason === SESSION_NOT_RUNNING) {
+    return session === null
+      ? `waits, because no session of ${to} runs; the next one that starts sees it`
+      : `waits, because ${recipient} does not run; it sees it once it starts`;
   }
   if (fyi) {
     return `for information only; ${recipient} sees it when it next reads its messages`;
@@ -175,7 +186,7 @@ export function sendText(
   const recipient = `${session === null ? to : shownSession(find, session)}${item === null ? "" : `, for ${item}`}`;
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
-    `Delivery: ${deliveryLine(message, wake.status, find)}`,
+    `Delivery: ${deliveryLine(message, wake.status, wake.evidence.reason, find)}`,
     ...serviceLines(wake.evidence),
     ...(unknown(message)
       ? [
@@ -195,7 +206,7 @@ export function showText(
   lines.splice(
     lines.indexOf("Body:"),
     0,
-    `State: ${deliveryLine(message, outcome, find)}`,
+    `State: ${deliveryLine(message, outcome, reason, find)}`,
     // Without evidence of a wake there is nothing to report.
     ...(outcome === "unknown" ? [] : [`Wake: ${outcome}${reason === null ? "" : ` (${reason})`}`]),
   );

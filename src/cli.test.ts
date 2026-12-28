@@ -265,13 +265,13 @@ describe("configuration and registry refusals", () => {
     writeFileSync(configFile, "{");
     expect(await run(root, "session", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: /: invalid JSON (config-invalid)\n",
+      err: "coordination-kit: coordination-kit.json: /: invalid JSON (config-invalid)\n",
       out: "",
     });
     writeFileSync(configFile, JSON.stringify({ ...coordinatorConfig(), extra: 1, other: 2 }));
     expect(await run(root, "msg", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: /extra: unknown key; /other: unknown key (config-invalid)\n",
+      err: "coordination-kit: coordination-kit.json: /extra: unknown key; /other: unknown key (config-invalid)\n",
       out: "",
     });
   });
@@ -297,13 +297,15 @@ describe("configuration and registry refusals", () => {
     writeFileSync(registryFile, "{");
     expect(await send()).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: /: invalid JSON (registry-invalid)\n",
+      err: `coordination-kit: ${registryFile}: /: invalid JSON (registry-invalid)\n`,
       out: "",
     });
     writeFileSync(registryFile, "{}");
     const invalid = await run(root, "session", "list");
     expect(invalid).toMatchObject({ code: EXIT_REFUSED, out: "" });
-    expect(invalid.err).toMatch(/^coordination-kit: \/schema: [^\n]+ \(registry-invalid\)\n$/u);
+    expect(invalid.err).toMatch(
+      /^coordination-kit: \S+: \/schema: [^\n]+ \(registry-invalid\)\n$/u,
+    );
   });
 });
 

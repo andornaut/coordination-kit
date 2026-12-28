@@ -40,7 +40,9 @@ describe("text output", () => {
     const send = ["msg", "send", "--to", TECH_ADDRESS, "--key", "k", "--body", "Go."];
     const sent = await coordinator(...send);
     const id = UUID.exec(sent)![0];
-    const delivery = `Delivery: ${TECH_ADDRESS} sees it when it next reads its messages\n`;
+    const delivery =
+      `Delivery: waits, because no session of ${TECH_ADDRESS} runs; ` +
+      "the next one that starts sees it\n";
     expect(sent).toBe(`Sent message ${id} to ${TECH_ADDRESS}\n${delivery}`);
     expect(await coordinator(...send)).toBe(
       `Already sent message ${id} to ${TECH_ADDRESS}\n${delivery}`,
@@ -238,7 +240,7 @@ describe("text output", () => {
       `${item} is blocked: Waits\nSent ${parent} a message about it\nNext: work unblock ${item}\n`,
     );
     expect(await work("show", "sk-0001")).toBe(
-      `${item}: An item\nWork file: docs/work/sk-0001.md, approved\nOwner: ${KIT}\n` +
+      `${item}: An item\nWork file: ${join(fixture.kit, "docs/work/sk-0001.md")}, approved\nOwner: ${KIT}\n` +
         `State: blocked\nBlocked: Waits\nFor ${parent} to clear\nParent: sample-game:sg-0001\n` +
         `Session: ${KIT} (claude), which is stopped\n`,
     );

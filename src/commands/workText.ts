@@ -1,4 +1,6 @@
 // The text forms of the `work` verbs: what happened to the named item, then the next command.
+import { join } from "node:path";
+
 import type { Rendered } from "../core/cli/io.ts";
 import { counted, nextLine, oneLine, problemLine, textOf, withCauses } from "../core/cli/text.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
@@ -15,6 +17,9 @@ import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
 /** Whether `work list` left out items of other projects; kept out of the JSON report. */
 export const otherProjects = Symbol("otherProjects");
+
+/** The directory in which `work show` finds the item's work file; kept out of the JSON report. */
+export const checkout = Symbol("checkout");
 
 /** The start of a commit ID, enough to name it to Git. */
 const short = (commit: string) => commit.slice(0, 12);
@@ -200,7 +205,7 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
 }
 
 export function showText(
-  result: Awaited<ReturnType<typeof workShow>>,
+  result: Awaited<ReturnType<typeof workShow>> & { readonly [checkout]: string | null },
   find: SessionLookup,
 ): string {
   const { assignee, owner, record, workFile } = result;
@@ -210,7 +215,7 @@ export function showText(
     `${name(result)}${title === null ? "" : `: ${oneLine(title)}`}`,
     workFile === null
       ? "Work file: none on the default branch"
-      : `Work file: ${workFile.path}, ${oneLine(workFile.status ?? "without a status")}`,
+      : `Work file: ${join(result[checkout] ?? "", workFile.path)}, ${oneLine(workFile.status ?? "without a status")}`,
     `Owner: ${owner ?? "unknown"}`,
     `State: ${
       record === null || record.state === "recorded"

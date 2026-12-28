@@ -83,5 +83,7 @@ export function kitRefusal(result: ProcessResult): { error: string; reason?: str
 export function processFailure(result: ProcessResult, fallback = `exit ${result.status}`): string {
   const { error, reason } = kitRefusal(result) ?? {};
   const refused = reason && error ? `${reason} (${error})` : error;
-  return refused || result.stderr?.trim() || result.error?.message || fallback;
+  const { code, path } = (result.error ?? {}) as NodeJS.ErrnoException;
+  const missing = code === "ENOENT" && path ? `${path} is not installed, or not on PATH` : "";
+  return refused || result.stderr?.trim() || missing || result.error?.message || fallback;
 }

@@ -468,7 +468,11 @@ export async function storeSessionRemove(
     rootCaller(context.layout, actor);
   }
   if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
-    throw new ReasonedStoreError("session-running", sessionLabel(record));
+    throw new ReasonedStoreError(
+      "session-running",
+      `${sessionLabel(record)} runs; stop it first with ` +
+        `session stop ${record.address} --harness ${record.harness}`,
+    );
   }
   const lead =
     registered.sessions.find(
