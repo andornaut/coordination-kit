@@ -18,7 +18,7 @@ NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /
 	sh tests/container/check $(1)'
 SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source --entrypoint /bin/shellcheck \
 	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/check tests/container/pack \
-	tests/macos/service
+	tests/macos/check tests/macos/service
 
 # The package scripts name each step; tests/container/check invokes them for the Make targets,
 # locally and in CI.
@@ -34,7 +34,7 @@ endef
 
 # check runs lint, test and build. lint also runs shellcheck on the container scripts, which
 # shellcheck runs alone.
-.PHONY: check lint shellcheck test build pack
+.PHONY: check lint shellcheck test build macos pack
 check:
 	$(call VERIFY,$(SHELLCHECK_RUN) && $(call NODE_RUN,check))
 lint:
@@ -45,6 +45,10 @@ test:
 	$(call VERIFY,$(call NODE_RUN,test))
 build:
 	$(call VERIFY,$(call NODE_RUN,build))
+
+# For the macOS job of CI, which has no containers.
+macos:
+	@sh tests/macos/check
 
 # The release archive of the exact commit COMMIT, in the new absolute directory OUT.
 pack:

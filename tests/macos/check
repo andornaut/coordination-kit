@@ -1,0 +1,15 @@
+#!/bin/sh
+# Install, build and test the checkout on a disposable macOS runner, where no container runs. It
+# starts and removes the user's own wake service, so it refuses any other machine.
+set -eu
+
+if [ "$(uname)" != Darwin ] || [ "${CI:-}" != true ]; then
+    echo "make macos runs only on a macOS runner of CI" >&2
+    exit 3
+fi
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+sh tests/macos/service
+# The default folder is a link with a path too long for the sockets of the tests.
+mkdir -p "$HOME/t"
+TMPDIR=$HOME/t npm test

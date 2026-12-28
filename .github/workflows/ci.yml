@@ -100,13 +100,8 @@ jobs:
       # The tests of the lock hold it from a shell with flock.
       - name: Install tmux and flock
         run: brew install tmux flock
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build
-      - name: Run the service with launchd
-        run: sh tests/macos/service
-      # The default folder is a link with a path too long for the sockets of the tests.
-      - name: Unit and contract tests
-        run: mkdir -p ~/t && TMPDIR=~/t npm test
+      - name: Build, run the service with launchd, and test
+        run: make macos
   package:
     needs: changes
     if: needs.changes.outputs.code == 'true'
