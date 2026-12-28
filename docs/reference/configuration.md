@@ -258,8 +258,7 @@ machines or people that use the same workspace.
 
 `trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
 [`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder
-itself does not count, nor does a link below it that leads elsewhere. A folder that does not exist is ignored. A command
-that names a project of another workspace also [looks for it](commands.md#root) directly below these folders.
+itself does not count, nor does a link below it that leads elsewhere. A folder that does not exist is ignored.
 
 This covers everything that you clone below the folder later, so list only folders whose contents you control. For Codex
 and Pi there is no exception for a project whose settings run commands, while Claude's dialog that lists them

@@ -9,6 +9,7 @@ import { SPECS } from "./commands/spec.ts";
 import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
+import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import {
   coordinatorConfig,
@@ -44,7 +45,7 @@ describe("dispatcher", () => {
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
     // The commands that a harness runs are listed apart from the topics.
     expect(help.out).toContain(
-      "Run by harnesses, not by hand:\n  session observe, session end, wake serve, wake stream,",
+      "Run by harnesses, not by hand:\n  session observe, session end, wake next, harness extension",
     );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());
@@ -373,7 +374,7 @@ describe("pinned CLI", () => {
       join(there, "coordination-kit.json"),
       JSON.stringify({ projects: { depot: { path: "." } }, schema: 4 }),
     );
-    writeUserConfig({ trustedParents: [parent] });
+    rememberWorkspace(there);
     const { root } = makeFixture();
     const pinned = install(there, '{"type":"module"}');
     expect(select(root, calling(root), ["status", "depot"])).toBe(realpathSync(pinned));

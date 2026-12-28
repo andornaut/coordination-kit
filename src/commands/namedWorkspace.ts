@@ -31,8 +31,7 @@ export function projectNowhere(code: string, project: string): ReasonedStoreErro
   return new ReasonedStoreError(
     code,
     reasonLine(
-      `no workspace below the trustedParents of your configuration has a project ${project}; ` +
-        "name the workspace with --root",
+      `no workspace that this user has used has a project ${project}; name it with --root`,
     ),
   );
 }

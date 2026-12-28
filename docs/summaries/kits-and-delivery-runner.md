@@ -30,11 +30,6 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 - Only a `session start` without ADDRESS, `session stop --all` and `session restart --all` start or
   stop a managed runner ([delivery](../guides/delivery.md#who-does-what)).
 
-### Wakes
-
-- A wake server replaces itself after an install (wk-0018). `status` reports one that was not replaced as
-  `wake-server-stale` once a wake to it was refused for that ([stale wake server](../reference/messages.md#stale-wake-server)).
-
 ## Limits
 
 - A `check` without `PROJECT` reports an unsupported Delivery Kit version when delivery is configured,

@@ -78,6 +78,12 @@ export function hasSession(root: string, sessions: readonly string[]): boolean {
   }
 }
 
+/** What changes when the registry of ROOT is written. */
+export function registrySignature(root: string): string {
+  const { ctimeMs, ino, size } = statSync(join(root, ".coordination-kit", "registry.json"));
+  return `${ino} ${size} ${ctimeMs}`;
+}
+
 /** The CLI installed in ROOT, whose version the root's files have. The git plugin bundles no CLI. */
 export function rootCli(root: string): string {
   const own = join(root, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js");

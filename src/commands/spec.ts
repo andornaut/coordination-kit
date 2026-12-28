@@ -420,25 +420,42 @@ export const SPECS = {
     options: {},
     summary: "resume workspace wakes and wake the sessions that have messages waiting",
   },
-  "wake serve": {
-    forms: [["hold-in?"]],
-    options: { "hold-in": { multiple: true, type: "string" } },
-    summary:
-      "the stdio server your Claude session starts; emits one notification per wake of the " +
-      "session, but none while the process that started it works in a --hold-in directory",
-    values: { "hold-in": "DIR" },
-  },
-  "wake stream": {
-    forms: [["harness", "conversation", "from?"]],
+  "wake next": {
+    forms: [["harness", "conversation", "client", "from?", "hold-in?"]],
     options: {
+      client: { type: "string" },
       conversation: { type: "string" },
       from: { multiple: true, type: "string" },
       harness: { type: "string" },
+      "hold-in": { multiple: true, type: "string" },
     },
     summary:
-      "the wake relay a Pi session's extension or the Pi Roam plugin starts; prints one JSON " +
-      "line per wake of the session until its input ends",
-    values: { conversation: "ID", from: "ID", harness: "pi|pi-roam" },
+      "what the wake service runs for a session: reads the last state as JSON from stdin, and prints " +
+      "the wakes to announce and the files to watch",
+    values: {
+      client: "PID",
+      conversation: "ID",
+      from: "ID",
+      harness: "claude|pi|pi-roam",
+      "hold-in": "DIR",
+    },
+  },
+  "service show": {
+    forms: [[]],
+    options: {},
+    summary:
+      "show whether the user's wake service runs, its version and its protocol; exits 1 when it " +
+      "does not serve this kit",
+  },
+  "service unit": {
+    forms: [[]],
+    options: {},
+    summary: "print a systemd user unit that runs the wake service with this copy of the kit",
+  },
+  "service run": {
+    forms: [[]],
+    options: {},
+    summary: "wake the sessions of every workspace until it is stopped; one runs per user",
   },
   "harness extension": {
     forms: [["HARNESS"]],

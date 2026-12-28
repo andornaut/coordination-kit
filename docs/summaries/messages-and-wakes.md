@@ -7,8 +7,8 @@ read-when: You change sending, reading, closing or how unread messages wake a re
 
 `msg send`, `msg list`, `msg show`, `msg close` and `msg history` form the one message path. A send
 stores the message first, then attempts a guarded wake unless it has `--fyi`. Recipients pull their messages. Each harness
-has one wake adapter: a wake file for Claude, Pi and Pi Roam, which `wake serve` or `wake stream`
-announces, and the control socket for Codex. A Vibe session, and a Claude session without a wake server, read
+has one wake adapter: a wake file for Claude, Pi and Pi Roam, which the wake service
+announces, and the control socket for Codex. A Vibe session, and a Claude session without a connection to the service, read
 their messages by hand.
 
 ## Decisions
@@ -47,8 +47,8 @@ their messages by hand.
   ([`src/store/messages/wake.ts`](../../src/store/messages/wake.ts)).
 - An outstanding wake covers later messages only from senders it already covers. A message from
   another sender gets a new wake, because an accepted wake may never have reached the conversation
-  (ck-0206). While the session's wake server runs older code, an outstanding wake covers no later message, and
-  each new wake is refused as `wake-server-stale`.
+  (ck-0206). A wake while the service does not answer is refused, and announced
+  when it returns ([wakes](../reference/store.md#wakes)).
 - The Codex adapter requires a root thread that takes direct input and waits on no question or
   approval, and adds no wake while an earlier notice is queued. It steers a running turn, and queues
   the notice when the session is idle or the steer is refused (ck-0263).

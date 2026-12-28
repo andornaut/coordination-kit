@@ -3,8 +3,8 @@
 import { realpathSync } from "node:fs";
 
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
+import { readConnection } from "../../adapters/shared/connection.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
-import { readWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import { unknownSession } from "../../core/address.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
@@ -173,12 +173,12 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
 const REBIND_ATTEMPTS = 5;
 
 /**
- * `wake stream --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
+ * `wake next --harness pi --conversation TO --from ID...`: after `/new`, move the Pi session
  * to TO. `from` lists the conversations the same Pi process left by `/new` since it started,
  * resumed or forked, oldest first, so a quick second `/new` finds the session also before the first
- * one's relay moved it. The session is the one with the latest of them, and its server status, when
- * a relay wrote one, must name the same Pi process generation. A TO that a session has or left
- * needs nothing, so a late relay never moves a session back.
+ * one's client moved it. The session is the one with the latest of them, and its connection file, when
+ * there is one, must name the same Pi process generation. A TO that a session has or left
+ * needs nothing, so a late client never moves a session back.
  */
 export async function storeFrontendRebind(
   context: StoreServiceContext,
@@ -201,11 +201,11 @@ export async function storeFrontendRebind(
       throw new StoreError("rebind-source-mismatch");
     }
     const record = pi.find((each) => each.conversation === from[index])!;
-    // A session no relay found yet, as after a join just before `/new`, has no status.
-    const status = readWakeServerStatus(context.layout, record.name);
+    // A session that no client found yet, as after a join just before `/new`, has no file.
+    const connection = readConnection(context.layout, record.name);
     if (
-      status !== null &&
-      (status.frontend?.pid !== frontend.pid || status.frontend.startTime !== frontend.startTime)
+      typeof connection !== "string" &&
+      (connection.client.pid !== frontend.pid || connection.client.startTime !== frontend.startTime)
     ) {
       throw new StoreError("rebind-frontend-mismatch");
     }

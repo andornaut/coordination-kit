@@ -7,11 +7,11 @@ import { expect, it } from "vitest";
 import {
   ARCHIVE_RECORD,
   claudeFixture,
-  runningServer,
+  runningClient,
   writeRecords,
   writeTranscript,
 } from "../../adapters/claude/testFixture.ts";
-import { wakeServerPath } from "../../adapters/shared/wakeFile.ts";
+import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -38,7 +38,7 @@ it.each([
   ["stopped without a transcript in a readable folder", "empty", false],
   ["stopped without a transcripts folder", "absent", false],
   ["assumed to run when the transcripts cannot be read", "unreadable", "assumed"],
-])("counts a Claude session without a wake server as %s", async (_name, projects, state) => {
+])("counts a Claude session without a connection as %s", async (_name, projects, state) => {
   const { base, layout } = claudeFixture();
   const config = join(base, projects);
   mkdirSync(config);
@@ -59,11 +59,11 @@ it.each([
 });
 
 it.each(["claude", "pi", "pi-roam"] as const)(
-  "reports a malformed wake server status as unknown for %s",
+  "reports a malformed connection file as unknown for %s",
   async (harness) => {
     const { layout } = claudeFixture();
     const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
-    const path = wakeServerPath(layout, session.name);
+    const path = connectionPath(layout, session.name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{");
     const states = await sessionStates({ env: {}, layout }, [{ ...session, harness }]);
@@ -71,22 +71,22 @@ it.each(["claude", "pi", "pi-roam"] as const)(
   },
 );
 
-it("reports a dangling wake status symlink as unknown instead of using the transcript", async () => {
+it("reports a dangling connection file symlink as unknown instead of using the transcript", async () => {
   const { base, layout } = claudeFixture();
   const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
   const config = join(base, "claude");
   writeTranscript(join(config, "projects", "project"), session.conversation);
-  const path = wakeServerPath(layout, session.name);
+  const path = connectionPath(layout, session.name);
   mkdirSync(dirname(path), { recursive: true });
   symlinkSync("missing-status-target", path);
   const states = await sessionStates({ env: { CLAUDE_CONFIG_DIR: config }, layout }, [session]);
   expect(states.get(session.name)).toBeNull();
 });
 
-it("counts a Claude session that the user archived as stopped while its server runs", async () => {
+it("counts a Claude session that the user archived as stopped while its client runs", async () => {
   const { base, layout } = claudeFixture();
   const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
-  await runningServer(layout, session.name);
+  await runningClient(layout, session.name);
   const config = join(base, "claude");
   const state = async () =>
     (await sessionStates({ env: { CLAUDE_CONFIG_DIR: config }, layout }, [session])).get(
@@ -97,7 +97,7 @@ it("counts a Claude session that the user archived as stopped while its server r
   expect(await state()).toBe(false);
 });
 
-it("counts a Pi session without a wake server as stopped", async () => {
+it("counts a Pi session without a connection as stopped", async () => {
   const { layout } = claudeFixture();
   const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
   const states = await sessionStates({ env: {}, layout }, [{ ...session, harness: "pi" }]);

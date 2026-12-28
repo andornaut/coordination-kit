@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import type { Io } from "../../core/cli/io.ts";
 import { StoreError } from "../../store/types.ts";
 
-/** The harnesses whose sessions relay wakes through `wake stream`. */
+/** The harnesses whose own code connects their sessions to the wake service. */
 export const RELAY_HARNESSES = ["pi", "pi-roam"] as const;
 export type RelayHarness = (typeof RELAY_HARNESSES)[number];
 

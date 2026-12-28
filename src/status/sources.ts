@@ -2,7 +2,7 @@
 import type { Layout } from "../core/configuration/layout.ts";
 import { Store } from "../store/db.ts";
 import { listQuestions, type QuestionView } from "../store/decisions/questions.ts";
-import { type StaleServer, staleServers, unreadMessages } from "../store/messages/wakeEvidence.ts";
+import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import { StoreError, type UnreadMessage } from "../store/types.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 
@@ -17,8 +17,6 @@ export interface StoreWorkSnapshot {
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly questions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
-  /** Roles whose latest wake was refused because their wake server is stale. */
-  readonly staleServers: readonly StaleServer[];
   /** The error that made the store unavailable. */
   readonly failure?: unknown;
 }
@@ -33,7 +31,6 @@ function empty(state: StoreSourceState, failure?: unknown): StoreWorkSnapshot {
     ...(failure === undefined ? {} : { failure }),
     questions: [],
     records: new Map(),
-    staleServers: [],
     state,
     unread: [],
   };
@@ -43,7 +40,6 @@ function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   return {
     questions: listQuestions(store),
     records: readWorkRecords(store),
-    staleServers: staleServers(store),
     state: { status: "available" },
     unread: unreadMessages(store, null),
   };

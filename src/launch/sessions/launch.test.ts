@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
@@ -58,7 +58,7 @@ const session = (): Session => ({
   marker: "fixture-marker",
 });
 
-test("only Claude sessions get a wake server, which needs a CLI that exists", (t) => {
+test("only Claude sessions get a connector, which needs a CLI that exists", (t) => {
   const layout = emptyWorkspace(t);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const codex = { ...session, harness: "codex" as Harness };
@@ -66,7 +66,7 @@ test("only Claude sessions get a wake server, which needs a CLI that exists", (t
   assert.throws(() => wakeServer(layout, {}, true, session), /the CLI that would run is missing/);
 });
 
-test("the wake server runs the exact installed CLI for the workspace root", (t) => {
+test("the connector is that of the installed kit for the workspace root", (t) => {
   const layout = emptyWorkspace(t);
   const cli = installKit(layout.root);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
@@ -76,7 +76,7 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
     mcpServers: {
       [server]: {
         command: process.execPath,
-        args: [cli, "--root", layout.root, "wake", "serve"],
+        args: [join(dirname(cli), "connect.js"), layout.root],
       },
     },
   });
@@ -93,11 +93,8 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
       [server]: {
         command: process.execPath,
         args: [
-          cli,
-          "--root",
+          join(dirname(cli), "connect.js"),
           layout.root,
-          "wake",
-          "serve",
           "--hold-in",
           layout.root,
           "--hold-in",
@@ -114,7 +111,7 @@ test("the wake server runs the exact installed CLI for the workspace root", (t) 
   assert.throws(() => wakeServer(layout, {}, true, session), /not an owned file/);
 });
 
-test("without an installed copy the wake server runs the CLI that runs now", (t) => {
+test("without an installed copy the connector is that of the CLI that runs now", (t) => {
   const layout = emptyWorkspace(t);
   const entry = join(layout.root, "cli.js");
   writeFileSync(entry, "");
@@ -122,11 +119,11 @@ test("without an installed copy the wake server runs the CLI that runs now", (t)
   const { channelConfig } = wakeServer(layout, { entry }, true, session);
   assert.equal(
     JSON.parse(readFileSync(String(channelConfig), "utf8")).mcpServers["coordination-kit"].args[0],
-    entry,
+    join(layout.root, "connect.js"),
   );
 });
 
-test("the wake server configuration never follows a link", (t) => {
+test("the connector configuration never follows a link", (t) => {
   const { root } = workspace(t, roles);
   const stateDir = join(root, ".coordination-kit/launch");
   mkdirSync(join(stateDir, "session-frontends"), { recursive: true });

@@ -1,0 +1,350 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ARCHIVE_RECORD,
+  claudeFixture,
+  RECIPIENT,
+  runningClient,
+  writeRecords,
+  writeTranscript,
+} from "../../adapters/claude/testFixture.ts";
+import { readConnection } from "../../adapters/shared/connection.ts";
+import { processFrontend } from "../../adapters/shared/process.ts";
+import { connectionPath, wakeText, writeWakeFile } from "../../adapters/shared/wakeFile.ts";
+import { command } from "../../core/cli/command.ts";
+import { EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
+import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
+import { scratchDirectory, TEST_CLOCK } from "../../core/testFixtures.ts";
+import { sessionNamed } from "../../registry/sessions.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
+import { sendMessage } from "../../store/messages/messages.ts";
+import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
+import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
+import { withStore } from "../../store/testStore.ts";
+import { storeContext } from "../store/context.ts";
+import { type NextPorts, wakeNextWith } from "./next.ts";
+
+const FIRST = "01900000-0000-7000-8000-0000000000f1";
+const SECOND = "01900000-0000-7000-8000-0000000000f2";
+const THIRD = "01900000-0000-7000-8000-0000000000f4";
+const NEXT = "00000000-0000-4000-8000-0000000000f1";
+const LATER = "00000000-0000-4000-8000-0000000000f2";
+const PI_ROLE = "archies-dog-walks/art";
+const PI_SESSION = "archie-art";
+const SESSION = "game-coordinator";
+
+interface Output {
+  readonly after?: number;
+  readonly notices: { seq: number; text: string }[];
+  readonly state: unknown;
+  readonly watch: string[];
+}
+
+function io(env: NodeJS.ProcessEnv = {}): Io & { errors: string[]; output: string[] } {
+  const errors: string[] = [];
+  const output: string[] = [];
+  return {
+    cwd: "/",
+    env,
+    err: (text) => void errors.push(text),
+    errors,
+    out: (text) => void output.push(text),
+    output,
+  };
+}
+
+interface ClientOptions {
+  readonly args?: string[];
+  readonly env?: NodeJS.ProcessEnv;
+  readonly harness?: string;
+  readonly pid?: number;
+  readonly ports?: NextPorts;
+}
+
+/** Runs the command as the service does for one client, handing on the state. */
+function client(
+  layout: Layout,
+  conversation: string,
+  { args = [], env = {}, harness = "claude", pid = process.pid, ports = {} }: ClientOptions = {},
+) {
+  const last: { state: unknown } = { state: null };
+  const id = randomUUID();
+  const errors: string[] = [];
+  const run = async (event: "open" | "change" | "close" = "change"): Promise<Output> => {
+    const caller = io(env);
+    const input = JSON.stringify({ event, id, ...last });
+    const words = ["--harness", harness, "--conversation", conversation, "--client", String(pid)];
+    const code = await wakeNextWith({ ...ports, input: () => input })(caller, layout.root, [
+      ...words,
+      ...args,
+    ]);
+    expect(code, caller.errors.join("")).toBe(EXIT_OK);
+    errors.push(...caller.errors);
+    const output = JSON.parse(caller.output.join("")) as Output;
+    Object.assign(last, { state: output.state });
+    return output;
+  };
+  const seqs = async (event?: "open") => (await run(event)).notices.map(({ seq }) => seq);
+  return { errors, id, run, seqs };
+}
+
+/** A message from the operator to `to`, and the wake of its session. */
+function queue(layout: Layout, to = SESSION, session = SESSION): number {
+  withStore(layout, (store) =>
+    sendMessage(store, OPERATOR_ACTOR, { body: "Queued.", id: randomUUID(), to }),
+  );
+  return writeWakeFile(layout, { count: 1, session });
+}
+
+describe("wake next", () => {
+  it("announces each increase of the wake file once, with the senders", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    const first = await run("open");
+    expect(first.notices).toEqual([]);
+    expect(first.watch).toContain(join(layout.varDir, "wake", `${SESSION}.json`));
+    expect(first.watch).toContain(layout.registryFile);
+    queue(layout);
+    const text = wakeText(command(undefined, layout.root, "msg list"), [
+      "coordination-kit/operator",
+    ]);
+    expect((await run()).notices).toEqual([{ seq: 1, text }]);
+    expect(await seqs()).toEqual([]);
+    // Several increases between two runs are one wake.
+    queue(layout);
+    queue(layout);
+    expect(await seqs()).toEqual([3]);
+  });
+
+  it("announces at the start what came before it, also without a wake file", async () => {
+    const { layout } = claudeFixture();
+    withStore(layout, (store) =>
+      sendMessage(store, OPERATOR_ACTOR, { body: "Early.", id: randomUUID(), to: SESSION }),
+    );
+    const early = client(layout, RECIPIENT);
+    expect(await early.seqs("open")).toEqual([0]);
+    expect(await early.seqs()).toEqual([]);
+    queue(layout);
+    expect(await client(layout, RECIPIENT).seqs("open")).toEqual([1]);
+  });
+
+  it("announces nothing for messages that the session already read, nor for a torn file", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    writeWakeFile(layout, { count: 1, session: SESSION });
+    withStore(layout, () => undefined);
+    expect(await seqs("open")).toEqual([]);
+    const path = join(layout.varDir, "wake", `${SESSION}.json`);
+    writeFileSync(path, "{");
+    expect((await run()).notices).toEqual([]);
+  });
+
+  it("waits for the end of a pause, whose file it watches", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    await run("open");
+    await setWorkspaceWakePaused(layout, true);
+    queue(layout);
+    const paused = await run();
+    expect(paused.notices).toEqual([]);
+    expect(paused.watch).toContain(join(layout.varDir, "workspace-wakes-paused.json"));
+    await setWorkspaceWakePaused(layout, false);
+    expect(await seqs()).toEqual([1]);
+  });
+
+  it("holds a wake while the client's parent is in a directory", async () => {
+    const { layout } = claudeFixture();
+    const base = realpathSync(scratchDirectory("coordination-kit-hold-"));
+    const link = join(scratchDirectory("coordination-kit-hold-"), "link");
+    symlinkSync(base, link);
+    let directory: string | null = base;
+    const { run, seqs } = client(layout, RECIPIENT, {
+      args: ["--hold-in", "/nonexistent", "--hold-in", link],
+      ports: { parentDirectory: () => directory },
+    });
+    await run("open");
+    queue(layout);
+    expect(await run()).toMatchObject({ after: 1000, notices: [] });
+    directory = null;
+    expect(await run()).toMatchObject({ after: 1000, notices: [] });
+    directory = "/";
+    expect(await seqs()).toEqual([1]);
+  });
+
+  it("stops an archived session instead of waking it", async () => {
+    const { base, layout } = claudeFixture();
+    const env = { CLAUDE_CONFIG_DIR: join(base, "claude") };
+    const stop = vi.fn();
+    writeRecords(join(base, "claude", "projects", "p"), RECIPIENT, [ARCHIVE_RECORD]);
+    queue(layout);
+    const { run } = client(layout, RECIPIENT, { env, ports: { stop } });
+    expect((await run("open")).notices).toEqual([]);
+    expect(stop).toHaveBeenCalledWith(SESSION);
+  });
+
+  it("refuses bad arguments", async () => {
+    const { layout } = claudeFixture();
+    const refused = async (...args: string[]) => {
+      const caller = io();
+      expect(await wakeNextWith({ input: () => "{}" })(caller, layout.root, args)).toBe(EXIT_USAGE);
+      return caller.errors.join("");
+    };
+    const words = ["--conversation", FIRST, "--client", "1", "--harness"];
+    expect(await refused(...words, "codex")).toContain("--harness must be claude, pi, pi-roam");
+    expect(await refused(...words, "pi-roam", "--from", SECOND)).toContain("--from is only for pi");
+    expect(await refused(...words, "claude", "--hold-in", "x")).toContain("an absolute path");
+    expect(await refused(...words, "claude")).toContain("not run by hand");
+    expect(await refused("--harness", "pi", "--client", "1", "--conversation", "X")).toContain(
+      "--conversation must be a conversation ID",
+    );
+  });
+});
+
+describe("the connection of wake next", () => {
+  it("records its client, follows a restart of the service, and ends with the client", async () => {
+    const { layout } = claudeFixture();
+    const one = client(layout, RECIPIENT);
+    await one.run("open");
+    expect(readConnection(layout, SESSION)).toEqual({
+      address: SESSION,
+      client: processFrontend(process.pid),
+      conversation: RECIPIENT,
+      id: one.id,
+      schema: 1,
+      session: SESSION,
+    });
+    // The same process again: its earlier connection no longer counts, and its late end neither.
+    const two = client(layout, RECIPIENT);
+    await two.run("open");
+    await one.run("close");
+    expect(readConnection(layout, SESSION)).toMatchObject({ id: two.id });
+    await two.run("close");
+    expect(existsSync(connectionPath(layout, SESSION))).toBe(false);
+  });
+
+  it("waits while another process holds the session, then takes over", async () => {
+    const { layout } = claudeFixture();
+    const { child, connection } = await runningClient(layout, SESSION);
+    queue(layout);
+    const { id, run, seqs } = client(layout, RECIPIENT);
+    const waiting = await run("open");
+    expect(waiting.notices).toEqual([]);
+    expect(waiting.watch).toContain(connectionPath(layout, SESSION));
+    expect(readConnection(layout, SESSION)).toEqual(connection);
+    const exited = new Promise((done) => {
+      child.once("exit", done);
+    });
+    child.kill("SIGKILL");
+    await exited;
+    expect(await seqs()).toEqual([1]);
+    expect(readConnection(layout, SESSION)).toMatchObject({ id });
+  });
+
+  it("finds a session that joins later, and through clears that no command recorded", async () => {
+    const { base, layout } = claudeFixture();
+    queue(layout);
+    const later = client(layout, NEXT);
+    expect(await later.run("open")).toMatchObject({ notices: [], watch: [layout.registryFile] });
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.sessions.find(({ name }) => name === SESSION)!.conversation = NEXT;
+    });
+    expect(await later.seqs()).toEqual([1]);
+    writeTranscript(join(base, "claude", "projects", "p"), LATER, [RECIPIENT, NEXT]);
+    const env = { CLAUDE_CONFIG_DIR: join(base, "claude") };
+    expect(await client(layout, LATER, { env }).seqs("open")).toEqual([1]);
+  });
+
+  it("starts again for a new record of its session, and leaves the old one", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    queue(layout);
+    queue(layout);
+    expect(await seqs("open")).toEqual([2]);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.sessions.find(({ name }) => name === SESSION)!.joinedAt = "2030-01-01T00:00:00.000Z";
+    });
+    expect(await seqs()).toEqual([2]);
+    updateRegistry(TEST_CLOCK, layout, 2, (draft) => {
+      draft.sessions = draft.sessions.filter(({ name }) => name !== SESSION);
+    });
+    expect((await run()).notices).toEqual([]);
+  });
+});
+
+describe("wake next for Pi", () => {
+  function piFixture(): Layout {
+    const { layout } = claudeFixture();
+    registerSessions(layout, [{ address: PI_ROLE, conversation: FIRST, harness: "pi" }]);
+    return layout;
+  }
+  const moved = (layout: Layout) => {
+    const { clearedFrom, conversation } = sessionNamed(readRegistry(layout), PI_SESSION)!;
+    return { clearedFrom, conversation };
+  };
+  /** The errors of a client that starts after `/new` from `from`. */
+  const renew = async (layout: Layout, to: string, from: string[], pid = process.pid) => {
+    const args = from.flatMap((id) => ["--from", id]);
+    const { errors, run } = client(layout, to, { args, harness: "pi", pid });
+    await run("open");
+    return errors;
+  };
+  const served = async () => {
+    const layout = piFixture();
+    await client(layout, FIRST, { harness: "pi" }).run("open");
+    return layout;
+  };
+
+  it("moves the session after /new only for the Pi process that showed it", async () => {
+    const layout = await served();
+    expect((await renew(layout, SECOND, [FIRST], process.ppid)).join("")).toContain(
+      "rebind-frontend-mismatch",
+    );
+    expect(moved(layout)).toEqual({ clearedFrom: undefined, conversation: FIRST });
+    // A fork's conversation leads to no session.
+    expect((await renew(layout, SECOND, [THIRD])).join("")).toContain("rebind-source-mismatch");
+    expect(await renew(layout, SECOND, [FIRST])).toEqual([]);
+    expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
+    expect(readConnection(layout, PI_SESSION)).toMatchObject({ conversation: SECOND });
+    // A repeat finds the move done.
+    expect(await renew(layout, SECOND, [FIRST])).toEqual([]);
+  });
+
+  it("ends two quick /new on the last conversation in every order", async () => {
+    const chain = { clearedFrom: [FIRST, SECOND], conversation: THIRD };
+    let layout = await served();
+    await renew(layout, SECOND, [FIRST]);
+    await renew(layout, THIRD, [FIRST, SECOND]);
+    expect(moved(layout)).toEqual(chain);
+    // The second client first; the first one's later move changes nothing.
+    layout = await served();
+    expect(await renew(layout, THIRD, [FIRST, SECOND])).toEqual([]);
+    expect(await renew(layout, SECOND, [FIRST])).toEqual([]);
+    expect(moved(layout)).toEqual(chain);
+    // The first move committed before its client recorded the new conversation.
+    layout = await served();
+    const frontend = processFrontend(process.pid)!;
+    await storeFrontendRebind(storeContext(io(), layout.root), {
+      from: [FIRST],
+      frontend,
+      to: SECOND,
+      version: "0",
+    });
+    expect(await renew(layout, THIRD, [FIRST, SECOND])).toEqual([]);
+    expect(moved(layout)).toEqual(chain);
+    layout = await served();
+    await Promise.all([renew(layout, SECOND, [FIRST]), renew(layout, THIRD, [FIRST, SECOND])]);
+    expect(moved(layout)).toEqual(chain);
+  });
+
+  it("moves a session no client found yet, as after a join just before /new", async () => {
+    const layout = piFixture();
+    expect(await renew(layout, SECOND, [FIRST])).toEqual([]);
+    expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
+  });
+});

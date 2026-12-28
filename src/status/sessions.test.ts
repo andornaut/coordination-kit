@@ -36,7 +36,7 @@ describe("the state of a session", () => {
   it.each([
     ["claude", true, "live", /in no tmux pane/u],
     ["claude", false, "stopped", undefined],
-    ["claude", "assumed", "unknown", /without a wake server/u],
+    ["claude", "assumed", "unknown", /without a connection to the wake service/u],
     ["vibe", true, "live", /in no tmux pane/u],
     ["codex", true, "unknown", /app server has its conversation loaded/u],
     ["codex", null, "unknown", /control socket does not answer/u],

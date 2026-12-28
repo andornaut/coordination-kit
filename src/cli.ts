@@ -6,9 +6,8 @@ import { join, resolve } from "node:path";
 
 import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { wakeServe } from "./commands/harness/channel.ts";
-import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
-import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
+import { wakeNext } from "./commands/harness/next.ts";
+import { harnessExtension } from "./commands/harness/pi.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
 import { rootNamed } from "./commands/namedWorkspace.ts";
@@ -16,6 +15,7 @@ import { projectRemove } from "./commands/remove.ts";
 import { projectRename, roleRename } from "./commands/rename.ts";
 import { roleAdd } from "./commands/roleAdd.ts";
 import { roleRemove } from "./commands/roleRemove.ts";
+import { serviceRun, serviceShow, serviceUnit } from "./commands/service.ts";
 import { sessionListCommand } from "./commands/sessionList.ts";
 import { init } from "./commands/setup/init.ts";
 import { projectAdd } from "./commands/setup/projectAdd.ts";
@@ -48,6 +48,7 @@ import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { commandRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
+import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
 import { readJsonIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
@@ -64,8 +65,8 @@ const GLOBAL_HELP = [
   "  --root DIR          The workspace; else COORDINATION_KIT_ROOT, else that of the working directory",
   "                      or of the project that the command names. Needed only for another workspace",
   "                      without naming its project. A linked worktree means the primary checkout.",
-  "  --format text|json  Text by default; JSON for programs. No effect on wake serve, wake stream",
-  "                      and harness extension, which print one format.",
+  "  --format text|json  Text by default; JSON for programs. No effect on wake next, harness",
+  "                      extension and service unit, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
 ].join("\n");
@@ -126,10 +127,10 @@ const USAGE = [
   "  Sessions            session, wake",
   "  Coordination        msg, question, instructions",
   "  Work                work, summary",
-  "  Maintenance         store",
+  "  Maintenance         store, service",
   "",
   "Run by harnesses, not by hand:",
-  "  session observe, session end, wake serve, wake stream, harness extension",
+  "  session observe, session end, wake next, harness extension",
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -166,6 +167,9 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "role add": roleAdd,
   "role remove": roleRemove,
   "role rename": roleRename,
+  "service run": serviceRun,
+  "service show": serviceShow,
+  "service unit": serviceUnit,
   "session end": sessionEnd,
   "session instruct": sessionInstruct,
   "session join": sessionJoin,
@@ -182,10 +186,10 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "store verify": storeVerifyCommand,
   "summary close": summaryClose,
   "summary start": summaryStart,
+  "wake next": wakeNext,
   "wake pause": wakePause,
   "wake resume": wakeResume,
-  "wake serve": wakeServe,
-  "wake stream": wakeStream,
+
   "work block": workBlock,
   "work close": workClose,
   "work drop": workDrop,
@@ -372,6 +376,9 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
   }
 }
 
+/** The commands of the user's service, which belong to no workspace. */
+const ROOTLESS = /^service\b/u;
+
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
@@ -388,6 +395,10 @@ export function pinnedCli(
   try {
     ({ root } = extractGlobals(args));
   } catch {
+    return undefined;
+  }
+  // One service runs for all workspaces, so none of them supplies it.
+  if (ROOTLESS.test(args[0] ?? "")) {
     return undefined;
   }
   let resolved: string;
@@ -473,13 +484,6 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     }
     return unknownCommand(io, args.slice(1)) ?? usage(io, null, new Usage("help takes only words"));
   }
-  if (word === WAITING_SENDERS) {
-    try {
-      return await waitingSenders(io, resolveRoot(io, root, args), args.slice(1));
-    } catch (error) {
-      return fail(io, error);
-    }
-  }
   const found = commandOf(args);
   if (found === undefined) {
     const unknown = unknownCommand(io, args);
@@ -498,7 +502,11 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const formatted = { ...io, format: format ?? "text" };
   try {
-    return await HANDLERS[found.command](formatted, resolveRoot(io, root, args), found.rest);
+    const resolved = resolveRoot(io, root, args);
+    if (!ROOTLESS.test(found.command)) {
+      rememberWorkspace(resolved);
+    }
+    return await HANDLERS[found.command](formatted, resolved, found.rest);
   } catch (error) {
     return fail(formatted, error, found.command);
   }

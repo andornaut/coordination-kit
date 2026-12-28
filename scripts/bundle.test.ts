@@ -121,7 +121,7 @@ describe("dist/cli.js", () => {
 });
 
 describe("packed package", () => {
-  it("contains exactly the CLI bundle, the files Pi loads and metadata", () => {
+  it("contains exactly the two bundles, the files Pi loads and metadata", () => {
     const [pack] = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--offline", "--ignore-scripts"], {
         cwd: root,
@@ -146,7 +146,7 @@ describe("packed package", () => {
       [],
     );
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
-    expect(dist).toEqual(["dist/cli.js"]);
-    expect(readdirSync(join(root, "dist"))).toEqual(["cli.js"]);
+    expect(dist).toEqual(["dist/cli.js", "dist/connect.js"]);
+    expect(readdirSync(join(root, "dist")).sort()).toEqual(["cli.js", "connect.js"]);
   });
 });

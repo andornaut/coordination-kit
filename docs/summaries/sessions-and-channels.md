@@ -1,14 +1,14 @@
 ---
 title: Sessions and channels
-read-when: You change caller identity, joining, `/clear` handling, the wake server or how sessions are checked
+read-when: You change caller identity, joining, `/clear` handling, the wake service or how sessions are checked
 ---
 
 ## Current state
 
 The registry lists the sessions of each role. A session is a harness and a conversation, with a name
-unique in the root. `session join` adds or resumes a session, `wake serve` announces wakes to a Claude
-session, and `status` diagnoses sessions. A session's wake file is
-`.coordination-kit/wake/<name>.json` and its server's status file is `<name>.server.json` beside it.
+unique in the root. `session join` adds or resumes a session, one wake service per user
+announces wakes, and `status` diagnoses sessions. A session's wake file is
+`.coordination-kit/wake/<name>.json` and its connection file is `<name>.connection.json` beside it.
 
 ## Decisions
 
@@ -28,25 +28,21 @@ session, and `status` diagnoses sessions. A session's wake file is
   then refused as `registry-conflict`. `session join` reports the move as `cleared` (ck-0251).
 - The registry keeps up to 16 conversations a session was cleared from, because a Claude process
   keeps its launch ID after `/clear` (ck-0239).
-- Wake and status files are keyed by session name, so a running server keeps announcing wakes after
-  a `/clear` (ck-0251).
-- The wake server finds its session at every poll, by its launch conversation or the `/clear` chain,
-  and keeps the last conversation it found (ck-0251). It rewrites its status file when the session's
-  role or conversation changes.
+- Wake and connection files are keyed by session name, so they stay through a `/clear` (ck-0251).
+- One service per user replaces a watching process for each session. It knows no sessions or messages and runs `wake next` of
+  the workspace's own kit, so an upgrade needs no restart of it ([division of work](../reference/service.md#division-of-work)).
+- The service and its clients agree on a protocol number that is not the kit's version, so a mismatch is reported and never
+  guessed ([compatibility](../reference/service.md#compatibility)).
+- Claude Code takes a channel only from a server that it starts, so each Claude session keeps a small connector
+  ([Claude connector](../reference/messages.md#claude-connector)).
+- `wake next` finds the session at every run, by its launch conversation or the `/clear` chain (ck-0251).
 - The transcript search covers every Claude project directory, because a session reached through
   another path stores its transcript elsewhere (ck-0051). An ID found in two directories proves
   nothing (ck-0249).
-- At each start of its watch the server announces one wake if messages wait for the session.
-  Otherwise the present wake counts as announced, so a restart does not repeat it (ck-0252).
-- Claude channel configurations name the stable `dist/cli.js` path (ck-0016). After an install the
-  running server replaces itself in place and keeps its process ID and connection, so a
-  `/mcp` reconnect is needed only when the replacement fails (ck-0250).
-- A wake server reads the store in a child process, because reading a long journal takes memory
-  that a process keeps (ck-0278 D11).
-- `wake serve --hold-in DIR` holds wakes while the Claude process works in DIR, for sessions that
-  start outside their project folder (ck-0278 D12).
-- One wake server serves a session. Another one for the same session waits while the first lives
-  (ck-0251).
+- The first run of a connection announces one wake if messages wait for the session, else none (ck-0252).
+- `--hold-in DIR` holds wakes while the Claude process works in DIR, for sessions that start outside their project
+  folder (ck-0278 D12).
+- One process serves a session. Another one for the same session waits while the first lives (ck-0251).
 - `status` reports whether each session runs, and warns when the conversation of a Claude, Codex or Vibe session is
   missing (ck-0251). A Codex
   control socket that exists but does not answer makes it exit 1, and a missing one is a warning.

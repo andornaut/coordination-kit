@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningClient } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
@@ -221,7 +221,7 @@ describe("question commands", () => {
 
   it("prints the decision line with the next free number and leaves the work file as is", async () => {
     const { base, coordinator, layout, reader, tech } = setup();
-    await runningServer(layout, TECH_SESSION);
+    await runningClient(layout, TECH_SESSION);
     await tech("question", "open", "q-early", "--title", "Size?", "--work", `${GAME}:ag-0001`);
     await tech("question", "open", "q-palette", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
     const answer = (id: string, text: string, ...rest: string[]) =>

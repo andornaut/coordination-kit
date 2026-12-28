@@ -11,7 +11,7 @@ Each link says when to read it.
 - [Kits and delivery runner](kits-and-delivery-runner.md): You change the calls to Delivery Kit, its supported versions or the delivery runner
 - [Messages and wakes](messages-and-wakes.md): You change sending, reading, closing or how unread messages wake a recipient
 - [Session groups and working directories](session-groups-and-working-directories.md): You change where Claude launches, the move to the working directory, `session regroup` or a session's group in its app
-- [Sessions and channels](sessions-and-channels.md): You change caller identity, joining, `/clear` handling, the wake server or how sessions are checked
+- [Sessions and channels](sessions-and-channels.md): You change caller identity, joining, `/clear` handling, the wake service or how sessions are checked
 - [Sessions and roles](sessions-and-roles.md): You change roles, leads or who holds a work item, or how sessions are named, identified, verified or shown as blocked
 - [Setup, commands and docs](setup-commands-and-docs.md): You change `init`, the setup skill, options, output, exit codes, the docs or the tests
 - [Start, stop and recovery](start-stop-and-recovery.md): You change `session start`, `session stop`, `session restart`, directory trust or what a crash leaves behind

@@ -1,19 +1,19 @@
 // Test scaffolding for the Claude adapter: a scratch game-coordinator, the project at `.` whose
-// role receives wake failure reports, with a registry, and wake servers that count as running. Used
+// role receives wake failure reports, with a registry, and clients that count as running. Used
 // only by tests.
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { onTestFinished } from "vitest";
 
-import { SOURCE_DIGEST } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
-import { CLAUDE_COORDINATOR, makeFixture, TEST_NOW } from "../../core/testFixtures.ts";
+import { CLAUDE_COORDINATOR, makeFixture } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { fixtureSessions, registerSessions } from "../../registry/testRegistry.ts";
-import { type WakeServerStatus, writeWakeServerStatus } from "../shared/wakeServer.ts";
+import { type Connection, writeConnection } from "../shared/connection.ts";
+import { processFrontend } from "../shared/process.ts";
 
 export const RECIPIENT = CLAUDE_COORDINATOR;
 
@@ -54,40 +54,31 @@ export function writeTranscript(
 }
 
 /**
- * Record a running wake server for the registered `session`: a sleeping `node ENTRY wake serve`
- * process, killed when the test ends. ENTRY, a script in the root by default, is written as the
- * sleeping script. `status` overrides the recorded fields.
+ * Record that a client connects the registered `session` to the wake service: a sleeping process,
+ * killed when the test ends.
  */
-export async function runningServer(
+export async function runningClient(
   layout: Layout,
   session: string,
-  status: Partial<WakeServerStatus> & { readonly entry?: string } = {},
-): Promise<WakeServerStatus> {
-  const { entry = join(layout.root, "wake-server.mjs"), ...fields } = status;
-  mkdirSync(dirname(entry), { recursive: true });
-  writeFileSync(entry, "setInterval(() => {}, 1000);\n");
-  const child = spawn(process.execPath, [entry, "wake", "serve"], { stdio: "ignore" });
+): Promise<{ readonly connection: Connection; readonly child: ChildProcess }> {
+  const child = spawn("sleep", ["1000"], { stdio: "ignore" });
   onTestFinished(() => {
     child.kill("SIGKILL");
   });
   await new Promise((resolve) => {
     child.once("spawn", resolve);
   });
-  const record = sessionNamed(readRegistry(layout), session)!;
-  const written: WakeServerStatus = {
-    address: record.address,
-    argv: [process.execPath, entry, "wake", "serve"],
-    conversation: record.conversation,
-    distSha256: SOURCE_DIGEST,
-    pid: child.pid!,
-    schema: 4,
+  const { address, conversation } = sessionNamed(readRegistry(layout), session)!;
+  const connection: Connection = {
+    address,
+    client: processFrontend(child.pid!)!,
+    conversation,
+    id: "client",
+    schema: 1,
     session,
-    startedAt: TEST_NOW,
-    version: "0.0.0",
-    ...fields,
   };
-  writeWakeServerStatus(layout, written);
-  return written;
+  writeConnection(layout, connection);
+  return { child, connection };
 }
 
 /** What Claude records when the user archives the session, later than any launch of a test. */

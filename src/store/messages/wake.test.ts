@@ -1,12 +1,12 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
+import { runningClient, writeTranscript } from "../../adapters/claude/testFixture.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
 import { wakeFilePath, wakeText } from "../../adapters/shared/wakeFile.ts";
-import { writeWakeServerStatus } from "../../adapters/shared/wakeServer.ts";
 import type { Clock } from "../../core/clock.ts";
 import {
   setWorkspaceWakePaused,
@@ -17,7 +17,6 @@ import { keyedMessageId, sha256Hex } from "../../core/ids.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { moveSession } from "../../registry/sessions.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { readAttention, selectedRoles } from "../../status/collect.ts";
 import { Store } from "../db.ts";
 import * as questions from "../decisions/questions.ts";
 import { cancelQuestion, openQuestion } from "../decisions/questions.ts";
@@ -28,7 +27,7 @@ import { sendMessage, takeMessages } from "./messages.ts";
 import { storeMessageList, storePeekMessage, storeSend } from "./service.ts";
 import { takeAll } from "./testMessages.ts";
 import { ABANDONED_CLAIM_MS, outstandingWake, type WakePorts, wakeRecipient } from "./wake.ts";
-import { messageWake, staleServers } from "./wakeEvidence.ts";
+import { messageWake } from "./wakeEvidence.ts";
 
 const SENDER = {
   conversation: "00000000-0000-4000-8000-0000000000c1",
@@ -84,10 +83,10 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-/** The store fixture, with a running wake server for the tech role's Claude session. */
+/** The store fixture, with a connected Claude session of the tech role. */
 async function setup(ports: WakePorts = {}, clock: Clock = TEST_CLOCK) {
   const fixture = storeFixture();
-  await runningServer(fixture.layout, TECH_SESSION);
+  await runningClient(fixture.layout, TECH_SESSION);
   const store = Store.forLayout({ ...TEST_CONTEXT, clock }, fixture.layout);
   let n = 0;
   const send = async (to: string) => {
@@ -153,76 +152,33 @@ describe("wakes behind an accepted wake", () => {
     expect(wakes().map(({ outcome }) => outcome)).toEqual(["accepted", "accepted", "accepted"]);
   });
 
-  it("guards wakes for a wake server older than the installed package", async () => {
-    const { layout, send, store, wakes } = await setup();
-    const installed = join(layout.root, "installed");
-    const entry = join(installed, "dist", "cli.js");
-    const install = (version: string) =>
-      writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
-    const server = await runningServer(layout, TECH_SESSION, { entry, version: "20.3.3" });
-    const serve = (version: string) => writeWakeServerStatus(layout, { ...server, version });
-    install("20.3.3");
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
-    expect(staleServers(store)).toEqual([]);
-    // The package changes under the running server: its accepted wake no longer holds later ones.
-    install("20.3.4");
-    const stale = await send(TECH_ADDRESS);
-    expect(stale).toMatchObject({ status: "refused" });
-    expect(wakes().at(-1)).toMatchObject({ detail: "wake-server-stale", outcome: "refused" });
-    expect(
-      outstandingWake(store, TECH_ADDRESS, { conversation: TECH, session: TECH_SESSION }),
-    ).toBeNull();
-    expect(staleServers(store)).toEqual([
-      {
-        at: expect.any(String) as string,
-        address: TECH_ADDRESS,
-        session: TECH_SESSION,
-        wake: stale.wake,
-      },
-    ]);
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
-    // `status` reports the session.
-    const reported = readAttention(layout, selectedRoles(layout, [])).staleServers;
-    expect(reported.map(({ session }) => session)).toEqual([TECH_SESSION]);
-    // A restarted server records the installed version, and the next send wakes it.
-    serve("20.3.4");
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
-    expect(staleServers(store)).toEqual([]);
-  });
-
-  it("wakes a server that replaces itself during the changeover, then guards it", async () => {
-    let now = Date.now();
-    const { layout, send, store, wakes } = await setup({}, () => new Date(now));
-    const entry = join(layout.root, "installed", "dist", "cli.js");
-    await runningServer(layout, TECH_SESSION, {
-      distSha256: "f".repeat(64),
-      entry,
-      replaces: true,
-      version: "20.3.3",
-    });
-    now = statSync(entry).ctimeMs + 59_000;
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
-    expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ seq: 1 });
-    // A server that has not caught up in a minute is stale, and its wake holds no later one.
-    now += 2_000;
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
-    expect(wakes().at(-1)).toMatchObject({ detail: "wake-server-stale" });
-    expect(staleServers(store)).toHaveLength(1);
-  });
-
-  it("guards a server whose dist file changed under the same version", async () => {
-    const { layout, send, wakes } = await setup();
-    const installed = join(layout.root, "installed");
-    const entry = join(installed, "dist", "cli.js");
-    await runningServer(layout, TECH_SESSION, {
-      distSha256: "f".repeat(64),
-      entry,
-      version: "20.3.3",
-    });
-    writeFileSync(join(installed, "package.json"), JSON.stringify({ version: "20.3.3" }));
-    expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
-    expect(wakes()).toMatchObject([{ detail: "wake-server-stale", outcome: "refused" }]);
-  });
+  it.each([
+    ["unreachable", null],
+    ["incompatible", '{"protocols":[99],"service":"coordination-kit","version":"99.0.0"}\n'],
+  ])(
+    "refuses a wake while the service is %s, and leaves it for its return",
+    async (state, hello) => {
+      const { layout, send, wakes } = await setup();
+      const path = join(layout.root, "s.sock");
+      if (hello !== null) {
+        const service = createServer((socket) => {
+          socket.on("error", () => undefined);
+          socket.end(hello);
+        });
+        await new Promise<void>((done) => {
+          service.listen(path, done);
+        });
+        onTestFinished(() => void service.close());
+      }
+      vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", path);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
+      expect(wakes()).toMatchObject([{ detail: `wake-service-${state}`, outcome: "refused" }]);
+      expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ seq: 1 });
+      vi.unstubAllEnvs();
+      expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
+    },
+  );
 });
 
 describe("wake targets", () => {
@@ -230,16 +186,16 @@ describe("wake targets", () => {
   const SECOND = uuid(200);
   const asker = { conversation: SECOND, address: TECH_ADDRESS, session: TECH_2 };
 
-  /** A Claude and a Pi session of the tech role; `running` start their wake servers. */
+  /** A Claude and a Pi session of the tech role; those of `running` are connected. */
   async function address(...running: string[]) {
     const fixture = storeFixture((sessions) => {
       sessions.push({ conversation: SECOND, address: TECH_ADDRESS, harness: "pi" });
     });
     for (const session of running) {
       // eslint-disable-next-line no-await-in-loop
-      await runningServer(fixture.layout, session);
+      await runningClient(fixture.layout, session);
     }
-    // Claude has the lead's conversation, so without a wake server it is assumed to run.
+    // Claude has the lead's conversation, so without a connection to the wake service it is assumed to run.
     const config = join(fixture.base, "claude");
     writeTranscript(join(config, "projects", "p"), TECH);
     const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
@@ -364,7 +320,7 @@ describe("wake targets", () => {
     ]);
   });
 
-  it("refuses a wake to a Claude session without a wake server", async () => {
+  it("refuses a wake to a Claude session without a connection to the wake service", async () => {
     const { context, seq, store } = await address();
     sendMessage(store, SENDER, { body: "Role.", id: uuid(1), to: TECH_ADDRESS });
     expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({
@@ -745,7 +701,7 @@ describe("Codex wakes", () => {
 describe("abandoned claims", () => {
   it("coalesces behind a recent claim and wakes again once the claim is abandoned", async () => {
     const { layout } = storeFixture();
-    await runningServer(layout, TECH_SESSION);
+    await runningClient(layout, TECH_SESSION);
     let now = Date.parse(TEST_NOW);
     const store = Store.forLayout({ clock: () => new Date(now), env: {} }, layout);
     try {
@@ -793,7 +749,7 @@ describe("abandoned claims", () => {
 describe("keyed send retries", () => {
   it("wakes on a retry when the first send stored the message but its wake failed", async () => {
     const { layout } = storeFixture();
-    await runningServer(layout, TECH_SESSION);
+    await runningClient(layout, TECH_SESSION);
     // The first send's wake meets a busy journal after the message is stored.
     const guard = vi.spyOn(questions, "questionGuard").mockImplementationOnce(() => {
       throw new StoreError("journal-busy");

@@ -149,6 +149,7 @@ export class Workspace {
     const env: Record<string, string> = {
       PATH: `${this.fakeBin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
       HOME: this.home,
+      COORDINATION_KIT_SERVICE_SOCKET: join(this.home, "s.sock"),
       LANG: "C.UTF-8",
       NODE_OPTIONS: "--no-experimental-sqlite",
     };

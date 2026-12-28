@@ -21,12 +21,13 @@ items, so record a wait with `work block ID --reason TEXT`.
 A wake only prompts a recipient: the message stays open whatever the outcome, and the
 recipient can run `coordination-kit msg list` at any time. Read the outcome with `coordination-kit msg show ID`.
 
-| Reason                       | Action                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------- |
-| `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.        |
-| `session-not-running`        | None: start a session at the address, or wait for one; the messages wait. |
-| `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.         |
-| `wake-server-stale`          | Reconnect the wake server with `/mcp`, or restart the Claude session.     |
+| Reason                       | Action                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.                         |
+| `session-not-running`        | None: start a session at the address, or wait for one; the messages wait.                  |
+| `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.                          |
+| `wake-service-unreachable`   | Start the [wake service](getting-started.md#run-the-wake-service). The wake goes out then. |
+| `wake-service-incompatible`  | [Update the service](../reference/service.md#compatibility) and restart it.                |
 
 An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from
 the senders it covers coalesce into it; a message from any other sender gets a new wake. A failed wake,
@@ -94,7 +95,7 @@ Run every command from a plain shell outside the workspace's sessions.
 2. Run `coordination-kit session stop --all --root OLD_ROOT`. It reports the root's session as blocked and leaves it
    open. Exit any other session that it reports.
 3. Rename the directory.
-4. In the root's session, run `/cd NEW_ROOT` and answer the trust prompt. Then exit it, because its wake server still
+4. In the root's session, run `/cd NEW_ROOT` and answer the trust prompt. Then exit it, because its connector still
    names the old path.
 5. If the remote repository was renamed too, run `git -C NEW_ROOT remote set-url origin URL`.
 6. Update absolute paths to the old root in configuration, instructions and shell files.
@@ -122,9 +123,8 @@ Run every command from a plain shell outside the workspace's sessions.
    configuration, commit it and run `init` again.
 
 3. Run `check`.
-4. Run `session restart --all`, or `session start` after a stop. A wake server
-   [replaces itself](../reference/messages.md#replacement-after-an-install), but Pi keeps the extension that it
-   loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) when the kit was updated.
+4. Run `session restart --all`, or `session start` after a stop. Wakes use the new release
+   at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) when the kit was updated.
 5. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
 
 ## Back up, verify and restore the store
@@ -163,15 +163,16 @@ Run `coordination-kit session stop --all`, and with Delivery Kit follow its
 [Remove Delivery Kit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#remove-delivery-kit).
 Work files and role instructions are the project's own and stay.
 
-| Remove                                                                                | With                                                     |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| The package and its pin                                                               | `npm uninstall @andornaut/coordination-kit`, then commit |
-| `coordination-kit.json`                                                               | `git rm`, then commit                                    |
-| `.coordination-kit/` of the root, which holds every message, question and record      | Delete it: Git has no copy                               |
-| `.coordination-kit/` of the other projects' checkouts                                 | Delete it                                                |
-| The lines of `init` in each `.git/info/exclude`                                       | Delete `/.worktrees/` and `/.coordination-kit/`          |
-| A wake server entry in your own Claude MCP configuration                              | Delete the `coordination-kit` entry                      |
-| [Vibe's hooks](run-sessions.md#configure-vibes-identity-hooks) and the Pi Roam plugin | Delete them when no other workspace uses them            |
+| Remove                                                                                | With                                                                    |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The package and its pin                                                               | `npm uninstall @andornaut/coordination-kit`, then commit                |
+| `coordination-kit.json`                                                               | `git rm`, then commit                                                   |
+| `.coordination-kit/` of the root, which holds every message, question and record      | Delete it: Git has no copy                                              |
+| `.coordination-kit/` of the other projects' checkouts                                 | Delete it                                                               |
+| The lines of `init` in each `.git/info/exclude`                                       | Delete `/.worktrees/` and `/.coordination-kit/`                         |
+| A connector entry in your own Claude MCP configuration                                | Delete the `coordination-kit` entry                                     |
+| The wake service, when no other workspace uses it                                     | `systemctl --user disable --now coordination-kit`, then delete its unit |
+| [Vibe's hooks](run-sessions.md#configure-vibes-identity-hooks) and the Pi Roam plugin | Delete them when no other workspace uses them                           |
 
 ## Share work through Git
 

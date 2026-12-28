@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
+import { runningClient } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import { main } from "../cli.ts";
 import { classify } from "../commands/args.ts";
@@ -84,7 +84,7 @@ describe("work verbs on work-file items", () => {
     });
     const kit = live(fixture, IDS.kit, fixture.kit);
     const layout = loadLayout(fixture.root);
-    await runningServer(layout, "sample-tech");
+    await runningClient(layout, "sample-tech");
     const wakePath = wakeFilePath(layout, "sample-tech");
     const item = itemOf(kit, KIT, "sk-0001");
     const recipient = { conversation: IDS.tech, address: ADDRESSES.tech };
@@ -186,7 +186,7 @@ describe("work verbs on work-file items", () => {
     const operator = live(fixture);
     const sk = itemOf(kit, KIT, "sk-0001");
     await workTake(kit, sk);
-    await runningServer(layout, KIT);
+    await runningClient(layout, KIT);
     expect(await refusal(() => workTake(other, sk))).toBe("work-taken");
     expect(await refusal(async () => workDrop(other, sk))).toBe("work-taken");
     const reassigned = await workTake(other, sk, { reassign: true });

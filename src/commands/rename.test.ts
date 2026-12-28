@@ -3,13 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
-import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../adapters/shared/wakeFile.ts";
-import { wakeServerLive, writeWakeServerStatus } from "../adapters/shared/wakeServer.ts";
+import { runningClient } from "../adapters/claude/testFixture.ts";
+import { connectionLive, writeConnection } from "../adapters/shared/connection.ts";
+import { connectionPath, sessionWakeFiles, wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
-import { TEST_NOW } from "../core/testFixtures.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
@@ -155,19 +154,16 @@ describe("project rename and role rename", () => {
     for (const path of files) {
       writeFileSync(path, "{}\n");
     }
-    // A valid status with an impossible PID proves confirmed absence, not an unknown state.
-    writeWakeServerStatus(layout, {
-      argv: ["/nonexistent/node", "/nonexistent/cli.js", "wake", "serve"],
-      conversation: TECH,
+    // A connection of an impossible PID proves that nothing runs, not an unknown state.
+    writeConnection(layout, {
       address: OLD_TECH,
-      distSha256: "0".repeat(64),
-      pid: Number.MAX_SAFE_INTEGER,
-      schema: 4,
+      client: { cwd: "/", pid: Number.MAX_SAFE_INTEGER, startTime: "1" },
+      conversation: TECH,
+      id: "gone",
+      schema: 1,
       session: "archie-tech",
-      startedAt: TEST_NOW,
-      version: "0.0.0",
     });
-    expect(wakeServerLive(layout, "archie-tech")).toBe(false);
+    expect(connectionLive(layout, "archie-tech")).toBe(false);
 
     const renamed = await operator(...rename(OLD_TECH, NEW_TECH));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
@@ -336,7 +332,7 @@ describe("project rename and role rename", () => {
     expect((await operator(...rename(OLD_TECH, NEW_TECH))).err).toBe(
       '{"error":"session-name-taken","reason":"archie-eng"}\n',
     );
-    await runningServer(layout, "archie-tech");
+    await runningClient(layout, "archie-tech");
     expect((await operator(...rename(OLD_TECH, `${GAME}/qa`))).err).toBe(
       `{"error":"session-running","reason":"${OLD_TECH} (claude)"}\n`,
     );
@@ -345,14 +341,14 @@ describe("project rename and role rename", () => {
 
   it("settles a renamed session's outstanding wake, so the next send wakes it under its new name", async () => {
     const { layout, operator, root } = setup();
-    await runningServer(layout, "archie-tech");
+    await runningClient(layout, "archie-tech");
     const send = async (to: string) =>
       (await operator("msg", "send", "--to", to, "--body", "Ready.")).json?.wake;
     expect(await send(OLD_TECH)).toMatchObject({ status: "accepted" });
     // The session stops with the wake unread; the rename removes its wake file.
-    rmSync(wakeServerPath(layout, "archie-tech"));
+    rmSync(connectionPath(layout, "archie-tech"));
     expect((await operator(...rename(OLD_TECH, NEW_TECH))).code).toBe(EXIT_OK);
-    await runningServer(loadLayout(root), "archie-eng");
+    await runningClient(loadLayout(root), "archie-eng");
     expect(await send(NEW_TECH)).toMatchObject({ status: "accepted" });
     expect(existsSync(wakeFilePath(layout, "archie-eng"))).toBe(true);
   });

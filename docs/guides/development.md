@@ -53,8 +53,7 @@ are listed once, in `package.json`:
 
 The `contract` Vitest project runs black-box cases in `tests/contract/` against the built `dist/cli.js` and
 focused Pi Roam source-module cases with external peers stubbed. The black-box CLI adapter refuses to load without
-a build. A case that waits for a wake poll starts the CLI with `tests/contract/lib/fast-polls.mjs`, which caps its
-poll intervals at 50 ms.
+a build.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed
@@ -89,6 +88,7 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | Layer | Directory          | Holds                                                                                                                          |
 | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1     | `core/`            | Identifiers, the persisted JSON form, validation, durable files, locks, the layout, Git reads, the clock, the command contract |
+| 2     | `service/`         | The [wake service](../reference/service.md), which imports only `core/` and its protocol in `extensions/pi-roam/service.ts`    |
 | 2     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
 | 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                |
 | 4     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
@@ -114,8 +114,8 @@ record families live under `messages/`, `decisions/`, `sessions/` and `work-reco
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable
-I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds the
-wake channel, `launch/` the session commands, `setup/` holds `init` and `project add`, and `store/` groups the message, question, session and
+I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds
+`wake next`, `launch/` the session commands, `setup/` holds `init` and `project add`, and `store/` groups the message, question, session and
 store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 

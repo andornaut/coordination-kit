@@ -1,10 +1,10 @@
 // The Pi extension of Coordination Kit, which Pi loads with `--extension`. At each session start it
-// starts `wake stream` for the session and sends each wake to the session as a user message, which
-// steers a running turn. The session's end closes the relay's input, which ends it. After `/new` it
-// names the conversations this Pi process left by `/new`, so the role session moves to the new one.
-import { type ChildProcess, spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+// connects the session to the wake service and sends each wake to the session as a user message, which
+// steers a running turn. The session's end closes the connection. After `/new` it names the
+// conversations this Pi process left by `/new`, so the role session moves to the new one.
 import { fileURLToPath } from "node:url";
+
+import { commandEnv, subscribe } from "./pi-roam/service.ts";
 
 /** The parts of Pi's extension API this extension uses. */
 interface Context {
@@ -34,10 +34,10 @@ const state = ((globalThis as Record<symbol, { lineage: string[] } | undefined>)
 ] ??= { lineage: [] });
 
 export default function coordinationKit(pi: Pi): void {
-  let relay: ChildProcess | undefined;
+  let connection: { readonly close: () => void } | undefined;
   const stop = (): void => {
-    relay?.stdin?.end();
-    relay = undefined;
+    connection?.close();
+    connection = undefined;
   };
   pi.on("session_start", (event, ctx) => {
     stop();
@@ -46,34 +46,27 @@ export default function coordinationKit(pi: Pi): void {
     if (event.reason !== "reload" || state.lineage.at(-1) !== id) {
       state.lineage = [...from, id].slice(-LINEAGE_DEPTH);
     }
-    const args = [
-      CLI,
-      "wake",
-      "stream",
-      "--harness",
-      "pi",
-      "--conversation",
-      id,
-      ...from.flatMap((each) => ["--from", each]),
-    ];
-    const started = spawn(process.execPath, args, {
-      cwd: ctx.cwd,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    started.on("error", () => undefined);
-    createInterface({ input: started.stdout! }).on("line", (line) => {
-      let text: unknown;
-      try {
-        text = (JSON.parse(line) as { text?: unknown }).text;
-      } catch {
-        return;
-      }
-      if (typeof text === "string") {
-        // Pi ignores the mode when no turn runs and starts one.
-        pi.sendUserMessage(text, { deliverAs: "steer" });
-      }
-    });
-    relay = started;
+    connection = subscribe(
+      {
+        command: [
+          process.execPath,
+          CLI,
+          "wake",
+          "next",
+          "--harness",
+          "pi",
+          "--conversation",
+          id,
+          "--client",
+          String(process.pid),
+          ...from.flatMap((each) => ["--from", each]),
+        ],
+        cwd: ctx.cwd,
+        env: commandEnv(),
+      },
+      // Pi ignores the mode when no turn runs and starts one.
+      ({ text }) => pi.sendUserMessage(text, { deliverAs: "steer" }),
+    );
   });
   pi.on("session_shutdown", stop);
 }

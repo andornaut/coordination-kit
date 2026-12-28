@@ -46,6 +46,7 @@ const OUTSIDE_NODE = {
 // imports and re-exports included; tests are exempt.
 const LAYERS = [
   ["core"],
+  ["service"],
   ["registry"],
   ["workfiles"],
   ["adapters"],

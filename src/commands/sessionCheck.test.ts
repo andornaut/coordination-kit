@@ -117,7 +117,7 @@ describe("session check", () => {
           items: [],
           lost: [],
           name: "archie-tech",
-          // A session without a wake server runs while its conversation exists.
+          // A session without a connection to the wake service runs while its conversation exists.
           running: true,
           socket: null,
         },

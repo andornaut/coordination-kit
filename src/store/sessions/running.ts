@@ -1,7 +1,7 @@
-// Whether a session runs: its wake server's process lives (Claude, Pi and Pi Roam), the Codex
-// control socket lists its thread as loaded (Codex), or its live marker exists (Vibe). A Claude
-// session that never started a wake server runs while its conversation exists, and one that the user
-// archived in the Claude app counts as stopped, although its process goes on until it is stopped.
+// Whether a session runs: the process that holds its connection to the wake service lives (Claude, Pi
+// and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or its live marker exists
+// (Vibe). A Claude session that never connected runs while its conversation exists, and one that the
+// user archived in the Claude app counts as stopped, although its process goes on until it is stopped.
 import { accessSync, constants, lstatSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
@@ -9,9 +9,9 @@ import { claudeArchived } from "../../adapters/claude/archive.ts";
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
+import { connectionLive } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
-import { wakeServerPath } from "../../adapters/shared/wakeFile.ts";
-import { wakeServerLive } from "../../adapters/shared/wakeServer.ts";
+import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import { vibeSessionView } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
@@ -45,8 +45,8 @@ export function claudeExists(env: NodeJS.ProcessEnv, conversation: string): bool
 
 /**
  * Whether a session runs: true or false, null when unknown because the Codex control socket does
- * not answer or a wake server's status or process cannot be read, or "assumed" for a Claude
- * session without a wake server file whose conversation exists or cannot be looked up.
+ * not answer or a connection file cannot be read, or "assumed" for a Claude
+ * session without a connection file whose conversation exists or cannot be looked up.
  */
 export type RunState = boolean | null | "assumed";
 
@@ -91,13 +91,13 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
   if (claudeArchived(context.env, context.layout.varDir, session.conversation)) {
     return false;
   }
-  const state = wakeServerLive(context.layout, session.name);
+  const state = connectionLive(context.layout, session.name);
   if (state !== false) {
     return state;
   }
   try {
     // An existing entry, including a symlink, is not the absent status that permits this fallback.
-    lstatSync(wakeServerPath(context.layout, session.name));
+    lstatSync(connectionPath(context.layout, session.name));
     return state;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -169,7 +169,7 @@ export async function sessionStates(
           return [session.name, claudeRunning(context, session)];
         case "pi":
         case "pi-roam":
-          return [session.name, wakeServerLive(layout, session.name)];
+          return [session.name, connectionLive(layout, session.name)];
         case "vibe":
           return [
             session.name,

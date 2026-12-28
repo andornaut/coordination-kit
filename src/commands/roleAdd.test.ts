@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
+import { runningClient } from "../adapters/claude/testFixture.ts";
 import { connectControl } from "../adapters/codex/rpc.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -69,7 +69,7 @@ describe("role add", () => {
     const send = (to: string) => tech("msg", "send", "--to", to, "--body", `To ${to}.`);
     expect((await send(PROJECT)).code).toBe(EXIT_OK);
     startWork();
-    await runningServer(layout, PROJECT);
+    await runningClient(layout, PROJECT);
 
     const added = await coordinator("role", "add", REVIEW);
     expect(added.code, added.err).toBe(EXIT_OK);

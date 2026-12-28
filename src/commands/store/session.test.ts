@@ -3,8 +3,8 @@ import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { runningServer, writeTranscript } from "../../adapters/claude/testFixture.ts";
-import { sessionWakeFiles, wakeFilePath, wakeServerPath } from "../../adapters/shared/wakeFile.ts";
+import { runningClient, writeTranscript } from "../../adapters/claude/testFixture.ts";
+import { connectionPath, sessionWakeFiles, wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
@@ -163,7 +163,7 @@ describe("session join", () => {
     const { codex, coordinator, layout } = setup();
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
     // The lead runs, so the role's message is not the second session's.
-    await runningServer(layout, KIT);
+    await runningClient(layout, KIT);
     expect((await codex(KIT_CODEX)("session", "join")).json).toMatchObject({
       counts: { messages: 0 },
       next: null,
@@ -401,7 +401,7 @@ describe("session remove", () => {
     const { claude, kit, layout } = setup();
     const files = sessionWakeFiles(layout, KIT);
     expect(files).toEqual([
-      wakeServerPath(layout, KIT),
+      connectionPath(layout, KIT),
       wakeFilePath(layout, KIT),
       wakeFilePath(layout, KIT).replace(/\.json$/u, ".lock"),
     ]);
@@ -476,12 +476,12 @@ describe("session remove", () => {
 
   it("refuses to remove another session known to run, not one only assumed to run", async () => {
     const { base, kit, layout, operator, root } = setup();
-    await runningServer(layout, KIT);
+    await runningClient(layout, KIT);
     expect((await operator("session", "remove", KIT, "--harness", "claude")).err).toBe(
       '{"error":"session-running","reason":"art-kit (claude)"}\n',
     );
     expect((await kit("session", "remove")).code).toBe(EXIT_OK);
-    // TECH has a conversation and no wake server: it is assumed to run, and can be removed.
+    // TECH has a conversation and no connection to the wake service: it is assumed to run, and can be removed.
     const config = join(base, "claude");
     writeTranscript(join(config, "projects", "fixture"), TECH);
     const assumed = cliAt(root, base, { CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH });
@@ -570,7 +570,7 @@ describe("one session per harness", () => {
 
   it("refuses a second session while the first runs", async () => {
     const { layout, stranger } = setup();
-    await runningServer(layout, KIT);
+    await runningClient(layout, KIT);
     const before = readRegistry(layout);
     expect((await stranger("session", "join", KIT)).err).toMatch(
       /"session-running","reason":"art-kit \(claude\) is the session of the role, /u,

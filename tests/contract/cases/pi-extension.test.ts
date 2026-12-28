@@ -1,5 +1,5 @@
-// The Pi extension as Pi loads it, with this process standing in for Pi: each session start starts
-// the built CLI's `wake stream`, a wake reaches the session as a user message, `/new` keeps the
+// The Pi extension as Pi loads it, with this process standing in for Pi: each session start
+// connects to the wake service, a wake reaches the session as a user message, `/new` keeps the
 // role session and a fork does not.
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import coordinationKit from "../../../extensions/pi.ts";
-import { CLI, FAST_POLLS } from "../lib/adapter.ts";
+import { CLI, wakeService } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
@@ -85,7 +85,8 @@ describe("Pi extension", () => {
   it("relays wakes and follows /new but not a fork", async () => {
     const ws = workspace();
     vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
-    vi.stubEnv("NODE_OPTIONS", FAST_POLLS);
+    vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", ws.baseEnv().COORDINATION_KIT_SERVICE_SOCKET);
+    wakeService(ws);
     const address = `${ws.game}/tech`;
     cli(ws, ["session", "join", address, "--harness", "pi", "--conversation", FIRST]);
     const first = new Pi(ws, FIRST);

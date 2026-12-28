@@ -78,35 +78,6 @@ export function messageWake(store: Reader, id: string): MessageWakeView {
   return evidence(withAttempt(store, latestLink(store, id)));
 }
 
-/**
- * A session whose latest wake was refused because its wake server runs code no longer installed.
- */
-export interface StaleServer {
-  readonly session: string;
-  readonly address: string;
-  readonly wake: string;
-  readonly at: string;
-}
-
-export function staleServers(store: Reader): StaleServer[] {
-  const latest = new Map<string, ProjectionRow>();
-  for (const row of store.index.rows("wakes")) {
-    const session = row.session as string | null;
-    if (session != null && Number(row.seq) > Number(latest.get(session)?.seq ?? 0)) {
-      latest.set(session, row);
-    }
-  }
-  return [...latest.values()]
-    .filter(({ detail, outcome }) => outcome === "refused" && detail === "wake-server-stale")
-    .map((row) => ({
-      address: row.address as string,
-      at: String(row.completed_at ?? row.at),
-      session: row.session as string,
-      wake: row.id as string,
-    }))
-    .sort((left, right) => left.session.localeCompare(right.session));
-}
-
 export function unreadMessages(store: Reader, address: string | null): UnreadMessage[] {
   const unread = waitingRows(store, address, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));

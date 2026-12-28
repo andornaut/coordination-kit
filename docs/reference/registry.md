@@ -29,8 +29,8 @@
 
 `clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, a
 Vibe session by a `clear` start, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
-was launched with after `/clear`, so a wake server whose launch ID is the session's conversation or
-in this list serves that session. `codexResetFrom` records proven Codex reset predecessors from
+was launched with after `/clear`, so a connection whose launch ID is the session's conversation or
+in this list is of that session. `codexResetFrom` records proven Codex reset predecessors from
 [session observe](commands.md#session-observe) the same way; its last entry proves the source of an
 exact retry.
 
@@ -45,8 +45,8 @@ Only these write the registry:
   to `clearedFrom`.
 - A Vibe `clear` start moves the session its previous marker names and appends the old ID to
   `clearedFrom`.
-- A Pi `/new` moves the session whose wake relay runs in the same Pi process, proven by its
-  recorded frontend, and appends the old ID to `clearedFrom`; see [wake stream](commands.md#wake-stream).
+- A Pi `/new` moves the session whose recorded [connection](messages.md#connection-file) is of the same Pi process,
+  and appends the old ID to `clearedFrom`; see [wake next](commands.md#wake-next).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.
 - [`session remove`](commands.md#session-remove) removes a session.
 - [`session lead`](commands.md#session-lead) moves a session before the others of its role, which makes it the lead.

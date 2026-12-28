@@ -5,7 +5,7 @@ read-when: You change commands, configuration, exports, docs, module layout, tes
 
 ## Current state
 
-The package ships the `coordination-kit` CLI as `dist/cli.js`, plus the Pi extension and the Pi Roam
+The package ships the `coordination-kit` CLI as `dist/cli.js`, Claude's connector as `dist/connect.js`, the Pi extension and the Pi Roam
 plugin. Delivery Kit builds on this kit through its CLI. The Pi Roam plugin installs from
 `git:github.com/andornaut/coordination-kit@vX.Y.Z` and requires each workspace's pinned `dist/cli.js`, with no bundled
 fallback. [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) gives the release-tag procedure. `src/` is
@@ -46,7 +46,7 @@ layered; see [source layers](../design/architecture.md#source-layers).
 - A Boolean that can be omitted should default to `false`, in options, configuration and code. Where the other default is
   wanted, it takes a positive name for the other state, or becomes an enum (ck-0233, ck-0234,
   [simplification policy](../design/simplification.md#trust-and-metadata)).
-- Commands print text by default and JSON with `--format json`, except `help`, `wake serve`, `wake stream`
+- Commands print text by default and JSON with `--format json`, except `help`, `wake next`, `service unit`
   and `harness extension`, which print one format (ck-0259). A closed stdout pipe keeps the exit
   result and prints no stack trace (ck-0130).
 - Library code takes the clock, environment and host name as explicit parameters or context fields

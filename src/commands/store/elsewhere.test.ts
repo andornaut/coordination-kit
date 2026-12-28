@@ -3,14 +3,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningClient } from "../../adapters/claude/testFixture.ts";
 import { readWakeFile, wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { ELSEWHERE, OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
+import { rememberWorkspace } from "../../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { scratchDirectory, writeFixtureJson, writeUserConfig } from "../../core/testFixtures.ts";
+import { scratchDirectory, writeFixtureJson } from "../../core/testFixtures.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
 import { storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, runCli, textAt } from "../../testCli.ts";
@@ -34,15 +35,24 @@ function workspace(parent: string, name: string) {
   });
   const layout = loadLayout(root);
   registerSessions(layout, [{ address: "depot/desk", conversation: DESK }]);
+  rememberWorkspace(root);
   return { layout, root };
 }
 
-/** Two workspaces that the user's configuration covers, and a folder that is in neither. */
+/** Forget every workspace but `roots`. */
+function known(...roots: string[]) {
+  vi.stubEnv("XDG_STATE_HOME", scratchDirectory("user-state-"));
+  for (const root of roots) {
+    rememberWorkspace(root);
+  }
+}
+
+/** Two workspaces that the user has used, and a folder that is in neither. */
 function workspaces() {
   const here = storeFixture();
+  known(realpathSync(here.root));
   const parent = realpathSync(scratchDirectory("coordination-kit-parent-"));
   const there = workspace(parent, "there");
-  writeUserConfig({ trustedParents: [here.base, parent] });
   const outside = realpathSync(scratchDirectory("coordination-kit-outside-"));
   return { here, hereRoot: realpathSync(here.root), outside, parent, there };
 }
@@ -52,7 +62,7 @@ const sent = (...rest: string[]) => ["msg", "send", ...rest, "--body", "Ready."]
 describe("msg send to another workspace", () => {
   it("delivers between two workspaces, and the printed reply reaches the sender", async () => {
     const { here, hereRoot, there } = workspaces();
-    await runningServer(there.layout, "depot-desk");
+    await runningClient(there.layout, "depot-desk");
     const tech = cliAt(here.root, here.base, claude(TECH));
     const first = await tech(...sent("--to", "depot", "--key", "k"));
     expect(first.code, first.err).toBe(EXIT_OK);
@@ -89,9 +99,9 @@ describe("msg send to another workspace", () => {
   });
 
   it("names the root in the reply when the sender's address does not find it", async () => {
-    const { here, hereRoot, parent, there } = workspaces();
+    const { here, hereRoot, there } = workspaces();
     await cliAt(here.root, here.base, claude(TECH))(...sent("--to", "depot"));
-    writeUserConfig({ trustedParents: [parent] });
+    known(there.root);
     expect(await textAt(there.root, there.root, claude(DESK))("msg", "list")).toContain(
       `\nReply, with --root ${hereRoot}: msg send --to ${TECH_ADDRESS} --harness claude --body TEXT\n`,
     );
@@ -128,9 +138,7 @@ describe("msg send to another workspace", () => {
     expect((await shell(...sent("--to", "nobody"))).err).toBe(
       `${JSON.stringify({
         error: "recipient-unknown",
-        reason:
-          "no workspace below the trustedParents of your configuration has a project nobody; " +
-          "name the workspace with --root",
+        reason: "no workspace that this user has used has a project nobody; name it with --root",
       })}\n`,
     );
     expect((await shell(...sent("--to", "depot/none"))).err).toContain("recipient-unknown");
@@ -232,9 +240,7 @@ describe("a command without --root", () => {
     const show = await runCli(outside, { HOME }, ["work", "history", "depot:dp-0001"]);
     expect(show.err).not.toContain("coordination-kit.json");
     const nowhere = await runCli(outside, { HOME }, ["session", "list", "nobody"]);
-    expect(nowhere.err).toContain(
-      "has a project nobody; name the workspace with --root (project-unknown)",
-    );
+    expect(nowhere.err).toContain("has a project nobody; name it with --root (project-unknown)");
     // The own project wins, and a root that is given is the only one.
     writeFixtureJson(join(there.root, "coordination-kit.json"), {
       projects: { "game-coordinator": { path: "." } },

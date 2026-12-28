@@ -18,6 +18,7 @@ import { collectStatus, selectedRoles, type StatusReport } from "../status/colle
 import { statusSessions } from "../status/sessions.ts";
 import { verbFamily } from "./args.ts";
 import { coordinationOf } from "./launch/coordination.ts";
+import { serviceProblems } from "./service.ts";
 import { sessionChecks } from "./sessionCheck.ts";
 import { statusText } from "./statusText.ts";
 
@@ -131,7 +132,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
         coordination: coordinationOf(io, root),
       };
       // Both wait on other processes. Git, which blocks this one, comes after them.
-      const [checks, seen] = await Promise.all([
+      const [checks, seen, service] = await Promise.all([
         read(() => sessionChecks(io.env, layout, records), "session-check-unavailable", {
           problems: [],
           sessions: [],
@@ -142,10 +143,15 @@ export function statusCommand(system: SystemPorts = {}): Handler {
           "session-panes-unavailable",
           UNOBSERVED,
         ),
+        serviceProblems(records),
       ]);
       const collected = collectStatus(localGit(io.env), layout, addresses, {
         deliveries: seen.deliveries,
-        problems: [...checks.problems.filter((found) => !noCodexServer(found)), ...seen.problems],
+        problems: [
+          ...service,
+          ...checks.problems.filter((found) => !noCodexServer(found)),
+          ...seen.problems,
+        ],
         runner: seen.runner,
         sessions: statusSessions(
           members.map(({ lead, record }) => ({ ...facts(record), lead })),

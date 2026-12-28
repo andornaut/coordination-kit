@@ -1,29 +1,14 @@
-// `wake stream` and `harness extension`, for the harnesses whose own code relays wakes: the Pi
-// extension and the Pi Roam plugin, which the package ships, start `wake stream` for their
-// session and pass each line it prints to the session.
-import { type FrontendProcess, processFrontend } from "../../adapters/shared/process.ts";
-import { wakeText } from "../../adapters/shared/wakeFile.ts";
-import { command } from "../../core/cli/command.ts";
+// `harness extension`, for the harnesses whose own code connects their sessions to the wake service:
+// the Pi extension and the Pi Roam plugin, which the package ships.
 import { EXIT_OK, type Io } from "../../core/cli/io.ts";
-import { VERSION } from "../../core/cli/version.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
-import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
-import { errorMessage } from "../../core/errors.ts";
-import { sessionWithConversation } from "../../registry/sessions.ts";
-import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
-import { StoreError } from "../../store/types.ts";
-import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";
+import { fail, parseOptions, wellFormed } from "../args.ts";
 import { SPECS } from "../spec.ts";
-import { storeContext } from "../store/context.ts";
 import { extensionPath, RELAY_HARNESSES, type RelayHarness } from "./extension.ts";
-import { type AskWaiting, type SessionWatch, watchSession, writeStdoutLine } from "./watch.ts";
 
-const POLL_MS = 2000;
-
-function relayHarness(value: string, name = "HARNESS"): RelayHarness {
+function relayHarness(value: string): RelayHarness {
   const relays: readonly string[] = RELAY_HARNESSES;
   return wellFormed(
-    name,
+    "HARNESS",
     value,
     (harness) => relays.includes(harness),
     RELAY_HARNESSES.join(" or "),
@@ -39,128 +24,4 @@ export function harnessExtension(io: Io, _root: string, args: string[]): number 
   } catch (error) {
     return fail(io, error, "harness extension");
   }
-}
-
-interface StreamOptions {
-  /** The relay's input, whose end ends the server; defaults to stdin. */
-  readonly input?: NodeJS.ReadableStream;
-  /** Writes one line; defaults to a synchronous write to stdout. */
-  readonly write?: (line: string) => void;
-  /** Milliseconds since the epoch, for `startedAt`; defaults to `Date.now`. */
-  readonly now?: () => number;
-  /** The Pi process; defaults to the parent process. */
-  readonly frontendPid?: number;
-  /** Milliseconds between polls of the wake file; defaults to two seconds. */
-  readonly pollMs?: number;
-  /** The senders of the waiting messages; defaults to a child process of the CLI. */
-  readonly waiting?: AskWaiting;
-}
-
-/**
- * `wake stream --harness pi|pi-roam --conversation ID [--from ID...]`: print `{"seq","text"}` for
- * each wake of the session that has the conversation, under the workspace wake pause, until the
- * input ends. A Pi server records its parent as the session's frontend; with `--from`, the
- * conversations the Pi process left by `/new`, it first moves the session the same frontend
- * showed.
- */
-export async function wakeStream(
-  io: Io,
-  root: string,
-  args: string[],
-  options: StreamOptions = {},
-): Promise<number> {
-  let harness: RelayHarness;
-  let launch: string;
-  let from: readonly string[];
-  let frontend: FrontendProcess | undefined;
-  try {
-    const { values } = parseOptions(SPECS["wake stream"].options, args);
-    harness = relayHarness(required(values, "harness"), "--harness");
-    launch = conversationId("--conversation", required(values, "conversation"));
-    from = ((values.from as string[] | undefined) ?? []).map((id) => conversationId("--from", id));
-    if (harness !== "pi" && from.length > 0) {
-      throw new Usage("--from is only for pi");
-    }
-    if (harness === "pi") {
-      frontend = processFrontend(options.frontendPid ?? process.ppid) ?? undefined;
-      if (frontend === undefined) {
-        throw new StoreError("frontend-unavailable");
-      }
-    }
-  } catch (error) {
-    return fail(io, error, "wake stream");
-  }
-  if (from.length > 0) {
-    try {
-      await storeFrontendRebind(storeContext(io, root), {
-        from,
-        frontend: frontend!,
-        to: launch,
-        version: VERSION,
-      });
-    } catch (error) {
-      // The session stays on its earlier conversation; this server waits for a join of its own.
-      io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    }
-  }
-  const watch = watchSession(io, root, {
-    find: (registry, known) => sessionWithConversation(registry, harness, known),
-    ...(frontend === undefined ? {} : { frontend }),
-    launch,
-    ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.waiting === undefined ? {} : { waiting: options.waiting }),
-  });
-  const listCommand = command(io.entry, root, "msg list");
-  const write = options.write ?? writeStdoutLine;
-  const code = await relay(
-    watch,
-    options.pollMs ?? POLL_MS,
-    (seq, senders) =>
-      withWorkspaceWake(loadLayout(root), () => {
-        write(`${JSON.stringify({ seq, text: wakeText(listCommand, senders) })}\n`);
-        return true;
-      }) === true,
-    options.input ?? process.stdin,
-  );
-  watch.close();
-  return code;
-}
-
-/** Poll until `input` ends (exit 0) or a write fails (exit 1). */
-function relay(
-  watch: SessionWatch,
-  pollMs: number,
-  publish: (seq: number, senders: readonly string[]) => boolean,
-  input: NodeJS.ReadableStream,
-): Promise<number> {
-  return new Promise((done) => {
-    let finished = false;
-    const finish = (code: number): void => {
-      if (!finished) {
-        finished = true;
-        clearInterval(timer);
-        input.removeAllListeners("data");
-        input.pause();
-        (input as { destroy?: () => void }).destroy?.();
-        done(code);
-      }
-    };
-    const drain = (): void => {
-      try {
-        watch.wake.poll((wake, senders) => publish(wake.seq, senders));
-      } catch {
-        finish(1);
-      }
-    };
-    const timer = setInterval(() => {
-      watch.replace?.();
-      drain();
-    }, pollMs);
-    // The input carries nothing; reading it shows when the relay stops.
-    input.on("data", () => undefined);
-    input.once("end", () => finish(0));
-    input.once("close", () => finish(0));
-    input.once("error", () => finish(1));
-    drain();
-  });
 }

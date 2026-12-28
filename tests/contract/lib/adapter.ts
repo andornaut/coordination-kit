@@ -4,7 +4,9 @@
 // replaces the Codex adapter's socket, and PATH supplies fake tools.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+
+import { onTestFinished } from "vitest";
 
 import { KIT_ROOT, type Workspace } from "./workspace.ts";
 
@@ -12,9 +14,6 @@ export const CLI = join(KIT_ROOT, "dist", "cli.js");
 if (!existsSync(CLI)) {
   throw new Error("dist/cli.js is not built: run npm run build first");
 }
-
-/** NODE_OPTIONS for a process that polls for wakes: its polls are 50 ms apart. */
-export const FAST_POLLS = `--no-experimental-sqlite --import ${new URL("fast-polls.mjs", import.meta.url).href}`;
 
 /** The least real time any condition wait allows; virtual-time conditions usually end sooner. */
 const WAIT_CEILING_MS = 120_000;
@@ -46,9 +45,7 @@ export function projectCommand(ws: Workspace, words: string[]): Command {
   };
 }
 
-/**
- * The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`.
- */
+/** The connector to the wake service, launched by the Claude session `conversation`. */
 export function channel(
   ws: Workspace,
   conversation: string,
@@ -56,13 +53,11 @@ export function channel(
   cli: string = CLI,
 ): Command {
   return {
-    argv: [process.execPath, cli, "wake", "serve", ...args],
+    argv: [process.execPath, join(dirname(cli), "connect.js"), ws.coordinator, ...args],
     cwd: ws.coordinator,
     env: {
       ...ws.baseEnv(),
       CLAUDE_CODE_SESSION_ID: conversation,
-      COORDINATION_KIT_ROOT: ws.coordinator,
-      NODE_OPTIONS: FAST_POLLS,
     },
   };
 }
@@ -152,4 +147,20 @@ export function start(command: Command): Resident {
       return result;
     },
   };
+}
+
+const services = new WeakSet<Workspace>();
+
+/** The workspace's own wake service, started once and stopped when the test ends. */
+export function wakeService(ws: Workspace): void {
+  if (services.has(ws)) return;
+  services.add(ws);
+  const service = start({
+    argv: [process.execPath, CLI, "service", "run"],
+    cwd: ws.coordinator,
+    env: ws.baseEnv(),
+  });
+  onTestFinished(async () => {
+    await service.stop();
+  });
 }

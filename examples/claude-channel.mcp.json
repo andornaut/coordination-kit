@@ -3,11 +3,8 @@
     "coordination-kit": {
       "command": "node",
       "args": [
-        "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
-        "--root",
-        "/absolute/path/to/workspace",
-        "wake",
-        "serve"
+        "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/connect.js",
+        "/absolute/path/to/workspace"
       ]
     }
   }

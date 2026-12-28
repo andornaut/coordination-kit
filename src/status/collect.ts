@@ -1,6 +1,6 @@
 // The `status` report: what waits for the user or a role, the sessions, the work of each project
 // and what could not be read. What the launch layer and Delivery Kit show comes in as data.
-import { resolveTargetList, sessionArgs, sessionLabel, splitAddress } from "../core/address.ts";
+import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
 import { type Layout, roleAddresses, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
@@ -20,7 +20,6 @@ export interface Attention {
   readonly store: StoreWorkSnapshot["state"];
   readonly pendingQuestions: readonly QuestionView[] | null;
   readonly unread: readonly UnreadMessage[] | null;
-  readonly staleServers: StoreWorkSnapshot["staleServers"];
 }
 
 /** What the runner does; the launch layer adds its own fields. */
@@ -93,21 +92,19 @@ function scopeOf(layout: Layout, roles: readonly string[]): (address: string) =>
   };
 }
 
-/** The pending questions, unread messages and stale wake servers of `roles`. */
+/** The pending questions and unread messages of `roles`. */
 export function readAttention(
   layout: Layout,
   roles: readonly string[],
   storeWork: StoreWorkSnapshot = readStoreWork(layout),
 ): Attention {
-  const { questions, staleServers, state, unread } = storeWork;
+  const { questions, state, unread } = storeWork;
   const inScope = scopeOf(layout, roles);
   const read = state.status !== "unavailable";
   return {
     pendingQuestions: read
       ? questions.filter(({ address, state: at }) => at === "pending" && inScope(address))
       : null,
-    // A role no longer configured has no wake server to restart.
-    staleServers: staleServers.filter(({ address }) => roles.includes(address)),
     store: state,
     unread: read ? unread.filter(({ to }) => inScope(to)) : null,
   };
@@ -122,7 +119,7 @@ export function collectStatus(
 ): StatusReport {
   const roles = selectedRoles(layout, addresses);
   const storeWork = readStoreWork(layout);
-  const { staleServers, ...attention } = readAttention(layout, roles, storeWork);
+  const attention = readAttention(layout, roles, storeWork);
   const projects = new Set(roles.map((address) => splitAddress(address).project));
   const inventory = collectInventory(git, layout.root, { projects, storeWork });
   const { unread, work } = readProjectWork(git, inventory, parts.deliveries);
@@ -137,15 +134,6 @@ export function collectStatus(
         ]
       : []),
     ...parts.problems,
-    ...parts.sessions
-      .filter(({ name }) => staleServers.some(({ session }) => session === name))
-      .map((session) => ({
-        code: "wake-server-stale",
-        message:
-          "its wake server runs a version of the kit that is no longer installed. " +
-          `Reconnect /mcp in the session, or run session restart ${sessionArgs(session)}`,
-        subject: sessionLabel(session),
-      })),
     ...unread.map(({ project, reason }) => ({
       code: "work-unavailable",
       message: `its work could not be read: ${reason}`,

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
+import { runningClient } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import type { Layout } from "../core/configuration/layout.ts";
@@ -59,7 +59,7 @@ it("keeps wakes paused when the store cannot be opened", async () => {
 
 it("wakes the sessions that have messages waiting when wakes resume", async () => {
   const { layout, operator } = setup();
-  await runningServer(layout, "archie-tech");
+  await runningClient(layout, "archie-tech");
   expect((await operator("wake", "pause")).json).toMatchObject({ paused: true });
   // A message sent while wakes pause waits with no wake.
   store(layout, "00000000-0000-4000-8000-000000000001");

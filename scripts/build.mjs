@@ -23,15 +23,22 @@ const OUTPUT = {
   target: "node24",
 };
 
-await build({
-  ...COMMON,
-  build: {
-    ...OUTPUT,
-    emptyOutDir: true,
-    rolldownOptions: {
-      output: { codeSplitting: false, entryFileNames: "cli.js", format: "es" },
+for (const [entry, name] of [
+  ["src/bin.ts", "cli.js"],
+  // A process per Claude session runs this one, so it holds only what it needs.
+  ["src/connect.ts", "connect.js"],
+]) {
+  // eslint-disable-next-line no-await-in-loop -- the first build empties the folder
+  await build({
+    ...COMMON,
+    build: {
+      ...OUTPUT,
+      emptyOutDir: name === "cli.js",
+      rolldownOptions: {
+        output: { codeSplitting: false, entryFileNames: name, format: "es" },
+      },
+      ssr: entry,
     },
-    ssr: "src/bin.ts",
-  },
-});
+  });
+}
 chmodSync("dist/cli.js", 0o755);

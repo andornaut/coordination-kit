@@ -74,6 +74,7 @@ launch/        tmux, processes, trust, startup instructions, groups, the runner
 adapters/      Claude, Codex, Vibe and forge transports, wake files
 workfiles/     the work-file convention and its checks
 registry/      sessions, locked updates, resolution
+service/       the wake service, which knows no sessions or messages
 core/          configuration, addresses, files, locks, Git reads
 ```
 
@@ -197,7 +198,7 @@ file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`
 
 Pi Roam runs its sessions in the workers of a background server, so they have no window. The kit reaches the
 server through the private socket of [its plugin](../guides/run-sessions.md#set-up-pi-roam), which creates,
-lists, names, archives and restores sessions of every workspace. Socket `list`, not the wake relay, determines
+lists, names, archives and restores sessions of every workspace. Socket `list`, not the connection to the wake service, determines
 liveness: `idle` and `working` are live, including an idle session whose worker is not running, because the next
 message starts that. `archived` is stopped, while `missing`, an unknown state or an unreadable reply is blocked.
 Stopping archives a session, and a missing session is not replaced.
@@ -260,8 +261,8 @@ ones.
 
 ### Wakes
 
-Each Claude frontend gets its [wake server](messages.md) through the launch configuration. The server announces
-an outstanding wake when it starts, which would start a turn with the root's instructions and permissions in a
+Each Claude frontend gets its [connector](../reference/messages.md#claude-connector) through the launch configuration. The
+[wake service](../reference/service.md) announces an outstanding wake when it connects, which would start a turn with the root's instructions and permissions in a
 session that has yet to move. So the configuration passes `--hold-in` with the root and the group directory, and
 wakes wait while the session is in one of them.
 

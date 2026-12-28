@@ -1,0 +1,97 @@
+# Wake service
+
+One service per user wakes the Claude, Pi and Pi Roam sessions of every workspace on a machine. Only wakes need it:
+every command works without it, and messages wait in the store. A wake that comes while it is stopped is announced when
+it returns. Codex sessions are woken through their app server, without the service.
+
+[`service run`](commands.md#service-run) is the service, [`service unit`](commands.md#service-unit) prints a systemd unit
+for it and [`service show`](commands.md#service-show) tells whether it runs. To install it, see
+[Run the wake service](../guides/getting-started.md#run-the-wake-service).
+
+## Division of work
+
+The service knows no workspace, session or message. A client connects, names a command and stays connected; the service
+runs the command when there may be something to announce and passes on what it prints. The command is
+[`wake next`](commands.md#wake-next) of the kit that the session's workspace pins, so:
+
+- a new release in a workspace applies at the next run, without a restart of the service or a session;
+- one service serves workspaces with different releases of the kit;
+- a change to messages, sessions or stores does not touch the service.
+
+| Client                                                                               | Connections                 |
+| ------------------------------------------------------------------------------------ | --------------------------- |
+| `dist/connect.js`, the [connector](messages.md#claude-connector) of a Claude session | One                         |
+| The [Pi extension](messages.md#pi-and-pi-roam), in the Pi process                    | One for the current session |
+| The [Pi Roam plugin](messages.md#pi-and-pi-roam), in the Pi Roam server              | One for each session        |
+
+## Compatibility
+
+The protocol has a number of its own, apart from the version of the kit. It covers every line on the socket and what a
+command reads and prints. Any change to them is a new number, and a release may speak several. The service and a client
+use the highest number that both speak.
+
+Without a common number the client sends nothing. Then each wake is `refused` with `wake-service-incompatible`, and
+`status` and [`service show`](commands.md#service-show) report the protocols of both sides. Install the newer release for the service and restart
+it.
+
+`service show` compares the service with the kit that runs the command. Run it with each workspace's own copy to compare
+that one.
+
+| Protocol | Spoken since |
+| -------- | ------------ |
+| 1        | 0.43.0       |
+
+## Socket
+
+The service listens at `$XDG_RUNTIME_DIR/coordination-kit/service.sock`, or below `/run/user/UID` without that variable,
+with mode `0600`. `COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with
+`service-running`; the socket of a service that crashed is replaced.
+
+A client that cannot connect or loses its connection tries again after 1 second, doubling to 30 seconds.
+
+## Protocol 1
+
+Each side sends JSON objects, one per line of at most 1 MiB. A line that is no object, or that the service does not
+know, ends the connection.
+
+The service sends the greeting first, on every connection. Its three fields are the same in every protocol:
+
+```json
+{ "protocols": [1], "service": "coordination-kit", "version": "0.43.0" }
+```
+
+A client then sends one request.
+
+| Request                                                   | Answer                                                         |
+| --------------------------------------------------------- | -------------------------------------------------------------- |
+| `{"protocol": 1, "status": true}`                         | `{"pid": N, "startedAt": "ISO", "subscriptions": N}`           |
+| `{"protocol": 1, "subscribe": {"command", "cwd", "env"}}` | A line `{"seq": N, "text": TEXT}` for each notice, as it comes |
+
+`command` is the program and its arguments, `cwd` an absolute path and `env` the whole environment of the command. The
+clients of the kit pass only folders, the search path and the language.
+
+### Runs
+
+The service runs the command of a subscription, one run at a time, with one JSON object on its standard input:
+
+```json
+{ "event": "open", "id": "UUID", "state": null }
+```
+
+`event` is `open` for the first run, `change` for later ones and `close` for the last, after the client has left. `id`
+names the subscription. `state` is what the last run returned, `null` at first; the service does not read it. The command
+prints one object and exits 0:
+
+```json
+{ "state": {}, "notices": [], "watch": ["/absolute/path"], "after": 300000 }
+```
+
+| Field     | Meaning                                                        |
+| --------- | -------------------------------------------------------------- |
+| `state`   | For the next run.                                              |
+| `notices` | Sent to the client in order.                                   |
+| `watch`   | The files whose next change starts a run. They need not exist. |
+| `after`   | Optional: milliseconds after which a run starts in any case.   |
+
+A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to 10
+minutes. The service compares every watched file each 30 seconds, which finds a change that the kernel did not report.

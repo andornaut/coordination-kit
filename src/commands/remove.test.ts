@@ -1,20 +1,17 @@
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { runningClient } from "../adapters/claude/testFixture.ts";
 import type { RpcClient } from "../adapters/codex/rpc.ts";
-import { wakeFilePath, wakeServerPath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
-import {
-  readWakeServerStatus,
-  wakeServerLive,
-  writeWakeServerStatus,
-} from "../adapters/shared/wakeServer.ts";
+import { connectionLive, writeConnection } from "../adapters/shared/connection.ts";
+import type { FrontendProcess } from "../adapters/shared/process.ts";
+import { connectionPath, wakeFilePath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
-import { TEST_CLOCK, TEST_NOW } from "../core/testFixtures.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/testStore.ts";
@@ -22,22 +19,6 @@ import { DetailedStoreError } from "../store/types.ts";
 import { cliAt, refusalLine } from "../testCli.ts";
 import { ADDRESSES, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { removeProject } from "./remove.ts";
-
-const procRead = vi.hoisted(() => ({ error: null as NodeJS.ErrnoException | null }));
-
-// Inject a /proc read failure while every other filesystem read keeps its real implementation.
-vi.mock("node:fs", async (original) => {
-  const actual = await original<typeof import("node:fs")>();
-  return {
-    ...actual,
-    readFileSync: (path: unknown, ...args: unknown[]) => {
-      if (procRead.error !== null && String(path).startsWith("/proc/")) {
-        throw procRead.error;
-      }
-      return Reflect.apply(actual.readFileSync, actual, [path, ...args]);
-    },
-  };
-});
 
 function cli(root: string, session?: string) {
   return cliAt(root, root, {
@@ -75,36 +56,19 @@ function work(repository: string, id: string, owner: string, finished: boolean) 
 
 const TECH_SESSION = "sample-tech";
 
-/** A sleeping Node process run as `node SCRIPT wake serve`, killed when the test ends. */
-function server(directory: string) {
-  const script = join(directory, "server.mjs");
-  writeFileSync(script, "setInterval(() => {}, 1000);\n");
-  const child = spawn(process.execPath, [script, "wake", "serve"], { stdio: "ignore" });
-  onTestFinished(() => {
-    child.kill("SIGKILL");
-  });
-  return { argv: [process.execPath, script, "wake", "serve"], child, script };
-}
-
-function serve(layout: Layout, session: string, pid: number, argv: string[]) {
-  writeWakeServerStatus(layout, {
-    argv,
-    conversation: GAMEPLAY,
+/** Record the process `client` as the holder of the session's connection. */
+function connect(layout: Layout, session: string, client: FrontendProcess) {
+  writeConnection(layout, {
     address: `${GAME}/gameplay`,
-    distSha256: "0".repeat(64),
-    pid,
-    schema: 4,
+    client,
+    conversation: GAMEPLAY,
+    id: "client",
+    schema: 1,
     session,
-    startedAt: TEST_NOW,
-    version: "0.0.0",
   });
 }
 
-async function started(child: ReturnType<typeof spawn>) {
-  await new Promise<void>((resolve) => {
-    child.once("spawn", () => resolve());
-  });
-}
+const GONE: FrontendProcess = { cwd: "/", pid: Number.MAX_SAFE_INTEGER, startTime: "1" };
 
 describe("project remove", () => {
   it("removes the project, keeps its history readable and leaves out its work records", async () => {
@@ -127,7 +91,7 @@ describe("project remove", () => {
       "Done.",
     );
     expect(sent.code, sent.err).toBe(EXIT_OK);
-    serve(layout, TECH_SESSION, 1, ["/nonexistent/node", "/nonexistent/cli.js", "wake", "serve"]);
+    connect(layout, TECH_SESSION, GONE);
     writeWakeFile(layout, { count: 1, session: TECH_SESSION });
     const closedIds = async () =>
       (
@@ -153,7 +117,7 @@ describe("project remove", () => {
       roles: [ADDRESSES.art, ADDRESSES.tech],
       open: [],
       registry: { revision: 2 },
-      removed: [wakeServerPath(layout, TECH_SESSION), wake, wake.replace(/\.json$/u, ".lock")],
+      removed: [connectionPath(layout, TECH_SESSION), wake, wake.replace(/\.json$/u, ".lock")],
       schema: 2,
     });
     const configured = JSON.parse(readFileSync(layout.configFile, "utf8"));
@@ -328,10 +292,8 @@ describe("project remove with work open", () => {
 
   it("refuses while a session of the project runs and changes nothing", async () => {
     const fixture = claudeFixture();
-    const { base, layout, root } = fixture;
-    const { argv, child } = server(base);
-    await started(child);
-    serve(layout, "archie-gameplay", child.pid!, argv);
+    const { layout, root } = fixture;
+    await runningClient(layout, "archie-gameplay");
     const before = {
       config: readFileSync(layout.configFile, "utf8"),
       registry: readRegistry(layout),
@@ -358,7 +320,7 @@ describe("project remove with work open", () => {
 
   it("gives generalized recovery advice for an unknown Claude wake state", async () => {
     const { layout, root } = claudeFixture();
-    const path = wakeServerPath(layout, "archie-gameplay");
+    const path = connectionPath(layout, "archie-gameplay");
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{");
     const before = {
@@ -429,72 +391,36 @@ describe("project remove with work open", () => {
   });
 });
 
-describe("wake server liveness", () => {
-  it("distinguishes confirmed absence from a malformed or unreadable status", () => {
+describe("connection liveness", () => {
+  it("distinguishes confirmed absence from a malformed or unreadable file", () => {
     const { layout } = storeFixture();
-    expect(wakeServerLive(layout, "archie-art")).toBe(false);
-    const malformed = wakeServerPath(layout, "archie-gameplay");
+    expect(connectionLive(layout, "archie-art")).toBe(false);
+    const malformed = connectionPath(layout, "archie-gameplay");
     mkdirSync(dirname(malformed), { recursive: true });
     writeFileSync(malformed, "{");
-    expect(wakeServerLive(layout, "archie-gameplay")).toBeNull();
-    serve(layout, "archie-gameplay", 0, []);
-    expect(wakeServerLive(layout, "archie-gameplay")).toBeNull();
-    mkdirSync(wakeServerPath(layout, "archie-tech"), { recursive: true });
-    expect(wakeServerLive(layout, "archie-tech")).toBeNull();
+    expect(connectionLive(layout, "archie-gameplay")).toBeNull();
+    connect(layout, "archie-gameplay", { ...GONE, pid: 0 });
+    expect(connectionLive(layout, "archie-gameplay")).toBeNull();
+    mkdirSync(connectionPath(layout, "archie-tech"), { recursive: true });
+    expect(connectionLive(layout, "archie-tech")).toBeNull();
+    symlinkSync("missing-target", connectionPath(layout, "archie-art"));
+    expect(connectionLive(layout, "archie-art")).toBeNull();
   });
 
-  it("treats a dangling status symlink as unknown, not as an absent file", () => {
+  it("holds while the recorded process runs and not for a reused PID or after it exits", async () => {
     const { layout } = storeFixture();
     const session = "archie-gameplay";
-    const path = wakeServerPath(layout, session);
-    mkdirSync(dirname(path), { recursive: true });
-    symlinkSync("missing-status-target", path);
-    expect(wakeServerLive(layout, session)).toBeNull();
-    expect(readWakeServerStatus(layout, session)).toBeNull();
-  });
-
-  it("distinguishes a proc read failure from confirmed absence", () => {
-    const { base, layout } = storeFixture();
-    const session = "archie-gameplay";
-    serve(layout, session, process.pid, [
-      process.execPath,
-      join(base, "server.mjs"),
-      "wake",
-      "serve",
-    ]);
-    try {
-      procRead.error = Object.assign(new Error("proc read failed"), { code: "EACCES" });
-      expect(wakeServerLive(layout, session)).toBeNull();
-      procRead.error = Object.assign(new Error("proc entry absent"), { code: "ENOENT" });
-      expect(wakeServerLive(layout, session)).toBe(false);
-    } finally {
-      procRead.error = null;
-    }
-  });
-
-  it("holds while the recorded server runs and not for a reused PID or after it exits", async () => {
-    const { base, layout } = storeFixture();
-    const { argv, child } = server(base);
-    await started(child);
-    const session = "archie-gameplay";
-    serve(layout, session, child.pid!, argv);
-    expect(wakeServerLive(layout, session)).toBe(true);
-    serve(layout, session, child.pid!, [
-      process.execPath,
-      join(base, "other.mjs"),
-      "wake",
-      "serve",
-    ]);
-    expect(wakeServerLive(layout, session)).toBe(false);
-    serve(layout, session, child.pid!, [...argv.slice(0, 3), "other"]);
-    expect(wakeServerLive(layout, session)).toBe(false);
-    serve(layout, session, child.pid!, argv);
+    const { child, connection } = await runningClient(layout, session);
+    expect(connectionLive(layout, session)).toBe(true);
+    connect(layout, session, { ...connection.client, startTime: "1" });
+    expect(connectionLive(layout, session)).toBe(false);
+    connect(layout, session, connection.client);
     const exited = new Promise((resolve) => {
       child.once("exit", resolve);
     });
     child.kill("SIGKILL");
     await exited;
-    expect(wakeServerLive(layout, session)).toBe(false);
+    expect(connectionLive(layout, session)).toBe(false);
   });
 });
 

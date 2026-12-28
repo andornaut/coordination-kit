@@ -51,7 +51,7 @@ plugin API (wk-0022). Session groups are in
   `pi-roam` controls that layer ([set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam)).
 - One server serves several workspaces, with one page and one sign-in. The plugin finds the workspace of each
   session from the session's folder, so nothing lists the workspaces (ck-0290,
-  [Pi wake relay](../reference/messages.md#pi-wake-relay)).
+  [Pi and Pi Roam](../reference/messages.md#pi-and-pi-roam)).
 - The sessions that the kit creates for a workspace share one Pi Roam project, as in the Claude and Codex apps. One that the
   kit makes opens in the root. Existing sessions, and those that the user moves, stay in the Pi Roam project that has them (ck-0300).
 - `session start`, `session restart` and `session join` set the configured model and effort in the Session defaults of

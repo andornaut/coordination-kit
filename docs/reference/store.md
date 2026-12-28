@@ -11,7 +11,7 @@ The journal is authoritative. Each root keeps one journal at `.coordination-kit/
 its primary checkout, whether it configures one project or many. Read-only commands leave a fresh
 checkout untouched. The first write creates the journal and refuses with `state-not-ignored` unless
 Git ignores `.coordination-kit/coordination/`; a first [session join](commands.md#session-join) checks this
-before it registers the session. Wake files and wake server files are in the
+before it registers the session. Wake files and connection files are in the
 [state directory](configuration.md#state). Projections are rebuilt
 in memory from committed events whenever the store opens. Events keep the names they recorded.
 Projections and event reads map former project IDs, addresses and session names through each later
@@ -185,7 +185,7 @@ it, once each, the lead first, with the role probed once for all of them. A mess
 to its addressee, the item's assignee or else the lead, when it is known to run or is a Codex
 session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
 addressee; a message taken by a session that has stopped is offered again. A Claude session
-without a wake server is only assumed to run: it keeps what it took, but a wake to it is `refused`
+without a connection to the wake service is only assumed to run: it keeps what it took, but a wake to it is `refused`
 with `manual-list-required`. A stopped session's wake, also that of one [archived in the Claude
 app](commands.md#archived-sessions), is `refused` with `session-not-running`.
 Neither counts toward the [failure streak](#wake-failure-reports), and the messages wait. While the
@@ -195,13 +195,9 @@ takes, less work notices no longer current. A command reports one wake: the firs
 the last attempted, else `none`. One adapter per harness delivers the wake:
 
 - Claude, Pi and Pi Roam: the session's [wake file](messages.md#wake-files) advances by one, and the
-  [wake server](messages.md#wake-channel) or [Pi relay](messages.md#pi-wake-relay)
-  serving the session announces it. When the session's
-  [wake server file](messages.md#channel-status-file) names a server that runs code other than the
-  package installed at its `dist/cli.js` (the version in the `package.json` beside it, or the
-  file's digest, differs), the wake is `refused` with `wake-server-stale` and the wake file is not
-  advanced, except in the first minute after an install for a server that
-  [replaces itself](messages.md#replacement-after-an-install).
+  [wake service](service.md) announces it. When the service does not answer, or has no protocol in common with the
+  kit, the wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`. The wake file has advanced
+  all the same, so the service announces it when it returns.
 - Codex: the claimed notice, sent once on the control socket, whose outcome the completion
   records. While a turn runs it is a `turn/steer`, which the agent sees at its next step. When the
   session is idle or Codex refuses the steer, as for a review or a compaction, it is a
@@ -217,8 +213,7 @@ the session, the next message wakes the new conversation. A wake to one session 
 nor covers another session's. An outstanding wake covers a later message
 for the session whose sender already sent one of the messages that wake was claimed or coalesced
 for.
-A message from any other sender, or any message while a Claude session's wake server is
-stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block
+A message from any other sender gets a new wake, which becomes the outstanding one. A generated work notice whose block
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
 1. The registry: a role with no running session (`session-not-running`) gets no wake. A registry
@@ -279,7 +274,7 @@ The recipient's own failed wakes are never reported to itself.
 `wake pause` waits for in-flight automatic wakes, then writes the marker
 `workspace-wakes-paused.json` in the state directory and `wake resume` removes it. [status](commands.md#status) reports the pause. While paused, messages still commit and recipients can
 read their messages, but new wakes are withheld as `workspace-wake-paused` and the
-[wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
+[wake service](messages.md#announcing-a-wake) announces nothing until `wake resume`. The pause preserves
 registry sessions. An unreadable marker reads as paused. Codex input accepted before the
 pause stays in the native queue.
 
@@ -390,9 +385,9 @@ count toward the wake failure streak. There is no native delivery attempt.
 ### Pi and Pi Roam harnesses
 
 Pi and Pi Roam sessions use the same registry, work and message records, and keep no markers. Their
-wakes are [wake files](messages.md#wake-files) that the [Pi wake relay](messages.md#pi-wake-relay)
-prints. A Pi relay's status file records the Pi process as `frontend`, `{pid, startTime, cwd}`,
-which proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`
+wakes are [wake files](messages.md#wake-files) that [their connections](messages.md#pi-and-pi-roam)
+to the wake service announce. A Pi session's [connection file](messages.md#connection-file) records the Pi process, which
+proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`
 and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam session store.
 
 ## Work records

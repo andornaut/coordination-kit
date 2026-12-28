@@ -1113,7 +1113,7 @@ test("a blocked session without a reason still gets one in its problem", () => {
   assert.equal(found!.message, "The session could not be verified. Inspect its pane");
 });
 
-test("a wake server configuration that cannot be written blocks only its session, before the join", async (t) => {
+test("a connector configuration that cannot be written blocks only its session, before the join", async (t) => {
   const { ck, root, run } = workspace(t, (dir) => [
     role("ada", { cwd: join(dir, "ada") }, { harness: "claude", conversation: id(1) }),
     role("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),

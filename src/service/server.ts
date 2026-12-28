@@ -1,0 +1,394 @@
+// The wake service: one process per user that wakes the sessions of every workspace. It runs the
+// command of each subscription, one run at a time, and never reads a workspace itself, so each
+// workspace's own kit decides what a wake is. extensions/pi-roam/service.ts defines the protocol.
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { chmodSync, type FSWatcher, mkdirSync, rmSync, statSync, watch } from "node:fs";
+import { connect, createServer, type Socket } from "node:net";
+import { basename, dirname, isAbsolute } from "node:path";
+
+import {
+  type Greeting,
+  MAX_LINE,
+  PROTOCOLS,
+  readLines,
+  type ServiceStatus,
+  type Subscription,
+} from "../../extensions/pi-roam/service.ts";
+import { isRecord } from "../core/validate.ts";
+
+/** What a run reads as its input. */
+interface RunInput {
+  readonly event: "open" | "change" | "close";
+  /** Names the subscription: a new one for each connection. */
+  readonly id: string;
+  /** What the last run returned, null at first. */
+  readonly state: unknown;
+}
+
+/** What a run prints. */
+interface RunOutput {
+  readonly state: unknown;
+  readonly notices: readonly unknown[];
+  /** The files whose next change runs the command again. They need not exist. */
+  readonly watch: readonly string[];
+  /** Milliseconds after which it runs again in any case. */
+  readonly after?: number;
+}
+
+const RUN_MS = 60_000;
+const RUNS = 4;
+const RETRY_MS = 5_000;
+const RETRY_MAX_MS = 10 * 60_000;
+/** Finds changes that the kernel did not report, as in a folder that did not exist. */
+const SWEEP_MS = 30_000;
+
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function subscriptionOf(value: unknown): Subscription | null {
+  return isRecord(value) &&
+    isStrings(value.command) &&
+    value.command.length > 0 &&
+    typeof value.cwd === "string" &&
+    isAbsolute(value.cwd) &&
+    isRecord(value.env) &&
+    Object.values(value.env).every((item) => typeof item === "string")
+    ? (value as unknown as Subscription)
+    : null;
+}
+
+function outputOf(text: string): RunOutput {
+  const value: unknown = JSON.parse(text);
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.notices) ||
+    !isStrings(value.watch) ||
+    !value.watch.every(isAbsolute) ||
+    (value.after !== undefined && !(Number.isSafeInteger(value.after) && Number(value.after) > 0))
+  ) {
+    throw new Error("the command printed no valid result");
+  }
+  return value as unknown as RunOutput;
+}
+
+/** Run the command of a subscription once. */
+function run({ command, cwd, env }: Subscription, input: RunInput): Promise<RunOutput> {
+  return new Promise((done, fail) => {
+    const child = spawn(command[0]!, command.slice(1), { cwd, env, timeout: RUN_MS });
+    let out = "";
+    let err = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      out += chunk;
+      if (out.length > MAX_LINE) {
+        child.kill();
+      }
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      err = (err + chunk).slice(0, 500);
+    });
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(`${JSON.stringify(input)}\n`);
+    child.on("error", fail);
+    child.on("close", (code, signal) => {
+      try {
+        if (code !== 0) {
+          throw new Error(`the command ended with ${signal ?? code}: ${err.trim()}`);
+        }
+        done(outputOf(out));
+      } catch (error) {
+        fail(error as Error);
+      }
+    });
+  });
+}
+
+/** What changes when the file at PATH is written, replaced, created or removed. */
+function signature(path: string): string {
+  try {
+    const { ctimeNs, ino, size } = statSync(path, { bigint: true });
+    return `${ino} ${size} ${ctimeNs}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Calls back when a watched file may have changed. One kernel watch serves each folder. */
+class Folders {
+  readonly #folders = new Map<string, { readonly users: Set<() => void>; watcher?: FSWatcher }>();
+
+  use(folder: string, changed: () => void): () => void {
+    const entry = this.#folders.get(folder) ?? { users: new Set() };
+    this.#folders.set(folder, entry);
+    entry.users.add(changed);
+    this.#watch(folder);
+    return () => {
+      entry.users.delete(changed);
+      if (entry.users.size === 0) {
+        entry.watcher?.close();
+        this.#folders.delete(folder);
+      }
+    };
+  }
+
+  /** Watch the folders that did not exist or were replaced, then have every user look. */
+  sweep(): void {
+    for (const [folder, { users }] of this.#folders) {
+      this.#watch(folder);
+      users.forEach((changed) => changed());
+    }
+  }
+
+  #watch(folder: string): void {
+    const entry = this.#folders.get(folder)!;
+    if (entry.watcher !== undefined) {
+      return;
+    }
+    const drop = (): void => {
+      entry.watcher?.close();
+      delete entry.watcher;
+    };
+    try {
+      entry.watcher = watch(folder, (event, name) => {
+        // The folder itself was moved or removed.
+        if (event === "rename" && name === basename(folder)) {
+          drop();
+        }
+        entry.users.forEach((changed) => changed());
+      });
+      entry.watcher.on("error", drop);
+    } catch {
+      // The sweep tries again.
+    }
+  }
+}
+
+/** At most RUNS commands at once; the others wait their turn. */
+class Turns {
+  #free = RUNS;
+  readonly #waiting: (() => void)[] = [];
+
+  async take<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#free === 0) {
+      await new Promise<void>((next) => {
+        this.#waiting.push(next);
+      });
+    } else {
+      this.#free -= 1;
+    }
+    try {
+      return await work();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next === undefined) {
+        this.#free += 1;
+      } else {
+        next();
+      }
+    }
+  }
+}
+
+interface Shared {
+  readonly folders: Folders;
+  readonly turns: Turns;
+  readonly log: (line: string) => void;
+  readonly retryMs: number;
+}
+
+/** Runs the command of one client until `close`, which gives it a last run. */
+function serve(
+  subscription: Subscription,
+  { folders, log, retryMs, turns }: Shared,
+  notify: (notice: unknown) => void,
+): { readonly close: () => Promise<void> } {
+  const id = randomUUID();
+  let state: unknown = null;
+  let event: RunInput["event"] = "open";
+  let failures = 0;
+  let closed = false;
+  let due = false;
+  let running: Promise<void> | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  /** The watched files with their signature before the last run that knew them. */
+  let seen = new Map<string, string>();
+  const uses = new Map<string, () => void>();
+
+  const look = (): void => {
+    if ([...seen].some(([path, before]) => signature(path) !== before)) {
+      start();
+    }
+  };
+  const follow = (paths: readonly string[]): boolean => {
+    const wanted = new Set(paths.map(dirname));
+    for (const [folder, release] of uses) {
+      if (!wanted.has(folder)) {
+        release();
+        uses.delete(folder);
+      }
+    }
+    for (const folder of wanted) {
+      if (!uses.has(folder)) {
+        uses.set(folder, folders.use(folder, look));
+      }
+    }
+    // A file that the run was not known to read may have changed since it did.
+    const unknown = paths.some((path) => !seen.has(path));
+    seen = new Map(paths.map((path) => [path, seen.get(path) ?? signature(path)]));
+    return unknown;
+  };
+  const once = async (): Promise<void> => {
+    seen = new Map([...seen.keys()].map((path) => [path, signature(path)]));
+    try {
+      const output = await turns.take(() => run(subscription, { event, id, state }));
+      state = output.state;
+      event = "change";
+      failures = 0;
+      if (closed) {
+        return;
+      }
+      output.notices.forEach(notify);
+      if (follow(output.watch)) {
+        due = true;
+      }
+      if (output.after !== undefined) {
+        timer = setTimeout(start, output.after);
+      }
+    } catch (error) {
+      if (!closed) {
+        failures += 1;
+        const wait = Math.min(RETRY_MAX_MS, retryMs * 2 ** (failures - 1));
+        log(`${subscription.cwd}: ${(error as Error).message}; next try in ${wait} ms`);
+        timer = setTimeout(start, wait);
+      }
+    }
+  };
+  const start = (): void => {
+    due = true;
+    if (running !== undefined || closed) {
+      return;
+    }
+    running = (async () => {
+      // eslint-disable-next-line no-unmodified-loop-condition -- close() sets it during a run
+      while (due && !closed) {
+        due = false;
+        clearTimeout(timer);
+        // eslint-disable-next-line no-await-in-loop
+        await once();
+      }
+      running = undefined;
+      // A change between the last look and here is found now.
+      look();
+    })();
+  };
+  start();
+  return {
+    close: async () => {
+      closed = true;
+      clearTimeout(timer);
+      uses.forEach((release) => release());
+      await running;
+      try {
+        await turns.take(() => run(subscription, { event: "close", id, state }));
+      } catch (error) {
+        log(`${subscription.cwd}: ${(error as Error).message}`);
+      }
+    },
+  };
+}
+
+/** Whether a service answers at PATH. */
+function answers(path: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect(path);
+    socket.once("connect", () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once("error", () => done(false));
+  });
+}
+
+export class ServiceRunning extends Error {}
+
+export interface ServiceOptions {
+  readonly path: string;
+  readonly version: string;
+  readonly log: (line: string) => void;
+  /** The first delay after a failed run. */
+  readonly retryMs?: number;
+  readonly sweepMs?: number;
+}
+
+/** Start the service at `path`; `close` ends it, with a last run for each client. */
+export async function startService({
+  log,
+  path,
+  retryMs = RETRY_MS,
+  sweepMs = SWEEP_MS,
+  version,
+}: ServiceOptions): Promise<{ readonly close: () => Promise<void> }> {
+  mkdirSync(dirname(path), { mode: 0o700, recursive: true });
+  if (await answers(path)) {
+    throw new ServiceRunning(`a service already runs at ${path}`);
+  }
+  rmSync(path, { force: true });
+  const shared: Shared = { folders: new Folders(), log, retryMs, turns: new Turns() };
+  const startedAt = new Date().toISOString();
+  const clients = new Map<Socket, ReturnType<typeof serve>>();
+  const ending = new Set<Promise<void>>();
+  const greeting: Greeting = { protocols: PROTOCOLS, service: "coordination-kit", version };
+  const end = (socket: Socket): void => {
+    const client = clients.get(socket);
+    if (client !== undefined) {
+      clients.delete(socket);
+      const last = client.close().finally(() => ending.delete(last));
+      ending.add(last);
+    }
+  };
+  const server = createServer((socket) => {
+    const send = (value: unknown): void => {
+      socket.write(`${JSON.stringify(value)}\n`);
+    };
+    socket.on("error", () => undefined);
+    socket.on("close", () => end(socket));
+    readLines(socket, (request) => {
+      const subscription = subscriptionOf(request.subscribe);
+      if (!PROTOCOLS.includes(request.protocol as number) || clients.has(socket)) {
+        socket.destroy();
+      } else if (subscription !== null) {
+        clients.set(socket, serve(subscription, shared, send));
+      } else if (request.status === true) {
+        const status: ServiceStatus = {
+          pid: process.pid,
+          startedAt,
+          subscriptions: clients.size,
+        };
+        send(status);
+      } else {
+        socket.destroy();
+      }
+    });
+    send(greeting);
+  });
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(path, done);
+  });
+  chmodSync(path, 0o600);
+  const sweep = setInterval(() => shared.folders.sweep(), sweepMs);
+  return {
+    close: async () => {
+      clearInterval(sweep);
+      const stopped = new Promise((done) => {
+        server.close(done);
+      });
+      for (const socket of [...clients.keys()]) {
+        end(socket);
+        socket.destroy();
+      }
+      await Promise.all(ending);
+      await stopped;
+    },
+  };
+}

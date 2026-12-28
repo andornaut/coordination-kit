@@ -41,7 +41,8 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`summary start`](#summary-start), [`close`](#summary-close)                                            | Replace old work files with summaries                              |
 | [`store verify`](#store-verify), [`prune`](#store-prune)                                                | Check and shorten the journal                                      |
 | [`wake pause`](#wake-pause), [`resume`](#wake-resume)                                                   | Hold back and release wakes                                        |
-| [`wake serve`](#wake-serve), [`stream`](#wake-stream)                                                   | Run by a harness to receive wakes                                  |
+| [`wake next`](#wake-next)                                                                               | Run by the wake service for a session                              |
+| [`service show`](#service-show), [`unit`](#service-unit), [`run`](#service-run)                         | Check, install and run the wake service                            |
 | [`harness extension`](#harness-extension)                                                               | Prints the path of the Pi extension or Pi Roam plugin              |
 
 ### Global options
@@ -69,8 +70,9 @@ Every command reads one root: the directory holding `coordination-kit.json`. It 
 
 Without `--root` and `COORDINATION_KIT_ROOT`, a command whose first argument names a project, as in
 `status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
-root above does not have it. `msg send --to` finds it also with a root given. The kit looks for a `coordination-kit.json` in the folders directly below the
-[`trustedParents`](configuration.md#user-configuration) of the user's configuration. A project that several of them have
+root above does not have it. `msg send --to` finds it also with a root given. The kit remembers each workspace that a command of the user
+ran in, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
+of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped. A project that several of them have
 is `project-ambiguous`, which `--root` settles.
 
 No folder above the working directory is searched. A folder in a linked worktree means the same folder of
@@ -97,7 +99,7 @@ identity `coordination-kit/operator`. No command but `msg send`, with `--from`, 
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`owner-mismatch`, `recipient-mismatch`); the operator may act on any record.
-- `session join`, `msg list`, `question open` and `wake serve`
+- `session join`, `msg list` and `question open`
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
   With two session variables
@@ -111,7 +113,7 @@ command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
 `VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
 marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
 are `caller-unbound`; a simultaneous session ID of another harness is `caller-ambiguous`. A wake whose
-target is a Vibe session, or a Claude session without a wake server, is `refused` with
+target is a Vibe session, or a Claude session without a connection to the wake service, is `refused` with
 `manual-list-required` when the other guards clear. Pending messages
 stay open.
 
@@ -158,7 +160,7 @@ indented block for a body, with control characters escaped. The wording may chan
 
 With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
-ignore `--format`: [wake serve](#wake-serve), [wake stream](#wake-stream) and
+ignore `--format`: [wake next](#wake-next), [service unit](#service-unit) and
 [harness extension](#harness-extension).
 
 A report's `problems` and `warnings` are lists of `{code, message, path?, line?, subject?}`: `subject` is what
@@ -434,7 +436,7 @@ Removes a project from the workspace, for a project that has ended or goes on al
 workspace with its open state, use [`project add --move`](#projects-of-another-workspace) there.
 It removes:
 
-- The state directory: the project's sessions' wake files, wake server files and wake locks.
+- The state directory: the project's sessions' wake files, connection files and wake locks.
 - The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 - The registry: the project's sessions.
 - `coordination-kit.json`: the project's entry.
@@ -532,7 +534,7 @@ under `PROJECT`; without one the repeat is `role-exists` and writes nothing. The
 coordination-kit role remove PROJECT/ROLE
 ```
 
-Removes a role from a project with several: its sessions with their wake files, wake server files and wake locks from the
+Removes a role from a project with several: its sessions with their wake files, connection files and wake locks from the
 state directory and the registry, and the role from `coordination-kit.json`. The caller, the blockers of
 `remove-blocked` and `open` are those of [`project remove`](#project-remove), for this role only; the refusal names the
 role in `address`. Its history stays readable. Its work files lose their `role`, so they belong to the default role. Its
@@ -563,7 +565,7 @@ Renames a project, or one role of a project, everywhere in one step:
 
 - `coordination-kit.json`: the project key, or the role in `roles` and `defaultRole`.
 - The registry: each session's address, and the [key](#sessions) of each session whose role's base changes. The
-  wake files, wake server files and wake locks of those sessions are removed, and their outstanding wakes settled,
+  wake files, connection files and wake locks of those sessions are removed, and their outstanding wakes settled,
   so the next message wakes each under its new key. Their titles change at the next `session start`.
 - The store: a `name.renamed` event in the journal with the renamed sessions. Events keep the names
   they recorded and read under the new ones: messages, questions, sessions, work records, their
@@ -662,8 +664,8 @@ and without a Codex server its sessions get a warning.
 
 A session whose harness does not have its conversation gets the warning `conversation-missing`, as before its
 first launch, and one whose Claude or Codex conversation could not be read `conversation-unknown`.
-The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-server-stale` names a
-session whose wake server runs an uninstalled release: reconnect it with `/mcp`, or restart the session.
+The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
+and `wake-service-incompatible` say that no Claude, Pi or Pi Roam session is woken; see [wake service](service.md).
 
 ## Sessions
 
@@ -682,16 +684,16 @@ The lead is the session that joined first, unless [`session lead`](#session-lead
 [`session start --lead`](#session-start) chose another. Stopping a session does not remove it, so its next start
 resumes the conversation.
 
-A session runs when its wake server's process lives (Claude), its wake relay's process lives (Pi
+A session runs when the process that holds its [connection](messages.md#connection-file) lives (Claude, Pi
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
 (Vibe). For launch and `status` observation, a Pi Roam session's socket `list` state takes
 precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
 or an unknown state is blocked. A Claude session
-without a wake server file is assumed to run while its conversation exists or
+without a connection file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
 go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
 keep a rename or `project remove` from proceeding. For Codex, the state is unknown while the control
-socket does not answer; for a wake server, it is unknown while its status or process cannot be read.
+socket does not answer; for a connection, it is unknown while its file or process cannot be read.
 The kit checks this only when it is needed.
 
 ### session join
@@ -731,7 +733,7 @@ the rules, for a session that `session start` joined or whose context was compac
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
   from. A Pi Roam session whose folder is outside the workspace is moved to that directory from its next turn, because
-  its server [relays wakes](messages.md#pi-wake-relay) by folder. The join also sets the
+  its server [connects sessions](messages.md#pi-and-pi-roam) by folder. The join also sets the
   [Session defaults](configuration.md#model-and-effort) of the workspace's Pi Roam project. When either fails, the join holds
   and `warning`, a line on stderr in the text, says why.
 - `instructions` is all that an agent needs that knows nothing of the kit: the exact command, also for linked
@@ -756,7 +758,7 @@ conversation blocks identity until the ambiguity clears.
 coordination-kit session remove [ADDRESS] [--harness HARNESS]
 ```
 
-Removes the calling session, or that of `ADDRESS`, from its address and removes its wake file, wake server file and wake lock. The store
+Removes the calling session, or that of `ADDRESS`, from its address and removes its wake file, connection file and wake lock. The store
 records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
@@ -817,7 +819,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 - `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
   the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Vibe session
-  exactly one live active marker matching it, for a Pi session the Pi process its live wake relay
+  exactly one live active marker matching it, for a Pi session the Pi process that its connection
   recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
@@ -872,7 +874,7 @@ detached process in the tmux server does that one, by the same rule. Its `state`
 
 Archiving or ending a session in the Claude app only disconnects Remote Control, which Claude records in the
 transcript. From then on the kit counts the session as stopped: its role's messages go to the next session that runs,
-and its work items are free. Its [wake server](messages.md#wake-server) sees the archive within 5 seconds and has a
+and its work items are free. The [wake service](service.md) sees the archive at the next wake, and within 5 minutes, and has a
 detached [`session stop`](#session-stop) end the process once it is idle, which keeps the conversation. That stop, like
 any other of an archived session, makes the first other live session of the role the lead when the archived one led, and
 adds the `leads` of [`session lead`](#session-lead). Without another live session the lead stays, the messages wait and
@@ -1041,7 +1043,7 @@ fix as `subject`:
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
 | `tmux-unavailable`                                 | tmux could not be inspected.                                                                                                                                                                        |
-| `wake-server-invalid`                              | A session's wake server cannot be configured.                                                                                                                                                       |
+| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
 | `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                     |
 | `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                              |
@@ -1071,51 +1073,59 @@ order. `status` is a [wake status](messages.md#wake-notices), so a guarded wake 
 roles without a wake are left out. `messagesPending`, `{"command": "msg list", "count": N}`, is
 present when the wake was not accepted and N messages to the role wait unread.
 
-### wake serve
+### wake next
 
 ```text
-coordination-kit wake serve [--hold-in DIR]...
+coordination-kit wake next --harness claude|pi|pi-roam --conversation ID --client PID [--from ID]... [--hold-in DIR]...
 ```
 
-The stdio MCP server a Claude session starts from its MCP configuration. It serves the session
-whose conversation, or a conversation it was cleared from, is the launching
-`CLAUDE_CODE_SESSION_ID`, and emits one notification per wake of that session. It records its
-status in `.coordination-kit/wake/NAME.server.json`, which makes the session count as running. A
-process without a Claude session is refused with `session-required`. It reads its wake file every
-5 seconds. See [wake server](messages.md#wake-channel). After an
-install the server [replaces itself](messages.md#replacement-after-an-install) with the new CLI.
-Wakes for a server that has not are refused with `wake-server-stale`; see
-[stale wake server](messages.md#stale-wake-server).
+What the [wake service](service.md) runs for a session; not for use by hand. It reads and prints the objects of a
+[run](service.md#runs), and announces wakes by the rules in [announcing a wake](messages.md#announcing-a-wake). For `pi`
+and `pi-roam` it serves the session with that harness whose current conversation is `ID`, for `claude` also one that was
+cleared from it. `PID` is the process that holds the connection. A noncanonical ID is a usage error.
 
-`--hold-in` is for a session that starts outside its working directory. While the process that
-started the server works in one of the directories, no wake goes out; see
-[held wakes](messages.md#held-wakes). `DIR` is an absolute path and need not exist.
+`--hold-in`, an absolute path that need not exist, is for a session that starts outside its working directory; see
+[held wakes](messages.md#held-wakes).
 
-### wake stream
+`--from`, for `pi` only, lists the conversations the same Pi process left by `/new` since it started, resumed or forked,
+oldest first. When no session has `ID` or left it, the session with the latest of them moves to `ID` and appends the
+conversations it left to `clearedFrom`. Its connection file, when it has one, must name the same Pi process, else
+`rebind-frontend-mismatch`; none of them registered is `rebind-source-mismatch`. Either goes to stderr, and the
+connection waits for a join of `ID`.
+
+## Service
+
+These commands concern the user's one [wake service](service.md), not a workspace. They run the copy of the kit that you
+call, also in a folder whose workspace pins another.
+
+### service show
 
 ```text
-coordination-kit wake stream --harness pi|pi-roam --conversation ID [--from ID]...
+coordination-kit service show
 ```
 
-The wake relay of one Pi or Pi Roam session, started by the Pi extension or the Pi Roam plugin.
-It serves the registered session with that
-harness whose current conversation is `ID`, not one it was cleared from, and prints one JSON line
-`{"seq": N, "text": NOTICE}` per wake of it, with the same [notice](messages.md#wake-notices),
-coalescing, start and pause rules as [wake serve](#wake-serve). It records the same
-[status file](messages.md#channel-status-file). For Pi and Pi Roam, the live relay process makes the session
-count as running in the store. Launch and `status` observation of Pi Roam also reads the socket's `list`
-state, which takes precedence there as [sessions](#sessions) describes. The relay
-[replaces itself](messages.md#replacement-after-an-install) after an install. It ends with exit 0
-when its stdin closes, so it ends with the process that started it, and with exit 1 when its
-output fails. It reads its wake file every 2 seconds. A noncanonical ID is a usage error. See [Pi wake relay](messages.md#pi-wake-relay).
+Tells whether the service runs, its version, its protocols and those of this kit, and how many sessions are connected. It
+exits 1 when no service answers or none of the protocols is common. The JSON is
+`{"schema": 1, "socket", "state", "version", "protocols", "clientProtocols", "status"}`: `state` is `running`,
+`incompatible` or `unreachable`, and `status` is `{pid, startedAt, subscriptions}` or null.
 
-For `pi`, the relay records its parent, the Pi process, as the session's `frontend`, and refuses
-`frontend-unavailable` when it cannot read that process. `--from`, for `pi` only and repeatable,
-lists the conversations the same Pi process left by `/new` since it started, resumed or forked,
-oldest first. When no session has `ID` or left it, the session with the latest of them moves to
-`ID` and appends the conversations it left to `clearedFrom`. Its status file, when a relay wrote
-one, must name the same Pi process generation, else `rebind-frontend-mismatch`; none of them
-registered is `rebind-source-mismatch`. Either is reported on stderr and the relay goes on.
+### service unit
+
+```text
+coordination-kit service unit
+```
+
+Prints a systemd user unit that runs `service run` with this copy of the kit and this Node, and restarts it when it ends.
+It installs nothing; see [Run the wake service](../guides/getting-started.md#run-the-wake-service).
+
+### service run
+
+```text
+coordination-kit service run
+```
+
+Runs the service in the foreground until SIGTERM or SIGINT, and logs to stderr. While another one runs it refuses with
+`service-running`.
 
 ## Harnesses
 

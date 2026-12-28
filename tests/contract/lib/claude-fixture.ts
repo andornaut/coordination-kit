@@ -2,7 +2,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { channel, type Command, type Resident, type Result, start } from "./adapter.ts";
+import {
+  channel,
+  type Command,
+  type Resident,
+  type Result,
+  start,
+  wakeService,
+} from "./adapter.ts";
 import type { Json } from "./json.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -34,7 +41,8 @@ export class Channel {
   readonly messages: Message[] = [];
   private buffer = "";
 
-  constructor(command: Command) {
+  constructor(ws: Workspace, command: Command) {
+    wakeService(ws);
     this.resident = start(command);
     this.resident.child.stdout.on("data", (chunk: Buffer) => {
       this.buffer += chunk.toString();
@@ -47,17 +55,17 @@ export class Channel {
     });
   }
 
-  /** A wake server launched by the coordinator's session. */
+  /** A connector launched by the coordinator's session. */
   static open(ws: Workspace, cli?: string): Channel {
-    return new Channel(channel(ws, RECIPIENT, [], cli));
+    return new Channel(ws, channel(ws, RECIPIENT, [], cli));
   }
 
-  /** An initialized wake server of the session `name`, once it records that it runs. */
+  /** An initialized connector of the session `name`, once it records that it runs. */
   static async serve(ws: Workspace, conversation: string, name: string): Promise<Channel> {
-    const server = new Channel(channel(ws, conversation, []));
+    const server = new Channel(ws, channel(ws, conversation, []));
     server.initialize();
     server.initialized();
-    const status = join(ws.coordinator, ".coordination-kit", "wake", `${name}.server.json`);
+    const status = join(ws.coordinator, ".coordination-kit", "wake", `${name}.connection.json`);
     await server.waitFor(() => existsSync(status));
     return server;
   }

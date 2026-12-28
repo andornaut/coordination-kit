@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningClient } from "../../adapters/claude/testFixture.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -265,7 +265,7 @@ describe("store message commands", () => {
 
   it("runs send, list, close, peek, history and verify with JSON output", async () => {
     const { base, layout, root } = storeFixture();
-    await runningServer(layout, "archie-tech");
+    await runningClient(layout, "archie-tech");
     writeFileSync(join(base, "body.txt"), "Exact body.\n\n");
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
@@ -445,7 +445,7 @@ describe("store message commands", () => {
 
   it("stores a message for information only without a wake and closes it as msg list takes it", async () => {
     const { base, layout, root } = storeFixture();
-    await runningServer(layout, "archie-tech");
+    await runningClient(layout, "archie-tech");
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const operator = cli(root, base, {});

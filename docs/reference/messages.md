@@ -193,8 +193,8 @@ An answer wakes each session of the role that has messages offered to it.
 `msg send` wakes the role. A wake outcome never changes message state. A send with `--harness`
 wakes that session alone; any other wakes each session of the role that has messages offered to
 it, the item's assignee or the lead for the new message; see [wakes](store.md#wakes). A wake for a
-Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which its
-[wake server](#wake-channel) or [relay](#pi-wake-relay) announces. A wake for a Codex session goes
+Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which the
+[wake service](#announcing-a-wake) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the
 conversation's queue. Both carry the same notice, text format
 `action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
@@ -233,18 +233,57 @@ after the session, so the session `dashboard-builder` uses `wake/dashboard-build
 
 `seq` increases by one per write and `count` is the number of messages offered to the session that its next `msg list` takes.
 The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
-unknown, is refused, and the wake fails. Because the file is keyed by the session's name, a new
-conversation changes nothing for the server. [session remove](commands.md#session-remove) removes it. A
-server that lives through a removal and a join, or a rename, of its session records its status again,
-starts its watch again as at a [start](#wake-channel) and announces the new file's wakes from seq
-1; a file absent for a moment announces no earlier wake again.
+unknown, is refused, and the wake fails. Because the file is keyed by the session's name, it stays through a new
+conversation. [session remove](commands.md#session-remove) removes it.
 
-## Wake channel
+## Announcing a wake
 
-<a id="wake-server"></a>
+Each running Claude, Pi or Pi Roam session has a connection to the user's [wake service](service.md). The service runs
+[`wake next`](commands.md#wake-next) of the workspace's kit when the connection opens, and when the registry, the
+session's wake file or the [pause](commands.md#wake-pause) changes. A run announces a wake when:
 
-[`wake serve`](commands.md#wake-serve) is the stdio MCP server a Claude session launches. Add it
-to the session's MCP configuration, as in the
+- the `seq` of the wake file is higher than the last one it handled for this session. Several increases before a run are
+  one wake;
+- messages offered to the session still wait. A session that already read them gets no wake;
+- wakes are not paused. The wake goes out after `wake resume`.
+
+The first run of a connection announces what waits, once: with the wake file's `seq`, or 0 without a wake file, as when
+the first message came before the session connected. So does the first run after a rename, or after a removal and a join.
+When the senders cannot be read, the wake is announced without them. A torn or malformed wake file announces nothing.
+
+A run finds the session by its conversation each time, so a later join, a rename and a `/clear` need no new connection. A Claude
+session keeps its launch ID after a `/clear`; the run follows the [clear chain](registry.md#clear-chain), and the
+transcripts for a `/clear` that no command [recorded yet](store.md#rebind-after-clear).
+
+When no service answers, or one without a [common protocol](service.md#compatibility), the wake file advances and the
+wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`. The service announces it when it returns.
+
+### Connection file
+
+A run records who holds the session's connection in `.coordination-kit/wake/<name>.connection.json`, and the last run
+removes it. While the recorded process lives, the session [runs](commands.md#sessions).
+
+```json
+{
+  "schema": 1,
+  "session": "dashboard-builder",
+  "address": "dashboard/builder",
+  "conversation": "UUID",
+  "id": "UUID",
+  "client": { "pid": 4242, "startTime": "123456", "cwd": "/srv/dashboard" }
+}
+```
+
+`client` is Claude's connector, the Pi process or the Pi Roam server, and `id` is the service's name for the connection.
+One process serves a session. A second one, for example after the user resumed an older conversation of the session,
+gets no wakes until the first has ended. After a restart of the service, the same process takes over from its earlier
+connection.
+
+## Claude connector
+
+Claude Code takes a channel only from an MCP server that it starts itself. So each Claude session has a small one,
+`dist/connect.js`, which does nothing but hold the connection and pass on the notices. `session start` configures it. For a
+session that you start yourself, add it to the MCP configuration, as in the
 [channel configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json):
 
 ```json
@@ -253,132 +292,34 @@ to the session's MCP configuration, as in the
     "coordination-kit": {
       "command": "node",
       "args": [
-        "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
-        "--root",
-        "/absolute/path/to/workspace",
-        "wake",
-        "serve"
+        "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/connect.js",
+        "/absolute/path/to/workspace"
       ]
     }
   }
 }
 ```
 
-The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
-the MCP configuration. Its MCP instructions, which survive `/clear`, say that each event is a wake,
-and name the same command as the [notice](#wake-notices). A session reads its MCP configuration
-only at launch, and `/mcp` reconnect restarts the same command. The command names no kit version, and a running server
-[replaces itself](#replacement-after-an-install) after an upgrade.
-
-The server takes its identity from the session: the Claude session whose conversation, or a
-conversation in its [clear chain](registry.md#clear-chain), is the launching
-`CLAUDE_CODE_SESSION_ID`, else the session the launch ID's transcripts prove it was
-[cleared from](store.md#rebind-after-clear) before a command recorded it. A process without a Claude session is refused with `session-required`.
-Claude keeps a server's environment for the life of the session, so after a `/clear` the server
-still holds the launch ID, which the session's next command moves to its clear chain. The server
-finds its session again at every poll, so a session recorded after the server started, a new
-conversation and a renamed role apply at once.
-
-After `notifications/initialized` the server polls its session's wake file after every client message
-and every 5 seconds. Each seq increase emits one notification with the
-[notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`, once a check at that poll finds
-that messages offered to the session still wait; a session that already read them gets no wake.
-Increases between two polls
-coalesce, a seq is never announced twice and a lower seq is never announced. At each start of its
-watch (the server's start, the first poll that finds its session after a later join, and a new
-session record after a removal and a join or a rename) the server writes its status file, then asks
-whether messages offered to the session wait, and announces once if they do: the wake file's seq,
-or seq 0 when the session has no wake file yet, as when its first message came before the server
-ran. Otherwise the present seq counts as announced, so a restart does not repeat it. The seq is
-read before that check, so a wake written during it is checked too, and one written before the next
-poll is the one announcement. A replaced server keeps the seq its predecessor announced only for
-the same session record. A torn or malformed file is skipped until a later poll. While
-[wakes are paused](commands.md#wake-pause) the server announces nothing, and it announces a
-pending increase at the first poll after `wake resume`.
-
-The check reads the store in a short-lived child process of the same CLI, because reading a long
-journal takes memory that a process keeps. The child has 30 seconds. When it fails, the server
-announces the wake without its senders.
+The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in the MCP configuration.
+Its MCP instructions, which survive `/clear`, say that each event is a wake, and name the same command as the
+[notice](#wake-notices). Each wake is one notification with the notice and `meta` `{"kind":"wake","seq":"N"}`. A session
+reads its MCP configuration only at launch, and `/mcp` reconnect starts the same command again. The process keeps the
+code it started with, but every decision is made by `wake next`, which is the installed one.
 
 ### Held wakes
 
-With [`--hold-in DIR`](commands.md#wake-serve) the server announces no wake while the working
-directory of its parent, the process that started it, is one of the directories, compared as
-resolved paths. Other MCP traffic passes. While a wake is held the server reads that directory
-every 250 milliseconds, and announces the latest wake once the parent works elsewhere. When the
-parent has ended or its directory cannot be read, the wake is not sent. A held wake stays
-outstanding for the next server while its messages wait, and is no problem in
-`status`. The hold lasts over a [replacement](#replacement-after-an-install).
+With `--hold-in DIR` after the root, repeatable, no wake is announced while the working directory of the Claude process
+is one of the directories, compared as resolved paths, or cannot be read. The run repeats every second until the wake
+goes out. A held wake stays outstanding while its messages wait, and is no problem in `status`.
 
-### Channel status file
+## Pi and Pi Roam
 
-<a id="wake-server-file"></a>
+The Pi extension and the Pi Roam plugin connect to the service themselves. They put each notice in front of the session
+as a user message, which starts a turn when the session is idle and steers a running one, so the agent sees it at its
+next step.
 
-When it finds its session, the server writes `.coordination-kit/wake/<name>.server.json`, and
-rewrites it when the session's role or conversation changes. A failed write never stops the
-server. While the recorded process runs and its command line is still the recorded server's, a
-Claude, Pi or Pi Roam session [runs](commands.md#sessions).
-
-One server serves a session. A server that finds the file naming another process's live server, for
-example after the user resumed an older conversation of the session, neither writes the file nor
-announces wakes, and checks again at each poll, so it takes over once the other one ends. A
-replacing server keeps the process ID and is unaffected.
-
-```json
-{
-  "schema": 4,
-  "session": "dashboard-builder",
-  "address": "dashboard/builder",
-  "conversation": "UUID",
-  "version": "VERSION",
-  "distSha256": "HEX",
-  "pid": 4242,
-  "startedAt": "ISO",
-  "argv": ["/usr/bin/node", "/root/node_modules/@andornaut/coordination-kit/dist/cli.js", "..."],
-  "replaces": true
-}
-```
-
-`replaces` is present when the server can replace itself after an install. A Pi relay adds
-`frontend`, `{pid, startTime, cwd}`, the Pi process that started it.
-
-### Replacement after an install
-
-Claude keeps a wake server's process for the life of the session. On each timed poll the server
-compares its own digest with the `dist/cli.js` at its `argv[1]`. When the file differs, is unchanged
-since the previous poll and reports its own digest through `--version --format json`, the server runs it in
-place with Node's `process.execve`. The process ID, arguments, stdin and stdout stay, so the session
-keeps its connection and needs no reconnect. The new process takes over the finished handshake, the
-last proven conversation, its session's name and join time and the last announced seq, then
-rewrites the status file. A partial or
-broken install leaves the old server serving. A server run from source never replaces itself.
-
-### Stale wake server
-
-<a id="stale-wake-server"></a>
-
-A server that has not been replaced runs code that is no longer installed. Before each Claude wake, the sender
-compares the status file's `version` and `distSha256` with the package installed at its
-`argv[1]`: the `version` in the `package.json` beside `dist/cli.js`, and that file's digest. When
-either differs, the wake is `refused` with `wake-server-stale`: the wake file does not advance
-and nothing stays outstanding, so the next send checks again. A server whose status has `replaces`
-is not stale for the first minute after the install: the wake file advances, and the new process
-announces it. A server run from source, or one
-whose installed package cannot be read, is never stale. [`status`](commands.md#status) lists each
-session whose latest wake was refused this way under `staleServers`. Reconnect the server with
-`/mcp`, or restart the session, so it records the installed version.
-
-### Pi wake relay
-
-<a id="pi-wake-relay"></a>
-
-Pi and Pi Roam sessions read wakes through [`wake stream`](commands.md#wake-stream), which
-works as a wake server that polls every 2 seconds and whose notifications are JSON lines on
-stdout. Its parent puts each line's `text` in front of the session as a user message, which starts a turn when the session is idle and
-steers a running one, so the agent sees it at its next step, and ends the relay by closing its stdin, also by ending.
-
-- Pi: the extension at `harness extension pi` starts one relay for the current session at each
-  session start. After `/new` it passes every conversation the Pi process left by `/new`, so the
+- Pi: the extension at `harness extension pi` opens a connection for the current session at each
+  session start and closes it at its end. After `/new` it passes every conversation the Pi process left by `/new`, so the
   role session moves to the new conversation also when two `/new` follow each other at once. A
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
@@ -387,31 +328,31 @@ steers a running one, so the agent sees it at its next step, and ends the relay 
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
   folder, that holds a `coordination-kit.json` or a
   [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is
-  left alone. A root lookup failure skips that session for the poll and is reported once per continuous
+  left alone. A root lookup failure skips that session for the moment and is reported once per continuous
   failure. So [`session join`](commands.md#session-join) moves a session that was made by hand, for example with
   Pi Roam's default scratch folder, to its project's folder. It does not move a
   session that also has a role in the workspace of its folder: a session belongs to one workspace, and a second one can
-  get no relay for it. Every 5 seconds the plugin reads [`session list`](commands.md#session-list) of one root after another, and
-  keeps one relay per `pi-roam` session of the root that exists on the server and is not archived. Servers that share a
-  root each relay only their own sessions. A session with a relay stays with its root when it moves to another folder,
+  get no connection for it. Every 5 seconds the plugin looks at its sessions and roots, reads [`session list`](commands.md#session-list) of a
+  root whose registry changed, and keeps one connection per `pi-roam` session of the root that exists on the server and is not archived. Servers that share a
+  root each connect only their own sessions. A session with a connection stays with its root when it moves to another folder,
   until the server restarts. A
-  session that leaves the registry, is archived or is removed loses its relay, so it counts as
-  stopped: its wakes are refused and [`session remove`](commands.md#session-remove) works. Its relay starts
-  again when it is restored. A session whose worker only ended after idling keeps its relay. A
-  session whose name or join time changes, by a rename or by a removal and a join, gets a new relay.
+  session that leaves the registry, is archived or is removed loses its connection, so it counts as
+  stopped: its wakes are refused and [`session remove`](commands.md#session-remove) works. It is connected
+  again when it is restored. A session whose worker only ended after idling keeps its connection. A
+  session whose name or join time changes, by a rename or by a removal and a join, gets a new connection.
   Each wake goes to the session with the request ID `SESSION:SEQ:START`, START being the time in
-  milliseconds at which its relay started: a retry is placed once, and a new relay places the wake
+  milliseconds at which its connection was made: a retry is placed once, and a new connection places the wake
   it announces again while messages wait, as after a restore or a server restart. A start without a
-  wake file announces seq 0, so a session's first message, sent before its relay ran, has
+  wake file announces seq 0, so a session's first message, sent before it was connected, has
   `SESSION:0:START`. A try to place a wake fails when Pi Roam refuses it or does not answer in 30
-  seconds. After five failed tries the plugin reports it and ends that relay, and the next poll
-  after a delay starts it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
-  The new relay announces the wake again while its messages wait.
+  seconds. After five failed tries the plugin reports it and ends that connection, and the next look
+  after a delay opens it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
+  The new connection announces the wake again while its messages wait.
 - The plugin runs the CLI in the root's own `node_modules` and refuses a root without that pinned kit. It
   runs nothing of a root whose `.coordination-kit/registry.json` has the ID of none of the server's unarchived sessions
   in that root, or lies behind a symbolic link. When `session list` of a root fails, the
-  plugin reports it once, keeps the relays that run, and tries that root again after the same delays, while it serves
-  the others. A root that disappears loses its relays.
+  plugin reports it once, keeps the connections it has, and tries that root again after the same delays, while it serves
+  the others. A root that disappears loses its connections.
 - One Roam server serves all workspaces with one plugin installed from
   `git:github.com/andornaut/coordination-kit@vX.Y.Z`. Pi Roam refuses a plugin name that two sources claim, so remove
   an earlier folder or other source before installing this one. Follow

@@ -1,4 +1,4 @@
-// Whether each session runs, from what its pane or server shows and from what its wake server, live
+// Whether each session runs, from what its pane or server shows and from what its connection to the wake service, live
 // marker or the Codex app server says.
 import type { Harness } from "../registry/schema.ts";
 import type { RunState } from "../store/sessions/running.ts";
@@ -27,7 +27,7 @@ const OUTSIDE = "It runs, but in no tmux pane of the kit";
 const LOADED = "No tmux pane shows it, but the Codex app server has its conversation loaded";
 const NO_SOCKET = "No tmux pane shows it, and the Codex control socket does not answer";
 const UNPROVEN =
-  "No tmux pane shows it, and without a wake server nothing tells whether it runs. " +
+  "No tmux pane shows it, and without a connection to the wake service nothing tells whether it runs. " +
   "If it does, exit it, then run session start";
 const UNCHECKED = "Whether it runs could not be checked";
 

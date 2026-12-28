@@ -2,9 +2,9 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { liveFrontend } from "../adapters/shared/connection.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Frontend } from "../adapters/shared/process.ts";
-import { liveFrontend } from "../adapters/shared/wakeServer.ts";
 import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";

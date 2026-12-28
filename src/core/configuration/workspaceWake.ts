@@ -9,7 +9,8 @@ import type { Layout } from "./layout.ts";
 
 type Workspace = Pick<Layout, "varDir">;
 
-function markerPath({ varDir }: Workspace): string {
+/** The file that exists while wakes are paused. */
+export function wakePauseFile({ varDir }: Workspace): string {
   return join(varDir, "workspace-wakes-paused.json");
 }
 
@@ -21,7 +22,7 @@ function lockPath({ varDir }: Workspace): string {
 /** The pause marker's presence is the fence. An unreadable marker cannot clear it. */
 export function workspaceWakePaused(layout: Workspace): boolean {
   try {
-    return lstatSync(markerPath(layout), { throwIfNoEntry: false }) !== undefined;
+    return lstatSync(wakePauseFile(layout), { throwIfNoEntry: false }) !== undefined;
   } catch {
     return true;
   }
@@ -30,7 +31,7 @@ export function workspaceWakePaused(layout: Workspace): boolean {
 /** Serialize a workspace stop or start boundary with every in-flight automatic wake. */
 export async function setWorkspaceWakePaused(layout: Workspace, paused: boolean): Promise<void> {
   const lock = await holdLockAsync(lockPath(layout), { timeoutSeconds: 30 });
-  const path = markerPath(layout);
+  const path = wakePauseFile(layout);
   try {
     const present = lstatSync(path, { throwIfNoEntry: false }) !== undefined;
     if (paused && !present) {

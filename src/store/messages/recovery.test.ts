@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { runningServer } from "../../adapters/claude/testFixture.ts";
+import { runningClient } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -46,11 +46,11 @@ function breakWakeFile(layout: Layout, session: string): void {
   mkdirSync(wakeFilePath(layout, session), { recursive: true });
 }
 
-/** The store fixture with running wake servers for the tech role and the coordinator. */
+/** The store fixture with connected sessions of the tech role and the coordinator. */
 async function setup(options: { rootProject?: boolean } = {}) {
   const fixture = storeFixture();
-  await runningServer(fixture.layout, TECH_SESSION);
-  await runningServer(fixture.layout, "game-coordinator");
+  await runningClient(fixture.layout, TECH_SESSION);
+  await runningClient(fixture.layout, "game-coordinator");
   let layout =
     options.rootProject === false ? configure(fixture.root, withoutRootProject) : fixture.layout;
   const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -90,17 +90,14 @@ describe("wake recovery", () => {
     const failed = [await send(TECH_ADDRESS), await send(TECH_ADDRESS)];
     expect(reports()).toEqual([]);
     // A wake refused for a reason outside the recipient's own state counts toward the same streak:
-    // here a wake server left running older code than the package installed beside it.
-    const installed = join(layout.root, "installed");
-    await runningServer(layout, TECH_SESSION, {
-      entry: join(installed, "dist", "cli.js"),
-      version: "20.3.3",
-    });
-    writeFileSync(join(installed, "package.json"), JSON.stringify({ version: "20.3.4" }));
+    // here no wake service answers.
+    vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", join(layout.root, "none.sock"));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    rmSync(wakeFilePath(layout, TECH_SESSION), { force: true, recursive: true });
     const refused = await send(TECH_ADDRESS);
     expect(refused).toMatchObject({ status: "refused" });
     expect(store.index.get("wakes", [refused.wake!])).toMatchObject({
-      detail: "wake-server-stale",
+      detail: "wake-service-unreachable",
       outcome: "refused",
     });
     const wakes = [...failed, refused].map(({ wake }) => wake!);
@@ -127,10 +124,10 @@ describe("wake recovery", () => {
         { kind: "message", ref: uuid(3) },
       ]),
     );
-    // The coordinator gets one wake for the report.
+    // The report wakes the coordinator once, also refused while no service answers.
     expect(
       store.index.rows("wakes").filter(({ address }) => address === "game-coordinator"),
-    ).toMatchObject([{ outcome: "accepted" }]);
+    ).toMatchObject([{ outcome: "refused" }]);
 
     await send(TECH_ADDRESS);
     expect(reports()).toHaveLength(1);

@@ -70,6 +70,24 @@ It runs [the version that the workspace pins](../reference/commands.md#root). Th
 `coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents get their exact
 command when they start or join.
 
+### Run the wake service
+
+One [wake service](../reference/service.md) per user wakes the Claude, Pi and Pi Roam sessions of every workspace. With
+the release [on `PATH`](#install-on-path), have systemd run it:
+
+```sh
+mkdir -p ~/.config/systemd/user
+coordination-kit service unit > ~/.config/systemd/user/coordination-kit.service
+systemctl --user daemon-reload
+systemctl --user enable --now coordination-kit
+coordination-kit service show
+```
+
+systemd stops a user's services at the last logout, unless `loginctl enable-linger` keeps them. Without systemd, keep
+`coordination-kit service run` running by other means. After an update of the global release, run the `service unit` line
+again when the path of Node or the kit changed, then `systemctl --user daemon-reload` and
+`systemctl --user restart coordination-kit`.
+
 ### Verify a release
 
 ```sh
@@ -99,8 +117,7 @@ Run `node ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js --root ROOT 
 ```
 
 The join prints what waits for the session, the command for everything else, and the rules for its work. The session stays
-registered when it is resumed or compacted. Give the line again in a new conversation, also after `/clear`. Without a [wake](../reference/messages.md#wake-channel)
-connection such a session collects its messages with `msg list`. For Claude,
+registered when it is resumed or compacted. Give the line again in a new conversation, also after `/clear`. Without a [connection for wakes](../reference/messages.md#announcing-a-wake) such a session collects its messages with `msg list`. For Claude,
 [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
 `--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;
 for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
@@ -206,8 +223,7 @@ Two workspaces on one machine can also stay separate and exchange messages:
 coordination-kit msg send --to other-project --body "The schema change is merged."
 ```
 
-The address finds its workspace when both are directly below one of your
-[`trustedParents`](../reference/configuration.md#user-configuration); else add `--root ../other-workspace`. See
+The address [finds its workspace](../reference/commands.md#root) once any command has run in it. See
 [messages to another workspace](../reference/messages.md#messages-to-another-workspace).
 
 ## Next step

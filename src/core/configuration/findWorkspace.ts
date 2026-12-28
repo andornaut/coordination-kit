@@ -1,11 +1,13 @@
-// The workspaces on this machine: the folders directly below the user's trusted parents that hold a
-// coordination-kit.json. An address without a root is looked up in them.
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+// The workspaces on this machine. Each command that runs in a workspace records its folder, one file
+// each, in the user's state directory, so an address finds its workspace from any folder. Nothing
+// else follows from being recorded: it grants no trust.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
+import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
 import { CONFIG_FILE_NAME } from "./layout.ts";
-import { readUserConfig } from "./userConfig.ts";
 
 /** A project that several workspaces have, so that its name alone does not say which is meant. */
 export class ProjectAmbiguous extends Error {
@@ -20,6 +22,27 @@ export class ProjectAmbiguous extends Error {
   }
 }
 
+const recordsDirectory = (): string =>
+  join(
+    process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+    "coordination-kit",
+    "workspaces",
+  );
+
+/** Record the workspace at `root`, a real path. A state directory that cannot be written is no error. */
+export function rememberWorkspace(root: string): void {
+  const directory = recordsDirectory();
+  const path = join(directory, sha256Hex(root).slice(0, 16));
+  try {
+    if (!existsSync(path) && existsSync(join(root, CONFIG_FILE_NAME))) {
+      mkdirSync(directory, { mode: 0o700, recursive: true });
+      writeFileSync(path, `${root}\n`, { mode: 0o600 });
+    }
+  } catch {
+    // As in a sandbox. The next command tries again.
+  }
+}
+
 /** The IDs of the projects of the workspace at `root`, none when its file cannot be read. */
 function projectsAt(root: string): readonly string[] {
   try {
@@ -30,15 +53,16 @@ function projectsAt(root: string): readonly string[] {
   }
 }
 
-/** The real path of each folder below the trusted parents, in order. */
+/** The recorded workspaces that still have projects, in order. */
 export function workspaceRoots(): string[] {
-  const roots = readUserConfig().trustedParents.flatMap((parent) =>
-    readdirSync(parent)
-      .sort()
-      .filter((name) => projectsAt(join(parent, name)).length > 0)
-      .map((name) => realpathSync(join(parent, name))),
-  );
-  return [...new Set(roots)];
+  const directory = recordsDirectory();
+  if (!existsSync(directory)) {
+    return [];
+  }
+  return readdirSync(directory)
+    .map((name) => readFileSync(join(directory, name), "utf8").trimEnd())
+    .filter((root) => isAbsolute(root) && projectsAt(root).length > 0)
+    .sort();
 }
 
 /** The root of the one workspace that has `project`, or null. */

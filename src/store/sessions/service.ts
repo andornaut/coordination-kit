@@ -156,7 +156,7 @@ async function addSession(
           "end it first or join another role",
       );
     }
-    // Before the registry names the new conversation, whose wake server writes them again.
+    // Before the registry names the new conversation, whose connection writes them again.
     removeWakeFiles(context, holder.name);
   }
   let name = "";

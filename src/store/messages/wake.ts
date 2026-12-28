@@ -2,7 +2,7 @@
 // session the messages are offered to: the addressee when it is known to run, else the first
 // session of the role that is, else the addressee; a stopped one leaves the messages waiting. One
 // adapter per harness delivers it: Claude, Pi and Pi Roam through the session's wake file, which
-// its wake server announces, and Codex through the control socket, into the running turn or the
+// the wake service announces, and Codex through the control socket, into the running turn or the
 // queue.
 import { randomUUID } from "node:crypto";
 
@@ -19,7 +19,6 @@ import {
   wakeText,
   writeWakeFile,
 } from "../../adapters/shared/wakeFile.ts";
-import { wakeServerStale } from "../../adapters/shared/wakeServer.ts";
 import { command } from "../../core/cli/command.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -28,6 +27,7 @@ import { isRecord } from "../../core/validate.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { leadAt, sessionNamed, sessionsAt } from "../../registry/sessions.ts";
 import { readRegistry, RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
+import { probeService } from "../../service/probe.ts";
 import type { Store } from "../db.ts";
 import { questionGuard } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
@@ -82,7 +82,7 @@ interface Target {
   readonly session: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** A Claude session without a wake server: it reads its messages by hand. */
+  /** A Claude session without a connection to the wake service: it reads its messages by hand. */
   readonly manual?: true;
   /** The role as the choice probed it. */
   readonly members: Members;
@@ -275,9 +275,6 @@ export function outstandingWake(
     : null;
 }
 
-/** The guard reason of a Claude wake whose wake server runs code no longer installed. */
-const WAKE_SERVER_STALE = "wake-server-stale";
-
 /** The delivery a blocking guard refuses. */
 function refused(address: string, guard: WakeGuard): Delivery {
   return {
@@ -287,18 +284,18 @@ function refused(address: string, guard: WakeGuard): Delivery {
   };
 }
 
-const fileWake: WakeAdapter = (context, address, target, wake) => {
+const fileWake: WakeAdapter = async (context, address, target, wake) => {
   const guard = checkStoreGuard(context, address, target);
   if (guard.status !== "clear") {
-    return Promise.resolve(refused(address, guard));
-  }
-  if (wakeServerStale(context.layout, target.session, Date.parse(context.store.now()))) {
-    // Its server would run code the installed package no longer has, so the wake waits for a
-    // reconnected or restarted session rather than standing as an accepted wake it may drop.
-    return Promise.resolve({ blocker: null, detail: WAKE_SERVER_STALE, outcome: "refused" });
+    return refused(address, guard);
   }
   writeWakeFile(context.layout, { count: wake.count, session: target.session });
-  return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
+  // The service announces the file whenever it comes back, so the wake is not lost. It is refused,
+  // so that the sender hears of it and the next send tries again.
+  const { state } = await probeService(process.env);
+  return state === "running"
+    ? { blocker: null, detail: null, outcome: "accepted" }
+    : { blocker: null, detail: `wake-service-${state}`, outcome: "refused" };
 };
 
 function queuedWake(entry: QueueEntry): boolean {
@@ -509,14 +506,9 @@ function coveringWake(
       Number(store.index.get("messages", [id])!.sent_seq) > outstanding.seq &&
       store.index.get("message_wakes", [id, outstanding.id]) === undefined,
   );
-  // An accepted wake may never have reached the conversation: a sender it does not cover, or a
-  // wake server left running older code, wakes the recipient again rather than waiting behind it.
-  const unreached =
-    newSender(store, outstanding, later) ||
-    ("session" in target &&
-      target.harness !== "codex" &&
-      wakeServerStale(context.layout, target.session, Date.parse(store.now())));
-  return unreached ? null : { coalesced: later, id: outstanding.id };
+  // An accepted wake may never have reached the conversation: a sender it does not cover wakes the
+  // recipient again rather than waiting behind it.
+  return newSender(store, outstanding, later) ? null : { coalesced: later, id: outstanding.id };
 }
 
 /**

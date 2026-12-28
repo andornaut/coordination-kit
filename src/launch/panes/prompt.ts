@@ -4,7 +4,7 @@ import type { SessionIdentity } from "../../core/address.ts";
 import { startCommand } from "../problems.ts";
 import type { Session, Tmux } from "../types.ts";
 
-/** The MCP server name of the wake server in each Claude frontend. */
+/** The MCP server name of the connector in each Claude frontend. */
 export const CHANNEL_SERVER = "coordination-kit";
 /** How the line of Claude's prompt starts. */
 export const PROMPT = "❯\u00a0";

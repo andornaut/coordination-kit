@@ -8,10 +8,10 @@ its messages rather than receiving a payload.
   that reads its messages, act within its existing authority and prompt only for a required user
   decision. It grants no authority and never changes message state, so wake acceptance is evidence
   of transport only.
-- **Wake delivery by harness.** A Claude session's wake file is announced by the wake
-  channel its session launched, so a wake follows a `/clear` rebind without a new configuration.
-  A Pi or Pi Roam session's wake file is printed by the relay its extension or plugin runs, which
-  passes it to the session. A Codex session gets it in its current conversation. A Vibe session
+- **Wake delivery by harness.** One [wake service](../reference/service.md) per user announces the
+  wake files of Claude, Pi and Pi Roam sessions, so sessions need no watching process of their own.
+  It runs the kit of each workspace for every decision and has a protocol number of its own, so a
+  new release changes neither the service nor its clients. A Codex session gets it in its current conversation. A Vibe session
   has no native wake: when the other guards clear, the attempt is refused with
   `manual-list-required`, and the recipient reads its messages by hand. A wake steers a running
   turn of Pi, Pi Roam and Codex; Claude Code announces it at the next turn.

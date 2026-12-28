@@ -63,7 +63,8 @@ There is no `migrate` command. A migration is a one-off script run in a planned 
 | A stored message                                 | message            |
 | Recording a message's delivery                   | take (`taken`)     |
 | A wake a guard withholds                         | refused            |
-| The MCP server that announces Claude wakes       | wake server        |
+| The user's process that announces wakes          | wake service       |
+| What Claude Code starts to reach it              | connector          |
 | `claude`, `codex`, `pi`, `pi-roam` or `vibe`     | harness            |
 | The root's delivery process                      | runner             |
 | One authorized delivery                          | delivery (`--key`) |

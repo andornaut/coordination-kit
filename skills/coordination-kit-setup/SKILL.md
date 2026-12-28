@@ -109,12 +109,16 @@ Write no other settings by hand when a command does it.
    `session regroup` command that it names. The kit does it once your turn has ended, so do not wait for it.
    If it reports your session as `unknown`, ask the user to exit it and run `npx --no-install coordination-kit session start`
    in the folder that holds the workspace, which resumes this conversation where the kit can wake it.
-3. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
+3. Run `npx --no-install coordination-kit service show`. When no wake service answers and the user has Claude, Pi or Pi Roam
+   sessions, ask whether to install it, one for all their workspaces, and follow
+   [its setup](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md#run-the-wake-service).
+   Without it, sessions do not hear of new messages.
+4. Run `npx --no-install coordination-kit session start --harness HARNESS`. It creates a session at each address that has
    none of that harness.
-4. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and
+5. On `directory-not-trusted`, ask the user whether they trust the listed folders with any skills and
    plugins in them. Only if they agree, run the command that the message prints. Never answer a trust
    prompt in a pane yourself.
-5. Run `npx --no-install coordination-kit status`, and report any problem as it is.
+6. Run `npx --no-install coordination-kit status`, and report any problem as it is.
 
 ## 6. Hand over
 

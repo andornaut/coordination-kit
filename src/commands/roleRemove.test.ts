@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { runningServer } from "../adapters/claude/testFixture.ts";
+import { runningClient } from "../adapters/claude/testFixture.ts";
 import { wakeFilePath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -98,7 +98,7 @@ describe("role remove", () => {
     const { addresses, entry, layout, operator, role, startWork, tech, workOwner } = setup();
     expect((await operator("role", "remove", ART)).code).toBe(EXIT_OK);
     startWork("adw-0002", TECH_ROLE);
-    await runningServer(layout, "archie-tech");
+    await runningClient(layout, "archie-tech");
     for (let round = 0; round < 2; round += 1) {
       // eslint-disable-next-line no-await-in-loop
       const removed = await operator("role", "remove", GAMEPLAY);
@@ -177,7 +177,7 @@ describe("role remove", () => {
     const { env, layout, operator, root, startWork } = setup();
     startWork("adw-0001", ART);
     startWork("adw-0002", TECH_ROLE);
-    await runningServer(layout, "archie-art");
+    await runningClient(layout, "archie-art");
     const before = [layout.configFile, layout.registryFile].map((path) => readFileSync(path));
     const refused = await operator("role", "remove", ART);
     expect(refused.code).toBe(EXIT_REFUSED);

@@ -1,5 +1,6 @@
 // Launch one session, or keep it when it is live, and send it its startup instructions.
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
@@ -55,7 +56,7 @@ async function observeStartup(
 }
 
 /**
- * The launch configuration of a Claude frontend's wake server, `wake serve`, which holds its wakes
+ * The launch configuration of a Claude frontend's connector to the wake service, which holds its wakes
  * while the session is still outside its working directory. It serves the Claude session that
  * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
@@ -79,11 +80,8 @@ export function wakeServer<S extends Pick<Session, "conversation" | "harness" | 
         [CHANNEL_SERVER]: {
           command: process.execPath,
           args: [
-            cli,
-            "--root",
+            join(dirname(cli), "connect.js"),
             root,
-            "wake",
-            "serve",
             ...holds.flatMap((directory) => ["--hold-in", directory]),
           ],
         },
@@ -344,7 +342,7 @@ export function sessionProblems(
     try {
       wakeServer({ root: sessionList.root, stateDir }, ports, false, session);
     } catch (error) {
-      problems.push(problem("wake-server-invalid", errorMessage(error), label));
+      problems.push(problem("connector-invalid", errorMessage(error), label));
     }
     const found = launchCwd ? moveProblem(label, cwd, ports.env ?? process.env) : null;
     if (found) {

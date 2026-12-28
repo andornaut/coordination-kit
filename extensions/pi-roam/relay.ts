@@ -1,10 +1,8 @@
 // The wake relay: while the server is live it finds, every few seconds, the Coordination Kit root of
-// each of its sessions from the session's folder, reads `session list` of one root after another,
-// keeps one `wake stream --harness pi-roam` child per session there that this server has and that
-// is not archived, and puts each wake in front of the session. The children end with their closed
-// input, also when the server is killed.
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+// each of its sessions from the session's folder, reads `session list` of a root whose registry
+// changed, keeps one connection to the wake service per session there that this server has and that is
+// not archived, and puts each wake in front of the session. The connections end with the server.
+import { execFile } from "node:child_process";
 
 import {
   type Context,
@@ -20,7 +18,8 @@ import { OneThing, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 
 import { coordinationKitPlugin } from "./plugin.ts";
-import { hasSession, isRoot, rootCli, workspaceRoot } from "./root.ts";
+import { hasSession, isRoot, registrySignature, rootCli, workspaceRoot } from "./root.ts";
+import { commandEnv, subscribe } from "./service.ts";
 import { Agents, liveRows } from "./socket.ts";
 
 const POLL_MS = 5_000;
@@ -97,20 +96,23 @@ function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Map<st
 /** The relays of the sessions of ROOT that this server has. */
 function relayRoot(root: string, host: Host, ctx: Context) {
   /**
-   * One relay per session: its child, the session's name and join time it serves, and its start
-   * in milliseconds, which makes each relay's request IDs its own.
+   * One relay per session: its connection, the session's name and join time it serves, and its
+   * start in milliseconds, which makes each relay's request IDs its own.
    */
   const relays = new Map<
     string,
-    { readonly child: ChildProcess; readonly identity: string; readonly started: number }
+    { readonly close: () => void; readonly identity: string; readonly started: number }
   >();
   /** Per session whose wake failed: how often in a row, and when to start a relay again. */
   const failed = new Map<string, Failure>();
+  let lastStart = 0;
+  /** The sessions of the last `session list`, and the registry it read. */
+  let listed: { readonly registry: string; readonly sessions: Map<string, string> } | undefined;
   /** Set while `session list` fails. */
   let unlisted: Failure | undefined;
   /** End the relay of `session`; the next poll starts one again unless the session is gone. */
   const end = (session: string) => {
-    relays.get(session)?.child.stdin?.end();
+    relays.get(session)?.close();
     relays.delete(session);
   };
   /**
@@ -119,13 +121,7 @@ function relayRoot(root: string, host: Host, ctx: Context) {
    * After the last failed try the relay ends, so a later one announces the wake again, not
    * before a delay that doubles with each failure in a row.
    */
-  const deliver = async (
-    child: ChildProcess,
-    started: number,
-    session: string,
-    seq: number,
-    text: string,
-  ) => {
+  const deliver = async (started: number, session: string, seq: number, text: string) => {
     for (let tries = 1; ; tries++) {
       try {
         const sent = host.root(
@@ -159,12 +155,12 @@ function relayRoot(root: string, host: Host, ctx: Context) {
           clearTimeout(timer);
         }
         // A relay that ended meanwhile may have left a newer backoff.
-        if (relays.get(session)?.child === child) {
+        if (relays.get(session)?.started === started) {
           failed.delete(session);
         }
         return;
       } catch (error) {
-        if (ctx.abortSignal?.aborted === true || relays.get(session)?.child !== child) {
+        if (ctx.abortSignal?.aborted === true || relays.get(session)?.started !== started) {
           return;
         }
         if (tries >= SEND_TRIES) {
@@ -182,36 +178,34 @@ function relayRoot(root: string, host: Host, ctx: Context) {
     }
   };
   const start = (session: string, identity: string) => {
-    const started = Date.now();
-    const child = spawn(
-      process.execPath,
-      [
-        rootCli(root),
-        "--root",
-        root,
-        "wake",
-        "stream",
-        "--harness",
-        "pi-roam",
-        "--conversation",
-        session,
-      ],
-      { cwd: root, stdio: ["pipe", "pipe", "ignore"] },
-    );
-    child.on("error", () => undefined);
-    createInterface({ input: child.stdout! }).on("line", (line) => {
-      let wake: { seq?: unknown; text?: unknown };
-      try {
-        wake = JSON.parse(line) as typeof wake;
-      } catch {
-        return;
-      }
-      if (Number.isSafeInteger(wake.seq) && typeof wake.text === "string") {
+    // Two relays of a session never share a start.
+    const started = Math.max(Date.now(), lastStart + 1);
+    lastStart = started;
+    const { close } = subscribe(
+      {
+        command: [
+          process.execPath,
+          rootCli(root),
+          "--root",
+          root,
+          "wake",
+          "next",
+          "--harness",
+          "pi-roam",
+          "--conversation",
+          session,
+          "--client",
+          String(process.pid),
+        ],
+        cwd: root,
+        env: commandEnv(),
+      },
+      ({ seq, text }) => {
         // An abort ends a delivery that waits between tries.
-        deliver(child, started, session, wake.seq as number, wake.text).catch(() => undefined);
-      }
-    });
-    relays.set(session, { child, identity, started });
+        deliver(started, session, seq, text).catch(() => undefined);
+      },
+    );
+    relays.set(session, { close, identity, started });
   };
   /** Start and end relays for the sessions LIVE of this server that ROOT has. */
   const poll = async (live: ReadonlySet<string>) => {
@@ -228,9 +222,11 @@ function relayRoot(root: string, host: Host, ctx: Context) {
     if ((unlisted?.until ?? 0) > Date.now()) {
       return;
     }
-    let registered: Map<string, string>;
+    const registry = registrySignature(root);
     try {
-      registered = await piRoamSessions(rootCli(root), root, ctx);
+      if (listed?.registry !== registry) {
+        listed = { registry, sessions: await piRoamSessions(rootCli(root), root, ctx) };
+      }
       unlisted = undefined;
     } catch (error) {
       if (unlisted === undefined && ctx.abortSignal?.aborted !== true) {
@@ -243,14 +239,11 @@ function relayRoot(root: string, host: Host, ctx: Context) {
       unlisted = failAgain(unlisted);
       return;
     }
-    for (const [session, { child, identity }] of relays) {
+    const registered = listed.sessions;
+    for (const [session, { identity }] of relays) {
       // A rename, or a removal and a join between two polls, gets a new relay: the old one would
       // announce the new wake file's seq 1 with a request ID it may have used.
-      if (
-        registered.get(session) !== identity ||
-        child.exitCode !== null ||
-        child.signalCode !== null
-      ) {
+      if (registered.get(session) !== identity) {
         end(session);
       }
     }

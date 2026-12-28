@@ -16,7 +16,7 @@ export type ProblemCode =
   | "claude-settings-invalid"
   | "remote-control-origin-rejected"
   | "settings-not-applied"
-  | "wake-server-invalid"
+  | "connector-invalid"
   | "tmux-unavailable"
   | "pi-roam-unavailable"
   | "pi-roam-defaults-not-set"
