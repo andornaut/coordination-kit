@@ -52,6 +52,9 @@ _coordination_kit() {
         [[ ! -d $line ]] || rest=/
         if [[ -z $typed ]]; then
           line=$(printf %q "$line")$rest
+        elif [[ $line == *[\\"\\'\\\`\\$\\\\!]* ]]; then
+          # The shell would read these inside the quotes.
+          continue
         elif [[ $rest == / ]]; then
           line=$typed$line/
         else

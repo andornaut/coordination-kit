@@ -491,6 +491,14 @@ describe("the script of completion bash", () => {
     expect(old('coordination-kit x "note o', ["coordination-kit", "x", '"note o'])).toEqual([
       '["note one.md"]',
     ]);
+    for (const name of ["risk$(id)", "risk`id`", 'risk"', "risk'", "risk\\n", "risk!1"]) {
+      writeFileSync(join(cwd, name), "");
+    }
+    expect(old('coordination-kit x "ri', ["coordination-kit", "x", '"ri'])).toEqual([]);
+    expect(old("coordination-kit x 'ri", ["coordination-kit", "x", "'ri"])).toEqual([]);
+    expect(old("coordination-kit x risk$", ["coordination-kit", "x", "risk$"])).toEqual([
+      "[risk\\$\\(id\\) ]",
+    ]);
   });
 
   it.each([
