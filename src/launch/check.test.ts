@@ -135,3 +135,10 @@ test("a missing tmux is a warning when a session or a setting needs it", (t) => 
   assert.deepEqual(found({}, session("pi-roam")), []);
   assert.deepEqual(found(), []);
 });
+
+test("an installed Delivery Kit that does not fit is a problem also without delivery", (t) => {
+  const { calls, root, run } = workspace(t);
+  installKit(root, "delivery-kit", "0.1.0");
+  assert.deepEqual(codes(run()), ["kit-unsupported"]);
+  assert.deepEqual(calls, []);
+});

@@ -15,7 +15,7 @@ import { role } from "./testing/coordinationKit.ts";
 import { CHANNELS_DIALOG } from "./testing/fakeClaude.ts";
 import { installKit } from "./testing/installedKit.ts";
 import { writeSettings } from "./testing/settings.ts";
-import { id, workspace } from "./testing/workspace.ts";
+import { codes, id, workspace } from "./testing/workspace.ts";
 import type { ProcessInfo } from "./types.ts";
 import { workspaceLayout } from "./workspace.ts";
 
@@ -306,4 +306,12 @@ test("status waits a bounded time for Delivery Kit", async (t) => {
     status: "unavailable",
     reason: "delivery-kit status failed: no answer within 300 ms",
   });
+});
+
+test("status reports an installed Delivery Kit that does not fit also without delivery", async (t) => {
+  const { root, run } = workspace(t, roles);
+  installKit(root, "delivery-kit", "0.1.0");
+  const { report } = await run(readStatus);
+  assert.deepEqual(codes(report), ["kit-unsupported"]);
+  assert.deepEqual(report.runner, { status: "not configured" });
 });

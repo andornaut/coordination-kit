@@ -10,6 +10,7 @@ import {
   observeDelivery,
   type ProjectDelivery,
 } from "./delivery/deliveryRunner.ts";
+import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { namePrompt } from "./panes/prompt.ts";
 import { tmuxWithin } from "./panes/tmux.ts";
 import { askPiRoam } from "./pi/roam.ts";
@@ -142,6 +143,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     projects: [],
     partial: false,
   };
+  const unfit = deliveryKitProblem(root);
   const unanswered = delivery.runner.status === "unavailable";
   const waiting = sessions.filter(
     (session) =>
@@ -158,6 +160,8 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     open: [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))].map(attachLine),
     problems: [
       ...(failure === undefined ? [] : [problem("tmux-unavailable", failure, "tmux")]),
+      // With a managed runner the reason of its unknown state says it.
+      ...(unfit === null || unfit.code === "kit-missing" || asked !== null ? [] : [unfit]),
       ...[
         ...sessions
           .filter(({ reason }) => reason !== OUTSIDE_PANE)

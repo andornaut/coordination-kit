@@ -239,6 +239,9 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
         { cause: restoration },
       );
     }
+    if (error instanceof ReasonedStoreError) {
+      throw error;
+    }
     throw new Error(`${errorMessage(error)}; package.json and package-lock.json are as they were`, {
       cause: error,
     });
@@ -251,7 +254,7 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
 export const lastingEntry = (root: string, entry: string | undefined): string | undefined =>
   installedCopy(root)?.cli ?? entry;
 
-/** Refuse to install `running` beside a Delivery Kit that it does not accept. */
+/** Refuse `running` beside an installed Delivery Kit that it does not accept. */
 function assertDeliveryKit(root: string, running: string): void {
   const found = deliveryKitProblem(root);
   if (found !== null && found.code !== "kit-missing") {
@@ -277,9 +280,9 @@ export function pinning(
   ports: InitPorts,
 ): () => Kit | null {
   const plan = planPin(repo, { entry, running: ports.version });
+  assertDeliveryKit(repo, ports.version);
   // Validate the lock file before the init lock as well. `applyPin` reads both files again.
   if (plan !== null) {
-    assertDeliveryKit(repo, ports.version);
     packageState(join(repo, "package-lock.json"));
   }
   assertIgnored(git, repo, plan !== null);
@@ -287,7 +290,12 @@ export function pinning(
     return () => null;
   }
   return () => {
-    const install = () => applyPin(repo, plan, () => ports.install(repo, env));
+    const install = () =>
+      applyPin(repo, plan, () => {
+        ports.install(repo, env);
+        // Without node_modules, only the install shows which Delivery Kit package.json names.
+        assertDeliveryKit(repo, ports.version);
+      });
     const replaces = installedCopy(repo) !== undefined && existsSync(join(repo, CONFIG_FILE_NAME));
     const files = replaces ? whileReplaceable({ env, ...ports.launch }, repo, install) : install();
     return { files, from: plan.from, to: installedCopy(repo)?.version ?? ports.version };

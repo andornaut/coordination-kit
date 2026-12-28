@@ -940,3 +940,21 @@ it("refuses to upgrade beside a Delivery Kit that the release does not accept", 
   deliveryKit("0.33.0");
   expect((await init()).json.kit).toBeNull();
 });
+
+it("refuses a Delivery Kit that its install brings, and restores package.json", async () => {
+  const { init, name, ports, read, write } = repositories("games");
+  name(archive(VERSION));
+  const { install } = ports;
+  ports.install = () => {
+    install();
+    write(
+      "node_modules/@andornaut/delivery-kit/package.json",
+      JSON.stringify({ name: "@andornaut/delivery-kit", version: "0.1.0" }),
+    );
+  };
+  const before = read("package.json");
+  expect((await init()).refusal?.error).toBe("kit-unsupported");
+  expect(read("package.json")).toBe(before);
+  // The copies stay in node_modules, so a repeat installs nothing and refuses too.
+  expect((await init()).refusal?.error).toBe("kit-unsupported");
+});

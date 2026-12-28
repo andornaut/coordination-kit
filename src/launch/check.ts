@@ -63,10 +63,12 @@ export function checkSessions(
     ...claudeLaunchProblems(settings, root, Object.values(sessions), env),
     ...notifyProblems(sessionList, settings.deliveryNotify),
   ];
-  if (deliverySources(root, sessionList, settings).length === 0) {
+  const kit = deliveryKitProblem(root);
+  const isConfigured = deliverySources(root, sessionList, settings).length > 0;
+  // Without delivery only an installed Delivery Kit that does not fit is a problem.
+  if (!isConfigured && (kit === null || kit.code === "kit-missing")) {
     return { problems, warnings };
   }
-  const kit = deliveryKitProblem(root);
   if (kit !== null) {
     return { problems: [...problems, kit], warnings };
   }
