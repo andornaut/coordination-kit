@@ -4,6 +4,7 @@ import type { Io } from "../../core/cli/io.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { endFinished, type SystemPorts } from "../../launch/index.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
+import { located } from "../args.ts";
 import { launchPorts } from "./coordination.ts";
 
 /**
@@ -33,7 +34,7 @@ export async function endFinishedSessions(
     ];
   }
   for (const warning of warnings) {
-    io.err(`coordination-kit: warning: ${warning}\n`);
+    io.err(`coordination-kit: warning: ${located(io, warning)}\n`);
   }
 }
 

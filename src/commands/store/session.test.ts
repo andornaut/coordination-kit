@@ -165,7 +165,9 @@ describe("session join", () => {
     writeFileSync(path, JSON.stringify({ ...config, launch }));
     const again = await cliAt(root, base, { ...env, HOME: base })("session", "join");
     expect(again.code).toBe(EXIT_OK);
-    expect(again.json!.warning).toMatch(/no wakes: .* Session defaults not set: .*: refused/u);
+    expect(again.json!.warning).toMatch(
+      /no wakes: .* Session defaults of \S+ not set: .*: refused/u,
+    );
     const other = { CLAUDE_CODE_SESSION_ID: KIT_CLAUDE, PATH: process.env.PATH };
     expect((await cliAt(root, base, other)("session", "join")).json).not.toHaveProperty("warning");
   });

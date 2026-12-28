@@ -149,7 +149,7 @@ test("a restart sets the Session defaults once, a detached one by itself", async
   // The text goes to stderr, which the output file of the detached command holds.
   assert.match(
     causeText(detached.report, "hub").err!,
-    /^warning: default: Session defaults not set: /,
+    /^warning: default: Session defaults of \S+ not set: /,
   );
 });
 
@@ -314,7 +314,7 @@ test("a joined session gets its project's folder and defaults, or a warning that
     thinking: "high",
   });
   roam.refusal = "no default model";
-  assert.match(place({ effort: "high" })!, /^Session defaults not set: .* no default model$/);
+  assert.match(place({ effort: "high" })!, /^Session defaults of w not set: .* no default model$/);
   roam.sessions.clear();
   assert.match(
     place({ server: "games" })!,

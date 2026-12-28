@@ -239,7 +239,7 @@ With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on 
 `{"error":"root-project-protected","reason":"the project at the root cannot be removed"}`. The reason names what was refused or says what the
 caller can do. `project remove`
 adds `project` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
-Usage errors and exit 1 failures are text in both formats, a failure without the workspace in JSON. A usage error names the option or
+Usage errors and exit 1 failures are text in both formats. A usage error names the option or
 argument, never a value: `unknown option --x`, `WORK is required`.
 
 Commands whose normal result can be negative print their report and exit 1. [check](#check) and

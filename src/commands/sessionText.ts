@@ -61,7 +61,7 @@ export function joinText(result: SessionJoinOutput, find: SessionLookup): Render
       ? []
       : ["", "For agents:", ...instructions.trimEnd().split("\n")]),
   ]);
-  return { err: warning === undefined ? "" : `warning: ${warning}\n`, out };
+  return { err: warning === undefined ? "" : `warning: ${address}: ${warning}\n`, out };
 }
 
 export function sessionRemoveText(removed: SessionRemoveOutput, find: SessionLookup): string {

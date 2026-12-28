@@ -475,12 +475,12 @@ export function classify(error: unknown): Failure {
 
 /**
  * The text of a refusal or failure `message` with the workspace that the command searched, unless the
- * message has its path. With `--format json` a failure stays as it is.
+ * message has its path.
  */
 export function located(io: Io, message: string, code = ""): string {
-  const { format, nowhere, workspace } = io;
+  const { nowhere, workspace } = io;
   const name = workspaceName(io);
-  if (name === "" || format === "json") {
+  if (name === "") {
     return message;
   }
   if (nowhere === true && code.endsWith("-unknown")) {

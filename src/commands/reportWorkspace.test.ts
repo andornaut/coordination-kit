@@ -258,6 +258,7 @@ describe("text", () => {
       ["unreadable: /w/project", "unreadable: /w/project"],
     ] as const) {
       expect(located(io, message)).toBe(text);
+      expect(located({ ...io, format: "json" }, message)).toBe(text);
     }
   });
 
