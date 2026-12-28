@@ -59,7 +59,11 @@ export function unreadableNote(): string | null {
       : [
           `${CONFIG_FILE_NAME} cannot be read, so its projects are unknown, in ${roots.join(", ")}`,
         ]),
-    ...(records.length === 0 ? [] : [`cannot be read, so delete it: ${records.join(", ")}`]),
+    ...(records.length === 0
+      ? []
+      : [
+          `cannot be read or names a workspace of another user, so delete it: ${records.join(", ")}`,
+        ]),
   ];
   return notes.length === 0 ? null : notes.join("; ");
 }

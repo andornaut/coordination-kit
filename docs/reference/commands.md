@@ -113,7 +113,7 @@ JSON lists the known ones as `workspaces`.
 
 The kit remembers each workspace that a command of the user succeeded in, never a linked worktree, one file each in
 `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. Only these are searched. A workspace that no
-longer exists is skipped, and so is an entry that cannot be read, which `check` names with the warning
+longer exists is skipped, and so is an entry that cannot be read or whose workspace is now of another user, which `check` names with the warning
 `workspace-record-unreadable`. Only one of them may have a [project ID](configuration.md#projects-and-roles). A duplicate is
 `project-ambiguous`: `project rename` in one of them repairs it, and until then `--workspace` names the workspace for every
 command but `msg send`.

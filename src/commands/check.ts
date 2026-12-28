@@ -302,13 +302,13 @@ function sessionFindings(layout: Layout, env: NodeJS.ProcessEnv) {
   return checkSessions({ env }, roles, config);
 }
 
-/** The unreadable records of the user's workspaces, whose project IDs are not compared. */
+/** The unusable records of the user's workspaces, whose project IDs are not compared. */
 const recordWarnings = (): Problem[] =>
   unreadableRecords().map((path) => ({
     code: "workspace-record-unreadable",
     message:
-      "it cannot be read, so the project IDs of the workspace that it names are not compared: " +
-      "delete it, and the next command in that workspace records it again",
+      "it cannot be read, or names a workspace that belongs to another user, so the project IDs there " +
+      "are not compared: delete it, and the next command in a workspace of yours records it again",
     subject: path,
   }));
 

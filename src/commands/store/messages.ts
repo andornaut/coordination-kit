@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
-import { currentWorkspace, refuseForeignRoot, rootAt } from "../../core/cli/root.ts";
+import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
 import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
@@ -317,7 +317,6 @@ export const msgSend: Handler = async (io, root, args) => {
       workspaceNamed(project, own.root);
     }
     if (there !== null) {
-      refuseForeignRoot(there);
       const layout = workspaceLayout(io.env, there);
       const from = origin(io, own);
       try {

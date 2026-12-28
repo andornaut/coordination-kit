@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import { isRecorded } from "../configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "../configuration/layout.ts";
+import { foreignPart, foreignPath } from "../configuration/owner.ts";
 import { linkFile, repositoryTop, workspaceOf } from "../configuration/workspaceLink.ts";
 import { realpathIfExists } from "../files/durable.ts";
 import { systemGit } from "../git.ts";
@@ -62,23 +63,12 @@ export class WorkspaceForeign extends Error {
   }
 }
 
-/**
- * Refuse a folder that another user owns, or that holds NAMES of another user: a workspace says which
- * copy of the kit runs, so whoever writes there runs code.
- */
-function refuseForeign(folder: string, ...names: readonly string[]): void {
-  const user = process.getuid?.();
-  for (const path of [folder, ...names.map((name) => join(folder, name))]) {
-    const entry = lstatSync(path, { throwIfNoEntry: false });
-    if (user !== undefined && entry !== undefined && entry.uid !== user) {
-      throw new WorkspaceForeign(path);
-    }
+/** Refuse a `path` that another user owns; null is none. */
+function refuseForeign(path: string | null): void {
+  if (path !== null) {
+    throw new WorkspaceForeign(path);
   }
 }
-
-export const refuseForeignRoot = (root: string): void => {
-  refuseForeign(root, CONFIG_FILE_NAME, "node_modules");
-};
 
 const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
@@ -88,10 +78,10 @@ function workspaceAt(folder: string): string | null {
   if (!configured && !present(linkFile(folder))) {
     return null;
   }
-  refuseForeign(folder, STATE_DIR_NAME, relative(folder, linkFile(folder)));
+  refuseForeign(foreignPath(folder, STATE_DIR_NAME, relative(folder, linkFile(folder))));
   const root = configured ? folder : workspaceOf(folder);
   if (root !== null) {
-    refuseForeignRoot(root);
+    refuseForeign(foreignPart(root));
   }
   return root;
 }
@@ -151,6 +141,6 @@ export function currentWorkspace(
 export function initRoot(env: NodeJS.ProcessEnv, path: string): string {
   const folder = rootAt(env, path);
   const root = (realpathIfExists(folder) === null ? null : workspaceOf(folder)) ?? folder;
-  refuseForeignRoot(root);
+  refuseForeign(foreignPart(root));
   return root;
 }

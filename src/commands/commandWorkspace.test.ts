@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { pinnedCli } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
-import { rememberWorkspace } from "../core/configuration/findWorkspace.ts";
+import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { writeLink } from "../core/configuration/workspaceLink.ts";
 import { scratchDirectory, writeFixtureJson } from "../core/testFixtures.ts";
@@ -125,19 +125,19 @@ describe("the current workspace", () => {
       expect(err).toContain('"error":"workspace-foreign"');
       expect(runs(cwd, {}, "--workspace", shared, "wake", "pause")).toBe(shared);
     }
-    // Nor of one that the command names, from anywhere.
+    // A recorded one of another user is as if unknown to every command, and the records are named.
+    expect(workspaceRoots()).toEqual([]);
     expect(runs(parent, {}, "session", "list", "depot")).toBeNull();
     for (const argv of [
       ["session", "list", "depot"],
       ["msg", "send", "--to", "depot", "--body", "x"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await json(parent, {}, ...argv)).err).toContain('"error":"workspace-foreign"');
+      const { code, err } = await json(parent, {}, ...argv);
+      expect(code).toBe(EXIT_REFUSED);
+      expect(err).toContain("names a workspace of another user");
     }
-    expect(await json(parent, {}, "status")).toMatchObject({
-      code: EXIT_INVALID,
-      json: { workspaces: [1, 2, 3].map(() => ({ error: "workspace-foreign" })) },
-    });
+    expect((await json(parent, {}, "status")).err).toContain('"error":"workspace-required"');
   });
 });
 

@@ -1,7 +1,5 @@
 // A read-only command outside a workspace: the report of each known workspace.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
-import { refuseForeignRoot } from "../core/cli/root.ts";
-import { fail } from "./args.ts";
 
 /**
  * Run `handler` in each of `roots` and print its reports under a heading for each workspace, or for
@@ -33,13 +31,6 @@ export async function everyWorkspace(
         },
         workspace: root,
       };
-      try {
-        // A report can run the Delivery Kit installed there.
-        refuseForeignRoot(root);
-      } catch (error) {
-        const code = fail(own, error);
-        return { ...run, code };
-      }
       const code = await handler(own, root, [...args]);
       return { ...run, code };
     }),

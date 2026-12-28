@@ -3,7 +3,7 @@
 import { parseArgs } from "node:util";
 
 import { claudeProjectsDir } from "../adapters/claude/lineage.ts";
-import { type Place, refuseForeignRoot } from "../core/cli/root.ts";
+import type { Place } from "../core/cli/root.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { hasProject, isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -160,12 +160,6 @@ function workspaceWithIds(
   return here.length > 0 ? own : (having[0] ?? null);
 }
 
-/** Another workspace than the current one, whose copy of the kit then runs. */
-function another(root: string): Found {
-  refuseForeignRoot(root);
-  return { root };
-}
-
 /** The refusal of a command that needs a workspace, outside one. */
 function workspaceRequired({ foreign, untrusted }: Place): Error {
   if (foreign !== undefined) {
@@ -228,7 +222,7 @@ export function workspaceFor(
     if (found === null && own === null) {
       throw projectNowhere("project-unknown", project);
     }
-    return found === null ? stay : another(found);
+    return found === null ? stay : { root: found };
   }
   if (rule === "every" && own === null && untrusted === undefined && place.foreign === undefined) {
     const several = workspaceRoots();
@@ -245,7 +239,7 @@ export function workspaceFor(
       (root) => root !== own && attempt(() => hasCaller(root, env), false),
     );
     if (found !== undefined) {
-      return another(found);
+      return { root: found };
     }
     return own !== null || untrusted !== undefined || FOR_OPERATOR.includes(command)
       ? stay
@@ -263,7 +257,7 @@ export function workspaceFor(
     }
     const found = workspaceWithIds(own, rule, ids);
     if (found !== null) {
-      return another(found);
+      return { root: found };
     }
     const reason = [`no workspace has it: ${ids.join(", ")}`, unreadableNote() ?? []].flat();
     return own === null && untrusted === undefined

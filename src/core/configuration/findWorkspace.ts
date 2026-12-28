@@ -17,6 +17,7 @@ import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
 import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
 import { CONFIG_FILE_NAME } from "./layout.ts";
+import { foreignPart } from "./owner.ts";
 
 /** A project that several workspaces have, so that its name alone does not say which is meant. */
 export class ProjectAmbiguous extends Error {
@@ -96,7 +97,19 @@ function realRoot(root: string): string {
   }
 }
 
-/** The folders that the records name, and the paths of the records that cannot be read. */
+/** Whether the workspace at `root` is known to be another user's. */
+function isForeign(root: string): boolean {
+  try {
+    return foreignPart(root) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The folders that the records name, and the paths of the records that cannot be used: those that cannot
+ * be read, and those of a workspace that is another user's now, in which nothing is read.
+ */
 function readRecords(): { readonly folders: string[]; readonly unreadable: string[] } {
   const directory = recordsDirectory();
   const folders: string[] = [];
@@ -112,7 +125,12 @@ function readRecords(): { readonly folders: string[]; readonly unreadable: strin
   for (const name of names) {
     const path = join(directory, name);
     try {
-      folders.push(readFileSync(path, "utf8").trimEnd());
+      const folder = readFileSync(path, "utf8").trimEnd();
+      if (isForeign(folder)) {
+        unreadable.push(path);
+      } else {
+        folders.push(folder);
+      }
     } catch {
       unreadable.push(path);
     }
@@ -121,7 +139,7 @@ function readRecords(): { readonly folders: string[]; readonly unreadable: strin
 }
 
 /**
- * The entries of the records that cannot be read. A command goes on without them; `check` names
+ * The entries of the records that cannot be used. A command goes on without them; `check` names
  * them.
  */
 export const unreadableRecords = (): readonly string[] => readRecords().unreadable;
