@@ -1,6 +1,9 @@
 // What the command handlers share: the one option parser, the one verb wrapper, reading parsed
 // values, and the one exit-code rule that turns an error into its exit code and stderr. The real
 // clock is read here and in the entry points only.
+import { isUtf8 } from "node:buffer";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { ForgeError } from "../adapters/forge/types.ts";
@@ -282,6 +285,28 @@ export function verbFamily<C>(
 export function text(values: Values, key: string): string | undefined {
   const value = values[key];
   return typeof value === "string" ? value : undefined;
+}
+
+/** The descriptor that a file option reads for `-`. */
+const STDIN = 0;
+
+/**
+ * The text of FILE, which the option `what` names from `cwd`, or of standard input for `-`. One that
+ * cannot be read is a usage error, like any other bad argument.
+ */
+export function fileText(cwd: string, what: string, file: string): string {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(file === "-" ? STDIN : resolve(cwd, file));
+  } catch (error) {
+    // The system's message names the path, which a usage error never repeats.
+    const code = error instanceof Error && "code" in error ? ` (${String(error.code)})` : "";
+    throw new Usage(`${what} cannot be read${code}`);
+  }
+  if (!isUtf8(bytes)) {
+    throw new StoreError("body-encoding-invalid");
+  }
+  return bytes.toString("utf8");
 }
 
 export function required(values: Values, key: string): string {

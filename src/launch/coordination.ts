@@ -1,5 +1,6 @@
 // What the launch layer needs of the roles, messages and work of one root. The commands supply it,
-// so that this layer imports no store. Every call reads anew and acts as the operator.
+// so that this layer imports no store. Every call reads anew, and all but `sendAsCaller` act as the
+// operator.
 import type { Harness } from "../registry/schema.ts";
 
 /** The process that is proven to run a conversation. */
@@ -114,6 +115,8 @@ export interface Coordination {
   sessionList: () => SessionList;
   /** Whether each session of ADDRESSES has its conversation and runs, with its work items. */
   sessionCheck: (roles: readonly string[]) => Promise<SessionCheckReport>;
+  /** The address of the next one-off task of the role ADDRESS; the caller holds the lifecycle lock. */
+  nextTask: (address: string) => Promise<string>;
   /** Join a conversation to its role for its launch, also when it is a member. */
   joinSession: (
     session: Pick<SessionEntry, "conversation" | "address" | "harness">,
@@ -124,6 +127,19 @@ export interface Coordination {
   rebindSession: (reset: { name: string; from: string; to: string }) => Promise<void>;
   /** Store a message to SESSION once for each KEY, and wake the session. */
   sendMessage: (message: { session: string; key: string; body: string }) => Promise<StoredMessage>;
+  /**
+   * Store the message ID to SESSION as the session or the operator that runs the command, and wake
+   * SESSION. BODY gets whether SESSION can answer the sender.
+   */
+  sendAsCaller: (message: {
+    id: string;
+    session: string;
+    body: (answerable: boolean) => string;
+  }) => Promise<void>;
+  /** Whether the message ID is closed. One that was never sent is not. */
+  messageClosed: (id: string) => Promise<boolean>;
+  /** Remove the session NAME, which has stopped, from its role. */
+  removeStopped: (name: string) => Promise<void>;
   /** Wake SESSION, when it runs, for the messages that wait. With AGAIN also for those of an earlier wake. */
   wakeSession: (session: Pick<SessionEntry, "address" | "name">, again: boolean) => Promise<void>;
   store: () => CoordinationStore;

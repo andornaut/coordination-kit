@@ -11,11 +11,13 @@
 
 - `harness` is `claude`, `codex`, `pi`, `pi-roam` or `vibe`, and `conversation` a canonical UUID. No two
   sessions share a name, a harness and conversation, or an address and harness.
-- `address` is `PROJECT` for a project with one role and `PROJECT/ROLE` otherwise. It must be that of a
+- `address` is `PROJECT` for a project with one role and `PROJECT/ROLE` otherwise, plus `/task-N` for a
+  [one-off task](commands.md#one-off-tasks) of the role. The role must be a
   [configured role](configuration.md#projects-and-roles) (`registry-role-unconfigured` otherwise,
   naming it). The [reserved addresses](configuration.md#projects-and-roles) are refused.
 - `name` is the session's [key](commands.md#sessions): the role's base, else `BASE-HARNESS` when another session has that. The base is the project ID for a
-  project with one role and `SHORT-ROLE` for a project with several. It stays until the session is removed
+  project with one role and `SHORT-ROLE` for a project with several. For a one-off task it is the base plus `-task-N`, else a
+  UUID when that is taken or over 64 characters. It stays until the session is removed
   or a rename changes the base.
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.

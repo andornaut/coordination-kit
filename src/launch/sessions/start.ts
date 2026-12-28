@@ -1,9 +1,10 @@
 // `session start`: resume the sessions of the selected roles, and with --harness also create the
 // missing ones. A start of the whole workspace also starts a managed Delivery Kit runner. Paused
-// wakes resume once every started session and the runner are verified.
+// wakes resume once every started session and the runner are verified. With --task it creates one session
+// and sends it a one-off task.
 import { randomUUID } from "node:crypto";
 
-import { sessionLabel } from "../../core/address.ts";
+import { isTask, roleOf, sessionArgs, sessionLabel, splitAddress } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -67,6 +68,7 @@ import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
 import { pruneConversations } from "./prune.ts";
 import { endArchived } from "./stop.ts";
+import { sendTask } from "./task.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import { updateHarnesses } from "./update.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
@@ -331,14 +333,23 @@ function updateLaunched(
   ]);
 }
 
-/** Start the sessions that REQUEST selects, and create those that its harness lacks. */
-export async function runStart(ports: Ports, request: StartRequest): Promise<Report> {
-  const settings = readWorkspaceSettings(request.root);
-  const updates = await updateLaunched(ports, settings, request);
+/** Start the sessions that ASKED selects, and create those that its harness lacks. */
+export async function runStart(ports: Ports, asked: StartRequest): Promise<Report> {
+  const settings = readWorkspaceSettings(asked.root);
+  /** What was asked, for a one-off task with the address that it gets now. */
+  const current = async (): Promise<StartRequest> =>
+    asked.task === undefined
+      ? asked
+      : { ...asked, addresses: [await ports.coordination.nextTask(asked.addresses[0]!)] };
+  const updates = await updateLaunched(ports, settings, await current());
   return lifecycleReport(
-    await withWorkspaceLifecycle(workspaceLayout(request), async () => {
-      const report = await startSessions(ports, settings, request);
+    await withWorkspaceLifecycle(workspaceLayout(asked), async () => {
+      // Under the lock, so that two starts do not give one address twice.
+      const request = await current();
+      const started = await startSessions(ports, settings, request);
       const sessionList = ports.coordination.sessionList();
+      const context = sessionContext(ports, settings, sessionList);
+      const report = await giveTask(context, request, started);
       const warnings = [
         ...updates,
         ...archivedWarnings(ports, settings, request),
@@ -347,6 +358,43 @@ export async function runStart(ports: Ports, request: StartRequest): Promise<Rep
       return { ...report, warnings };
     }),
   );
+}
+
+/**
+ * Send the one-off task of REQUEST, if any, to the session that the start created. A session that is
+ * blocked gets it too, and reads it once a later start brings the session up.
+ */
+async function giveTask(
+  context: SessionContext,
+  request: StartRequest,
+  report: LifecycleReport<StartResult>,
+): Promise<LifecycleReport<StartResult>> {
+  const { harness, task } = request;
+  if (task === undefined || harness === undefined) {
+    return report;
+  }
+  const session = { address: request.addresses[0]!, harness };
+  const name = report.sessions[0]?.name;
+  const failed = (reason: string) => ({
+    ...report,
+    problems: [
+      ...report.problems,
+      problem("task-not-sent", `the task was not sent: ${reason}`, sessionLabel(session)),
+    ],
+  });
+  if (name === undefined) {
+    return failed("no session was created. Fix that, then give session start the task again");
+  }
+  try {
+    const id = await sendTask(context, name, task);
+    return { ...report, sessions: report.sessions.map((result) => ({ ...result, task: id })) };
+  } catch (error) {
+    const args = sessionArgs(session);
+    return failed(
+      `${errorMessage(error)}. Run session stop ${args} and session remove ${args}, ` +
+        "then give session start the task again",
+    );
+  }
 }
 
 /** The directories of ADDRESS that HARNESS can ask to trust. */
@@ -573,12 +621,27 @@ function createdSettings(
   return { ...settings, [harness]: { ...settings[harness], ...choice } };
 }
 
+/** SESSION-LIST with the address of the one-off task that REQUEST starts, as another of its role. */
+function withTask(sessionList: SessionList, { addresses, task }: StartRequest): SessionList {
+  if (task === undefined) {
+    return sessionList;
+  }
+  const address = addresses[0]!;
+  const role = roleEntry(sessionList, roleOf(address));
+  const base = `${role.base}-${splitAddress(address).task}`;
+  const entry = { ...role, address, base, sessions: [] };
+  return { ...sessionList, roles: { ...sessionList.roles, [address]: entry } };
+}
+
 /** What REQUEST starts by the session list of now, or its refusal. It changes nothing. */
 function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequest) {
-  const before = ports.coordination.sessionList();
+  const before = withTask(ports.coordination.sessionList(), request);
   const roles = namedRoles(before, request).map(({ address }) => address);
   const filled = selectedRoles(before, request).map(({ address }) => address);
-  const lacking = roles.filter((address) => !filled.includes(address));
+  // A one-off task has only the session that was started for it.
+  const lacking = roles.filter(
+    (address) => !filled.includes(address) && (request.task !== undefined || !isTask(address)),
+  );
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (sessionList: SessionList) =>
     startableSessions(ports, sessionList, settings, request).map((name) =>
@@ -586,7 +649,7 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
     );
   const existing = select(before);
   const created = createdSettings(settings, request, filled);
-  if (!selectedSessions(before, request).length && request.harness === undefined) {
+  if (!selectedSessions(before, request).length && !lacking.length) {
     throw new Error(
       "The selected roles have no session. Create one in each with --harness HARNESS",
     );
@@ -666,7 +729,12 @@ export async function startSessions(
   const report = verified.map((result) => scheduleBusy(context, result));
   const change =
     request.lead === true && request.harness !== undefined
-      ? await changeLeads(ports, roles, request.harness, report)
+      ? await changeLeads(
+          ports,
+          roles.filter((address) => !isTask(address)),
+          request.harness,
+          report,
+        )
       : null;
   const led = change?.leads.length
     ? sessionContext(ports, settings, coordination.sessionList(), launchReason)

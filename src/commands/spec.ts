@@ -187,6 +187,7 @@ export const SPECS = {
     forms: [
       ["[ADDRESS...]", "trust?"],
       ["[ADDRESS...]", "harness", "lead?", "model?", "effort?", "trust?"],
+      ["ADDRESS", "harness", "task|task-file", "model?", "effort?", "trust?"],
     ],
     options: START_OPTIONS,
     summary:
@@ -196,17 +197,27 @@ export const SPECS = {
       "and creates one in each role that has none; --lead then makes those the leads, and a former lead " +
       "keeps running until session stop [ADDRESS...] --harness OLD; --model and --effort are for the sessions " +
       "that it creates; --trust agrees that the harness trusts a " +
-      "directory; without ADDRESS it also starts a managed delivery runner",
-    values: { effort: EFFORTS.join("|"), harness: HARNESS_NAMES, model: "MODEL", trust: "PATH" },
+      "directory; without ADDRESS it also starts a managed delivery runner; --task runs a one-off task of " +
+      "the role in a session of its own at the address ADDRESS/task-N, beside any others, and msg close of " +
+      "the task ends it; --task-file - reads stdin",
+    values: {
+      effort: EFFORTS.join("|"),
+      harness: HARNESS_NAMES,
+      model: "MODEL",
+      task: "TEXT",
+      "task-file": "FILE",
+      trust: "PATH",
+    },
   },
   "session stop": {
     forms: STOP_FORMS,
     options: STOP_OPTIONS,
     summary:
-      "end sessions, keeping their conversations; waits up to 10 minutes for each to be idle and " +
-      "leaves one that stays busy running; --now does not wait and interrupts a turn; --all also " +
-      "pauses wakes first and stops a managed delivery runner; a session that stops itself is " +
-      "stopped by a process of its own; needs ADDRESS, --harness or --all",
+      "end sessions, keeping their conversations, and remove those whose one-off task is closed; " +
+      "waits up to 10 minutes for each to be idle and leaves one that stays busy running; " +
+      "--now does not wait and interrupts a turn; --all also pauses wakes first and stops a " +
+      "managed delivery runner; a session that stops itself is stopped by a process of its own; " +
+      "needs ADDRESS, --harness or --all",
     values: { harness: HARNESS_NAMES },
   },
   "session restart": {
@@ -270,7 +281,8 @@ export const SPECS = {
   "msg close": {
     forms: [["ID..."]],
     options: {},
-    summary: "close messages as handled, all or none",
+    summary:
+      "close messages as handled, all or none; closing the one-off task of a session also ends the session",
   },
   "msg history": {
     forms: [["[ADDRESS...]", "since?", "limit?"]],

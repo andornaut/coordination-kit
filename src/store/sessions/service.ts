@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
-import { sessionLabel } from "../../core/address.ts";
+import { isTask, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -27,12 +27,13 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { requireIgnoredState, type Store } from "../db.ts";
 import { type Members, membersAt, takeMessages } from "../messages/messages.ts";
 import { wakeRecipient } from "../messages/wake.ts";
-import { ReasonedStoreError, StoreError } from "../types.ts";
+import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 import { sessionWork } from "../work-records/work.ts";
 import {
   callerUnbound,
   identifyCaller,
   isOperator,
+  OPERATOR_ACTOR,
   rootCaller,
   type SessionActor,
   sessionOf,
@@ -126,6 +127,42 @@ function refuseOtherAddress(existing: SessionRecord | undefined, address: string
   if (existing !== undefined && address !== null && existing.address !== address) {
     throw new ReasonedStoreError("session-in-role", existing.address);
   }
+}
+
+/** Refuse to add a session to a one-off task, which has only the one that was started for it. */
+function refuseTaskJoin(address: string): void {
+  if (isTask(address)) {
+    throw new ReasonedStoreError(
+      "address-unknown",
+      `${address} is a one-off task; join its role, ${roleOf(address)}`,
+    );
+  }
+}
+
+/**
+ * The address of the next one-off task of the role that `address` names. The numbers count up in a
+ * project. The store keeps the latest start of every session, so none is used again.
+ */
+export async function storeNextTask(
+  context: StoreServiceContext,
+  address: string,
+): Promise<string> {
+  const role = registeredRecipient(context.layout, address, "address-unknown");
+  if (isTask(role)) {
+    throw new ReasonedStoreError("address-unknown", `${role} is a one-off task; give its role`);
+  }
+  const { project } = splitAddress(role);
+  const started = await withStore(
+    context,
+    (store) => store.index.rows("sessions").map((row) => String(row.address)),
+    { existingOnly: true },
+  );
+  const registered = registry(context).sessions.map((session) => session.address);
+  const last = [...started, ...registered]
+    .map((used) => splitAddress(used))
+    .filter(({ project: other, task }) => other === project && task !== undefined)
+    .reduce((highest, { task }) => Math.max(highest, Number(task!.slice("task-".length))), 0);
+  return `${role}/task-${last + 1}`;
 }
 
 /** Remove a session's wake files. */
@@ -325,6 +362,7 @@ export async function storeJoin(
   if (target === null) {
     throw callerUnbound();
   }
+  refuseTaskJoin(target);
   const added = await addSession(context, registered, target, session);
   return startSession(context, added.next, added.name, request, joinedAs(added));
 }
@@ -417,6 +455,8 @@ export async function storeRecordJoin(
     readonly harness: string;
     readonly conversation: string;
     readonly version: string;
+    /** `session start` may add the session of a one-off task. */
+    readonly start?: boolean;
   },
 ): Promise<JoinOutput> {
   const { conversation } = request;
@@ -429,8 +469,56 @@ export async function storeRecordJoin(
   if (existing !== undefined) {
     return startSession(context, registered, existing.name, request, { joined: false });
   }
+  if (request.start !== true) {
+    refuseTaskJoin(address);
+  }
   const added = await addSession(context, registered, address, { conversation, harness });
   return startSession(context, added.next, added.name, request, joinedAs(added));
+}
+
+/** Record as `actor` that the session of `record` left its role, and return the role's lead after it. */
+async function leaveRole(
+  context: StoreServiceContext,
+  registered: Registry,
+  actor: Actor,
+  record: SessionRecord,
+): Promise<string | null> {
+  const { name } = record;
+  const lead =
+    registered.sessions.find(
+      (session) => session.address === record.address && session.name !== name,
+    )?.name ?? null;
+  // The store records the removal before the registry frees the name, so a repeat after a crash
+  // finishes it and no join takes the name with the session's messages and items.
+  await withStore(context, async (store) => {
+    store.append({
+      actor,
+      key: `session.left:${name}:${record.joinedAt}`,
+      kind: "session.left",
+      payload: { address: record.address, lead, session: name },
+    });
+    // The registry as it is now: the probe above may have taken long, and a repeat finds no record.
+    updateRegistry(context.clock, context.layout, null, (draft) => {
+      draft.sessions = draft.sessions.filter(
+        (session) => session.name !== name || session.joinedAt !== record.joinedAt,
+      );
+    });
+    removeWakeFiles(context, name);
+    await wakeRecipient({ ...context, store }, record.address);
+  });
+  return lead;
+}
+
+/** Remove the session `name`, which the caller stopped, from its role, as the operator. */
+export async function storeStoppedRemove(
+  context: StoreServiceContext,
+  name: string,
+): Promise<void> {
+  const registered = registry(context);
+  const record = sessionNamed(registered, name);
+  if (record !== undefined) {
+    await leaveRole(context, registered, OPERATOR_ACTOR, record);
+  }
 }
 
 /**
@@ -474,28 +562,7 @@ export async function storeSessionRemove(
         `session stop ${record.address} --harness ${record.harness}`,
     );
   }
-  const lead =
-    registered.sessions.find(
-      (session) => session.address === record.address && session.name !== name,
-    )?.name ?? null;
-  // The store records the removal before the registry frees the name, so a repeat after a crash
-  // finishes it and no join takes the name with the session's messages and items.
-  await withStore(context, async (store) => {
-    store.append({
-      actor,
-      key: `session.left:${name}:${record.joinedAt}`,
-      kind: "session.left",
-      payload: { address: record.address, lead, session: name },
-    });
-    // The registry as it is now: the probe above may have taken long, and a repeat finds no record.
-    updateRegistry(context.clock, context.layout, null, (draft) => {
-      draft.sessions = draft.sessions.filter(
-        (session) => session.name !== name || session.joinedAt !== record.joinedAt,
-      );
-    });
-    removeWakeFiles(context, name);
-    await wakeRecipient({ ...context, store }, record.address);
-  });
+  const lead = await leaveRole(context, registered, actor, record);
   return { address: record.address, harness: record.harness, lead, schema: 2, session: name };
 }
 

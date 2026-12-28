@@ -1,7 +1,13 @@
 // The one committed configuration, coordination-kit.json schema 4: projects and their roles, the
 // instructions root and the launch settings. A root with one project
 // at `.` and a workspace of many projects use the same file.
-import { type ProjectRoles, RESERVED_ADDRESSES, SLUG_FORM, slugProblem } from "../address.ts";
+import {
+  isTaskName,
+  type ProjectRoles,
+  RESERVED_ADDRESSES,
+  SLUG_FORM,
+  slugProblem,
+} from "../address.ts";
 import {
   checkArray,
   checkBoolean,
@@ -117,6 +123,12 @@ function checkRoles(issues: Issues, at: string, id: string, value: Json): Projec
     }
     defaultRole = `${id}/${String(value.defaultRole)}`;
     value.roles.forEach((role, index) => {
+      if (isTaskName(String(role))) {
+        issues.add(
+          `${at}/roles/${index}`,
+          "is the name of a one-off task; use a different role name",
+        );
+      }
       if (RESERVED_ADDRESSES.includes(`${id}/${String(role)}`)) {
         issues.add(
           `${at}/roles/${index}`,

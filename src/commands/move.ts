@@ -46,6 +46,7 @@ import {
   updateRegistry,
   writtenRegistry,
 } from "../registry/store.ts";
+import { refuseOpenTasks } from "../store/addresses.ts";
 import {
   registry as currentRegistry,
   type StoreServiceContext,
@@ -273,6 +274,8 @@ function planMove(
   sessions: readonly SessionRecord[],
 ): MovePlan {
   checkSeparable(git, source, projects);
+  const registry = readRegistry(source.layout);
+  projects.forEach((project) => refuseOpenTasks(registry, project));
   const move = { from: source.root, id: randomUUID() as string, projects };
   const moved = { ...movedEntries(source, target, projects), sessions };
   checkNames(source, target, moved);

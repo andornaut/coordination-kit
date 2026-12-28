@@ -1,5 +1,5 @@
 // The text forms of the role, session and project commands.
-import { sessionArgs, sessionLabel } from "../core/address.ts";
+import { isTask, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
 import { counted, nextLine, textOf } from "../core/cli/text.ts";
 import type {
@@ -96,7 +96,7 @@ export function endText({ address, retired }: ReturnType<typeof storeVibeEnd>): 
 
 export function sessionListText({ roles }: SessionList): string {
   return textOf([
-    counted(roles.length, "role"),
+    counted(roles.filter(({ address }) => !isTask(address)).length, "role"),
     ...roles.map(({ address, default: isDefault, sessions }) => {
       const members = sessions.map(({ harness, lead }) => `${harness}${lead ? " (lead)" : ""}`);
       return `- ${address}${isDefault ? ", default" : ""}: ${

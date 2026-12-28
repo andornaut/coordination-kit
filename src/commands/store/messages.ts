@@ -2,14 +2,13 @@
 // shell writes as the operator. `msg send` alone names its sender explicitly with `--from`; a
 // duplicate send exits 0 like a stored one. A send to a project of another workspace on this machine
 // writes into that root's store and attempts the wake there, under its registry and pause.
-import { isUtf8 } from "node:buffer";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
-import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
-import { commandRoot, rootAt } from "../../core/cli/root.ts";
-import { hasProject, isRecorded, workspaceRoots } from "../../core/configuration/findWorkspace.ts";
+import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
+import { rootAt } from "../../core/cli/root.ts";
+import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   ConfigInvalid,
@@ -19,13 +18,14 @@ import {
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
 import { linkedWorkspace } from "../../core/configuration/workspaceLink.ts";
+import { errorMessage } from "../../core/errors.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { endTasks, type SystemPorts } from "../../launch/index.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
 import { historyAddresses } from "../../store/addresses.ts";
-import { registry, type StoreServiceContext } from "../../store/context.ts";
+import type { StoreServiceContext } from "../../store/context.ts";
 import { RECORD_ID } from "../../store/decisions/questions.ts";
-import type { Origin } from "../../store/messages/messages.ts";
 import {
   type Addressee,
   MESSAGE_KEY,
@@ -35,16 +35,12 @@ import {
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
-import {
-  identifyCaller,
-  type SessionActor,
-  sessionOf,
-  withoutSession,
-} from "../../store/sessions/identity.ts";
+import { withoutSession } from "../../store/sessions/identity.ts";
 import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
   fail,
+  fileText,
   harnessName,
   isoInstant,
   parseOptions,
@@ -54,13 +50,16 @@ import {
   Usage,
   usage,
   type Values,
+  verbFamily,
   wellFormed,
 } from "../args.ts";
 import { exists } from "../configEdit.ts";
+import { launchPorts } from "../launch/coordination.ts";
 import { projectNowhere, unreadableNote, workspaceNamed } from "../namedWorkspace.ts";
 import { sessionLookup } from "../sessionLookup.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
 import { closeText, historyText, messageListText, sendText, showText } from "./messageText.ts";
+import { isMember, origin } from "./sender.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -248,60 +247,6 @@ function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
   return null;
 }
 
-/** The layout of each root that can know the caller: its own, the working directory's, any other. */
-function* callerLayouts(io: Parameters<Handler>[0], own: Layout | null): Generator<Layout> {
-  if (own !== null) {
-    yield own;
-  }
-  for (const root of [() => [commandRoot({ cwd: io.cwd, env: {} }, undefined)], workspaceRoots]) {
-    let paths: string[] = [];
-    try {
-      paths = root();
-    } catch {
-      // A folder or a user configuration that cannot be read names no root.
-    }
-    for (const path of paths) {
-      try {
-        yield loadLayout(path);
-      } catch {
-        // A root that cannot be read does not know the caller.
-      }
-    }
-  }
-}
-
-/**
- * The sender of a message, never refused: the operator without a session variable, else the
- * session's role in the root that has it, or a session without a known role when none does, so that
- * the message never reads as the user's.
- */
-function origin(io: Parameters<Handler>[0], own: Layout | null): Origin | "operator" {
-  try {
-    if (sessionOf(io.env, own ?? undefined) === null) {
-      return "operator";
-    }
-  } catch {
-    // Two session variables, or a Vibe session that this root does not have.
-  }
-  for (const layout of callerLayouts(io, own)) {
-    try {
-      const actor = identifyCaller(
-        registry({ clock: systemClock, env: io.env, layout }),
-        io.env,
-        layout,
-      );
-      return {
-        address: actor.address!,
-        root: layout.root,
-        session: (actor as SessionActor).session,
-      };
-    } catch {
-      // The next root may have it.
-    }
-  }
-  return { address: null, root: own?.root ?? null, session: null };
-}
-
 /**
  * The context of the workspace at `path` for a send from elsewhere. Its wakes name that root's own
  * installed Coordination Kit, else the running one; the caller's session variables are left out,
@@ -350,36 +295,15 @@ function otherRoot(own: Layout | null, project: string): string | null {
 /** Why the root does not know the caller. */
 const WITHOUT_ROLE: ReadonlySet<string> = new Set(["caller-ambiguous", "caller-unbound"]);
 
-/** The descriptor that `--body-file -` reads. */
-const STDIN = 0;
-
 export const msgSend: Handler = async (io, root, args) => {
   let request;
-  let bytes: Buffer | undefined;
   try {
     request = sendRequest(args);
-    if (request.file !== undefined) {
-      // A body file that cannot be read is a usage error, like any other bad argument.
-      try {
-        bytes = readFileSync(request.file === "-" ? STDIN : resolve(io.cwd, request.file));
-      } catch (error) {
-        // The system's message names the path, which a usage error never repeats.
-        const code = error instanceof Error && "code" in error ? ` (${String(error.code)})` : "";
-        throw new Usage(`--body-file cannot be read${code}`);
-      }
-    }
   } catch (error) {
     return usage(io, "msg send", error);
   }
   try {
-    let text = request.body;
-    if (bytes !== undefined) {
-      if (!isUtf8(bytes)) {
-        throw new StoreError("body-encoding-invalid");
-      }
-      text = bytes.toString("utf8");
-    }
-    const body = text!;
+    const body = request.body ?? fileText(io.cwd, "--body-file", request.file!);
     const own = ownLayout(io, root);
     const { to } = request.target;
     const project = to.includes(":") ? to.slice(0, to.indexOf(":")) : parseAddress(to).project;
@@ -394,7 +318,7 @@ export const msgSend: Handler = async (io, root, args) => {
       const from = origin(io, own);
       try {
         // A session of the other workspace sends there as in its own.
-        const local = from !== "operator" && from.address !== null && from.root === layout.root;
+        const local = isMember(from, layout);
         const result = await storeSend(
           local ? storeContext(io, there) : workspaceContext(io, layout),
           {
@@ -436,17 +360,44 @@ export const msgSend: Handler = async (io, root, args) => {
   }
 };
 
-export const msgClose: Handler = storeVerb(
-  "msg close",
-  {},
-  (context, _values, ids) =>
-    storeClose(
-      context,
-      ids.map((id) => messageId("ID", id)),
-    ),
-  closeText,
-  ["ID..."],
-);
+/**
+ * `msg close ID...`. The session that was started for a task in one of the messages then ends, with
+ * `system` in place of the real tmux in a test.
+ */
+export const closeCommand = (system: SystemPorts = {}): Handler =>
+  verbFamily((io, root) => ({ context: storeContext(io, root), io, root }))(
+    "msg close",
+    {},
+    async ({ context, io, root }, _values, ids) => {
+      const closed = await storeClose(
+        context,
+        ids.map((id) => messageId("ID", id)),
+      );
+      const messages = ("results" in closed ? closed.results : [closed]).map(
+        ({ message }) => message,
+      );
+      // A task is a message to one session.
+      const sent = messages.filter(({ session }) => session !== null).map(({ id }) => id);
+      for (const warning of sent.length === 0 ? [] : endedTasks(io, root, system, sent)) {
+        io.err(`coordination-kit: warning: ${warning}\n`);
+      }
+      return closed;
+    },
+    closeText,
+    ["ID..."],
+  );
+
+/** `endTasks` for a close that is done, which no error may fail. */
+function endedTasks(io: Io, root: string, system: SystemPorts, ids: string[]): string[] {
+  try {
+    return endTasks({ ...launchPorts(io, root), ...system }, root, ids);
+  } catch (error) {
+    return [
+      `whether a session ends with a closed task is unknown: ${errorMessage(error)}. ` +
+        "If one was started for it, run session stop ADDRESS --harness HARNESS",
+    ];
+  }
+}
 
 export const msgHistory: Handler = storeVerb(
   "msg history",

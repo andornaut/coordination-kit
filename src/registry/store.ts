@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { roleOf } from "../core/address.ts";
 import type { Clock } from "../core/clock.ts";
 import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import {
@@ -98,7 +99,7 @@ function validateConfigured(layout: Layout, value: unknown): Registry {
   try {
     const registry = validateRegistry(undefined, value);
     const keys = new Set(roleAddresses(layout.config));
-    const stale = registry.sessions.find(({ address }) => !keys.has(address));
+    const stale = registry.sessions.find(({ address }) => !keys.has(roleOf(address)));
     if (stale !== undefined) {
       throw new RegistryRoleUnconfigured(layout.registryFile, stale.address);
     }

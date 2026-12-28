@@ -170,6 +170,13 @@ function bySession(actor: Actor): { readonly bySession?: string } {
   return "session" in actor ? { bySession: (actor as SessionActor).session } : {};
 }
 
+/** Refuse a body that is empty, too large or has the shape of a secret. */
+export function checkBody(body: string): void {
+  ensure(typeof body === "string" && body !== "", "empty-body");
+  ensure(Buffer.byteLength(body, "utf8") <= MAX_BODY_BYTES, "body-too-large");
+  ensure(secretShape(body) === null, "body-secret");
+}
+
 /**
  * Commit the message from `actor.role`. The same ID again from the same sender to the same role,
  * session and item returns the stored message, whatever the new body, links and `fyi` (the first
@@ -206,9 +213,7 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
       }
       return { duplicate: true, message: rowView(store, existing, false) };
     }
-    ensure(typeof input.body === "string" && input.body !== "", "empty-body");
-    ensure(Buffer.byteLength(input.body, "utf8") <= MAX_BODY_BYTES, "body-too-large");
-    ensure(secretShape(input.body) === null, "body-secret");
+    checkBody(input.body);
     const links = normalizeLinks(input.links ?? []);
     const at = store.now();
     store.append({

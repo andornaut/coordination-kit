@@ -27,7 +27,7 @@ import {
 } from "../core/testFixtures.ts";
 import { ValidationError } from "../core/validate.ts";
 import { type Registry, validateRegistry } from "./schema.ts";
-import { nextSessionName } from "./sessions.ts";
+import { nextSessionName, sessionBase } from "./sessions.ts";
 import { readRegistry, RevisionConflict, updateRegistry, writtenRegistry } from "./store.ts";
 import { fixtureSessions, sessionRecords } from "./testRegistry.ts";
 
@@ -144,6 +144,15 @@ describe("validateRegistry", () => {
         registry(session, { ...session, conversation: CLAUDE_COORDINATOR, name: "other" }),
       ),
     ).toThrow("/sessions/1/harness: archies-dog-walks/tech has another claude session");
+    // A one-off task is valid while its role is configured.
+    const task = { ...session, address: "archies-dog-walks/tech/task-3" };
+    expect(validateRegistry(layout.config, registry(task)).sessions).toHaveLength(1);
+    expect(() =>
+      validateRegistry(
+        layout.config,
+        registry({ ...task, address: "archies-dog-walks/qa/task-3" }),
+      ),
+    ).toThrow("/sessions/0/address: is not a configured role");
     // The same ID on another harness is another conversation.
     expect(
       validateRegistry(
@@ -195,6 +204,16 @@ describe("nextSessionName", () => {
     expect(nextSessionName(registry("archie-tech"), layout.config, tech, "pi-roam")).toBe(
       "archie-tech-pi-roam",
     );
+    // A task has its number in the name, unless that is taken or over 64 characters.
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    const name = (address: string, ...names: string[]) =>
+      nextSessionName(registry(...names), layout.config, address, "codex");
+    expect(name(`${tech}/task-3`)).toBe("archie-tech-task-3");
+    expect(name("game-coordinator/task-4")).toBe("game-coordinator-task-4");
+    expect(name(`${tech}/task-3`, "archie-tech-task-3")).toMatch(uuid);
+    const long = `archies-dog-walks/${"r".repeat(55)}/task-3`;
+    expect(sessionBase(layout.config, long)).toBe(`archie-${"r".repeat(55)}-task-3`);
+    expect(name(long)).toMatch(uuid);
   });
 });
 

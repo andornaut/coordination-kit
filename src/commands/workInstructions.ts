@@ -27,6 +27,9 @@ export const WORK_INSTRUCTIONS = [
   "  confirmations: `status` and the work files show them.",
   "- `msg list` takes the messages for you; close each one once it is handled. `--peek` only looks.",
   "- Never answer or cancel another role's question.",
+  "- Run a one-off task in another harness with `session start ADDRESS --harness H --task TEXT`, never",
+  "  through that harness's own command, such as `codex exec`: its session then shows in the harness's",
+  "  app, and closing the task ends it.",
   "- `msg send --to` also reaches the projects of the other workspaces on this machine.",
   "",
 ].join("\n");

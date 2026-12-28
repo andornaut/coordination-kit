@@ -3,7 +3,7 @@
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
 import type { ForgeCi } from "../adapters/forge/index.ts";
-import { sessionNamer } from "../core/address.ts";
+import { isTask, sessionNamer } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { GitRunner } from "../core/git.ts";
@@ -150,6 +150,12 @@ function authorAt(context: WorkContext, { project }: Target): Author | undefined
 function callerFor(context: WorkContext, at: Target): Actor {
   const caller = identifyCaller(at.registry, context.env, context.layout);
   if (!isOperator(caller) && caller.address !== at.owner) {
+    if (isTask(caller.address!)) {
+      throw new ReasonedStoreError(
+        "owner-mismatch",
+        "a session with a one-off task has no work items; its task is its message",
+      );
+    }
     throw new StoreError("owner-mismatch");
   }
   return caller;

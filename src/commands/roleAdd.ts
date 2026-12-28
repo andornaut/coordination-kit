@@ -16,6 +16,7 @@ import type { Handler } from "../core/cli/io.ts";
 import { projectInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, type ProjectEntry, validateConfig } from "../core/configuration/layout.ts";
 import { writtenRegistry } from "../registry/store.ts";
+import { refuseTaskName } from "../store/addresses.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { formerRole, ownsProjectionRows, renameRecorded } from "../store/renames.ts";
@@ -225,6 +226,7 @@ async function promoteRole(
 /** Apply `role add PROJECT/NEW`. */
 async function addRole(context: StoreServiceContext, address: string): Promise<RoleAddOutput> {
   const { layout } = context;
+  refuseTaskName(address);
   const { project, role } = parseAddress(address);
   if (role === null) {
     throw new Usage("role add takes PROJECT/NEW");

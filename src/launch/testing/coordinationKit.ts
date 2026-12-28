@@ -1,5 +1,5 @@
 // The roles, messages and work of a root in memory.
-import { OPERATOR } from "../../core/address.ts";
+import { isTask, OPERATOR, roleOf, splitAddress } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type {
@@ -75,6 +75,12 @@ export interface FixtureState {
   work?: Record<string, Work>;
   /** What becomes of a message, by default stored with an accepted wake. */
   send?: (message: Message) => Partial<StoredMessage> | undefined;
+  /** How many one-off tasks got an address. */
+  tasks?: number;
+  /** What becomes of a message that the caller sends. */
+  tasked?: (message: Parameters<Coordination["sendAsCaller"]>[0]) => void;
+  /** The IDs of the closed messages. */
+  closed?: Set<string>;
   /** By default an available store with nothing recorded. */
   store?: Partial<CoordinationStore>;
 }
@@ -138,7 +144,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
     }),
     sessionCheck: async (roles) => {
       const sessions = roles.flatMap((address) =>
-        roleAt(address).sessions.map(({ conversation, harness, name }) => {
+        (roleAt(address)?.sessions ?? []).map(({ conversation, harness, name }) => {
           const code = state.failures?.[name];
           return {
             name,
@@ -157,7 +163,14 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       );
       return { sessions };
     },
+    nextTask: async (address) => `${address}/task-${(state.tasks ?? 0) + 1}`,
     joinSession: async ({ address, conversation, harness }) => {
+      const parent = roleAt(roleOf(address));
+      if (isTask(address) && !roleAt(address)) {
+        const base = `${parent.base}-${splitAddress(address).task}`;
+        state.roles.push({ ...parent, address, base, sessions: [] });
+        state.tasks = (state.tasks ?? 0) + 1;
+      }
       const { base, sessions } = roleAt(address);
       let member = sessions.find((entry) => entry.conversation === conversation);
       if (!member) {
@@ -204,6 +217,18 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
       wake: "accepted",
       ...state.send?.(message),
     }),
+    sendAsCaller: async (message) => {
+      state.tasked?.(message);
+    },
+    messageClosed: async (id) => state.closed?.has(id) === true,
+    removeStopped: async (name) => {
+      for (const role of state.roles) {
+        role.sessions = role.sessions.filter((member) => member.name !== name);
+      }
+      state.roles = state.roles.filter(
+        ({ address, sessions }) => !isTask(address) || sessions.length > 0,
+      );
+    },
     wakeSession: async () => undefined,
     store: () => ({
       status: "available",

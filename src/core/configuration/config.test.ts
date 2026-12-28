@@ -140,6 +140,10 @@ describe("validateConfig", () => {
     ],
     [{ projects: { a: { path: ".", roles: ["solo"] } }, schema: 4 }, "at least two roles"],
     [
+      { projects: { a: { defaultRole: "x", path: ".", roles: ["x", "task-2"] } }, schema: 4 },
+      "/projects/a/roles/1: is the name of a one-off task",
+    ],
+    [
       { projects: { a: { path: ".", roles: ["x", "y"] } }, schema: 4 },
       "/projects/a/defaultRole: is required with roles",
     ],

@@ -1,6 +1,6 @@
 // `session start`, `session stop`, `session restart`, `session regroup`, `session instruct` and
 // `session observe`.
-import { sessionLabel } from "../../core/address.ts";
+import { isTask, sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import { EFFORTS, type ModelConfig } from "../../core/configuration/launch.ts";
@@ -18,8 +18,11 @@ import {
   type Selection,
   type SystemPorts,
 } from "../../launch/index.ts";
+import { registeredRecipient } from "../../store/addresses.ts";
+import { checkBody } from "../../store/messages/messages.ts";
 import type { LeadOutput } from "../../store/sessions/service.ts";
 import {
+  fileText,
   harnessName,
   required,
   text,
@@ -30,7 +33,7 @@ import {
 } from "../args.ts";
 import { refuseTakenProjects } from "../namedWorkspace.ts";
 import { leadText } from "../sessionText.ts";
-import { coordinationOf } from "./coordination.ts";
+import { launchPorts } from "./coordination.ts";
 import {
   INSTRUCT_OPTIONS,
   OBSERVE_OPTIONS,
@@ -88,16 +91,42 @@ function modelChoice({ effort, model }: Values): ModelConfig {
   };
 }
 
+/** The one-off task that the command line gives to one new session, or undefined without one. */
+function taskOf(values: Values, { addresses, harness }: Selection, cwd: string) {
+  const file = text(values, "task-file");
+  const given = text(values, "task");
+  if (file === undefined && given === undefined) {
+    return undefined;
+  }
+  if (file !== undefined && given !== undefined) {
+    throw new Usage("give one of --task and --task-file");
+  }
+  if (harness === undefined || addresses.length !== 1) {
+    throw new Usage("--task needs --harness and one ADDRESS");
+  }
+  if (values.lead === true) {
+    throw new Usage("--task cannot be combined with --lead");
+  }
+  if (harness === "vibe") {
+    throw new Usage("--task cannot use vibe, which no message wakes");
+  }
+  const task = given ?? fileText(cwd, "--task-file", file!);
+  if (task.trim() === "") {
+    throw new Usage("the task is blank");
+  }
+  checkBody(task);
+  return task;
+}
+
 /** The handlers, with `system` in place of the real processes, tmux and harnesses in a test. */
 export function sessionCommands(system: SystemPorts = {}) {
   const portsOf = (io: Io, root: string): LaunchPorts => ({
-    env: io.env,
-    ...(io.entry === undefined ? {} : { entry: io.entry }),
+    ...launchPorts(io, root),
     ...(io.format === "json" ? {} : { notice: (line: string) => io.err(`${line}\n`) }),
     ...system,
-    coordination: coordinationOf(io, root),
   });
   const verb = verbFamily((io, root) => ({
+    cwd: io.cwd,
     ports: portsOf(io, root),
     root,
   }));
@@ -110,12 +139,21 @@ export function sessionCommands(system: SystemPorts = {}) {
       root: string,
       values: Values,
       addresses: readonly string[],
+      cwd: string,
     ) => Promise<LaunchReport>,
   ): Handler =>
     verb(
       command,
       options,
-      ({ ports, root }, values, addresses) => action(ports, root, values, addresses),
+      ({ cwd, ports, root }, values, addresses) => {
+        // `PROJECT/task-N` is a task of the default role.
+        const stored = addresses.map((address) =>
+          isTask(address)
+            ? registeredRecipient(loadLayout(root), address, "address-unknown")
+            : address,
+        );
+        return action(ports, root, values, stored, cwd);
+      },
       reportText,
       ["[ADDRESS...]"],
       ({ ok }) => (ok ? undefined : "problems"),
@@ -165,20 +203,32 @@ export function sessionCommands(system: SystemPorts = {}) {
       refuseShared(root, addresses);
       return runRestart(ports, request);
     }),
-    sessionStart: sessions("session start", START_OPTIONS, (ports, root, values, addresses) => {
-      const selected = selection(values, addresses);
-      const lead = values.lead === true;
-      if (lead && selected.harness === undefined) {
-        throw new Usage("--lead needs --harness");
-      }
-      const choice = modelChoice(values);
-      if (Object.keys(choice).length > 0 && selected.harness === undefined) {
-        throw new Usage("--model and --effort need --harness");
-      }
-      const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
-      refuseShared(root, addresses);
-      return runStart(ports, { ...selected, choice, lead, root, trust });
-    }),
+    sessionStart: sessions(
+      "session start",
+      START_OPTIONS,
+      (ports, root, values, addresses, cwd) => {
+        const selected = selection(values, addresses);
+        const lead = values.lead === true;
+        if (lead && selected.harness === undefined) {
+          throw new Usage("--lead needs --harness");
+        }
+        const choice = modelChoice(values);
+        if (Object.keys(choice).length > 0 && selected.harness === undefined) {
+          throw new Usage("--model and --effort need --harness");
+        }
+        const task = taskOf(values, selected, cwd);
+        const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
+        refuseShared(root, addresses);
+        return runStart(ports, {
+          ...selected,
+          choice,
+          lead,
+          root,
+          ...(task === undefined ? {} : { task }),
+          trust,
+        });
+      },
+    ),
     sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>
       runStop(ports, stopRequest(root, values, addresses)),
     ),

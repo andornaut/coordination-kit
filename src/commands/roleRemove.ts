@@ -15,6 +15,7 @@ import { roleInstructions } from "../core/configuration/instructions.ts";
 import { type ProjectEntry, validateConfig } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
 import { writtenRegistry } from "../registry/store.ts";
+import { refuseOpenTasks, refuseTaskName } from "../store/addresses.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { renameRecorded } from "../store/renames.ts";
@@ -213,6 +214,7 @@ async function removeRole(
   address: string,
 ): Promise<RoleRemoveOutput> {
   const { layout } = context;
+  refuseTaskName(address);
   const { project, role } = parseAddress(address);
   if (!Object.hasOwn(layout.config.projects, project)) {
     throw projectUnknown(project);
@@ -257,6 +259,7 @@ async function removeRole(
     return actor;
   };
   const actor = caller(registry);
+  refuseOpenTasks(registry, project);
   const leaves = (each: string) => each === address;
   const sessions = (registry?.sessions ?? []).filter((session) => leaves(session.address));
   const open = await leftOpen(context, { project: null, roles: [address], sessions }, { address });

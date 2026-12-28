@@ -342,6 +342,18 @@ describe("moving projects refusals", () => {
       ({ hub }) => edit(hub, ({ projects }) => (projects.hub!.short = "archie")),
     ],
     [
+      "task-open",
+      `${TECH_ADDRESS}/task-1 (claude)`,
+      ({ old }) => {
+        registerSessions(loadLayout(old), [
+          {
+            address: `${TECH_ADDRESS}/task-1`,
+            conversation: "00000000-0000-4000-8000-0000000000fa",
+          },
+        ]);
+      },
+    ],
+    [
       "session-name-taken",
       "archie-tech",
       ({ hub }) => {

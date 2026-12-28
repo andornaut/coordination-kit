@@ -47,7 +47,7 @@ import { clearedClaudeSession, moveClearedSession } from "../../store/context.ts
 import { storeWaiting, storeWakeWaiting } from "../../store/messages/service.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
 import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";
-import { coordinationOf } from "../launch/coordination.ts";
+import { launchPorts } from "../launch/coordination.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
 
@@ -221,12 +221,6 @@ function connected(
   }
   return true;
 }
-
-const launchPorts = (io: Io, root: string) => ({
-  ...(io.entry === undefined ? {} : { entry: io.entry }),
-  coordination: coordinationOf(io, root),
-  env: io.env,
-});
 
 /** The model and effort of a new conversation of a session, none when the conversations have none. */
 function modelAfter(root: string, { from, launch }: Request): ModelConfig {

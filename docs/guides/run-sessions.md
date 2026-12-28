@@ -10,6 +10,7 @@
 | Create a session of a harness at each address without one              | `coordination-kit session start --harness H`                                           |
 | Start the sessions of one project or role                              | `coordination-kit session start ADDRESS`                                               |
 | Make another harness the lead, and start its session                   | `coordination-kit session start ADDRESS --harness H --lead`                            |
+| Run a one-off task in a session of its own                             | `coordination-kit session start ADDRESS --harness H --task TEXT`                       |
 | Make another harness the lead whose session exists                     | `coordination-kit session lead ADDRESS --harness H`                                    |
 | Stop the former lead, which keeps running                              | `coordination-kit session stop ADDRESS --harness OLD`                                  |
 | Move the whole workspace to another harness                            | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
@@ -24,6 +25,10 @@
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each session to be idle, so they interrupt no turn and
 lose no question. Answer what a session asks, or add `--now` to `stop` or `restart`.
+
+A [one-off task](../reference/commands.md#one-off-tasks) runs beside the role's own sessions at an address such as
+`PROJECT/task-3`. The session sends its result to who started it, closes the task and ends. Its conversation stays in the
+harness's app. To end one early, stop it and run `session remove` with its address.
 
 Each harness except Pi Roam has a tmux session with one window for each of its sessions: `claude` in a workspace of one
 project, else `claude-` and the [suffix](../reference/configuration.md#launch) of the workspace. Several workspaces of one

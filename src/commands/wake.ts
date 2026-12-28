@@ -7,6 +7,8 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../core/configuration/workspaceWake.ts";
+import { withTasks } from "../registry/sessions.ts";
+import { readRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import { Store } from "../store/db.ts";
 import { wakeOwner } from "../store/messages/service.ts";
@@ -64,7 +66,9 @@ export async function resumeWakes(context: StoreServiceContext) {
   return withStore(context, async (store) => {
     const paused = await resume();
     const wakes = [];
-    for (const address of paused ? [] : roleAddresses(layout.config).sort()) {
+    for (const address of paused
+      ? []
+      : withTasks(readRegistry(layout), roleAddresses(layout.config).sort())) {
       // eslint-disable-next-line no-await-in-loop
       const wake = await wakeOwner(context, store, address);
       if (wake.status !== "none") {

@@ -3,10 +3,13 @@
 // project's default role, resolved against the configured projects and the registry.
 import {
   AddressError,
+  isTask,
   OPERATOR,
   parseAddress,
   resolveRecipient,
   resolveTargetList,
+  sessionArgs,
+  sessionLabel,
   splitAddress,
 } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
@@ -68,6 +71,34 @@ export function senderAddress(layout: Layout, value: string, code: string): stri
 /** The one configured recipient role `value` names; see `resolveRecipient`. */
 export function registeredRecipient(layout: Layout, value: string, code: string): string {
   return refusing(code, () => resolveRecipient(layout.config.projects, value));
+}
+
+/** Refuse an address of a one-off task where a command takes the name of a role or project. */
+export function refuseTaskName(address: string): void {
+  const { task } = parseAddress(address);
+  if (task !== undefined) {
+    throw new ReasonedStoreError(
+      "name-reserved",
+      `${task} is the name of a one-off task, which no role can have`,
+    );
+  }
+}
+
+/** Refuse a change of the names of `project` while a one-off task of it is registered. */
+export function refuseOpenTasks(registry: Registry | undefined, project: string): void {
+  const task = registry?.sessions.find(
+    ({ address }) => isTask(address) && splitAddress(address).project === project,
+  );
+  if (task !== undefined) {
+    const args = sessionArgs(task);
+    throw new ReasonedStoreError(
+      "task-open",
+      reasonLine(
+        `${sessionLabel(task)} is a one-off task; ` +
+          `end it first with session stop ${args}, then session remove ${args}`,
+      ),
+    );
+  }
 }
 
 /** The one session that a role and a harness name together. */

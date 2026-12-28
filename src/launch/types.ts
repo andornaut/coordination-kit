@@ -233,6 +233,8 @@ export interface StartResult extends Pick<
   created: boolean;
   /** A turn kept the session from being regrouped. */
   busy?: true;
+  /** The ID of the message with its one-off task. */
+  task?: string;
   /** The outcome of the channels prompt. Only a session that has it can be typed in. */
   prompt?: string;
   /** The Codex thread name outcome, `failed` with `nameReason`. */
@@ -260,6 +262,11 @@ export interface StartRequest extends Request {
   trust: string[];
   /** The model and effort of the sessions that the start creates, before the settings. */
   choice?: ModelConfig;
+  /**
+   * A one-off task. The start gives it an address of its own below the one role of ADDRESSES, and
+   * creates its session of HARNESS there.
+   */
+  task?: string;
   /** Make the sessions of HARNESS that are live the leads of their roles. */
   lead?: boolean;
 }

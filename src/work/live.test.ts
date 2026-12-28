@@ -12,6 +12,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.
 import { loadLayout } from "../core/configuration/layout.ts";
 import { GitError, type GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { registerSessions } from "../registry/testRegistry.ts";
 import { Store, storePath } from "../store/db.ts";
 import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testMessages.ts";
@@ -133,6 +134,17 @@ describe("work verbs on work-file items", () => {
     cancelQuestion(clear, recipient, question.id, "No decision needed");
     clear.close();
     expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
+  });
+
+  it("tells a session with a one-off task that it has no work items", async () => {
+    const task = "00000000-0000-4000-8000-0000000000fa";
+    const fixture = kitFixture();
+    registerSessions(loadLayout(fixture.root), [{ address: `${KIT}/task-1`, conversation: task }]);
+    const own = live(fixture, task, fixture.kit);
+    await expect(workTake(own, itemOf(own, KIT, "sk-0001"))).rejects.toMatchObject({
+      code: "owner-mismatch",
+      reason: expect.stringContaining("one-off task"),
+    });
   });
 
   it("attributes each write to its caller: the owner's session or the operator", async () => {

@@ -31,6 +31,8 @@ export type ProblemCode =
   | "runner-blocked"
   | "codex-turn-not-interrupted"
   | "session-not-created"
+  | "session-not-removed"
+  | "task-not-sent"
   | "lead-not-changed"
   | "directory-not-trusted"
   | "instructions-not-sent"

@@ -1,7 +1,7 @@
 // The registry, schema 3: the sessions of every role of the root; a role's first is its lead. A
 // session is a harness and a conversation ID with a name unique in the root. The first session of a
 // role is its lead. A record never proves that a session runs.
-import { ADDRESS_PATTERN, RESERVED_ADDRESSES, SLUG } from "../core/address.ts";
+import { ADDRESS_PATTERN, RESERVED_ADDRESSES, roleOf, SLUG } from "../core/address.ts";
 import { roleAddresses, type WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   checkArray,
@@ -37,7 +37,7 @@ export interface Actor {
 
 export interface SessionRecord {
   readonly name: string;
-  /** The address: `PROJECT` for a project's only role, else `PROJECT/ROLE`. */
+  /** The address: `PROJECT` for a project's only role, else `PROJECT/ROLE`, or a task of either. */
   readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
@@ -152,7 +152,7 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
 function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: Registry): void {
   const keys = new Set(roleAddresses(config));
   registry.sessions.forEach((session, index) => {
-    if (!keys.has(session.address)) {
+    if (!keys.has(roleOf(session.address))) {
       issues.add(`/sessions/${index}/address`, "is not a configured role");
     }
   });

@@ -137,6 +137,9 @@ an option's choice. A well-formed address that names no configured role is a ref
 and `msg history`, which take the address of a project the configuration does not declare as a
 declared sender label.
 
+Either form with `/task-N` is a [one-off task](#one-off-tasks), `PROJECT/task-N` one of the default role. So no role can be named
+`task-` and digits (`name-reserved`, and `config-invalid` in the configuration).
+
 A work item is `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the
 only project. Every work reference takes this form: the item of a `work` verb, `--work`
 and `--parent`. A work file's `role` and `work new --role` are the name of a role of the item's project.
@@ -920,6 +923,7 @@ warning `session-archived`.
 ```text
 coordination-kit session start [ADDRESS...] [--trust PATH]...
 coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
+coordination-kit session start ADDRESS --harness HARNESS (--task TEXT | --task-file FILE) [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none and fails
@@ -936,6 +940,8 @@ Without `--lead` no lead changes.
 `--model` and `--effort` choose the [model and effort](configuration.md#model-and-effort) of the sessions that this start
 creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
 on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
+
+`--task`, or `--task-file` with `-` for standard input, starts a [one-off task](#one-off-tasks).
 
 A selected project whose ID [another workspace](configuration.md#projects-and-roles) has too is refused with `name-taken`,
 here and in [session restart](#session-restart).
@@ -966,6 +972,30 @@ warning when it names exactly the `coordination-kit` server; any other prompt bl
 user answers it. A Pi session must prove itself within 30 seconds, and a Vibe session through its
 [hook](../guides/run-sessions.md#configure-vibes-identity-hooks).
 
+### One-off tasks
+
+`session start ADDRESS --harness HARNESS --task TEXT` runs a task in a session of its own, whether or not the role has a
+session on that harness. `ADDRESS` is one role, `PROJECT` alone being the [default role](#addresses). The task gets the
+address of the role plus `/task-N`, such as `dashboard/task-3` in a project with a single role and `game/art/task-4` in one
+with several, and the report prints it. `N` counts up in a project and is not used again. Vibe cannot run a task, because no
+message wakes it.
+
+The session has the working directory, instructions and settings of the role, but gets none of its messages and work items.
+In the harness's app and as its tmux window it is called like a session of the role with `-task-N`, as in
+`dashboard-task-3` and `game-art-task-4`.
+
+The task is a message from the caller, whose ID the session has as `task` in the report. It asks the session to send the
+result to the sender, or to the role when the operator started it, and then to close the message. `msg close` of it, by
+anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle. That stop also
+removes the session and its address, and the conversation stays in its harness. A task that is not closed stays: idleness does
+not end it, and after a stop or a crash the next start resumes it. `session restart` never removes it.
+
+`--all` and a start without `ADDRESS` include the open tasks. In `session start`, `stop`, `restart`, `regroup` and
+`instruct`, `PROJECT` and `PROJECT/ROLE` do not: give the address of the task. `status` and `session list` show the tasks of a
+role with it. No other session can join a task (`address-unknown`), and no message can be sent to one that ended
+(`session-missing`). While a task of the project is open, `project rename`, `role rename`, `role remove`, a move of the project
+and a `role add` that names its first role are refused with `task-open`.
+
 ### session stop
 
 ```text
@@ -975,7 +1005,8 @@ coordination-kit session stop --all [--now]
 ```
 
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
-turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations.
+turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
+session whose [one-off task](#one-off-tasks) is closed is removed, also when it had stopped already.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
@@ -990,6 +1021,7 @@ session stayed busy. The wakes stay paused, also when you interrupt the command,
 | `interrupted` | `true` when `--now` interrupted a turn                                                    |
 | `draftLost`   | `true` when `--now` ended Claude with text at its prompt that was not submitted           |
 | `paneClosed`  | `true` when the pane that the session left was closed                                     |
+| `removed`     | `true` when the session was removed, because its one-off task is closed                   |
 
 A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without
@@ -1097,7 +1129,9 @@ fix as `subject`:
 | `session-archived`                                 | A warning: a start of all sessions left out one that the user [archived](#archived-sessions).                                                                                                       |
 | `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
+| `session-not-removed`                              | A session whose [one-off task](#one-off-tasks) is closed stopped, but was not removed. The message has the command that repeats it.                                                                 |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
+| `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                |
 | `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                       |
 | `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
@@ -1304,7 +1338,9 @@ coordination-kit msg close ID...
 Closes messages, taken or not, in one transaction that writes nothing if any of them fails; the
 refusal of several messages names the one that failed as `id`, except an unknown message, whose
 `reason` is its ID. An ID given twice counts once. Any session of the message's role, or the
-operator, closes it (`recipient-mismatch`). Closing a closed message is a no-op.
+operator, closes it (`recipient-mismatch`). Closing a closed message is a no-op, except that closing a
+[one-off task](#one-off-tasks), again too, ends its session. When that cannot be scheduled, the message is still closed, and
+a warning on stderr has the command to run.
 
 Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format json` prints
 `{schema, message, duplicate}` for one message and `{schema, results}`, in input order, for several.

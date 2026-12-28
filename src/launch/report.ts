@@ -53,6 +53,8 @@ function sessionLine(session: Row): string {
     interrupted ? "turn interrupted" : "",
     draftLost ? "draft lost" : "",
     session.paneClosed ? "tmux pane closed" : "",
+    session.removed ? "removed, because its task is closed" : "",
+    session.task ? "task sent" : "",
     instructionsWords(startupMessage.state),
     startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",

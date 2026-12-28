@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   isMalformedAddress,
+  isTask,
   parseAddress,
   type ProjectRoles,
   resolveRecipient,
   resolveTargetList,
   resolveTargets,
+  roleOf,
   slugProblem,
 } from "./address.ts";
 
@@ -49,6 +51,22 @@ describe("addresses", () => {
     expect(() => parseAddress("DO_NOT_PRINT")).toThrow(
       "address must be PROJECT or PROJECT/ROLE: project ID contains an uppercase letter",
     );
+  });
+
+  it("reads a one-off task as a part of its role", () => {
+    expect(parseAddress("dogs/task-3")).toEqual({ project: "dogs", role: null, task: "task-3" });
+    const address = { project: "dogs", role: "tech", task: "task-12" };
+    expect(parseAddress("dogs/tech/task-12")).toEqual(address);
+    expect(roleOf("dogs/tech/task-12")).toBe("dogs/tech");
+    expect([isTask("dogs/task-3"), isTask("dogs/task-x"), isTask("task-3")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(resolveTargets(PROJECTS, "dogs/task-3")).toEqual(["dogs/tech/task-3"]);
+    expect(resolveRecipient(PROJECTS, "dogs/art/task-3")).toBe("dogs/art/task-3");
+    expect(resolveRecipient(PROJECTS, "delivery-kit/task-1")).toBe("delivery-kit/task-1");
+    expect(() => parseAddress("dogs/tech/task-1/task-2")).toThrow("address must be PROJECT");
   });
 
   it("targets every role of a project for PROJECT and one role for PROJECT/ROLE", () => {

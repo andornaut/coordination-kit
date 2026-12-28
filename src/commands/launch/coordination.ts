@@ -1,6 +1,6 @@
 // The roles, messages and work of a root for the launch layer, which imports no store. Every call
-// loads the layout and the registry anew, and acts as the operator, whichever session runs the
-// command.
+// loads the layout and the registry anew, and all but `sendAsCaller` act as the operator, whichever
+// session runs the command.
 import type { Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -8,17 +8,24 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
-import type { Coordination, SessionEntry, SessionList } from "../../launch/index.ts";
+import type { Coordination, LaunchPorts, SessionEntry, SessionList } from "../../launch/index.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { readAttention, selectedRoles } from "../../status/collect.ts";
-import { storeSend, storeWakeWaiting } from "../../store/messages/service.ts";
+import { storePeekMessage, storeSend, storeWakeWaiting } from "../../store/messages/service.ts";
 import { withoutSession } from "../../store/sessions/identity.ts";
 import { storeSessionRebind } from "../../store/sessions/rebind.ts";
-import { storeLead, storeRecordJoin } from "../../store/sessions/service.ts";
+import {
+  storeLead,
+  storeNextTask,
+  storeRecordJoin,
+  storeStoppedRemove,
+} from "../../store/sessions/service.ts";
+import { StoreError } from "../../store/types.ts";
 import { extensionPath } from "../harness/extension.ts";
 import { sessionCheck } from "../sessionCheck.ts";
 import { sessionList } from "../sessionList.ts";
 import { storeContext } from "../store/context.ts";
+import { sendAsCaller } from "../store/sender.ts";
 import { resumeWakes } from "../wake.ts";
 
 /** The roles and sessions of `layout`, keyed for the launch layer. */
@@ -66,14 +73,27 @@ export function coordinationOf(caller: Io, root: string): Coordination {
   const context = () => storeContext(io, root);
   return {
     joinSession: async ({ address, conversation, harness }) => {
-      const request = { address, conversation, harness, version: VERSION };
+      const request = { address, conversation, harness, start: true, version: VERSION };
       const { items, lost, session } = await storeRecordJoin(context(), request);
       return { items, lost, name: session.name };
     },
+    messageClosed: async (id) => {
+      try {
+        return (await storePeekMessage(context(), id)).message.state === "closed";
+      } catch (error) {
+        if (error instanceof StoreError && error.code === "message-unknown") {
+          return false;
+        }
+        throw error;
+      }
+    },
+    nextTask: (address) => storeNextTask(context(), address),
     piExtension: () => extensionPath(io, "pi"),
     rebindSession: async (reset) => {
       await storeSessionRebind(context(), { ...reset, version: VERSION });
     },
+    removeStopped: (name) => storeStoppedRemove(context(), name),
+    sendAsCaller: (message) => sendAsCaller(caller, root, message),
     sendMessage: async (request) => {
       const { message, wake } = await storeSend(context(), request);
       const { id, senderVerification, state } = message;
@@ -102,3 +122,10 @@ export function coordinationOf(caller: Io, root: string): Coordination {
     wakesPaused: () => workspaceWakePaused(context().layout),
   };
 }
+
+/** What the launch layer needs to act on the sessions of `root` for the command of `io`. */
+export const launchPorts = (io: Io, root: string): LaunchPorts => ({
+  ...(io.entry === undefined ? {} : { entry: io.entry }),
+  coordination: coordinationOf(io, root),
+  env: io.env,
+});

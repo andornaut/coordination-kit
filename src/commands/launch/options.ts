@@ -6,6 +6,8 @@ export const START_OPTIONS = {
   effort: { type: "string" },
   lead: { type: "boolean" },
   model: { type: "string" },
+  task: { type: "string" },
+  "task-file": { type: "string" },
   trust: { multiple: true, type: "string" },
 } as const;
 const SELECT_OPTIONS = { ...HARNESS_OPTIONS, all: { type: "boolean" } } as const;

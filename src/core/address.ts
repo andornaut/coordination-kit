@@ -1,7 +1,8 @@
 // Projects, roles and the one address shape that names them: `PROJECT` (every role of the project)
 // or `PROJECT/ROLE` (one role). A single-recipient command (`msg send --to`, `session join`) takes
 // `PROJECT` as the project's default role. A single-role project's one role is addressed, and
-// stored, as `PROJECT`. Project IDs and role names are slugs.
+// stored, as `PROJECT`. A one-off task of a role has the role's stored address plus `/task-N`, which
+// exists only while its session is registered. Project IDs and role names are slugs.
 
 /** The accepted characters of a project ID or role name, for validation diagnostics. */
 export const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
@@ -11,9 +12,13 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The unanchored source of a slug, for patterns that embed one. */
 export const SLUG = SLUG_PATTERN.source.slice(1, -1);
+/** The last part of the address of a one-off task, which no role may have as its name. */
+const TASK_PART = "task-[0-9]+";
+const TASK_NAME = new RegExp(`^${TASK_PART}$`);
+const TASK_END = new RegExp(`/(${TASK_PART})$`);
 /** The unanchored source of an address, and so of a well-formed address. */
-export const ADDRESS_FORM = `${SLUG}(?:/${SLUG})?`;
-/** A stored address: a project ID for a single-role project, else `PROJECT/ROLE`. */
+export const ADDRESS_FORM = `${SLUG}(?:/${SLUG})?(?:/${TASK_PART})?`;
+/** A stored address: a project ID for a single-role project, else `PROJECT/ROLE`, or its task. */
 export const ADDRESS_PATTERN = new RegExp(`^${ADDRESS_FORM}$`);
 
 /** The caller without a session: the human operator at a plain shell. */
@@ -66,6 +71,15 @@ export function isMalformedAddress(error: unknown): error is AddressError {
   return error instanceof AddressError && error.kind === "malformed";
 }
 
+/** Whether a role may not be named `name`, because one-off tasks have such names. */
+export const isTaskName = (name: string): boolean => TASK_NAME.test(name);
+
+/** Whether `address` is that of a one-off task. */
+export const isTask = (address: string): boolean => TASK_END.test(address);
+
+/** The address of the role that `address` names, or whose one-off task it names. */
+export const roleOf = (address: string): string => address.replace(TASK_END, "");
+
 /** Why `value` is not a slug, or null when it is. */
 export function slugProblem(value: string): string | null {
   if (SLUG_PATTERN.test(value)) {
@@ -94,14 +108,19 @@ export function slugProblem(value: string): string | null {
 
 export interface Address {
   readonly project: string;
-  /** The named role, or null for a bare `PROJECT`. */
+  /** The named role, or null for `PROJECT` alone or with a task. */
   readonly role: string | null;
+  /** The name of the one-off task, `task-N`. */
+  readonly task?: string;
 }
 
-/** Parse `PROJECT` or `PROJECT/ROLE`. A malformed AddressError names the bad part, not its value. */
+/**
+ * Parse `PROJECT` or `PROJECT/ROLE`, or either with `/task-N`. A malformed AddressError names the bad
+ * part, not its value.
+ */
 export function parseAddress(value: string): Address {
   const form = "address must be PROJECT or PROJECT/ROLE";
-  const parts = value.split("/");
+  const parts = roleOf(value).split("/");
   if (parts.length > 2) {
     throw new AddressError(form);
   }
@@ -110,14 +129,16 @@ export function parseAddress(value: string): Address {
   if (projectProblem !== null) {
     throw new AddressError(`${form}: project ID ${projectProblem}`);
   }
+  const { task } = splitAddress(value);
+  const named = task === undefined ? {} : { task };
   if (role === undefined) {
-    return { project, role: null };
+    return { project, role: null, ...named };
   }
   const roleProblem = slugProblem(role);
   if (roleProblem !== null) {
     throw new AddressError(`${form}: role ${roleProblem}`);
   }
-  return { project, role };
+  return { project, role, ...named };
 }
 
 /** The configured roles of one project, as stored addresses. */
@@ -128,12 +149,17 @@ export interface ProjectRoles {
   readonly defaultRole: string;
 }
 
-/** The project and role name of a stored address. */
+/** The project, role name and task of a stored address. */
 export function splitAddress(key: string): Address {
-  const at = key.indexOf("/");
-  return at < 0
-    ? { project: key, role: null }
-    : { project: key.slice(0, at), role: key.slice(at + 1) };
+  const task = TASK_END.exec(key)?.[1];
+  const role = roleOf(key);
+  const at = role.indexOf("/");
+  return {
+    ...(at < 0
+      ? { project: role, role: null }
+      : { project: role.slice(0, at), role: role.slice(at + 1) }),
+    ...(task === undefined ? {} : { task }),
+  };
 }
 
 /**
@@ -172,6 +198,9 @@ export const sessionArgs = ({ address, harness }: SessionIdentity): string =>
  */
 export function unknownAddress(address: string, roles: readonly string[]): string {
   const { project, role } = splitAddress(address);
+  if (isTask(address)) {
+    return `there is no task ${address}; session list prints the ones that are open`;
+  }
   const own = roles.filter((key) => splitAddress(key).project === project);
   if (own.length === 0) {
     return `there is no project ${project}; session list prints the addresses`;
@@ -196,14 +225,14 @@ export function unknownSession(name: string): string {
 
 /**
  * The addresses an address targets: `PROJECT` is every role of the project, `PROJECT/ROLE` that one
- * role. Throws a malformed AddressError for a bad value and an unknown one for an unknown project
- * or role.
+ * role. `PROJECT/task-N` is a task of the default role, which may have ended. Throws a malformed
+ * AddressError for a bad value and an unknown one for an unknown project or role.
  */
 export function resolveTargets(
   projects: Readonly<Record<string, ProjectRoles>>,
   address: string,
 ): string[] {
-  const { project, role } = parseAddress(address);
+  const { project, role, task } = parseAddress(address);
   const unknown = () => {
     const roles = Object.values(projects).flatMap((entry) => entry.roles);
     return new AddressError(unknownAddress(address, roles), "unknown");
@@ -212,14 +241,14 @@ export function resolveTargets(
     throw unknown();
   }
   const entry = projects[project]!;
-  if (role === null) {
+  if (role === null && task === undefined) {
     return [...entry.roles];
   }
-  const key = `${project}/${role}`;
+  const key = role === null ? entry.defaultRole : `${project}/${role}`;
   if (!entry.roles.includes(key)) {
     throw unknown();
   }
-  return [key];
+  return [task === undefined ? key : `${key}/${task}`];
 }
 
 /** The distinct addresses a list of addresses targets, in the order given. */
@@ -240,6 +269,6 @@ export function resolveRecipient(
   address: string,
 ): string {
   const [role] = resolveTargets(projects, address);
-  const { project, role: named } = parseAddress(address);
-  return named === null ? projects[project]!.defaultRole : role!;
+  const { project, role: named, task } = parseAddress(address);
+  return named === null && task === undefined ? projects[project]!.defaultRole : role!;
 }

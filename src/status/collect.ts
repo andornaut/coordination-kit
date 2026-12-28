@@ -1,6 +1,6 @@
 // The `status` report: what waits for the user or a role, the sessions, the work of each project
 // and what could not be read. What the launch layer and Delivery Kit show comes in as data.
-import { resolveTargetList, splitAddress } from "../core/address.ts";
+import { resolveTargetList, roleOf, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
 import { type Layout, roleAddresses, rootProject } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
@@ -84,10 +84,13 @@ function scopeOf(layout: Layout, roles: readonly string[]): (address: string) =>
     project.roles.every((address) => roles.includes(address)),
   );
   return (address) => {
-    const id = projectOfRole(projects, address)?.id ?? rootProject(layout);
+    const id = projectOfRole(projects, roleOf(address))?.id ?? rootProject(layout);
     const project = projects.find((entry) => entry.id === id);
     return (
-      all || roles.includes(address) || project?.roles.every((key) => roles.includes(key)) === true
+      all ||
+      roles.includes(address) ||
+      roles.includes(roleOf(address)) ||
+      project?.roles.every((key) => roles.includes(key)) === true
     );
   };
 }

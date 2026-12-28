@@ -1,8 +1,8 @@
 // `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
 // SIGKILL, and close its pane. The membership and the conversation stay, so the next start resumes
-// them.
+// them. Only the session of a closed one-off task is removed, with its address.
 import { recordAct } from "../../adapters/shared/kitAct.ts";
-import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
+import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
@@ -28,6 +28,7 @@ import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
 import { isStopped } from "./plan.ts";
+import { removeFinished } from "./task.ts";
 import { LifecycleBusy, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long the frontend's exit may take, and then SIGTERM. */
@@ -52,6 +53,10 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   reason?: string | undefined;
   /** The pane that the session left was closed, and with it its window unless that has other panes. */
   paneClosed?: true;
+  /** Its one-off task is closed, so it and its address were removed. */
+  removed?: true;
+  /** Why it was not removed. */
+  removeReason?: string;
   /** Why a Codex turn can still run in the app server. */
   turnReason?: string;
 }
@@ -385,6 +390,25 @@ async function closePanes(
   );
 }
 
+/** Remove those of the sessions STOPPED whose one-off task is closed. */
+async function removeAllFinished(
+  context: SessionContext,
+  stopped: StopResult[],
+): Promise<StopResult[]> {
+  const results: StopResult[] = [];
+  for (const result of stopped) {
+    try {
+      const removed =
+        // eslint-disable-next-line no-await-in-loop -- each removal writes the registry
+        result.state === "stopped" && (await removeFinished(context, result.name));
+      results.push(removed ? { ...result, removed } : result);
+    } catch (error) {
+      results.push({ ...result, removeReason: errorMessage(error) });
+    }
+  }
+  return results;
+}
+
 /** RESULTS by the names of their sessions. */
 export const byName = <S extends { name: string }>(results: S[]): Map<string, S> =>
   new Map(results.map((result) => [result.name, result]));
@@ -398,6 +422,21 @@ export const turnProblems = (sessions: StopResult[]): Problem[] =>
           problem(
             "codex-turn-not-interrupted",
             `a turn can still run in the Codex app server: ${session.turnReason}`,
+            sessionLabel(session),
+          ),
+        ],
+  );
+
+/** A problem for each of SESSIONS that was not removed with its closed task. */
+const removeProblems = (sessions: StopResult[]): Problem[] =>
+  sessions.flatMap((session) =>
+    session.removeReason === undefined
+      ? []
+      : [
+          problem(
+            "session-not-removed",
+            `stopped, but not removed: ${session.removeReason}. ` +
+              `Run session stop ${sessionArgs(session)} again`,
             sessionLabel(session),
           ),
         ],
@@ -550,7 +589,8 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
       const left = byName(returned);
       const others = names.filter((name) => !left.has(name));
       const ended = await stopSessions(current, others, request.now);
-      const results = [...returned, ...(await closePanes(current, ended))];
+      const closed = await closePanes(current, ended);
+      const results = [...returned, ...(await removeAllFinished(current, closed))];
       stopped.push(...results);
       return byName(results);
     },
@@ -564,7 +604,7 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
           ).catch(blockedRunner)
         : null,
       wakes: request.all ? { paused: ports.coordination.wakesPaused() } : null,
-      problems: turnProblems(stopped),
+      problems: [...turnProblems(stopped), ...removeProblems(stopped)],
     }),
   });
   const { leads, problems } = await passLeads(context, stopped);

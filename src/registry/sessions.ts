@@ -1,14 +1,18 @@
 // Roles and their sessions in the registry. A session's name is its role's base, else
 // `BASE-HARNESS` when another session has that; the base is the project ID for a project with one
-// role and `SHORT-ROLE` for a project with several. The lead is the role's first session in the
-// registry: the first to join, unless `session lead` chose another.
-import { splitAddress } from "../core/address.ts";
+// role and `SHORT-ROLE` for a project with several, then `-task-N` for a one-off task.
+// The lead is the role's first session in the registry: the first to join, unless `session lead` chose
+// another.
+import { randomUUID } from "node:crypto";
+
+import { isTask, roleOf, splitAddress } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   type Harness,
   LINEAGE_DEPTH,
   type Registry,
   type RegistryDraft,
+  SESSION_NAME_PATTERN,
   type SessionRecord,
 } from "./schema.ts";
 
@@ -57,14 +61,26 @@ export function sessionOnHarness<T extends Registry | RegistryDraft>(
   );
 }
 
-/** The base of a role's session names. */
+/** `addresses`, each with the registered one-off tasks of its role. */
+export const withTasks = (registry: Registry, addresses: readonly string[]): string[] => {
+  const tasks = registry.sessions.map(({ address }) => address).filter(isTask);
+  return [
+    ...new Set(
+      addresses.flatMap((role) => [role, ...tasks.filter((address) => roleOf(address) === role)]),
+    ),
+  ];
+};
+
+/** The base of a role's session names, which is also the title of its sessions. */
 export function sessionBase(config: Pick<WorkspaceConfig, "projects">, key: string): string {
-  const { project, role } = splitAddress(key);
-  return role === null ? project : `${config.projects[project]?.short ?? project}-${role}`;
+  const { project, role, task } = splitAddress(key);
+  const base = role === null ? project : `${config.projects[project]?.short ?? project}-${role}`;
+  return task === undefined ? base : `${base}-${task}`;
 }
 
 /**
- * The name of the role's session on `harness`: its base, else `BASE-HARNESS` when that is taken.
+ * The name of the role's session on `harness`: its base, else `BASE-HARNESS` when that is taken. That
+ * of a task is a UUID when its base is taken or too long.
  */
 export function nextSessionName(
   registry: Registry,
@@ -73,7 +89,10 @@ export function nextSessionName(
   harness: Harness,
 ): string {
   const base = sessionBase(config, address);
-  return sessionNamed(registry, base) === undefined ? base : `${base}-${harness}`;
+  if (sessionNamed(registry, base) === undefined && SESSION_NAME_PATTERN.test(base)) {
+    return base;
+  }
+  return isTask(address) ? randomUUID() : `${base}-${harness}`;
 }
 
 /**

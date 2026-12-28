@@ -1,5 +1,5 @@
 // Look up sessions and roles in a session list, and decide what a session check allows.
-import { sessionArgs, unknownAddress, unknownSession } from "../core/address.ts";
+import { isTask, sessionArgs, unknownAddress, unknownSession } from "../core/address.ts";
 import type {
   RoleEntry,
   SessionCheckEntry,
@@ -47,14 +47,16 @@ export function roleEntry(sessionList: SessionList, address: string): RoleEntry 
 }
 
 /**
- * The roles of ADDRESS, a role or a project, which means all its roles. A refusal when it is
- * neither.
+ * The roles of ADDRESS: a role, a one-off task or a project, which means all its roles and no task. A
+ * refusal when it is none of them.
  */
 function rolesAt(sessionList: SessionList, address: string): RoleEntry[] {
   if (Object.hasOwn(sessionList.roles, address)) {
     return [roleEntry(sessionList, address)];
   }
-  const roles = Object.values(sessionList.roles).filter(({ project }) => project === address);
+  const roles = Object.values(sessionList.roles).filter(
+    (role) => role.project === address && !isTask(role.address),
+  );
   if (!roles.length) {
     throw noRole(sessionList, address);
   }

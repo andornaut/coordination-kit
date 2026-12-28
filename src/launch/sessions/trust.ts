@@ -3,6 +3,7 @@
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
+import { roleOf } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { isBelowParent } from "../../core/configuration/userConfig.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -106,15 +107,19 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, harness, root } = this.#request;
+    const { harness, root, task } = this.#request;
     // Only Codex asks before it has the session, and one that exists refuses a choice.
     const choice = (this.#harness === "codex" && this.#request.choice) || {};
+    // Codex also asks before the one-off task has its address.
+    const untasked = this.#harness === "codex" && task !== undefined;
+    const { addresses } = this.#request;
     const args = [
       "session start",
-      ...addresses,
+      ...(untasked ? addresses.map(roleOf) : addresses),
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
       ...(choice.model === undefined ? [] : [`--model ${shellWord(choice.model)}`]),
       ...(choice.effort === undefined ? [] : [`--effort ${choice.effort}`]),
+      ...(untasked ? ["--task TEXT"] : []),
       ...this.#needed.map((path) => `--trust ${shellWord(path)}`),
     ].join(" ");
     return new ProblemError(

@@ -22,7 +22,7 @@ import { projectAdd } from "./commands/setup/projectAdd.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
-import { msgClose, msgHistory, msgList, msgSend, msgShow } from "./commands/store/messages.ts";
+import { closeCommand, msgHistory, msgList, msgSend, msgShow } from "./commands/store/messages.ts";
 import {
   questionAnswer,
   questionCancel,
@@ -153,7 +153,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   init,
   "instructions list": instructionsList,
   "instructions show": instructionsShow,
-  "msg close": msgClose,
+  "msg close": closeCommand(),
   "msg history": msgHistory,
   "msg list": msgList,
   "msg send": msgSend,
