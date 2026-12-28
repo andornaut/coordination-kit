@@ -388,6 +388,12 @@ compgen -A variable | grep -Ex 'words|word|rest|typed|head|line|output|i'
   return { args: args.slice(3), reply: reply.split("\n").slice(0, -1) };
 }
 
+it("takes words without --, as its help shows", async () => {
+  const cwd = scratchDirectory("nowhere-");
+  const { out } = await runCli(cwd, {}, ["completion", "suggest", "work", "sh"]);
+  expect(out).toBe("show\n");
+});
+
 describe("the script of completion bash", () => {
   it("prints anywhere and names no command", async () => {
     const { code, err, out } = await runCli("/nonexistent", {}, ["completion", "bash"]);
@@ -397,6 +403,17 @@ describe("the script of completion bash", () => {
         expect(BASH_SCRIPT).not.toMatch(new RegExp(`(?<![-\\w])${topic}(?![-\\w])`, "u"));
       }
     }
+  });
+
+  it("passes finished words without their quotes, expanding nothing", () => {
+    const words = ["coordination-kit", "--root", '"/a b/$HOME"', "x\\ 'y'", "status", '"m'];
+    expect(complete(words.join(" "), words, "").args).toEqual([
+      "--root",
+      "/a b/$HOME",
+      "x y",
+      "status",
+      '"m',
+    ]);
   });
 
   it("ends a finished suggestion with a space, and passes an empty word", () => {

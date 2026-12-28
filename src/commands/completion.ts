@@ -499,8 +499,12 @@ export const completionSuggest: Handler = (io, root, args) => {
   try {
     // The words can be blank, which `parseOptions` refuses.
     const end = args.indexOf("--");
-    parseOptions(SPECS["completion suggest"].options, end < 0 ? args : args.slice(0, end));
-    words = end < 0 ? [] : args.slice(end + 1);
+    const { positionals } = parseOptions(
+      SPECS["completion suggest"].options,
+      end < 0 ? args : args.slice(0, end),
+      ["[WORD...]"],
+    );
+    words = [...positionals, ...(end < 0 ? [] : args.slice(end + 1))];
   } catch (error) {
     return fail(io, error, "completion suggest");
   }
