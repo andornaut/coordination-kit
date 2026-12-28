@@ -62,10 +62,11 @@ function reader(git: GitRunner, project: Project) {
 
 /**
  * The paths that the commits of a range change, without the item's work file. A file that one adds
- * and a later one removes counts, since the default branch may have the first commit only.
+ * and a later one removes counts, since the default branch may have the first commit only. A merge
+ * counts with what it has from neither side, so not with what it brings from the default branch.
  */
 function pathsOf(git: GitRunner, { file, project }: ReviewItem, { base, head }: Range): string[] {
-  const names = ["-z", "--format=", "--name-only", "--no-renames", "--diff-merges=first-parent"];
+  const names = ["-z", "--format=", "--name-only", "--no-renames", "--diff-merges=dense-combined"];
   const paths = reader(git, project)
     .read("log", ...names, `${base}..${head}`)
     .split("\0");

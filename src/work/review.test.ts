@@ -284,6 +284,22 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).code).toBe(0);
   });
 
+  it("counts only the item's own files when the default branch is merged into its branch", async () => {
+    const at = reviewed();
+    const merge = (file: string) => {
+      commit(at.kit, "Another item", { [file]: "x\n" });
+      git(at.tree, "merge", "-q", "--no-edit", "main");
+    };
+    commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
+    merge("before.txt");
+    expect((await at.review()).code).toBe(0);
+    commit(at.kit, "A later item", { "before.txt": "y\n" });
+    merge("after.txt");
+    git(at.kit, "merge", "-q", "--squash", "sk-0001");
+    commit(at.kit, "Squashed", {});
+    expect((await at.close()).code).toBe(0);
+  });
+
   it("needs a new review, or no branch, after a rebase that lands by fast-forward", async () => {
     const at = reviewed();
     commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
