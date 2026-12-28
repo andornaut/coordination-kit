@@ -228,6 +228,11 @@ it("takes an item while the remote is unreachable and says what it could not che
       sync: { conflicts: [ID] },
       warnings: [{ code: "work-started-elsewhere", start: { author: ADA } }],
     });
+    // Ada, in this clone, is told of the start that it holds.
+    git(grace.f.kit, "config", "user.email", ADA.email!);
+    expect(await grace.json("take", ID)).toMatchObject({
+      warnings: [{ code: "work-started-elsewhere", start: { author: GRACE } }],
+    });
   } finally {
     cleanup();
   }

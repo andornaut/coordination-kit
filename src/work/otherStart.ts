@@ -20,8 +20,8 @@ export const UNCHECKED: TakeWarning = {
 
 /**
  * The warning for a start of `ref` by someone other than `me`: the start in the `published` item,
- * else the one in the store. When the authors cannot be compared, only a start that another clone
- * recorded counts. Call it before the take is recorded.
+ * else the one in the store, which can be another start of the same item. When the authors cannot be
+ * compared, only a start that another clone recorded counts. Call it before the take is recorded.
  */
 export function startWarning(
   store: Store,
@@ -30,17 +30,16 @@ export function startWarning(
   me: Author | undefined,
 ): TakeWarning | null {
   const local = store.event(startKey(ref));
-  const start =
-    published?.entries.find(({ kind }) => kind === "work.started") ??
-    (local && { at: local.at, author: startAuthor(local), crew: local.actor.address });
+  const start = [
+    published?.entries.find(({ kind }) => kind === "work.started"),
+    local && { at: local.at, author: startAuthor(local), crew: local.actor.address },
+  ].find(
+    (each) => each !== undefined && !(samePerson(each.author, me) ?? startedHere(local, each.at)),
+  );
   if (start === undefined) {
     return null;
   }
   const { at, author } = start;
-  const same = samePerson(author, me);
-  if (same === true || (same === undefined && startedHere(local, at))) {
-    return null;
-  }
   const role = start.crew!;
   const by = author === undefined ? `${role} in another clone` : authorText(author, [me]);
   return {
