@@ -5,11 +5,10 @@
 export const FILES = "<FILE>";
 
 /*
- * The words are joined again as typed, since bash splits them at `:` and `=`, and `head` is the part
- * of the last word before such a break, which bash keeps on the line. `-o nospace` with a space
- * in each finished suggestion needs no compopt, which bash 3.2 lacks.
- * The words before the last lose their quotes and backslashes, as a path with spaces has them, and
- * nothing in them is expanded.
+ * COMP_LINE holds the current command alone, also after "cd x &&". The words are joined again as
+ * typed, since bash splits them at `:` and `=`, and `head` is the part of the last word before such
+ * a break, which bash keeps on the line. `-o nospace` with a space in each finished suggestion needs
+ * no compopt, which bash 3.2 lacks.
  */
 export const BASH_SCRIPT = `# bash completion of coordination-kit, printed by: coordination-kit completion bash
 _coordination_kit() {
@@ -27,9 +26,6 @@ _coordination_kit() {
       words+=("$word")
     fi
     rest=\${typed#"$word"}
-  done
-  for ((i = 0; i < \${#words[@]} - 1; i++)); do
-    words[i]=\${words[i]//[\\"\\'\\\\]/}
   done
   word=\${words[\${#words[@]} - 1]}
   for i in : =; do

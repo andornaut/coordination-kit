@@ -324,8 +324,8 @@ function optionsOf(form: readonly string[]): string[][] {
 }
 
 interface Arguments {
-  /** The options given, by name, with the last value of each. */
-  readonly given: ReadonlyMap<string, string | undefined>;
+  /** The values of each option given, by name. */
+  readonly given: ReadonlyMap<string, readonly string[]>;
   /** The option whose value the next word is. */
   readonly pending: string | undefined;
   /** Whether `--` ended the options. */
@@ -341,7 +341,7 @@ function takeOptions(
   args: readonly string[],
   takesValue: (name: string) => boolean | undefined,
 ): Arguments {
-  const given = new Map<string, string | undefined>();
+  const given = new Map<string, string[]>();
   const rest: string[] = [];
   let pending: string | undefined;
   let ended = false;
@@ -349,13 +349,13 @@ function takeOptions(
     const [, name = "", value] = /^--([a-z-]+)(?:=(.*))?$/su.exec(arg) ?? [];
     const takes = ended ? undefined : takesValue(name);
     if (pending !== undefined) {
-      given.set(pending, arg);
+      given.get(pending)!.push(arg);
       pending = undefined;
     } else if (takes === undefined) {
       ended ||= arg === "--";
       rest.push(arg);
     } else {
-      given.set(name, value);
+      given.set(name, [...(given.get(name) ?? []), ...(value === undefined ? [] : [value])]);
       pending = takes && value === undefined ? name : undefined;
     }
   }
@@ -367,10 +367,22 @@ const takeGlobals = (words: readonly string[]): Arguments =>
     Object.hasOwn(GLOBAL_OPTIONS, name) ? GLOBAL_OPTIONS[name] !== null : undefined,
   );
 
+/** What bash makes of a finished word, without expanding anything in it. */
+const unquoted = (word: string): string =>
+  word.replace(
+    /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)/gsu,
+    (_, single?: string, double?: string, escaped?: string) =>
+      single ?? double?.replace(/\\(["$\\`])/gu, "$1") ?? escaped!,
+  );
+
+/** WORDS as typed, with all but the last, which is to complete, as bash reads them. */
+const asRead = (words: readonly string[]): string[] =>
+  words.map((word, index) => (index < words.length - 1 ? unquoted(word) : word));
+
 /** The words after `completion suggest --`, or undefined for other arguments. */
 function wordsOf(args: readonly string[]): readonly string[] | undefined {
   return args[0] === "completion" && args[1] === "suggest" && args[2] === "--"
-    ? args.slice(3)
+    ? asRead(args.slice(3))
     : undefined;
 }
 
@@ -378,6 +390,7 @@ function wordsOf(args: readonly string[]): readonly string[] | undefined {
 export function typedRoot(args: readonly string[]): string | undefined {
   return takeGlobals(wordsOf(args)?.slice(0, -1) ?? [])
     .given.get(ROOT_OPTION)
+    ?.at(-1)
     ?.replace(/^~(?=\/|$)/u, homedir);
 }
 
@@ -425,7 +438,7 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
   const sends =
     found?.command === "msg send" &&
     !given.has("from") &&
-    given.get("link")?.startsWith("work:") !== true;
+    given.get("link")?.some((link) => link.startsWith("work:")) !== true;
   /** The values of an option, or nothing for one that takes none. */
   const optionValues = (name: string, prefix?: string): string[] => {
     const placeholder = Object.hasOwn(GLOBAL_OPTIONS, name)
@@ -504,7 +517,7 @@ export const completionSuggest: Handler = (io, root, args) => {
       end < 0 ? args : args.slice(0, end),
       ["[WORD...]"],
     );
-    words = [...positionals, ...(end < 0 ? [] : args.slice(end + 1))];
+    words = asRead([...positionals, ...(end < 0 ? [] : args.slice(end + 1))]);
   } catch (error) {
     return fail(io, error, "completion suggest");
   }

@@ -1294,8 +1294,8 @@ typed, which hands over to [the version that the workspace pins](#root). A versi
 coordination-kit completion suggest [WORD...]
 ```
 
-The script runs it as `completion suggest -- WORD...`, with the words before the cursor, of which the last, possibly empty, is
-the one to complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file name goes, which
+The script runs it as `completion suggest -- WORD...`, with the words before the cursor as typed, quotes included, of which the
+last, possibly empty, is the one to complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file name goes, which
 bash completes. One that ends with `/` or `:` goes on after it.
 
 - Commands, options and fixed values are those of the help. The commands that the help lists as not run by hand are left out.

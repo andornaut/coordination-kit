@@ -11,7 +11,7 @@ import { holdLock } from "../core/files/lock.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture, workFile } from "../work/testLive.ts";
-import { positionalsOf, sourceOf } from "./completion.ts";
+import { positionalsOf, sourceOf, typedRoot } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
 import { type Command, COMMANDS, GLOBAL_OPTIONS, SPECS, valueOf } from "./spec.ts";
 
@@ -184,6 +184,9 @@ describe("completion suggest", () => {
     expect(await sorted(suggest(root, ["msg", "send", "--from", ""]))).toEqual(OWN);
     const from = ["msg", "send", "--from", "sample-kit", "--to", ""];
     expect(await sorted(suggest(root, from))).toEqual(OWN);
+    // So does a message with a link to a work item, whatever other links follow.
+    const linked = ["--link", "work:sample-kit:sk-0001", "--link", "question:q-1", "--to", ""];
+    expect(await sorted(suggest(root, ["msg", "send", ...linked]))).toEqual(OWN);
     // A given root limits them, also one among the words.
     expect(await sorted(suggest(kit, ["--root", root, "status", ""]))).toEqual(OWN);
     const given = suggest(kit, ["status", ""], { COORDINATION_KIT_ROOT: root });
@@ -388,6 +391,15 @@ compgen -A variable | grep -Ex 'words|word|rest|typed|head|line|output|i'
   return { args: args.slice(3), reply: reply.split("\n").slice(0, -1) };
 }
 
+it.each([
+  ['"/O\'Brien x/$HOME"', "/O'Brien x/$HOME"],
+  ["/two\\ words", "/two words"],
+  [`'/a\\b "c"'`, '/a\\b "c"'],
+  ['"/a\\"b\\n"/c', '/a"b\\n/c'],
+])("reads the finished word %s as bash does", (typed, path) => {
+  expect(typedRoot(["completion", "suggest", "--", "--root", typed, "status", ""])).toBe(path);
+});
+
 it("takes words without --, as its help shows", async () => {
   const cwd = scratchDirectory("nowhere-");
   const { out } = await runCli(cwd, {}, ["completion", "suggest", "work", "sh"]);
@@ -403,17 +415,6 @@ describe("the script of completion bash", () => {
         expect(BASH_SCRIPT).not.toMatch(new RegExp(`(?<![-\\w])${topic}(?![-\\w])`, "u"));
       }
     }
-  });
-
-  it("passes finished words without their quotes, expanding nothing", () => {
-    const words = ["coordination-kit", "--root", '"/a b/$HOME"', "x\\ 'y'", "status", '"m'];
-    expect(complete(words.join(" "), words, "").args).toEqual([
-      "--root",
-      "/a b/$HOME",
-      "x y",
-      "status",
-      '"m',
-    ]);
   });
 
   it("ends a finished suggestion with a space, and passes an empty word", () => {
