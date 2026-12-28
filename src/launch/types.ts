@@ -334,6 +334,8 @@ export interface SystemPorts {
     target: CodexTarget,
     verifyBinding: () => Promise<void>,
   ) => Promise<"unchanged" | "set" | "deferred">;
+  /** Set the model and effort of the later turns of a Codex thread. */
+  codexThreadModel?: (socket: string, threadId: string, choice: ModelConfig) => Promise<void>;
   /** Read where a Codex thread is, and whether it is idle or not loaded, without a change. */
   codexThreadGroup?: (
     socket: string,

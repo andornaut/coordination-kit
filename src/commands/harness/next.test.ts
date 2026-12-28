@@ -322,7 +322,12 @@ describe("wake next for Pi", () => {
   /** The errors of a client that starts after `/new` from `from`. */
   const renew = async (layout: Layout, to: string, from: string[], pid = process.pid) => {
     const args = from.flatMap((id) => ["--from", id]);
-    const { errors, run } = client(layout, to, { args, harness: "pi", pid });
+    const { errors, run } = client(layout, to, {
+      args,
+      env: { HOME: layout.root },
+      harness: "pi",
+      pid,
+    });
     await run("open");
     return errors;
   };

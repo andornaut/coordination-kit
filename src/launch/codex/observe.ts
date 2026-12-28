@@ -1,11 +1,10 @@
 // `session observe`: act on a changed title of a Codex pane, which can show that a reset replaced
 // its conversation.
+import { errorMessage } from "../../core/errors.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
+import { configuredModel, sendClearedInstructions } from "../instructions/cleared.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
-import { startupInstructions } from "../instructions/startupInstructions.ts";
-import { sendStartupMessage } from "../instructions/startupMessage.ts";
 import { runTmux } from "../panes/tmux.ts";
-import { workOf } from "../sessionList.ts";
 import { codexGroup } from "../sessions/grouping.ts";
 import { markPane } from "../sessions/launch.ts";
 import { inspectPanes, readProcesses } from "../sessions/observation.ts";
@@ -24,6 +23,7 @@ import { laterCli, workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { codexThreadGrouping } from "./grouping.ts";
 import { ownedCodexPaneHook, setCodexThreadShort } from "./pane.ts";
+import { codexThreadModel } from "./thread.ts";
 import { codexThreadName } from "./threadName.ts";
 import { codexTitleMatches, unnamedCodexTitle } from "./title.ts";
 
@@ -86,15 +86,35 @@ function samePane(
   );
 }
 
-/** Send the conversation that a reset started its startup instructions; see sendStartupMessage. */
-async function sendInstructions(
+/**
+ * Give the thread ID, which a reset started, the configured model and effort, as a new conversation
+ * gets them. Returns why that failed: the session keeps its role in any case.
+ */
+async function setConfiguredModel(
   ports: Ports,
-  settings: WorkspaceSettings,
-  { entry, sessionList }: Observation,
-): Promise<StartupMessage> {
-  const work = workOf(await ports.coordination.sessionCheck([entry.address]), entry.name);
-  const instructions = startupInstructions({ sessionList, ports, settings }, entry, work);
-  return sendStartupMessage(ports, sessionList, entry, instructions, "clear");
+  root: string,
+  { pane, sessionList }: Observation,
+  id: string,
+): Promise<string | undefined> {
+  const choice = configuredModel(root, "codex");
+  if (Object.keys(choice).length === 0) {
+    return undefined;
+  }
+  try {
+    const socket = sessionList.codexControlSocket;
+    await (ports.codexThreadModel ?? codexThreadModel)(socket, id, choice);
+    return undefined;
+  } catch (error) {
+    const warning = `Codex did not take the configured model and effort: ${errorMessage(error)}`;
+    try {
+      // The hook that runs this command discards its output. tmux expands formats in the text.
+      const text = `coordination-kit: ${warning}`.replaceAll("#", "##");
+      (ports.tmux ?? runTmux)(["display-message", "-t", pane.pane, text]);
+    } catch {
+      /* No client shows the pane. */
+    }
+    return warning;
+  }
 }
 
 async function verifiedCurrent({ coordination }: Ports, { entry }: Observation): Promise<boolean> {
@@ -191,7 +211,12 @@ async function groupThread(
   } finally {
     // Last, because the turn that the message starts defers the grouping.
     if (owedInstructions(stateDir, id)) {
-      startupMessage = await sendInstructions(ports, settings, verified);
+      startupMessage = await sendClearedInstructions(
+        ports,
+        settings,
+        verified.sessionList,
+        verified.entry,
+      );
     }
   }
   return { group, startupMessage };
@@ -211,6 +236,8 @@ export interface PaneReport {
   readonly conversation?: string;
   readonly group?: Group;
   readonly startupMessage?: StartupMessage;
+  /** Why the new conversation did not get the configured model and effort. */
+  readonly warning?: string;
 }
 
 /** Reconcile the pane of the request, which a launch made, after its title changed. */
@@ -286,6 +313,9 @@ export async function runObserve(
           return unverified();
         }
         setCodexThreadShort(tmux, paneId, id);
+        // The record of the instructions shows a reset that is not finished, also after a failed run.
+        const reset = conversationsOf(verified.entry).size > 1 && owedInstructions(stateDir, id);
+        const warning = reset ? await setConfiguredModel(ports, root, verified, id) : undefined;
         const { group, startupMessage } = await groupThread(
           ports,
           root,
@@ -302,6 +332,7 @@ export async function runObserve(
           conversation: id,
           group,
           ...(startupMessage ? { startupMessage } : {}),
+          ...(warning === undefined ? {} : { warning }),
         });
       },
       LOCK_WAIT_SECONDS,

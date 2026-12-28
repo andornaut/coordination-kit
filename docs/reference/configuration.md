@@ -201,6 +201,10 @@ A new conversation starts with both, and a resumed one keeps what it has, also w
 changed setting therefore applies to new sessions only, except for Claude's effort, which every launch passes, and the
 Session defaults of the Pi Roam project.
 
+The conversation after `/clear` or `/new` in Codex, or `/new` in Pi, gets the configured values too, and keeps the
+harness's own for a key that is not set. Those of `session start --model` or `--effort` were for the session's first
+conversation and are not kept. A failure is a warning in the pane. Claude keeps its model.
+
 | Harness   | `model`                                             | `model` passed as                    | `effort` passed as                                  |
 | --------- | --------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
 | `claude`  | An alias or a model name                            | `--model`                            | `--effort`, at every launch                         |

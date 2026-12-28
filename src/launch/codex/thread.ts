@@ -93,6 +93,24 @@ export function createThread(
   });
 }
 
+/** Set the model and effort that are given for the later turns of THREAD-ID. */
+export function setThreadModel(
+  open: Open,
+  timeoutMs: number,
+  socket: string,
+  threadId: string,
+  { effort, model }: ModelConfig,
+): Promise<void> {
+  return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
+    requireQualified(server);
+    await client.call("thread/settings/update", {
+      threadId,
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+    });
+  });
+}
+
 const isRunning = (thread: Record<string, unknown>) =>
   !isIdle(thread) && isRecord(thread.status) && thread.status.type !== "notLoaded";
 
@@ -185,6 +203,12 @@ export const startCodexThread = (
   name: string,
   choice: ModelConfig,
 ): Promise<string> => createThread(codexProxy, 15000, socket, cwd, name, choice);
+
+export const codexThreadModel = (
+  socket: string,
+  threadId: string,
+  choice: ModelConfig,
+): Promise<void> => setThreadModel(codexProxy, 15000, socket, threadId, choice);
 
 export const codexTrust = (socket: string, directory: string, grant: boolean): Promise<boolean> =>
   readTrust(codexProxy, 10000, socket, directory, grant);

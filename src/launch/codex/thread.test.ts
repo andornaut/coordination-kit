@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { controlSocket } from "../testing/controlSocket.ts";
-import { createThread, interruptTurn, readBusy, readTrust } from "./thread.ts";
+import { createThread, interruptTurn, readBusy, readTrust, setThreadModel } from "./thread.ts";
 import { CodexUnreachable, type Transport } from "./threadName.ts";
 
 const socket = "/run/codex/control.sock";
@@ -52,6 +52,22 @@ test("a new conversation is named and read back without a turn", async () => {
   );
   assert.deepEqual(methods(fixture), ["thread/start", "thread/name/set", "thread/read"]);
   assert.ok(fixture.closed());
+});
+
+test("a thread takes the model and effort that are given for its later turns", async () => {
+  const fixture = server({
+    "thread/settings/update": (params) => {
+      assert.deepEqual(params, { threadId, model: "gpt" });
+      return {};
+    },
+  });
+  await setThreadModel(() => fixture.transport, 1000, socket, threadId, { model: "gpt" });
+  assert.deepEqual(methods(fixture), ["thread/settings/update"]);
+  const refusing = server({ "thread/settings/update": () => "unknown model" });
+  const refused = setThreadModel(() => refusing.transport, 1000, socket, threadId, {
+    effort: "high",
+  });
+  await assert.rejects(refused, /unknown model/);
 });
 
 test("trust is read for exactly the directory, and recorded only when granted", async () => {

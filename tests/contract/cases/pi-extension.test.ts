@@ -3,7 +3,15 @@
 // role session and a fork does not.
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,6 +19,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+interface Resolution {
+  readonly cliModel: string;
+  readonly modelRuntime: {
+    readonly getModels: () => { readonly id: string; readonly provider: string }[];
+    readonly hasConfiguredAuth: (provider: string) => boolean;
+  };
+}
+
+/** Pi's own resolution of `--model`, which the contract container lacks. */
+vi.mock("@earendil-works/pi-coding-agent", () => ({
+  resolveCliModel: ({ cliModel, modelRuntime }: Resolution) => {
+    const model = modelRuntime
+      .getModels()
+      .find((each) => modelRuntime.hasConfiguredAuth(each.provider) && each.id === cliModel);
+    return model ? { model } : { error: `Model "${cliModel}" not found.` };
+  },
+}));
 
 import coordinationKit from "../../../extensions/pi.ts";
 import { CLI, wakeService } from "../lib/adapter.ts";
@@ -28,6 +54,8 @@ type Handler = (...args: unknown[]) => void;
 class Pi {
   readonly handlers = new Map<string, Handler>();
   readonly sent: { text: string; options: unknown }[] = [];
+  /** The model and thinking level that the extension set, and what it told the user. */
+  readonly set: unknown[] = [];
   private readonly ws: Workspace;
   private readonly id: string;
 
@@ -45,11 +73,25 @@ class Pi {
     this.sent.push({ options, text });
   }
 
+  async setModel(model: { readonly id: string }): Promise<boolean> {
+    this.set.push(model.id);
+    return true;
+  }
+
+  setThinkingLevel(level: string): void {
+    this.set.push(level);
+  }
+
   /** Pi gives no previous session file after `/new` from a session without a turn. */
   start(reason: string): void {
     const ctx = {
       cwd: this.ws.coordinator,
+      modelRegistry: {
+        getAll: () => [{ id: "opus", provider: "anthropic" }],
+        getProviderAuthStatus: () => ({ configured: true }),
+      },
       sessionManager: { getSessionId: () => this.id },
+      ui: { notify: (text: string) => this.set.push(text) },
     };
     this.handlers.get("session_start")!({ reason }, ctx);
   }
@@ -126,6 +168,16 @@ describe("Pi extension", () => {
         }),
       WAIT,
     );
+    // The new conversation gets the startup instructions, and Pi keeps its own model.
+    await vi.waitFor(() => expect(renewed.sent).toHaveLength(1), WAIT);
+    const read = cli(ws, ["msg", "list"], { PI_SESSION_ID: SECOND }) as {
+      messages: { body: string }[];
+    };
+    // The first two are the messages from before it.
+    expect(read.messages.slice(2).map(({ body }) => body)).toEqual([
+      expect.stringMatching(/^This conversation replaced the session's earlier one\./u),
+    ]);
+    expect(renewed.set).toEqual([]);
 
     renewed.shutdown();
     const fork = new Pi(ws, FORK);
@@ -133,6 +185,37 @@ describe("Pi extension", () => {
     fork.start("fork");
     await vi.waitFor(
       () => expect(session(ws, address)).toMatchObject({ conversation: SECOND, frontend: null }),
+      WAIT,
+    );
+  });
+
+  it("gives the conversation after /new the configured model and effort", async () => {
+    const ws = workspace();
+    vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
+    vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", ws.baseEnv().COORDINATION_KIT_SERVICE_SOCKET);
+    cli(ws, ["session", "join", `${ws.game}/tech`, "--harness", "pi", "--conversation", FIRST]);
+    const path = join(ws.coordinator, "coordination-kit.json");
+    const config = JSON.parse(readFileSync(path, "utf8")) as Record<string, object>;
+    const configure = (model: string) => {
+      const launch = { ...config.launch, harnesses: { pi: { effort: "high", model } } };
+      writeFileSync(path, JSON.stringify({ ...config, launch }));
+    };
+    configure("opus");
+    const first = new Pi(ws, FIRST);
+    sessions.push(first);
+    first.start("startup");
+    const second = new Pi(ws, SECOND);
+    sessions.push(second);
+    second.start("new");
+    await vi.waitFor(() => expect(second.set).toEqual(["opus", "high"]), WAIT);
+    expect(first.set).toEqual([]);
+
+    configure("missing");
+    const third = new Pi(ws, FORK);
+    sessions.push(third);
+    third.start("new");
+    await vi.waitFor(
+      () => expect(third.set).toEqual([expect.stringContaining('Model "missing" not found.')]),
       WAIT,
     );
   });

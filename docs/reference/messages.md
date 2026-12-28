@@ -326,7 +326,8 @@ next step.
 
 - Pi: the extension at `harness extension pi` opens a connection for the current session at each
   session start and closes it at its end. After `/new` it passes every conversation the Pi process left by `/new`, so the
-  role session moves to the new conversation also when two `/new` follow each other at once. A
+  role session moves to the new conversation also when two `/new` follow each other at once, and gets its startup
+  instructions there. A
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
   joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
 - Pi Roam: the Coordination Kit plugin runs in the Pi Roam server. Its worker part

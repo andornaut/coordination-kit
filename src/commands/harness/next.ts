@@ -28,6 +28,7 @@ import {
 import { command } from "../../core/cli/command.ts";
 import { EXIT_OK, type Handler, type Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import type { ModelConfig } from "../../core/configuration/launch.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import {
   wakePauseFile,
@@ -36,7 +37,7 @@ import {
 } from "../../core/configuration/workspaceWake.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
-import { scheduleStop } from "../../launch/index.ts";
+import { configuredModel, followCleared, scheduleStop } from "../../launch/index.ts";
 import type { SessionRecord } from "../../registry/schema.ts";
 import { sessionWithConversation } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -68,7 +69,8 @@ interface State {
 }
 
 interface Input {
-  readonly event: "open" | "change" | "close";
+  /** The Pi extension asks for `model` itself, after `/new`: the service does not send it. */
+  readonly event: "open" | "change" | "close" | "model";
   readonly id: string;
   readonly state: State | null;
 }
@@ -190,9 +192,18 @@ function connected(
   return true;
 }
 
-function stopSession(io: Io, root: string, name: string): void {
-  const entry = io.entry === undefined ? {} : { entry: io.entry };
-  scheduleStop({ ...entry, coordination: coordinationOf(io, root), env: io.env }, root, name);
+const launchPorts = (io: Io, root: string) => ({
+  ...(io.entry === undefined ? {} : { entry: io.entry }),
+  coordination: coordinationOf(io, root),
+  env: io.env,
+});
+
+/** The model and effort of a new conversation of a session, none when the conversations have none. */
+function modelAfter(root: string, { from, launch }: Request): ModelConfig {
+  const registered = readRegistry(loadLayout(root));
+  return [launch, ...from].some((id) => sessionWithConversation(registered, "pi", id))
+    ? configuredModel(root, "pi")
+    : {};
 }
 
 async function next(
@@ -233,7 +244,7 @@ async function next(
   const watch = [registryFile, wakeFilePath(layout, name), wakePauseFile(layout)];
   const later = harness === "claude" ? { after: ARCHIVE_MS } : {};
   if (harness === "claude" && claudeArchived(io.env, layout.varDir, conversation)) {
-    (ports.stop ?? ((own) => stopSession(io, root, own)))(name);
+    (ports.stop ?? ((own) => scheduleStop(launchPorts(io, root), root, own)))(name);
     return { ...later, notices: [], state: base, watch };
   }
   const seen = same ? state.seen : undefined;
@@ -278,17 +289,22 @@ export const wakeNextWith =
         io.out(`${JSON.stringify({ notices: [], state: input.state, watch: [] })}\n`);
         return EXIT_OK;
       }
+      if (input.event === "model") {
+        io.out(`${JSON.stringify(modelAfter(root, request))}\n`);
+        return EXIT_OK;
+      }
       const frontend = processFrontend(request.client);
       if (input.event === "open" && request.from.length > 0 && frontend !== null) {
         try {
-          await storeFrontendRebind(storeContext(io, root), {
-            from: request.from,
-            frontend,
-            to: request.launch,
-            version: VERSION,
-          });
+          const { from, launch: to } = request;
+          const move = () =>
+            storeFrontendRebind(storeContext(io, root), { from, frontend, to, version: VERSION });
+          const registered = () =>
+            sessionWithConversation(readRegistry(loadLayout(root)), "pi", to) !== undefined;
+          await followCleared(launchPorts(io, root), root, to, registered, move);
         } catch (error) {
-          // The session stays on its earlier conversation; this client waits for a join of its own.
+          // Without the move the session stays on its earlier conversation, and this client waits for
+          // a join of its own. A start sends instructions that could not be sent.
           io.err(`coordination-kit: ${errorMessage(error)}\n`);
         }
       }

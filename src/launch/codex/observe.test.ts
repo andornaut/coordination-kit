@@ -112,7 +112,10 @@ function codexPane(t: TestContext) {
     title: title(oldId, "kit"),
     frontends: [frontend],
   };
-  const fail = { check: false, rebind: false, marker: false, grouping: false, busy: false };
+  const fail = {
+    ...{ check: false, rebind: false, marker: false },
+    ...{ grouping: false, busy: false, model: false },
+  };
   const seen = { short: "", writes: 0, hook: "", transitions: 0 };
   const grouped: string[] = [];
   const events: string[] = [];
@@ -153,6 +156,10 @@ function codexPane(t: TestContext) {
         }
         return "";
       }
+      if (args[0] === "display-message") {
+        events.push(args.at(-1)!);
+        return "";
+      }
       assert.equal(args[0], "set-option");
       seen.writes++;
       assert.equal(args[3], "%7");
@@ -180,6 +187,12 @@ function codexPane(t: TestContext) {
       }
       pane.title = title(id, name);
       return "set";
+    },
+    codexThreadModel: async (_socket, id, choice) => {
+      if (fail.model) {
+        throw new Error("model refused");
+      }
+      events.push(`model of ${id}: ${JSON.stringify(choice)}`);
     },
     codexThreadGrouping: async (socket, target, verify) => {
       assert.equal(socket, state.codexControlSocket);
@@ -288,6 +301,28 @@ test("a reset rebinds the session once, also after a failure, and sends the inst
     `sent to ${newId}`,
     "a failed grouping does not cost the instructions",
   );
+});
+
+test("a reset gets the configured model and effort, and a refusal costs no role", async (t) => {
+  const { events, fail, observe, pane, root } = codexPane(t);
+  const harnesses = { codex: { effort: "high", model: "gpt" } };
+  writeSettings(root, { harnesses, tmuxSessionSuffix: "fixture" });
+  await observe();
+  assert.deepEqual(events, [`grouped ${oldId}`], "the first conversation keeps its own");
+  pane.title = title(clearId);
+  assert.equal((await observe()).warning, undefined);
+  assert.equal(events[1], `model of ${clearId}: {"effort":"high","model":"gpt"}`);
+  assert.equal(events.at(-1), `sent to ${clearId}`);
+  const { length } = events;
+  await observe();
+  assert.deepEqual(events.slice(length), [`grouped ${clearId}`], "a repeat sets nothing");
+  fail.model = true;
+  pane.title = title(newId);
+  const report = await observe();
+  const warning = "Codex did not take the configured model and effort: model refused";
+  assert.deepEqual([report.state, report.warning], ["rebound", warning]);
+  assert.ok(events.includes(`coordination-kit: ${warning}`));
+  assert.equal(events.at(-1), `sent to ${newId}`);
 });
 
 test("a title with another name or another session's conversation stays unverified", async (t) => {

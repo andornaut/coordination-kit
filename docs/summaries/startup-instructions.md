@@ -39,9 +39,9 @@ after a Codex reset. `session instruct` sends it on request, and `/clear` in Cla
 
 - The others are not told that a session left its role until their next startup message, such as at the
   next `session start` of the role (wk-0035).
-- After Claude's or Vibe's `/clear` or Pi's `/new`, a session has no last message to compare with, so
+- After Claude's or Vibe's `/clear`, a session has no last message to compare with, so
   `session start` does not tell it of a changed role (`sessionsChanged` in
   [`src/launch/instructions/startupMessage.ts`](../../src/launch/instructions/startupMessage.ts)).
-- Vibe after `/clear` and Pi after `/new` do not get the startup instructions again until the next launch or
+- Vibe after `/clear` does not get the startup instructions again until the next launch or
   `session instruct`. The hook that shows them is only for Claude (`writeLaunchSettings` in
   [`src/launch/claude/launch.ts`](../../src/launch/claude/launch.ts)).

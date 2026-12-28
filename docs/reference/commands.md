@@ -1044,7 +1044,8 @@ coordination-kit session observe --pane %ID
 Records the thread that a Codex session runs after `/clear` or `/new`. You do not run it: `session start`
 installs a tmux hook on the title of each Codex pane that runs it. It verifies the pane, its process and the new
 thread, records the thread in the [registry](registry.md#how-sessions-change), repairs the thread's name and group,
-and sends the new thread its startup instructions.
+gives the new thread the [configured model and effort](configuration.md#model-and-effort), and sends it its startup
+instructions. When Codex refuses the model or effort, the JSON has a `warning`, and tmux shows it.
 
 | `state`      | Meaning                                                  | Exit |
 | ------------ | -------------------------------------------------------- | ---- |
@@ -1134,7 +1135,10 @@ cleared from it. `PID` is the process that holds the connection. A noncanonical 
 oldest first. When no session has `ID` or left it, the session with the latest of them moves to `ID` and appends the
 conversations it left to `clearedFrom`. Its connection file, when it has one, must name the same Pi process, else
 `rebind-frontend-mismatch`; none of them registered is `rebind-source-mismatch`. Either goes to stderr, and the
-connection waits for a join of `ID`.
+connection waits for a join of `ID`. A session that moved gets its startup instructions, once.
+
+The Pi extension also runs it itself after `/new`, with the `event` `model`. It then prints only the `model` and `effort`
+that a new Pi session gets.
 
 ## Service
 
