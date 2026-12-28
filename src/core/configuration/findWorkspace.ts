@@ -97,7 +97,10 @@ function realRoot(root: string): string {
   }
 }
 
-/** Whether the workspace at `root` is known to be another user's. */
+/**
+ * Whether the workspace at `root` is known to be another user's. One that cannot be looked at stays a
+ * workspace that cannot be read, which no command takes for one without what it looks for.
+ */
 function isForeign(root: string): boolean {
   try {
     return foreignPart(root) !== null;

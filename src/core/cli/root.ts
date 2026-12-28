@@ -6,7 +6,12 @@ import { dirname, join, relative, resolve } from "node:path";
 import { isRecorded } from "../configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "../configuration/layout.ts";
 import { foreignPart, foreignPath } from "../configuration/owner.ts";
-import { linkFile, repositoryTop, workspaceOf } from "../configuration/workspaceLink.ts";
+import {
+  linkedWorkspace,
+  linkFile,
+  repositoryTop,
+  workspaceOf,
+} from "../configuration/workspaceLink.ts";
 import { realpathIfExists } from "../files/durable.ts";
 import { systemGit } from "../git.ts";
 
@@ -75,15 +80,19 @@ const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: fal
 /** The workspace at `folder` itself, or the one that its link names; null without either. */
 function workspaceAt(folder: string): string | null {
   const configured = present(join(folder, CONFIG_FILE_NAME));
-  if (!configured && !present(linkFile(folder))) {
-    return null;
+  if (!configured) {
+    // Another user's state folder may be private, so its owner comes before what it holds.
+    refuseForeign(foreignPath(join(folder, STATE_DIR_NAME)));
+    if (!present(linkFile(folder))) {
+      return null;
+    }
   }
   refuseForeign(foreignPath(folder, STATE_DIR_NAME, relative(folder, linkFile(folder))));
-  const root = configured ? folder : workspaceOf(folder);
+  const root = configured ? folder : linkedWorkspace(folder);
   if (root !== null) {
     refuseForeign(foreignPart(root));
   }
-  return root;
+  return configured ? folder : workspaceOf(folder);
 }
 
 /** Where a command runs. */
