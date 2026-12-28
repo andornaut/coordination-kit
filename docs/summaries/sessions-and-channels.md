@@ -17,7 +17,7 @@ session, and `status` diagnoses sessions. A session's wake file is
   also add roles to it and rename it and its roles, and one of the project at `.` may manage projects and sessions and
   assign work. `work new`, `session lead`, `wake pause` and the launch commands, such as `session stop`, check no owner.
 - A command that identifies its caller refuses one with the session variables of two harnesses as `caller-ambiguous`, except
-  `msg send --workspace`. Only `msg send --from` names a sender. Commands that only read need no identity (ck-0184),
+  `msg send`. Only `msg send --from` names a sender. Commands that only read need no identity (ck-0184),
   except `msg list --peek`, which needs a session.
 - Subagents act as their parent session (ck-0251). A Codex child thread acts as its nearest spawn
   ancestor that is a session, proven by the rollout files over at most eight generations.

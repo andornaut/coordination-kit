@@ -125,7 +125,7 @@ describe("dispatcher", () => {
       for (const name of Object.keys(options).filter((name) => name !== "id")) {
         expect(usage).toMatch(new RegExp(`--${name}(?![a-z-])`, "u"));
       }
-      expect(help.out).toContain("--root DIR          The root;");
+      expect(help.out).toContain("--root DIR          The workspace;");
       expect(await dispatch("help", ...words)).toEqual(help);
       expect(await dispatch(...words, "-h")).toEqual(help);
       // An unknown option is named by the text before `=`, never with its value.
@@ -363,6 +363,21 @@ describe("pinned CLI", () => {
     const entry = calling(root);
     install(root, metadata);
     expect(() => select(root, entry)).toThrow(METADATA_ERROR);
+  });
+
+  it("takes the copy of the workspace whose project the command names", () => {
+    const parent = scratchDirectory("coordination-kit-parent-");
+    const there = join(parent, "there");
+    mkdirSync(there);
+    writeFileSync(
+      join(there, "coordination-kit.json"),
+      JSON.stringify({ projects: { depot: { path: "." } }, schema: 4 }),
+    );
+    writeUserConfig({ trustedParents: [parent] });
+    const { root } = makeFixture();
+    const pinned = install(there, '{"type":"module"}');
+    expect(select(root, calling(root), ["status", "depot"])).toBe(realpathSync(pinned));
+    expect(select(root, calling(root), ["status"])).toBeUndefined();
   });
 
   it("refuses a missing pinned or calling dist/cli.js", () => {

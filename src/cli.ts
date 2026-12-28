@@ -11,6 +11,7 @@ import { harnessExtension, wakeStream } from "./commands/harness/pi.ts";
 import { WAITING_SENDERS, waitingSenders } from "./commands/harness/waiting.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
+import { rootNamed } from "./commands/namedWorkspace.ts";
 import { projectRemove } from "./commands/remove.ts";
 import { projectRename, roleRename } from "./commands/rename.ts";
 import { roleAdd } from "./commands/roleAdd.ts";
@@ -60,9 +61,9 @@ function describeCommand(command: Command): string[] {
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
-  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory, or in the",
-  "                      top folder of a project's checkout its workspace. A folder in a linked",
-  "                      worktree means the same folder of the primary checkout.",
+  "  --root DIR          The workspace; else COORDINATION_KIT_ROOT, else that of the working directory",
+  "                      or of the project that the command names. Needed only for another workspace",
+  "                      without naming its project. A linked worktree means the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake serve, wake stream",
   "                      and harness extension, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
@@ -256,13 +257,22 @@ function extractGlobals(args: string[]): Globals {
 }
 
 /**
- * The root of `command`. `init` takes the folder as given, and refuses a linked worktree or a
- * project's checkout.
+ * The root of the command that `args` hold. `init` takes the folder as given, and refuses a linked
+ * worktree or a project's checkout. Without a root given, an address finds its workspace.
  */
-function resolveRoot(io: Io, root: string | undefined, command: string): string {
-  return command === "init"
-    ? resolve(io.cwd, root ?? (io.env.COORDINATION_KIT_ROOT || "."))
-    : commandRoot(io, root);
+function resolveRoot(
+  { cwd, env }: Pick<Io, "cwd" | "env">,
+  root: string | undefined,
+  args: readonly string[],
+): string {
+  const found = commandOf(args);
+  if (found?.command === "init") {
+    return resolve(cwd, root ?? (env.COORDINATION_KIT_ROOT || "."));
+  }
+  const own = commandRoot({ cwd, env }, root);
+  return found === undefined || root !== undefined || env.COORDINATION_KIT_ROOT
+    ? own
+    : rootNamed(own, SPECS[found.command], found.rest);
 }
 
 function commandOf(args: readonly string[]) {
@@ -382,7 +392,8 @@ export function pinnedCli(
   }
   let resolved: string;
   try {
-    resolved = commandRoot({ cwd, env }, root);
+    resolved =
+      args[0] === "init" ? commandRoot({ cwd, env }, root) : resolveRoot({ cwd, env }, root, args);
   } catch {
     return undefined;
   }
@@ -464,7 +475,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   if (word === WAITING_SENDERS) {
     try {
-      return await waitingSenders(io, resolveRoot(io, root, word), args.slice(1));
+      return await waitingSenders(io, resolveRoot(io, root, args), args.slice(1));
     } catch (error) {
       return fail(io, error);
     }
@@ -487,11 +498,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const formatted = { ...io, format: format ?? "text" };
   try {
-    return await HANDLERS[found.command](
-      formatted,
-      resolveRoot(io, root, found.command),
-      found.rest,
-    );
+    return await HANDLERS[found.command](formatted, resolveRoot(io, root, args), found.rest);
   } catch (error) {
     return fail(formatted, error, found.command);
   }

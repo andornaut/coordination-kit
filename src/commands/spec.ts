@@ -243,21 +243,17 @@ export const SPECS = {
     summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
   },
   "msg send": {
-    forms: [
-      ["to", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"],
-      ["workspace", "to=ADDRESS?", "harness?", "key?", "body|body-file", "link?", "fyi?"],
-    ],
+    forms: [["to", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"]],
     options: MSG_SEND_OPTIONS,
     summary:
       "store a message from your role, the operator or --from to a role, an item or one session, " +
       "then attempt its wake; --to with --harness means the role's " +
       "session on that harness; --fyi marks it as information only, which wakes nobody and closes " +
-      "when read; --workspace sends to the root at PATH on this machine, by default to the " +
-      "default role of its project at the root; --body-file - reads stdin; exit 3 is a permanent refusal",
+      "when read; the address can be of another workspace on this machine; --body-file - reads stdin; " +
+      "exit 3 is a permanent refusal",
     values: {
       harness: HARNESS_NAMES,
       to: "ADDRESS|PROJECT:WORK_ID",
-      workspace: "PATH",
     },
   },
   "msg list": MSG_LIST,

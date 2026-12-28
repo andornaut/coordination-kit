@@ -27,9 +27,7 @@ export const WORK_INSTRUCTIONS = [
   "  confirmations: `status` and the work files show them.",
   "- `msg list` takes the messages for you; close each one once it is handled. `--peek` only looks.",
   "- Never answer or cancel another role's question.",
-  "- Message another workspace on this machine with",
-  "  `msg send --workspace PATH --to ADDRESS --body TEXT`, PATH being the folder of its",
-  "  coordination-kit.json. Without `--to` it goes to the default role of the project there.",
+  "- `msg send --to` also reaches the projects of the other workspaces on this machine.",
   "",
 ].join("\n");
 

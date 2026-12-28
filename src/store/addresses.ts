@@ -9,10 +9,10 @@ import {
   resolveTargetList,
   splitAddress,
 } from "../core/address.ts";
-import { type Layout, rootProject } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
 import { sessionOnHarness, sessionsAt } from "../registry/sessions.ts";
-import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "./types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "./types.ts";
 
 /**
  * Refuse an unknown project or role with `code` and why it is unknown; rethrow a malformed address
@@ -107,18 +107,4 @@ export function oneSession(
     );
   }
   return session;
-}
-
-/**
- * The recipient of a message from another workspace without `--to`: the default role, or only role,
- * of the project at `.`. Without one project there it is `recipient-required`, naming the roles.
- */
-export function rootRecipient(layout: Pick<Layout, "config">): string {
-  const project = rootProject(layout);
-  if (project === null) {
-    throw new DetailedStoreError("recipient-required", "no project at the root: give --to", {
-      roles: Object.values(layout.config.projects).flatMap(({ roles }) => roles),
-    });
-  }
-  return layout.config.projects[project]!.defaultRole;
 }

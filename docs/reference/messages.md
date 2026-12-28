@@ -47,17 +47,13 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 
 ### Messages to another workspace
 
-`msg send --workspace PATH` stores the message in the store of the root at PATH, the folder with
-its `coordination-kit.json`, absolute or relative to the working directory, on the same machine. It
-attempts the wake there under that root's registry and [wake pause](commands.md#wake-pause). No
-list or configuration names the workspaces, and nothing checks the sender. A PATH in a linked
-worktree means the same folder of the primary checkout, as for any [root](commands.md#root).
+An address of a project that the sender's root does not have finds its [workspace](commands.md#root) by itself.
+`msg send --to ADDRESS` then stores the message in the store of that root, on the same machine, and attempts the wake
+there under that root's registry and [wake pause](commands.md#wake-pause). Nothing checks the sender. With `--root PATH`
+it goes to the workspace at PATH, also when several have the project.
 
-- It takes an optional `--to ADDRESS`, also with `--harness`, where `PROJECT` means the
-  project's default role. Without it, the message goes to the default role, or only role, of the project
-  at `.` there; without one project at `.` it is `recipient-required`, which lists the roles.
-- From a registered session, the sender is that session's role and its own root: the target stores
-  `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
+- From a registered session, the sender is the role and root that the session has, whatever root the command names: the
+  target stores `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
   beside it, so no reader there takes the role for one of its own. `msg list` and `msg show` print
   `From: ADDRESS (HARNESS) in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
@@ -66,10 +62,8 @@ worktree means the same folder of the primary checkout, as for any [root](comman
   configuration of its own root is unreadable, sends as a
   [session without a role](#sessions-without-a-role).
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
-  by the root's resolved path. `--from`, a `PROJECT:WORK_ID` recipient and a `work` link
-  are usage errors.
-- A PATH that is the caller's own root sends as without `--workspace`, from a registered session
-  or the operator.
+  by the root's resolved path. With `--from`, a `PROJECT:WORK_ID` recipient or a `work` link the address must be of the
+  sender's root.
 - A configuration this version cannot read is `workspace-unreadable`, with the fixed configuration
   filename, the problem and the restore action. An invalid registry, a broken store or journal chain,
   a corrupt journal, or a session of an unconfigured role maps to `workspace-unreadable` with the path
@@ -81,8 +75,8 @@ has one, else the sender's own CLI.
 
 ### Sessions without a role
 
-An agent session that the user opened outside the kit, or that is registered in another workspace, has no role in the
-registry. It can send messages, with or without `--workspace`, but not list or close them, take work or ask questions. It
+An agent session that the user opened outside the kit, or that has the session variables of two harnesses, has no role in
+any registry. It can send messages, but not list or close them, take work or ask questions. It
 never counts as the operator, so its message does not read as the user's.
 
 JSON gives `from` as `coordination-kit/workspace`, `fromSession` as null and `fromRoot` as the root it was sent from, or null
@@ -122,7 +116,7 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, no `--to` without `--workspace` and an unreadable `--body-file`; 3 for a refusal, including
+or key, no `--to` and an unreadable `--body-file`; 3 for a refusal, including
 the permanent `workspace-unreadable` mappings above; and 1 for generic I/O or a transient failure
 before the message is stored. `journal-busy` and `registry-unavailable` are transient exit 1 failures,
 which a retry may clear. A wake that fails after that does not change the exit status: `wake.status`
@@ -145,9 +139,8 @@ The refusal codes for exit 3 include:
 | `body-secret`                | The body matches a secret shape.                                          |
 | `link-invalid`               | A link kind or reference is malformed.                                    |
 | `registry-role-unconfigured` | The registry has an address the configuration no longer declares.         |
-| `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.             |
+| `project-ambiguous`          | Several workspaces have the project of `--to`; name one with `--root`.    |
 | `workspace-unreadable`       | Invalid configuration or registry, broken store, or unconfigured role.    |
-| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.     |
 
 A runner without a session sends as its own address, configured or not:
 

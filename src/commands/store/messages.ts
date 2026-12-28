@@ -1,14 +1,15 @@
 // The `msg` verbs. Identity comes from the calling session: `msg list` needs one, and a plain
 // shell writes as the operator. `msg send` alone names its sender explicitly with `--from`; a
-// duplicate send exits 0 like a stored one. `msg send --workspace PATH` writes into the store of
-// another root on this machine and attempts the wake there, under that root's registry and pause.
+// duplicate send exits 0 like a stored one. A send to a project of another workspace on this machine
+// writes into that root's store and attempts the wake there, under its registry and pause.
 import { isUtf8 } from "node:buffer";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
-import { rootAt } from "../../core/cli/root.ts";
+import { commandRoot, rootAt } from "../../core/cli/root.ts";
+import { hasProject, workspaceRoots } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   ConfigInvalid,
@@ -19,7 +20,7 @@ import {
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
-import { historyAddresses, rootRecipient } from "../../store/addresses.ts";
+import { historyAddresses } from "../../store/addresses.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { RECORD_ID } from "../../store/decisions/questions.ts";
 import type { Origin } from "../../store/messages/messages.ts";
@@ -53,6 +54,7 @@ import {
   type Values,
   wellFormed,
 } from "../args.ts";
+import { projectNowhere, workspaceNamed } from "../namedWorkspace.ts";
 import { sessionLookup } from "../sessionLookup.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
 import { closeText, historyText, messageListText, sendText, showText } from "./messageText.ts";
@@ -66,7 +68,6 @@ export const MSG_SEND_OPTIONS = {
   key: { type: "string" },
   link: { multiple: true, type: "string" },
   to: { type: "string" },
-  workspace: { type: "string" },
 } as const;
 
 export const MSG_HISTORY_OPTIONS = {
@@ -120,35 +121,24 @@ function sendRequest(args: readonly string[]) {
     throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
   }
   const from = text(values, "from");
-  const workspace = text(values, "workspace");
   const to = text(values, "to");
-  if (to === undefined && workspace === undefined) {
+  if (to === undefined) {
     throw new Usage("--to is required");
   }
   const harness = text(values, "harness");
-  if (harness !== undefined && (to === undefined || to.includes(":"))) {
+  if (harness !== undefined && to.includes(":")) {
     throw new Usage("--harness needs --to with a project or role");
   }
   const linked = links(values);
-  // A work item lives in the sender's root, which the other workspace's commands do not read.
-  if (
-    workspace !== undefined &&
-    (from !== undefined || to?.includes(":") === true || linked.some(isWork))
-  ) {
-    throw new Usage(
-      "--workspace takes an optional --to ADDRESS, and no --from, PROJECT:WORK_ID or work link",
-    );
-  }
-  const target: Addressee | undefined =
-    to === undefined
-      ? undefined
-      : {
-          to: to.includes(":") ? to : wellFormedAddress(to),
-          ...(harness === undefined ? {} : { harness: harnessName(harness) }),
-        };
+  const target = {
+    to: to.includes(":") ? to : wellFormedAddress(to),
+    ...(harness === undefined ? {} : { harness: harnessName(harness) }),
+  };
   return {
     body,
     file,
+    // An item and a declared sender are of the root, which the commands of another do not read.
+    own: from !== undefined || to.includes(":") || linked.some(isWork),
     send: {
       fyi: values.fyi === true,
       links: linked,
@@ -156,7 +146,6 @@ function sendRequest(args: readonly string[]) {
       ...(key === undefined ? {} : { key }),
     },
     target,
-    workspace,
   };
 }
 
@@ -218,11 +207,13 @@ interface OwnRoot {
 }
 
 /** The caller's own root, or null without one. */
-function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
-  if (!isFolder(root)) {
+function ownRoot(root: string): OwnRoot | null {
+  let path: string;
+  try {
+    path = realpathSync(root);
+  } catch {
     return null;
   }
-  const path = realpathSync(root);
   try {
     return { layout: loadLayout(path), root: path };
   } catch (error) {
@@ -230,34 +221,58 @@ function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
   }
 }
 
+/** The layout of each root that can know the caller: its own, the working directory's, any other. */
+function* callerLayouts(io: Parameters<Handler>[0], own: OwnRoot | null): Generator<Layout> {
+  if (own?.layout) {
+    yield own.layout;
+  }
+  for (const root of [() => [commandRoot({ cwd: io.cwd, env: {} }, undefined)], workspaceRoots]) {
+    let paths: string[] = [];
+    try {
+      paths = root();
+    } catch {
+      // A folder or a user configuration that cannot be read names no root.
+    }
+    for (const path of paths) {
+      try {
+        yield loadLayout(path);
+      } catch {
+        // A root that cannot be read does not know the caller.
+      }
+    }
+  }
+}
+
 /**
- * The sender of a message to another workspace, never refused: the operator without a session
- * variable, else the session's role in its own root, or a session without a known role when it cannot
- * be found, so that the message never reads as the user's.
+ * The sender of a message, never refused: the operator without a session variable, else the
+ * session's role in the root that has it, or a session without a known role when none does, so that
+ * the message never reads as the user's.
  */
 function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
-  const layout = own?.layout ?? undefined;
-  const unknown = { address: null, root: own?.root ?? null, session: null };
   try {
-    if (sessionOf(io.env, layout) === null) {
+    if (sessionOf(io.env, own?.layout ?? undefined) === null) {
       return "operator";
     }
-    if (layout === undefined) {
-      return unknown;
-    }
-    const actor = identifyCaller(
-      registry({ clock: systemClock, env: io.env, layout }),
-      io.env,
-      layout,
-    );
-    return {
-      address: actor.address!,
-      root: layout.root,
-      session: (actor as SessionActor).session,
-    };
   } catch {
-    return unknown;
+    // Two session variables, or a Vibe session that this root does not have.
   }
+  for (const layout of callerLayouts(io, own)) {
+    try {
+      const actor = identifyCaller(
+        registry({ clock: systemClock, env: io.env, layout }),
+        io.env,
+        layout,
+      );
+      return {
+        address: actor.address!,
+        root: layout.root,
+        session: (actor as SessionActor).session,
+      };
+    } catch {
+      // The next root may have it.
+    }
+  }
+  return { address: null, root: own?.root ?? null, session: null };
 }
 
 /**
@@ -293,7 +308,23 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
   return { address: owner, item };
 }
 
-/** Why a caller has no role: it sends as a session without one. */
+/**
+ * The root of the project of the address `to` when it is not the own one; null for the own one, or
+ * when no workspace has the project, which the own root then reports.
+ */
+function otherRoot(own: OwnRoot | null, to: string): string | null {
+  const { project } = parseAddress(to);
+  if (own !== null && hasProject(own.root, project)) {
+    return null;
+  }
+  const found = workspaceNamed(project);
+  if (found === null && own === null) {
+    throw projectNowhere("recipient-unknown", project);
+  }
+  return found === own?.root ? null : found;
+}
+
+/** Why the root does not know the caller. */
 const WITHOUT_ROLE: ReadonlySet<string> = new Set(["caller-ambiguous", "caller-unbound"]);
 
 /** The descriptor that `--body-file -` reads. */
@@ -326,41 +357,31 @@ export const msgSend: Handler = async (io, root, args) => {
       text = bytes.toString("utf8");
     }
     const body = text!;
-    let here = root;
-    if (request.workspace !== undefined) {
-      const path = resolve(io.cwd, request.workspace);
-      const layout = workspaceLayout(io.env, path);
-      const own = ownRoot(io.env, root);
-      const elsewhere = origin(io, own);
-      // The own root takes a local send, except from a session whose role it cannot identify.
-      if (
-        own === null ||
-        own.root !== layout.root ||
-        (elsewhere !== "operator" && elsewhere.address === null)
-      ) {
-        const context = workspaceContext(io, layout);
-        try {
-          const result = await storeSend(context, {
+    const own = ownRoot(root);
+    const there = request.own ? null : otherRoot(own, request.target.to);
+    if (there !== null) {
+      const layout = workspaceLayout(io.env, there);
+      const from = origin(io, own);
+      try {
+        // A session of the other workspace sends there as in its own.
+        const local = from !== "operator" && from.address !== null && from.root === layout.root;
+        const result = await storeSend(
+          local ? storeContext(io, there) : workspaceContext(io, layout),
+          {
             ...request.send,
-            ...(request.target ?? { to: rootRecipient(layout) }),
+            ...request.target,
             body,
-            elsewhere,
-          });
-          print(io, result, (sent) => sendText(sent, sessionLookup(layout.root)));
-          return EXIT_OK;
-        } catch (error) {
-          throw fromWorkspace(path, error);
-        }
+            ...(local ? {} : { elsewhere: from }),
+          },
+        );
+        print(io, result, (sent) => sendText(sent, sessionLookup(there)));
+        return EXIT_OK;
+      } catch (error) {
+        throw fromWorkspace(there, error);
       }
-      here = own.root;
     }
-    // A send without --workspace, or to the caller's own root from a known session or the operator.
-    const context = storeContext(io, here);
-    const send = {
-      ...request.send,
-      ...addressee(context, request.target ?? { to: rootRecipient(context.layout) }),
-      body,
-    };
+    const context = storeContext(io, root);
+    const send = { ...request.send, ...addressee(context, request.target), body };
     let result;
     try {
       result = await storeSend(context, send);
@@ -371,10 +392,10 @@ export const msgSend: Handler = async (io, root, args) => {
       // The refusal came before anything was stored.
       result = await storeSend(
         { ...context, env: withoutSession(io.env) },
-        { ...send, elsewhere: { address: null, root: context.layout.root, session: null } },
+        { ...send, elsewhere: origin(io, own) },
       );
     }
-    print(io, result, (sent) => sendText(sent, sessionLookup(here)));
+    print(io, result, (sent) => sendText(sent, sessionLookup(root)));
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, "msg send");

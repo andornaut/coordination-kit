@@ -67,6 +67,12 @@ Every command reads one root: the directory holding `coordination-kit.json`. It 
    top of the checkout of a project;
 5. the working directory.
 
+Without `--root` and `COORDINATION_KIT_ROOT`, a command whose first argument names a project, as in
+`status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
+root above does not have it. `msg send --to` finds it also with a root given. The kit looks for a `coordination-kit.json` in the folders directly below the
+[`trustedParents`](configuration.md#user-configuration) of the user's configuration. A project that several of them have
+is `project-ambiguous`, which `--root` settles.
+
 No folder above the working directory is searched. A folder in a linked worktree means the same folder of
 that repository's primary checkout, so a command run in an item's worktree reads the primary checkout's
 configuration and store. [init](#init) alone refuses there, with `checkout-not-primary`. Where Git fails in
@@ -1129,13 +1135,12 @@ plugin from its git source. A package without it is `extension-unavailable`.
 
 ```text
 coordination-kit msg send --to ADDRESS|PROJECT:WORK_ID [--harness HARNESS] [--from ADDRESS] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
-coordination-kit msg send --workspace PATH [--to ADDRESS [--harness HARNESS]] [--key KEY] (--body TEXT | --body-file FILE) [--link KIND:ID]... [--fyi]
 ```
 
 Stores a message for a role, an item or one session, then attempts its wake.
 [Send a message](messages.md#send-a-message) gives who is offered it, sender verification,
 [keys](messages.md#message-keys), the exit statuses and the refusal codes;
-[messages to another workspace](messages.md#messages-to-another-workspace) covers `--workspace`.
+[messages to another workspace](messages.md#messages-to-another-workspace) covers an address of another one.
 
 - `--to` takes one role, as [addresses](#addresses) define it, or `PROJECT:WORK_ID` for the role that
   owns the open item. `--to ADDRESS`
@@ -1192,8 +1197,8 @@ CR, VT, FF, NEL, LS and PS become line breaks, and other control characters exce
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
 registered session of this root reads `From: ADDRESS (HARNESS)`, followed
 by `Reply: msg send --to ADDRESS --harness HARNESS --body TEXT`. A message from a session of another workspace
-reads `From: ADDRESS (HARNESS) in PATH`, followed by `Reply: msg send --workspace PATH --to ADDRESS
---harness HARNESS --body TEXT`. The reply to a session that is gone, or that the message does not record, goes to the role. One
+reads `From: ADDRESS (HARNESS) in PATH`, followed by the same reply, or by `Reply, with --root PATH: ...` when the address
+does not find that workspace. The reply to a session that is gone, or that the message does not record, goes to the role. One
 from a [session without a role](messages.md#sessions-without-a-role) has no reply.
 
 A message for information only is closed by the read, also when the output is then lost.

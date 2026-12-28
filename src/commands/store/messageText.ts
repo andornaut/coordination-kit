@@ -5,9 +5,11 @@ import {
   senderName,
   sessionArgs,
   sessionLabel,
+  splitAddress,
 } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf } from "../../core/cli/text.ts";
+import { workspaceWith } from "../../core/configuration/findWorkspace.ts";
 import type {
   CloseOutput,
   MessageListOutput,
@@ -26,6 +28,15 @@ const unknown = ({ from }: Sender) => from === ELSEWHERE;
 function sender({ from, fromRoot, fromSession }: Sender, find: SessionLookup): string {
   const session = fromSession === null ? undefined : find(fromSession, fromRoot);
   return senderName({ from: session === undefined ? from : sessionLabel(session), fromRoot });
+}
+
+/** Whether an address of `project` finds the workspace at `root` by itself. */
+function reaches(root: string, project: string): boolean {
+  try {
+    return workspaceWith(project) === root;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -48,7 +59,10 @@ function reply(
       ? [`Reply: msg send ${to} --body TEXT`]
       : [];
   }
-  return [`Reply: msg send --workspace ${shellWord(fromRoot)} ${to} --body TEXT`];
+  const found = reaches(fromRoot, splitAddress(from).project);
+  return [
+    `Reply${found ? "" : `, with --root ${shellWord(fromRoot)}`}: msg send ${to} --body TEXT`,
+  ];
 }
 
 function messageLines(

@@ -203,10 +203,11 @@ coordination-kit project add ../ada ../bella --move
 Two workspaces on one machine can also stay separate and exchange messages:
 
 ```sh
-coordination-kit msg send --workspace ../other-workspace --body "The schema change is merged."
+coordination-kit msg send --to other-project --body "The schema change is merged."
 ```
 
-Without `--to` it goes to the default role of the project at `.` there; see
+The address finds its workspace when both are directly below one of your
+[`trustedParents`](../reference/configuration.md#user-configuration); else add `--root ../other-workspace`. See
 [messages to another workspace](../reference/messages.md#messages-to-another-workspace).
 
 ## Next step

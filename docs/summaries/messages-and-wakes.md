@@ -18,8 +18,9 @@ their messages by hand.
 - `msg list` takes the messages offered to the calling session in one transaction, and closes
   those sent with `--fyi` (ck-0251). `msg list --peek` prints the same listing and takes and closes no message (ck-0219).
 - A plain shell sends as the operator, and `--from` names a declared sender without a session. Each
-  message reports its sender as `verified` or `declared`. With neither `--from` nor `--workspace`, a
-  session that no role has is refused as `caller-unbound` (ck-0184).
+  message reports its sender as `verified` or `declared`. A session that no role has can send too, marked as
+  such and never as the operator. An address finds its workspace on the machine by itself
+  ([another workspace](../reference/messages.md#messages-to-another-workspace)).
 - `msg close` takes only message IDs. A close records no work item, successor, question or evidence,
   and a question names no message (ck-0278 D1).
 - `msg send` returns the same JSON on every harness: a wake status with reason codes and safe
