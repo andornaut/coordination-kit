@@ -1,6 +1,7 @@
 // A running Vibe session of a project's only role through `role add`: an actual ancestor process and
 // the compiled CLI, with synthetic Vibe hook IDs.
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -55,6 +56,7 @@ it("keeps a running Vibe session of the only role through role add, under its ol
   );
   expect(result.status, result.stderr).toBe(0);
   const report = JSON.parse(result.stdout);
+  expect(report.end.json).toMatchObject({ workspace: realpathSync(ws.coordinator) });
   expect(report.start).toMatchObject({ code: 0, json: { address: PROJECT, joined: true } });
   expect(report.added, report.added.err).toMatchObject({
     code: 0,

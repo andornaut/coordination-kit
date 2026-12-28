@@ -77,23 +77,23 @@ export function assertNotifyAddresses(sessionList: SessionList, notify: string[]
   }
 }
 
-const workspaceFlag = "--workspace";
+const rootFlag = "--workspace";
 
 /**
  * The arguments of every Delivery Kit call. `runner start` passes the complete notify set: without
  * addresses the runner has no other recipients.
  */
 const dkCommand = {
-  check: (root: string) => ["check", workspaceFlag, root],
+  check: (root: string) => ["check", rootFlag, root],
   start: (root: string, notify: string[]) => [
     "runner",
     "start",
-    workspaceFlag,
+    rootFlag,
     root,
     ...notify.flatMap((address) => ["--notify", address]),
   ],
-  status: (root: string) => ["status", workspaceFlag, root],
-  stop: (root: string) => ["runner", "stop", workspaceFlag, root],
+  status: (root: string) => ["status", rootFlag, root],
+  stop: (root: string) => ["runner", "stop", rootFlag, root],
 };
 
 /** The command words of Delivery Kit ARGS, such as `check` or `runner stop`. */

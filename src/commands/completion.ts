@@ -22,10 +22,11 @@ import { listProjects, type Project, projectAt } from "../work/projects.ts";
 import { type FrontMatter, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { fail, parseOptions } from "./args.ts";
-import { NAMES_PROJECT, ruleOf, workspaceFor } from "./commandWorkspace.ts";
+import { ruleOf, workspaceFor } from "./commandWorkspace.ts";
 import { BASH_SCRIPT, FILES } from "./completionScript.ts";
 import { RELAY_HARNESSES } from "./harness/extension.ts";
 import { NAMES } from "./instructions.ts";
+import { NAMES_PROJECT } from "./namedWorkspace.ts";
 import {
   type Command,
   commandOf,
@@ -72,7 +73,7 @@ function chooseWorkspaces(
   typed: readonly string[],
   elsewhere: boolean,
 ): Workspaces {
-  if (io.workspaceGiven === true || command === undefined) {
+  if (io.rootGiven === true || command === undefined) {
     return { others: [], root: given };
   }
   const found = workspaceFor(io.env, currentWorkspace(io, undefined), command, typed);
@@ -418,7 +419,7 @@ function wordsOf(args: readonly string[]): readonly string[] | undefined {
 }
 
 /** The `--workspace` among the words that the arguments of `completion suggest` complete. */
-export function typedWorkspace(args: readonly string[]): string | undefined {
+export function typedRoot(args: readonly string[]): string | undefined {
   return takeGlobals(wordsOf(args)?.slice(0, -1) ?? [])
     .given.get(WORKSPACE_OPTION)
     ?.at(-1)

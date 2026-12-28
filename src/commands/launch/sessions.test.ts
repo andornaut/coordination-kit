@@ -1,13 +1,15 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
+import { scratchDirectory } from "../../core/testFixtures.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
 import { sessionsAt } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ART, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import { cliAt } from "../../testCli.ts";
 import { sessionCommands } from "./sessions.ts";
 
 const COORDINATOR = "game-coordinator";
@@ -208,4 +210,15 @@ it("leaves a pane alone that shows no session of the root", async () => {
     code: EXIT_OK,
     json: { pane: "%7", schema: 5, state: "unmanaged" },
   });
+
+  // As the hook of the pane runs it, with a tmux that lists no pane.
+  const bin = scratchDirectory("fake-tmux-");
+  writeFileSync(join(bin, "tmux"), "#!/bin/sh\n", { mode: 0o755 });
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const env = { HOME: bin, PATH: process.env.PATH };
+  const hooked = await cliAt(root, root, env)("session", "observe", "--pane", "%7");
+  expect(hooked.json, hooked.err).toMatchObject({ pane: "%7", workspace: realpathSync(root) });
 });

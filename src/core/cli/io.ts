@@ -26,9 +26,11 @@ export interface Io {
   /** The global `--format`; text without one. A command that prints one format ignores it. */
   readonly format?: OutputFormat;
   /** Whether `--workspace` or COORDINATION_KIT_WORKSPACE gave the root, which then must be a workspace. */
-  readonly workspaceGiven?: boolean;
+  readonly rootGiven?: boolean;
   /** The folder of the workspace that a command reports on, by its real path, for the JSON. */
   readonly workspace?: string;
+  /** The workspace that the copy which handed this command over found. */
+  readonly found?: string;
   /** Outside a workspace, why a command that needs one is refused. */
   readonly outside?: () => Error;
   /** Takes the refusal or failure of a command in place of its line on stderr. */

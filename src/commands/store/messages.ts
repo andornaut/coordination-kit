@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
-import { rootAt } from "../../core/cli/root.ts";
+import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
 import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
@@ -235,7 +235,7 @@ function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
     return workspaceLayout(io.env, root);
   } catch (error) {
     const missing = error instanceof StoreError && error.code === "workspace-missing";
-    if (io.workspaceGiven === true || !missing) {
+    if (io.rootGiven === true || !missing) {
       throw error;
     }
   }
@@ -306,6 +306,10 @@ export const msgSend: Handler = async (io, root, args) => {
     const own = ownLayout(io, root);
     const { to } = request.target;
     const project = to.includes(":") ? to.slice(0, to.indexOf(":")) : parseAddress(to).project;
+    const { untrusted } = own === null ? currentWorkspace(io, undefined) : {};
+    if (untrusted !== undefined && io.outside !== undefined && hasProject(untrusted, project)) {
+      throw io.outside();
+    }
     let there: string | null = null;
     if (!request.own) {
       there = otherRoot(own, project);

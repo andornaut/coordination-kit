@@ -7,9 +7,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { CLI, projectCommand, bare, execute } from "../lib/adapter.ts";
@@ -184,7 +186,7 @@ describe("pinned entry", () => {
     const ws = workspace();
     const root = join(ws.root, "pinned #% workspace");
     mkdirSync(root, { recursive: true });
-    install(root, '{"type":"module"}', 'console.log("pinned path ok");\n');
+    install(root, '{"type":"module"}', 'console.log("pinned path ok");\nprocess.exitCode = 0;\n');
     writeFileSync(join(root, "coordination-kit.json"), "{}");
     const result = await run(root, ws.baseEnv(), ["status"]);
     expect(result).toMatchObject({ code: 0, stdout: "pinned path ok\n", stderr: "" });
@@ -207,6 +209,70 @@ describe("pinned entry", () => {
     );
     const handedOver = await run(newer, env, ["init"]);
     expect(handedOver).toMatchObject({ code: 3, stdout: "newer pinned init\n", stderr: "" });
+  });
+
+  it("hands over once, with the workspace that it found, and not in the environment", async () => {
+    const ws = workspace();
+    install(
+      ws.coordinator,
+      '{"type":"module"}',
+      `const handover = globalThis[Symbol.for("coordination-kit.workspace")];
+console.log(JSON.stringify({ env: JSON.stringify(process.env).includes(handover.root), handover }));
+process.exitCode = 0;
+`,
+    );
+    const pinned = join(ws.coordinator, "node_modules/@andornaut/coordination-kit/dist/cli.js");
+    const root = realpathSync(ws.coordinator);
+    const first = await execute({
+      argv: [process.execPath, CLI, "--workspace", ws.coordinator, "status"],
+      cwd: ws.home,
+      env: ws.baseEnv(),
+    });
+    expect(first.code, first.stderr).toBe(0);
+    expect(JSON.parse(first.stdout)).toEqual({
+      env: false,
+      handover: { pinned: realpathSync(pinned), root: ws.coordinator },
+    });
+
+    // The copy that receives it neither looks nor hands over, though the folder is in no workspace.
+    const start = (receiver: string) =>
+      `globalThis[Symbol.for("coordination-kit.workspace")] = ${JSON.stringify({ pinned: receiver, root })};
+process.argv.splice(1, 0, "node");
+await import(${JSON.stringify(pathToFileURL(CLI).href)});`;
+    const words = ["--input-type=module", "-e"];
+    const received = await execute({
+      argv: [process.execPath, ...words, start(CLI), "session", "list", "--format=json"],
+      cwd: ws.home,
+      env: ws.baseEnv(),
+    });
+    expect(received.code, received.stderr).toBe(0);
+    expect(JSON.parse(received.stdout)).toMatchObject({ workspace: root });
+    // An older copy between them that chose another one.
+    const passed = await execute({
+      argv: [process.execPath, ...words, start("/older/dist/cli.js"), "status"],
+      cwd: ws.home,
+      env: ws.baseEnv(),
+    });
+    expect(passed).toMatchObject({
+      code: 1,
+      stderr: `coordination-kit: /older/dist/cli.js is an older copy, which handed the command on to ${CLI}: upgrade Coordination Kit in ${root}\n`,
+      stdout: "",
+    });
+  });
+
+  it("ends with an error when an older pinned copy hands the command back", async () => {
+    const ws = workspace();
+    const pinned = install(
+      ws.coordinator,
+      '{"type":"module"}',
+      `await import(${JSON.stringify(pathToFileURL(CLI).href)});\n`,
+    );
+    const result = await run(ws.coordinator, ws.baseEnv(), ["msg", "list", "--peek"]);
+    expect(result).toMatchObject({
+      code: 1,
+      stderr: `coordination-kit: ${realpathSync(pinned)} is an older copy, which handed the command on to ${CLI}: upgrade Coordination Kit in ${realpathSync(ws.coordinator)}\n`,
+      stdout: "",
+    });
   });
 
   it("runs the same realpath without handing over again", async () => {

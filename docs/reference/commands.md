@@ -80,32 +80,36 @@ error. Project files come from each project's configured [path](configuration.md
 
 A workspace says which copy of the kit runs, so one above the working directory counts only when a command of the
 user already succeeded there, or when it, or the checkout with the link, is the top of the Git checkout that holds the working
-directory. Otherwise the command is outside a workspace, and the refusal names the folder. A folder, configuration, link or
+directory. Below any other one a command is refused with `workspace-required`, which names that folder, and `status`,
+`session list` and `work list` report on no other workspace instead. Only a command that names a project, message or question of
+another workspace, or whose calling session belongs to one, runs there. A folder, configuration, link or
 `node_modules` of another user is `workspace-foreign`. Neither applies to a named folder.
 
 Another workspace is used only in these cases, and except for `msg send` never when a folder was named:
 
-| Command                                                                                                            | Workspace, after the current one                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Any whose first argument is an address, a project or `PROJECT:WORK_ID`, such as `status PROJECT`                   | The one that has the project. The current one is used when it has the project, even if the role or item is missing there. |
-| `msg list`, `question open`, `session join`, `session remove`, `work take` and `work drop`, without a project      | The one that the calling session belongs to. The operator belongs to none.                                                |
-| `msg show`, `msg close`                                                                                            | The one that has the messages. `msg close` takes the messages of one workspace only, else it is `workspace-ambiguous`.    |
-| `question answer`, `question cancel`                                                                               | The one that has the question. A question that only several others have is `workspace-ambiguous`.                         |
-| `msg send`                                                                                                         | The one that has the project of `--to`, also when a folder was named; see [msg send](#msg-send).                          |
-| `status`, `session list` and `work list`, without a project                                                        | None: outside a workspace they report on every known one.                                                                 |
-| `init`, `instructions list`, `instructions show`, `harness extension`, and the `service` and `completion` commands | None needed.                                                                                                              |
+- A command whose first argument is an address, a project or `PROJECT:WORK_ID`, such as `status PROJECT`: the workspace that
+  has the project. When the current one has the project, it is used even if the role or item is missing there.
+- `msg list`, `question open`, `session join`, `session remove`, `work take` and `work drop`, without a project: the one
+  that the calling session belongs to. The operator belongs to none.
+- `msg show` and `msg close`: the one that has the messages. `msg close` takes those of one workspace only, else it is
+  `workspace-ambiguous`.
+- `question answer` and `question cancel`: the one that has the question, `workspace-ambiguous` when several others have it.
+- `msg send`: the one that has the project of `--to`; see [msg send](#msg-send).
+- `status`, `session list` and `work list`, without a project: outside a workspace, every known one.
 
-All other commands take only the current one: `check`, `project add`, `session start`, `session stop`, `session restart`,
-`session regroup`, `session instruct`, `session observe`, `msg history`, `question list`, `work new`, `work sync`, `summary start`,
-`summary close`, `store verify`, `store prune`, `wake pause`, `wake resume` and `wake next` without a project, and
-the other `work` commands with a `WORK_ID` alone, which is an item of the project of the working directory.
+`init`, `instructions list`, `instructions show`, `harness extension`, and the `service` and `completion` commands need none.
+All other commands take only the current one. So does a `WORK_ID` alone, which is an item of the project of the working
+directory.
 
-A command that finds no workspace is `workspace-required`, whose JSON lists the known ones as `workspaces`.
+When some other workspace cannot be read, a question that the current one does not have is `workspace-unreadable`, with the
+unreadable ones as `workspaces`, because they may have a question of the same ID. A message is so only when no other
+workspace has it.
 
 A report on every workspace has the usual form for each, in text below the line `Workspace PATH`, in JSON as
 `{"schema": 1, "workspaces": [REPORT, ...]}`. A workspace that gives no report, for example because its configuration cannot be
 read, has the entry `{"schema", "error", "reason", "workspace"}`, and in text `Not read: REASON (CODE)`. The others still show, and
-the command exits 1. Without a known workspace it is `workspace-required`.
+the command exits 1. A command that finds no workspace is `workspace-required`, whose
+JSON lists the known ones as `workspaces`.
 
 The kit remembers each workspace that a command of the user succeeded in, never a linked worktree, one file each in
 `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. Only these are searched. A workspace that no
@@ -115,7 +119,8 @@ longer exists is skipped, and so is an entry that cannot be read, which `check` 
 command but `msg send`.
 
 When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. Outside a
-workspace the copy that was called runs. A
+workspace the copy that was called runs. The hand-over happens once: that copy uses the workspace that the first one found. An older
+pinned copy that looks again and hands the command on is an error that says to upgrade its workspace. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
 that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands,
 [`completion`](#completion) and [`instructions show setup`](#instructions-show) always run the copy that was called.
@@ -288,8 +293,10 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
 - [`session list --format json`](#session-list) prints `workspace`, an absolute path, and of each of `projects` the
   `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `workspace`.
   `session list PROJECT` prints the workspace that has the project, by the [rules of every command](#root), with that
-  project only. Outside a workspace, `session list` prints `workspaces`, a list with a report for each known workspace or
-  `{"schema", "error", "reason", "workspace"}` for one without. The refusal `workspace-required` has
+  project only. Outside a workspace, as in `/`, `session list` runs the copy that was
+  called, never the one of any folder, records no use, and prints `workspaces`, a list with a report for each known workspace or
+  `{"schema", "error", "reason", "workspace"}` for one without. Of each report Delivery Kit reads `workspace`,
+  `projects[].project`, `projects[].path` and `roles[].address`. The refusal `workspace-required` has
   `workspaces`, a list of folders.
 - [`msg send --from SENDER --to ADDRESS --key KEY --body-file FILE --format json [--fyi]`](#msg-send) prints
   `duplicate`. The same key from the same sender is stored once; a key may hold letters, digits, `.`, `_`,
@@ -303,8 +310,6 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
 - [Work files](work-files.md) are `docs/work/ID.md` in the project, where `ID` is `[a-z][a-z0-9]*-` and at
   least four digits. Their front matter, between `---` lines, has the line `status: VALUE`, and `done` is the
   value of finished work.
-- `completion suggest -- session list WORD` prints the addresses that start with `WORD`, one per line, as `PROJECT` and
-  `PROJECT/ROLE`. It runs the copy that was called, never the one that the folder pins, and records nothing.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
   `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
   `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.

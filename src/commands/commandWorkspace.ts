@@ -3,19 +3,19 @@
 import { parseArgs } from "node:util";
 
 import { claudeProjectsDir } from "../adapters/claude/lineage.ts";
-import { slugProblem } from "../core/address.ts";
 import type { Place } from "../core/cli/root.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { hasProject, isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import { isCanonicalUuid } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
 import { clearedClaudeSession } from "../store/context.ts";
 import { Store } from "../store/db.ts";
-import { questionRow } from "../store/decisions/questions.ts";
+import { questionRow, RECORD_ID } from "../store/decisions/questions.ts";
 import { messageRow } from "../store/messages/messages.ts";
 import { callerUnbound, identifyCaller, sessionOf } from "../store/sessions/identity.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
-import { projectNowhere, unreadableNote, workspaceNamed } from "./namedWorkspace.ts";
+import { namedProject, projectNowhere, unreadableNote, workspaceNamed } from "./namedWorkspace.ts";
 import { type Command, SPECS } from "./spec.ts";
 
 /**
@@ -64,9 +64,6 @@ export interface Found {
   readonly several?: readonly string[];
 }
 
-/** A positional argument that starts with a project ID, alone or before `/ROLE` or `:WORK_ID`. */
-export const NAMES_PROJECT = /^\[?(?:ADDRESS|PROJECT|WORK)\b/u;
-
 /** The positional arguments; none for bad arguments, which the command reports. */
 function positionalsOf({ options }: CommandSpec, args: readonly string[]): readonly string[] {
   try {
@@ -74,17 +71,6 @@ function positionalsOf({ options }: CommandSpec, args: readonly string[]): reado
   } catch {
     return [];
   }
-}
-
-/** The project that the first positional argument of a command names, or null. */
-function namedProject({ forms }: CommandSpec, [first = ""]: readonly string[]): string | null {
-  if (!forms.some((form) => form.some((token) => NAMES_PROJECT.test(token)))) {
-    return null;
-  }
-  // A work ID alone is of the project of the working directory.
-  const work = forms.some((form) => form.some((token) => /^\[?WORK\b/u.test(token)));
-  const project = first.split(/[/:]/u)[0]!;
-  return slugProblem(project) !== null || (work && !first.includes(":")) ? null : project;
 }
 
 /** Whether the workspace at `root` has the calling session. It changes nothing, also after a /clear. */
@@ -128,7 +114,11 @@ function attempt<T>(read: () => T, without: T): T {
   }
 }
 
-/** The one workspace that has the messages or questions `ids`, or null when none has any. */
+/**
+ * The one workspace that has the messages or questions `ids`, or null when none has any. A message ID is
+ * random, so a workspace that has it is the one. A question ID is chosen and an answer is final, so every
+ * other workspace must be readable to say that only one has it.
+ */
 function workspaceWithIds(
   own: string | null,
   rule: "message" | "question",
@@ -140,36 +130,47 @@ function workspaceWithIds(
     return own;
   }
   const rest = ids.filter((id) => !here.includes(id));
-  const others = workspaceRoots().filter(
-    (root) => root !== own && attempt(() => idsIn(root, rule, rest), []).length > 0,
-  );
-  if (others.length + (here.length > 0 ? 1 : 0) > 1) {
-    const [reason, roots] =
-      here.length > 0
-        ? ["the messages are in several workspaces; close those of one at a time", [own, ...others]]
-        : [`several workspaces have the ${rule} ${rest.join(", ")}; name one`, others];
-    throw new DetailedStoreError("workspace-ambiguous", reasonLine(`${reason} with --workspace`), {
-      workspaces: roots,
-    });
+  const refuse = (code: string, reason: string, workspaces: readonly string[]) =>
+    new DetailedStoreError(code, reasonLine(reason), { workspaces: [...workspaces] });
+  const looked = workspaceRoots()
+    .filter((root) => root !== own)
+    .map((root) => ({ has: attempt(() => idsIn(root, rule, rest).length > 0, null), root }));
+  const having = looked.filter(({ has }) => has === true).map(({ root }) => root);
+  const unread = looked.filter(({ has }) => has === null).map(({ root }) => root);
+  if (having.length > 0 && here.length > 0) {
+    throw refuse(
+      "workspace-ambiguous",
+      "the messages are in several workspaces; close those of one at a time with --workspace",
+      [own!, ...having],
+    );
   }
-  return here.length > 0 ? own : (others[0] ?? null);
+  if (having.length > 1) {
+    const reason = `several workspaces have the ${rule}; name one with --workspace: ${rest.join(", ")}`;
+    throw refuse("workspace-ambiguous", reason, having);
+  }
+  if (unread.length > 0 && (rule === "question" || having.length === 0)) {
+    throw refuse(
+      "workspace-unreadable",
+      `these workspaces cannot be read and may have the ${rule}; name its workspace with ` +
+        `--workspace: ${rest.join(", ")}`,
+      unread,
+    );
+  }
+  return here.length > 0 ? own : (having[0] ?? null);
 }
 
 /** The refusal of a command that needs a workspace, outside one. */
 function workspaceRequired({ untrusted }: Place): Error {
   const workspaces = workspaceRoots();
-  const reason = [
-    "the folder is in no workspace",
+  const reason =
     untrusted === undefined
-      ? []
-      : `${untrusted} counts below it once a command ran in that folder itself`,
-    workspaces.length === 0
-      ? "to make one, run init in a repository"
-      : "go to one, or name it with --workspace",
-  ].flat();
-  return new DetailedStoreError("workspace-required", reasonLine(reason.join("; ")), {
-    workspaces,
-  });
+      ? `the folder is in no workspace; ${
+          workspaces.length === 0
+            ? "to make one, run init in a repository"
+            : "go to one, or name it with --workspace"
+        }`
+      : `run a command in ${untrusted} itself before one below it, or name a workspace with --workspace`;
+  return new DetailedStoreError("workspace-required", reasonLine(reason), { workspaces });
 }
 
 /** Why a command about the calling session finds no workspace. */
@@ -184,7 +185,8 @@ function sessionRefusal(env: NodeJS.ProcessEnv): Error {
 /**
  * The workspace of `command` with `args` at `place`, when none is given. A project, message or question that
  * the current workspace has is of that one; one that it does not have can be of another. A current
- * configuration that cannot be read may have it, so the command stays there and reports that.
+ * configuration that cannot be read may have it, so the command stays there and reports that. Below a
+ * workspace that does not count, the command is refused when what it names can be of that one.
  */
 export function workspaceFor(
   env: NodeJS.ProcessEnv,
@@ -192,18 +194,24 @@ export function workspaceFor(
   command: Command,
   args: readonly string[],
 ): Found {
-  const { folder, root: own } = place;
+  const { folder, root: own, untrusted } = place;
   const rule = ruleOf(command);
   const outside = () => workspaceRequired(place);
+  /** Whether the workspace that does not count passes `test`, or cannot be read. It is only read. */
+  const above = (test: (root: string) => boolean): boolean =>
+    untrusted !== undefined && attempt(() => test(untrusted), true);
   const stay: Found = own === null ? { outside, root: folder } : { root: own };
   if (rule === "any" || (own !== null && isUnreadable(own))) {
     return stay;
   }
   const spec: CommandSpec = SPECS[command];
   const positionals = positionalsOf(spec, args);
-  const project = namedProject(spec, positionals);
+  const project = namedProject(spec, args);
   if (project !== null) {
-    if (own !== null && hasProject(own, project)) {
+    if (
+      (own !== null && hasProject(own, project)) ||
+      above((root) => isUnreadable(root) || hasProject(root, project))
+    ) {
       return stay;
     }
     const found = workspaceNamed(project);
@@ -212,12 +220,15 @@ export function workspaceFor(
     }
     return found === null ? stay : { root: found };
   }
-  if (rule === "every" && own === null) {
+  if (rule === "every" && own === null && untrusted === undefined) {
     const several = workspaceRoots();
     return several.length === 0 ? stay : { ...stay, several };
   }
   if (rule === "session") {
     if (own !== null && attempt(() => hasCaller(own, env), true)) {
+      return stay;
+    }
+    if (untrusted !== undefined && attempt(() => hasCaller(untrusted, env), false)) {
       return stay;
     }
     const found = workspaceRoots().find(
@@ -226,18 +237,25 @@ export function workspaceFor(
     if (found !== undefined) {
       return { root: found };
     }
-    return own !== null || FOR_OPERATOR.includes(command)
+    return own !== null || untrusted !== undefined || FOR_OPERATOR.includes(command)
       ? stay
       : { outside: () => sessionRefusal(env), root: folder };
   }
   if ((rule === "message" || rule === "question") && positionals.length > 0) {
     const ids = [...new Set(rule === "question" ? positionals.slice(0, 1) : positionals)];
+    // The command reports a malformed ID.
+    if (!ids.every((id) => (rule === "message" ? isCanonicalUuid(id) : RECORD_ID.test(id)))) {
+      return stay;
+    }
+    if (rule === "question" && above((root) => idsIn(root, rule, ids).length > 0)) {
+      return stay;
+    }
     const found = workspaceWithIds(own, rule, ids);
     if (found !== null) {
       return { root: found };
     }
     const reason = [`no workspace has it: ${ids.join(", ")}`, unreadableNote() ?? []].flat();
-    return own === null
+    return own === null && untrusted === undefined
       ? {
           outside: () => new ReasonedStoreError(`${rule}-unknown`, reasonLine(reason.join("; "))),
           root: folder,

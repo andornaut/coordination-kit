@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -116,6 +116,8 @@ describe("work review and the review that work close needs", () => {
     expect((await at.run(at.kit, "work", "show", WORK)).out).toContain(
       `Review: passed at commit ${head.slice(0, 12)}\n`,
     );
+    const report = await at.run(at.tree, "--format=json", "work", "review", "sk-0001");
+    expect(report.json).toMatchObject({ verdict: "pass", workspace: realpathSync(at.root) });
     at.land();
     commit(at.kit, "Complete sk-0001", DONE);
     expect(await at.close()).toMatchObject({ code: 0, err: "" });

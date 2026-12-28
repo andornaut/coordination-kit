@@ -1,6 +1,13 @@
 // The output fields that interface 6 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -60,18 +67,32 @@ it("prints every field that interface 6 covers", async () => {
   expect((await execute(bare(ws, ["--format=json", ...send]))).code).toBe(2);
 });
 
-it("suggests addresses by the called copy, one per line, and records nothing", async () => {
+it("lists every workspace outside one by the called copy, and records nothing", async () => {
   const ws = workspace();
+  const state = join(ws.root, "list-state");
+  const env = { ...ws.baseEnv(), XDG_STATE_HOME: state };
+  const list = { ...bare(ws, ["session", "list", "--format=json"]), env };
+  expect((await execute(list)).code).toBe(0);
   const pinned = join(ws.coordinator, "node_modules/@andornaut/coordination-kit");
   mkdirSync(join(pinned, "dist"), { recursive: true });
   writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
-  writeFileSync(join(pinned, "dist/cli.js"), 'console.log("pinned");\n');
-  const state = join(ws.root, "suggest-state");
-  const command = bare(ws, ["completion", "suggest", "--", "session", "list", ws.game]);
-  const result = await execute({ ...command, env: { ...command.env, XDG_STATE_HOME: state } });
+  writeFileSync(join(pinned, "dist/cli.js"), 'console.log("pinned");\nprocess.exitCode = 0;\n');
+  expect((await execute(list)).stdout).toBe("pinned\n");
+  const records = () =>
+    readdirSync(state, { recursive: true, withFileTypes: true }).map(
+      ({ name, parentPath }) => [name, statSync(join(parentPath, name)).mtimeMs] as const,
+    );
+  const before = records();
+  const result = await execute({ ...list, cwd: "/" });
   expect(result).toMatchObject({ code: 0, stderr: "" });
-  expect(result.stdout).toBe(
-    ["", "/art", "/gameplay", "/tech"].map((role) => `${ws.game}${role}\n`).join(""),
-  );
-  expect(existsSync(state)).toBe(false);
+  const document = JSON.parse(result.stdout) as Record<string, unknown>;
+  const fields = ["workspace", "projects[].project", "projects[].path", "roles[].address"];
+  expect(
+    missing(
+      document,
+      fields.map((field) => `workspaces[].${field}`),
+    ),
+  ).toEqual([]);
+  expect(document).toMatchObject({ workspaces: [{ workspace: realpathSync(ws.coordinator) }] });
+  expect(records()).toEqual(before);
 });

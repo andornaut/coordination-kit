@@ -332,15 +332,6 @@ describe("root", () => {
       await list("/nonexistent", { COORDINATION_KIT_WORKSPACE: "", COORDINATION_KIT_ROOT: root }),
     ).not.toBe(EXIT_OK);
   });
-
-  it.each([
-    ["--root", "/x", "status"],
-    ["status", "--root=/x"],
-  ])("refuses the former option in %s %s, naming the new one", async (...argv) => {
-    const { code, err } = await dispatch(...argv);
-    expect(code).toBe(EXIT_USAGE);
-    expect(err).toContain("--workspace");
-  });
 });
 
 describe("pinned CLI", () => {
@@ -369,7 +360,7 @@ describe("pinned CLI", () => {
     return join(directory, "dist/cli.js");
   };
   const select = (root: string, entry: string, argv: readonly string[] = ["status"]) =>
-    pinnedCli({ cwd: root, entry, env: {} }, argv);
+    pinnedCli({ cwd: root, entry, env: {} }, argv)?.pinned;
 
   it("falls back for package absence, not for missing metadata", () => {
     const { root } = makeFixture();

@@ -4,10 +4,10 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { fail, optionName, unknownNamed, Usage, usage } from "./commands/args.ts";
+import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { type Found, ruleOf, workspaceFor } from "./commands/commandWorkspace.ts";
-import { completionBash, completionSuggest, typedWorkspace } from "./commands/completion.ts";
+import { completionBash, completionSuggest, typedRoot } from "./commands/completion.ts";
 import { everyWorkspace } from "./commands/everyWorkspace.ts";
 import { wakeNext } from "./commands/harness/next.ts";
 import { harnessExtension } from "./commands/harness/pi.ts";
@@ -273,7 +273,7 @@ function extractGlobals(args: string[]): Globals {
   if (format !== undefined && format !== "json" && format !== "text") {
     throw new Usage("--format must be text or json");
   }
-  return { format, root: root ?? typedWorkspace(args), version: extractFlag(args, "version") };
+  return { format, root: root ?? typedRoot(args), version: extractFlag(args, "version") };
 }
 
 /**
@@ -281,7 +281,7 @@ function extractGlobals(args: string[]): Globals {
  * worktree or a project's checkout.
  */
 function findWorkspace(
-  { cwd, env }: Pick<Io, "cwd" | "env">,
+  { cwd, env, found: known }: Pick<Io, "cwd" | "env" | "found">,
   root: string | undefined,
   args: readonly string[],
 ): Found {
@@ -289,6 +289,9 @@ function findWorkspace(
   const given = root ?? (env.COORDINATION_KIT_WORKSPACE || undefined);
   if (found?.command === "init") {
     return { root: resolve(cwd, given ?? ".") };
+  }
+  if (known !== undefined) {
+    return { root: known };
   }
   const place = currentWorkspace({ cwd, env }, root);
   if (place.root !== null && (found === undefined || given !== undefined)) {
@@ -394,6 +397,13 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
  */
 const ROOTLESS = /^(?:service\b|instructions show setup$|completion\b)/u;
 
+/** The copy that a workspace pins, and that workspace. */
+export interface Handover {
+  /** The real path of its `dist/cli.js`. */
+  readonly pinned: string;
+  readonly root: string;
+}
+
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
@@ -404,7 +414,7 @@ const ROOTLESS = /^(?:service\b|instructions show setup$|completion\b)/u;
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
   argv: readonly string[],
-): string | undefined {
+): Handover | undefined {
   const args = [...argv];
   let root: string | undefined;
   try {
@@ -472,7 +482,7 @@ export function pinnedCli(
       "the calling dist/cli.js is missing or unreadable: reinstall the calling package",
     );
   }
-  return upgrades || pinned === calling ? undefined : pinned;
+  return upgrades || pinned === calling ? undefined : { pinned, root: resolved };
 }
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
@@ -517,13 +527,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
         ? `${topic} needs a verb`
         : args[0] === undefined
           ? "missing command"
-          : `unknown option ${unknownNamed(optionName(args[0]))}`;
+          : `unknown option ${optionName(args[0])}`;
     return usage(io, topic === "" ? null : topic, new Usage(problem));
   }
   const formatted = {
     ...io,
     format: format ?? "text",
-    workspaceGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
+    rootGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
   };
   try {
     const { outside, root: resolved, several } = findWorkspace(io, root, args);

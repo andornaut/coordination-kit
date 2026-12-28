@@ -1,7 +1,7 @@
 // The workspace that each command uses, from a folder outside any, from below one, and in a session of
 // another one.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -61,8 +61,7 @@ function setup() {
   writeFileSync(entry, "");
   /** The workspace whose installed kit runs `argv` in `cwd`, or null when the calling copy does. */
   const runs = (cwd: string, env: NodeJS.ProcessEnv, ...argv: string[]) =>
-    pinnedCli({ cwd, entry, env: { HOME, ...env } }, argv)?.replace(`/${PINNED}/dist/cli.js`, "") ??
-    null;
+    pinnedCli({ cwd, entry, env: { HOME, ...env } }, argv)?.root ?? null;
   const json = (cwd: string, env: NodeJS.ProcessEnv, ...argv: string[]) =>
     runCli(cwd, { HOME, ...env }, ["--format=json", ...argv]);
   return { depot, json, parent, runs, shop };
@@ -107,7 +106,7 @@ describe("the current workspace", () => {
     const below = join(shared, "src");
     expect(runs(below, {}, "wake", "pause")).toBeNull();
     const refused = await json(below, {}, "wake", "pause");
-    expect(refused.err).toContain(`${shared} counts below it once a command ran in that folder`);
+    expect(refused.err).toContain(`run a command in ${shared} itself before one below it`);
     // The top of the Git checkout that holds the working directory counts without a record.
     git(shared, "init", "-q");
     expect(runs(below, {}, "wake", "pause")).toBe(shared);
@@ -232,6 +231,55 @@ describe("a report outside a workspace", () => {
   });
 });
 
+describe("a command below a workspace that does not count", () => {
+  it("uses another workspace only when the command names it or belongs to it", async () => {
+    const { depot, json, parent, runs, shop } = setup();
+    const shared = workspace(join(parent, "shared"), "shared", STRANGER, false);
+    const below = join(shared, "src");
+    const ask = ["question", "open", "colour", "--title", "Which?"];
+    const answer = ["question", "answer", "colour", "--text", "Blue"];
+    expect((await json(depot, claude(DESK), ...ask)).code).toBe(EXIT_OK);
+    const sent = await json(depot, {}, "msg", "send", "--to", "depot", "--body", "Ready.");
+    const { id } = sent.json!.message as { id: string };
+    expect(runs(below, {}, "session", "list", "depot")).toBe(depot);
+    expect(runs(below, claude(SHOP), "msg", "list")).toBe(shop);
+    expect(runs(below, {}, "msg", "show", id)).toBe(depot);
+    expect(runs(below, {}, ...answer)).toBe(depot);
+
+    // Named with the option, so that nothing makes the workspace count below it.
+    const state = process.env.XDG_STATE_HOME!;
+    vi.stubEnv("XDG_STATE_HOME", scratchDirectory("user-state-"));
+    git(shared, "init", "-q");
+    const named = await json(parent, claude(STRANGER), "--workspace", shared, ...ask);
+    expect(named.code, named.err).toBe(EXIT_OK);
+    rmSync(join(shared, ".git"), { recursive: true });
+    vi.stubEnv("XDG_STATE_HOME", state);
+    // The other workspaces have what is named too, so nothing may be taken from them.
+    writeFixtureJson(join(shop, "coordination-kit.json"), {
+      projects: { shared: { path: "." } },
+      schema: 4,
+    });
+    for (const [argv, env] of [
+      [["status"], {}],
+      [["session", "list"], {}],
+      [["work", "list"], {}],
+      [["session", "list", "shared"], {}],
+      [["msg", "send", "--to", "shared", "--body", "x"], {}],
+      [["msg", "list"], claude(STRANGER)],
+      [["msg", "list"], {}],
+      [["msg", "show", STRANGER], {}],
+      [answer, {}],
+    ] as const) {
+      expect(runs(below, env, ...argv)).toBeNull();
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err } = await json(below, env, ...argv);
+      expect([argv, code]).toEqual([argv, EXIT_REFUSED]);
+      expect(err).toContain('"error":"workspace-required"');
+      expect(err).toContain(shared);
+    }
+  });
+});
+
 describe("a command about the calling session", () => {
   it("runs in the session's workspace from any folder", async () => {
     const { depot, json, parent, runs, shop } = setup();
@@ -309,6 +357,29 @@ describe("a command that names a message or question", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await json(cwd, {}, "msg", "show", STRANGER)).err).toContain("message-unknown");
     }
+  });
+
+  it("says which workspace cannot be read, unless another has the message", async () => {
+    const { depot, json, parent, runs, shop } = setup();
+    const id = await sent(json, depot, "depot");
+    const ask = ["question", "open", "colour", "--title", "Which?"];
+    expect((await json(depot, claude(DESK), ...ask)).code).toBe(EXIT_OK);
+    await sent(json, shop, "shop");
+    const batches = join(shop, ".coordination-kit/coordination/journal/batches");
+    for (const batch of readdirSync(batches)) {
+      writeFileSync(join(batches, batch), "{");
+    }
+    const answer = ["question", "answer", "colour", "--text", "Blue"];
+    expect(runs(parent, {}, "msg", "show", id)).toBe(depot);
+    for (const argv of [["msg", "show", STRANGER], answer]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err } = await json(parent, {}, ...argv);
+      expect(code).toBe(EXIT_REFUSED);
+      expect(JSON.parse(err)).toMatchObject({ error: "workspace-unreadable", workspaces: [shop] });
+      expect(err).toContain("name its workspace with --workspace");
+    }
+    // The current workspace has it.
+    expect(runs(depot, {}, ...answer)).toBe(depot);
   });
 
   it("answers a question of another workspace, and the current one's first", async () => {

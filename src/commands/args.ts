@@ -50,10 +50,6 @@ export function optionName(token: string): string {
   return token.startsWith("--") ? token.split("=")[0]! : token.slice(0, 2);
 }
 
-/** An unknown option as its error names it: the one that `--workspace` replaced with the new name. */
-export const unknownNamed = (option: string): string =>
-  option === "--root" ? `${option}: the option is --workspace` : option;
-
 /** The first option of `args` that `options` does not declare, by name; "" when none is found. */
 function unknownOption(options: Options, args: readonly string[]): string {
   for (const [index, token] of args.entries()) {
@@ -65,7 +61,7 @@ function unknownOption(options: Options, args: readonly string[]): string {
     if (token.startsWith("-") && token !== "-" && !value) {
       const name = optionName(token);
       if (!name.startsWith("--") || options[name.slice(2)] === undefined) {
-        return ` ${unknownNamed(name)}`;
+        return ` ${name}`;
       }
     }
   }

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -158,7 +159,11 @@ it("exits 1 while another sync holds the lock and reads a cursor with a retired 
     const cursor = cursorPath(varDir, "sample");
     const saved = JSON.parse(readFileSync(cursor, "utf8"));
     writeFileSync(cursor, JSON.stringify({ ...saved, firstPushPending: true }));
-    expect(await a.ok("work", "sync")).toMatchObject({ items: 1, tip });
+    expect(await a.ok("work", "sync")).toMatchObject({
+      items: 1,
+      tip,
+      workspace: realpathSync(a.cwd),
+    });
     expect(JSON.parse(readFileSync(cursor, "utf8"))).toEqual(saved);
   } finally {
     cleanup();

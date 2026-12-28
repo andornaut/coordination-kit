@@ -9,17 +9,14 @@ import { commit, git, IDS, kitFixture } from "../work/testLive.ts";
 import { ruleOf } from "./commandWorkspace.ts";
 import { type Command, commandOf, COMMANDS } from "./spec.ts";
 
-/**
- * The commands that print no report here: `wake next` has its own format, and the others need a Codex pane, a
- * Vibe hook, a reviewer or a journal branch. Those print as the rest do, through `verbFamily`.
- */
-const NOT_RUN: readonly Command[] = [
-  "session observe",
-  "session end",
-  "work review",
-  "work sync",
-  "wake next",
-];
+/** The commands that this test does not run, each with the test that checks its `workspace`. */
+const ELSEWHERE: Readonly<Partial<Record<Command, string>>> = {
+  "session end": "tests/contract/cases/role-add-vibe.test.ts",
+  "session observe": "src/commands/launch/sessions.test.ts",
+  "wake next": "none: it has a format of its own",
+  "work review": "src/work/review.test.ts",
+  "work sync": "src/commands/workJournal.test.ts",
+};
 
 it("names the workspace in the JSON of every command that has one", async () => {
   const fixture = kitFixture();
@@ -91,7 +88,8 @@ it("names the workspace in the JSON of every command that has one", async () => 
     run.add(commandOf(argv)!.command);
   }
   const expected = COMMANDS.filter(
-    (command) => command === "init" || (ruleOf(command) !== "any" && !NOT_RUN.includes(command)),
+    (command) =>
+      command === "init" || (ruleOf(command) !== "any" && ELSEWHERE[command] === undefined),
   );
   expect([...run].sort()).toEqual([...expected].sort());
 }, 60_000);

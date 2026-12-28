@@ -11,7 +11,7 @@ import { holdLock } from "../core/files/lock.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture, workFile } from "../work/testLive.ts";
-import { positionalsOf, sourceOf, typedWorkspace } from "./completion.ts";
+import { positionalsOf, sourceOf, typedRoot } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
 import { type Command, COMMANDS, GLOBAL_OPTIONS, SPECS, valueOf } from "./spec.ts";
 
@@ -420,9 +420,7 @@ it.each([
   [`'/a\\b "c"'`, '/a\\b "c"'],
   ['"/a\\"b\\n"/c', '/a"b\\n/c'],
 ])("reads the finished word %s as bash does", (typed, path) => {
-  expect(typedWorkspace(["completion", "suggest", "--", "--workspace", typed, "status", ""])).toBe(
-    path,
-  );
+  expect(typedRoot(["completion", "suggest", "--", "--workspace", typed, "status", ""])).toBe(path);
 });
 
 it("completes a quoted value, and -h", async () => {
