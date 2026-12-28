@@ -386,24 +386,13 @@ describe("pinned CLI", () => {
     expect(select(root, calling(root), ["status"])).toBeUndefined();
   });
 
-  it("completes with the copy of the workspace, also of a root among the words", () => {
-    const { base, root } = makeFixture();
+  it("completes with the called copy, so that a Tab runs no code of the folder", () => {
+    const { root } = makeFixture();
     const entry = calling(root);
-    const pinned = realpathSync(install(root, '{"type":"module"}'));
+    install(root, '{"type":"module"}');
     const suggest = ["completion", "suggest", "--"];
-    const from = (...words: string[]) =>
-      pinnedCli({ cwd: base, entry, env: {} }, [...suggest, ...words]);
-    // Not in a folder where the user has run no command, such as a new clone.
     expect(select(root, entry, [...suggest, "status", ""])).toBeUndefined();
-    writeFileSync(join(root, "coordination-kit.json"), "{}");
-    rememberWorkspace(root);
-    expect(select(root, entry, [...suggest, "status", ""])).toBe(pinned);
-    expect(from("status", "")).toBeUndefined();
-    expect(from("--root", root, "status", "")).toBe(pinned);
-    expect(from("status", `--root=${root}`, "")).toBe(pinned);
-    // The word to complete is no root yet.
-    expect(from("status", `--root=${root}`)).toBeUndefined();
-    // The script belongs to no workspace.
+    expect(select(root, entry, [...suggest, "--root", root, "status", ""])).toBeUndefined();
     expect(select(root, entry, ["completion", "bash"])).toBeUndefined();
   });
 

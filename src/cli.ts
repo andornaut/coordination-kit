@@ -59,7 +59,7 @@ import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { commandRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
-import { isRecorded, rememberWorkspace } from "./core/configuration/findWorkspace.ts";
+import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
 import { readJsonIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
@@ -385,10 +385,10 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
 }
 
 /**
- * The commands that belong to no workspace: the user's service, the text that sets one up and the
- * script for bash.
+ * The commands that belong to no workspace: the user's service, the text that sets one up, and
+ * completion, since a Tab may run no code of the folder it is pressed in.
  */
-const ROOTLESS = /^(?:service\b|instructions show setup$|completion bash$)/u;
+const ROOTLESS = /^(?:service\b|instructions show setup$|completion\b)/u;
 
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
@@ -417,10 +417,6 @@ export function pinnedCli(
   try {
     resolved =
       args[0] === "init" ? commandRoot({ cwd, env }, root) : resolveRoot({ cwd, env }, root, args);
-    // A Tab runs no code of a folder in which the user has run none, such as a new clone.
-    if (commandOf(args)?.command === "completion suggest" && !isRecorded(realpathSync(resolved))) {
-      return undefined;
-    }
   } catch {
     return undefined;
   }
@@ -524,12 +520,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   try {
     const resolved = resolveRoot(io, root, args);
     const code = await HANDLERS[found.command](formatted, resolved, found.rest);
-    // A Tab is no use of the workspace.
-    if (
-      code === EXIT_OK &&
-      !ROOTLESS.test(found.command) &&
-      found.command !== "completion suggest"
-    ) {
+    if (code === EXIT_OK && !ROOTLESS.test(found.command)) {
       rememberWorkspace(resolved);
     }
     return code;

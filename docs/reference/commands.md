@@ -89,7 +89,7 @@ configured [path](configuration.md#projects-and-roles) under the root.
 When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
 that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands,
-[`completion bash`](#completion-bash) and [`instructions show setup`](#instructions-show) always run the copy that was called.
+[`completion`](#completion) and [`instructions show setup`](#instructions-show) always run the copy that was called.
 
 ### Identity
 
@@ -1286,7 +1286,7 @@ coordination-kit completion bash
 Prints the script that completes `coordination-kit` in bash 3.2 or later, and writes no file.
 [Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The script holds no
 command names, so an update of the kit needs no new one: on each Tab it runs `completion suggest` with the kit that is
-typed, which hands over to [the version that the workspace pins](#root). A version without that command suggests nothing. In a folder where no command of the user succeeded yet, such as a new clone, the called copy answers instead, so that Tab runs no code of that folder.
+typed. That copy answers itself, also where the workspace pins another version, so that Tab never runs code of the folder.
 
 ### completion suggest
 
