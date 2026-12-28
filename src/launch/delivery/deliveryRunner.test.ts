@@ -299,9 +299,9 @@ test("start starts a stopped runner, keeps a running one and reports the refusal
   };
   assert.deepEqual(startManagedRunner(ports, root, ["ws"]), { pid: 220, action: "started" });
   assert.deepEqual(ports.calls, [
-    ["status", "--root", root],
-    ["runner", "start", "--root", root, "--notify", "ws"],
-    ["status", "--root", root],
+    ["status", "--workspace", root],
+    ["runner", "start", "--workspace", root, "--notify", "ws"],
+    ["status", "--workspace", root],
   ]);
   // A runner is kept also while it delivers.
   const busy = JSON.parse(captured["dk-status-running"]!.stdout);
@@ -401,7 +401,7 @@ test("startup verification requires exit 0 when status prints a report", () => {
 test("stop accepts the signal and none receipts and reports its problems", () => {
   const signal = replay("dk-runner-stop-signal");
   assert.deepEqual(stopManagedRunner({ ...signal, env }, root), { pid: 220, action: "stopped" });
-  assert.deepEqual(signal.calls, [["runner", "stop", "--root", root]]);
+  assert.deepEqual(signal.calls, [["runner", "stop", "--workspace", root]]);
   assert.deepEqual(stopManagedRunner({ ...replay("dk-runner-stop-none"), env }, root), {
     action: "already-stopped",
   });
@@ -484,11 +484,11 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
       bin: { "delivery-kit": "dist/cli.js" },
     }),
   );
-  const result = dk(["status", "--root", dir], {});
+  const result = dk(["status", "--workspace", dir], {});
   assert.deepEqual(JSON.parse(String(result.stdout)), [
     "--format",
     "json",
-    ...["status", "--root", dir],
+    ...["status", "--workspace", dir],
   ]);
 });
 

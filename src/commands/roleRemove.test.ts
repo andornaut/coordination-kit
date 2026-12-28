@@ -75,7 +75,13 @@ describe("role remove", () => {
     const sent = await operator("msg", "send", "--to", ART, "--body", "Go.");
     const { id } = (sent.json as { message: { id: string } }).message;
 
-    const { code, err, out } = await runCli(root, env, ["--root", root, "role", "remove", ART]);
+    const { code, err, out } = await runCli(root, env, [
+      "--workspace",
+      root,
+      "role",
+      "remove",
+      ART,
+    ]);
     expect(code, err).toBe(EXIT_OK);
     expect(out).toContain(
       `Removed role ${ART}\nKept ${instructions}, which no role reads now\n` +
@@ -190,7 +196,7 @@ describe("role remove", () => {
       ],
       error: "remove-blocked",
     });
-    const text = await runCli(root, env, ["--root", root, "role", "remove", ART]);
+    const text = await runCli(root, env, ["--workspace", root, "role", "remove", ART]);
     expect(text.err.split("\n")).toEqual([
       "coordination-kit: it has a session that runs or may run, or started work: " +
         `session ${ART} (claude); work ${GAME}:adw-0001 (remove-blocked)`,

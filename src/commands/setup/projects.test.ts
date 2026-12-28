@@ -76,7 +76,7 @@ it("init and project add refuse unknown ownership without creating or replacing 
   repository(checkout);
   const env = { HOME: base, PATH: process.env.PATH };
   const at = (cwd: string, ...argv: string[]) =>
-    runCli(cwd, env, ["--root", cwd, "--format=json", ...argv]);
+    runCli(cwd, env, ["--workspace", cwd, "--format=json", ...argv]);
   const initialized = await at(root, "init", "--project", "root");
   expect(initialized.code, initialized.err).toBe(EXIT_OK);
   const before = readFileSync(join(root, "coordination-kit.json"));

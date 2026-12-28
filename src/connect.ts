@@ -40,7 +40,7 @@ const { close } = subscribe(
     command: [
       process.execPath,
       cli,
-      "--root",
+      "--workspace",
       root,
       "wake",
       "next",

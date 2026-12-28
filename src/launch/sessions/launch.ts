@@ -176,8 +176,11 @@ function launchCommand(session: Session, socket: string, root: string): string {
     ...{
       claude: [`CODEX_CONTROL_SOCKET=${socket}`],
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
-      vibe: [`COORDINATION_KIT_ROOT=${root}`, `COORDINATION_KIT_VIBE_ADDRESS=${session.address}`],
-      pi: [`COORDINATION_KIT_ROOT=${root}`],
+      vibe: [
+        `COORDINATION_KIT_WORKSPACE=${root}`,
+        `COORDINATION_KIT_VIBE_ADDRESS=${session.address}`,
+      ],
+      pi: [`COORDINATION_KIT_WORKSPACE=${root}`],
       "pi-roam": [],
     }[session.harness],
   ];

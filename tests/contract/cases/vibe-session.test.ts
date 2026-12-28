@@ -22,7 +22,7 @@ const markerPath = path.join(root, ".coordination-kit", "vibe-sessions", process
 const marker = () => fs.existsSync(markerPath) ? JSON.parse(fs.readFileSync(markerPath, "utf8")) : null;
 const run = (args, input, shell = false, where = cwd) => {
   const env = { HOME: process.env.HOME, PATH: process.env.PATH, ...(shell ? { VIBE_SESSION: "1" } : {}) };
-  const result = spawnSync(process.execPath, [cli, "--root", root, "--format=json", ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [cli, "--workspace", root, "--format=json", ...args], { cwd: where, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
   return { code: result.status, err: result.stderr, json: result.stdout ? JSON.parse(result.stdout) : null };
 };
 const start = (id, source, nativeCwd = cwd) => run(["session", "join", role, "--vibe-hook"], { hook_event_name: "session_start", parent_session_id: null, session_id: id, cwd: nativeCwd, source });

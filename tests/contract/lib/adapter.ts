@@ -41,7 +41,7 @@ export function projectCommand(ws: Workspace, words: string[]): Command {
   return {
     argv: [process.execPath, CLI, ...words.slice(0, 2), "--project", ws.game, ...words.slice(2)],
     cwd: ws.coordinator,
-    env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
+    env: { ...ws.baseEnv(), COORDINATION_KIT_WORKSPACE: ws.coordinator },
   };
 }
 

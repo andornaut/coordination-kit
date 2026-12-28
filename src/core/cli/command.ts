@@ -8,5 +8,5 @@ export function shellWord(word: string): string {
 /** The invoked entry with the absolute root, or the installed command for in-process callers. */
 export function command(entry: string | undefined, root: string, args: string): string {
   const cli = entry === undefined ? "coordination-kit" : `node ${shellWord(entry)}`;
-  return `${cli} --root ${shellWord(root)} ${args}`;
+  return `${cli} --workspace ${shellWord(root)} ${args}`;
 }

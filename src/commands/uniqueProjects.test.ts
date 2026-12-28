@@ -123,7 +123,7 @@ it("ignores the own root under another path, and a folder that is gone or has no
   // A record of an earlier release can hold the path of the link.
   writeFileSync(join(records(), "0".repeat(16)), `${link}\n`);
   expect(workspaceWith("hub")).toBe(root);
-  expect((await run(base, "--root", link, "check")).err).not.toContain("name-taken");
+  expect((await run(base, "--workspace", link, "check")).err).not.toContain("name-taken");
   rmSync(workspace("app", "gone"), { recursive: true });
   rmSync(join(workspace("app", "bare"), CONFIG));
   const renamed = await run(root, "project", "rename", "hub", "app");
@@ -203,7 +203,7 @@ it("a linked worktree is no workspace, also with a record of an earlier release"
   const tree = join(root, ".worktrees", "w1");
   git("worktree", "add", "-q", tree);
   const before = recorded();
-  const refused = await run(tree, "--root", tree, "init");
+  const refused = await run(tree, "--workspace", tree, "init");
   expect(refused.err).toContain("checkout-not-primary");
   rememberWorkspace(tree);
   expect(recorded()).toEqual(before);

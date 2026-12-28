@@ -395,7 +395,7 @@ it("reads the caller's linked worktree of a project's checkout and the primary c
     stdio: "ignore",
   });
   writeFileSync(join(worktree, "docs/work/al-0003.md"), work("al-0003", "bogus"));
-  const fromWorktree = await check(join(worktree, "docs"), "--root", root);
+  const fromWorktree = await check(join(worktree, "docs"), "--workspace", root);
   expect(fromWorktree).toMatchObject({ code: EXIT_INVALID, json: { ok: false } });
   expect(fromWorktree.json.projects).toMatchObject([
     { project: "alpha", checkout: realpathSync(worktree), workItems: 3 },

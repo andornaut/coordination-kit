@@ -67,14 +67,14 @@ describe("entry", () => {
     }
   });
 
-  it("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
+  it("the built CLI takes its root from COORDINATION_KIT_WORKSPACE", async () => {
     const ws = workspace();
     const ok = projectCommand(ws, ["session", "list"]);
     const result = await execute({
       ...ok,
       argv: [process.execPath, ok.argv[1]!, "question", "list"],
       cwd: ws.root,
-      env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
+      env: { ...ws.baseEnv(), COORDINATION_KIT_WORKSPACE: ws.coordinator },
     });
     expect(result.code, result.stderr).toBe(0);
   });

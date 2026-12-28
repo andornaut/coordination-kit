@@ -324,7 +324,7 @@ describe("question commands", () => {
     });
     const inText = (...rest: string[]) =>
       runCli(base, { CLAUDE_CODE_SESSION_ID: TECH, PATH: process.env.PATH }, [
-        ...["--root", root, "question", "answer", "q-held", ...rest],
+        ...["--workspace", root, "question", "answer", "q-held", ...rest],
       ]);
     expect((await inText("--text", "See /home/fixture/notes.")).err).toMatch(
       /\(text-not-public\)\nHint: question q-held is still pending\n$/u,

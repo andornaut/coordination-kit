@@ -240,7 +240,7 @@ function runDetached(
     `${DETACHED}=${mark}`,
     process.execPath,
     cli,
-    "--root",
+    "--workspace",
     root,
     ...args,
   ]

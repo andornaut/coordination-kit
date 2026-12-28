@@ -71,7 +71,7 @@ function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
     run(
       (io, _root, argv) => main({ ...io, cwd, env }, ["--format=json", ...argv]),
       root,
-      "--root",
+      "--workspace",
       root,
       "session",
       "join",
@@ -86,7 +86,7 @@ describe("single-project init", () => {
     writeFileSync(join(root, "AGENTS.md"), own);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { join: `coordination-kit --root ${root} session join sample` },
+      json: { join: `coordination-kit --workspace ${root} session join sample` },
     });
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(own);
     expect(readFileSync(join(root, ".git/info/exclude"), "utf8")).toMatch(/\/\.worktrees\/\n$/u);
@@ -115,8 +115,8 @@ describe("single-project init", () => {
         roles: [project],
         scaffold: {
           next: [
-            `coordination-kit --root ${root} check`,
-            `coordination-kit --root ${root} session start --harness HARNESS`,
+            `coordination-kit --workspace ${root} check`,
+            `coordination-kit --workspace ${root} session start --harness HARNESS`,
           ],
         },
       },
@@ -142,8 +142,8 @@ describe("single-project init", () => {
       [],
     );
     expect(JSON.parse(out).scaffold.next).toEqual([
-      `${ck} --root ${root} check`,
-      `${ck} --root ${root} session start --harness HARNESS`,
+      `${ck} --workspace ${root} check`,
+      `${ck} --workspace ${root} session start --harness HARNESS`,
     ]);
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       projects: { [project]: { path: ".", short: "sample" } },
@@ -246,7 +246,7 @@ describe("single-project init", () => {
       return run(
         (io, _root, argv) => main(io, ["--format=json", ...argv]),
         directory,
-        "--root",
+        "--workspace",
         directory,
         "check",
       );
@@ -676,7 +676,7 @@ describe("single-project session join", () => {
       code: EXIT_OK,
       json: { address: "sample", joined: true },
     });
-    expect(await from(root, "--root", linked, "--format=json", "status")).toMatchObject({
+    expect(await from(root, "--workspace", linked, "--format=json", "status")).toMatchObject({
       json: { root: realpathSync(root) },
     });
     expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
@@ -687,21 +687,21 @@ describe("single-project session join", () => {
     mkdirSync(below);
     for (const [env, cwd, argv] of [
       [session, below, []],
-      [session, root, ["--root", below]],
-      [{ ...session, COORDINATION_KIT_ROOT: below }, root, []],
+      [session, root, ["--workspace", below]],
+      [{ ...session, COORDINATION_KIT_WORKSPACE: below }, root, []],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
       const err = (await fromEnv(env, cwd, ...argv, "status")).err;
       expect(err).toContain(
-        "coordination-kit.json does not exist; run init, or name the root with --root",
+        "coordination-kit.json does not exist; run init, or name the root with --workspace",
       );
       expect(err).not.toContain(join(realpathSync(root), "below", "coordination-kit.json"));
     }
     // init alone refuses a linked worktree, and a folder below the top of a checkout.
     for (const argv of [
       ["init"],
-      ["--root", linked, "init"],
-      ["--root", join(root, "below"), "init"],
+      ["--workspace", linked, "init"],
+      ["--workspace", join(root, "below"), "init"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await from(argv.length === 1 ? linked : root, "--format=json", ...argv)).toMatchObject(
@@ -821,7 +821,7 @@ describe("workspace init", () => {
         },
       ],
       duplicate: true,
-      join: `node ${entry} --root ${root} session join PROJECT`,
+      join: `node ${entry} --workspace ${root} session join PROJECT`,
       projects: ["games", "tools", "ada", "ada-docs", "archie", "gone"],
       unavailable: [{ project: "gone", reason: "project-path-missing" }],
     });

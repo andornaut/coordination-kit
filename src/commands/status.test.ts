@@ -311,14 +311,14 @@ describe("status", () => {
 
   it("names the command that starts what is stopped, else the one that resumes the wakes", async () => {
     const root = buildFixture();
-    const start = `node ${ENTRY} --root ${root} session start`;
+    const start = `node ${ENTRY} --workspace ${root} session start`;
     expect((await report(root)).next).toEqual([start]);
     expect((await report(root, TECH_ADDRESS)).next).toEqual([`${start} ${TECH_ADDRESS}`]);
     expect((await report(root, KIT)).next).toEqual([]);
     await setWorkspaceWakePaused(loadLayout(root), true);
     const paused = await report(root, KIT);
     expect(paused.wakes).toEqual({ paused: true });
-    expect(paused.next).toEqual([`node ${ENTRY} --root ${root} wake resume`]);
+    expect(paused.next).toEqual([`node ${ENTRY} --workspace ${root} wake resume`]);
     expect((await report(root)).next).toEqual([start]);
   });
 
@@ -339,7 +339,9 @@ describe("status", () => {
     rmSync(loadLayout(root).registryFile);
     const empty = await report(root, GAME);
     expect(empty.rolesWithoutSession).toEqual([`${GAME}/art`, `${GAME}/gameplay`, TECH_ADDRESS]);
-    expect(empty.next).toEqual([`node ${ENTRY} --root ${root} session start --harness HARNESS`]);
+    expect(empty.next).toEqual([
+      `node ${ENTRY} --workspace ${root} session start --harness HARNESS`,
+    ]);
   });
 
   it("shows an archived session and starts it only by its address", async () => {
@@ -370,7 +372,7 @@ describe("status", () => {
     });
     try {
       const { out } = await run(root, [], IDLE, undefined, { CODEX_CONTROL_SOCKET: socket });
-      const kit = `node ${ENTRY} --root ${root} session`;
+      const kit = `node ${ENTRY} --workspace ${root} session`;
       expect((JSON.parse(out) as Status).next).toEqual([
         `${kit} remove ${GAME}/art --harness codex`,
         `${kit} start ${GAME}/art --harness codex`,
@@ -498,7 +500,7 @@ describe("status", () => {
   it("prints what waits, the sessions, the work and the next command as lines", async () => {
     const { code, out } = await run(fixture, [TECH_ADDRESS], IDLE, "text");
     expect(code).toBe(EXIT_OK);
-    const kit = `node ${ENTRY} --root ${fixture}`;
+    const kit = `node ${ENTRY} --workspace ${fixture}`;
     expect(out.replace(/ from \S+ to /u, " from SENDER to ").split("\n")).toEqual([
       `Status of ${TECH_ADDRESS}`,
       "1 pending question",

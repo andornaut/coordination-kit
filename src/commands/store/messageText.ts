@@ -63,7 +63,7 @@ function reply(
   }
   const found = reaches(fromRoot, splitAddress(from).project);
   return [
-    `Reply${found ? "" : `, with --root ${shellWord(fromRoot)}`}: msg send ${to} --body TEXT`,
+    `Reply${found ? "" : `, with --workspace ${shellWord(fromRoot)}`}: msg send ${to} --body TEXT`,
   ];
 }
 

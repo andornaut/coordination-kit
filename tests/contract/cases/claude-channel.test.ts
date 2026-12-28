@@ -22,7 +22,7 @@ function wake(ws: Workspace, seq: number, count: number): void {
 /** Leave a message waiting for the coordinator, without which no wake is announced. */
 async function message(ws: Workspace): Promise<void> {
   const send = ["msg", "send", "--to", "game-coordinator", "--body", "Waiting."];
-  expect((await execute(bare(ws, ["--root", ws.coordinator, ...send]))).code).toBe(0);
+  expect((await execute(bare(ws, ["--workspace", ws.coordinator, ...send]))).code).toBe(0);
 }
 
 /** Wait for the wake SEQ. One without a wake file, seq 0, may come before it. */
@@ -58,7 +58,7 @@ describe("Claude connector", () => {
     expect(channel.channel().at(-1)!.params).toEqual({
       content:
         "Coordination Kit notice: 1 message from coordination-kit/operator. " +
-        `Run \`node ${CLI} --root ${ws.coordinator} msg list\`, act on ` +
+        `Run \`node ${CLI} --workspace ${ws.coordinator} msg list\`, act on ` +
         "requests within your authority and ask the user only for their decisions.",
       meta: { kind: "wake", seq: "1" },
     });

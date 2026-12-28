@@ -541,7 +541,7 @@ test("the caller's own session is regrouped by a detached process once it is idl
   assert.equal(report.detachedOutput, output);
   assert.ok(
     scheduled![2]!.endsWith(
-      `--root ${root} session regroup project --harness claude >${output} 2>&1`,
+      `--workspace ${root} session regroup project --harness claude >${output} 2>&1`,
     ),
   );
   const last = async () => (await run(readStatus, "--name", "project")).report.sessions[0].regroup;

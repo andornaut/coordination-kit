@@ -1,7 +1,7 @@
 # Contract coverage
 
 Every case under `cases/` runs against the built CLI in `dist/cli.js`, with
-`COORDINATION_KIT_ROOT` naming the fixture's game-coordinator.
+`COORDINATION_KIT_WORKSPACE` naming the fixture's game-coordinator.
 
 The cases drive store messages and wakes, wake-failure reports, the connector's notifications,
 Vibe hook sessions, the Pi extension and the entry points. Departures and the runner's own lines
@@ -16,7 +16,7 @@ Decisions the cases assert:
 - Vibe sessions: vibe-session drives `session join ADDRESS --vibe-hook` and `session end ADDRESS` from a process titled as Vibe. A startup joins the role, a clear from the same process moves the session to the new conversation, and inactive, stale, child and duplicate evidence is refused.
 - Help: entry runs `--help` and `help` with exit 0, no stderr and no writes, a closed output pipe is not an error, and an unknown command exits 2 with nothing on stdout and one error line and a hint, not the usage, on stderr. The help text is unit-tested in `src/cli.test.ts`.
 - Interface: interface runs the commands that `interface` of `--version --format json` covers, and fails when a covered output field or exit status changes.
-- Root: the built CLI takes its root from `COORDINATION_KIT_ROOT`. The full precedence is unit-tested in `src/cli.test.ts`.
+- Root: the built CLI takes its root from `COORDINATION_KIT_WORKSPACE`. The full precedence is unit-tested in `src/cli.test.ts`.
 
 Durable writes (sync before rename, no leftover temporary file) are unit-tested in
 `src/core/files/durable.test.ts`, not here. So are `session list` (`src/commands/sessionList.test.ts`),

@@ -31,9 +31,9 @@ import {
   COMMANDS,
   GLOBAL_OPTIONS,
   NOT_BY_HAND,
-  ROOT_OPTION,
   SPECS,
   valueOf,
+  WORKSPACE_OPTION,
 } from "./spec.ts";
 
 /** The roots of the workspaces that suggestions come from. */
@@ -71,7 +71,7 @@ function chooseWorkspaces(
   typed: readonly string[],
   elsewhere: boolean,
 ): Workspaces {
-  if (io.rootGiven === true || isUnreadable(own)) {
+  if (io.workspaceGiven === true || isUnreadable(own)) {
     return { others: [], root: own };
   }
   const root = typed.length > 0 ? rootNamed(own, spec, typed.slice(0, 1)) : own;
@@ -398,10 +398,10 @@ function wordsOf(args: readonly string[]): readonly string[] | undefined {
     : undefined;
 }
 
-/** The `--root` among the words that the arguments of `completion suggest` complete. */
-export function typedRoot(args: readonly string[]): string | undefined {
+/** The `--workspace` among the words that the arguments of `completion suggest` complete. */
+export function typedWorkspace(args: readonly string[]): string | undefined {
   return takeGlobals(wordsOf(args)?.slice(0, -1) ?? [])
-    .given.get(ROOT_OPTION)
+    .given.get(WORKSPACE_OPTION)
     ?.at(-1)
     ?.replace(/^~(?=\/|$)/u, homedir);
 }

@@ -26,7 +26,7 @@ async function dispatch(...argv: string[]): Promise<{ code: number; out: string;
 }
 
 function run(root: string, ...argv: string[]) {
-  return dispatch(...argv, "--root", root);
+  return dispatch(...argv, "--workspace", root);
 }
 
 function withRegistry(root: string): void {
@@ -129,7 +129,7 @@ describe("dispatcher", () => {
       for (const name of Object.keys(options).filter((name) => name !== "id")) {
         expect(usage).toMatch(new RegExp(`--${name}(?![a-z-])`, "u"));
       }
-      expect(help.out).toContain("--root DIR          The workspace;");
+      expect(help.out).toContain("--workspace DIR     The workspace;");
       expect(await dispatch("help", ...words)).toEqual(help);
       expect(await dispatch(...words, "-h")).toEqual(help);
       // An unknown option is named by the text before `=`, never with its value.
@@ -163,8 +163,8 @@ describe("dispatcher", () => {
     ["status", "--repository-root", "repo"],
     ["work", "list", "--repository-root", "repo"],
     ["check", "--coordinator-root", "workspace"],
-    ["status", "--root", "one", "--coordinator-root=two"],
-    ["work", "list", "--", "--root", "one"],
+    ["status", "--workspace", "one", "--coordinator-root=two"],
+    ["work", "list", "--", "--workspace", "one"],
     ["join", "game-coordinator"],
     ["store", "history", "prune"],
   ])("refuses unknown, ambiguous or misplaced arguments for %s %s", async (...argv) => {
@@ -180,7 +180,7 @@ describe("dispatcher", () => {
     expect(help).toMatchObject({ code: EXIT_OK, err: "" });
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ADDRESS");
-    expect(help.out).toContain("--root DIR");
+    expect(help.out).toContain("--workspace DIR");
     expect(help.out).not.toContain("session remove");
     for (const rest of [
       ["--help", "--help"],
@@ -198,19 +198,19 @@ describe("dispatcher", () => {
   it("accepts one root in either form and leaves tokens after -- for the command", async () => {
     const { root } = makeFixture();
     const separated = await run(root, "status");
-    expect(await dispatch(`--root=${root}`, "status")).toEqual(separated);
-    expect(await dispatch("status", `--root=${root}`)).toEqual(separated);
-    expect(await run(root, "--version", "--root=/other")).toMatchObject({
+    expect(await dispatch(`--workspace=${root}`, "status")).toEqual(separated);
+    expect(await dispatch("status", `--workspace=${root}`)).toEqual(separated);
+    expect(await run(root, "--version", "--workspace=/other")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("--root is given more than once"),
+      err: expect.stringContaining("--workspace is given more than once"),
       out: "",
     });
-    expect(await dispatch("--version", "--root=")).toMatchObject({
+    expect(await dispatch("--version", "--workspace=")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("--root needs a value"),
+      err: expect.stringContaining("--workspace needs a value"),
       out: "",
     });
-    expect(await dispatch("session", "remove", "--", "--root", root)).toMatchObject({
+    expect(await dispatch("session", "remove", "--", "--workspace", root)).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("\nHint: run coordination-kit session remove --help\n"),
       out: "",
@@ -313,19 +313,33 @@ describe("configuration and registry refusals", () => {
 });
 
 describe("root", () => {
-  it("takes --root, then COORDINATION_KIT_ROOT, then the working directory, never DELIVERY_KIT_ROOT", async () => {
+  it("takes the option, then the variable, then the working directory", async () => {
     const { root } = makeFixture();
     withRegistry(root);
     const list = (cwd: string, env: NodeJS.ProcessEnv, ...argv: string[]) =>
       main({ cwd, env, err: () => undefined, out: () => undefined }, [...argv, "question", "list"]);
-    expect(await list("/nonexistent", { COORDINATION_KIT_ROOT: root })).toBe(EXIT_OK);
-    expect(await list(root, { COORDINATION_KIT_ROOT: "" })).toBe(EXIT_OK);
+    expect(await list("/nonexistent", { COORDINATION_KIT_WORKSPACE: root })).toBe(EXIT_OK);
+    expect(await list(root, { COORDINATION_KIT_WORKSPACE: "" })).toBe(EXIT_OK);
     expect(
-      await list("/nonexistent", { COORDINATION_KIT_ROOT: "/nonexistent" }, "--root", root),
+      await list(
+        "/nonexistent",
+        { COORDINATION_KIT_WORKSPACE: "/nonexistent" },
+        "--workspace",
+        root,
+      ),
     ).toBe(EXIT_OK);
     expect(
-      await list("/nonexistent", { COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root }),
+      await list("/nonexistent", { COORDINATION_KIT_WORKSPACE: "", COORDINATION_KIT_ROOT: root }),
     ).not.toBe(EXIT_OK);
+  });
+
+  it.each([
+    ["--root", "/x", "status"],
+    ["status", "--root=/x"],
+  ])("refuses the former option in %s %s, naming the new one", async (...argv) => {
+    const { code, err } = await dispatch(...argv);
+    expect(code).toBe(EXIT_USAGE);
+    expect(err).toContain("--workspace");
   });
 });
 
@@ -392,7 +406,7 @@ describe("pinned CLI", () => {
     install(root, '{"type":"module"}');
     const suggest = ["completion", "suggest", "--"];
     expect(select(root, entry, [...suggest, "status", ""])).toBeUndefined();
-    expect(select(root, entry, [...suggest, "--root", root, "status", ""])).toBeUndefined();
+    expect(select(root, entry, [...suggest, "--workspace", root, "status", ""])).toBeUndefined();
     expect(select(root, entry, ["completion", "bash"])).toBeUndefined();
   });
 

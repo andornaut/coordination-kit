@@ -78,8 +78,8 @@ rename also updates the work files whose `role` names the former role.
 
 A project belongs to [one workspace](../reference/configuration.md#one-workspace-per-project). In the workspace that it goes to:
 
-1. Stop its sessions: `coordination-kit session stop PROJECT --root OLD_ROOT`.
-2. Run `coordination-kit project add PATH --move`. `--move --workspace OLD_ROOT` brings every project of that workspace instead.
+1. Stop its sessions: `coordination-kit session stop PROJECT --workspace OLD_ROOT`.
+2. Run `coordination-kit project add PATH --move`. `--move --from OLD_ROOT` brings every project of that workspace instead.
 3. Commit the configuration of both workspaces.
 4. Run `coordination-kit session start PROJECT`.
 
@@ -92,7 +92,7 @@ Run every command from a plain shell outside the workspace's sessions.
 
 1. When a project is at the root, run `/cd` with another trusted directory in its idle Claude session. It is the only
    session whose conversation depends on the root's path.
-2. Run `coordination-kit session stop --all --root OLD_ROOT`. It reports the root's session as blocked and leaves it
+2. Run `coordination-kit session stop --all --workspace OLD_ROOT`. It reports the root's session as blocked and leaves it
    open. Exit any other session that it reports.
 3. Rename the directory.
 4. In the root's session, run `/cd NEW_ROOT` and answer the trust prompt. Then exit it, because its connector still

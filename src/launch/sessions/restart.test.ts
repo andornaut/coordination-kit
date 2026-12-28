@@ -233,7 +233,7 @@ test("a restart whose start fails says that the sessions are stopped", async (t)
     String(failure),
     /^Error: The sessions were stopped, but the start failed: .*store locked\. Run node /,
   );
-  assert.ok(String(failure).endsWith(` --root ${root} session start ada --harness claude`));
+  assert.ok(String(failure).endsWith(` --workspace ${root} session start ada --harness claude`));
   assert.equal(frontend("ada").running, false);
 });
 

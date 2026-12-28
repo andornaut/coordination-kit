@@ -32,7 +32,7 @@ type Run = (...argv: string[]) => Promise<CliRun>;
 const at =
   (root: string, env: NodeJS.ProcessEnv = {}): Run =>
   (...argv) =>
-    runCli(root, { ...ENV, ...env }, ["--root", root, "--format=json", ...argv]);
+    runCli(root, { ...ENV, ...env }, ["--workspace", root, "--format=json", ...argv]);
 const claude = (root: string, conversation: string) =>
   at(root, { CLAUDE_CODE_SESSION_ID: conversation });
 
@@ -468,7 +468,7 @@ describe("project add --move", () => {
   it("brings over every project of a workspace, its root included", async () => {
     const { hub, old } = workspaces();
     await ok(at(old)("init"));
-    const text = await runCli(hub, ENV, ["project", "add", "--move", "--workspace", "../old"]);
+    const text = await runCli(hub, ENV, ["project", "add", "--move", "--from", "../old"]);
     expect(text.code, text.err).toBe(EXIT_OK);
     expect(text.out).toContain(`Moved ${GAME}, art-kit, game-coordinator from ${old} to ${hub}\n`);
     expect(text.out).toContain("/old/.coordination-kit/moved msg history\n");
@@ -504,8 +504,8 @@ describe("project add --move", () => {
     await ok(at(third)("init"));
     for (const argv of [
       ["--move"],
-      ["--workspace", old],
-      [game, "--move", "--workspace", old],
+      ["--from", old],
+      [game, "--move", "--from", old],
       [game, "--move", "--short", "game"],
       [],
     ]) {

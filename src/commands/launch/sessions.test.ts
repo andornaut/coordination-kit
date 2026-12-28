@@ -84,7 +84,7 @@ it("starts a session that joins its role, and gets its instructions from the ope
       join(root, `.coordination-kit/launch/startup-instructions/${conversation}.md`),
       "utf8",
     ),
-  ).toContain(`node /kit/dist/cli.js --root ${root} help`);
+  ).toContain(`node /kit/dist/cli.js --workspace ${root} help`);
 });
 
 it("prints a report as text, with its problems on stderr", async () => {

@@ -57,7 +57,7 @@ describe("wake files", () => {
     // It names no session: the listing identifies the caller.
     const notice = wakeText(command("/opt/my kit/cli.js", "/srv/ws", "msg list"));
     expect(notice).toBe(
-      "Coordination Kit notice: run `node '/opt/my kit/cli.js' --root /srv/ws msg list`, act on " +
+      "Coordination Kit notice: run `node '/opt/my kit/cli.js' --workspace /srv/ws msg list`, act on " +
         "requests within your authority and ask the user only for their decisions.",
     );
     expect(isWakeText(notice)).toBe(true);

@@ -49,12 +49,12 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 
 ### Global options
 
-Every command accepts these options once each, anywhere before `--`. `--root` and `--format` take
+Every command accepts these options once each, anywhere before `--`. `--workspace` and `--format` take
 their value as `--NAME VALUE` or `--NAME=VALUE`.
 
 | Option                | Meaning                                                                        |
 | --------------------- | ------------------------------------------------------------------------------ |
-| `--root DIR`          | The [root](#root) of the workspace.                                            |
+| `--workspace DIR`     | The [root](#root) of the workspace.                                            |
 | `--format text\|json` | Text by default; JSON for programs. See [output](#output-and-exit-status).     |
 | `-h`, `--help`        | The help of the command or topic the other words name.                         |
 | `--version`           | The version; with `--format json`, `{schema, version, interface, distSha256}`. |
@@ -63,21 +63,21 @@ their value as `--NAME VALUE` or `--NAME=VALUE`.
 
 Every command reads one root: the directory holding `coordination-kit.json`. It is the first of:
 
-1. `--root`;
-2. a nonempty `COORDINATION_KIT_ROOT`;
+1. `--workspace`;
+2. a nonempty `COORDINATION_KIT_WORKSPACE`;
 3. the working directory, when it holds `coordination-kit.json`;
 4. the workspace that the working directory's [workspace link](configuration.md#one-workspace-per-project) names, at the
    top of the checkout of a project;
 5. the working directory.
 
-Without `--root` and `COORDINATION_KIT_ROOT`, a command whose first argument names a project, as in
+Without `--workspace` and `COORDINATION_KIT_WORKSPACE`, a command whose first argument names a project, as in
 `status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
 root above does not have it. `msg send --to` finds it also with a root given. The kit remembers each workspace that a command of the user
 succeeded in, never a linked worktree, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
 of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped, and so is an entry
 that cannot be read, which `check` names with the warning `workspace-record-unreadable`. Only one of them
 may have a [project ID](configuration.md#projects-and-roles). A duplicate is `project-ambiguous`: `project rename` in one of them repairs
-it, and until then `--root` names the workspace for every command but `msg send`.
+it, and until then `--workspace` names the workspace for every command but `msg send`.
 
 No folder above the working directory is searched. A folder in a linked worktree means the same folder of
 that repository's primary checkout, so a command run in an item's worktree reads the primary checkout's
@@ -249,10 +249,10 @@ source.
 
 Delivery Kit reads the following, and nothing else of Coordination Kit. An incompatible change to it raises
 the number `interface` of `--version --format json`, which is `coordinationKitInterface` of the package's
-`package.json` and is now `5`. Delivery Kit accepts a Coordination Kit by this number, not by its version.
+`package.json` and is now `6`. Delivery Kit accepts a Coordination Kit by this number, not by its version.
 
 - The CLI is `node_modules/@andornaut/coordination-kit/dist/cli.js` in the root, run with `node`, with
-  `--root DIR` before the command. `COORDINATION_KIT_ROOT` names the root too.
+  `--workspace DIR` before the command. `COORDINATION_KIT_WORKSPACE` names the root too.
 - `--version --format json` exits 0 and prints `version` and `interface`.
 - [`session list --format json`](#session-list) prints `root`, an absolute path, and of each of `projects` the
   `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `root`.
@@ -394,7 +394,7 @@ fix it. See [work files](work-files.md) and
 ```text
 coordination-kit project add PATH... [--project ID] [--name NAME] [--short SHORT] [--role ROLE]...
 coordination-kit project add PATH... --move
-coordination-kit project add --move --workspace PATH
+coordination-kit project add --move --from PATH
 ```
 
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
@@ -417,14 +417,14 @@ agent that you opened yourself, and `moved` is null without `--move`.
 
 #### Projects of another workspace
 
-`--move` brings the projects at each PATH over from their workspace, and with `--workspace PATH`, instead of the
+`--move` brings the projects at each PATH over from their workspace, and with `--from PATH`, instead of the
 PATHs, every project of the workspace there. Stop the sessions of the projects first. The options that name a project
 do not go with it.
 
 Moved are the project's entry in the configuration, its sessions, pending questions, open messages and started
 work, with their IDs and times. Its older history and the `launch` settings stay in the old
 workspace. Instructions files outside the project's checkout are copied. When every project moved, the old
-configuration goes to `OLD/.coordination-kit/moved/`, and `--root OLD/.coordination-kit/moved msg history`
+configuration goes to `OLD/.coordination-kit/moved/`, and `--workspace OLD/.coordination-kit/moved msg history`
 reads the old history.
 
 Afterwards commit both configurations, and run `session start` for the projects. A move that stopped part way
@@ -1306,7 +1306,7 @@ bash completes. One that ends with `/` or `:` goes on after it.
   that role. `work close` also takes the items whose work file is `done`, `cancelled` or `superseded` while their store
   record is not closed; without a store that it can read, only the open ones.
 - Message IDs are those of open messages, and question IDs those of pending questions, of the workspace that the command uses.
-- `--root`, also among the words, or `COORDINATION_KIT_ROOT` limits all of them to that workspace.
+- `--workspace`, also among the words, or `COORDINATION_KIT_WORKSPACE` limits all of them to that workspace.
 
 It only reads: it records no delivery and no use of a workspace, asks neither the wake service nor a Git remote, and waits for
 no lock. A workspace that it cannot read has no suggestions, without an error.
@@ -1392,7 +1392,7 @@ CR, VT, FF, NEL, LS and PS become line breaks, and other control characters exce
 exact body. `Item` is the item the message was sent to and `Links` its links. A message from a
 registered session of this root reads `From: ADDRESS (HARNESS)`, followed
 by `Reply: msg send --to ADDRESS --harness HARNESS --body TEXT`. A message from a session of another workspace
-reads `From: ADDRESS (HARNESS) in PATH`, followed by the same reply, or by `Reply, with --root PATH: ...` when the address
+reads `From: ADDRESS (HARNESS) in PATH`, followed by the same reply, or by `Reply, with --workspace PATH: ...` when the address
 does not find that workspace. The reply to a session that is gone, or that the message does not record, goes to the role. One
 from a [session without a role](messages.md#sessions-without-a-role) has no reply.
 

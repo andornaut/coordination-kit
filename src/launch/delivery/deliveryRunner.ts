@@ -17,7 +17,7 @@ import { kitRefusal, processFailure, runKit, runKitAsync } from "./kitProcess.ts
 function runnerEnv(base: Env): Env {
   const env = withoutCaller(base);
   delete env.DELIVERY_KIT_ROOT;
-  delete env.COORDINATION_KIT_ROOT;
+  delete env.COORDINATION_KIT_WORKSPACE;
   delete env.SSH_AUTH_SOCK;
   return env;
 }
@@ -77,23 +77,23 @@ export function assertNotifyAddresses(sessionList: SessionList, notify: string[]
   }
 }
 
-const rootFlag = "--root";
+const workspaceFlag = "--workspace";
 
 /**
  * The arguments of every Delivery Kit call. `runner start` passes the complete notify set: without
  * addresses the runner has no other recipients.
  */
 const dkCommand = {
-  check: (root: string) => ["check", rootFlag, root],
+  check: (root: string) => ["check", workspaceFlag, root],
   start: (root: string, notify: string[]) => [
     "runner",
     "start",
-    rootFlag,
+    workspaceFlag,
     root,
     ...notify.flatMap((address) => ["--notify", address]),
   ],
-  status: (root: string) => ["status", rootFlag, root],
-  stop: (root: string) => ["runner", "stop", rootFlag, root],
+  status: (root: string) => ["status", workspaceFlag, root],
+  stop: (root: string) => ["runner", "stop", workspaceFlag, root],
 };
 
 /** The command words of Delivery Kit ARGS, such as `check` or `runner stop`. */
@@ -143,7 +143,7 @@ function normaliseDeliveryCheck(raw: unknown, passed: boolean): DeliveryCheck | 
 }
 
 /**
- * Run `delivery-kit check --root ROOT` once. Returns its report with its problems and warnings,
+ * Run `delivery-kit check --workspace ROOT` once. Returns its report with its problems and warnings,
  * or {error} when the call fails, exits other than 0 or 1, or prints no report whose `ok`
  * matches the exit. Delivery Kit also exits 1 on a runtime error, with no report on stdout.
  */
@@ -562,7 +562,7 @@ const unavailable = (error: unknown): DeliveryObservation => ({
   projects: [],
 });
 
-/** Observe the workspace runner and each delivery project with one `status --root ROOT`. */
+/** Observe the workspace runner and each delivery project with one `status --workspace ROOT`. */
 export function deliveryDiagnostics(ports: SystemPorts, root: string): DeliveryObservation {
   try {
     const dk = ports.dk ?? workspaceDk(root, 3000);

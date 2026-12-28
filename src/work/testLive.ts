@@ -203,7 +203,7 @@ export function liveIo(
   return {
     cwd,
     env: {
-      COORDINATION_KIT_ROOT: fixture.root,
+      COORDINATION_KIT_WORKSPACE: fixture.root,
       HOME: "/nonexistent/fixture",
       PATH: process.env.PATH,
       ...(conversation === undefined ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),

@@ -129,7 +129,7 @@ test("instructions state the facts, the command of the kit, and the project and 
   const [codex, claude] = report.sessions.map(({ instructions }: Session) =>
     readFileSync(instructions!.path, "utf8"),
   );
-  const kit = `node ${installKit(root)} --root ${root}`;
+  const kit = `node ${installKit(root)} --workspace ${root}`;
   const shared = [
     "Your work items: none.",
     "",

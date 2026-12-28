@@ -235,7 +235,7 @@ function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
     return workspaceLayout(io.env, root);
   } catch (error) {
     const missing = error instanceof StoreError && error.code === "workspace-missing";
-    if (io.rootGiven === true || !missing) {
+    if (io.workspaceGiven === true || !missing) {
       throw error;
     }
   }

@@ -45,8 +45,8 @@ import { planCheckouts } from "./workspace.ts";
 
 export const PROJECT_ADD_OPTIONS = {
   ...INIT_OPTIONS,
+  from: { type: "string" },
   move: { type: "boolean" },
-  workspace: { type: "string" },
 } as const;
 
 interface ProjectAddOutput {
@@ -180,19 +180,19 @@ function otherWorkspace(root: string, checkouts: readonly string[]): string | nu
 
 /**
  * Apply `project add PATH... --move`, which also adds the checkouts that no workspace has, or
- * `project add --move --workspace PATH`, which brings over every project of that workspace.
+ * `project add --move --from PATH`, which brings over every project of that workspace.
  */
 async function bringProjects(
   context: StoreServiceContext & { readonly cwd: string },
-  { move, workspace, ...options }: Values,
+  { from, move, ...options }: Values,
   paths: readonly string[],
 ): Promise<ProjectAddOutput> {
   const { cwd, env, layout } = context;
   if (move !== true) {
-    throw new Usage("--workspace needs --move");
+    throw new Usage("--from needs --move");
   }
-  if ((paths.length === 0) === (workspace === undefined)) {
-    throw new Usage("--move needs PATH... or --workspace PATH");
+  if ((paths.length === 0) === (from === undefined)) {
+    throw new Usage("--move needs PATH... or --from PATH");
   }
   if (Object.keys(options).length > 0) {
     throw new Usage(
@@ -217,8 +217,8 @@ async function bringProjects(
     projects: moved.projects.map((project) => ({ ...project, duplicate: false })),
     schema: 1,
   });
-  if (workspace !== undefined) {
-    return report(await moving(workspaceLayout(env, resolve(cwd, workspace as string)), []));
+  if (from !== undefined) {
+    return report(await moving(workspaceLayout(env, resolve(cwd, from as string)), []));
   }
   const checkouts = [...new Set(paths.map((path) => projectCheckout(git, resolve(cwd, path))))];
   const interrupted = await interruptedMove(target, checkouts);
@@ -300,7 +300,7 @@ export const projectAdd: Handler = storeVerb(
   "project add",
   PROJECT_ADD_OPTIONS,
   (context, values, paths) => {
-    if (values.move !== undefined || values.workspace !== undefined) {
+    if (values.move !== undefined || values.from !== undefined) {
       return bringProjects(context, values, paths);
     }
     if (paths.length === 0) {

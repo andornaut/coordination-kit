@@ -114,7 +114,7 @@ function cli(ws: Workspace, args: string[], env: Record<string, string> = {}): u
   const out = execFileSync(process.execPath, [CLI, "--format=json", ...args], {
     cwd: ws.coordinator,
     encoding: "utf8",
-    env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator, ...env },
+    env: { ...ws.baseEnv(), COORDINATION_KIT_WORKSPACE: ws.coordinator, ...env },
   });
   return out === "" ? null : JSON.parse(out);
 }
@@ -135,7 +135,7 @@ describe("Pi extension", () => {
 
   it("relays wakes and follows /new but not a fork", async () => {
     const ws = workspace();
-    vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
+    vi.stubEnv("COORDINATION_KIT_WORKSPACE", ws.coordinator);
     vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", ws.baseEnv().COORDINATION_KIT_SERVICE_SOCKET);
     wakeService(ws);
     const address = `${ws.game}/tech`;
@@ -154,7 +154,7 @@ describe("Pi extension", () => {
 
     const text =
       "Coordination Kit notice: 1 message from coordination-kit/operator. " +
-      `Run \`node ${CLI} --root ${ws.coordinator} msg list\`, act on ` +
+      `Run \`node ${CLI} --workspace ${ws.coordinator} msg list\`, act on ` +
       "requests within your authority and ask the user only for their decisions.";
     const wake = { options: { deliverAs: "steer" }, text };
     cli(ws, ["msg", "send", "--to", address, "--body", "one"]);
@@ -200,7 +200,7 @@ describe("Pi extension", () => {
 
   it("gives the conversation after /new the configured model and effort", async () => {
     const ws = workspace();
-    vi.stubEnv("COORDINATION_KIT_ROOT", ws.coordinator);
+    vi.stubEnv("COORDINATION_KIT_WORKSPACE", ws.coordinator);
     vi.stubEnv("COORDINATION_KIT_SERVICE_SOCKET", ws.baseEnv().COORDINATION_KIT_SERVICE_SOCKET);
     cli(ws, ["session", "join", `${ws.game}/tech`, "--harness", "pi", "--conversation", FIRST]);
     const path = join(ws.coordinator, "coordination-kit.json");

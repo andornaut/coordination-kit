@@ -126,7 +126,7 @@ test("the task says where the result goes and how it ends", async (t) => {
   const [{ caller, id: message, operator }] = bodies as [(typeof bodies)[0]];
   assert.match(caller, /^Count the files\.\n\nThis is a one-off task/);
   assert.match(caller, /Send the result to the sender of this message\./);
-  assert.match(operator, / --root \S+ msg send --to game\/art --body TEXT`/);
+  assert.match(operator, / --workspace \S+ msg send --to game\/art --body TEXT`/);
   for (const body of [caller, operator]) {
     assert.ok(body.includes(` msg close ${message}\``));
   }

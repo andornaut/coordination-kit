@@ -232,7 +232,8 @@ describe("the verb wrapper", () => {
   it("refuses a root without its configuration without echoing its path", async () => {
     const missing = join(makeFixture().base, "DO_NOT_PRINT");
     const path = join(missing, "coordination-kit.json");
-    const reason = "coordination-kit.json does not exist; run init, or name the root with --root";
+    const reason =
+      "coordination-kit.json does not exist; run init, or name the root with --workspace";
     const result = await run({}, missing, "question", "list");
     expect(result).toEqual({
       code: EXIT_REFUSED,

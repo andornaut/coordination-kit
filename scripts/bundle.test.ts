@@ -46,7 +46,7 @@ describe("dist/cli.js", () => {
     ]);
   });
 
-  it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
+  it("hands over to the copy that the root pins, from --workspace, the variable or the folder", () => {
     const base = mkdtempSync(join(tmpdir(), "ck-pinned-"));
     try {
       const workspace = join(base, "workspace");
@@ -67,11 +67,11 @@ describe("dist/cli.js", () => {
         return [status, stdout];
       };
       expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
-      expect(run(base, ["status", "--root", "workspace"])).toEqual([
+      expect(run(base, ["status", "--workspace", "workspace"])).toEqual([
         3,
-        "pinned status --root workspace\n",
+        "pinned status --workspace workspace\n",
       ]);
-      expect(run(base, ["status"], { COORDINATION_KIT_ROOT: workspace })).toEqual([
+      expect(run(base, ["status"], { COORDINATION_KIT_WORKSPACE: workspace })).toEqual([
         3,
         "pinned status\n",
       ]);

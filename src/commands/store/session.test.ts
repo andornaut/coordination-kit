@@ -109,7 +109,7 @@ describe("session join", () => {
     const first = await kit("session", "join");
     expect(first.code, first.err).toBe(EXIT_OK);
     const { instructions } = first.json as { instructions: string };
-    expect(instructions).toContain(` --root ${root} COMMAND\``);
+    expect(instructions).toContain(` --workspace ${root} COMMAND\``);
     expect(instructions).toContain(`\n  ${rules}\n`);
     expect(first.json).toEqual({
       counts: { messages: 1, questions: 1 },

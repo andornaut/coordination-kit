@@ -11,7 +11,7 @@ import { holdLock } from "../core/files/lock.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture, workFile } from "../work/testLive.ts";
-import { positionalsOf, sourceOf, typedRoot } from "./completion.ts";
+import { positionalsOf, sourceOf, typedWorkspace } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
 import { type Command, COMMANDS, GLOBAL_OPTIONS, SPECS, valueOf } from "./spec.ts";
 
@@ -156,7 +156,7 @@ describe("completion suggest", () => {
       ["pi", "pi-roam"],
     ],
     [["msg", "send", "--body-file", "a"], ["<FILE>"]],
-    [["--root", ""], ["<FILE>"]],
+    [["--workspace", ""], ["<FILE>"]],
     [["project", "add", ""], ["<FILE>"]],
     [["msg", "send", "--body", ""], []],
     [
@@ -188,8 +188,8 @@ describe("completion suggest", () => {
     const linked = ["--link", "work:sample-kit:sk-0001", "--link", "question:q-1", "--to", ""];
     expect(await sorted(suggest(root, ["msg", "send", ...linked]))).toEqual(OWN);
     // A given root limits them, also one among the words.
-    expect(await sorted(suggest(kit, ["--root", root, "status", ""]))).toEqual(OWN);
-    const given = suggest(kit, ["status", ""], { COORDINATION_KIT_ROOT: root });
+    expect(await sorted(suggest(kit, ["--workspace", root, "status", ""]))).toEqual(OWN);
+    const given = suggest(kit, ["status", ""], { COORDINATION_KIT_WORKSPACE: root });
     expect(await sorted(given)).toEqual(OWN);
 
     expect(await sorted(suggest(root, ["check", ""]))).toEqual([
@@ -218,7 +218,7 @@ describe("completion suggest", () => {
     ]);
     rememberWorkspace(root);
     const inKit = (...words: string[]) =>
-      sorted(suggest(kit, words, { COORDINATION_KIT_ROOT: root }));
+      sorted(suggest(kit, words, { COORDINATION_KIT_WORKSPACE: root }));
     expect(await inKit("work", "show", "")).toEqual([...game, "sk-0001", "sk-0002"]);
     expect(await inKit("work", "show", "sample-kit:")).toEqual([
       "sample-kit:sk-0001",
@@ -295,7 +295,8 @@ describe("completion suggest", () => {
       HOME: "/nonexistent/fixture",
       PATH: process.env.PATH,
     };
-    const at = (...words: string[]) => suggest(kit, words, { ...env, COORDINATION_KIT_ROOT: root });
+    const at = (...words: string[]) =>
+      suggest(kit, words, { ...env, COORDINATION_KIT_WORKSPACE: root });
     expect((await cliAt(root, root, env)("work", "take", "sample-kit:sk-0001")).code).toBe(EXIT_OK);
     commit(kit, "Finish", { "docs/work/sk-0001.md": workFile("sk-0001", "Item", "done") });
     // The fixture's sk-0003 is done without a record.
@@ -412,7 +413,9 @@ it.each([
   [`'/a\\b "c"'`, '/a\\b "c"'],
   ['"/a\\"b\\n"/c', '/a"b\\n/c'],
 ])("reads the finished word %s as bash does", (typed, path) => {
-  expect(typedRoot(["completion", "suggest", "--", "--root", typed, "status", ""])).toBe(path);
+  expect(typedWorkspace(["completion", "suggest", "--", "--workspace", typed, "status", ""])).toBe(
+    path,
+  );
 });
 
 it("completes a quoted value, and -h", async () => {

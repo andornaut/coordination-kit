@@ -33,10 +33,10 @@ import {
 } from "./work.ts";
 
 /** The global option that names the workspace. */
-export const ROOT_OPTION = "root";
+export const WORKSPACE_OPTION = "workspace";
 /** The global options, each with the placeholder of its value, or null for a flag. */
 export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
-  [ROOT_OPTION]: "DIR",
+  [WORKSPACE_OPTION]: "DIR",
   format: "text|json",
   help: null,
   version: null,
@@ -109,16 +109,16 @@ export const SPECS = {
     forms: [
       ["PATH...", "project?", "name?", "short?", "role?"],
       ["PATH...", "move"],
-      ["move", "workspace"],
+      ["move", "from"],
     ],
     options: PROJECT_ADD_OPTIONS,
     summary:
       "add the project of each PATH, the top of a primary Git checkout, to the workspace; the project ID " +
       "and short name come from the directory name; the options need a single PATH, and --role, " +
       "given at least twice, names the project's roles; --move brings the projects over from the workspace " +
-      "that has them, or every project of --workspace, with their roles, sessions, open questions, " +
+      "that has them, or every project of --from, with their roles, sessions, open questions, " +
       "unread messages and work in progress, while no session of theirs runs",
-    values: { project: "ID", name: "NAME", short: "SHORT", workspace: "PATH" },
+    values: { project: "ID", name: "NAME", short: "SHORT", from: "PATH" },
   },
   "project rename": {
     forms: [["PROJECT", "NEW"]],

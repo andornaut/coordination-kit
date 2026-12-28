@@ -117,11 +117,11 @@ describe("msg send to another workspace", () => {
     await cliAt(here.root, here.base, claude(TECH))(...sent("--to", "depot"));
     known(there.root);
     expect(await textAt(there.root, there.root, claude(DESK))("msg", "list")).toContain(
-      `\nReply, with --root ${hereRoot}: msg send --to ${TECH_ADDRESS} --harness claude --body TEXT\n`,
+      `\nReply, with --workspace ${hereRoot}: msg send --to ${TECH_ADDRESS} --harness claude --body TEXT\n`,
     );
   });
 
-  it("sends with --root as the role that the session has in its own workspace", async () => {
+  it("sends with --workspace as the role that the session has in its own workspace", async () => {
     const { hereRoot, outside, there } = workspaces();
     for (const cwd of [hereRoot, outside]) {
       // eslint-disable-next-line no-await-in-loop
@@ -152,7 +152,8 @@ describe("msg send to another workspace", () => {
     expect((await shell(...sent("--to", "nobody"))).err).toBe(
       `${JSON.stringify({
         error: "recipient-unknown",
-        reason: "no workspace that this user has used has a project nobody; name it with --root",
+        reason:
+          "no workspace that this user has used has a project nobody; name it with --workspace",
       })}\n`,
     );
     expect((await shell(...sent("--to", "depot/none"))).err).toContain("recipient-unknown");
@@ -214,8 +215,8 @@ describe("msg send to another workspace", () => {
     const runs = [
       runCli(twin.root, { HOME }, send),
       runCli(below, { HOME }, send),
-      runCli(outside, { HOME }, ["--root", twin.root, ...send]),
-      runCli(outside, { COORDINATION_KIT_ROOT: twin.root, HOME }, send),
+      runCli(outside, { HOME }, ["--workspace", twin.root, ...send]),
+      runCli(outside, { COORDINATION_KIT_WORKSPACE: twin.root, HOME }, send),
     ];
     for (const { code, err } of await Promise.all(runs)) {
       expect(code).toBe(EXIT_REFUSED);
@@ -337,7 +338,7 @@ describe("a session without a role", () => {
   });
 });
 
-describe("a command without --root", () => {
+describe("a command without --workspace", () => {
   it("finds the workspace of the project that it names", async () => {
     const { hereRoot, outside, there } = workspaces();
     for (const cwd of [outside, hereRoot]) {
@@ -354,7 +355,9 @@ describe("a command without --root", () => {
     const show = await runCli(outside, { HOME }, ["work", "history", "depot:dp-0001"]);
     expect(show.err).not.toContain("coordination-kit.json");
     const nowhere = await runCli(outside, { HOME }, ["session", "list", "nobody"]);
-    expect(nowhere.err).toContain("has a project nobody; name it with --root (project-unknown)");
+    expect(nowhere.err).toContain(
+      "has a project nobody; name it with --workspace (project-unknown)",
+    );
     // The own project wins, and a root that is given is the only one.
     writeFixtureJson(join(there.root, "coordination-kit.json"), {
       projects: { "game-coordinator": { path: "." } },

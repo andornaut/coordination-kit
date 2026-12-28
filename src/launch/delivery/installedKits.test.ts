@@ -19,13 +19,11 @@ test("a Delivery Kit is missing, unreadable or outside the accepted versions", (
   const root = emptyRoot(t);
   assert.equal(deliveryKitProblem(root)?.code, "kit-missing");
   for (const [version, code] of [
-    ["0.32.2", "kit-unsupported"],
-    ["0.33.0", undefined],
-    ["0.33.9", undefined],
-    ["0.33.0-rc.1", "kit-unsupported"],
-    ["0.34.0", undefined],
-    ["0.35.0", undefined],
-    ["0.37.0", "kit-unsupported"],
+    ["0.36.2", "kit-unsupported"],
+    ["0.37.0", undefined],
+    ["0.37.9", undefined],
+    ["0.37.0-rc.1", "kit-unsupported"],
+    ["0.38.0", "kit-unsupported"],
   ] as const) {
     installKit(root, "delivery-kit", version);
     assert.equal(deliveryKitProblem(root)?.code, code, version);

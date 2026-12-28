@@ -374,7 +374,7 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
   assert.equal(state.paused, true);
   assert.deepEqual(report.wakes, { paused: true });
   assert.deepEqual(report.runner, { action: "already-stopped" });
-  assert.deepEqual(calls, [["runner", "stop", "--root", root]]);
+  assert.deepEqual(calls, [["runner", "stop", "--workspace", root]]);
   receipt.stopped = false;
   const unverified = await run(stop, "--all");
   assert.equal(unverified.code, 1);

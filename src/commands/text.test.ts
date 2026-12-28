@@ -104,7 +104,7 @@ describe("text output", () => {
     const rules =
       "\nFor agents:\n- Coordination Kit connects the agent sessions of this workspace through messages, " +
       "questions and\n  work items. Run each of its commands as " +
-      `\`coordination-kit --root ${root} COMMAND\`,\n` +
+      `\`coordination-kit --workspace ${root} COMMAND\`,\n` +
       `  also from linked worktrees. \`help\` lists them.\n${WORK_INSTRUCTIONS}`;
     expect(await tech("session", "join")).toBe(
       `Already a member of ${TECH_ADDRESS} as its claude session, the lead\n${rules}`,
@@ -165,7 +165,7 @@ describe("text output", () => {
     expect(created).toContain(`Kept ${join(fixture.root, "coordination-kit.json")}\n`);
     expect(created).toContain(`Updated ${join(fixture.kit, ".git/info/exclude")}\n`);
     expect(created).toMatch(/ {4}Run `\S.* session join PROJECT` and follow what it prints\.\n$/u);
-    const checked = await runCli(fixture.kit, env, ["--root", fixture.root, "check", KIT]);
+    const checked = await runCli(fixture.kit, env, ["--workspace", fixture.root, "check", KIT]);
     expect(checked).toMatchObject({ code: 1, err: "" });
     // Each problem names its file as PROJECT:PATH; the count closes the report.
     expect(checked.out).toMatch(
@@ -176,7 +176,7 @@ describe("text output", () => {
     );
     // A project without work files is only named.
     const empty = await runCli(fixture.root, env, [
-      "--root",
+      "--workspace",
       fixture.root,
       "check",
       "game-coordinator",

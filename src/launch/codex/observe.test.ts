@@ -56,7 +56,7 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
     ([name, , , , event]) => name === "set-hook" && event === "pane-died[1000]",
   );
   assert.equal(died?.at(-1), calls[3]!.at(-1));
-  assert.match(calls[3]!.at(-1)!, /observe\.test\.ts --root/);
+  assert.match(calls[3]!.at(-1)!, /observe\.test\.ts --workspace/);
   assert.match(calls[3]!.at(-1)!, / session observe --pane %7/);
   assert.doesNotMatch(calls[3]!.at(-1)!, /pane_title/);
   assert.match(calls[3]!.at(-1)!, />\/dev\/null 2>&1 \|\| :/);

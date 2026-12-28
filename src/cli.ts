@@ -4,9 +4,9 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { fail, optionName, Usage, usage } from "./commands/args.ts";
+import { fail, optionName, unknownNamed, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { completionBash, completionSuggest, typedRoot } from "./commands/completion.ts";
+import { completionBash, completionSuggest, typedWorkspace } from "./commands/completion.ts";
 import { wakeNext } from "./commands/harness/next.ts";
 import { harnessExtension } from "./commands/harness/pi.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
@@ -26,9 +26,9 @@ import {
   COMMANDS,
   commandUsage,
   NOT_BY_HAND,
-  ROOT_OPTION,
   SPECS,
   synopsis,
+  WORKSPACE_OPTION,
 } from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
@@ -69,8 +69,8 @@ function describeCommand(command: Command): string[] {
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
-  `  ${`--${ROOT_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_ROOT, else that of the working directory`,
-  "                      or of the project that the command names. Needed only for another workspace",
+  `  ${`--${WORKSPACE_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_WORKSPACE, else that of the working`,
+  "                      directory or of the project that the command names. Needed only for another workspace",
   "                      without naming its project. A linked worktree means the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake next, completion,",
   "                      harness extension and service unit, which print one format.",
@@ -267,12 +267,12 @@ interface Globals {
  * also one among the words that it completes.
  */
 function extractGlobals(args: string[]): Globals {
-  const root = extractValue(args, ROOT_OPTION);
+  const root = extractValue(args, WORKSPACE_OPTION);
   const format = extractValue(args, "format");
   if (format !== undefined && format !== "json" && format !== "text") {
     throw new Usage("--format must be text or json");
   }
-  return { format, root: root ?? typedRoot(args), version: extractFlag(args, "version") };
+  return { format, root: root ?? typedWorkspace(args), version: extractFlag(args, "version") };
 }
 
 /**
@@ -286,10 +286,10 @@ function resolveRoot(
 ): string {
   const found = commandOf(args);
   if (found?.command === "init") {
-    return resolve(cwd, root ?? (env.COORDINATION_KIT_ROOT || "."));
+    return resolve(cwd, root ?? (env.COORDINATION_KIT_WORKSPACE || "."));
   }
   const own = commandRoot({ cwd, env }, root);
-  return found === undefined || root !== undefined || env.COORDINATION_KIT_ROOT
+  return found === undefined || root !== undefined || env.COORDINATION_KIT_WORKSPACE
     ? own
     : rootNamed(own, SPECS[found.command], found.rest);
 }
@@ -509,13 +509,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
         ? `${topic} needs a verb`
         : args[0] === undefined
           ? "missing command"
-          : `unknown option ${optionName(args[0])}`;
+          : `unknown option ${unknownNamed(optionName(args[0]))}`;
     return usage(io, topic === "" ? null : topic, new Usage(problem));
   }
   const formatted = {
     ...io,
     format: format ?? "text",
-    rootGiven: Boolean(root ?? io.env.COORDINATION_KIT_ROOT),
+    workspaceGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
   };
   try {
     const resolved = resolveRoot(io, root, args);

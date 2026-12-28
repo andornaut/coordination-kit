@@ -86,7 +86,7 @@ describe("role add", () => {
           path: join(root, "docs", "roles", `${name}.md`),
         })),
       ],
-      next: [`coordination-kit --root ${root} session start ${REVIEW} --harness HARNESS`],
+      next: [`coordination-kit --workspace ${root} session start ${REVIEW} --harness HARNESS`],
       registry: { revision: 2 },
       renamed: { from: PROJECT, to: MAIN },
       resumed: false,
@@ -183,11 +183,11 @@ describe("role add", () => {
     const { configFile, root } = setup();
     const [main, review] = ["main", "review"].map((name) => join(root, `docs/roles/${name}.md`));
     const env = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
-    expect((await runCli(root, env, ["--root", root, "role", "add", REVIEW])).out).toBe(
+    expect((await runCli(root, env, ["--workspace", root, "role", "add", REVIEW])).out).toBe(
       `Added role ${REVIEW}\nRole ${PROJECT} is now ${MAIN}\n` +
         `Created ${main}\nCreated ${review}\n` +
         `Next: commit ${configFile}, ${main} and ${review}, then run:\n` +
-        `    coordination-kit --root ${root} session start ${REVIEW} --harness HARNESS\n`,
+        `    coordination-kit --workspace ${root} session start ${REVIEW} --harness HARNESS\n`,
     );
   });
 

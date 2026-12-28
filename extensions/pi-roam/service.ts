@@ -103,7 +103,7 @@ export function servicePath(env: NodeJS.ProcessEnv = process.env): string {
 const PASSED = [
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
-  "COORDINATION_KIT_ROOT",
+  "COORDINATION_KIT_WORKSPACE",
   "HOME",
   "LANG",
   "PATH",

@@ -537,7 +537,7 @@ test("the user's yes on the command line answers both trust dialogs, and nothing
   const { cwd, launches, root, run, sent, typed, world } = workspace(t, { moves: true });
   world.untrusted = [root, cwd];
   const command =
-    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
+    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace ${root} ` +
     `session start project --harness claude --trust ${root} --trust ${cwd}`;
   const refused = ({ report }: { report: any }, directory: string) => {
     const [found] = report.problems;

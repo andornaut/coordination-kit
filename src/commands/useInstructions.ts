@@ -18,7 +18,7 @@ export const USE_INSTRUCTIONS = [
   "",
   "In the folder of a workspace, or at the top of the checkout of one of its projects, commands find the",
   "workspace. From elsewhere, a command that names a project finds the project's workspace, once any",
-  "command has run in that workspace. For other commands, give the folder with `--root PATH`. This lists",
+  "command has run in that workspace. For other commands, give the folder with `--workspace PATH`. This lists",
   "the known workspaces, unless `XDG_STATE_HOME` names another folder than `~/.local/state`:",
   "",
   "    cat ~/.local/state/coordination-kit/workspaces/*",

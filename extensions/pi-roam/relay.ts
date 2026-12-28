@@ -63,7 +63,7 @@ function piRoamSessions(cli: string, root: string, ctx: Context): Promise<Map<st
   return new Promise((done, fail) => {
     execFile(
       process.execPath,
-      [cli, "--root", root, "session", "list", "--format", "json"],
+      [cli, "--workspace", root, "session", "list", "--format", "json"],
       { cwd: root, signal: ctx.abortSignal, timeout: 30_000 },
       (error, stdout) => {
         if (error !== null) {
@@ -186,7 +186,7 @@ function relayRoot(root: string, host: Host, ctx: Context) {
         command: [
           process.execPath,
           rootCli(root),
-          "--root",
+          "--workspace",
           root,
           "wake",
           "next",

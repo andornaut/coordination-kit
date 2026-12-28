@@ -326,7 +326,7 @@ test("a launch joins the role first, and tells the session its place, items and 
     second!,
     /\nYour work items: none\.\nTaken from you since your last start: ada:ada-0002 by ada \(claude\)\./,
   );
-  assert.ok(second!.includes(`--root ${root} help`));
+  assert.ok(second!.includes(`--workspace ${root} help`));
 });
 
 test("only a start of the whole workspace manages the runner, and each one resumes wakes", async (t) => {
@@ -357,7 +357,7 @@ test("only a start of the whole workspace manages the runner, and each one resum
   assert.deepEqual(whole.report.wakes, { paused: false, resumed: true });
   assert.equal(state.paused, false);
   assert.deepEqual(native.calls[1]!.args, [
-    ...["runner", "start", "--root", root, "--notify", "sample"],
+    ...["runner", "start", "--workspace", root, "--notify", "sample"],
   ]);
   for (const { env } of native.calls) {
     assert.deepEqual([env?.SSH_AUTH_SOCK, env?.CODEX_THREAD_ID], [undefined, undefined]);
@@ -1000,7 +1000,7 @@ test("Codex launches only where it trusts the working directory or the user agre
   };
   ports.ask = undefined;
   const command = [
-    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --root ${root} ` +
+    `run node ${root}/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace ${root} ` +
       "session start --harness codex",
     ...[ada, eve].map((path) => `--trust ${path}`),
   ].join(" ");

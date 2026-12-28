@@ -46,7 +46,7 @@ const TECH_SESSION = "archie-tech";
 const ART_SESSION = "archie-art";
 const ENTRY = "/opt/ck/cli.js";
 /** A notice an earlier claim recorded, under another CLI path and root. */
-const CLAIMED_COMMAND = "node /old/cli.js --root /old/ws msg list";
+const CLAIMED_COMMAND = "node /old/cli.js --workspace /old/ws msg list";
 const CURRENT_NOTICE = wakeText(CLAIMED_COMMAND, ["game-coordinator"]);
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
@@ -487,7 +487,7 @@ describe("Codex wakes", () => {
     const accepted = await send(ART_ADDRESS);
     expect(accepted).toMatchObject({ status: "accepted" });
     const claim = store.event(`wake.claimed:${accepted.wake}`);
-    const listCommand = `node ${ENTRY} --root ${layout.root} msg list`;
+    const listCommand = `node ${ENTRY} --workspace ${layout.root} msg list`;
     const notice = wakeText(listCommand, ["game-coordinator"]);
     expect(claim?.payload).toMatchObject({
       count: 1,

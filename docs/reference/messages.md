@@ -52,7 +52,7 @@ A body is valid UTF-8, nonempty, at most 1 MiB and matches no
 An address of a project that the sender's root does not have finds its [workspace](commands.md#root) by itself.
 `msg send --to ADDRESS` then stores the message in the store of that root, on the same machine, and attempts the wake
 there under that root's registry and [wake pause](commands.md#wake-pause). Nothing checks the sender. A project
-that several workspaces have is `project-ambiguous`, also from inside one of them or with `--root`.
+that several workspaces have is `project-ambiguous`, also from inside one of them or with `--workspace`.
 
 - From a registered session, the sender is the role and root that the session has, whatever root the command names: the
   target stores `from` as the reserved `coordination-kit/workspace` with `fromAddress`, `fromSession` and `fromRoot`
@@ -62,7 +62,7 @@ that several workspaces have is `project-ambiguous`, also from inside one of the
 - Without a session variable the sender is the operator, with no root.
 - A session whose role cannot be found, also because the registry of its own root is unreadable, sends as a
   [session without a role](#sessions-without-a-role).
-- A root that `--root` or `COORDINATION_KIT_ROOT` gives, or that the working directory lies in, must have a configuration
+- A root that `--workspace` or `COORDINATION_KIT_WORKSPACE` gives, or that the working directory lies in, must have a configuration
   that can be read, else the send is `workspace-missing` or `workspace-unreadable`: the address could be of that root.
 - When the configuration of some other recorded workspace cannot be read, a send to another workspace prints a warning
   that names it on stderr, and the refusal of an address that none has names it too.
@@ -151,7 +151,7 @@ The refusal codes for exit 3 include:
 A runner without a session sends as its own address, configured or not:
 
 ```sh
-coordination-kit --root /path/to/workspace msg send --from release-runner \
+coordination-kit --workspace /path/to/workspace msg send --from release-runner \
   --to dashboard --key run-42 --body-file report.md
 ```
 
@@ -205,12 +205,12 @@ through the Codex control socket: it steers a running turn, else it adds one inp
 conversation's queue. Both carry the same notice, text format
 `action-v6`. It gives the number of messages waiting for the session and up to three of their senders,
 a role of another workspace by its address there, and never message text. It then names the exact
-command: `node`, the CLI path and `--root`, quoted for a shell. When the senders cannot be read, the
+command: `node`, the CLI path and `--workspace`, quoted for a shell. When the senders cannot be read, the
 notice starts at `run`.
 A caller without a CLI path names the installed `coordination-kit` command.
 
 ```text
-Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --root /srv/ws msg list`, act on requests within your authority and ask the user only for their decisions.
+Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /srv/ws/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace /srv/ws msg list`, act on requests within your authority and ask the user only for their decisions.
 ```
 
 A stopped session's messages wait. `session start` and `session restart` wake each session that they start or keep

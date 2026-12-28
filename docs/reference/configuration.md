@@ -158,7 +158,7 @@ path of each file, or null.
 
 A project belongs to exactly one workspace. The checkout of a project outside the root's names its workspace in
 the private file `.coordination-kit/workspace.json`, `{"root", "schema": 1}`, with the root relative to the
-checkout, so commands work there [without `--root`](commands.md#root). `init` and `project add` write the file
+checkout, so commands work there [without `--workspace`](commands.md#root). `init` and `project add` write the file
 and add `/.coordination-kit/` to the checkout's `.git/info/exclude`. The link counts only while the workspace
 lists the checkout.
 

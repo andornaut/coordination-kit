@@ -76,7 +76,7 @@ returns the pane to the session's own. The other conversation stays in Codex.
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
 (qualified with version 3.2.7) and configure its models in Vibe's own
 configuration. [`harnesses.vibe.model`](../reference/configuration.md#model-and-effort) can choose
-one of them for new sessions. `session start` passes `COORDINATION_KIT_ROOT` and
+one of them for new sessions. `session start` passes `COORDINATION_KIT_WORKSPACE` and
 `COORDINATION_KIT_VIBE_ADDRESS` to the session and leaves the other settings to Vibe.
 
 Add the following entries to Vibe's existing user `hooks.toml` (normally
@@ -89,11 +89,11 @@ this name unique. See [Vibe hooks](https://docs.mistral.ai/vibe/code/cli/hooks).
 name = "coordination-kit-vibe-start"
 type = "session_start"
 command = '''
-if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
+if [ -n "${COORDINATION_KIT_WORKSPACE:-}" ] && \
    [ -n "${COORDINATION_KIT_VIBE_ADDRESS:-}" ] && \
    [ -n "${TMUX_PANE:-}" ]; then
-  exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --root "$COORDINATION_KIT_ROOT" session join "$COORDINATION_KIT_VIBE_ADDRESS" --vibe-hook >/dev/null
+  exec node "$COORDINATION_KIT_WORKSPACE/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --workspace "$COORDINATION_KIT_WORKSPACE" session join "$COORDINATION_KIT_VIBE_ADDRESS" --vibe-hook >/dev/null
 fi
 '''
 
@@ -101,11 +101,11 @@ fi
 name = "coordination-kit-vibe-end"
 type = "session_end"
 command = '''
-if [ -n "${COORDINATION_KIT_ROOT:-}" ] && \
+if [ -n "${COORDINATION_KIT_WORKSPACE:-}" ] && \
    [ -n "${COORDINATION_KIT_VIBE_ADDRESS:-}" ] && \
    [ -n "${TMUX_PANE:-}" ]; then
-  exec node "$COORDINATION_KIT_ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --root "$COORDINATION_KIT_ROOT" session end "$COORDINATION_KIT_VIBE_ADDRESS" >/dev/null
+  exec node "$COORDINATION_KIT_WORKSPACE/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --workspace "$COORDINATION_KIT_WORKSPACE" session end "$COORDINATION_KIT_VIBE_ADDRESS" >/dev/null
 fi
 '''
 ```

@@ -154,7 +154,7 @@ An agent that you open yourself, in any terminal, knows nothing of the kit. Give
 and `project add` print:
 
 ```text
-Run `node ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js --root ROOT session join my-project` and follow what it prints.
+Run `node ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace ROOT session join my-project` and follow what it prints.
 ```
 
 The join prints what waits for the session, the command for everything else, and the rules for its work. The session stays

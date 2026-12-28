@@ -1,4 +1,4 @@
-// The output fields that interface 5 covers, as docs/reference/commands.md lists them, on the built
+// The output fields that interface 6 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ function missing(value: unknown, fields: readonly string[]): string[] {
   return fields.filter((field) => !has(value, field.split(".")));
 }
 
-it("prints every field that interface 5 covers", async () => {
+it("prints every field that interface 6 covers", async () => {
   const ws = workspace();
   /** Run `words` and expect exit `code` and the `fields` of its JSON document. */
   const covers = async (words: string[], fields: string[]) => {
@@ -43,7 +43,7 @@ it("prints every field that interface 5 covers", async () => {
   expect(await covers(["--version"], ["version"])).toMatchObject({
     interface: manifest.coordinationKitInterface,
   });
-  expect(manifest.coordinationKitInterface).toBe(5);
+  expect(manifest.coordinationKitInterface).toBe(6);
   await covers(["session", "list"], ["root", "projects[].project", "projects[].path"]);
 
   // The sender is no project of the workspace, and PROJECT reaches the default role.

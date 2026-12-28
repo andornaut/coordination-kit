@@ -143,7 +143,7 @@ function repositories(...names: string[]) {
     return { code, err, json: (out === "" ? null : JSON.parse(out)) as any, refusal };
   };
   const cli = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-    run((io) => main(io, ["--root", root, "--format=json", ...args]), [], env);
+    run((io) => main(io, ["--workspace", root, "--format=json", ...args]), [], env);
   return {
     add: (...args: string[]) => cli({}, "project", "add", ...args),
     cli,
@@ -175,7 +175,7 @@ it("adds each checkout as a project, with its files, link and next commands", as
     },
     schema: 4,
   });
-  const prefix = `node /npx/dist/cli.js --root ${root}`;
+  const prefix = `node /npx/dist/cli.js --workspace ${root}`;
   expect(report).toEqual({
     projects: [
       { project: "ada", duplicate: false, path: join(dir, "ada") },
@@ -292,7 +292,7 @@ it("refuses a project before it writes anything", async () => {
   const { add, cli, dir, init, read, write } = repositories("games", "ada", "other", "own");
   expect((await add("ada")).refusal).toEqual({
     error: "config-missing",
-    reason: "coordination-kit.json does not exist; run init, or name the root with --root",
+    reason: "coordination-kit.json does not exist; run init, or name the root with --workspace",
   });
   await init();
   const before = read("coordination-kit.json");
@@ -392,7 +392,7 @@ it("keeps a checkout in one workspace, which its confirmed link names", async ()
   const other = join(dir, "other");
   writeFileSync(join(other, ".gitignore"), IGNORE);
   const at = (path: string, ...argv: string[]) =>
-    runCli(dir, { HOME: dir, PATH: process.env.PATH }, ["--root", path, ...argv]);
+    runCli(dir, { HOME: dir, PATH: process.env.PATH }, ["--workspace", path, ...argv]);
   expect((await at(other, "init")).code).toBe(EXIT_OK);
   const ada = join(dir, "ada");
   const added = (await at(other, "project", "add", ada)).err;
@@ -460,13 +460,13 @@ it("finds the workspace of the project's checkout that a command runs in", async
   for (const [cwd, env, argv, at] of [
     [join(ada, "docs"), {}, [], join(ada, "docs")],
     [other, {}, [], other],
-    [ada, { COORDINATION_KIT_ROOT: other }, [], other],
-    [root, {}, ["--root", ada], ada],
+    [ada, { COORDINATION_KIT_WORKSPACE: other }, [], other],
+    [root, {}, ["--workspace", ada], ada],
   ] as const) {
     // eslint-disable-next-line no-await-in-loop
     const err = (await status(cwd, env, ...argv)).err;
     expect(err).toContain(
-      "coordination-kit.json does not exist; run init, or name the root with --root",
+      "coordination-kit.json does not exist; run init, or name the root with --workspace",
     );
     expect(err).not.toContain(`${at}/coordination-kit.json`);
   }
@@ -489,7 +489,7 @@ it("removes the link of a checkout with its last project", async () => {
   expect(existsSync(link)).toBe(false);
   // The checkout is free for a workspace of its own.
   writeFileSync(join(dir, "mono/.gitignore"), IGNORE);
-  const at = ["--root", join(dir, "mono"), "init"];
+  const at = ["--workspace", join(dir, "mono"), "init"];
   expect((await runCli(root, { HOME: dir, PATH: process.env.PATH }, at)).code).toBe(EXIT_OK);
 });
 
@@ -937,7 +937,7 @@ it("refuses to upgrade beside a Delivery Kit that the release does not accept", 
   // Both installed together, as the refusal says.
   name(archive(VERSION));
   installed(VERSION);
-  deliveryKit("0.33.0");
+  deliveryKit("0.37.0");
   expect((await init()).json.kit).toBeNull();
 });
 

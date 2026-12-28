@@ -74,7 +74,7 @@ export function projectNowhere(code: string, project: string): ReasonedStoreErro
     code,
     reasonLine(
       [
-        `no workspace that this user has used has a project ${project}; name it with --root`,
+        `no workspace that this user has used has a project ${project}; name it with --workspace`,
         unreadableNote() ?? [],
       ]
         .flat()

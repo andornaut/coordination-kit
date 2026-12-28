@@ -24,7 +24,16 @@ function hookCommand(pane: string, { cli, root }: PaneHook) {
   if (!/^%\d+$/.test(pane)) {
     throw new Error("Invalid Codex pane ID");
   }
-  const shell = `${[process.execPath, cli, "--root", root, "session", "observe", "--pane", pane]
+  const shell = `${[
+    process.execPath,
+    cli,
+    "--workspace",
+    root,
+    "session",
+    "observe",
+    "--pane",
+    pane,
+  ]
     .map(shellWord)
     .join(" ")
     .replaceAll("#", "##")} >/dev/null 2>&1 || :`;

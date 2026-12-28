@@ -70,7 +70,7 @@ else console.log(JSON.stringify({ type: "result", subtype: "success", is_error: 
     ...(conversation === "" ? {} : { CLAUDE_CODE_SESSION_ID: conversation }),
   });
   const run = (cwd: string, ...argv: string[]) =>
-    runCli(cwd, env(), ["--root", fixture.root, ...argv]);
+    runCli(cwd, env(), ["--workspace", fixture.root, ...argv]);
   return {
     ...fixture,
     close: () => run(fixture.kit, "work", "close", WORK),
@@ -599,7 +599,15 @@ describe("work review and the review that work close needs", () => {
     const at = reviewed();
     commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
     at.land();
-    const argv = ["--root", at.root, "work", "close", WORK, "--unreviewed", "The model is down"];
+    const argv = [
+      "--workspace",
+      at.root,
+      "work",
+      "close",
+      WORK,
+      "--unreviewed",
+      "The model is down",
+    ];
     const agent = await runCli(at.kit, at.env(), argv);
     expect(agent).toMatchObject({ code: 3 });
     expect(agent.err).toContain("(caller-unauthorized)");
