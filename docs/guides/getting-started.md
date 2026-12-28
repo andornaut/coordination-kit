@@ -83,7 +83,9 @@ systemctl --user enable --now coordination-kit
 coordination-kit service show
 ```
 
-systemd stops a user's services at the last logout, unless `loginctl enable-linger` keeps them. Without systemd, keep
+systemd stops a user's services at the last logout. Where the home directory is mounted only at login, systemd is ready
+before the unit's `default.target` can find the kit: enable the unit for a later target of the desktop session, with
+`systemctl --user add-wants graphical-session.target coordination-kit.service`. Without systemd, keep
 `coordination-kit service run` running by other means. After an update of the global release, run the `service unit` line
 again when the path of Node or the kit changed, then `systemctl --user daemon-reload` and
 `systemctl --user restart coordination-kit`.
