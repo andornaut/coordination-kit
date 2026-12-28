@@ -107,29 +107,9 @@ jobs:
       # CLEANUP (added 2026-12-28): remove once the slow tests on macOS are explained.
       - name: Time what the slow tests do
         run: |
-          cat > ~/probe.cjs <<'PROBE'
-          const { syncBuiltinESMExports } = require("node:module");
-          const sums = {};
-          for (const [mod, names] of [["node:fs", ["fsyncSync", "openSync", "renameSync", "writeFileSync", "rmSync"]], ["node:child_process", ["spawnSync", "execFileSync"]]]) {
-            const target = require(mod);
-            for (const name of names) {
-              const real = target[name];
-              target[name] = function (...args) {
-                const at = performance.now();
-                try { return real.apply(this, args); } finally {
-                  const key = mod === "node:fs" ? name : `${args[0].split("/").at(-1)} ${(args[1] ?? []).find((arg) => /^[a-z]/.test(arg) && !arg.includes("=")) ?? ""}`;
-                  const sum = (sums[key] ??= [0, 0]); sum[0] += 1; sum[1] += performance.now() - at;
-                }
-              };
-            }
-          }
-          syncBuiltinESMExports();
-          process.on("exit", () => {
-            const rows = Object.entries(sums).filter(([, [, ms]]) => ms > 200).map(([key, [n, ms]]) => `PROBE ${process.pid} ${key} n=${n} ms=${Math.round(ms)}`);
-            require("node:fs").writeSync(2, rows.join("\n") + "\n");
-          });
-          PROBE
-          mkdir ~/t && TMPDIR=~/t NODE_OPTIONS="--require $HOME/probe.cjs" npx vitest run --project unit --testTimeout 60000 --pool forks src/work/live.test.ts src/work/summarize.test.ts
+          mkdir -p ~/t ~/probe
+          TMPDIR=~/t PROBE_DIR=~/probe NODE_OPTIONS="--require $PWD/tests/macos/probe.cjs" npx vitest run --project unit --testTimeout 60000 src/work/live.test.ts src/work/summarize.test.ts
+          cat ~/probe/*.txt
       # The default folder is a link with a path too long for the sockets of the tests.
       - name: Unit and contract tests
         run: mkdir -p ~/t && TMPDIR=~/t npm test

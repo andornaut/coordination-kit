@@ -40,8 +40,11 @@ const RUN_MS = 60_000;
 const RUNS = 4;
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 10 * 60_000;
-/** Finds changes that the kernel did not report, as in a folder that did not exist. */
-const SWEEP_MS = 30_000;
+/**
+ * How often every watched file is compared, for a change that the kernel did not report. macOS loses
+ * those that come while Node.js adds a folder to its watch.
+ */
+const SWEEP_MS = process.platform === "darwin" ? 2_000 : 30_000;
 
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
