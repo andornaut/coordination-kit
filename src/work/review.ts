@@ -13,7 +13,6 @@ import type { WorkContext } from "./context.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
 import { MAX_FIELD, MAX_FINDINGS } from "./reviewer.ts";
 import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
-import { callerWorktree, worktreeFor } from "./worktree.ts";
 
 /** The longest diff that a reviewer gets, in characters. */
 const MAX_DIFF = 250_000;
@@ -173,13 +172,13 @@ function startOf(git: GitRunner, { file, project }: ReviewItem, main: string): s
 }
 
 /**
- * The change to review: the item's branch, else before done the caller's HEAD, when the default
- * branch lacks it. A done item is read from before its work file, so its branch must have what
- * landed; without such a branch it is read to the end of the default branch, which may have a fix.
+ * The change to review: the item's branch, which the default branch must lack. A done item is read
+ * from before its work file, so its branch must have what landed; without such a branch it is read
+ * to the end of the default branch, which may have a fix.
  */
-function rangeOf({ cwd, git }: WorkContext, item: ReviewItem): Range {
+function rangeOf(git: GitRunner, item: ReviewItem): Range {
   const { file, id, project } = item;
-  const { contains, forkOf, main, read, tip } = reader(git, project);
+  const { contains, forkOf, main, tip } = reader(git, project);
   const branch = tip(`refs/heads/${id}`);
   if (file.status === "done") {
     const base = startOf(git, item, main);
@@ -197,17 +196,13 @@ function rangeOf({ cwd, git }: WorkContext, item: ReviewItem): Range {
     }
     return { base, head: branch };
   }
-  const top = worktreeFor(callerWorktree({ cwd, git }), projectCheckout(project));
-  const open = [branch, read("-C", top, "rev-parse", "HEAD").trim()].find(
-    (commit) => commit !== undefined && !contains(main, commit),
-  );
-  if (open === undefined) {
+  if (branch === undefined || contains(main, branch)) {
     throw new ReasonedStoreError(
       "review-diff-empty",
       reasonLine(`commit the change on branch ${id}, then retry`),
     );
   }
-  return forkOf(open);
+  return forkOf(branch);
 }
 
 /**
@@ -257,7 +252,7 @@ export function reviewRequest(
   user: UserConfig,
 ) {
   const { git } = context;
-  const range = rangeOf(context, item);
+  const range = rangeOf(git, item);
   const { base, head } = range;
   const diff = diffOf(git, item, range);
   const between = `${base.slice(0, 12)}..${head.slice(0, 12)}`;

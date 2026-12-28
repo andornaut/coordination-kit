@@ -1624,20 +1624,17 @@ coordination-kit work review WORK
 Runs the review of an item: a fresh Claude or Codex process, which [`review`](configuration.md#review)
 configures, judges the item's committed change against the scope in its work file on the default branch. The store
 records the verdict and findings, which [work close](#work-close) then needs. Run it from any worktree of the project.
-It takes minutes, and is stopped after 15.
+It takes minutes, and is stopped after 15, or by Ctrl-C, with every process that it started.
 
-The change is read from the first of these that applies, without the item's own work file:
+The change is what branch `WORK_ID` has, without the item's own work file:
 
-1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base. Once the item is `done`, from before
-   the commit that added its work file; the branch must then have the `done` commit.
-2. The item is not `done` and the caller's `HEAD` has such commits: from their merge base.
-3. The item is `done`: from before the commit that added the work file to the end of the default branch. This includes
-   what other items landed since, which is the price of a review after the landing.
+- Before the item is `done`: from the merge base with the default branch.
+- Once it is `done`: from before the commit that added its work file. The branch must have the `done` commit. When it is
+  gone or landed, the change is read to the end of the default branch. This includes what other items landed since, which
+  is the price of a review after the landing.
 
-Otherwise there is nothing to review (`review-diff-empty`).
-
-Land an item whole, once its review passed: a part that landed before `done` is not in the diff of 1 and 2. A part that
-must land earlier is an item of its own.
+Without a change on that branch before `done`, there is nothing to review (`review-diff-empty`). Land an item whole, once
+its review passed: a part that landed before `done` is not in the diff. A part that must land earlier is an item of its own.
 
 The reviewer has no shell, no web search, no session identity and an empty folder, so it cannot write to the checkout. It gets the
 diff, the scope, the findings of the previous review and its [prompt](configuration.md#review). The kit marks the

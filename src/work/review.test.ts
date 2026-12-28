@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
@@ -169,16 +169,28 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).err).toContain("no review is recorded here");
   });
 
-  it("ends a reviewer that takes too long", async () => {
+  it.each([
+    ["ignores SIGTERM", 'process.on("SIGTERM", () => {}); const pid = process.pid;'],
+    [
+      "is started by a wrapper",
+      'const { pid } = require("node:child_process").spawn("sleep", ["60"], { stdio: "inherit" });',
+    ],
+  ])("ends a reviewer that takes too long and %s", async (_what, script) => {
     const at = reviewed();
+    const file = join(at.base, "pid");
     commit(at.tree, "Change", { "change.txt": "new\n" });
-    at.reviewer("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);");
+    at.reviewer(`${script}
+      fs.writeFileSync(${JSON.stringify(file)}, String(pid));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);`);
     const context = { ...live(at, IDS.kit, at.tree), env: at.env() };
     const item = itemOf(context, KIT, "sk-0001");
-    await expect(workReview(context, item, 300)).rejects.toMatchObject({
+    const limits = { grace: 300, timeout: 1000 };
+    await expect(workReview(context, item, limits)).rejects.toMatchObject({
       code: "review-failed",
       reason: expect.stringContaining("did not finish"),
     });
+    const pid = Number(readFileSync(file, "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow("ESRCH"));
   });
 
   it("takes no verdict from the text of the diff", async () => {
@@ -501,9 +513,14 @@ describe("work review and the review that work close needs", () => {
     const at = reviewed();
     commit(at.kit, "Another item", { "other.txt": "x\n" });
     const nothing = await at.review();
-    expect(nothing.err).toContain(
-      "commit the change on branch sk-0001, then retry (review-diff-empty)",
-    );
+    const needed = "commit the change on branch sk-0001, then retry (review-diff-empty)";
+    expect(nothing.err).toContain(needed);
+    // The branch that the caller has checked out is not the item's.
+    git(at.tree, "checkout", "-q", "-b", "feature");
+    git(at.tree, "branch", "-q", "-D", "sk-0001");
+    commit(at.tree, "Feature", { "feature.txt": "x\n" });
+    expect((await at.review()).err).toContain(needed);
+    git(at.tree, "checkout", "-q", "-b", "sk-0001", "main");
     commit(at.tree, "Only the work file", DONE);
     expect((await at.review()).err).toContain("(review-diff-empty)");
     commit(at.tree, "Large", { "large.txt": "x".repeat(260_000) });

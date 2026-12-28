@@ -460,7 +460,7 @@ interface ReviewOutput extends Pick<WorkReview, "base" | "findings" | "head" | "
 export async function workReview(
   context: WorkContext,
   item: ItemRef,
-  timeout?: number,
+  limits?: { readonly grace: number; readonly timeout: number },
 ): Promise<ReviewOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
@@ -480,7 +480,7 @@ export async function workReview(
     throw new StoreError("work-finished");
   }
   const { change, prompt } = reviewRequest(context, reviewItem(at), record, user);
-  const report = runReviewer(context.env, reviewer, prompt, timeout);
+  const report = await runReviewer(context.env, reviewer, prompt, limits);
   const review = { ...change, ...report, harness: reviewer.harness };
   withWorkWrite(context, (store) => reviewWork(store, actor, { ref: at.ref, review }));
   return {

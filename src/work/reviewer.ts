@@ -1,7 +1,6 @@
 // The reviewer process of `work review`: one fresh `claude` or `codex` run without shell or web, in an
 // empty scratch folder, that reads its prompt on standard input. Its report comes only from the
 // channel of the harness for structured output, never from text that it prints.
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,13 +9,15 @@ import { withoutCaller } from "../adapters/shared/caller.ts";
 import { launchSettings, type ReviewSettings } from "../core/configuration/launch.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, type Layout } from "../core/configuration/layout.ts";
 import type { UserConfig } from "../core/configuration/userConfig.ts";
+import { GRACE_MS, runWithin } from "../core/runWithin.ts";
 import { isRecord } from "../core/validate.ts";
 import { secretShape } from "../store/secrets.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import type { Finding, WorkReview } from "../store/work-records/work.ts";
 import { errorText, failureReason } from "./failure.ts";
 
-const REVIEW_TIMEOUT_MS = 15 * 60_000;
+const REVIEW_LIMITS = { grace: GRACE_MS, timeout: 15 * 60_000 };
+const MAX_OUTPUT = 64 * 1024 * 1024;
 export const MAX_FINDINGS = 50;
 export const MAX_FIELD = 4000;
 const FIELDS = ["id", "location", "condition", "expected", "actual"] as const;
@@ -98,37 +99,32 @@ function claudeArguments({ effort, model }: ReviewConfig): string[] {
 }
 
 /** What the reviewer answered through its harness's structured output. */
-function answer(
+async function answer(
   env: NodeJS.ProcessEnv,
   reviewer: ReviewConfig,
   prompt: string,
-  timeout: number,
-): unknown {
+  limits: typeof REVIEW_LIMITS,
+): Promise<unknown> {
   const { harness } = reviewer;
   const cwd = mkdtempSync(join(tmpdir(), "coordination-kit-review-"));
   try {
     writeFileSync(join(cwd, "schema.json"), JSON.stringify(SCHEMA));
     const args = harness === "codex" ? codexArguments(reviewer) : claudeArguments(reviewer);
-    const { error, signal, status, stderr, stdout } = spawnSync(harness, args, {
+    const { late, signal, status, stderr, stdout } = await runWithin(harness, args, {
       cwd,
-      encoding: "utf8",
       env: withoutCaller(env),
       input: prompt,
-      // An npm wrapper of Codex forwards this one to the real process.
-      killSignal: "SIGTERM",
-      maxBuffer: 64 * 1024 * 1024,
-      timeout,
+      keep: MAX_OUTPUT,
+      ...limits,
+    }).catch((error: unknown) => {
+      const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+      throw failed(missing ? `install ${harness}, or put it on PATH` : errorText(error));
     });
-    const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT") {
-      throw failed(`install ${harness}, or put it on PATH`);
+    if (late) {
+      throw failed(`${harness} did not finish in ${limits.timeout / 60_000} minutes`);
     }
-    if (code === "ETIMEDOUT") {
-      throw failed(`${harness} did not finish in ${timeout / 60_000} minutes`);
-    }
-    if (error !== undefined || status !== 0) {
-      const detail = stderr?.trim() || error?.message || "";
-      throw failed(`${harness} ended with ${status ?? signal}: ${detail}`);
+    if (status !== 0) {
+      throw failed(`${harness} ended with ${status ?? signal}: ${stderr.trim()}`);
     }
     if (harness === "codex") {
       return JSON.parse(readFileSync(join(cwd, "report.json"), "utf8")) as unknown;
@@ -171,13 +167,13 @@ function findingOf(value: unknown): Finding | undefined {
  * Run REVIEWER on PROMPT. A run that fails, or whose report is invalid or contradicts itself, is
  * `review-failed`.
  */
-export function runReviewer(
+export async function runReviewer(
   env: NodeJS.ProcessEnv,
   reviewer: ReviewConfig,
   prompt: string,
-  timeout = REVIEW_TIMEOUT_MS,
-): Pick<WorkReview, "verdict" | "findings"> {
-  const report = answer(env, reviewer, prompt, timeout);
+  limits = REVIEW_LIMITS,
+): Promise<Pick<WorkReview, "verdict" | "findings">> {
+  const report = await answer(env, reviewer, prompt, limits);
   const invalid = failed(`the report of ${reviewer.harness} is invalid`);
   if (!isRecord(report) || !Array.isArray(report.findings)) {
     throw invalid;
