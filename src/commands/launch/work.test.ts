@@ -310,6 +310,9 @@ it("reports the item that the session has when what follows its assignment fails
   const wake = vi.spyOn(wakes, "wakeOneOff").mockRejectedValue(new Error("no wake"));
   const sync = vi.spyOn(journalSync, "syncAfter").mockRejectedValue(new Error("no sync"));
   const { json } = await start();
+  // Another session at the address, which had the item before, could hide what this one's wake did.
+  const session = ADDRESS.replace("/", "-");
+  expect(wake).toHaveBeenCalledWith(expect.anything(), { address: ADDRESS, session });
   wake.mockRestore();
   sync.mockRestore();
   expect(json.sessions[0]).toMatchObject({ item: ITEM, task: expect.any(String) });

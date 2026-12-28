@@ -702,10 +702,9 @@ async function wakeOnce(
   return {
     status: delivery.outcome,
     wake,
-    ...((delivery.outcome === "failed" || delivery.outcome === "refused") &&
-    delivery.detail !== null
-      ? { reason: delivery.detail }
-      : {}),
+    ...(delivery.outcome === "accepted" || delivery.detail === null
+      ? {}
+      : { reason: delivery.detail }),
   };
 }
 

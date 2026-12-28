@@ -266,10 +266,13 @@ export async function wakeOwner(
   };
 }
 
-/** Wake the one-off session at `address` for its message, and return why it may not see that, or null. */
-export const wakeOneOff = (context: StoreServiceContext, address: string): Promise<string | null> =>
+/** Wake the one-off SESSION at `address` for its message, and return why it may not see that, or null. */
+export const wakeOneOff = (
+  context: StoreServiceContext,
+  { address, session }: { address: string; session: string },
+): Promise<string | null> =>
   withStore(context, async (store) =>
-    missedWake(await wakeRecipient({ ...context, store }, address)),
+    missedWake(await wakeRecipient({ ...context, store }, address, session)),
   );
 
 /**

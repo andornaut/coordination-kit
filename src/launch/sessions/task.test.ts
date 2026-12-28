@@ -113,7 +113,10 @@ test("the startup instructions say that a task gets no messages of its role", as
   const path = join(root, `.coordination-kit/launch/startup-instructions/${conversation}.md`);
   const text = readFileSync(path, "utf8");
   assert.match(text, /^You are the session ada\/task-1 \(codex\)\./);
-  assert.match(text, /\nYou run a one-off task at an address of your own: /);
+  assert.match(
+    text,
+    /\nYou have an address of your own, for a one-off task\. Begin when a message gives it to you\. /,
+  );
   assert.doesNotMatch(text, /You lead the role/);
 });
 
@@ -352,7 +355,7 @@ test("the startup instructions name the work item of the session", async (t) => 
   const path = join(root, `.coordination-kit/launch/startup-instructions/${conversation}.md`);
   assert.match(
     readFileSync(path, "utf8"),
-    /\nYou run the work item ada:ada-0012 at an address of your own: the messages of the role do not/,
+    /\nYou have an address of your own, for the work item ada:ada-0012\. Begin when a message gives it/,
   );
 });
 

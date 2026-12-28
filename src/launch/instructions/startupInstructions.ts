@@ -84,8 +84,8 @@ export function startupInstructions(
   const facts = [
     `You are the session ${sessionLabel(session)}. It has joined the role: do not run session join.`,
     isOneOff(session.address)
-      ? `You run ${item === undefined ? "a one-off task" : `the work item ${item}`} at an address of your own: ` +
-        "the messages of the role do not come to you."
+      ? `You have an address of your own, for ${item === undefined ? "a one-off task" : `the work item ${item}`}. ` +
+        "Begin when a message gives it to you. The messages of the role do not come to you."
       : lead
         ? "You lead the role: its messages come to you, unless they name another session or its item."
         : `${labelOf(role.sessions[0]!)} leads the role, and the role's messages go there.`,

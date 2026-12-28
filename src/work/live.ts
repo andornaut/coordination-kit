@@ -483,10 +483,10 @@ export async function workStart(
 ) {
   const { harness, pulled, reassign } = input;
   const taken = await recordTake(context, item, { harness, oneOff: { pulled }, reassign });
-  const { id, recipient } = taken.notice.notice!;
+  const { id, recipient: address, session } = taken.notice.notice!;
   return {
     id,
-    wake: () => wakeOneOff(context, recipient),
+    wake: () => wakeOneOff(context, { address, session }),
     warnings: taken.warnings,
   };
 }
