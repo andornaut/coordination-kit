@@ -393,6 +393,10 @@ describe("pinned CLI", () => {
     const suggest = ["completion", "suggest", "--"];
     const from = (...words: string[]) =>
       pinnedCli({ cwd: base, entry, env: {} }, [...suggest, ...words]);
+    // Not in a folder where the user has run no command, such as a new clone.
+    expect(select(root, entry, [...suggest, "status", ""])).toBeUndefined();
+    writeFileSync(join(root, "coordination-kit.json"), "{}");
+    rememberWorkspace(root);
     expect(select(root, entry, [...suggest, "status", ""])).toBe(pinned);
     expect(from("status", "")).toBeUndefined();
     expect(from("--root", root, "status", "")).toBe(pinned);

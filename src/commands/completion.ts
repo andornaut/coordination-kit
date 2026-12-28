@@ -467,10 +467,21 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
       (typed.length === 0 || positionalAt(form, typed.length - 1) !== undefined)
     );
   });
-  /** Whether the option `name` can stand on this line. */
+  /** Whether the option `name` can take a value here: its form fits, and nothing on the line excludes it. */
   const fits = (name: string): boolean =>
-    Object.hasOwn(GLOBAL_OPTIONS, name) ||
-    forms.some((form) => optionsOf(form).flat().includes(name));
+    Object.hasOwn(GLOBAL_OPTIONS, name)
+      ? !globals.given.get(name)?.length
+      : forms
+          .flatMap(optionsOf)
+          .some(
+            (group) =>
+              group.includes(name) &&
+              group.every(
+                (option) =>
+                  spec.options[option]!.multiple === true ||
+                  (option === name ? !given.get(option)?.length : !given.has(option)),
+              ),
+          );
   const awaited = globals.pending ?? pending;
   if (awaited !== undefined) {
     return fits(awaited) ? optionValues(awaited) : [];

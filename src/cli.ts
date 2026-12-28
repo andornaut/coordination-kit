@@ -59,7 +59,7 @@ import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { commandRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
-import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
+import { isRecorded, rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
 import { readJsonIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
@@ -417,6 +417,10 @@ export function pinnedCli(
   try {
     resolved =
       args[0] === "init" ? commandRoot({ cwd, env }, root) : resolveRoot({ cwd, env }, root, args);
+    // A Tab runs no code of a folder in which the user has run none, such as a new clone.
+    if (commandOf(args)?.command === "completion suggest" && !isRecorded(realpathSync(resolved))) {
+      return undefined;
+    }
   } catch {
     return undefined;
   }

@@ -1286,7 +1286,7 @@ coordination-kit completion bash
 Prints the script that completes `coordination-kit` in bash 3.2 or later, and writes no file.
 [Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The script holds no
 command names, so an update of the kit needs no new one: on each Tab it runs `completion suggest` with the kit that is
-typed, which hands over to [the version that the workspace pins](#root). A version without that command suggests nothing.
+typed, which hands over to [the version that the workspace pins](#root). A version without that command suggests nothing. In a folder where no command of the user succeeded yet, such as a new clone, the called copy answers instead, so that Tab runs no code of that folder.
 
 ### completion suggest
 

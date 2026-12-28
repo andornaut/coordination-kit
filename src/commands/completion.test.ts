@@ -258,6 +258,10 @@ describe("completion suggest", () => {
     // An option of another form takes no value.
     expect(await suggest(root, ["session", "stop", "--all", "--harness=c"])).toEqual([]);
     expect(await suggest(root, ["session", "stop", "--all", "--harness", "c"])).toEqual([]);
+    // Nor does one that is given already or excluded by another.
+    expect(await suggest(root, ["--format", "json", "status", "--format=t"])).toEqual([]);
+    expect(await suggest(root, ["msg", "send", "--body", "x", "--body-file", ""])).toEqual([]);
+    expect(await suggest(root, ["msg", "send", "--link", "a:b", "--link", "w"])).toEqual(["work:"]);
     // ADDRESS... repeats, except in a form with --task or --work.
     const start = ["session", "start", "sample-kit"];
     expect(await suggest(root, [...start, "sample-game/"])).toEqual([
