@@ -172,6 +172,14 @@ describe("text output", () => {
     expect(checked.out).toMatch(
       /\nwarning: sample-kit: the checkout has no Git remote.*\n1 problem, 1 warning in 1 work file of sample-kit\n$/u,
     );
+    // A project without work files is only named.
+    const empty = await runCli(fixture.root, env, [
+      "--root",
+      fixture.root,
+      "check",
+      "game-coordinator",
+    ]);
+    expect(empty.out).toMatch(/(?:No problems|\d+ (?:problem|warning)s?) in game-coordinator\n$/u);
   });
 
   it("names each project and the store an incomplete work list could not read", () => {

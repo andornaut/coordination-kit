@@ -269,8 +269,29 @@ export function workspaceDk(root: string, timeout = 300000): DkPort {
     runKit(installedCli(root, deliveryCli), ["--format", "json", ...args], env, timeout);
 }
 
+/** The problems of the runner and the projects in the report that a failed RESULT printed. */
+function reportedProblems({ stdout }: ProcessResult): string | undefined {
+  let report: unknown;
+  try {
+    report = JSON.parse(stdout ?? "");
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(report)) {
+    return undefined;
+  }
+  const sources = [report.runner, ...(Array.isArray(report.projects) ? report.projects : [])];
+  const messages = sources.flatMap((source) =>
+    (isRecord(source) ? (normaliseProblems(source.problems) ?? []) : []).map(
+      ({ message }) => message,
+    ),
+  );
+  return messages.length === 0 ? undefined : [...new Set(messages)].join("; ");
+}
+
 function dkFailure(args: string[], result: ProcessResult): Error {
-  return new Error(`delivery-kit ${commandName(args)} failed: ${processFailure(result)}`);
+  const reason = processFailure(result, reportedProblems(result));
+  return new Error(`delivery-kit ${commandName(args)} failed: ${reason}`);
 }
 
 function parseDkJson(args: string[], result: ProcessResult): unknown {

@@ -28,6 +28,16 @@ const outcomeReason = (action: unknown, reason: unknown): string =>
     ? reason.replace(/^Th(?=e |is )/, "th")
     : "";
 
+/** What became of the startup instructions, by the state of the message that carries them. */
+function instructionsWords(state: unknown): string {
+  // A start sends the same text once, so the session handled it before.
+  return state === "taken" || state === "closed"
+    ? "already has its instructions"
+    : state
+      ? `instructions ${String(state)}`
+      : "";
+}
+
 /** SESSION as one line. */
 function sessionLine(session: Row): string {
   const { action, address, busy, draftLost, endedBy, harness, instructions, interrupted } = session;
@@ -42,7 +52,7 @@ function sessionLine(session: Row): string {
     endedBy ? `ended by ${String(endedBy)}` : "",
     interrupted ? "turn interrupted" : "",
     draftLost ? "draft lost" : "",
-    startupMessage.state ? `instructions ${String(startupMessage.state)}` : "",
+    instructionsWords(startupMessage.state),
     startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",
   );

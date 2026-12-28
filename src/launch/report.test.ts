@@ -130,3 +130,13 @@ test("a problem names the most specific thing to fix", () => {
       "warning: ada: no remote (y)\n",
   );
 });
+
+test("a session that got its instructions before says so in plain words", () => {
+  const line = (state: string) =>
+    text({
+      sessions: [{ name: "ada", address: "ada", harness: "claude", startupMessage: { state } }],
+    }).out;
+  assert.match(line("taken"), /already has its instructions/);
+  assert.match(line("closed"), /already has its instructions/);
+  assert.match(line("sent"), /instructions sent/);
+});

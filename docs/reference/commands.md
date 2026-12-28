@@ -202,6 +202,9 @@ prints its report, then fails when a source could not be read. The commands that
 [run sessions](#run-sessions) print what they did on stdout, their problems and warnings as text on stderr,
 and exit 1 with problems. Retry only a transient exit 1.
 
+An output that cannot be written, as on a full disk, ends with one line on stderr and exit 1. A reader that closes
+the pipe early, as `head` does, is no failure.
+
 These codes are transient and exit 1 rather than 3:
 
 | Code                                            | Cause                                                                |
@@ -324,10 +327,10 @@ When the root's `package.json` names Coordination Kit, `init` of a newer release
 with npm and pins it. It changes no setting and no other package. Call the new release from its archive or a
 newer copy on `PATH`, because the installed copy is the old one; see
 [upgrade](../guides/operations.md#upgrade). It creates no `package.json`: without the entry nothing is
-installed. npm refuses the install when the installed Delivery Kit does not accept the release. A failed
-install restores `package.json` and the lock file.
+installed. A failed install restores `package.json` and the lock file.
 
-An upgrade is refused with `runner-running` while the [managed delivery runner](../guides/delivery.md) runs,
+An upgrade is refused with `kit-unsupported` when the release does not accept the installed Delivery Kit: install
+both together, as the refusal says. It is refused with `runner-running` while the [managed delivery runner](../guides/delivery.md) runs,
 with `runner-unknown` when that cannot be told, and with `kit-newer` when `package.json` names a newer release
 than the one that runs.
 
@@ -670,8 +673,16 @@ and without a Codex server its sessions get a warning.
 
 A session whose harness does not have its conversation gets the warning `conversation-missing`, as before its
 first launch, and one whose Claude or Codex conversation could not be read `conversation-unknown`.
+A broken [connection file](messages.md#connection-file) is `connection-invalid`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
 and `wake-service-incompatible` say that no Claude, Pi or Pi Roam session is woken; see [wake service](service.md).
+
+`status` and `check` report `state-missing` when the workspace was in use and its [state](configuration.md#state) is
+gone: the registry, although the store has sessions, or the content of `.coordination-kit/`, although a project's
+checkout links to this root or `init` changed its `.git/info/exclude`. Restore it from a
+[backup](../guides/operations.md#back-up-verify-and-restore-the-store), or join the sessions again. A fresh clone has
+none of these signs. Neither has a workspace whose only project is at the root and whose `.gitignore` has
+`.worktrees/`.
 
 ## Sessions
 
@@ -1060,7 +1071,7 @@ fix as `subject`:
 | `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
-| `tmux-unavailable`                                 | tmux could not be inspected.                                                                                                                                                                        |
+| `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                       |
 | `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
 | `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                     |

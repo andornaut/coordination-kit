@@ -52,11 +52,12 @@ function storeLines({ pendingQuestions, unread }: StatusReport, find: SessionLoo
   ];
 }
 
-function sessionLine(session: StatusSession): string {
+function sessionLine(session: StatusSession, { problems }: StatusReport): string {
   const { address, archived, harness, lead, pane, reason, state, waitsForAnswer } = session;
   const place = words(harness, lead && "lead", pane !== undefined && `pane ${pane}`);
-  // The reason of a blocked session is its problem.
-  const why = state !== "blocked" && reason !== undefined && ` (${oneLine(reason)})`;
+  // A problem says the reason of a blocked session, and can say that of another one.
+  const isProblem = state === "blocked" || problems.some(({ message }) => message === reason);
+  const why = !isProblem && reason !== undefined && ` (${oneLine(reason)})`;
   const waits = waitsForAnswer === true ? ", waits for the user's answer" : "";
   const inApp = archived === true ? ", archived in the Claude app" : "";
   return `- ${address} (${place}): ${state}${inApp}${why || ""}${waits}`;
@@ -116,7 +117,7 @@ export function statusText(report: Status, find: SessionLookup): string {
     ...(wakes.paused ? ["Wakes are paused"] : []),
     ...storeLines(report, find),
     ...section("Sessions:", [
-      ...sessions.map(sessionLine),
+      ...sessions.map((session) => sessionLine(session, report)),
       ...rolesWithoutSession.map((address) => `- ${address}: no session`),
     ]),
     ...(runner.status === "not configured"

@@ -21,12 +21,21 @@ try {
 
 if (!failed) {
   if (pinned === undefined) {
-    process.stdout.on("error", (error: NodeJS.ErrnoException) => {
-      if (error.code !== "EPIPE") {
-        throw error;
+    let unwritten = false;
+    process.stdout.on("error", ({ code: cause, message }: NodeJS.ErrnoException) => {
+      // A reader such as `head` has all that it wants.
+      if (cause === "EPIPE" || unwritten) {
+        return;
       }
+      unwritten = true;
+      process.exitCode = EXIT_INVALID;
+      process.stderr.write(
+        `coordination-kit: the output could not be written (${cause ?? message})\n`,
+      );
     });
-    process.exitCode = await main(
+    // Nothing is left to report it on.
+    process.stderr.on("error", () => undefined);
+    const code = await main(
       {
         cwd: process.cwd(),
         entry,
@@ -36,6 +45,7 @@ if (!failed) {
       },
       argv,
     );
+    process.exitCode = unwritten ? EXIT_INVALID : code;
   } else {
     // The project's own copy runs in this process, with the same arguments and streams.
     // eslint-disable-next-line no-restricted-syntax -- the path is known only at run time

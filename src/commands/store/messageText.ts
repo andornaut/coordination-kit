@@ -153,6 +153,20 @@ function deliveryLine(message: MessageView, wake: string, find: SessionLookup): 
   }
 }
 
+/** Why the wake service woke nobody, by the reason of the refused wake. */
+const SERVICE_FAILURES: Readonly<Record<string, string>> = {
+  "wake-service-incompatible": "The wake service does not fit this version of the kit",
+  "wake-service-unreachable": "No wake service answers",
+};
+
+/** The line that says that the wake service woke nobody, and what to do; nothing otherwise. */
+function serviceLines({ reason }: MessageWakeView): string[] {
+  const failure = reason === null ? undefined : SERVICE_FAILURES[reason];
+  return failure === undefined
+    ? []
+    : [`${failure}, so nobody was woken. Next: service show, which says what to do`];
+}
+
 export function sendText(
   { duplicate, message, wake }: Awaited<ReturnType<typeof storeSend>>,
   find: SessionLookup,
@@ -162,6 +176,7 @@ export function sendText(
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
     `Delivery: ${deliveryLine(message, wake.status, find)}`,
+    ...serviceLines(wake.evidence),
     ...(unknown(message)
       ? [
           "No one can reply, because this session has no known role; session join ADDRESS gives it one",

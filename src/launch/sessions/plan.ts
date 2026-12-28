@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { sessionLabel } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { codexTitleMatches } from "../codex/title.ts";
+import { codexTitle, codexTitleMatches } from "../codex/title.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { CHANNEL_SERVER } from "../panes/prompt.ts";
 import { restartCommand, startCommand } from "../problems.ts";
@@ -428,6 +428,24 @@ function verifiedIn(
 /** Why a session whose process has no pane, as in a terminal of the user, is blocked. */
 export const OUTSIDE_PANE = "The session runs outside a verified live pane";
 
+/** Whether the Codex frontend of PANE, which opened the session, now shows another conversation. */
+function showsOtherThread(
+  entry: SessionEntry,
+  { ownFrontend }: SessionMatcher,
+  { frontends, title }: Pane,
+): boolean {
+  const [frontend] = frontends;
+  return (
+    entry.harness === "codex" &&
+    frontends.length === 1 &&
+    frontend !== undefined &&
+    ownFrontend(frontend) &&
+    frontend.threadTitleConfigured === true &&
+    codexTitle(title) !== null &&
+    ![...conversationsOf(entry)].some((conversation) => codexTitleMatches(title, conversation))
+  );
+}
+
 interface Outcome {
   state: SessionState;
   reason?: string;
@@ -476,6 +494,12 @@ function sessionOutcome(
         ),
         problemCode: "working-directory-not-reached",
       };
+    }
+    if (showsOtherThread(entry, matcher, pane)) {
+      return blocked(
+        "Its pane shows another conversation than the session's, as after /new in a new worktree. " +
+          `To return to the session's own, run ${restartCommand(entry)}. The other one stays in Codex`,
+      );
     }
     return blocked(
       harness === "vibe"

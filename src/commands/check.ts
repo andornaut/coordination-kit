@@ -37,6 +37,7 @@ import { listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { callerWorktree, worktreeFor } from "../work/worktree.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
 import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
+import { lostState } from "./lostState.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -267,13 +268,14 @@ function checkText(result: {
       message,
       code,
     );
+  const names = projects.map(({ project }) => project).join(", ");
   return textOf([
     ...problems.map((problem) => lineOf("error", problem)),
     ...warnings.map((warning) => lineOf("warning", warning)),
     problemCount(
       problems.length,
       warnings.length,
-      `${counted(items, "work file").toLowerCase()} of ${projects.map(({ project }) => project).join(", ")}`,
+      `${items === 0 ? "" : `${counted(items, "work file")} of `}${names}`,
     ),
   ]);
 }
@@ -328,7 +330,7 @@ export const check: Handler = storeVerb(
     );
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
-      problems.push(...sessions.problems);
+      problems.push(...lostState(layout), ...sessions.problems);
       warnings.push(...sessions.warnings);
     }
     const ok = problems.length === 0;

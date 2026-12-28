@@ -14,6 +14,9 @@ import type { Ports } from "./types.ts";
 function workspace(t: TestContext) {
   const root = emptyRoot(t);
   const calls: string[][] = [];
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "tmux"), "", { mode: 0o755 });
   const delivery = { problems: [] as unknown[], warnings: [] as unknown[] };
   const ports: Omit<Ports, "coordination"> = {
     dk: (args) => {
@@ -23,7 +26,7 @@ function workspace(t: TestContext) {
       const reply = { ok, problems: [], projects, schema: 1, warnings: [] };
       return { status: ok ? 0 : 1, stdout: JSON.stringify(reply) };
     },
-    env: { HOME: root },
+    env: { HOME: root, PATH: bin },
   };
   const roles = {
     projects: { example: {} },
@@ -35,7 +38,7 @@ function workspace(t: TestContext) {
     const config = validateConfig({ projects: { example: { path: "." } }, launch, schema: 4 });
     return checkSessions(ports, sessionList, config);
   };
-  return { calls, roles, delivery, ports, root, run };
+  return { bin, calls, roles, delivery, ports, root, run };
 }
 
 test("Delivery Kit is needed and called only when delivery is configured", (t) => {
@@ -116,4 +119,19 @@ test("a Claude session that moves needs readable settings in its working directo
   assert.deepEqual(codes(run({}, { ...roles, sessions: { ops: session } })), [
     "claude-settings-invalid",
   ]);
+});
+
+test("a missing tmux is a warning when a session or a setting needs it", (t) => {
+  const { bin, roles, run } = workspace(t);
+  const session = (harness: string) => ({
+    ...roles,
+    sessions: { ops: { address: "example/ops", cwd: roles.root, harness } },
+  });
+  const found = (...args: Parameters<typeof run>) => run(...args).warnings.map(({ code }) => code);
+  assert.deepEqual(found({}, session("claude")), []);
+  rmSync(join(bin, "tmux"));
+  assert.deepEqual(found({}, session("claude")), ["tmux-unavailable"]);
+  assert.deepEqual(found({ harnesses: { codex: { model: "m" } } }), ["tmux-unavailable"]);
+  assert.deepEqual(found({}, session("pi-roam")), []);
+  assert.deepEqual(found(), []);
 });

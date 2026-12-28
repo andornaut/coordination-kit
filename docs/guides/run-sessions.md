@@ -59,6 +59,10 @@ Codex can refuse to resume a conversation that its server still has loaded, with
 task list, or when its session ended soon after `/new`. Wait 90 seconds, then run `session start` once: an earlier try
 starts the wait again.
 
+In Codex, `/new` can ask where to run and start the conversation in a new worktree. That one is not the session's:
+`status` says that the pane shows another conversation. `coordination-kit session restart ADDRESS --harness codex`
+returns the pane to the session's own. The other conversation stays in Codex.
+
 ## Configure Vibe's identity hooks
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
@@ -131,6 +135,7 @@ workspace, only step 4 is left.
    so `plugin update` does not move a pinned tag:
 
    ```sh
+   pi-roam plugin sources --pi SERVER
    pi-roam plugin remove OLD_SOURCE --pi SERVER
    pi-roam plugin install NEW_SOURCE --yes --pi SERVER
    ```

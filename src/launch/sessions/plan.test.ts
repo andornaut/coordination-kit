@@ -490,3 +490,12 @@ test("a Pi session is identified only by the proof of its process", () => {
   const elsewhere = { ...pane, pane: "%9", tmuxSession: "unrelated", window: "x", name: "" };
   assert.equal(observePi(proof, [{ pane: elsewhere, process }]).state, "blocked");
 });
+
+test("a Codex pane that shows another conversation names the restart that returns to its own", () => {
+  const codex = run("ada-tech-3", "codex", id(3), 3);
+  codex.pane.title = codexTitle("20000000-0000-4000-8000-000000000001", "elsewhere");
+  const [, , session] = observe([codex]);
+  assert.equal(session!.state, "blocked");
+  assert.match(session!.reason!, /another conversation/);
+  assert.match(session!.reason!, /run session restart ada\/tech --harness codex\./);
+});

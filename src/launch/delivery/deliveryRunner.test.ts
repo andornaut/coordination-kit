@@ -491,3 +491,15 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
     ...["status", "--root", dir],
   ]);
 });
+
+test("a status that fails without an error message gives the problems of its report", async () => {
+  const status = JSON.parse(captured["dk-status-running"]!.stdout);
+  const broken = { code: "config-unreadable", message: "/w/delivery-kit.json: invalid JSON" };
+  status.projects = [{ projectId: "ada", problems: [broken] }];
+  const report = { status: 1, stdout: JSON.stringify(status), stderr: "" };
+  const { runner } = await observeDelivery({ dk: () => report, env }, root, 300);
+  assert.equal(
+    (runner as { reason?: string }).reason,
+    "delivery-kit status failed: /w/delivery-kit.json: invalid JSON",
+  );
+});

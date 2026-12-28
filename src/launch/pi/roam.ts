@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
 import { withoutCaller } from "../../adapters/shared/caller.ts";
-import { sessionArgs } from "../../core/address.ts";
+import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
 import { readUserConfig } from "../../core/configuration/userConfig.ts";
 import { errorMessage } from "../../core/errors.ts";
@@ -18,6 +18,13 @@ import type { Env, RoamRequest, Session, SessionSettings, SystemPorts } from "..
 
 const START_MS = 60_000;
 const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
+/** Installs the plugin on SERVER. Without a terminal Pi Roam installs only with --yes. */
+const installCommand = (server: string): string =>
+  `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`;
+/** Replaces the plugin of another version, over which Pi Roam does not install this one. */
+const replaceCommands = (server: string): string =>
+  `pi-roam plugin sources --pi ${server} to see its source, ` +
+  `pi-roam plugin remove SOURCE --pi ${server} and then ${installCommand(server)}`;
 /** An archive waits up to 10 seconds for the session's turn to stop. */
 const REQUEST_MS = 30_000;
 
@@ -109,7 +116,8 @@ export function piRoam(
     }
     throw new Error(
       `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
-        `If it lacks Coordination Kit's plugin, run pi-roam plugin install ${PLUGIN_SOURCE} --pi ${server}`,
+        `If it lacks Coordination Kit's plugin, run ${installCommand(server)}. ` +
+        `If it has another version of it, run ${replaceCommands(server)}`,
       { cause: error },
     );
   }
@@ -184,11 +192,15 @@ export function observePiRoam(
     }
   } catch (error) {
     const reason = errorMessage(error);
+    const [first] = sessions;
+    // They share the server, so one of them says what to do.
+    const cause = (session: Session): string =>
+      session === first ? reason : `The cause is that of ${sessionLabel(first!)}`;
     return sessions.map((session) => ({
       ...session,
       state: "blocked",
       problemCode: "pi-roam-unavailable",
-      reason: `The session's state is unknown. ${reason}`,
+      reason: `The session's state is unknown. ${cause(session)}`,
     }));
   }
   const rows = found as Record<string, unknown>[];
@@ -286,9 +298,7 @@ export function setRoamDefaults(
     const reason = errorMessage(error);
     const isOutdated = reason.endsWith("unknown op defaults");
     const message = isOutdated
-      ? "the plugin of the Pi Roam server is older than this version. Run " +
-        `pi-roam plugin remove OLD_SOURCE --pi ${server} and then ` +
-        `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`
+      ? `the plugin of the Pi Roam server is older than this version. Run ${replaceCommands(server)}`
       : reason;
     const subject = isOutdated ? server : project;
     return [problem("pi-roam-defaults-not-set", `Session defaults not set: ${message}`, subject)];

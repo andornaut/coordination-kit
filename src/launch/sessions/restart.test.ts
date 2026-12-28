@@ -300,3 +300,16 @@ test("start deletes the private files of conversations that no session has", asy
   const left = readdirSync(instructions).map((name) => name.slice(0, 36));
   assert.deepEqual([...new Set(left)].sort(), [id(1), id(2), id(3)]);
 });
+
+test("restart returns a Codex pane that shows another conversation to the session's own", async (t) => {
+  const { frontends, run, state } = world(t);
+  await run(start);
+  const codex = frontends.find(({ pane }) => pane.harness === "codex" || pane.name === "ada-2")!;
+  codex.pane.title = "host | 20000000-0000-4000-8000-00000...";
+  const blocked = await run(start);
+  assert.match(blocked.report.problems[0].message, /shows another conversation/);
+  const { code, report } = await run(restart, "ada", "--harness", "codex");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual([report.sessions[0].state, report.sessions[0].action], ["live", "started"]);
+  assert.equal(state.roles[0]!.sessions[1]!.conversation, id(2));
+});

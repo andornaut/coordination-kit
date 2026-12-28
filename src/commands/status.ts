@@ -18,6 +18,7 @@ import { collectStatus, selectedRoles, type StatusReport } from "../status/colle
 import { statusSessions } from "../status/sessions.ts";
 import { verbFamily } from "./args.ts";
 import { coordinationOf } from "./launch/coordination.ts";
+import { lostState } from "./lostState.ts";
 import { serviceProblems } from "./service.ts";
 import { sessionChecks } from "./sessionCheck.ts";
 import { statusText } from "./statusText.ts";
@@ -148,6 +149,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
       const collected = collectStatus(localGit(io.env), layout, addresses, {
         deliveries: seen.deliveries,
         problems: [
+          ...lostState(layout),
           ...service,
           ...checks.problems.filter((found) => !noCodexServer(found)),
           ...seen.problems,

@@ -104,7 +104,8 @@ test("each start sets the configured model and effort in the project's Session d
     [
       "unknown op defaults",
       new RegExp(
-        `older than this version.*plugin remove OLD_SOURCE --pi default and then ` +
+        `older than this version.*plugin sources --pi default to see its source, ` +
+          `pi-roam plugin remove SOURCE --pi default and then ` +
           `pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi default$`,
       ),
     ],
@@ -193,7 +194,9 @@ test("a server that is down or missing blocks the session", async (t) => {
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
-    new RegExp(`pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --pi games$`),
+    new RegExp(
+      `lacks .*, run pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi games\\. `,
+    ),
   );
   assert.equal((await run(stop, "--name", "ada")).code, 1);
   roam.failure = "missing";
@@ -296,4 +299,17 @@ test("a joined session gets its project's folder and defaults, or a warning that
     place({ server: "games" })!,
     /^The session may get no wakes: .*games refused move: .* to \/w\/ada$/,
   );
+});
+
+test("only the first of several sessions says what to do about their server", async (t) => {
+  const { roam, run } = workspace(t, (dir) => [
+    role("ada", { cwd: join(dir, "ada") }),
+    role("bob", { cwd: join(dir, "bob") }),
+  ]);
+  await run(start, ...ROAM);
+  roam.failure = "its socket does not answer: ENOENT";
+  const { report } = await run(readStatus);
+  const messages = report.problems.map(({ message }: { message: string }) => message);
+  assert.equal(messages.filter((message: string) => message.includes("plugin install")).length, 1);
+  assert.match(messages[1], /state is unknown\. The cause is that of ada \(pi-roam\)$/);
 });

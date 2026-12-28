@@ -1,7 +1,14 @@
 // CLI entry, usage and coordinator root resolution.
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -208,5 +215,18 @@ describe("pinned entry", () => {
     copyFileSync(CLI, pinned);
     const result = await run(root, ws.baseEnv(), ["--version"], pinned);
     expect(result).toMatchObject({ code: 0, stdout: `${version}\n`, stderr: "" });
+  });
+});
+
+describe.skipIf(!existsSync("/dev/full"))("output", () => {
+  const workspace = workspaces();
+
+  it("that cannot be written fails with one line", async () => {
+    const help = bare(workspace(), ["--help"]);
+    const full = { ...help, argv: ["sh", "-c", '"$@" >/dev/full', "sh", ...help.argv] };
+    expect(await execute(full)).toMatchObject({
+      code: 1,
+      stderr: "coordination-kit: the output could not be written (ENOSPC)\n",
+    });
   });
 });
