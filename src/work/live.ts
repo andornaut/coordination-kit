@@ -479,12 +479,13 @@ export async function workReview(
   if (record?.finishedAt != null) {
     throw new StoreError("work-finished");
   }
-  const { digest, prompt, range } = reviewRequest(context, reviewItem(at), record, user);
+  const { change, prompt } = reviewRequest(context, reviewItem(at), record, user);
   const report = runReviewer(context.env, reviewer, prompt, timeout);
-  const review = { ...range, ...report, diff: digest, harness: reviewer.harness };
+  const review = { ...change, ...report, harness: reviewer.harness };
   withWorkWrite(context, (store) => reviewWork(store, actor, { ref: at.ref, review }));
   return {
-    ...range,
+    base: change.base,
+    head: change.head,
     ...report,
     id: at.ref.id,
     next: `work ${report.verdict === "pass" ? "close" : "review"} ${itemName(at)}`,
@@ -495,15 +496,16 @@ export async function workReview(
 
 /**
  * Refuse a done item with `review-required` unless a passing review covers its release, and return
- * the released commit that it covers with the digest of the reviewed diff. With `unreviewed`, a
- * reason that only the operator may give, return that reason to record.
+ * the released commit that it covers. With `unreviewed`, a reason that only the operator may give,
+ * return that reason to record.
  */
-async function requireReview(
+function requireReview(
   context: WorkContext,
   at: Target,
   actor: Actor,
   unreviewed: string | undefined,
-): Promise<{ readonly commit?: string; readonly diff?: string; readonly reason?: string }> {
+  store: Store,
+): { readonly commit?: string; readonly reason?: string } {
   if (unreviewed !== undefined) {
     if (!isOperator(actor)) {
       throw new ReasonedStoreError(
@@ -513,12 +515,10 @@ async function requireReview(
     }
     workText(unreviewed, "reason-invalid");
   }
-  const record = await withStore(context, (store) => readWorkRecord(store, at.ref), {
-    existingOnly: true,
-  });
-  const { commit, state = "passed" } = reviewState(context, reviewItem(at), record) ?? {};
+  const { commit, state = "passed" } =
+    reviewState(context, reviewItem(at), readWorkRecord(store, at.ref)) ?? {};
   if (state === "passed") {
-    return commit === undefined ? {} : { commit, diff: record!.review!.diff };
+    return commit === undefined ? {} : { commit };
   }
   if (unreviewed === undefined) {
     throw new ReasonedStoreError(
@@ -571,7 +571,7 @@ interface UnverifiedOutput extends Pick<
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
  * without a forge. In a project that sets `review` it also needs its review; see `requireReview`.
- * The finish records the released commit, and is refused when another review came in during the wait.
+ * The finish records the released commit, and is refused when the review no longer covers it after the wait.
  * A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
@@ -609,7 +609,8 @@ export async function workClose(
     throw new StoreError("successor-missing");
   }
   const done = status === "done" ? doneCommit(context.git, at.project, at.file.path) : null;
-  const { commit, diff, reason } = await requireReview(context, at, actor, unreviewed);
+  const review = (store: Store) => requireReview(context, at, actor, unreviewed, store);
+  const { commit, reason } = await withStore(context, review, { existingOnly: true });
   const released = commit ?? done;
   if (released !== null) {
     requirePushed(context.git, at.project, released);
@@ -629,11 +630,13 @@ export async function workClose(
   }
   const next = removalCommand(context.git, at.project, at.ref.id);
   const closed = withWorkWrite(context, (store) => {
-    const latest = diff === undefined ? undefined : readWorkRecord(store, at.ref)?.review;
-    if (latest !== undefined && (latest.verdict !== "pass" || latest.diff !== diff)) {
+    // A review or a commit may have come in during the CI wait.
+    if (review(store).commit !== commit) {
       throw new ReasonedStoreError(
         "review-required",
-        reasonLine(`another review was recorded meanwhile; run work show ${itemName(at)}`),
+        reasonLine(
+          `the reviewed release changed during the CI wait; run work close ${itemName(at)}`,
+        ),
       );
     }
     const written = finishWork(store, actor, {

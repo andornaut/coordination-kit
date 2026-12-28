@@ -63,6 +63,8 @@ export interface WorkReview {
   readonly head: string;
   /** The digest of the reviewed diff. */
   readonly diff: string;
+  /** The paths that the change touches, without the item's work file. */
+  readonly paths: readonly string[];
   readonly harness: string;
 }
 

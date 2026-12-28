@@ -418,8 +418,8 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 `{repository, id, session}`. A take from another session, a drop and `session.left` move the
 assignee to the record's `previous`. `work sync` shares `work.started` without the session.
 
-`work.reviewed` records `{repository, id, verdict, findings, base, head, diff, harness}`, where `diff` is a digest of the
-reviewed diff. A finding's text that has the shape of a secret is left out. The event stays while the item is open and moves with
+`work.reviewed` records `{repository, id, verdict, findings, base, head, diff, paths, harness}`, where `diff` is a digest of the
+reviewed diff and `paths` the files that it touches. A finding's text that has the shape of a secret is left out. The event stays while the item is open and moves with
 its project. `work sync` does not share it: on another machine the item is `review-required` until it is reviewed
 there, while a close on the machine that has the review is shared.
 

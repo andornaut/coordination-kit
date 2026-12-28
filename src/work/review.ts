@@ -12,13 +12,12 @@ import type { WorkRecord } from "../store/work-records/work.ts";
 import { doneCommit, type MainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
+import { MAX_FIELD, MAX_FINDINGS } from "./reviewer.ts";
 import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
 import { callerWorktree, worktreeFor } from "./worktree.ts";
 
 /** The longest diff that a reviewer gets, in characters. */
 const MAX_DIFF = 250_000;
-/** How many commits before the released one can be the start of a rebased change. */
-const MAX_COMMITS = 50;
 
 export interface ReviewItem {
   readonly project: Project;
@@ -35,6 +34,8 @@ interface Range {
 /** Local reads in the item's checkout; a Git failure is `project-git-failed`. */
 function reader(git: GitRunner, project: Project) {
   const checkout = projectCheckout(project);
+  const tip = (ref: string) => refTip(git, checkout, ref);
+  const main = tip(defaultBranchRef(project))!;
   const read = (...args: string[]): string => {
     try {
       return git(checkout, args);
@@ -42,10 +43,10 @@ function reader(git: GitRunner, project: Project) {
       throw projectGitFailed(error);
     }
   };
-  /** Whether COMMIT contains ANCESTOR; a commit this clone does not have contains nothing. */
-  const contains = (commit: string, ancestor: string): boolean => {
+  /** Whether Git confirms ARGS; it does not for a commit that this clone lacks. */
+  const holds = (...args: string[]): boolean => {
     try {
-      git(checkout, ["merge-base", "--is-ancestor", ancestor, commit]);
+      git(checkout, args);
       return true;
     } catch (error) {
       if (error instanceof GitError && error.status !== null) {
@@ -54,7 +55,19 @@ function reader(git: GitRunner, project: Project) {
       throw projectGitFailed(error);
     }
   };
-  return { contains, read, tip: (ref: string) => refTip(git, checkout, ref) };
+  const contains = (commit: string, ancestor: string) =>
+    holds("merge-base", "--is-ancestor", ancestor, commit);
+  /** The change of the branch that ends at HEAD, from where it left the default branch. */
+  const forkOf = (head: string): Range => ({ base: read("merge-base", main, head).trim(), head });
+  return { contains, forkOf, holds, main, read, tip };
+}
+
+/** The paths that a range changes, also the old one of a rename, without the item's work file. */
+function pathsOf(git: GitRunner, { file, project }: ReviewItem, { base, head }: Range): string[] {
+  return reader(git, project)
+    .read("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, head)
+    .split("\0")
+    .filter((path) => path !== "" && path !== file.path);
 }
 
 /** The diff of a range without the item's own work file, which holds its scope and outcome. */
@@ -85,62 +98,32 @@ function digestOf(diff: string): string {
 }
 
 /**
- * What the default branch has of a done item: the change ends at `head`, and `commit` is the first
- * commit there with all of it. That end is the commit that set the item to done, unless the item's
- * branch or the reviewed commit goes on from there and the later part, the fix, landed: as those
- * commits, or as one commit or as many with an equal diff, which a squash or a rebase leaves.
- */
-function released(
-  git: GitRunner,
-  item: ReviewItem,
-  reviewed: string,
-): { readonly commit: string; readonly head: string } {
-  const { contains, read, tip } = reader(git, item.project);
-  const main = tip(defaultBranchRef(item.project))!;
-  const done = doneCommit(git, item.project, item.file.path);
-  let head = done;
-  for (const later of [tip(`refs/heads/${item.id}`), reviewed]) {
-    if (later !== undefined && contains(later, head)) {
-      head = later;
-    }
-  }
-  if (contains(main, head)) {
-    return { commit: head, head };
-  }
-  const commits = (from: string, to: string) =>
-    read("rev-list", "--first-parent", "--reverse", `${from}..${to}`).split("\n").filter(Boolean);
-  const start = read("merge-base", main, head).trim();
-  const landed = [start, ...commits(start, main).slice(0, MAX_COMMITS)];
-  const digest = (base: string, end: string) => digestOf(diffOf(git, item, { base, head: end }));
-  const fix = digest(start, head);
-  const sizes = new Set([1, commits(start, head).length]);
-  const commit = landed.find((end, at) =>
-    [...sizes].some((size) => digest(landed[Math.max(0, at - size)]!, end) === fix),
-  );
-  return commit === undefined ? { commit: done, head: done } : { commit, head };
-}
-
-/**
- * The released commit when the reviewed diff is the released one: from some commit before the one
- * that set the item to done, to the end of the change. Another change between them, reviewed or
- * not, makes it differ.
+ * The first commit on the default branch, from the one that set the item to done, with the reviewed
+ * content at every path that the review records. Undefined without one, or while the item's branch
+ * holds a change that was not reviewed.
  */
 function coveredCommit(
   git: GitRunner,
   item: ReviewItem,
-  review: Pick<NonNullable<WorkRecord["review"]>, "base" | "head" | "diff">,
+  review: NonNullable<WorkRecord["review"]>,
 ): string | undefined {
-  const { contains, read } = reader(git, item.project);
-  const done = doneCommit(git, item.project, item.file.path);
-  const { commit, head } = released(git, item, review.head);
-  const limit = `--max-count=${MAX_COMMITS + 1}`;
-  const before = read("rev-list", "--first-parent", limit, done).trim().split("\n").slice(1);
-  const reviewed = review.base !== done && contains(done, review.base) ? [review.base] : [];
-  return [...reviewed, ...before].some(
-    (base) => digestOf(diffOf(git, item, { base, head })) === review.diff,
-  )
-    ? commit
-    : undefined;
+  const { file, id, project } = item;
+  const { contains, forkOf, holds, main, read, tip } = reader(git, project);
+  const branch = tip(`refs/heads/${id}`);
+  if (
+    branch !== undefined &&
+    !contains(review.head, branch) &&
+    digestOf(diffOf(git, item, forkOf(branch))) !== review.diff
+  ) {
+    return undefined;
+  }
+  // Only a commit that changes one of the paths can be the first; the done commit changes the file.
+  const since = [main, `^${doneCommit(git, project, file.path)}^@`, "--", file.path];
+  const walk = ["--literal-pathspecs", "rev-list", "--first-parent", "--reverse"];
+  const same = ["--literal-pathspecs", "diff-tree", "-r", "--quiet", review.head];
+  return read(...walk, ...since, ...review.paths)
+    .split("\n")
+    .find((commit) => commit !== "" && holds(...same, commit, "--", ...review.paths));
 }
 
 /** Why an item in each state but `passed` still waits for a review. */
@@ -148,8 +131,8 @@ export const REVIEW_NEEDS = {
   "changes-required": "the last review requires changes",
   missing: "no review is recorded here",
   outdated:
-    "the released change is not the one that passed review; land the item's branch, or delete it " +
-    "once it landed",
+    "the default branch lacks the content that passed review, or the item's branch has more; land " +
+    "the branch, or delete it once it landed",
 } as const;
 type ReviewState = keyof typeof REVIEW_NEEDS | "passed";
 
@@ -193,53 +176,41 @@ function startOf(git: GitRunner, { file, project }: ReviewItem, main: string): s
 }
 
 /**
- * The change to review. Before the item lands: from the merge base with the default branch to the
- * item's branch, else to the caller's HEAD. After: from before the item's work file to the commit
- * that set it to done, or to the item's branch when that goes on after it. A fix may have landed
- * without the branch, so a further review of it reads to the end of the default branch.
- * `prompts` is the commit whose prompt applies, which the change cannot rewrite.
+ * The change to review: the item's branch, else before done the caller's HEAD, when the default
+ * branch lacks it. Else what landed from before the item's work file to the commit that set it to
+ * done, or after an earlier review to the end of the default branch, which may have the fix.
  */
-function rangeOf(
-  { cwd, git }: WorkContext,
-  item: ReviewItem,
-  review: WorkRecord["review"],
-): { readonly range: Range; readonly prompts: string } {
+function rangeOf({ cwd, git }: WorkContext, item: ReviewItem, review: WorkRecord["review"]): Range {
   const { file, id, project } = item;
-  const { contains, read, tip } = reader(git, project);
-  const main = tip(defaultBranchRef(project))!;
+  const { contains, forkOf, main, read, tip } = reader(git, project);
   const branch = tip(`refs/heads/${id}`);
-  if (file.status === "done") {
-    const done = doneCommit(git, project, file.path);
-    const own = branch !== undefined && contains(branch, done) ? branch : done;
-    const again =
-      review !== undefined && (review.verdict !== "pass" || contains(review.head, done));
-    const base = startOf(git, item, main);
-    return { prompts: base, range: { base, head: again && contains(main, own) ? main : own } };
+  if (branch !== undefined && !contains(main, branch)) {
+    return forkOf(branch);
   }
-  const top = worktreeFor(callerWorktree({ cwd, git }), projectCheckout(project));
-  const open = [branch, read("-C", top, "rev-parse", "HEAD").trim()].find(
-    (commit) => commit !== undefined && !contains(main, commit),
-  );
-  if (open === undefined) {
-    const base = startOf(git, item, main);
-    return { prompts: base, range: { base, head: main } };
+  if (file.status !== "done") {
+    const top = worktreeFor(callerWorktree({ cwd, git }), projectCheckout(project));
+    const head = read("-C", top, "rev-parse", "HEAD").trim();
+    if (!contains(main, head)) {
+      return forkOf(head);
+    }
   }
+  const landed = file.status === "done" && review === undefined;
   return {
-    prompts: main,
-    range: { base: read("merge-base", main, open).trim(), head: open },
+    base: startOf(git, item, main),
+    head: landed ? doneCommit(git, project, file.path) : main,
   };
 }
 
 /**
  * What the reviewer looks for: the project's file, else the user's, else the kit's text. The
- * project's must be on its default branch and is read from the commit `prompts`; when that one is
- * older than the file, the kit's text applies.
+ * project's must be on its default branch, but is read from the commit BASE before the change, which
+ * the change cannot rewrite; when that one is older than the file, the kit's text applies.
  */
 function guidance(
   { git, layout }: WorkContext,
   project: Project,
   user: UserConfig,
-  prompts: string,
+  base: string,
 ): string {
   const own = layout.config.projects[project.id]!.review!.prompt;
   const path = own ?? user.review?.prompt;
@@ -255,7 +226,7 @@ function guidance(
       own === undefined
         ? readFileSync(file, "utf8")
         : blobAt(git, checkout, refTip(git, checkout, defaultBranchRef(project))!, own);
-    applies = own === undefined ? text : blobAt(git, checkout, prompts, own);
+    applies = own === undefined ? text : blobAt(git, checkout, base, own);
   } catch {
     text = undefined;
   }
@@ -269,7 +240,7 @@ function guidance(
   return applies == null || applies.trim() === "" ? REVIEW_INSTRUCTIONS : applies;
 }
 
-/** The range to review with its diff, its digest and the prompt of the reviewer. */
+/** The range to review with its paths, the digest of its diff and the prompt of the reviewer. */
 export function reviewRequest(
   context: WorkContext,
   item: ReviewItem,
@@ -277,7 +248,7 @@ export function reviewRequest(
   user: UserConfig,
 ) {
   const { git } = context;
-  const { prompts, range } = rangeOf(context, item, record?.review);
+  const range = rangeOf(context, item, record?.review);
   const { base, head } = range;
   const diff = diffOf(git, item, range);
   const between = `${base.slice(0, 12)}..${head.slice(0, 12)}`;
@@ -312,14 +283,15 @@ export function reviewRequest(
     "shows only as binary, and that should be text, is a blocking finding.",
     "Give the verdict changes-required exactly when a finding is blocking, else pass.",
     "Report each finding with a stable id that names its cause, its severity, its location as",
-    "path:line, the condition, what was expected and the actual consequence.",
+    "path:line, the condition, what was expected and the actual consequence. Report at most",
+    `${MAX_FINDINGS} findings, with at most ${MAX_FIELD} characters in each field.`,
     "",
-    guidance(context, item.project, user, prompts),
+    guidance(context, item.project, user, base),
     section("scope", item.file.text),
     ...(record?.review === undefined || record.review.findings.length === 0
       ? []
       : [section("open findings of the previous review", JSON.stringify(record.review.findings))]),
     section("diff", diff),
   ].join("\n");
-  return { digest: digestOf(diff), prompt, range };
+  return { change: { ...range, diff: digestOf(diff), paths: pathsOf(git, item, range) }, prompt };
 }

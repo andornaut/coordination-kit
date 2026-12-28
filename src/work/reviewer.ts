@@ -17,8 +17,8 @@ import type { Finding, WorkReview } from "../store/work-records/work.ts";
 import { errorText, failureReason } from "./failure.ts";
 
 const REVIEW_TIMEOUT_MS = 15 * 60_000;
-const MAX_FINDINGS = 50;
-const MAX_FIELD = 4000;
+export const MAX_FINDINGS = 50;
+export const MAX_FIELD = 4000;
 const FIELDS = ["id", "location", "condition", "expected", "actual"] as const;
 
 type ReviewConfig = Omit<ReviewSettings, "harness"> & Required<Pick<ReviewSettings, "harness">>;
@@ -149,8 +149,12 @@ function findingOf(value: unknown): Finding | undefined {
     return undefined;
   }
   const texts = FIELDS.map((field) => [field, value[field]] as const);
-  if (!texts.every(([, text]) => typeof text === "string" && text.length <= MAX_FIELD)) {
+  if (!texts.every(([, text]) => typeof text === "string")) {
     return undefined;
+  }
+  const long = texts.find(([, text]) => (text as string).length > MAX_FIELD);
+  if (long !== undefined) {
+    throw failed(`the ${long[0]} of a finding has more than ${MAX_FIELD} characters`);
   }
   // A finding may quote a secret of the diff, which the store must not keep.
   const safe = texts.map(([field, text]) => [
@@ -175,15 +179,14 @@ export function runReviewer(
   if (!isRecord(report) || !Array.isArray(report.findings)) {
     throw invalid;
   }
+  if (report.findings.length > MAX_FINDINGS) {
+    throw failed(`the report has more than ${MAX_FINDINGS} findings`);
+  }
   const findings = report.findings.map(findingOf).filter((finding) => finding !== undefined);
   const verdict = findings.some(({ severity }) => severity === "blocking")
     ? "changes-required"
     : "pass";
-  if (
-    findings.length !== report.findings.length ||
-    findings.length > MAX_FINDINGS ||
-    report.verdict !== verdict
-  ) {
+  if (findings.length !== report.findings.length || report.verdict !== verdict) {
     throw invalid;
   }
   return { findings, verdict };

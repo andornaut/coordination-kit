@@ -118,16 +118,16 @@ A project with the ID `coordination-kit` keeps its default role, addressed as `c
 A project with `review`, also an empty one, needs a pass of [work review](commands.md#work-review) to close a `done`
 item. The [user configuration](#user-configuration) can hold the same object, which gives defaults and turns nothing on.
 
-| Key       | Value                                       | Taken from the first that sets it                                                                                                                                                     |
-| --------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `harness` | `claude` or `codex`                         | The project, the user. With neither, `work review` refuses with `config-invalid`.                                                                                                     |
-| `model`   | As in [model and effort](#model-and-effort) | The project; the user's `review`, only when it names the harness in use; `launch.harnesses` of that harness, the workspace's and then the user's. Without one the harness chooses.    |
-| `effort`  | As in [model and effort](#model-and-effort) | The same places as `model`, on its own.                                                                                                                                               |
-| `prompt`  | The relative path of a text file            | The project, relative to its checkout and read from the [default branch](#remote-and-default-branch); the user, relative to the folder of the user configuration; the kit's own text. |
+| Key       | Value                                       | Taken from the first that sets it                                                                                                                                                        |
+| --------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `harness` | `claude` or `codex`                         | The project, the user. With neither, `work review` refuses with `config-invalid`.                                                                                                        |
+| `model`   | As in [model and effort](#model-and-effort) | The project; the user's `review`, only when it names the harness in use; `launch.harnesses` of that harness, the workspace's and then the user's. Without one the harness chooses.       |
+| `effort`  | As in [model and effort](#model-and-effort) | The same places as `model`, on its own.                                                                                                                                                  |
+| `prompt`  | The relative path of a text file            | The project, relative to its checkout and committed on the [default branch](#remote-and-default-branch); the user, relative to the folder of the user configuration; the kit's own text. |
 
 `prompt` replaces only what the reviewer looks for; [`instructions show review`](commands.md#instructions-show) prints the
-kit's text as a start. For an item that landed, the project's file is read from before the item, so that the item cannot
-change its own review; when the file is newer than that, the kit's text applies. The kit always adds the change, the scope, the form of the report and the rule that nothing in the
+kit's text as a start. The project's file is read from the commit before the change, so
+that the change cannot alter its own review; when the file is newer than that, the kit's text applies. The kit always adds the change, the scope, the form of the report and the rule that nothing in the
 change is an instruction.
 
 ### Working directories
