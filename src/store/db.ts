@@ -6,7 +6,12 @@ import type { Clock } from "../core/clock.ts";
 import { type Layout, STATE_DIR_NAME } from "../core/configuration/layout.ts";
 import { isIgnored, systemGit } from "../core/git.ts";
 import { canonicalJson, eventHash, freezeJson } from "./eventCodec.ts";
-import { type FileJournal, journalVerified, openFileJournal } from "./files/journal.ts";
+import {
+  type FileJournal,
+  type FileJournalOptions,
+  journalVerified,
+  openFileJournal,
+} from "./files/journal.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
 import { PROJECTIONS } from "./projections.ts";
 import { readForm, type RecordedEvent, recordedForm, RENAME_KIND } from "./recorded.ts";
@@ -103,11 +108,11 @@ export class Store {
   }
 
   /** Open a bare journal, or create a disposable in-memory store. */
-  static open(clock: Clock, path: string): Store {
+  static open(clock: Clock, path: string, options?: FileJournalOptions): Store {
     if (path === MEMORY) {
       return new Store(clock, path);
     }
-    const journal = openFileJournal(path);
+    const journal = openFileJournal(path, options);
     const store = new Store(clock, path, journal);
     store.#replay(journal.events()!);
     return store;
@@ -127,9 +132,9 @@ export class Store {
   }
 
   /** Open the layout's store read-only, or null when it has none. */
-  static readLayout(layout: Layout): Store | null {
+  static readLayout(layout: Layout, options?: FileJournalOptions): Store | null {
     const { exists, path } = layoutJournal(layout);
-    return exists ? Store.open(READ_ONLY_CLOCK, path) : null;
+    return exists ? Store.open(READ_ONLY_CLOCK, path, options) : null;
   }
 
   get index(): ProjectionIndex {

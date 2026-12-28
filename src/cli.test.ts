@@ -45,7 +45,8 @@ describe("dispatcher", () => {
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
     // The commands that a harness runs are listed apart from the topics.
     expect(help.out).toContain(
-      "Run by harnesses, not by hand:\n  session observe, session end, wake next, harness extension",
+      "Run by harnesses and the shell, not by hand:\n" +
+        "  session observe, session end, wake next, harness extension, completion suggest",
     );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());
@@ -383,6 +384,23 @@ describe("pinned CLI", () => {
     const pinned = install(there, '{"type":"module"}');
     expect(select(root, calling(root), ["status", "depot"])).toBe(realpathSync(pinned));
     expect(select(root, calling(root), ["status"])).toBeUndefined();
+  });
+
+  it("completes with the copy of the workspace, also of a root among the words", () => {
+    const { base, root } = makeFixture();
+    const entry = calling(root);
+    const pinned = realpathSync(install(root, '{"type":"module"}'));
+    const suggest = ["completion", "suggest", "--"];
+    const from = (...words: string[]) =>
+      pinnedCli({ cwd: base, entry, env: {} }, [...suggest, ...words]);
+    expect(select(root, entry, [...suggest, "status", ""])).toBe(pinned);
+    expect(from("status", "")).toBeUndefined();
+    expect(from("--root", root, "status", "")).toBe(pinned);
+    expect(from("status", `--root=${root}`, "")).toBe(pinned);
+    // The word to complete is no root yet.
+    expect(from("status", `--root=${root}`)).toBeUndefined();
+    // The script belongs to no workspace.
+    expect(select(root, entry, ["completion", "bash"])).toBeUndefined();
   });
 
   it("refuses a missing pinned or calling dist/cli.js", () => {

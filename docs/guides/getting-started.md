@@ -70,6 +70,24 @@ It runs [the version that the workspace pins](../reference/commands.md#root). Th
 `coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents get their exact
 command when they start or join.
 
+### Complete commands in bash
+
+With the release [on `PATH`](#install-on-path), add this line to `~/.bashrc`:
+
+```sh
+eval "$(coordination-kit completion bash)"
+```
+
+With the `bash-completion` package,
+a file that bash loads at the first Tab does the same without a delay at the start of each shell:
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+coordination-kit completion bash > ~/.local/share/bash-completion/completions/coordination-kit
+```
+
+Tab then completes commands, options, projects, addresses, work items, messages and questions.
+
 ### Run the wake service
 
 One [wake service](../reference/service.md) per user wakes the Claude, Pi and Pi Roam sessions of every workspace. With

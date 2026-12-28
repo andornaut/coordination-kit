@@ -36,7 +36,7 @@ export interface FileJournal {
   withWriter<T>(run: (writer: JournalWriter) => T): T;
 }
 
-interface FileJournalOptions {
+export interface FileJournalOptions {
   /** Fail with journal-busy after waiting this many seconds for the lock. Defaults to 5. */
   readonly lockTimeoutSeconds?: number;
 }

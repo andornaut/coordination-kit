@@ -1,0 +1,443 @@
+// `completion bash` and `completion suggest`: what a person can type next. Commands, options and
+// fixed values come from SPECS; a placeholder says which names of the workspace its value takes.
+// It only reads, and a failure gives no suggestions.
+import { homedir } from "node:os";
+
+import { parseAddress, resolveRecipient } from "../core/address.ts";
+import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
+import type { CommandSpec } from "../core/cli/usage.ts";
+import { isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
+import { type Layout, loadLayout, roleAddresses } from "../core/configuration/layout.ts";
+import { realpathIfExists } from "../core/files/durable.ts";
+import { type GitRunner, localGit } from "../core/git.ts";
+import { WORK_ID } from "../core/ids.ts";
+import { Store } from "../store/db.ts";
+import { listQuestions } from "../store/decisions/questions.ts";
+import { messageRows } from "../store/messages/messages.ts";
+import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
+import { committedWorkFiles, isOpen } from "../work/committed.ts";
+import { listProjects, type Project, projectAt } from "../work/projects.ts";
+import { parseFrontMatter } from "../workfiles/files.ts";
+import { workOwner } from "../workfiles/owner.ts";
+import { fail, parseOptions } from "./args.ts";
+import { BASH_SCRIPT, FILES } from "./completionScript.ts";
+import { RELAY_HARNESSES } from "./harness/extension.ts";
+import { NAMES } from "./instructions.ts";
+import { NAMES_PROJECT, rootNamed } from "./namedWorkspace.ts";
+import { type Command, commandOf, COMMANDS, NOT_BY_HAND, SPECS, valueOf } from "./spec.ts";
+
+/** The global options, each with the placeholder of its value, or null for a flag. */
+export const GLOBALS: Readonly<Record<string, string | null>> = {
+  format: "text|json",
+  help: null,
+  root: "DIR",
+  version: null,
+};
+
+/** Where the names that a value takes are looked up. */
+interface Lookup {
+  readonly io: Io;
+  /** The workspace that the command would use. */
+  readonly root: string;
+  /** Whether the value can name another workspace of the user. */
+  readonly elsewhere: boolean;
+  /** The value typed so far. */
+  readonly word: string;
+  /** The positional arguments before it. */
+  readonly typed: readonly string[];
+}
+
+type Source = (lookup: Lookup) => readonly string[];
+
+const nothing: Source = () => [];
+const files: Source = () => [FILES];
+
+/** The layouts of the workspaces whose names a value takes, without those that cannot be read. */
+function layouts({ elsewhere, root }: Pick<Lookup, "elsewhere" | "root">): Layout[] {
+  const own = realpathIfExists(root) ?? root;
+  return [...new Set([own, ...(elsewhere ? workspaceRoots() : [])])].flatMap((each) => {
+    try {
+      return [loadLayout(each)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+const projectIds: Source = (lookup) =>
+  layouts(lookup).flatMap(({ config }) => Object.keys(config.projects));
+const addresses: Source = (lookup) =>
+  layouts(lookup).flatMap(({ config }) => [
+    ...new Set([...Object.keys(config.projects), ...roleAddresses(config)]),
+  ]);
+const roles: Source = (lookup) => addresses(lookup).filter((address) => address.includes("/"));
+
+/** What `read` finds in the store of the command's workspace. It waits for no command that writes there. */
+function stored(root: string, read: (store: Store) => readonly string[]): readonly string[] {
+  const store = Store.readLayout(loadLayout(root), { lockTimeoutSeconds: 0 });
+  try {
+    return store === null ? [] : read(store);
+  } finally {
+    store?.close();
+  }
+}
+
+/** The IDs of the items of `project` whose work file is open, of `owner` alone if given. */
+function openItems(git: GitRunner, project: Project, owner?: string): string[] {
+  if (project.checkout === null) {
+    return [];
+  }
+  try {
+    return [...committedWorkFiles(git, project)]
+      .filter(([id, text]) => {
+        const fields = parseFrontMatter(text)?.fields ?? {};
+        return (
+          WORK_ID.test(id) &&
+          typeof fields.status === "string" &&
+          isOpen(fields.status) &&
+          (owner === undefined || workOwner(project, fields) === owner)
+        );
+      })
+      .map(([id]) => id);
+  } catch {
+    return [];
+  }
+}
+
+/** The open items of the project `id` of a workspace, without a look at its other projects. */
+function itemsOfProject(io: Io, layout: Layout, id: string, owner?: string): string[] {
+  const { config } = layout;
+  const entry = Object.hasOwn(config.projects, id) ? config.projects[id] : undefined;
+  const git = localGit(io.env);
+  return entry === undefined
+    ? []
+    : listProjects(git, { ...layout, config: { ...config, projects: { [id]: entry } } }).flatMap(
+        (project) => openItems(git, project, owner),
+      );
+}
+
+const qualified = (project: string) => (id: string) => `${project}:${id}`;
+
+/**
+ * The open items: the ID alone in the project of the working directory, and PROJECT:ID in the others
+ * of the workspace. Another workspace gives `PROJECT:`, and its items once the word names the project.
+ */
+const workItems: Source = (lookup) => {
+  const { elsewhere, io, root, word } = lookup;
+  if (word.includes(":")) {
+    const named = word.split(":")[0]!;
+    const layout = layouts(lookup).find(({ config }) => Object.hasOwn(config.projects, named));
+    return layout === undefined ? [] : itemsOfProject(io, layout, named).map(qualified(named));
+  }
+  const [layout] = layouts({ elsewhere: false, root });
+  const others = elsewhere ? layouts(lookup).filter((each) => each.root !== layout?.root) : [];
+  const git = localGit(io.env);
+  const projects = layout === undefined ? [] : listProjects(git, layout);
+  const own = projectAt(git, projects, io.cwd) ?? (projects.length === 1 ? projects[0] : undefined);
+  return [
+    ...projects.flatMap((project) => {
+      const ids = openItems(git, project);
+      return project === own ? ids : ids.map(qualified(project.id));
+    }),
+    ...others.flatMap(({ config }) => Object.keys(config.projects).map((id) => `${id}:`)),
+  ];
+};
+
+/** The open items that `session start ADDRESS --work` accepts: those of the one role of ADDRESS. */
+const roleItems: Source = ({ io, root, typed: [address], word }) => {
+  if (address === undefined) {
+    return [];
+  }
+  const layout = loadLayout(root);
+  const { project } = parseAddress(address);
+  const owner = resolveRecipient(layout.config.projects, address);
+  const ids = itemsOfProject(io, layout, project, owner);
+  return word.includes(":") ? ids.map(qualified(project)) : ids;
+};
+
+/**
+ * What each placeholder of SPECS takes. A key with a topic is for that topic only, and one in
+ * brackets for an optional argument only. A placeholder such as `open|closed` lists its own values.
+ */
+const SOURCES: Readonly<Record<string, Source>> = {
+  "%ID": nothing,
+  ADDRESS: addresses,
+  // The items follow once a project is typed, so that they do not hide the addresses. An item of
+  // another workspace is refused.
+  "ADDRESS|PROJECT:WORK_ID": (lookup) =>
+    lookup.word.includes(":") ? workItems({ ...lookup, elsewhere: false }) : addresses(lookup),
+  DATE: nothing,
+  DIR: files,
+  DURATION: nothing,
+  FILE: files,
+  ID: nothing,
+  "ID=local|published": (lookup) =>
+    workItems(lookup).flatMap((id) => [`${id}=local`, `${id}=published`]),
+  IDS: nothing,
+  KEY: nothing,
+  "KIND:ID": nothing,
+  LABEL: nothing,
+  MODEL: nothing,
+  N: nothing,
+  NAME: nothing,
+  NEW: nothing,
+  PATH: files,
+  PID: nothing,
+  PROJECT: projectIds,
+  "PROJECT/NEW": (lookup) => projectIds(lookup).map((id) => `${id}/`),
+  "PROJECT/OLD": roles,
+  "PROJECT/ROLE": roles,
+  REASON: nothing,
+  REF: nothing,
+  ROLE: nothing,
+  SHORT: nothing,
+  TEXT: nothing,
+  WORD: nothing,
+  WORK: workItems,
+  "[PROJECT:]WORK_ID": workItems,
+  // The ID of a new item, which only its project is known of.
+  "[WORK]": (lookup) => projectIds(lookup).map((id) => `${id}:`),
+  "harness HARNESS": () => RELAY_HARNESSES,
+  "instructions NAME": () => NAMES,
+  "msg ID": ({ root }) =>
+    stored(root, (store) =>
+      messageRows(store, null, OPEN_MESSAGE_STATES).map(({ id }) => id as string),
+    ),
+  "question ID": ({ root }) =>
+    stored(root, (store) => listQuestions(store, { states: ["pending"] }).map(({ id }) => id)),
+  // The ID of a new question.
+  "question [ID]": nothing,
+  "session [PROJECT:]WORK_ID": roleItems,
+};
+
+/** The values that `placeholder` takes in `command`, or undefined when nothing decides them. */
+export function sourceOf(command: Command | null, placeholder: string): Source | undefined {
+  if (/^[a-z][a-z-]*(?:\|[a-z][a-z-]*)+$/u.test(placeholder)) {
+    return () => placeholder.split("|");
+  }
+  const one = placeholder.replace("...", "");
+  const topic = command?.split(" ")[0];
+  return [one, one.replace(/^\[([^\]]*)\]$/u, "$1")]
+    .flatMap((name) => [SOURCES[`${topic} ${name}`], SOURCES[name]])
+    .find((source) => source !== undefined);
+}
+
+/** The positional arguments of a form, as its help shows them. */
+export function positionalsOf(form: readonly string[]): string[] {
+  return form.flatMap((token) =>
+    token === "id" ? ["ID"] : token === "id?" ? ["[ID]"] : /^\[?[A-Z]/u.test(token) ? [token] : [],
+  );
+}
+
+/** The options of a form, with those that exclude each other in one group. */
+function optionsOf(form: readonly string[]): string[][] {
+  return form
+    .filter((token) => /^[a-z]/u.test(token) && !/^id\??$/u.test(token))
+    .map((token) =>
+      token
+        .replace("?", "")
+        .split("|")
+        .map((name) => name.split("=")[0]!),
+    );
+}
+
+interface Arguments {
+  /** The options given, by name, with the last value of each. */
+  readonly given: ReadonlyMap<string, string | undefined>;
+  /** The option whose value the next word is. */
+  readonly pending: string | undefined;
+  /** Whether `--` ended the options. */
+  readonly ended: boolean;
+  readonly rest: readonly string[];
+}
+
+/**
+ * Take the options of `args` for which `takesValue` answers, true for one with a value; the others
+ * stay in `rest`, as does `--`.
+ */
+function takeOptions(
+  args: readonly string[],
+  takesValue: (name: string) => boolean | undefined,
+): Arguments {
+  const given = new Map<string, string | undefined>();
+  const rest: string[] = [];
+  let pending: string | undefined;
+  let ended = false;
+  for (const arg of args) {
+    const [, name = "", value] = /^--([a-z-]+)(?:=(.*))?$/su.exec(arg) ?? [];
+    const takes = ended ? undefined : takesValue(name);
+    if (pending !== undefined) {
+      given.set(pending, arg);
+      pending = undefined;
+    } else if (takes === undefined) {
+      ended ||= arg === "--";
+      rest.push(arg);
+    } else {
+      given.set(name, value);
+      pending = takes && value === undefined ? name : undefined;
+    }
+  }
+  return { ended, given, pending, rest };
+}
+
+const takeGlobals = (words: readonly string[]): Arguments =>
+  takeOptions(words, (name) => (Object.hasOwn(GLOBALS, name) ? GLOBALS[name] !== null : undefined));
+
+/** The words after `completion suggest --`, or undefined for other arguments. */
+function wordsOf(args: readonly string[]): readonly string[] | undefined {
+  return args[0] === "completion" && args[1] === "suggest" && args[2] === "--"
+    ? args.slice(3)
+    : undefined;
+}
+
+/** The `--root` among the words that the arguments of `completion suggest` complete. */
+export function typedRoot(args: readonly string[]): string | undefined {
+  return takeGlobals(wordsOf(args)?.slice(0, -1) ?? [])
+    .given.get("root")
+    ?.replace(/^~(?=\/|$)/u, homedir);
+}
+
+/** The command words that can follow `words`. */
+function nextWords(words: readonly string[]): string[] {
+  const next = COMMANDS.filter((command) => !NOT_BY_HAND.includes(command))
+    .map((command) => command.split(" "))
+    .filter((path) => words.every((word, index) => word === path[index]))
+    .flatMap((path) => path[words.length] ?? []);
+  return [...new Set(next)];
+}
+
+/** What can follow `words`, of which the last is the word to complete. */
+export function suggestions(io: Io, root: string, words: readonly string[]): string[] {
+  const word = words.at(-1) ?? "";
+  const globals = takeGlobals(words.slice(0, -1));
+  const found = commandOf(globals.rest);
+  const spec: CommandSpec =
+    found === undefined ? { forms: [], options: {}, summary: "" } : SPECS[found.command];
+  const { ended, given, pending, rest } = takeOptions(found?.rest ?? globals.rest, (name) =>
+    name !== "id" && Object.hasOwn(spec.options, name)
+      ? spec.options[name]!.type === "string"
+      : undefined,
+  );
+  const typed = rest.filter((arg) => arg !== "--");
+
+  const matching = (values: readonly string[], prefix = ""): string[] =>
+    values
+      .map((value) => (value === FILES ? value : `${prefix}${value}`))
+      .filter((value) => value === FILES || value.startsWith(word));
+  // As in the command, the first positional argument selects the workspace unless one was given. A
+  // configuration that cannot be read may have any project, so the command then stays there.
+  const free = io.rootGiven !== true && !isUnreadable(root);
+  const values = (placeholder: string, elsewhere: boolean, prefix = ""): string[] =>
+    matching(
+      sourceOf(
+        found?.command ?? null,
+        placeholder,
+      )?.({
+        elsewhere: free && elsewhere,
+        io,
+        root: free && typed.length > 0 ? rootNamed(root, spec, typed.slice(0, 1)) : root,
+        typed,
+        word: word.slice(prefix.length),
+      }) ?? [],
+      prefix,
+    );
+  // `msg send` stays in its workspace with a declared sender or a linked item.
+  const sends =
+    found?.command === "msg send" &&
+    !given.has("from") &&
+    given.get("link")?.startsWith("work:") !== true;
+  /** The values of an option, or nothing for one that takes none. */
+  const optionValues = (name: string, prefix?: string): string[] => {
+    const placeholder = Object.hasOwn(GLOBALS, name)
+      ? GLOBALS[name]
+      : spec.options[name]?.type === "string"
+        ? valueOf(spec, name)
+        : null;
+    return placeholder == null ? [] : values(placeholder, sends && name === "to", prefix);
+  };
+
+  const awaited = globals.pending ?? pending;
+  if (awaited !== undefined) {
+    return optionValues(awaited);
+  }
+  const [prefix, name] = /^--([a-z-]+)=/u.exec(word) ?? [];
+  if (!ended && name !== undefined) {
+    return optionValues(name, prefix);
+  }
+
+  // The forms that take what is typed so far.
+  const forms = spec.forms.filter((form) => {
+    const options = optionsOf(form).flat();
+    const positionals = positionalsOf(form);
+    return (
+      [...given.keys()].every((option) => options.includes(option)) &&
+      (typed.length <= positionals.length || positionals.at(-1)?.includes("...") === true)
+    );
+  });
+  const options = new Set(
+    forms
+      .flatMap(optionsOf)
+      .filter((group) =>
+        group.every((option) => !given.has(option) || spec.options[option]!.multiple === true),
+      )
+      .flat()
+      .map((option) => `--${option}`),
+  );
+  if (!ended && word.startsWith("-")) {
+    const unused = Object.keys(GLOBALS).filter((option) => !globals.given.has(option));
+    return matching([...options, ...unused.map((option) => `--${option}`)]);
+  }
+  if (found === undefined) {
+    const [first] = globals.rest;
+    return matching(
+      first === "help"
+        ? nextWords(globals.rest.slice(1))
+        : [...nextWords(globals.rest), ...(first === undefined ? ["help"] : [])],
+    );
+  }
+  const placeholders = new Set(
+    forms.flatMap((form) => {
+      const positionals = positionalsOf(form);
+      return positionals[Math.min(typed.length, positionals.length - 1)] ?? [];
+    }),
+  );
+  const names = [...placeholders]
+    .flatMap((placeholder) =>
+      values(placeholder, typed.length === 0 && NAMES_PROJECT.test(placeholder)),
+    )
+    .filter((value) => !typed.includes(value));
+  return names.length === 0 && word === "" && !ended ? [...options] : [...new Set(names)];
+}
+
+export const completionBash: Handler = (io, _root, args) => {
+  try {
+    parseOptions(SPECS["completion bash"].options, args);
+    io.out(BASH_SCRIPT);
+    return EXIT_OK;
+  } catch (error) {
+    return fail(io, error, "completion bash");
+  }
+};
+
+/** `completion suggest -- WORD...`. A failed lookup gives no suggestions and no message. */
+export const completionSuggest: Handler = (io, root, args) => {
+  let words;
+  try {
+    // The words can be blank, which `parseOptions` refuses.
+    const end = args.indexOf("--");
+    parseOptions(SPECS["completion suggest"].options, end < 0 ? args : args.slice(0, end));
+    words = end < 0 ? [] : args.slice(end + 1);
+  } catch (error) {
+    return fail(io, error, "completion suggest");
+  }
+  try {
+    io.out(
+      suggestions(io, root, words)
+        .map((line) => `${line}\n`)
+        .join(""),
+    );
+  } catch {
+    // Nothing prints at the prompt.
+  }
+  return EXIT_OK;
+};

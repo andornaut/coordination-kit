@@ -84,7 +84,7 @@ export function projectNowhere(code: string, project: string): ReasonedStoreErro
 }
 
 /** A positional argument that starts with a project ID, alone or before `/ROLE` or `:WORK_ID`. */
-const NAMES_PROJECT = /^\[?(?:ADDRESS|PROJECT|WORK)\b/u;
+export const NAMES_PROJECT = /^\[?(?:ADDRESS|PROJECT|WORK)\b/u;
 
 /** The project that the first positional argument of a command names, or null. */
 function namedProject({ forms, options }: CommandSpec, args: readonly string[]): string | null {

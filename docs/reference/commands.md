@@ -44,6 +44,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`wake pause`](#wake-pause), [`resume`](#wake-resume)                                                   | Hold back and release wakes                                        |
 | [`wake next`](#wake-next)                                                                               | Run by the wake service for a session                              |
 | [`service show`](#service-show), [`unit`](#service-unit), [`run`](#service-run)                         | Check, install and run the wake service                            |
+| [`completion bash`](#completion-bash), [`suggest`](#completion-suggest)                                 | Print the script for bash, and what it asks for on each Tab        |
 | [`harness extension`](#harness-extension)                                                               | Prints the path of the Pi extension or Pi Roam plugin              |
 
 ### Global options
@@ -87,8 +88,8 @@ configured [path](configuration.md#projects-and-roles) under the root.
 
 When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
-that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands and
-[`instructions show setup`](#instructions-show) always run the copy that was called.
+that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands,
+[`completion bash`](#completion-bash) and [`instructions show setup`](#instructions-show) always run the copy that was called.
 
 ### Identity
 
@@ -169,7 +170,7 @@ indented block for a body, with control characters escaped. The wording may chan
 
 With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
-ignore `--format`: [wake next](#wake-next), [service unit](#service-unit) and
+ignore `--format`: [wake next](#wake-next), [service unit](#service-unit), [completion](#completion) and
 [harness extension](#harness-extension).
 
 A report's `problems` and `warnings` are lists of `{code, message, path?, line?, subject?}`: `subject` is what
@@ -1273,6 +1274,41 @@ coordination-kit service run
 
 Runs the service in the foreground until SIGTERM or SIGINT, and logs to stderr. While another one runs it refuses with
 `service-running`.
+
+## Completion
+
+### completion bash
+
+```text
+coordination-kit completion bash
+```
+
+Prints the script that completes `coordination-kit` in bash 3.2 or later, and writes no file.
+[Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The script holds no
+command names, so an update of the kit needs no new one: on each Tab it runs `completion suggest` with the kit that is
+typed, which hands over to [the version that the workspace pins](#root). A version without that command suggests nothing.
+
+### completion suggest
+
+```text
+coordination-kit completion suggest [WORD...]
+```
+
+The script runs it as `completion suggest -- WORD...`, with the words before the cursor, of which the last, possibly empty, is
+the one to complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file name goes, which
+bash completes. One that ends with `/` or `:` goes on after it.
+
+- Commands, options and fixed values are those of the help. The commands that the help lists as not run by hand are left out.
+- Projects and addresses are those of every workspace that the user has used, wherever the command finds
+  [the workspace of a project](#root). The first argument selects the workspace for the rest of the line.
+- `WORK` is an open item: its ID in the project of the working directory, and `PROJECT:ID` in the others of the workspace.
+  Another workspace gives `PROJECT:`, and its items once that is typed. `session start ADDRESS --work` takes only the items of
+  that role. An item whose work file says `done` is not open, also before `work close`.
+- Message IDs are those of open messages, and question IDs those of pending questions, of the workspace that the command uses.
+- `--root`, also among the words, or `COORDINATION_KIT_ROOT` limits all of them to that workspace.
+
+It only reads: it records no delivery and no use of a workspace, asks neither the wake service nor a Git remote, and waits for
+no lock. A workspace that it cannot read has no suggestions, without an error.
 
 ## Harnesses
 

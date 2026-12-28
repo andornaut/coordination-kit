@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 
 import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
+import { completionBash, completionSuggest, typedRoot } from "./commands/completion.ts";
 import { wakeNext } from "./commands/harness/next.ts";
 import { harnessExtension } from "./commands/harness/pi.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
@@ -19,7 +20,15 @@ import { serviceRun, serviceShow, serviceUnit } from "./commands/service.ts";
 import { sessionListCommand } from "./commands/sessionList.ts";
 import { init } from "./commands/setup/init.ts";
 import { projectAdd } from "./commands/setup/projectAdd.ts";
-import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
+import {
+  type Command,
+  commandOf,
+  COMMANDS,
+  commandUsage,
+  NOT_BY_HAND,
+  SPECS,
+  synopsis,
+} from "./commands/spec.ts";
 import { statusCommand } from "./commands/status.ts";
 import { storePruneCommand, storeVerifyCommand } from "./commands/store/maintenance.ts";
 import { closeCommand, msgHistory, msgList, msgSend, msgShow } from "./commands/store/messages.ts";
@@ -53,10 +62,6 @@ import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
 import { readJsonIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
-const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
-const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
-  (a, b) => b.words.length - a.words.length,
-);
 function describeCommand(command: Command): string[] {
   return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
 }
@@ -66,8 +71,8 @@ const GLOBAL_HELP = [
   "  --root DIR          The workspace; else COORDINATION_KIT_ROOT, else that of the working directory",
   "                      or of the project that the command names. Needed only for another workspace",
   "                      without naming its project. A linked worktree means the primary checkout.",
-  "  --format text|json  Text by default; JSON for programs. No effect on wake next, harness",
-  "                      extension and service unit, which print one format.",
+  "  --format text|json  Text by default; JSON for programs. No effect on wake next, completion,",
+  "                      harness extension and service unit, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
 ].join("\n");
@@ -130,10 +135,10 @@ const USAGE = [
   "  Sessions            session, wake",
   "  Coordination        msg, question, instructions",
   "  Work                work, summary",
-  "  Maintenance         store, service",
+  "  Maintenance         store, service, completion",
   "",
-  "Run by harnesses, not by hand:",
-  "  session observe, session end, wake next, harness extension",
+  "Run by harnesses and the shell, not by hand:",
+  `  ${NOT_BY_HAND.join(", ")}`,
   "",
   "Use help TOPIC for a topic's verbs or help TOPIC VERB for one command's syntax.",
   "Try coordination-kit help work or coordination-kit help work list.",
@@ -151,6 +156,8 @@ const {
 } = sessionCommands();
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
+  "completion bash": completionBash,
+  "completion suggest": completionSuggest,
   "harness extension": harnessExtension,
   init,
   "instructions list": instructionsList,
@@ -254,14 +261,17 @@ interface Globals {
   readonly version: boolean;
 }
 
-/** Remove the global value options and `--version` from `args`. */
+/**
+ * Remove the global value options and `--version` from `args`. The root of `completion suggest` is
+ * also one among the words that it completes.
+ */
 function extractGlobals(args: string[]): Globals {
   const root = extractValue(args, "root");
   const format = extractValue(args, "format");
   if (format !== undefined && format !== "json" && format !== "text") {
     throw new Usage("--format must be text or json");
   }
-  return { format, root, version: extractFlag(args, "version") };
+  return { format, root: root ?? typedRoot(args), version: extractFlag(args, "version") };
 }
 
 /**
@@ -281,13 +291,6 @@ function resolveRoot(
   return found === undefined || root !== undefined || env.COORDINATION_KIT_ROOT
     ? own
     : rootNamed(own, SPECS[found.command], found.rest);
-}
-
-function commandOf(args: readonly string[]) {
-  const match = PATHS.find(({ words }) => words.every((word, index) => args[index] === word));
-  return match === undefined
-    ? undefined
-    : { command: match.command, rest: args.slice(match.words.length) };
 }
 
 /** The leading words of `words` that start some command: a command, a topic or nothing. */
@@ -380,8 +383,11 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
   }
 }
 
-/** The commands that belong to no workspace: the user's service, and the text that sets one up. */
-const ROOTLESS = /^(?:service\b|instructions show setup$)/u;
+/**
+ * The commands that belong to no workspace: the user's service, the text that sets one up and the
+ * script for bash.
+ */
+const ROOTLESS = /^(?:service\b|instructions show setup$|completion bash$)/u;
 
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
@@ -513,7 +519,12 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   try {
     const resolved = resolveRoot(io, root, args);
     const code = await HANDLERS[found.command](formatted, resolved, found.rest);
-    if (code === EXIT_OK && !ROOTLESS.test(found.command)) {
+    // A Tab is no use of the workspace.
+    if (
+      code === EXIT_OK &&
+      !ROOTLESS.test(found.command) &&
+      found.command !== "completion suggest"
+    ) {
       rememberWorkspace(resolved);
     }
     return code;

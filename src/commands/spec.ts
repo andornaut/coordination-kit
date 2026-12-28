@@ -491,6 +491,20 @@ export const SPECS = {
     options: {},
     summary: "wake the sessions of every workspace until it is stopped; one runs per user",
   },
+  "completion bash": {
+    forms: [[]],
+    options: {},
+    summary:
+      "print the script that completes commands, options and the names of the workspace in bash; " +
+      "source it in ~/.bashrc",
+  },
+  "completion suggest": {
+    forms: [["[WORD...]"]],
+    options: {},
+    summary:
+      "what the bash script runs on each Tab: takes after -- the words before the cursor, of which " +
+      "the last is the one to complete, and prints one suggestion per line, or <FILE> for file names; reads only",
+  },
   "harness extension": {
     forms: [["HARNESS"]],
     options: {},
@@ -501,6 +515,33 @@ export const SPECS = {
 } as const satisfies Readonly<Record<string, CommandSpec>>;
 /* eslint-enable sort-keys */
 export type Command = keyof typeof SPECS;
+
+export const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
+/** The commands that a harness or the shell runs. Help lists them apart, and completion leaves them out. */
+export const NOT_BY_HAND: readonly Command[] = [
+  "session observe",
+  "session end",
+  "wake next",
+  "harness extension",
+  "completion suggest",
+];
+
+const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
+  (a, b) => b.words.length - a.words.length,
+);
+
+/** The command that `args` start with, the longest one first, and the arguments after it. */
+export function commandOf(args: readonly string[]) {
+  const match = PATHS.find(({ words }) => words.every((word, index) => args[index] === word));
+  return match === undefined
+    ? undefined
+    : { command: match.command, rest: args.slice(match.words.length) };
+}
+
+/** The placeholder of the value that the option `name` of a command takes. */
+export function valueOf(spec: CommandSpec, name: string): string {
+  return spec.values?.[name] ?? VALUES[name] ?? "VALUE";
+}
 
 /**
  * Render the ID before any other positional argument, including a state. When another form

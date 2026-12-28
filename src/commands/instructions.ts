@@ -26,7 +26,7 @@ const INSTRUCTIONS = {
 } as const;
 
 type Name = keyof typeof INSTRUCTIONS;
-const NAMES: readonly Name[] = ["use", "setup", "work", "status", "review"];
+export const NAMES: readonly Name[] = ["use", "setup", "work", "status", "review"];
 
 const verb = verbFamily((io, root) => ({ io, root }));
 
