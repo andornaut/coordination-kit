@@ -464,6 +464,18 @@ describe("status", () => {
     const from = "coordination-kit/workspace";
     const unread = [{ ...message!, from, fromRoot: "/w", wake }];
     const text = statusText({ ...status, unread }, sessionLookup(fixture));
+    // A reason that a problem gives is not repeated in the line of the session.
+    const [first] = status.sessions;
+    const problem = { code: "pi-roam-unavailable", message: "server down", subject: "x" };
+    const once = statusText(
+      {
+        ...status,
+        problems: [problem],
+        sessions: [{ ...first!, reason: "server down", state: "unknown" }],
+      },
+      sessionLookup(fixture),
+    );
+    expect(once.split("server down")).toHaveLength(2);
     expect(text).toContain(
       `- ${UNREAD} from session without a known role in /w to ${TECH_ADDRESS}, wake refused (session-not-running)\n`,
     );

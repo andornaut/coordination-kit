@@ -1,11 +1,12 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { writeTranscript } from "../adapters/claude/testFixture.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
+import { connectionPath } from "../adapters/shared/wakeFile.ts";
 import { sessionLabel } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -124,6 +125,18 @@ describe("session check", () => {
       ],
     });
     expect(connectControl).not.toHaveBeenCalled();
+  });
+
+  it("warns of a broken connection file, with its path and what writes it again", async () => {
+    const path = connectionPath(LAYOUT, "archie-tech");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "{");
+    onTestFinished(() => rmSync(path));
+    const input = registry([{ conversation: CLAUDE_TECH, address: `${GAME}/tech` }]);
+    const { warnings } = await check({ HOME: home(CLAUDE_TECH) }, input, [`${GAME}/tech`]);
+    expect(warnings).toMatchObject([{ code: "connection-invalid" }]);
+    expect(warnings[0]!.message).toContain(path);
+    expect(warnings[0]!.message).toContain(`session start ${GAME}/tech --harness claude`);
   });
 
   it("warns of a missing transcript apart from an unknown one", async () => {
