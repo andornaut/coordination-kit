@@ -8,7 +8,8 @@ import { join, resolve } from "node:path";
 import type { Problem } from "../core/cli/io.ts";
 import { type Layout, STATE_DIR_NAME } from "../core/configuration/layout.ts";
 import { linkedWorkspace, repositoryTop } from "../core/configuration/workspaceLink.ts";
-import { Store } from "../store/db.ts";
+import { readRegistry } from "../registry/store.ts";
+import { Store, storePath } from "../store/db.ts";
 import { INIT_LOCK } from "./setup/scaffold.ts";
 
 const exists = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
@@ -50,10 +51,21 @@ function wasInitialized({ config, root }: Layout): boolean {
   );
 }
 
-/** The problem of the workspace whose sessions are gone, or none. */
+/** The problem of the workspace whose sessions or messages are gone, or none. */
 export function lostState(layout: Layout): Problem[] {
   if (exists(layout.registryFile)) {
-    return [];
+    // A join records in both, so sessions without a store had one.
+    return exists(storePath(layout)) || !holds(() => readRegistry(layout).sessions.length > 0)
+      ? []
+      : [
+          {
+            code: "state-missing",
+            message:
+              "it is missing, and the workspace has sessions, so its messages, questions and work " +
+              "records are gone: restore it from a backup; the next message begins without them",
+            subject: `${STATE_DIR_NAME}/coordination`,
+          },
+        ];
   }
   if (holds(() => storeHasSessions(layout))) {
     return [
