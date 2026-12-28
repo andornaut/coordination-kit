@@ -1,6 +1,6 @@
 // The output fields that interface 6 covers, as docs/reference/commands.md lists them, on the built
 // CLI. A field that disappears fails here: raise `coordinationKitInterface` in package.json.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -44,7 +44,7 @@ it("prints every field that interface 6 covers", async () => {
     interface: manifest.coordinationKitInterface,
   });
   expect(manifest.coordinationKitInterface).toBe(6);
-  await covers(["session", "list"], ["root", "projects[].project", "projects[].path"]);
+  await covers(["session", "list"], ["workspace", "projects[].project", "projects[].path"]);
 
   // The sender is no project of the workspace, and PROJECT reaches the default role.
   writeFileSync(join(ws.coordinator, "body.md"), "Start.\n");
@@ -58,4 +58,20 @@ it("prints every field that interface 6 covers", async () => {
     error: "recipient-unknown",
   });
   expect((await execute(bare(ws, ["--format=json", ...send]))).code).toBe(2);
+});
+
+it("suggests addresses by the called copy, one per line, and records nothing", async () => {
+  const ws = workspace();
+  const pinned = join(ws.coordinator, "node_modules/@andornaut/coordination-kit");
+  mkdirSync(join(pinned, "dist"), { recursive: true });
+  writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
+  writeFileSync(join(pinned, "dist/cli.js"), 'console.log("pinned");\n');
+  const state = join(ws.root, "suggest-state");
+  const command = bare(ws, ["completion", "suggest", "--", "session", "list", ws.game]);
+  const result = await execute({ ...command, env: { ...command.env, XDG_STATE_HOME: state } });
+  expect(result).toMatchObject({ code: 0, stderr: "" });
+  expect(result.stdout).toBe(
+    ["", "/art", "/gameplay", "/tech"].map((role) => `${ws.game}${role}\n`).join(""),
+  );
+  expect(existsSync(state)).toBe(false);
 });

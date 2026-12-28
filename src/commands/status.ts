@@ -79,7 +79,8 @@ const noCodexServer = ({ code, subject = "" }: Problem): boolean => {
  */
 function nextSteps(
   io: Io,
-  { addresses, root, sessions, wakes }: StatusReport,
+  { addresses, sessions, wakes }: StatusReport,
+  root: string,
   { changing, open }: LaunchObservation,
   lost: ReadonlySet<string>,
   unused: boolean,
@@ -180,6 +181,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
         next: nextSteps(
           io,
           collected,
+          layout.root,
           seen,
           new Set(
             checks.sessions

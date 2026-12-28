@@ -94,7 +94,7 @@ interface Side {
 export interface MoveOutput {
   readonly schema: 1;
   readonly from: string;
-  readonly to: string;
+  readonly workspace: string;
   readonly projects: readonly { readonly project: string; readonly path: string }[];
   readonly sessions: readonly string[];
   readonly messages: readonly string[];
@@ -466,11 +466,11 @@ function applyMove(
     resumed: pending !== undefined,
     schema: 1,
     sessions: joining.map(({ name }) => name),
-    to: plan.to,
     unavailable: unavailable
       .map(({ project }) => project)
       .filter((project) => projects.includes(project)),
     work: ids("work"),
+    workspace: plan.to,
   };
 }
 

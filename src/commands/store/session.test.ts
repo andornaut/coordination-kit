@@ -112,6 +112,7 @@ describe("session join", () => {
     expect(instructions).toContain(` --workspace ${root} COMMAND\``);
     expect(instructions).toContain(`\n  ${rules}\n`);
     expect(first.json).toEqual({
+      workspace: root,
       counts: { messages: 1, questions: 1 },
       address: KIT,
       instructions: expect.stringContaining(WORK_INSTRUCTIONS),
@@ -513,6 +514,7 @@ describe("session remove", () => {
     );
     expect((await operator("session", "remove", "--harness", "codex")).code).toBe(EXIT_USAGE);
     expect((await operator("session", "remove", KIT, "--harness", "codex")).json).toEqual({
+      workspace: expect.any(String) as unknown,
       address: KIT,
       harness: "codex",
       lead: KIT,

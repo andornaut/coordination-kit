@@ -458,7 +458,7 @@ describe("project add --move", () => {
         { project: GAME, duplicate: false },
         { project: "fresh", duplicate: false },
       ],
-      moved: { projects: [{ project: GAME, path: game }], from: old, to: hub },
+      moved: { projects: [{ project: GAME, path: game }], from: old, workspace: hub },
     });
     expect(link(game)).toEqual({ root: "../hub", schema: 1 });
     await expectMoved(old, hub, ids);

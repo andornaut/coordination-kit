@@ -193,7 +193,9 @@ Commands print short plain text: what happened, the item, address or message it 
 line when a command follows. Titles, reasons and other recorded text print on one line, or as an
 indented block for a body, with control characters escaped. The wording may change in any release.
 
-With `--format json` a command prints one JSON object, whose first key is `schema`. The fields in
+With `--format json` a command prints one JSON object, whose first keys are `schema` and `workspace`, the folder of the
+[workspace](#root) that it reports on, an absolute path with links resolved. The commands that need no workspace leave
+`workspace` out, and so does a refusal; the shapes below do not repeat it. The other fields in
 this reference are those of the JSON. The commands whose output a program reads have one format and
 ignore `--format`: [wake next](#wake-next), [service unit](#service-unit), [completion](#completion) and
 [harness extension](#harness-extension).
@@ -279,8 +281,12 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
 - The CLI is `node_modules/@andornaut/coordination-kit/dist/cli.js` in the root, run with `node`, with
   `--workspace DIR` before the command. `COORDINATION_KIT_WORKSPACE` names the root too.
 - `--version --format json` exits 0 and prints `version` and `interface`.
-- [`session list --format json`](#session-list) prints `root`, an absolute path, and of each of `projects` the
-  `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `root`.
+- [`session list --format json`](#session-list) prints `workspace`, an absolute path, and of each of `projects` the
+  `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `workspace`.
+  `session list PROJECT` prints the workspace that has the project, by the [rules of every command](#root), with that
+  project only. Outside a workspace, `session list` prints `workspaces`, a list with a report for each known workspace or
+  `{"schema", "error", "reason", "workspace"}` for one without. The refusal `workspace-required` has
+  `workspaces`, a list of folders.
 - [`msg send --from SENDER --to ADDRESS --key KEY --body-file FILE --format json [--fyi]`](#msg-send) prints
   `duplicate`. The same key from the same sender is stored once; a key may hold letters, digits, `.`, `_`,
   `:` and `-` ([message keys](messages.md#message-keys)). `SENDER` may be a name such as `delivery-kit` that
@@ -293,6 +299,8 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
 - [Work files](work-files.md) are `docs/work/ID.md` in the project, where `ID` is `[a-z][a-z0-9]*-` and at
   least four digits. Their front matter, between `---` lines, has the line `status: VALUE`, and `done` is the
   value of finished work.
+- `completion suggest -- session list WORD` prints the addresses that start with `WORD`, one per line, as `PROJECT` and
+  `PROJECT/ROLE`. It runs the copy that was called, never the one that the folder pins, and records nothing.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
   `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
   `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.
@@ -453,7 +461,7 @@ configuration goes to `OLD/.coordination-kit/moved/`, and `--workspace OLD/.coor
 reads the old history.
 
 Afterwards commit both configurations, and run `session start` for the projects. A move that stopped part way
-finishes when repeated. `moved` in the JSON is `{schema, from, to, projects, sessions, messages, questions, work,
+finishes when repeated. `moved` in the JSON is `{schema, from, workspace, projects, sessions, messages, questions, work,
 copied, unavailable, history, config, removedConfig, next, resumed}`.
 
 | Refusal                 | Meaning                                                                                                              |
@@ -655,10 +663,10 @@ and what to do next. It uses no network and changes nothing. A launch source tha
 seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
-status to the user. The JSON of the report is schema 7:
+status to the user. The JSON of the report is schema 8:
 
 ```text
-root, addresses   the root, and the addresses given
+addresses         the addresses given
 complete          false when a source could not be read
 store             {status: available | absent | unavailable, reason?}
 pendingQuestions  [{id, address, session, title, work, options, state, openedAt, ...}], or null
@@ -839,13 +847,13 @@ coordination-kit session list [ADDRESS...] [--harness HARNESS]
 ```
 
 Prints every project and role, or those named, with the sessions in the [registry](registry.md), and with
-`--harness` only that harness's sessions and the roles that have one. Needs no session. `revision` is the registry revision. `root` and
+`--harness` only that harness's sessions and the roles that have one. Needs no session. `revision` is the registry revision. `workspace` and
 `stateDir`, Coordination Kit's own state folder, are absolute paths with links resolved; other
-kits derive their state folders from `root` as `<root>/.<kit>/`
+kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
 ([kit state](configuration.md#kit-state)).
 
 ```text
-{schema: 2, revision, root, stateDir, codexControlSocket,
+{schema: 3, workspace, revision, stateDir, codexControlSocket,
  projects:  [{project, path, branch, short, name, instructions}],
  roles: [{address, project, short, role, default, base, cwd, codexNativeCwd, claudeLaunchCwd,
           instructions,
@@ -860,7 +868,7 @@ kits derive their state folders from `root` as `<root>/.<kit>/`
 - `cwd` is where the role works, its project's directory in the project's primary checkout
   ([working directories](configuration.md#working-directories)), reported whether or not it exists.
   `codexNativeCwd`, where a Codex conversation is saved, and `claudeLaunchCwd`, where the kit starts a
-  Claude session, are always `root`, so the apps group every session by workspace.
+  Claude session, are always `workspace`, so the apps group every session by workspace.
 - A project's `instructions` are its [project instructions](configuration.md#instructions), which apply
   to every role of the project; a role's are its own, null for the role of a project without `roles`.
   Each is null when the file is missing.

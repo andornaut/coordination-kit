@@ -327,7 +327,7 @@ export const msgSend: Handler = async (io, root, args) => {
             ...(local ? {} : { elsewhere: from }),
           },
         );
-        print(io, result, (sent) => sendText(sent, sessionLookup(there)));
+        print({ ...io, workspace: there! }, result, (sent) => sendText(sent, sessionLookup(there)));
         const note = unreadableNote();
         if (note !== null) {
           io.err(`coordination-kit: warning: ${note}\n`);

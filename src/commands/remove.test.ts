@@ -112,6 +112,7 @@ describe("project remove", () => {
     expect(removed.code, removed.err).toBe(EXIT_OK);
     const wake = wakeFilePath(layout, TECH_SESSION);
     expect(removed.json).toEqual({
+      workspace: root,
       project: SAMPLE,
       config: join(root, "coordination-kit.json"),
       roles: [ADDRESSES.art, ADDRESSES.tech],

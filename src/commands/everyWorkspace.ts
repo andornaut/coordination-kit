@@ -30,6 +30,7 @@ export async function everyWorkspace(
           out: (text) => {
             run.out += text;
           },
+          workspace: root,
         },
         root,
         [...args],

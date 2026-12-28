@@ -677,7 +677,7 @@ describe("single-project session join", () => {
       json: { address: "sample", joined: true },
     });
     expect(await from(root, "--workspace", linked, "--format=json", "status")).toMatchObject({
-      json: { root: realpathSync(root) },
+      json: { workspace: realpathSync(root) },
     });
     expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
     // A folder below the top of a linked worktree means the same folder of the primary checkout, which is in
@@ -697,7 +697,7 @@ describe("single-project session join", () => {
       expect(err).not.toContain(join(realpathSync(root), "below", "coordination-kit.json"));
     }
     expect(await from(below, "--format=json", "status")).toMatchObject({
-      json: { root: realpathSync(root) },
+      json: { workspace: realpathSync(root) },
     });
     // init alone refuses a linked worktree, and a folder below the top of a checkout.
     for (const argv of [

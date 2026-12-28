@@ -349,6 +349,7 @@ describe("store message commands", () => {
       "msg.closed",
     ]);
     expect((await tech("msg", "history", ART_ADDRESS)).json).toEqual({
+      workspace: root,
       events: [],
       omitted: 0,
       schema: 2,
@@ -373,6 +374,7 @@ describe("store message commands", () => {
     // An unconfigured project's address selects the declared sender it names; an unknown role of a
     // configured project is refused.
     expect((await tech("msg", "history", "nobody")).json).toEqual({
+      workspace: root,
       events: [],
       omitted: 0,
       schema: 2,

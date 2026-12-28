@@ -27,6 +27,8 @@ export interface Io {
   readonly format?: OutputFormat;
   /** Whether `--workspace` or COORDINATION_KIT_WORKSPACE gave the root, which then must be a workspace. */
   readonly workspaceGiven?: boolean;
+  /** The folder of the workspace that a command reports on, by its real path, for the JSON. */
+  readonly workspace?: string;
   /** Outside a workspace, why a command that needs one is refused. */
   readonly outside?: () => Error;
   /** Takes the refusal or failure of a command in place of its line on stderr. */
@@ -51,13 +53,13 @@ export type OutputFormat = "json" | "text";
 export type Handler = (io: Io, root: string, args: string[]) => number | Promise<number>;
 
 /**
- * One line of JSON for stdout. An object starts with `schema`: its own value, else 1. Other values
- * print as they are.
+ * One line of JSON for stdout. An object starts with `schema`, its own value or 1, and the
+ * `workspace`. Other values print as they are.
  */
-function jsonLine(value: unknown): string {
+function jsonLine(value: unknown, workspace: string | undefined): string {
   const body =
     value !== null && typeof value === "object" && !Array.isArray(value)
-      ? { schema: 1, ...value }
+      ? { schema: 1, ...(workspace === undefined ? {} : { workspace }), ...value }
       : value;
   return `${JSON.stringify(body)}\n`;
 }
@@ -78,7 +80,7 @@ export function print<Result>(
   render: (result: Result) => string | Rendered,
 ): void {
   if (io.format === "json") {
-    io.out(jsonLine(result));
+    io.out(jsonLine(result, io.workspace));
     return;
   }
   const text = render(result);

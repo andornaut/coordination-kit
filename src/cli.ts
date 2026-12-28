@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 
 import { fail, optionName, unknownNamed, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
-import { type Found, workspaceFor } from "./commands/commandWorkspace.ts";
+import { type Found, ruleOf, workspaceFor } from "./commands/commandWorkspace.ts";
 import { completionBash, completionSuggest, typedWorkspace } from "./commands/completion.ts";
 import { everyWorkspace } from "./commands/everyWorkspace.ts";
 import { wakeNext } from "./commands/harness/next.ts";
@@ -62,7 +62,7 @@ import { currentWorkspace, initRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
-import { readJsonIfExists } from "./core/files/durable.ts";
+import { readJsonIfExists, realpathIfExists } from "./core/files/durable.ts";
 import { isRecord } from "./core/validate.ts";
 function describeCommand(command: Command): string[] {
   return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
@@ -531,7 +531,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       return await everyWorkspace(formatted, several, HANDLERS[found.command], found.rest);
     }
     const code = await HANDLERS[found.command](
-      { ...formatted, ...(outside === undefined ? {} : { outside }) },
+      {
+        ...formatted,
+        ...(outside === undefined ? {} : { outside }),
+        ...(outside !== undefined || ruleOf(found.command) === "any"
+          ? {}
+          : { workspace: realpathIfExists(resolved) ?? resolved }),
+      },
       resolved,
       found.rest,
     );

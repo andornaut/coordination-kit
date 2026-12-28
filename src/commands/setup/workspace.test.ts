@@ -177,6 +177,7 @@ it("adds each checkout as a project, with its files, link and next commands", as
   });
   const prefix = `node /npx/dist/cli.js --workspace ${root}`;
   expect(report).toEqual({
+    workspace: root,
     projects: [
       { project: "ada", duplicate: false, path: join(dir, "ada") },
       { project: "dog-walks", duplicate: false, path: join(dir, "Dog.Walks") },
@@ -450,16 +451,25 @@ it("finds the workspace of the project's checkout that a command runs in", async
       "--format=json",
       "status",
     ]);
-  expect(await status(ada)).toMatchObject({ code: EXIT_OK, json: { root } });
+  expect(await status(ada)).toMatchObject({ code: EXIT_OK, json: { workspace: root } });
   const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
   git(ada, [...identity, "commit", "-q", "--allow-empty", "-m", "x"]);
   git(ada, ["worktree", "add", "-q", join(dir, "linked")]);
-  expect(await status(join(dir, "linked"))).toMatchObject({ code: EXIT_OK, json: { root } });
+  expect(await status(join(dir, "linked"))).toMatchObject({
+    code: EXIT_OK,
+    json: { workspace: root },
+  });
 
-  expect(await status(join(ada, "docs"))).toMatchObject({ code: EXIT_OK, json: { root } });
+  expect(await status(join(ada, "docs"))).toMatchObject({
+    code: EXIT_OK,
+    json: { workspace: root },
+  });
 
   // A checkout without a link is in no workspace, and a named folder must be one itself.
-  expect(await status(other)).toMatchObject({ code: EXIT_OK, json: { workspaces: [{ root }] } });
+  expect(await status(other)).toMatchObject({
+    code: EXIT_OK,
+    json: { workspaces: [{ workspace: root }] },
+  });
   for (const [cwd, env, argv, at] of [
     [ada, { COORDINATION_KIT_WORKSPACE: other }, [], other],
     [root, {}, ["--workspace", ada], ada],

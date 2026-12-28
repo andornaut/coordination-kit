@@ -72,9 +72,9 @@ export interface RoleEntry {
 }
 
 export interface SessionList {
-  readonly schema: 2;
+  readonly schema: 3;
   readonly revision: number;
-  readonly root: string;
+  readonly workspace: string;
   readonly stateDir: string;
   readonly codexControlSocket: string;
   readonly projects: readonly {
@@ -194,13 +194,13 @@ export function sessionList(
       })),
     revision: registry.revision,
     roles,
-    root,
-    schema: 2,
+    schema: 3,
     // Both directories resolve links the same way, so they agree on one path form. The state
     // directory does not exist before the first write.
     stateDir: existsSync(layout.varDir)
       ? realpathSync(layout.varDir)
       : join(root, relative(layout.root, layout.varDir)),
+    workspace: root,
   };
 }
 

@@ -110,6 +110,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
         schema: 2,
         status: "proposed",
         sync: null,
+        workspace: repo,
       },
     });
     expect(readFileSync(path, "utf8")).toContain(

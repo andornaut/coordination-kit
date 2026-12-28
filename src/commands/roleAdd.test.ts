@@ -74,6 +74,7 @@ describe("role add", () => {
     const added = await coordinator("role", "add", REVIEW);
     expect(added.code, added.err).toBe(EXIT_OK);
     expect(added.json).toEqual({
+      workspace: root,
       config: join(root, "coordination-kit.json"),
       address: REVIEW,
       commit: [

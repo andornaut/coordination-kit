@@ -83,7 +83,7 @@ describe("session list", () => {
     const link = join(base, "linked-root");
     symlinkSync(root, link);
     expect((await run(sessionListCommand, link)).json).toMatchObject({
-      root,
+      workspace: root,
       stateDir: join(root, ".coordination-kit"),
     });
   });
@@ -115,13 +115,13 @@ describe("session list", () => {
       "projects",
       "revision",
       "roles",
-      "root",
       "stateDir",
+      "workspace",
     ]);
     expect(result.json).toMatchObject({
       codexControlSocket: SOCKET,
       revision: 1,
-      root,
+      workspace: root,
       stateDir: join(root, ".coordination-kit"),
     });
     expect(result.json.projects[0]).toEqual({

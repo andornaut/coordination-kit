@@ -13,7 +13,7 @@ import { type ProjectDelivery, type ProjectWork, readProjectWork } from "./proje
 import type { StatusSession } from "./sessions.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 7;
+const STATUS_SCHEMA = 8;
 
 /** What waits in the store for the roles that a report covers. Null is unknown. */
 interface Attention {
@@ -40,7 +40,6 @@ interface StatusParts {
 
 export interface StatusReport {
   readonly schema: typeof STATUS_SCHEMA;
-  readonly root: string;
   /**
    * Each `PROJECT` for the whole project or `PROJECT/ROLE` for one role; empty for every project.
    */
@@ -151,7 +150,6 @@ export function collectStatus(
     rolesWithoutSession: roles.filter(
       (role) => !parts.sessions.some(({ address }) => address === role),
     ),
-    root: layout.root,
     runner: parts.runner,
     schema: STATUS_SCHEMA,
     sessions: parts.sessions,

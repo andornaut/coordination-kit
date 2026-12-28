@@ -189,7 +189,6 @@ describe("status", () => {
       ],
       ...[
         "rolesWithoutSession",
-        "root",
         "runner",
         "schema",
         "sessions",
@@ -204,7 +203,7 @@ describe("status", () => {
       addresses: [],
       changing: false,
       runner: { status: "not configured" },
-      schema: 7,
+      schema: 8,
       store: { status: "available" },
       wakes: { paused: false },
     });

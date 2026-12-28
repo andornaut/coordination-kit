@@ -138,14 +138,14 @@ export const moveCommit = ({ config, copied, removedConfig }: MoveOutput): strin
 ];
 
 export function moveText(result: MoveOutput, find: SessionLookup): string {
-  const { config, copied, from, history, projects, sessions, to } = result;
+  const { config, copied, from, history, projects, sessions, workspace } = result;
   const { messages, next, questions, removedConfig, resumed, unavailable, work } = result;
   const names = projects.map(({ project }) => project).join(", ");
   return textOf([
-    `${resumed ? "Finished moving" : "Moved"} ${names} from ${from} to ${to}`,
+    `${resumed ? "Finished moving" : "Moved"} ${names} from ${from} to ${workspace}`,
     ...(sessions.length === 0
       ? []
-      : [`Sessions: ${sessions.map((name) => shownSession(find, name, to)).join(", ")}`]),
+      : [`Sessions: ${sessions.map((name) => shownSession(find, name, workspace)).join(", ")}`]),
     ...(messages.length === 0 ? [] : [`Unread messages: ${messages.join(", ")}`]),
     ...(questions.length === 0 ? [] : [`Pending questions: ${questions.join(", ")}`]),
     ...(work.length === 0 ? [] : [`Work in progress: ${work.join(", ")}`]),

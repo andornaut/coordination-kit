@@ -33,7 +33,7 @@ import { itemLosers, itemStarts } from "./itemStart.ts";
 export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   // Launch consumes roles, sessions and instructions, not branch, so it needs no Git read.
   const all = { addresses: [], harness: undefined, resolveBranches: false };
-  const { codexControlSocket, projects, revision, roles, root } = sessionList(
+  const { codexControlSocket, projects, revision, roles, workspace } = sessionList(
     layout,
     readRegistry(layout),
     env,
@@ -63,7 +63,7 @@ export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionL
         { ...role, sessions: role.sessions.map(({ name }) => name) },
       ]),
     ),
-    root,
+    root: workspace,
     sessions: Object.fromEntries(sessions.map((session) => [session.name, session])),
   };
 }
