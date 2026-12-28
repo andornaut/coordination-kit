@@ -105,7 +105,7 @@ export function publicText(hostname: string, value: string): string {
   return value;
 }
 
-function questionRow(store: Reader, id: string): Row | undefined {
+export function questionRow(store: Reader, id: string): Row | undefined {
   return store.index.get("questions", [id]);
 }
 

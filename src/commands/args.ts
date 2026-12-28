@@ -19,6 +19,7 @@ import {
   print,
   type Rendered,
 } from "../core/cli/io.ts";
+import { WorkspaceForeign } from "../core/cli/root.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
@@ -401,6 +402,9 @@ function domainRefusal(error: unknown): Refusal | undefined {
       ),
     };
   }
+  if (error instanceof WorkspaceForeign) {
+    return { code: "workspace-foreign", reason: reasonLine(error.message) };
+  }
   if (error instanceof WorkspaceUnknown) {
     return { code: "workspace-unknown", reason: reasonLine(error.message) };
   }
@@ -461,28 +465,33 @@ export function classify(error: unknown): Failure {
 
 /**
  * Print a refusal on stderr and return 3: `coordination-kit: REASON (CODE)`, or
- * `coordination-kit: CODE` without a reason, then a line for each of its `blockers`. For
+ * `coordination-kit: CODE` without a reason, then a line for each of its `blockers` or `workspaces`. For
  * `--format json` it is the one line `{"error":CODE,...}`.
  */
 function refuse(io: Io, code: string, details: JsonObject = {}): number {
   if (io.format === "json") {
     io.err(`${JSON.stringify({ error: code, ...details })}\n`);
   } else {
-    const { blockers, reason } = details;
+    const { blockers, reason, workspaces } = details;
     io.err(`coordination-kit: ${typeof reason === "string" ? `${reason} (${code})` : code}\n`);
     for (const { id, kind, settle } of Array.isArray(blockers) ? blockers.filter(isRecord) : []) {
       io.err(`  ${String(kind)} ${String(id)}: ${String(settle)}\n`);
+    }
+    for (const root of Array.isArray(workspaces) ? workspaces : []) {
+      io.err(`  ${String(root)}\n`);
     }
   }
   return EXIT_REFUSED;
 }
 
 /**
- * Report `error` by the one exit-code rule and return its exit code: a usage error prints through
+ * Report `caught` by the one exit-code rule, a missing configuration outside a workspace as why the command
+ * needs one, and return its exit code: a usage error prints through
  * `usage` for `command` and returns 2; a refusal is its one stderr line; anything else prints
  * `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]` for a transient refusal.
  */
-export function fail(io: Io, error: unknown, command: string | null = null): number {
+export function fail(io: Io, caught: unknown, command: string | null = null): number {
+  const error = caught instanceof ConfigMissing && io.outside !== undefined ? io.outside() : caught;
   const failure = classify(error);
   switch (failure.exit) {
     case EXIT_USAGE:

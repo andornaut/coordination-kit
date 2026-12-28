@@ -341,6 +341,13 @@ describe("completion suggest", () => {
     expect(await suggest(root, ["question", "cancel", "f"], env)).toEqual([]);
     expect(readdirSync(batches)).toEqual(before);
 
+    // Outside a workspace, an ID can be of any.
+    rememberWorkspace(root);
+    const nowhere = scratchDirectory("nowhere-");
+    expect(await suggest(nowhere, ["msg", "close", ""])).toEqual([open]);
+    expect(await suggest(nowhere, ["question", "answer", ""])).toEqual(["second"]);
+    expect(await suggest(nowhere, ["work", "take", "sample-k"])).toEqual(["sample-kit:"]);
+
     // A journal that this version cannot read.
     const [batch] = before;
     writeFileSync(

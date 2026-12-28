@@ -187,6 +187,19 @@ it("records unexpected symbolic-ref failures without discarding the remote name"
   }
 });
 
+it("finds the project of an inner repository before the one whose folder holds it", () => {
+  const layout = makeLayout({ a: "outer", b: "outer/inner" });
+  const outer = makeCheckout(layout, "outer");
+  const inner = makeCheckout(layout, "outer/inner");
+  const git = resolutionGit({
+    [inner]: { checkout: inner, remotes: "" },
+    [outer]: { checkout: outer, remotes: "" },
+  });
+  const projects = listProjects(git, layout);
+  expect(projectAt(git, projects, inner)?.id).toBe("b");
+  expect(projectAt(git, projects, outer)?.id).toBe("a");
+});
+
 it("uses plain containment only outside Git or at a confirmed missing caller path", () => {
   const layout = makeLayout({ sample: "project" });
   const checkout = makeCheckout(layout, "project");

@@ -6,12 +6,12 @@ import { join, resolve } from "node:path";
 
 import { fail, optionName, unknownNamed, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
+import { type Found, workspaceFor } from "./commands/commandWorkspace.ts";
 import { completionBash, completionSuggest, typedWorkspace } from "./commands/completion.ts";
 import { wakeNext } from "./commands/harness/next.ts";
 import { harnessExtension } from "./commands/harness/pi.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
 import { sessionCommands } from "./commands/launch/sessions.ts";
-import { rootNamed } from "./commands/namedWorkspace.ts";
 import { projectRemove } from "./commands/remove.ts";
 import { projectRename, roleRename } from "./commands/rename.ts";
 import { roleAdd } from "./commands/roleAdd.ts";
@@ -57,7 +57,7 @@ import {
 import { workSync } from "./commands/workJournal.ts";
 import { PACKAGE } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
-import { commandRoot } from "./core/cli/root.ts";
+import { currentWorkspace, initRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
 import { rememberWorkspace } from "./core/configuration/findWorkspace.ts";
 import { errorMessage } from "./core/errors.ts";
@@ -70,8 +70,8 @@ function describeCommand(command: Command): string[] {
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
   `  ${`--${WORKSPACE_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_WORKSPACE, else that of the working`,
-  "                      directory or of the project that the command names. Needed only for another workspace",
-  "                      without naming its project. A linked worktree means the primary checkout.",
+  "                      directory, or of what the command names. Needed only for another workspace. A linked",
+  "                      worktree means the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake next, completion,",
   "                      harness extension and service unit, which print one format.",
   "  -h, --help          The help of the command or topic the other words name.",
@@ -276,22 +276,25 @@ function extractGlobals(args: string[]): Globals {
 }
 
 /**
- * The root of the command that `args` hold. `init` takes the folder as given, and refuses a linked
- * worktree or a project's checkout. Without a root given, an address finds its workspace.
+ * The workspace of the command that `args` hold. `init` takes the folder as given, and refuses a linked
+ * worktree or a project's checkout.
  */
-function resolveRoot(
+function findWorkspace(
   { cwd, env }: Pick<Io, "cwd" | "env">,
   root: string | undefined,
   args: readonly string[],
-): string {
+): Found {
   const found = commandOf(args);
+  const given = root ?? (env.COORDINATION_KIT_WORKSPACE || undefined);
   if (found?.command === "init") {
-    return resolve(cwd, root ?? (env.COORDINATION_KIT_WORKSPACE || "."));
+    return { root: resolve(cwd, given ?? ".") };
   }
-  const own = commandRoot({ cwd, env }, root);
-  return found === undefined || root !== undefined || env.COORDINATION_KIT_WORKSPACE
-    ? own
-    : rootNamed(own, SPECS[found.command], found.rest);
+  const place = currentWorkspace({ cwd, env }, root);
+  if (place.root !== null && (found === undefined || given !== undefined)) {
+    return { root: place.root };
+  }
+  // Without a command there is only help or the version to print.
+  return workspaceFor(env, place, found?.command ?? "instructions list", found?.rest ?? []);
 }
 
 /** The leading words of `words` that start some command: a command, a topic or nothing. */
@@ -415,8 +418,12 @@ export function pinnedCli(
   }
   let resolved: string;
   try {
-    resolved =
-      args[0] === "init" ? commandRoot({ cwd, env }, root) : resolveRoot({ cwd, env }, root, args);
+    const found = findWorkspace({ cwd, env }, root, args);
+    // A folder that is no workspace supplies no code.
+    if (found.outside !== undefined) {
+      return undefined;
+    }
+    resolved = args[0] === "init" ? initRoot(env, found.root) : found.root;
   } catch {
     return undefined;
   }
@@ -518,8 +525,12 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     workspaceGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
   };
   try {
-    const resolved = resolveRoot(io, root, args);
-    const code = await HANDLERS[found.command](formatted, resolved, found.rest);
+    const { outside, root: resolved } = findWorkspace(io, root, args);
+    const code = await HANDLERS[found.command](
+      { ...formatted, ...(outside === undefined ? {} : { outside }) },
+      resolved,
+      found.rest,
+    );
     if (code === EXIT_OK && !ROOTLESS.test(found.command)) {
       rememberWorkspace(resolved);
     }

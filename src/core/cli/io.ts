@@ -21,6 +21,8 @@ export interface Io {
   readonly format?: OutputFormat;
   /** Whether `--workspace` or COORDINATION_KIT_WORKSPACE gave the root, which then must be a workspace. */
   readonly workspaceGiven?: boolean;
+  /** Outside a workspace, why a command that needs one is refused. */
+  readonly outside?: () => Error;
 }
 
 /**

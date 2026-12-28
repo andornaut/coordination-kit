@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 
 import { parseAddress, resolveRecipient } from "../core/address.ts";
 import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
+import { currentWorkspace } from "../core/cli/root.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { type Layout, loadLayout, roleAddresses } from "../core/configuration/layout.ts";
@@ -21,10 +22,10 @@ import { listProjects, type Project, projectAt } from "../work/projects.ts";
 import { type FrontMatter, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { fail, parseOptions } from "./args.ts";
+import { NAMES_PROJECT, ruleOf, workspaceFor } from "./commandWorkspace.ts";
 import { BASH_SCRIPT, FILES } from "./completionScript.ts";
 import { RELAY_HARNESSES } from "./harness/extension.ts";
 import { NAMES } from "./instructions.ts";
-import { NAMES_PROJECT, rootNamed } from "./namedWorkspace.ts";
 import {
   type Command,
   commandOf,
@@ -38,8 +39,8 @@ import {
 
 /** The roots of the workspaces that suggestions come from. */
 interface Workspaces {
-  /** The one that the command would use. */
-  readonly root: string;
+  /** The one that the command would use, or null outside one. */
+  readonly root: string | null;
   /** The user's others, where the value can name one of them. */
   readonly others: readonly string[];
 }
@@ -60,23 +61,29 @@ const nothing: Source = () => [];
 const files: Source = () => [FILES];
 
 /**
- * The one choice of the workspaces for suggestions, as the command makes it: a given root is the only
- * one, and else the first positional argument selects it. `elsewhere` says whether the value can name
+ * The one choice of the workspaces for suggestions, as the command makes it: a given one is the only
+ * one, and else the arguments select it. `elsewhere` says whether the value can name
  * another one. A configuration that cannot be read may have any project, so the command stays there.
  */
 function chooseWorkspaces(
   io: Io,
-  own: string,
-  spec: CommandSpec,
+  given: string,
+  command: Command | undefined,
   typed: readonly string[],
   elsewhere: boolean,
 ): Workspaces {
-  if (io.workspaceGiven === true || isUnreadable(own)) {
-    return { others: [], root: own };
+  if (io.workspaceGiven === true || command === undefined) {
+    return { others: [], root: given };
   }
-  const root = typed.length > 0 ? rootNamed(own, spec, typed.slice(0, 1)) : own;
-  const real = realpathIfExists(root) ?? root;
-  return { others: elsewhere ? workspaceRoots().filter((other) => other !== real) : [], root };
+  const found = workspaceFor(io.env, currentWorkspace(io, undefined), command, typed);
+  const root = found.outside === undefined ? found.root : null;
+  const real = root === null ? null : (realpathIfExists(root) ?? root);
+  if (real !== null && isUnreadable(real)) {
+    return { others: [], root };
+  }
+  // Outside a workspace, an ID can be of any.
+  const search = elsewhere || (root === null && /^(?:message|question)$/u.test(ruleOf(command)));
+  return { others: search ? workspaceRoots().filter((other) => other !== real) : [], root };
 }
 
 /** The layouts at `roots`, without those that cannot be read. */
@@ -91,7 +98,7 @@ const readable = (roots: readonly string[]): Layout[] =>
 
 function layouts({ workspaces }: Lookup): Layout[] {
   const { others, root } = workspaces();
-  return readable([root, ...others]);
+  return readable([...(root === null ? [] : [root]), ...others]);
 }
 
 const projectIds: Source = (lookup) =>
@@ -111,6 +118,16 @@ function stored(layout: Layout, read: (store: Store) => readonly string[]): read
     store?.close();
   }
 }
+
+/** What `read` finds in the stores of the workspaces, without those that cannot be read. */
+const storedIds = (lookup: Lookup, read: (store: Store) => readonly string[]): readonly string[] =>
+  layouts(lookup).flatMap((layout) => {
+    try {
+      return stored(layout, read);
+    } catch {
+      return [];
+    }
+  });
 
 /** Whether a value takes the item `id` of `project`, whose work file has `fields`. */
 type Accepts = (project: Project, id: string, fields: FrontMatter["fields"]) => boolean;
@@ -167,7 +184,7 @@ const itemsWhere =
         : itemsOfProject(io, layout, named, acceptsIn(layout)).map(qualified(named));
     }
     const { others, root } = workspaces();
-    const [layout] = readable([root]);
+    const [layout] = readable(root === null ? [] : [root]);
     const git = localGit(io.env);
     const projects = layout === undefined ? [] : listProjects(git, layout);
     const accepts = layout === undefined ? open : acceptsIn(layout);
@@ -213,7 +230,11 @@ const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
   if (address === undefined) {
     return [];
   }
-  const layout = loadLayout(workspaces().root);
+  const { root } = workspaces();
+  if (root === null) {
+    return [];
+  }
+  const layout = loadLayout(root);
   const { project } = parseAddress(address);
   const owner = resolveRecipient(layout.config.projects, address);
   const ids = itemsOfProject(
@@ -226,9 +247,7 @@ const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
 };
 
 const pendingQuestions: Source = (lookup) =>
-  stored(loadLayout(lookup.workspaces().root), (store) =>
-    listQuestions(store, { states: ["pending"] }).map(({ id }) => id),
-  );
+  storedIds(lookup, (store) => listQuestions(store, { states: ["pending"] }).map(({ id }) => id));
 
 /** A link to a work item or a question. Other kinds are free text. */
 const links: Source = (lookup) => {
@@ -285,7 +304,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
   "harness HARNESS": () => RELAY_HARNESSES,
   "instructions NAME": () => NAMES,
   "msg ID": (lookup) =>
-    stored(loadLayout(lookup.workspaces().root), (store) =>
+    storedIds(lookup, (store) =>
       messageRows(store, null, OPEN_MESSAGE_STATES).map(({ id }) => id as string),
     ),
   "question ID": pendingQuestions,
@@ -442,7 +461,7 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
         io,
         typed,
         word: word.slice(prefix.length),
-        workspaces: () => chooseWorkspaces(io, root, spec, typed, elsewhere),
+        workspaces: () => chooseWorkspaces(io, root, found?.command, typed, elsewhere),
       }) ?? [],
       prefix,
     );

@@ -185,6 +185,7 @@ describe("pinned entry", () => {
     const root = join(ws.root, "pinned #% workspace");
     mkdirSync(root, { recursive: true });
     install(root, '{"type":"module"}', 'console.log("pinned path ok");\n');
+    writeFileSync(join(root, "coordination-kit.json"), "{}");
     const result = await run(root, ws.baseEnv(), ["status"]);
     expect(result).toMatchObject({ code: 0, stdout: "pinned path ok\n", stderr: "" });
   });

@@ -456,10 +456,11 @@ it("finds the workspace of the project's checkout that a command runs in", async
   git(ada, ["worktree", "add", "-q", join(dir, "linked")]);
   expect(await status(join(dir, "linked"))).toMatchObject({ code: EXIT_OK, json: { root } });
 
-  // A folder below, a checkout without a link and a named folder are no root.
+  expect(await status(join(ada, "docs"))).toMatchObject({ code: EXIT_OK, json: { root } });
+
+  // A checkout without a link is in no workspace, and a named folder must be one itself.
+  expect((await status(other)).err).toContain('"error":"workspace-required"');
   for (const [cwd, env, argv, at] of [
-    [join(ada, "docs"), {}, [], join(ada, "docs")],
-    [other, {}, [], other],
     [ada, { COORDINATION_KIT_WORKSPACE: other }, [], other],
     [root, {}, ["--workspace", ada], ada],
   ] as const) {

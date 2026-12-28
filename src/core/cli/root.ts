@@ -3,8 +3,9 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { STATE_DIR_NAME } from "../configuration/layout.ts";
-import { workspaceOf } from "../configuration/workspaceLink.ts";
+import { isRecorded } from "../configuration/findWorkspace.ts";
+import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "../configuration/layout.ts";
+import { linkFile, repositoryTop, workspaceOf } from "../configuration/workspaceLink.ts";
 import { realpathIfExists } from "../files/durable.ts";
 import { systemGit } from "../git.ts";
 
@@ -53,19 +54,93 @@ export function rootAt(env: NodeJS.ProcessEnv, path: string): string {
     : path;
 }
 
+/** A workspace, or the link to one, that another user could have put above the working directory. */
+export class WorkspaceForeign extends Error {
+  constructor(path: string) {
+    super(`${path} belongs to another user; name the workspace with --workspace to use it`);
+    this.name = "WorkspaceForeign";
+  }
+}
+
 /**
- * The root of a command: `--workspace`, then a nonempty COORDINATION_KIT_WORKSPACE, then the working
- * directory, or the workspace that its link names. Only the folder itself counts, never one above
- * it: neither a coordination-kit.json nor a link is looked up from a folder below it.
+ * Refuse a folder that another user owns, or that holds NAMES of another user: a workspace says which
+ * copy of the kit runs, so whoever writes there runs code.
  */
-export function commandRoot(
+function refuseForeign(folder: string, ...names: readonly string[]): void {
+  const user = process.getuid?.();
+  for (const path of [folder, ...names.map((name) => join(folder, name))]) {
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (user !== undefined && entry !== undefined && entry.uid !== user) {
+      throw new WorkspaceForeign(path);
+    }
+  }
+}
+
+const refuseForeignRoot = (root: string): void => {
+  refuseForeign(root, CONFIG_FILE_NAME, "node_modules");
+};
+
+const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+/** The workspace at `folder` itself, or the one that its link names; null without either. */
+function workspaceAt(folder: string): string | null {
+  const configured = present(join(folder, CONFIG_FILE_NAME));
+  if (!configured && !present(linkFile(folder))) {
+    return null;
+  }
+  refuseForeign(folder, STATE_DIR_NAME, relative(folder, linkFile(folder)));
+  const root = configured ? folder : workspaceOf(folder);
+  if (root !== null) {
+    refuseForeignRoot(root);
+  }
+  return root;
+}
+
+/** Where a command runs. */
+export interface Place {
+  /** The working directory, or the same folder of the primary checkout for one in a linked worktree. */
+  readonly folder: string;
+  /** The current workspace, or null outside one. */
+  readonly root: string | null;
+  /** The workspace above `folder` that does not count, because nothing says that the user trusts it. */
+  readonly untrusted?: string;
+}
+
+/**
+ * The current workspace: `given` by `--workspace`, then a nonempty COORDINATION_KIT_WORKSPACE, then
+ * the nearest folder at or above the working directory that is a workspace or has the link of a project's
+ * checkout to one. One above the working directory counts only when the user has used it or it is the
+ * top of the Git checkout that holds the working directory, so that a shared parent such as /tmp
+ * supplies no code.
+ */
+export function currentWorkspace(
   { cwd, env }: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
-  root: string | undefined,
-): string {
-  const given = root ?? (env.COORDINATION_KIT_WORKSPACE || undefined);
-  if (given !== undefined) {
-    return rootAt(env, resolve(cwd, given));
+  given: string | undefined,
+): Place {
+  const named = given ?? (env.COORDINATION_KIT_WORKSPACE || undefined);
+  if (named !== undefined) {
+    const root = rootAt(env, resolve(cwd, named));
+    return { folder: root, root };
   }
   const folder = rootAt(env, cwd);
-  return (realpathIfExists(folder) === null ? null : workspaceOf(folder)) ?? folder;
+  const start = realpathIfExists(folder) ?? folder;
+  for (let at = start; ; at = dirname(at)) {
+    const root = workspaceAt(at);
+    if (root !== null) {
+      return at === start || at === repositoryTop(start) || isRecorded(realpathSync(root))
+        ? { folder, root }
+        : { folder, root: null, untrusted: root };
+    }
+    if (at === dirname(at)) {
+      return { folder, root: null };
+    }
+  }
+}
+
+/** The root whose installed copy runs `init` for `path`: `path`, or the workspace that its link names. */
+export function initRoot(env: NodeJS.ProcessEnv, path: string): string {
+  const folder = rootAt(env, path);
+  const root = (realpathIfExists(folder) === null ? null : workspaceOf(folder)) ?? folder;
+  refuseForeignRoot(root);
+  return root;
 }

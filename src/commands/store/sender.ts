@@ -1,7 +1,7 @@
 // Who sends a message: the calling session, also one of another workspace or without a role, or the
 // operator.
 import type { Io } from "../../core/cli/io.ts";
-import { commandRoot } from "../../core/cli/root.ts";
+import { currentWorkspace } from "../../core/cli/root.ts";
 import { workspaceRoots } from "../../core/configuration/findWorkspace.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { registry } from "../../store/context.ts";
@@ -21,10 +21,11 @@ function* callerLayouts(io: Io, own: Layout | null): Generator<Layout> {
   if (own !== null) {
     yield own;
   }
-  for (const root of [() => [commandRoot({ cwd: io.cwd, env: {} }, undefined)], workspaceRoots]) {
+  const current = () => currentWorkspace({ cwd: io.cwd, env: {} }, undefined).root;
+  for (const roots of [current, workspaceRoots]) {
     let paths: string[] = [];
     try {
-      paths = root();
+      paths = [roots() ?? []].flat();
     } catch {
       // A folder or a user configuration that cannot be read names no root.
     }

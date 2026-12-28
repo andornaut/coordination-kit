@@ -66,6 +66,10 @@ describe("dist/cli.js", () => {
         });
         return [status, stdout];
       };
+      // A folder that is no workspace supplies no code, unless it is named.
+      expect(run(workspace, ["status"])[1]).not.toContain("pinned");
+      const config = join(workspace, "coordination-kit.json");
+      writeFileSync(config, '{"projects":{"project":{"path":"../project"}},"schema":4}');
       expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
       expect(run(base, ["status", "--workspace", "workspace"])).toEqual([
         3,
@@ -83,12 +87,7 @@ describe("dist/cli.js", () => {
         join(project, ".coordination-kit/workspace.json"),
         '{"root":"../workspace","schema":1}',
       );
-      writeFileSync(
-        join(workspace, "coordination-kit.json"),
-        '{"projects":{"project":{"path":"../project"}},"schema":4}',
-      );
       expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
-      rmSync(join(workspace, "coordination-kit.json"));
       // Only init of a newer copy runs itself, so that it can upgrade the root.
       const pin = (version: string) =>
         writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));

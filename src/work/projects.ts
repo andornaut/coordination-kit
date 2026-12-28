@@ -320,7 +320,14 @@ export function projectAt(
     }
     return within(project.path, here) !== null;
   });
-  return matches.sort((left, right) => right.within.length - left.within.length)[0];
+  // A project of the same repository is nearer than one whose folder holds that repository.
+  const same = ({ checkout }: Project) => Number(checkout === worktree?.checkout);
+  return matches.sort(
+    (left, right) =>
+      same(right) - same(left) ||
+      right.within.length - left.within.length ||
+      right.path.length - left.path.length,
+  )[0];
 }
 
 /**

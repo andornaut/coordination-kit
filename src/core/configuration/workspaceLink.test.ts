@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { expect, it, onTestFinished } from "vitest";
 
-import { commandRoot } from "../cli/root.ts";
+import { currentWorkspace } from "../cli/root.ts";
 import {
   linkedWorkspace,
   linkFile,
@@ -190,29 +190,29 @@ it("advises access repair for an unreadable link", () => {
   }
 });
 
-it("commandRoot refuses a dangling link but accepts a confirmed missing one", () => {
+it("currentWorkspace refuses a dangling link but accepts a confirmed missing one", () => {
   const { dir, mono } = setup("../mono");
-  const root = () => commandRoot({ cwd: mono, env: {} }, undefined);
-  expect(root()).toBe(mono);
+  const root = () => currentWorkspace({ cwd: mono, env: {} }, undefined).root;
+  expect(root()).toBeNull();
   symlinkLink(mono, join(dir, "DO_NOT_PRINT-target"));
   const error = failure(root);
   expect(error).toBeInstanceOf(WorkspaceUnknown);
   expect(error.message).not.toContain("DO_NOT_PRINT");
 });
 
-it("commandRoot refuses a dangling working-directory symlink or parent", () => {
+it("currentWorkspace refuses a dangling working-directory symlink or parent", () => {
   const { dir } = setup();
   const cwd = join(dir, "DO_NOT_PRINT-cwd");
   symlinkSync(join(dir, "DO_NOT_PRINT-target"), cwd);
   const parent = join(dir, "DO_NOT_PRINT-parent");
   symlinkSync(join(dir, "DO_NOT_PRINT-parent-target"), parent);
   for (const folder of [cwd, join(parent, "child")]) {
-    const error = failure(() => commandRoot({ cwd: folder, env: {} }, undefined));
+    const error = failure(() => currentWorkspace({ cwd: folder, env: {} }, undefined));
     expect((error as NodeJS.ErrnoException).code).toBe("ENOENT");
   }
 });
 
-it("commandRoot propagates a failed working-directory lookup", () => {
+it("currentWorkspace propagates a failed working-directory lookup", () => {
   if (process.getuid?.() === 0) {
     return;
   }
@@ -222,21 +222,21 @@ it("commandRoot propagates a failed working-directory lookup", () => {
   mkdirSync(cwd, { recursive: true });
   chmodSync(parent, 0);
   try {
-    const error = failure(() => commandRoot({ cwd, env: {} }, undefined));
+    const error = failure(() => currentWorkspace({ cwd, env: {} }, undefined));
     expect(["EACCES", "EPERM"]).toContain((error as NodeJS.ErrnoException).code);
   } finally {
     chmodSync(parent, 0o700);
   }
 });
 
-it("commandRoot returns a confirmed missing working directory", () => {
+it("currentWorkspace returns a confirmed missing working directory", () => {
   const { dir } = setup();
   const cwd = join(dir, "missing", "child");
-  expect(commandRoot({ cwd, env: {} }, undefined)).toBe(cwd);
+  expect(currentWorkspace({ cwd, env: {} }, undefined)).toEqual({ folder: cwd, root: null });
 });
 
-it("commandRoot keeps a confirmed workspace owner", () => {
+it("currentWorkspace keeps a confirmed workspace owner", () => {
   const { mono, root } = setup("../mono");
   writeLink(mono, root);
-  expect(commandRoot({ cwd: mono, env: {} }, undefined)).toBe(root);
+  expect(currentWorkspace({ cwd: mono, env: {} }, undefined).root).toBe(root);
 });

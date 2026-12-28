@@ -1,13 +1,5 @@
-// The workspace of an address that a command names, wherever the command runs.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { parseArgs } from "node:util";
-
-import { slugProblem } from "../core/address.ts";
-import type { CommandSpec } from "../core/cli/usage.ts";
+// The workspace that has a project, and the refusals of a project that none or several have.
 import {
-  hasProject,
-  isUnreadable,
   otherWorkspacesWith,
   ProjectAmbiguous,
   unreadableRecords,
@@ -81,42 +73,4 @@ export function projectNowhere(code: string, project: string): ReasonedStoreErro
         .join("; "),
     ),
   );
-}
-
-/** A positional argument that starts with a project ID, alone or before `/ROLE` or `:WORK_ID`. */
-export const NAMES_PROJECT = /^\[?(?:ADDRESS|PROJECT|WORK)\b/u;
-
-/** The project that the first positional argument of a command names, or null. */
-function namedProject({ forms, options }: CommandSpec, args: readonly string[]): string | null {
-  if (!forms.some((form) => form.some((token) => NAMES_PROJECT.test(token)))) {
-    return null;
-  }
-  let first: string | undefined;
-  try {
-    [first = ""] = parseArgs({ allowPositionals: true, args: [...args], options }).positionals;
-  } catch {
-    // The command reports its bad arguments.
-    return null;
-  }
-  // A work ID alone is of the project of the working directory.
-  const work = forms.some((form) => form.some((token) => /^\[?WORK\b/u.test(token)));
-  const project = first.split(/[/:]/u)[0]!;
-  return slugProblem(project) !== null || (work && !first.includes(":")) ? null : project;
-}
-
-/**
- * The root for a command that was given none: OWN, that of the working directory, unless the command
- * names a project that only another workspace has. An own configuration that cannot be read may
- * have it, so the command reports that.
- */
-export function rootNamed(own: string, spec: CommandSpec, args: readonly string[]): string {
-  const project = namedProject(spec, args);
-  if (project === null || hasProject(own, project) || isUnreadable(own)) {
-    return own;
-  }
-  const found = workspaceNamed(project);
-  if (found === null && !existsSync(join(own, CONFIG_FILE_NAME))) {
-    throw projectNowhere("project-unknown", project);
-  }
-  return found ?? own;
 }

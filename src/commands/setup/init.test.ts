@@ -680,13 +680,12 @@ describe("single-project session join", () => {
       json: { root: realpathSync(root) },
     });
     expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
-    // A folder below the top of a linked worktree means the same folder of the primary checkout,
-    // whichever way the root is given.
+    // A folder below the top of a linked worktree means the same folder of the primary checkout, which is in
+    // the workspace, but is none when it is named.
     mkdirSync(join(root, "below"));
     const below = join(linked, "below");
     mkdirSync(below);
     for (const [env, cwd, argv] of [
-      [session, below, []],
       [session, root, ["--workspace", below]],
       [{ ...session, COORDINATION_KIT_WORKSPACE: below }, root, []],
     ] as const) {
@@ -697,6 +696,9 @@ describe("single-project session join", () => {
       );
       expect(err).not.toContain(join(realpathSync(root), "below", "coordination-kit.json"));
     }
+    expect(await from(below, "--format=json", "status")).toMatchObject({
+      json: { root: realpathSync(root) },
+    });
     // init alone refuses a linked worktree, and a folder below the top of a checkout.
     for (const argv of [
       ["init"],

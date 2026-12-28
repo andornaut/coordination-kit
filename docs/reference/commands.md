@@ -61,32 +61,52 @@ their value as `--NAME VALUE` or `--NAME=VALUE`.
 
 ### Root
 
-Every command reads one root: the directory holding `coordination-kit.json`. It is the first of:
+Every command reads one root: the directory holding `coordination-kit.json`, which is the folder of the workspace. The
+first of these gives it:
 
 1. `--workspace`;
 2. a nonempty `COORDINATION_KIT_WORKSPACE`;
-3. the working directory, when it holds `coordination-kit.json`;
-4. the workspace that the working directory's [workspace link](configuration.md#one-workspace-per-project) names, at the
-   top of the checkout of a project;
-5. the working directory.
+3. the current workspace: the nearest folder at or above the working directory that holds `coordination-kit.json`, or that has the
+   [workspace link](configuration.md#one-workspace-per-project) of a project's checkout, which names the workspace. In one
+   folder the configuration wins over the link. So below a checkout that lies inside another workspace, its link wins over
+   the workspace around it.
 
-Without `--workspace` and `COORDINATION_KIT_WORKSPACE`, a command whose first argument names a project, as in
-`status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
-root above does not have it. `msg send --to` finds it also with a root given. The kit remembers each workspace that a command of the user
-succeeded in, never a linked worktree, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
-of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped, and so is an entry
-that cannot be read, which `check` names with the warning `workspace-record-unreadable`. Only one of them
-may have a [project ID](configuration.md#projects-and-roles). A duplicate is `project-ambiguous`: `project rename` in one of them repairs
-it, and until then `--workspace` names the workspace for every command but `msg send`.
+A named folder must be the root itself, or a folder of a linked worktree for the same folder of the primary checkout. The working
+directory in a linked worktree also means the same folder of the repository's primary checkout, so a command run in an
+item's worktree reads the primary checkout's configuration and store. [init](#init) uses the working directory itself, and
+refuses in a linked worktree with `checkout-not-primary`. Where Git fails in a linked worktree, for example after the
+primary checkout moved, the folder stands for itself when it holds `.coordination-kit/`; otherwise the command exits 1 with Git's
+error. Project files come from each project's configured [path](configuration.md#projects-and-roles) under the root.
 
-No folder above the working directory is searched. A folder in a linked worktree means the same folder of
-that repository's primary checkout, so a command run in an item's worktree reads the primary checkout's
-configuration and store. [init](#init) alone refuses there, with `checkout-not-primary`. Where Git fails in
-a linked worktree, for example after the primary checkout moved, the folder is its own root when it holds
-`.coordination-kit/`; otherwise the command exits 1 with Git's error. Project files come from each project's
-configured [path](configuration.md#projects-and-roles) under the root.
+A workspace says which copy of the kit runs, so one above the working directory counts only when a command of the
+user already succeeded there, or when it, or the checkout with the link, is the top of the Git checkout that holds the working
+directory. Otherwise the command is outside a workspace, and the refusal names the folder. A folder, configuration, link or
+`node_modules` of another user is `workspace-foreign`. Neither applies to a named folder.
 
-When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. A
+Another workspace is used only in these cases, and never when a folder was named:
+
+| Command                                                                                                                                                                                                                                                                                                                                                           | Workspace, after the current one                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Any whose first argument is an address, a project or `PROJECT:WORK_ID`, such as `status PROJECT`                                                                                                                                                                                                                                                                  | The one that has the project. The current one is used when it has the project, even if the role or item is missing there. |
+| `msg list`, `question open`, `session join`, `session remove`, `work take` and `work drop`, without a project                                                                                                                                                                                                                                                     | The one that the calling session belongs to. The operator belongs to none.                                                |
+| `msg show`, `msg close`                                                                                                                                                                                                                                                                                                                                           | The one that has the messages. `msg close` takes the messages of one workspace only, else it is `workspace-ambiguous`.    |
+| `question answer`, `question cancel`                                                                                                                                                                                                                                                                                                                              | The one that has the question. A question that only several others have is `workspace-ambiguous`.                         |
+| `msg send`                                                                                                                                                                                                                                                                                                                                                        | The one that has the project of `--to`, also when a folder was named; see [msg send](#msg-send).                          |
+| `init`, `instructions list`, `instructions show`, `harness extension`, and the `service` and `completion` commands                                                                                                                                                                                                                                                | None needed.                                                                                                              |
+| All others: `check`, `project add`, `session start`, `session stop`, `session restart`, `session regroup`, `session instruct`, `session observe`, `msg history`, `question list`, `work new`, `work sync`, `summary start`, `summary close`, `store verify`, `store prune`, `wake pause`, `wake resume` and `wake next`, and every command with a `WORK_ID` alone | None.                                                                                                                     |
+
+A command that finds no workspace is `workspace-required`, whose JSON lists the known ones as `workspaces`. `status`,
+`session list` and `work list` are among those.
+
+The kit remembers each workspace that a command of the user succeeded in, never a linked worktree, one file each in
+`$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. Only these are searched. A workspace that no
+longer exists is skipped, and so is an entry that cannot be read, which `check` names with the warning
+`workspace-record-unreadable`. Only one of them may have a [project ID](configuration.md#projects-and-roles). A duplicate is
+`project-ambiguous`: `project rename` in one of them repairs it, and until then `--workspace` names the workspace for every
+command but `msg send`.
+
+When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. Outside a
+workspace the copy that was called runs. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
 that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands,
 [`completion`](#completion) and [`instructions show setup`](#instructions-show) always run the copy that was called.
@@ -1305,7 +1325,8 @@ bash completes. One that ends with `/` or `:` goes on after it.
   Another workspace gives `PROJECT:`, and its items once that is typed. `session start ADDRESS --work` takes only the items of
   that role. `work close` also takes the items whose work file is `done`, `cancelled` or `superseded` while their store
   record is not closed; without a store that it can read, only the open ones.
-- Message IDs are those of open messages, and question IDs those of pending questions, of the workspace that the command uses.
+- Message IDs are those of open messages, and question IDs those of pending questions, of the workspace that the command uses, and outside one
+  of every workspace.
 - `--workspace`, also among the words, or `COORDINATION_KIT_WORKSPACE` limits all of them to that workspace.
 
 It only reads: it records no delivery and no use of a workspace, asks neither the wake service nor a Git remote, and waits for
