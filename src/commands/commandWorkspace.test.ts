@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { pinnedCli } from "../cli.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { rememberWorkspace } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { writeLink } from "../core/configuration/workspaceLink.ts";
@@ -183,6 +183,52 @@ describe("a command outside a workspace", () => {
       expect(code, err).toBe(EXIT_OK);
     }
     expect(COMMANDS.filter((command) => ruleOf(command) === "any")).toHaveLength(8);
+  });
+});
+
+describe("a report outside a workspace", () => {
+  it("covers every workspace under its heading, also when one cannot be read", async () => {
+    const { depot, json, parent, runs, shop } = setup();
+    for (const argv of [["status"], ["session", "list"], ["work", "list"]]) {
+      expect(runs(parent, {}, ...argv)).toBeNull();
+      // eslint-disable-next-line no-await-in-loop
+      const { json: several } = await json(parent, {}, ...argv);
+      expect(several).toMatchObject({ schema: 1, workspaces: [{}, {}] });
+      // eslint-disable-next-line no-await-in-loop
+      const inside = await json(depot, {}, ...argv);
+      expect(inside.json).not.toHaveProperty("workspaces");
+      expect(Object.keys((several!.workspaces as object[])[0]!)).toEqual(Object.keys(inside.json!));
+    }
+    const text = await runCli(parent, { HOME }, ["session", "list"]);
+    expect(text).toMatchObject({
+      code: EXIT_OK,
+      out:
+        `Workspace ${depot}\n1 role\n- depot, default: claude (lead)\n\n` +
+        `Workspace ${shop}\n1 role\n- shop, default: claude (lead)\n`,
+    });
+    // An address selects one workspace.
+    expect((await json(parent, {}, "session", "list", "shop")).json).toMatchObject({
+      projects: [{ project: "shop" }],
+    });
+    expect(await json(parent, {}, "session", "list", "--bogus")).toMatchObject({
+      code: EXIT_USAGE,
+      out: "",
+    });
+
+    writeFileSync(join(depot, "coordination-kit.json"), "{}");
+    const broken = await json(parent, {}, "session", "list");
+    expect(broken).toMatchObject({
+      code: EXIT_INVALID,
+      err: "",
+      json: {
+        workspaces: [
+          { error: "config-invalid", schema: 1, workspace: depot },
+          { projects: [{ project: "shop" }] },
+        ],
+      },
+    });
+    const { out } = await runCli(parent, { HOME }, ["session", "list"]);
+    expect(out).toMatch(/^Workspace \S+\/depot\nNot read: .+ \(config-invalid\)\n\nWorkspace /u);
   });
 });
 

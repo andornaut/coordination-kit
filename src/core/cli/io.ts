@@ -10,6 +10,12 @@ export const EXIT_USAGE = 2;
  */
 export const EXIT_REFUSED = 3;
 
+/** Why a command gave no report. */
+export interface Failed {
+  readonly error: string;
+  readonly reason: string;
+}
+
 export interface Io {
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
@@ -23,6 +29,8 @@ export interface Io {
   readonly workspaceGiven?: boolean;
   /** Outside a workspace, why a command that needs one is refused. */
   readonly outside?: () => Error;
+  /** Takes the refusal or failure of a command in place of its line on stderr. */
+  readonly failed?: (failure: Failed) => void;
 }
 
 /**

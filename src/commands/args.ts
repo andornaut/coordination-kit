@@ -493,6 +493,11 @@ function refuse(io: Io, code: string, details: JsonObject = {}): number {
 export function fail(io: Io, caught: unknown, command: string | null = null): number {
   const error = caught instanceof ConfigMissing && io.outside !== undefined ? io.outside() : caught;
   const failure = classify(error);
+  if (io.failed !== undefined && failure.exit !== EXIT_USAGE) {
+    const { code = "workspace-unreadable", reason } = refusalOf(error) ?? {};
+    io.failed({ error: code, reason: reason ?? reasonLine(errorMessage(error)) });
+    return failure.exit;
+  }
   switch (failure.exit) {
     case EXIT_USAGE:
       return usage(io, command, error);

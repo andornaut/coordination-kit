@@ -21,9 +21,9 @@ import { type Command, SPECS } from "./spec.ts";
 /**
  * How a command that names no project finds its workspace. `current` needs the current one. `session` takes
  * the one that the calling session belongs to, `message` and `question` the one that has the ID, each
- * after the current one. `any` runs outside a workspace too.
+ * after the current one. `every` reports on every workspace outside one. `any` runs outside one too.
  */
-type Rule = "any" | "current" | "message" | "question" | "session";
+type Rule = "any" | "current" | "every" | "message" | "question" | "session";
 
 /** The rules of the commands that differ from `current`. */
 const RULES: Readonly<Partial<Record<Command, Rule>>> = {
@@ -42,8 +42,11 @@ const RULES: Readonly<Partial<Record<Command, Rule>>> = {
   "service show": "any",
   "service unit": "any",
   "session join": "session",
+  "session list": "every",
   "session remove": "session",
+  status: "every",
   "work drop": "session",
+  "work list": "every",
   "work take": "session",
 };
 export const ruleOf = (command: Command): Rule => RULES[command] ?? "current";
@@ -57,6 +60,8 @@ export interface Found {
   readonly root: string;
   /** Outside a workspace, the refusal of a command that needs one. */
   readonly outside?: () => Error;
+  /** Outside a workspace, the known ones, each of which the command reports on. */
+  readonly several?: readonly string[];
 }
 
 /** A positional argument that starts with a project ID, alone or before `/ROLE` or `:WORK_ID`. */
@@ -206,6 +211,10 @@ export function workspaceFor(
       throw projectNowhere("project-unknown", project);
     }
     return found === null ? stay : { root: found };
+  }
+  if (rule === "every" && own === null) {
+    const several = workspaceRoots();
+    return several.length === 0 ? stay : { ...stay, several };
   }
   if (rule === "session") {
     if (own !== null && attempt(() => hasCaller(own, env), true)) {

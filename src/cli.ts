@@ -8,6 +8,7 @@ import { fail, optionName, unknownNamed, Usage, usage } from "./commands/args.ts
 import { check } from "./commands/check.ts";
 import { type Found, workspaceFor } from "./commands/commandWorkspace.ts";
 import { completionBash, completionSuggest, typedWorkspace } from "./commands/completion.ts";
+import { everyWorkspace } from "./commands/everyWorkspace.ts";
 import { wakeNext } from "./commands/harness/next.ts";
 import { harnessExtension } from "./commands/harness/pi.ts";
 import { instructionsList, instructionsShow } from "./commands/instructions.ts";
@@ -525,7 +526,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     workspaceGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
   };
   try {
-    const { outside, root: resolved } = findWorkspace(io, root, args);
+    const { outside, root: resolved, several } = findWorkspace(io, root, args);
+    if (several !== undefined) {
+      return await everyWorkspace(formatted, several, HANDLERS[found.command], found.rest);
+    }
     const code = await HANDLERS[found.command](
       { ...formatted, ...(outside === undefined ? {} : { outside }) },
       resolved,
