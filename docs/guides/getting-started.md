@@ -19,9 +19,8 @@ Open an agent in the project and tell it:
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
 ```
 
-It asks a few questions, does everything that follows and starts the sessions. To add a project, a role or a harness later,
-or to upgrade the kit, tell an agent in the workspace what you want and to follow
-`npx --no-install coordination-kit instructions show setup`.
+It asks a few questions, does everything that follows and starts the sessions. The same page adds a project, a role or a
+harness later, and upgrades the kit: say so instead of "set up".
 
 ## Set up a project by hand
 
