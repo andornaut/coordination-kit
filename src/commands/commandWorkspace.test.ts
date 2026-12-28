@@ -127,8 +127,13 @@ describe("the current workspace", () => {
     }
     // Nor of one that the command names, from anywhere.
     expect(runs(parent, {}, "session", "list", "depot")).toBeNull();
-    const named = await json(parent, {}, "session", "list", "depot");
-    expect(named.err).toContain('"error":"workspace-foreign"');
+    for (const argv of [
+      ["session", "list", "depot"],
+      ["msg", "send", "--to", "depot", "--body", "x"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await json(parent, {}, ...argv)).err).toContain('"error":"workspace-foreign"');
+    }
     expect(await json(parent, {}, "status")).toMatchObject({
       code: EXIT_INVALID,
       json: { workspaces: [1, 2, 3].map(() => ({ error: "workspace-foreign" })) },

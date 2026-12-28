@@ -317,6 +317,7 @@ export const msgSend: Handler = async (io, root, args) => {
       workspaceNamed(project, own.root);
     }
     if (there !== null) {
+      refuseForeignRoot(there);
       const layout = workspaceLayout(io.env, there);
       const from = origin(io, own);
       try {
