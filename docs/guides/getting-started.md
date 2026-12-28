@@ -147,7 +147,7 @@ registered when it is resumed or compacted. Give the line again in a new convers
 for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
 
 An agent that only has to send a message or see the status needs no role: tell it to run
-`coordination-kit instructions show use`.
+`npx --no-install coordination-kit instructions show use` in the root.
 
 A plain shell is the operator, which may act on any record.
 
