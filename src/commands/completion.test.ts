@@ -227,7 +227,14 @@ describe("completion suggest", () => {
     expect(await inKit("work", "show", "other-game:")).toEqual([]);
     const items = ["other-game:og-0001", "other-game:og-0002"];
     expect(await suggest(root, ["work", "show", "other-game:"])).toEqual(items);
+    const link = ["msg", "send", "--link"];
+    expect(await suggest(root, [...link, ""])).toEqual(["work:", "question:"]);
+    expect(await suggest(root, [...link, "work:sample-kit:"])).toEqual([
+      "work:sample-kit:sk-0001",
+      "work:sample-kit:sk-0002",
+    ]);
     // These take no item of another workspace.
+    expect(await suggest(root, [...link, "work:other-game:"])).toEqual([]);
     expect(await suggest(root, ["msg", "send", "--to", "other-game:"])).toEqual([]);
     expect(await suggest(root, ["question", "open", "--work", "o"])).toEqual([]);
     expect(await suggest(root, ["msg", "send", "--to=sample-kit:"])).toEqual([
@@ -248,6 +255,9 @@ describe("completion suggest", () => {
     const take = ["work", "take", "sample-kit:sk-0001", ""];
     expect(await suggest(root, take)).toEqual(["--parent", "--harness", "--reassign"]);
     expect(await suggest(root, ["project", "rename", "sample-kit", ""])).toEqual([]);
+    // An option of another form takes no value.
+    expect(await suggest(root, ["session", "stop", "--all", "--harness=c"])).toEqual([]);
+    expect(await suggest(root, ["session", "stop", "--all", "--harness", "c"])).toEqual([]);
     // ADDRESS... repeats, except in a form with --task or --work.
     const start = ["session", "start", "sample-kit"];
     expect(await suggest(root, [...start, "sample-game/"])).toEqual([
@@ -354,13 +364,13 @@ describe("completion suggest", () => {
 
 /**
  * The COMPREPLY for `words`, split as bash splits `line`, of a kit that prints `output` and exits
- * with `code`, and the arguments that it got.
+ * with `code`, and the arguments that it got. `before` runs first in the shell.
  */
 function complete(
   line: string,
   words: readonly string[],
   output: string,
-  { code = 0, cwd = scratchDirectory("shell-"), point = line.length } = {},
+  { before = "", code = 0, cwd = scratchDirectory("shell-"), point = line.length } = {},
 ): { readonly args: string[]; readonly reply: string[] } {
   const folder = scratchDirectory("kit-");
   const kit = join(folder, "coordination-kit");
@@ -373,6 +383,7 @@ function complete(
   );
   chmodSync(kit, 0o755);
   const shell = `set -u
+    ${before}
     source "$1/completion"
     kit=$1/coordination-kit COMP_LINE=$2 COMP_POINT=$3
     shift 3
@@ -466,6 +477,16 @@ describe("the script of completion bash", () => {
       "[note one.md]",
     ]);
     expect(file("coordination-kit x zz", ["coordination-kit", "x", "zz"])).toEqual([]);
+    // As in bash 3.2, which has no compopt.
+    const old = (line: string, words: string[]) =>
+      complete(line, words, "<FILE>\n", { before: "enable -n compopt", cwd }).reply.sort();
+    expect(old("coordination-kit x no", ["coordination-kit", "x", "no"])).toEqual([
+      "[note\\ one.md ]",
+      "[notes/]",
+    ]);
+    expect(old('coordination-kit x "note o', ["coordination-kit", "x", '"note o'])).toEqual([
+      '["note one.md"]',
+    ]);
   });
 
   it.each([

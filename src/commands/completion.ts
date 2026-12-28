@@ -225,6 +225,19 @@ const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
   return word.includes(":") ? ids.map(qualified(project)) : ids;
 };
 
+const pendingQuestions: Source = (lookup) =>
+  stored(loadLayout(lookup.workspaces().root), (store) =>
+    listQuestions(store, { states: ["pending"] }).map(({ id }) => id),
+  );
+
+/** A link to a work item or a question. Other kinds are free text. */
+const links: Source = (lookup) => {
+  const [, kind, word = ""] = /^(work|question):(.*)$/su.exec(lookup.word) ?? [];
+  return kind === undefined
+    ? ["work:", "question:"]
+    : (kind === "work" ? workItems : pendingQuestions)({ ...lookup, word }).map(qualified(kind));
+};
+
 /**
  * What each placeholder of SPECS takes. A key with a topic or a command is for that one only, and one in
  * brackets for an optional argument only. A placeholder such as `open|closed` lists its own values.
@@ -247,7 +260,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
     workItems(lookup).flatMap((id) => [`${id}=local`, `${id}=published`]),
   IDS: nothing,
   KEY: nothing,
-  "KIND:ID": nothing,
+  "KIND:ID": links,
   LABEL: nothing,
   MODEL: nothing,
   N: nothing,
@@ -275,10 +288,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
     stored(loadLayout(lookup.workspaces().root), (store) =>
       messageRows(store, null, OPEN_MESSAGE_STATES).map(({ id }) => id as string),
     ),
-  "question ID": (lookup) =>
-    stored(loadLayout(lookup.workspaces().root), (store) =>
-      listQuestions(store, { states: ["pending"] }).map(({ id }) => id),
-    ),
+  "question ID": pendingQuestions,
   // The ID of a new question.
   "question [ID]": nothing,
   "session [PROJECT:]WORK_ID": roleItems,
@@ -449,15 +459,6 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
     return placeholder == null ? [] : values(placeholder, sends && name === "to", prefix);
   };
 
-  const awaited = globals.pending ?? pending;
-  if (awaited !== undefined) {
-    return optionValues(awaited);
-  }
-  const [prefix, name] = /^--([a-z-]+)=/u.exec(word) ?? [];
-  if (!ended && name !== undefined) {
-    return optionValues(name, prefix);
-  }
-
   // The forms that take what is typed so far.
   const forms = spec.forms.filter((form) => {
     const options = optionsOf(form).flat();
@@ -466,6 +467,19 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
       (typed.length === 0 || positionalAt(form, typed.length - 1) !== undefined)
     );
   });
+  /** Whether the option `name` can stand on this line. */
+  const fits = (name: string): boolean =>
+    Object.hasOwn(GLOBAL_OPTIONS, name) ||
+    forms.some((form) => optionsOf(form).flat().includes(name));
+  const awaited = globals.pending ?? pending;
+  if (awaited !== undefined) {
+    return fits(awaited) ? optionValues(awaited) : [];
+  }
+  const [prefix, name] = /^--([a-z-]+)=/u.exec(word) ?? [];
+  if (!ended && name !== undefined) {
+    return fits(name) ? optionValues(name, prefix) : [];
+  }
+
   const options = new Set(
     forms
       .flatMap(optionsOf)

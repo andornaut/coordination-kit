@@ -8,7 +8,7 @@ export const FILES = "<FILE>";
  * COMP_LINE holds the current command alone, also after "cd x &&". The words are joined again as
  * typed, since bash splits them at `:` and `=`, and `head` is the part of the last word before such
  * a break, which bash keeps on the line. `-o nospace` with a space in each finished suggestion needs
- * no compopt, which bash 3.2 lacks.
+ * no compopt, which bash 3.2 lacks; there the script also quotes file names itself.
  */
 export const BASH_SCRIPT = `# bash completion of coordination-kit, printed by: coordination-kit completion bash
 _coordination_kit() {
@@ -37,12 +37,28 @@ _coordination_kit() {
   output=$("$1" completion suggest -- "\${words[@]:1}" 2>/dev/null </dev/null) || return 0
   if [[ $output == "${FILES}" ]]; then
     word=\${word#"$head"}
+    typed=$word
     word=\${word#[\\"\\']}
+    typed=\${typed%"$word"}
+    i=
     if type compopt >/dev/null 2>&1; then
       compopt -o filenames +o nospace 2>/dev/null
+      i=1
     fi
     while IFS= read -r line; do
-      [[ -z $line ]] || COMPREPLY+=("$line")
+      [[ -n $line ]] || continue
+      if [[ -z $i ]]; then
+        rest=" "
+        [[ ! -d $line ]] || rest=/
+        if [[ -z $typed ]]; then
+          line=$(printf %q "$line")$rest
+        elif [[ $rest == / ]]; then
+          line=$typed$line/
+        else
+          line=$typed$line$typed
+        fi
+      fi
+      COMPREPLY+=("$line")
     done <<<"$(compgen -f -- "$word")"
     return 0
   fi
