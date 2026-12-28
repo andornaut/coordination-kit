@@ -54,6 +54,19 @@ npx --no-install coordination-kit status
 [Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked
 [delivery](docs/guides/delivery.md).
 
+## Work as a team
+
+Coordination Kit is for one person and for teams. Each member runs their own agent sessions in their own clone, and
+Git carries what the team shares:
+
+- **Settings:** `coordination-kit.json`, with the projects, roles and launch settings. A member's own defaults stay in
+  their [user configuration](docs/reference/configuration.md#user-configuration).
+- **Work:** the work files, with the scope and decisions of each item, and the summaries of old work.
+- **Progress:** which role started, blocked or finished an item and when, once the project turns on
+  [work sync](docs/guides/operations.md#share-work-through-git). It is off by default.
+
+Sessions, messages, questions and which session has an item stay on each member's machine.
+
 ## Safety
 
 - Coordination Kit trusts every caller that can reach the workspace. A shell without an agent

@@ -177,7 +177,7 @@ Work files and role instructions are the project's own and stay.
 
 ## Share work through Git
 
-The work records of a project can travel between clones on a [journal branch](../reference/work-files.md#journal-branch)
+For a team, or one person with several machines, the work records of a project can travel between clones on a [journal branch](../reference/work-files.md#journal-branch)
 of its remote. Every reader of the repository can read them, so trust its writers with work decisions. To enable it,
 set `"workSync": true` on the project in `coordination-kit.json`, commit that, and run `init` in each clone. Then:
 
