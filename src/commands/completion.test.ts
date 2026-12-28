@@ -470,8 +470,10 @@ describe("the script of completion bash", () => {
     const cwd = scratchDirectory("files-");
     mkdirSync(join(cwd, "notes"));
     writeFileSync(join(cwd, "note one.md"), "");
+    // The bash of macOS has no compopt.
+    const before = "type compopt >/dev/null 2>&1 || compopt() { :; }";
     const file = (line: string, words: string[]) =>
-      complete(line, words, "<FILE>\n", { cwd }).reply.sort();
+      complete(line, words, "<FILE>\n", { before, cwd }).reply.sort();
     const both = ["[note one.md]", "[notes]"];
     expect(file("coordination-kit x no", ["coordination-kit", "x", "no"])).toEqual(both);
     expect(file("coordination-kit x --f=no", ["coordination-kit", "x", "--f", "=", "no"])).toEqual(
@@ -483,7 +485,10 @@ describe("the script of completion bash", () => {
     expect(file("coordination-kit x zz", ["coordination-kit", "x", "zz"])).toEqual([]);
     // As in bash 3.2, which has no compopt.
     const old = (line: string, words: string[]) =>
-      complete(line, words, "<FILE>\n", { before: "enable -n compopt", cwd }).reply.sort();
+      complete(line, words, "<FILE>\n", {
+        before: "enable -n compopt 2>/dev/null",
+        cwd,
+      }).reply.sort();
     expect(old("coordination-kit x no", ["coordination-kit", "x", "no"])).toEqual([
       "[note\\ one.md ]",
       "[notes/]",

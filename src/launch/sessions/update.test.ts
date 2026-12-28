@@ -222,9 +222,12 @@ test.each(["SIGHUP", "SIGINT", "SIGTERM"] as const)(
     starter.kill(signal);
     assert.deepEqual(await once(starter, "close"), [null, signal]);
     assert.equal(printed, "");
-    for (const name of ["codex", "claude"]) {
-      assert.throws(() => process.kill(pidOf(name), 0), { code: "ESRCH" }, name);
-    }
+    // A killed process keeps its ID until init reaps it.
+    await vi.waitFor(() => {
+      for (const name of ["codex", "claude"]) {
+        assert.throws(() => process.kill(pidOf(name), 0), { code: "ESRCH" }, name);
+      }
+    }, 2000);
   },
   20_000,
 );
