@@ -270,7 +270,9 @@ export const wakeNextWith =
       const request = parse(args);
       const input = readInput((ports.input ?? (() => readFileSync(0, "utf8")))());
       if (input.event === "close") {
-        if (input.state?.session !== undefined) {
+        // The file of an ended connector shows that its Claude session stopped. Pi and the Pi Roam
+        // server live on after a session that they leave.
+        if (request.harness !== "claude" && input.state?.session !== undefined) {
           removeConnection(loadLayout(root), input.state.session.name, input.id);
         }
         io.out(`${JSON.stringify({ notices: [], state: input.state, watch: [] })}\n`);

@@ -207,7 +207,7 @@ describe("wake next", () => {
 });
 
 describe("the connection of wake next", () => {
-  it("records its client, follows a restart of the service, and ends with the client", async () => {
+  it("records its client and follows a restart of the service", async () => {
     const { layout } = claudeFixture();
     const one = client(layout, RECIPIENT);
     await one.run("open");
@@ -224,8 +224,9 @@ describe("the connection of wake next", () => {
     await two.run("open");
     await one.run("close");
     expect(readConnection(layout, SESSION)).toMatchObject({ id: two.id });
+    // Without the file, nothing would show that a Claude session stopped.
     await two.run("close");
-    expect(existsSync(connectionPath(layout, SESSION))).toBe(false);
+    expect(readConnection(layout, SESSION)).toMatchObject({ id: two.id });
   });
 
   it("waits while another process holds the session, then takes over", async () => {
@@ -299,6 +300,15 @@ describe("wake next for Pi", () => {
     await client(layout, FIRST, { harness: "pi" }).run("open");
     return layout;
   };
+
+  it("removes the connection file of a session that a living Pi process left", async () => {
+    const layout = piFixture();
+    const { run } = client(layout, FIRST, { harness: "pi" });
+    await run("open");
+    expect(existsSync(connectionPath(layout, PI_SESSION))).toBe(true);
+    await run("close");
+    expect(existsSync(connectionPath(layout, PI_SESSION))).toBe(false);
+  });
 
   it("moves the session after /new only for the Pi process that showed it", async () => {
     const layout = await served();
