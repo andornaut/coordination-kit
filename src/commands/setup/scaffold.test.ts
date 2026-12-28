@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,7 +90,11 @@ it("a killed writer's temp file neither counts as content nor stays", () => {
   onTestFinished(() => rmSync(root, { recursive: true }));
   const folder = join(root, "docs", "work");
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, `..gitkeep.${2 ** 30}.0123456789ab.tmp`), "");
+  const leave = (path: string) => {
+    writeFileSync(path, "");
+    utimesSync(path, Date.now() / 1000 - 7200, Date.now() / 1000 - 7200);
+  };
+  leave(join(folder, `..gitkeep.${2 ** 30}.0123456789ab.tmp`));
   const plan = workFolder(root);
   expect(plan.keepMissing).toBe(true);
   ensureWorkFolder(plan);
@@ -98,7 +103,7 @@ it("a killed writer's temp file neither counts as content nor stays", () => {
   const path = join(root, "role.md");
   writeFileSync(path, "mine\n");
   const stale = join(root, `.role.md.${2 ** 30}.0123456789ab.tmp`);
-  writeFileSync(stale, "");
+  leave(stale);
   writeRoleInstructions([{ action: "preserve", address: "a/b", path }]);
   expect(existsSync(stale)).toBe(false);
   expect(readFileSync(path, "utf8")).toBe("mine\n");

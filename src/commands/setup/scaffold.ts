@@ -13,6 +13,7 @@ import { isTempOf, removeStaleTemps, writeDurable } from "../../core/files/durab
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, outsideRepository } from "../../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
+import { systemClock } from "../args.ts";
 
 /**
  * The top of a primary checkout at `path`, never a linked worktree or a folder below; else
@@ -142,7 +143,7 @@ export function ensureWorkFolder({
 }: ReturnType<typeof workFolder>): void {
   ensureDirectory(dirname(folder));
   ensureDirectory(folder);
-  removeStaleTemps(keep);
+  removeStaleTemps(systemClock().getTime(), keep);
   if (keepMissing) {
     writeDurable(keep, "", { exclusive: true, mode: 0o644 });
   }
@@ -199,7 +200,7 @@ export function roleInstructionsPlan(
 
 export function writeRoleInstructions(plan: ReturnType<typeof roleInstructionsPlan>): void {
   for (const { action, address, path } of plan) {
-    removeStaleTemps(path);
+    removeStaleTemps(systemClock().getTime(), path);
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
       ensureDirectory(dirname(path));

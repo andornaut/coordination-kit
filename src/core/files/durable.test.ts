@@ -5,6 +5,7 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -180,15 +181,21 @@ describe("JSON helpers", () => {
   });
 });
 
-it("a write removes the temp files of killed writers of its file only", () => {
+it("a write removes the old temp files of killed writers of its file only", () => {
   const directory = mkdtempSync(join(tmpdir(), "durable-stale-"));
   const path = join(directory, "a.json");
   // No process has a PID above the kernel's maximum.
   const temp = (name: string, pid: number) => `.${name}.${pid}.0123456789ab.tmp`;
   const kept = [temp("a.json", process.pid), temp("b.json", 2 ** 30), ".a.json.mine.tmp"];
+  const old = Date.now() / 1000 - 7200;
   for (const name of [...kept, temp("a.json", 2 ** 30)]) {
     writeFileSync(join(directory, name), "");
+    utimesSync(join(directory, name), old, old);
   }
+  // A process outside a sandbox looks dead in it, and can still be writing this one.
+  const young = temp("a.json", 2 ** 30 + 1);
+  writeFileSync(join(directory, young), "");
+  kept.push(young);
   writeDurable(path, "{}\n");
   expect(readdirSync(directory).sort()).toEqual([...kept, "a.json"].sort());
 });

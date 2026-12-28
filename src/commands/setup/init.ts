@@ -21,7 +21,15 @@ import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
-import { fail, parseOptions, refuseBlankValues, text, Usage, type Values } from "../args.ts";
+import {
+  fail,
+  parseOptions,
+  refuseBlankValues,
+  systemClock,
+  text,
+  Usage,
+  type Values,
+} from "../args.ts";
 import { configText } from "../configEdit.ts";
 import { refuseTakenProjects } from "../namedWorkspace.ts";
 import { applyCheckout, checkoutPlan } from "./checkouts.ts";
@@ -169,7 +177,7 @@ function initProject(
     }
     const kit = pinning(io, git, repo, ports)();
     const config = existing ?? requested.config;
-    removeStaleTemps(configFile);
+    removeStaleTemps(systemClock().getTime(), configFile);
     if (existing === undefined) {
       withProjectNames(() => {
         refuseTaken();

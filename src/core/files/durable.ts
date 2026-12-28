@@ -6,6 +6,7 @@ import {
   constants,
   fchmodSync,
   fchownSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
@@ -66,12 +67,27 @@ export function tempPrefix(path: string): string {
 }
 
 /** Whether a process of this machine has PID. Only a confirmed absence is false. */
-export function processLives(pid: number): boolean {
+function processLives(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+const STALE_MS = 3_600_000;
+
+/**
+ * Whether the writer PID of the temp file `path` was killed. A process in a sandbox does not see
+ * those outside, so a PID that looks dead counts only for a file that is an hour old at `now`, in
+ * milliseconds. False when that cannot be told.
+ */
+export function isAbandoned(now: number, path: string, pid: number): boolean {
+  try {
+    return !processLives(pid) && now - lstatSync(path).mtimeMs > STALE_MS;
+  } catch {
+    return false;
   }
 }
 
@@ -88,17 +104,18 @@ export const isTempOf = (path: string, name: string): boolean =>
   tempWriter(tempPrefix(path), name) !== null;
 
 /**
- * Remove the temp files that killed writers of `path` left. That of a running process, which can be
- * at work, stays. Each write of `path` does it first; a command that finds the file complete, and so
- * does not write it, calls this.
+ * Remove the temp files that killed writers of `path` left, as `isAbandoned` tells at `now`. Each
+ * write of `path` does it; a command that finds the file complete, and so does not write it, calls
+ * this.
  */
-export function removeStaleTemps(path: string): void {
+export function removeStaleTemps(now: number, path: string): void {
   const directory = dirname(path);
   try {
     for (const name of readdirSync(directory)) {
       const pid = tempWriter(tempPrefix(path), name);
-      if (pid !== null && !processLives(pid)) {
-        unlinkSync(join(directory, name));
+      const temp = join(directory, name);
+      if (pid !== null && isAbandoned(now, temp, pid)) {
+        unlinkSync(temp);
       }
     }
   } catch {
@@ -127,7 +144,6 @@ export function writeDurable(
     `${tempPrefix(path)}${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
   );
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
-  removeStaleTemps(path);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode);
   let renamed = false;
   try {
@@ -141,6 +157,8 @@ export function writeDurable(
         offset += writeSync(fd, bytes, offset, bytes.length - offset);
       }
       fsyncSync(fd);
+      // The file just written has the time of now.
+      removeStaleTemps(fstatSync(fd).mtimeMs, path);
     } finally {
       closeSync(fd);
     }
