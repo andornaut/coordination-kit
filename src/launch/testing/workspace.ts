@@ -40,6 +40,8 @@ export class Frontend {
   readonly pane: Pane;
   readonly process: ProcessInfo;
   running = true;
+  /** tmux closed the pane. */
+  closed = false;
   /** A turn runs. */
   busy = false;
   /** What the prompt holds. */
@@ -188,6 +190,7 @@ export function workspace(
     hooks.launch?.(frontend);
     return pane.pane;
   };
+  const open = () => frontends.filter(({ closed }) => !closed);
   const frontendOf = (paneId: string | undefined): Frontend | undefined =>
     frontends.find(({ pane }) => pane.pane === paneId);
 
@@ -196,9 +199,9 @@ export function workspace(
     const target = args[args.indexOf("-t") + 1];
     switch (args[0]) {
       case "list-sessions":
-        return [...new Set(frontends.map(({ pane }) => pane.tmuxSession))].join("\n");
+        return [...new Set(open().map(({ pane }) => pane.tmuxSession))].join("\n");
       case "list-windows":
-        return frontends
+        return open()
           .filter(({ pane }) => pane.tmuxSession === target)
           .map(({ pane }) =>
             args[args.indexOf("-F") + 1]!.replace("#{window_id}", `@${pane.pane.slice(1)}`)
@@ -239,6 +242,9 @@ export function workspace(
         }
         return "";
       }
+      case "kill-pane":
+        frontendOf(target)!.closed = true;
+        return "";
       case "rename-window":
         frontendOf(target)!.pane.window = args.at(-1)!;
         return "";
@@ -273,7 +279,7 @@ export function workspace(
     ...clock,
     tmux,
     processes: () => frontends.filter(({ running }) => running).map(({ process }) => process),
-    panes: () => frontends.map(({ pane }) => pane),
+    panes: () => open().map(({ pane }) => pane),
     signal: (pid, signal) => {
       signals.push([pid, signal]);
       frontends

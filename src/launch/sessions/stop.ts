@@ -1,5 +1,6 @@
 // `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
-// SIGKILL. The membership and the conversation stay, so the next start resumes them.
+// SIGKILL, and close its pane. The membership and the conversation stay, so the next start resumes
+// them.
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
@@ -36,6 +37,8 @@ const KILL_MS = 5000;
 /** How often the exit keys are sent. */
 const KEYS_MS = 2000;
 const POLL_MS = 250;
+/** How long tmux may take to show that the process of a pane ended. */
+const CLOSE_MS = 2000;
 
 export interface StopResult extends Pick<Session, "address" | "harness" | "name" | "problemCode"> {
   state: "stopped" | "blocked";
@@ -47,6 +50,8 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   /** With `--now`, Claude's prompt held text that was not submitted. */
   draftLost?: true;
   reason?: string | undefined;
+  /** The pane that the session left was closed, and with it its window unless that has other panes. */
+  paneClosed?: true;
   /** Why a Codex turn can still run in the app server. */
   turnReason?: string;
 }
@@ -321,6 +326,43 @@ export async function stopSessions(
   return stopped.filter((result) => result !== null);
 }
 
+/**
+ * Close the pane that each of the sessions STOPPED left, under the lifecycle lock of the caller. tmux
+ * closes a window with its last pane. A pane whose shell goes on is the user's own.
+ */
+async function closePanes(
+  { ports, sessionList, settings }: SessionContext,
+  stopped: StopResult[],
+): Promise<StopResult[]> {
+  const closed = new Set<string>();
+  let left = stopped
+    .filter(({ harness, state }) => state === "stopped" && harness !== "pi-roam")
+    .map(({ name }) => name);
+  for (const deadline = ports.now() + CLOSE_MS; left.length;) {
+    const sessions = observeSessions(sessionList, settings, ports, left);
+    for (const { name, pane, shell, state } of sessions) {
+      if (state === "dead" && pane && !shell) {
+        try {
+          ports.tmux(["kill-pane", "-t", pane]);
+          closed.add(name);
+        } catch {
+          // The user closed it meanwhile.
+        }
+      }
+    }
+    // tmux can still show the pane of a process that just ended as running.
+    left = sessions.filter(({ state }) => state === "blocked").map(({ name }) => name);
+    if (left.length === 0 || ports.now() >= deadline) {
+      break;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await ports.sleep(POLL_MS);
+  }
+  return stopped.map((result) =>
+    closed.has(result.name) ? { ...result, paneClosed: true } : result,
+  );
+}
+
 /** RESULTS by the names of their sessions. */
 export const byName = <S extends { name: string }>(results: S[]): Map<string, S> =>
   new Map(results.map((result) => [result.name, result]));
@@ -485,7 +527,8 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
         });
       const left = byName(returned);
       const others = names.filter((name) => !left.has(name));
-      const results = [...returned, ...(await stopSessions(current, others, request.now))];
+      const ended = await stopSessions(current, others, request.now);
+      const results = [...returned, ...(await closePanes(current, ended))];
       stopped.push(...results);
       return byName(results);
     },

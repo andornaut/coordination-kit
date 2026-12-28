@@ -662,7 +662,7 @@ instructions      the command that prints how to report this
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`
   the last [regroup](#session-regroup) of its conversation.
 - `waitsForAnswer` is true for a live Claude session that shows a question to the user. A stopped session with
-  a `pane` left one behind, which its next start uses again.
+  a `pane` crashed or was exited and left one behind. Its next start uses it again, and `session stop` closes it.
 - `archived` is true for a session that the user [archived](#archived-sessions) in the Claude app or in Pi Roam. `next` names no
   start of it.
 
@@ -971,6 +971,9 @@ coordination-kit session stop --all [--now]
 
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
 turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations.
+It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
+session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
+goes on, where you started the session yourself, stays.
 `--all` pauses wakes before it waits, and at the end stops a managed runner once every project is idle, also when a
 session stayed busy. The wakes stay paused, also when you interrupt the command, until the next `session start`.
 
@@ -981,6 +984,7 @@ session stayed busy. The wakes stay paused, also when you interrupt the command,
 | `endedBy`     | The step that ended the session: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam |
 | `interrupted` | `true` when `--now` interrupted a turn                                                    |
 | `draftLost`   | `true` when `--now` ended Claude with text at its prompt that was not submitted           |
+| `paneClosed`  | `true` when the pane that the session left was closed                                     |
 
 A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without
@@ -994,7 +998,7 @@ coordination-kit session restart --all [--now]
 ```
 
 Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that
-their conversations go on with the installed kit and the current settings. One that does not run is started too, except
+their conversations go on with the installed kit and the current settings, in the same tmux window. One that does not run is started too, except
 an [archived](#archived-sessions) one that no `ADDRESS` names. `--all` pauses wakes before it waits, and at the end
 restarts a managed runner and resumes the wakes. The report is that of [`session start`](#session-start), with
 `endedBy`, `interrupted` and `draftLost`. A session that did not stop is `blocked` and still runs. When the start fails

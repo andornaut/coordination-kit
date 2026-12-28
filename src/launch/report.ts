@@ -52,6 +52,7 @@ function sessionLine(session: Row): string {
     endedBy ? `ended by ${String(endedBy)}` : "",
     interrupted ? "turn interrupted" : "",
     draftLost ? "draft lost" : "",
+    session.paneClosed ? "tmux pane closed" : "",
     instructionsWords(startupMessage.state),
     startupMessage.nextAction,
     isRow(instructions) ? instructions.path : "",

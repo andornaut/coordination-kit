@@ -11,12 +11,14 @@ import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, type Frontend, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
+import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
 import { withLifecycleLock } from "./workspaceLifecycle.ts";
 
 const start = command(runStart);
 const stop = command(runStop);
+const restart = command(runRestart);
 
 /** Two Claude sessions and one Codex session that run in one working directory. */
 async function running(t: TestContext, settings: Record<string, unknown> = {}) {
@@ -51,7 +53,14 @@ test("stop exits only the selected session of a shared working directory, and st
     schema: 6,
     ok: true,
     sessions: [
-      { name: "ada-2", address: "ada", harness: "claude", state: "stopped", endedBy: "exit" },
+      {
+        name: "ada-2",
+        address: "ada",
+        harness: "claude",
+        state: "stopped",
+        endedBy: "exit",
+        paneClosed: true,
+      },
     ],
     runner: null,
     wakes: null,
@@ -245,6 +254,7 @@ test("stopping a Codex session interrupts the turn that its app server still run
     state: "stopped",
     endedBy: "exit",
     interrupted: true,
+    paneClosed: true,
   });
   assert.equal((await run(start, "--harness", "codex")).code, 0);
   ports.codexInterrupt = async () => {
@@ -435,7 +445,10 @@ test("a stopped Codex session is asked for its turn again, unless no app server 
     return [report.sessions[0], codes(report)];
   };
   const kept = { ...already, action: "already-stopped" };
-  assert.deepEqual(await outcome(async () => true), [{ ...kept, interrupted: true }, []]);
+  assert.deepEqual(await outcome(async () => true), [
+    { ...kept, interrupted: true, paneClosed: true },
+    [],
+  ]);
   assert.deepEqual(await outcome(async () => false), [kept, []]);
   const unreachable = async () => {
     throw new CodexUnreachable("proxy exited");
@@ -491,4 +504,38 @@ test("a stop of a Codex session records it as stopped, and a start as started", 
   assert.equal(act(), "stopped");
   await run(start, "ada", "--harness", "codex");
   assert.equal(act(), "started");
+});
+
+test("a stop closes the pane that a session leaves, also after a crash, and a restart keeps it", async (t) => {
+  const { frontend, launches, run } = await running(t);
+  frontend("ada").exit();
+  const { report } = await run(stop, "ada", "--harness", "claude");
+  assert.deepEqual(
+    report.sessions.map(({ action, paneClosed }: any) => [action, paneClosed]),
+    [
+      ["already-stopped", true],
+      [undefined, true],
+    ],
+  );
+  assert.deepEqual([frontend("ada").closed, frontend("ada-2").closed], [true, true]);
+  await run(restart, "ada", "--harness", "codex");
+  assert.equal(frontend("ada-3").closed, false);
+  assert.equal(launches().at(-1)![0], "respawn-pane");
+});
+
+test("a stop leaves the pane of a user's own shell, and waits for a pane that still ends", async (t) => {
+  const { clock, frontend, run } = await running(t);
+  const [first, second] = [frontend("ada"), frontend("ada-2")];
+  // The shell of the user goes on where they started the session by hand.
+  first.exit = () => {
+    first.running = false;
+    Object.assign(first.pane, { frontends: [], shell: true });
+  };
+  second.exit = () => {
+    second.running = false;
+    second.pane.frontends = [];
+    clock.at(clock.now() + 500, () => (second.pane.dead = true));
+  };
+  await run(stop, "ada", "--harness", "claude");
+  assert.deepEqual([first.closed, second.closed], [false, true]);
 });

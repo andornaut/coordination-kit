@@ -1014,9 +1014,6 @@ test("sessions renamed while they were stopped start in their panes, under their
     role("eve", { cwd }, { conversation: id(1) }),
     role("eve/ops", { cwd }, { harness: "claude", conversation: id(2) }),
   ];
-  const stopping = await run(stop, "--all");
-  assert.equal(stopping.code, 0, JSON.stringify(stopping.report.problems));
-  assert.ok(stopping.report.sessions.every(({ action }: any) => action === "already-stopped"));
   threads.length = 0;
   for (const args of [
     ["eve", ...CODEX],
@@ -1092,7 +1089,7 @@ test("workspaces that share a tmux session leave each other's windows alone", as
       [start, ["--harness", harness], "new-window"],
       [restart, ["--all"], "respawn-pane"],
       [stop, ["--all"], ""],
-      [start, [], "respawn-pane"],
+      [start, [], "new-window"],
       [stop, ["ada", "--now"], ""],
     ];
     for (const [command, args, launch] of steps) {

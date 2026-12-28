@@ -97,12 +97,11 @@ function tellAsker(
     return;
   }
   sendMessage(store, actor, {
-    body:
-      `The user answered your question ${id}.\nQuestion: ${title}\nAnswer: ${answer!.text}\n${
-        answer!.work === null
-          ? ""
-          : `Add the decision line to the work file of ${answer!.work}, with "answers ${id}".\n`
-      }`,
+    body: `The user answered your question ${id}.\nQuestion: ${title}\nAnswer: ${answer!.text}\n${
+      answer!.work === null
+        ? ""
+        : `Add the decision line to the work file of ${answer!.work}, with "answers ${id}".\n`
+    }`,
     id: derivedId("question-answer", id),
     to: address,
     ...(session === null ? {} : { session }),

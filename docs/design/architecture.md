@@ -215,19 +215,18 @@ session is idle when neither its pane nor the app server has a turn. When the ap
 1. Exit the frontend with its own keys. Pi gets SIGTERM instead, because its keys can be bound differently. With
    `--now`, interrupt a running turn first. Without it, a session whose turn begins before the exit is waited for again.
 2. After 10 seconds send SIGTERM, and after 10 more SIGKILL.
+3. Close the dead pane, and with it its window. `session restart` keeps it for the start.
 
 The process alone identifies a session to stop, and a signal goes only to one that was read again just before
 and has the same PID, start time and conversation. With `--now`, drafts, dialogs and pending questions do not delay the
 exit; the report says when a draft was lost and never quotes it.
 
 Codex runs turns in its app server, where they outlive the frontend, so `--now` interrupts a turn there through the
-control socket. The server unloads the thread after 60 seconds without a frontend.
-
-**Decision:** the work items of a stopped Codex session are documented as free within 90 seconds, which includes
-a margin. `session stop` does not wait for it.
+control socket. The server unloads the thread only some time after the frontend ended, so the stop is recorded, and the
+session counts as stopped at once.
 
 A session that stops or restarts itself cannot do that in its own turn, so a detached process in the tmux server
-does it. The server outlives the stop, because each window keeps a shell. The process starts last, after the other
+does it. The process goes on when the stop closes the server's last window. It starts last, after the other
 sessions, so neither process waits for the lock or the turn of the other. After a `session restart --all`
 it also resumes the wakes.
 
