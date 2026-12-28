@@ -570,7 +570,10 @@ export async function moveProjects(
       const states = await sessionStates(from, sessions);
       const busy = sessions.filter(({ name }) => reachable(states.get(name)!)).map(sessionLabel);
       if (busy.length > 0) {
-        throw new ReasonedStoreError("session-running", busy.join(", "));
+        throw new ReasonedStoreError(
+          "session-running",
+          reasonLine(`stop first with session stop: ${busy.join(", ")}`),
+        );
       }
       refusePendingMove(target, targetStore);
       return withBothLocked(

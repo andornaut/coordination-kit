@@ -335,7 +335,7 @@ describe("project rename and role rename", () => {
     );
     await runningClient(layout, "archie-tech");
     expect((await operator(...rename(OLD_TECH, `${GAME}/qa`))).err).toBe(
-      `{"error":"session-running","reason":"${OLD_TECH} (claude)"}\n`,
+      `{"error":"session-running","reason":"stop first with session stop: ${OLD_TECH} (claude)"}\n`,
     );
     expect(readFileSync(configFile, "utf8")).toBe(config);
   });

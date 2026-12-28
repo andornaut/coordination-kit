@@ -423,7 +423,7 @@ describe("moving projects refusals", () => {
     });
     expect(await refusal(move(old, hub, [GAME]))).toEqual({
       error: "session-running",
-      reason: `${GAME}/gameplay (codex)`,
+      reason: `stop first with session stop: ${GAME}/gameplay (codex)`,
     });
   });
 });
