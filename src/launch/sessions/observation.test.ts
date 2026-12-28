@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,7 +9,7 @@ import { test, vi } from "vitest";
 
 import { id } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
-import { inspectPanes, processes } from "./observation.ts";
+import { inspectPanes, processes, readProcesses } from "./observation.ts";
 import { marker } from "./plan.ts";
 
 const disappearing = vi.hoisted(() => ({ path: null as string | null }));
@@ -198,3 +200,26 @@ test("actual tmux inventory format preserves an empty final pane title", (t) => 
     vi.unstubAllEnvs();
   }
 });
+
+test.skipIf(process.platform !== "darwin")(
+  "reads a frontend from the process table of macOS",
+  async (t) => {
+    const conversation = "6f1f7a52-6c0e-4c0b-8a55-0d2f0f7f3a11";
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "mac é ")));
+    const child = spawn(
+      process.execPath,
+      ["-e", "console.log(1);setTimeout(()=>{},60000)", "--", "--resume", conversation],
+      { argv0: "claude", cwd, stdio: ["ignore", "pipe", "inherit"] },
+    );
+    t.onTestFinished(() => void child.kill());
+    await once(child.stdout, "data");
+    const found = readProcesses({}, { codexControlSocket: "/s" }).find(
+      ({ pid }) => pid === child.pid,
+    );
+    assert.equal(found?.harness, "claude");
+    assert.equal(found.conversation, conversation);
+    assert.equal(found.cwd, cwd);
+    assert.equal(found.ppid, process.pid);
+    assert.match(found.startTime!, /^\d+$/u);
+  },
+);

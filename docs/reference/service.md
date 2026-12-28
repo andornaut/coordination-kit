@@ -5,7 +5,7 @@ every command works without it, and messages wait in the store. A wake that come
 it returns. Codex sessions are woken through their app server, without the service.
 
 [`service run`](commands.md#service-run) is the service, [`service unit`](commands.md#service-unit) prints a systemd unit
-for it and [`service show`](commands.md#service-show) tells whether it runs. To install it, see
+or launchd agent for it and [`service show`](commands.md#service-show) tells whether it runs. To install it, see
 [Run the wake service](../guides/getting-started.md#run-the-wake-service).
 
 ## Division of work
@@ -44,6 +44,7 @@ that one.
 ## Socket
 
 The service listens at `$XDG_RUNTIME_DIR/coordination-kit/service.sock`, or below `/run/user/UID` without that variable,
+and on macOS always at `~/.local/state/coordination-kit/service.sock`,
 with mode `0600`. `COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with
 `service-running`; the socket of a service that crashed is replaced.
 
@@ -95,6 +96,7 @@ prints one object and exits 0:
 | `after`   | Optional: milliseconds after which a run starts in any case.   |
 
 `journalctl --user -u coordination-kit` shows the log of the systemd unit, and `-p warning` only its failures.
+On macOS launchd writes the log to `~/Library/Logs/coordination-kit.log`.
 
 A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to 10
 minutes. The service compares every watched file each 30 seconds, which finds a change that the kernel did not report.

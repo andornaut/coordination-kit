@@ -1120,7 +1120,7 @@ exits 1 when no service answers or none of the protocols is common. The JSON is
 coordination-kit service unit
 ```
 
-Prints a systemd user unit that runs `service run` with this copy of the kit and this Node, and restarts it when it ends.
+Prints a systemd user unit, or on macOS a launchd agent, that runs `service run` with this copy of the kit and this Node, and restarts it when it ends.
 It installs nothing; see [Run the wake service](../guides/getting-started.md#run-the-wake-service).
 
 ### service run

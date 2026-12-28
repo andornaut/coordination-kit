@@ -78,7 +78,7 @@ const lives = ({ client }: Connection): boolean =>
 
 /**
  * Whether the process that holds the session's connection still runs; null when the file cannot be
- * read. Linux only: without `/proc` none counts as running.
+ * read.
  */
 export function connectionLive(layout: Layout, session: string): boolean | null {
   const connection = readConnection(layout, session);

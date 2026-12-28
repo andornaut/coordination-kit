@@ -9,6 +9,7 @@
 //
 // It imports only node: builtins, because Pi and Pi Roam load it as source.
 import { connect, type Socket } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** The protocols that this code speaks, as a client and as a service. */
@@ -73,16 +74,16 @@ export function readLines(socket: Socket, line: (value: Json) => void): void {
   });
 }
 
-/** The socket of the user's service. */
+/**
+ * The socket of the user's service. On macOS no variable moves it, because launchd starts the service
+ * without those of a shell.
+ */
 export function servicePath(env: NodeJS.ProcessEnv = process.env): string {
-  return (
-    env.COORDINATION_KIT_SERVICE_SOCKET ||
-    join(
-      env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`,
-      "coordination-kit",
-      "service.sock",
-    )
-  );
+  const folder =
+    process.platform === "darwin"
+      ? join(homedir(), ".local", "state")
+      : env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
+  return env.COORDINATION_KIT_SERVICE_SOCKET || join(folder, "coordination-kit", "service.sock");
 }
 
 /** The variables that a command of the kit may need: folders and the search path, no secrets. */

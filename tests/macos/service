@@ -1,0 +1,29 @@
+#!/bin/sh
+# Install the built wake service as a launchd agent, as docs/guides/getting-started.md does, and
+# check that it runs, returns after it was killed, and ends. For a disposable macOS runner.
+set -eu
+
+kit() { node dist/cli.js "$@"; }
+domain=gui/$(id -u)
+agent=$HOME/Library/LaunchAgents/coordination-kit.plist
+
+running() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kit service show && return
+        sleep 1
+    done
+    cat "$HOME/Library/Logs/coordination-kit.log" >&2
+    return 1
+}
+
+mkdir -p "$HOME/Library/LaunchAgents"
+kit service unit >"$agent"
+plutil -lint "$agent"
+launchctl bootstrap "$domain" "$agent"
+running
+launchctl kill SIGKILL "$domain/coordination-kit"
+sleep 1
+running
+launchctl bootout "$domain/coordination-kit"
+rm "$agent"
+! kit service show

@@ -1,5 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
+import { macDirectories, macProcesses } from "../../adapters/shared/macProcess.ts";
+import { macName, processIdentity } from "../../adapters/shared/process.ts";
 import type { SessionList } from "../coordination.ts";
 import { missingTmuxServer, runTmux, unquoteField } from "../panes/tmux.ts";
 import { observePiRoam } from "../pi/roam.ts";
@@ -32,6 +34,10 @@ function processField<T>(path: string, read: () => T): T | null | undefined {
   }
 }
 
+/** The harness whose frontend goes by the name NAME. */
+const harnessOf = (name: string): string | null =>
+  name === "vibe-rs" ? "vibe" : ["claude", "codex", "pi"].includes(name) ? name : null;
+
 export function processes(proc: string, socket: string): ProcessInfo[] {
   const all: ProcessInfo[] = [];
   for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
@@ -46,8 +52,7 @@ export function processes(proc: string, socket: string): ProcessInfo[] {
     const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     const entry = { pid: Number(pid), ppid };
     const exited = fields[0] === "Z";
-    const harness =
-      comm === "vibe-rs" ? "vibe" : ["claude", "codex", "pi"].includes(comm) ? comm : null;
+    const harness = harnessOf(comm);
     if (!harness || exited) {
       all.push(entry);
       continue;
@@ -74,11 +79,44 @@ export function processes(proc: string, socket: string): ProcessInfo[] {
   return all;
 }
 
+/** As processes, from the table of macOS. */
+function processesOfMac(socket: string): ProcessInfo[] {
+  const table = macProcesses().map((found) => ({ ...found, harness: harnessOf(macName(found)) }));
+  const frontends = table.filter(({ exited, harness }) => harness !== null && !exited);
+  const directories = macDirectories(frontends.map(({ pid }) => pid));
+  return table.flatMap(({ argv, exited, harness, parent, pid, startTime }): ProcessInfo[] => {
+    const entry = { pid, ppid: parent };
+    if (harness === null || exited) {
+      return [entry];
+    }
+    const cwd = directories.get(pid);
+    // A process that ended meanwhile has none either.
+    if (cwd === undefined && processIdentity(pid) === null) {
+      return [];
+    }
+    return [
+      {
+        ...entry,
+        ...identity(socket, argv),
+        startTime,
+        ...(cwd === undefined ? { unreadable: "working directory" } : { cwd }),
+      },
+    ];
+  });
+}
+
 /** The process table now. */
 export const readProcesses = (
   ports: Pick<SystemPorts, "processes">,
   { codexControlSocket }: Pick<SessionList, "codexControlSocket">,
-): ProcessInfo[] => (ports.processes ?? (() => processes("/proc", codexControlSocket)))();
+): ProcessInfo[] =>
+  (
+    ports.processes ??
+    (() =>
+      process.platform === "darwin"
+        ? processesOfMac(codexControlSocket)
+        : processes("/proc", codexControlSocket))
+  )();
 
 const SHELLS = new Set(["bash", "dash", "fish", "sh", "zsh"]);
 const PANE_FIELDS = [

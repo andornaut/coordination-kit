@@ -237,24 +237,28 @@ test("a restart whose start fails says that the sessions are stopped", async (t)
   assert.equal(frontend("ada").running, false);
 });
 
-test("restart takes the lock once, so no other command runs between its stop and its start", async (t) => {
-  const { root, run } = world(t);
-  await run(start);
-  const bin = join(root, "bin");
-  const log = join(root, "flock.log");
-  mkdirSync(bin);
-  const { PATH = "" } = process.env;
-  writeFileSync(
-    join(bin, "flock"),
-    `#!/bin/sh\necho "$2" >>'${log}'\nPATH='${PATH}' exec flock "$@"\n`,
-    { mode: 0o755 },
-  );
-  vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
-  t.onTestFinished(() => void vi.unstubAllEnvs());
-  const { code, report } = await run(restart, "--name", "ada");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
-});
+// macOS takes the lock without a command that could count it.
+test.skipIf(process.platform === "darwin")(
+  "restart takes the lock once, so no other command runs between its stop and its start",
+  async (t) => {
+    const { root, run } = world(t);
+    await run(start);
+    const bin = join(root, "bin");
+    const log = join(root, "flock.log");
+    mkdirSync(bin);
+    const { PATH = "" } = process.env;
+    writeFileSync(
+      join(bin, "flock"),
+      `#!/bin/sh\necho "$2" >>'${log}'\nPATH='${PATH}' exec flock "$@"\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
+    t.onTestFinished(() => void vi.unstubAllEnvs());
+    const { code, report } = await run(restart, "--name", "ada");
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 1);
+  },
+);
 
 test("a session that does not stop is reported as blocked, although it still runs", async (t) => {
   const { frontend, ports, run } = world(t);

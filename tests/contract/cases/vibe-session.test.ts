@@ -67,8 +67,13 @@ process.on("message", action => {
   if (action === "clear") process.send({ reply: start(second, "clear"), marker: marker() });
   if (action === "activate") {
     // Simulate two active markers from an older writer before the uniqueness fence.
-    const stat = fs.readFileSync("/proc/self/stat", "utf8");
-    const startTime = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
+    const mac = process.platform === "darwin";
+    const stat = mac
+      ? spawnSync("/bin/ps", ["-p", String(process.pid), "-o", "lstart="], { env: { LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }).stdout
+      : fs.readFileSync("/proc/self/stat", "utf8");
+    const startTime = mac
+      ? String(Date.parse(stat.trim() + " UTC") / 1000)
+      : stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/)[19];
     fs.writeFileSync(markerPath, JSON.stringify({ schema: 2, address: role, cwd, conversation: first, pid: process.pid, startTime, active: true }));
     process.send({ reply: list() });
   }

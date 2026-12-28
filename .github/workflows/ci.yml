@@ -86,6 +86,25 @@ jobs:
           node-version-file: .nvmrc
       - name: Unit and contract tests
         run: make test
+  # macOS runners have no containers, so this job runs on the runner itself.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # The tests of the lock hold it from a shell with flock.
+      - name: Install tmux and flock
+        run: brew install tmux flock
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Run the service with launchd
+        run: sh tests/macos/service
+      - run: npm test
   package:
     needs: changes
     if: needs.changes.outputs.code == 'true'

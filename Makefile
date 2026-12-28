@@ -17,7 +17,8 @@ NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /
 	cp -a /source/. .; \
 	sh tests/container/check $(1)'
 SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source --entrypoint /bin/shellcheck \
-	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/check tests/container/pack
+	$(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit tests/container/check tests/container/pack \
+	tests/macos/service
 
 # The package scripts name each step; tests/container/check invokes them for the Make targets,
 # locally and in CI.

@@ -9,7 +9,6 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -20,7 +19,12 @@ import { withLock } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { isRecord } from "../../core/validate.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
-import { type Frontend, type ProcessIdentity, processIdentity } from "../shared/process.ts";
+import {
+  type Frontend,
+  processDirectory,
+  type ProcessIdentity,
+  processIdentity,
+} from "../shared/process.ts";
 
 export class VibeHookError extends Error {
   readonly code: "caller-bound" | "caller-unbound";
@@ -77,7 +81,7 @@ function inside(cwd: string, path: string): boolean {
 /** Read a frontend's cwd, checking process identity again after the read. */
 function liveCwd(identity: ProcessIdentity): string | null {
   try {
-    const actual = readlinkSync(`/proc/${identity.pid}/cwd`);
+    const actual = processDirectory(identity.pid);
     const current = processIdentity(identity.pid);
     return current?.comm === "vibe-rs" && current.startTime === identity.startTime ? actual : null;
   } catch {

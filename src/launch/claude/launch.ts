@@ -96,8 +96,12 @@ function hookIn(cwd: string, hook: Record<string, unknown>): Record<string, unkn
     }
     return {
       ...hook,
-      command: "env",
-      args: ["-C", cwd, `CLAUDE_PROJECT_DIR=${cwd}`, ...[command, ...args].map(withDirectory)],
+      command: "sh",
+      args: [
+        "-c",
+        'cd "$1" || exit 1; export CLAUDE_PROJECT_DIR="$1"; shift; exec "$@"',
+        ...["sh", cwd, ...[command, ...args].map(withDirectory)],
+      ],
     };
   }
   if (shell !== undefined && shell !== "bash") {

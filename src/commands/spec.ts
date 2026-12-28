@@ -452,7 +452,9 @@ export const SPECS = {
   "service unit": {
     forms: [[]],
     options: {},
-    summary: "print a systemd user unit that runs the wake service with this copy of the kit",
+    summary:
+      "print a systemd user unit, or on macOS a launchd agent, that runs the wake service with " +
+      "this copy of the kit",
   },
   "service run": {
     forms: [[]],

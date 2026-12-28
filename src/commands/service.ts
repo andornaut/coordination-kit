@@ -1,5 +1,6 @@
 // `service run`, `service show` and `service unit`: the user's wake service, one for all workspaces.
 import { fstatSync } from "node:fs";
+import { homedir } from "node:os";
 
 import { servicePath } from "../../extensions/pi-roam/service.ts";
 import { EXIT_OK, type Handler, type Io, type Problem } from "../core/cli/io.ts";
@@ -9,6 +10,10 @@ import { ServiceRunning, startService } from "../service/server.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { fail, parseOptions, verbFamily } from "./args.ts";
 import { SPECS } from "./spec.ts";
+
+const isMac = process.platform === "darwin";
+/** The log of the service that launchd runs. */
+const LOG_FILE = "~/Library/Logs/coordination-kit.log";
 
 /** Until SIGTERM or SIGINT. */
 const stopped = (): Promise<void> =>
@@ -79,8 +84,8 @@ function serviceProblem({ clientProtocols, protocols, socket, state, version }: 
         code: "wake-service-unreachable",
         message:
           `no wake service answers at ${socket}, so no Claude, Pi or Pi Roam session is woken. ` +
-          "Start it; service unit prints a systemd unit for it, and " +
-          "journalctl --user -u coordination-kit shows its log",
+          "Start it; service unit prints the file with which the system runs it, and " +
+          `${isMac ? LOG_FILE : "journalctl --user -u coordination-kit"} shows its log`,
         subject: "service",
       };
   }
@@ -117,28 +122,60 @@ export const serviceShow: Handler = verbFamily((io) => io)(
 const unitWord = (word: string): string =>
   `"${word.replaceAll("%", "%%").replaceAll("$", "$$$$").replaceAll(/["\\]/gu, "\\$&")}"`;
 
+/** The systemd user unit that runs COMMAND. */
+export const systemdUnit = (command: readonly string[]): string =>
+  [
+    "[Unit]",
+    "Description=Coordination Kit wake service",
+    "",
+    "[Service]",
+    `ExecStart=${command.map(unitWord).join(" ")}`,
+    "Restart=always",
+    "RestartSec=2",
+    "SyslogIdentifier=coordination-kit",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+  ].join("\n");
+
+const xmlString = (text: string): string =>
+  `<string>${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</string>`;
+
+/** The launchd agent that runs COMMAND for the user whose home directory is HOME. */
+export const launchAgent = (command: readonly string[], home: string): string =>
+  [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    "<dict>",
+    "  <key>Label</key>",
+    `  ${xmlString("coordination-kit")}`,
+    "  <key>ProgramArguments</key>",
+    "  <array>",
+    ...command.map((word) => `    ${xmlString(word)}`),
+    "  </array>",
+    "  <key>RunAtLoad</key>",
+    "  <true/>",
+    "  <key>KeepAlive</key>",
+    "  <true/>",
+    "  <key>ThrottleInterval</key>",
+    "  <integer>2</integer>",
+    "  <key>StandardErrorPath</key>",
+    `  ${xmlString(LOG_FILE.replace("~", home))}`,
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+
 export const serviceUnit: Handler = (io: Io, _root, args) => {
   try {
     parseOptions(SPECS["service unit"].options, args);
     if (io.entry === undefined) {
       throw new StoreError("extension-unavailable");
     }
-    io.out(
-      [
-        "[Unit]",
-        "Description=Coordination Kit wake service",
-        "",
-        "[Service]",
-        `ExecStart=${[process.execPath, io.entry, "service", "run"].map(unitWord).join(" ")}`,
-        "Restart=always",
-        "RestartSec=2",
-        "SyslogIdentifier=coordination-kit",
-        "",
-        "[Install]",
-        "WantedBy=default.target",
-        "",
-      ].join("\n"),
-    );
+    const command = [process.execPath, io.entry, "service", "run"];
+    io.out(isMac ? launchAgent(command, homedir()) : systemdUnit(command));
     return EXIT_OK;
   } catch (error) {
     return fail(io, error, "service unit");

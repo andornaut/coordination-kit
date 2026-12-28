@@ -5,7 +5,7 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
 
 ## Prerequisites
 
-- Node 26.15.1 or later with npm, Git, `flock` (from util-linux) and tmux.
+- Node 26.15.1 or later with npm, Git and tmux, on Linux or macOS. Linux also needs `flock`, from util-linux.
 - The agent harnesses that you use. Vibe needs its
   [identity hooks](run-sessions.md#configure-vibes-identity-hooks), and Pi Roam a server with
   [the kit's plugin](run-sessions.md#set-up-pi-roam).
@@ -73,7 +73,7 @@ command when they start or join.
 ### Run the wake service
 
 One [wake service](../reference/service.md) per user wakes the Claude, Pi and Pi Roam sessions of every workspace. With
-the release [on `PATH`](#install-on-path), have systemd run it:
+the release [on `PATH`](#install-on-path), have the system run it. On Linux with systemd:
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -90,6 +90,18 @@ before the unit's `default.target` can find the kit: enable the unit for a later
 again when the path of Node or the kit changed, then `systemctl --user daemon-reload` and
 `systemctl --user restart coordination-kit`.
 
+On macOS, launchd runs it from login to logout:
+
+```sh
+mkdir -p ~/Library/LaunchAgents
+coordination-kit service unit > ~/Library/LaunchAgents/coordination-kit.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/coordination-kit.plist
+coordination-kit service show
+```
+
+After an update of the global release there, run `launchctl bootout gui/$(id -u)/coordination-kit` and then the last three
+lines again.
+
 ### Verify a release
 
 ```sh
@@ -98,6 +110,8 @@ cd "$(mktemp -d)"
 curl -fsSLO "$release/coordination-kit-0.43.2.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
 ```
+
+On macOS the last line is `shasum -a 256 -c SHA256SUMS`.
 
 ## Start a session
 

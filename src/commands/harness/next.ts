@@ -2,7 +2,7 @@
 // files that the last run named changes, and when the client leaves. It finds the session again each
 // time, so a rename, a `/clear` or a later join applies, and prints the wakes to announce and the
 // files to watch. src/service/server.ts describes its input and output.
-import { readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import { claudeArchived } from "../../adapters/claude/archive.ts";
@@ -15,6 +15,7 @@ import {
 } from "../../adapters/shared/connection.ts";
 import {
   type FrontendProcess,
+  processDirectory,
   processFrontend,
   processIdentity,
 } from "../../adapters/shared/process.ts";
@@ -133,7 +134,7 @@ function readInput(text: string): Input {
 
 function parentDirectory(client: number): string | null {
   try {
-    return readlinkSync(`/proc/${processIdentity(client)!.parent}/cwd`);
+    return processDirectory(processIdentity(client)!.parent);
   } catch {
     return null;
   }
