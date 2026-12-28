@@ -70,7 +70,7 @@ covers steps 4 and 5, but not folder trust or a remote repository.
 
    ```sh
    npm install --save-dev --ignore-scripts \
-     https://github.com/andornaut/coordination-kit/releases/download/v0.44.0/coordination-kit-0.44.0.tgz
+     https://github.com/andornaut/coordination-kit/releases/download/v0.45.0/coordination-kit-0.45.0.tgz
    npx --no-install coordination-kit init
    ```
 
@@ -160,7 +160,7 @@ checked delivery.
 
    ```sh
    npx --yes --ignore-scripts \
-     https://github.com/andornaut/coordination-kit/releases/download/v0.44.0/coordination-kit-0.44.0.tgz init
+     https://github.com/andornaut/coordination-kit/releases/download/v0.45.0/coordination-kit-0.45.0.tgz init
    npx --no-install coordination-kit check
    npx --no-install coordination-kit session restart --all
    ```
