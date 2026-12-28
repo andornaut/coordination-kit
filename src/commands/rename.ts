@@ -30,7 +30,7 @@ import type { LockHandle } from "../core/files/lock.ts";
 import type { Registry } from "../registry/schema.ts";
 import { sessionBase } from "../registry/sessions.ts";
 import { renameRegistry, writtenRegistry } from "../registry/store.ts";
-import { refuseOpenTasks, refuseTaskName } from "../store/addresses.ts";
+import { refuseOneOffName, refuseOneOffs } from "../store/addresses.ts";
 import { registry as readRegistry, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { refusePendingMove } from "../store/moves.ts";
@@ -98,7 +98,7 @@ function former(steps: readonly RenameStep[], name: string): boolean {
 /** Check the two names and work out what the rename changes. */
 function plan(config: WorkspaceConfig, store: Store, from: string, to: string): Plan {
   const steps = store.renameSteps();
-  [from, to].forEach(refuseTaskName);
+  [from, to].forEach(refuseOneOffName);
   const source = parseAddress(from);
   const target = parseAddress(to);
   if ((source.role === null) !== (target.role === null)) {
@@ -405,7 +405,7 @@ export async function renameNames(
         planned.roles.flatMap((move) => [move.from, move.to]),
         change.command,
       );
-    refuseOpenTasks(registry, planned.project);
+    refuseOneOffs(registry, planned.project);
     const sessions = sessionMoves(layout.config, registry, planned);
     await checkSessions(context, registry, planned, sessions);
     const step = { ...planned, sessions };

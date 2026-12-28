@@ -3,7 +3,7 @@
 // or registered, or a sender in another workspace; recipients act as their session.
 import { randomUUID } from "node:crypto";
 
-import { ELSEWHERE, isTask, unknownSession } from "../../core/address.ts";
+import { ELSEWHERE, isOneOff, unknownSession } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { sessionNamed, sessionsAt } from "../../registry/sessions.ts";
@@ -118,8 +118,8 @@ function addressed(
     return { item: request.item, to: request.address };
   }
   const to = registeredRecipient(layout, request.to, "recipient-unknown");
-  // An address of a one-off task ends with its session, and so do the messages to it.
-  if (isTask(to)) {
+  // An address of a one-off session ends with its session, and so do the messages to it.
+  if (isOneOff(to)) {
     return { session: oneSession(registered, to, request.harness).name, to };
   }
   return request.harness === undefined

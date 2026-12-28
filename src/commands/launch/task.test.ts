@@ -11,6 +11,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { ART, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, textAt } from "../../testCli.ts";
 import { closeCommand } from "../store/messages.ts";
+import { USE_INSTRUCTIONS } from "../useInstructions.ts";
 import { coordinationOf } from "./coordination.ts";
 import { sessionCommands } from "./sessions.ts";
 
@@ -127,7 +128,7 @@ it("refuses a task that no message can carry, and one for a task", async () => {
   const nested = await run("sessionStart", [`${ADDRESS}/task-1`, ...HARNESS, "--task", "x"]);
   expect([nested.code, nested.err]).toEqual([
     EXIT_REFUSED,
-    expect.stringContaining(`${ADDRESS}/task-1 is a one-off task; give its role`),
+    expect.stringContaining(`${ADDRESS}/task-1 is a one-off session; give its role`),
   ]);
 });
 
@@ -186,6 +187,29 @@ it("ends a task that its own session or another one closes, and never reuses its
   expect([late.code, late.err]).toEqual([EXIT_REFUSED, expect.stringContaining("session-missing")]);
 });
 
+it("names an ended session by its address in the history", async () => {
+  const { base, cli, own, root, run, start, stop } = setup();
+  const { address, task } = (await start(OPERATOR_ENV)).json.sessions[0];
+  await cli(own(address))("msg", "list");
+  await cli(own(address))("msg", "send", "--to", ADDRESS, "--body", "12 files.");
+  await run("close", [task], own(address));
+  expect((await stop(address)).json.sessions[0].removed).toBe(true);
+  const text = await textAt(root, base, { HOME: base })("msg", "history", ADDRESS, address);
+  const lines = text.split("\n").map((line) => line.replace(/^- \S+ /u, ""));
+  expect(lines).toContain(`${OPERATOR} sent ${task} to ${address}`);
+  expect(lines).toContain(`${address} closed ${task}`);
+  expect(lines).toContainEqual(
+    expect.stringMatching(new RegExp(`^${address} took .*${task}`, "u")),
+  );
+  // The result line, as the guide shows it.
+  const [, shown] = /says `(PROJECT\/task-3 [^`]+)`/u.exec(USE_INSTRUCTIONS)!;
+  const result = shown!
+    .replace(/ADDRESS$/u, ADDRESS)
+    .replace(" ID ", " \\S+ ")
+    .replace("PROJECT/task-3", address);
+  expect(lines).toContainEqual(expect.stringMatching(new RegExp(`^${result}$`, "u")));
+});
+
 it("closes the task with a warning when its stop cannot be scheduled", async () => {
   const { cli, faults, run, start } = setup();
   const { address, task } = (await start()).json.sessions[0];
@@ -232,7 +256,7 @@ it("gives a task none of the role's messages, lead or work", async () => {
   );
   expect([join.code, join.err]).toEqual([
     EXIT_REFUSED,
-    expect.stringContaining(`is a one-off task; join its role, ${ADDRESS}`),
+    expect.stringContaining(`is a one-off session; join its role, ${ADDRESS}`),
   ]);
   // It is listed with its role, and by its own address.
   const text = await textAt(root, base, { HOME: base })("session", "list", ADDRESS);
@@ -321,7 +345,7 @@ it("refuses to change the names of a project while a task of it is open", async 
   }
 });
 
-it("reserves the names of tasks", async () => {
+it("reserves the names of one-off sessions", async () => {
   const { cli } = setup();
   const operator = cli(OPERATOR_ENV);
   for (const args of [
@@ -333,7 +357,7 @@ it("reserves the names of tasks", async () => {
     expect([args, code, err]).toEqual([
       args,
       EXIT_REFUSED,
-      expect.stringContaining("task-7 is the name of a one-off task"),
+      expect.stringContaining(`${args.at(-1)!.split("/")[1]} is the name of a one-off session`),
     ]);
   }
 });

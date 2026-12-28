@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isMalformedAddress,
-  isTask,
+  isOneOff,
   parseAddress,
   type ProjectRoles,
   resolveRecipient,
@@ -54,11 +54,11 @@ describe("addresses", () => {
   });
 
   it("reads a one-off task as a part of its role", () => {
-    expect(parseAddress("dogs/task-3")).toEqual({ project: "dogs", role: null, task: "task-3" });
-    const address = { project: "dogs", role: "tech", task: "task-12" };
+    expect(parseAddress("dogs/task-3")).toEqual({ project: "dogs", oneOff: "task-3", role: null });
+    const address = { project: "dogs", oneOff: "task-12", role: "tech" };
     expect(parseAddress("dogs/tech/task-12")).toEqual(address);
     expect(roleOf("dogs/tech/task-12")).toBe("dogs/tech");
-    expect([isTask("dogs/task-3"), isTask("dogs/task-x"), isTask("task-3")]).toEqual([
+    expect([isOneOff("dogs/task-3"), isOneOff("dogs/task-x"), isOneOff("task-3")]).toEqual([
       true,
       false,
       false,

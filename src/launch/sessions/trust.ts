@@ -110,7 +110,7 @@ export class Trust {
     const { harness, root, task } = this.#request;
     // Only Codex asks before it has the session, and one that exists refuses a choice.
     const choice = (this.#harness === "codex" && this.#request.choice) || {};
-    // Codex also asks before the one-off task has its address.
+    // Codex also asks before the one-off session has its task and its address.
     const untasked = this.#harness === "codex" && task !== undefined;
     const { addresses } = this.#request;
     const args = [

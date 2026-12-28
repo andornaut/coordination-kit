@@ -101,7 +101,8 @@ test("stop ends each session once it is idle, names those it waits for and leave
   assert.equal(code, 1);
   assert.deepEqual(atFive, [true, true, false]);
   assert.equal(locked, "free", "a wait does not hold the lock");
-  assert.deepEqual(notices, ["waiting for ada (claude)", "waiting for ada (claude)"]);
+  const notice = "waiting for ada (claude): The session is busy";
+  assert.deepEqual(notices, [notice, notice]);
   assert.deepEqual(
     report.sessions.map(({ endedBy, interrupted, state }: any) => [state, endedBy, interrupted]),
     [
@@ -119,6 +120,16 @@ test("stop ends each session once it is idle, names those it waits for and leave
   assert.deepEqual(codes(report), ["session-blocked"]);
   const took = clock.now() - began;
   assert.ok(took >= 600000 && took < 605000, `took ${took} ms`);
+});
+
+test("a stop says that it waits for the answer to a question", async (t) => {
+  const { began, clock, ports, run, state } = await running(t);
+  state.store = { pendingQuestions: [{ address: "ada", session: "ada" }] };
+  clock.at(began + 20000, () => (state.store = {}));
+  const notices: string[] = [];
+  ports.notice = (line) => notices.push(line);
+  assert.equal((await run(stop, "--name", "ada")).code, 0);
+  assert.deepEqual(notices, ["waiting for ada (claude): The session has a pending question"]);
 });
 
 test("stop --now interrupts a turn at once", async (t) => {

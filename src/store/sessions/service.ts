@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
-import { isTask, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
+import { isOneOff, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
@@ -130,12 +130,12 @@ function refuseOtherAddress(existing: SessionRecord | undefined, address: string
   }
 }
 
-/** Refuse to add a session to a one-off task, which has only the one that was started for it. */
-function refuseTaskJoin(address: string): void {
-  if (isTask(address)) {
+/** Refuse to join the address of a one-off session, which has only the one started there. */
+function refuseOneOffJoin(address: string): void {
+  if (isOneOff(address)) {
     throw new ReasonedStoreError(
       "address-unknown",
-      `${address} is a one-off task; join its role, ${roleOf(address)}`,
+      `${address} is a one-off session; join its role, ${roleOf(address)}`,
     );
   }
 }
@@ -149,8 +149,8 @@ export async function storeNextTask(
   address: string,
 ): Promise<string> {
   const role = registeredRecipient(context.layout, address, "address-unknown");
-  if (isTask(role)) {
-    throw new ReasonedStoreError("address-unknown", `${role} is a one-off task; give its role`);
+  if (isOneOff(role)) {
+    throw new ReasonedStoreError("address-unknown", `${role} is a one-off session; give its role`);
   }
   const { project } = splitAddress(role);
   const started = await withStore(
@@ -161,8 +161,8 @@ export async function storeNextTask(
   const registered = registry(context).sessions.map((session) => session.address);
   const last = [...started, ...registered]
     .map((used) => splitAddress(used))
-    .filter(({ project: other, task }) => other === project && task !== undefined)
-    .reduce((highest, { task }) => Math.max(highest, Number(task!.slice("task-".length))), 0);
+    .filter(({ oneOff, project: other }) => other === project && oneOff !== undefined)
+    .reduce((highest, { oneOff }) => Math.max(highest, Number(oneOff!.slice("task-".length))), 0);
   return `${role}/task-${last + 1}`;
 }
 
@@ -363,7 +363,7 @@ export async function storeJoin(
   if (target === null) {
     throw callerUnbound();
   }
-  refuseTaskJoin(target);
+  refuseOneOffJoin(target);
   const added = await addSession(context, registered, target, session);
   return startSession(context, added.next, added.name, request, joinedAs(added));
 }
@@ -456,7 +456,7 @@ export async function storeRecordJoin(
     readonly harness: string;
     readonly conversation: string;
     readonly version: string;
-    /** `session start` may add the session of a one-off task. */
+    /** `session start` may add a one-off session. */
     readonly start?: boolean;
   },
 ): Promise<JoinOutput> {
@@ -471,7 +471,7 @@ export async function storeRecordJoin(
     return startSession(context, registered, existing.name, request, { joined: false });
   }
   if (request.start !== true) {
-    refuseTaskJoin(address);
+    refuseOneOffJoin(address);
   }
   const added = await addSession(context, registered, address, { conversation, harness });
   return startSession(context, added.next, added.name, request, joinedAs(added));
@@ -531,7 +531,7 @@ export async function storeStoppedRemove(
 
 /**
  * `session remove [ADDRESS]`: remove the calling session, or the one of a role; see `oneSession`. A
- * session may name itself or one with a one-off task; naming another needs the operator or a session
+ * session may name itself or a one-off one; naming another needs the operator or a session
  * of the project at `.`. The store records the removal, which closes the messages sent to that session
  * alone, returns what it had taken and passes its pending questions to the lead; a running session of
  * the role is woken for the returned messages.
@@ -557,10 +557,10 @@ export async function storeSessionRemove(
           request.harness,
         );
   const { name } = record;
-  // Removing another session needs the operator or a session of the project at `.`, unless it has a
-  // one-off task, which any session can start and so end. It must have stopped.
+  // Removing another session needs the operator or a session of the project at `.`, unless it is a
+  // one-off session, which any session can start and so end. It must have stopped.
   const other = isOperator(actor) || (actor as SessionActor).session !== name;
-  if (other && !isTask(record.address)) {
+  if (other && !isOneOff(record.address)) {
     rootCaller(context.layout, actor);
   }
   if (other && knownToRun((await sessionStates(context, [record])).get(name)!)) {
@@ -586,10 +586,10 @@ export async function storeLead(
   const registered = registry(context);
   const { harness } = request;
   const leads = request.roles.map((address) => {
-    if (isTask(address)) {
+    if (isOneOff(address)) {
       throw new ReasonedStoreError(
         "address-unknown",
-        `${address} is a one-off task, which has no lead`,
+        `${address} is a one-off session, which has no lead`,
       );
     }
     const session = sessionOnHarness(registered, address, harness);

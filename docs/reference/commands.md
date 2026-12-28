@@ -787,7 +787,7 @@ records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
 `{schema: 2, session, address, harness, lead}`, where `lead` is the role's lead afterwards or null. A session
-may name itself or one with a [one-off task](#one-off-tasks); naming another needs the operator or a session of the
+may name itself or a [one-off session](#one-off-tasks); naming another needs the operator or a session of the
 project at `.` (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
@@ -882,7 +882,8 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 act on each as soon as it is. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
 or has a [pending question](#questions). Only Claude shows a draft, and dialogs of Vibe and Pi are not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
-`waiting for ADDRESS (HARNESS)` for each busy session, in text format only.
+with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
+format only.
 
 `session start`, `stop`, `restart` and `regroup` hold one lock while they act, but not while they wait for a session.
 `start` waits up to 10 seconds for another command and then fails. The others wait 60, and then report the
@@ -1354,7 +1355,7 @@ coordination-kit msg history [ADDRESS...] [--since DATE] [--limit N]
 ```
 
 Prints message event metadata in order, without bodies: which session sent, took or closed each
-message, or the role where no session is recorded. In the JSON, `detail.bySession` is the session
+message, or the role where no session is recorded. A [one-off session](#one-off-tasks) that ended shows as its address. In the JSON, `detail.bySession` is the session
 that sent or closed it, and `detail.fromSession` one of another workspace. With addresses, it prints
 only events touching the roles they name. The address of a project the configuration does not declare
 selects the declared `--from` sender it names. `--since` takes a date or a timestamp with a

@@ -2,7 +2,7 @@
 // instructions root and the launch settings. A root with one project
 // at `.` and a workspace of many projects use the same file.
 import {
-  isTaskName,
+  isOneOffName,
   type ProjectRoles,
   RESERVED_ADDRESSES,
   SLUG_FORM,
@@ -123,10 +123,10 @@ function checkRoles(issues: Issues, at: string, id: string, value: Json): Projec
     }
     defaultRole = `${id}/${String(value.defaultRole)}`;
     value.roles.forEach((role, index) => {
-      if (isTaskName(String(role))) {
+      if (isOneOffName(String(role))) {
         issues.add(
           `${at}/roles/${index}`,
-          "is the name of a one-off task; use a different role name",
+          "is the name of a one-off session; use a different role name",
         );
       }
       if (RESERVED_ADDRESSES.includes(`${id}/${String(role)}`)) {

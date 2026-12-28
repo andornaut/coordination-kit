@@ -1,5 +1,5 @@
 // The roles, messages and work of a root in memory.
-import { isTask, OPERATOR, roleOf, splitAddress } from "../../core/address.ts";
+import { isOneOff, OPERATOR, roleOf, splitAddress } from "../../core/address.ts";
 import { keyedMessageId } from "../../core/ids.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type {
@@ -135,7 +135,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
               title: base,
               address,
               project,
-              lead: index === 0 && !isTask(address),
+              lead: index === 0 && !isOneOff(address),
               cwd,
             },
           ]),
@@ -166,8 +166,8 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
     nextTask: async (address) => `${address}/task-${(state.tasks ?? 0) + 1}`,
     joinSession: async ({ address, conversation, harness }) => {
       const parent = roleAt(roleOf(address));
-      if (isTask(address) && !roleAt(address)) {
-        const base = `${parent.base}-${splitAddress(address).task}`;
+      if (isOneOff(address) && !roleAt(address)) {
+        const base = `${parent.base}-${splitAddress(address).oneOff}`;
         state.roles.push({ ...parent, address, base, sessions: [] });
         state.tasks = (state.tasks ?? 0) + 1;
       }
@@ -226,7 +226,7 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
         role.sessions = role.sessions.filter((member) => member.name !== name);
       }
       state.roles = state.roles.filter(
-        ({ address, sessions }) => !isTask(address) || sessions.length > 0,
+        ({ address, sessions }) => !isOneOff(address) || sessions.length > 0,
       );
     },
     wakeSession: async () => undefined,

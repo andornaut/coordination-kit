@@ -4,7 +4,7 @@
 // and sends it a one-off task.
 import { randomUUID } from "node:crypto";
 
-import { isTask, roleOf, sessionArgs, sessionLabel, splitAddress } from "../../core/address.ts";
+import { isOneOff, roleOf, sessionArgs, sessionLabel, splitAddress } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -336,7 +336,7 @@ function updateLaunched(
 /** Start the sessions that ASKED selects, and create those that its harness lacks. */
 export async function runStart(ports: Ports, asked: StartRequest): Promise<Report> {
   const settings = readWorkspaceSettings(asked.root);
-  /** What was asked, for a one-off task with the address that it gets now. */
+  /** What was asked, for a one-off session with the address that it gets now. */
   const current = async (): Promise<StartRequest> =>
     asked.task === undefined
       ? asked
@@ -621,26 +621,26 @@ function createdSettings(
   return { ...settings, [harness]: { ...settings[harness], ...choice } };
 }
 
-/** SESSION-LIST with the address of the one-off task that REQUEST starts, as another of its role. */
-function withTask(sessionList: SessionList, { addresses, task }: StartRequest): SessionList {
+/** SESSION-LIST with the address of the one-off session that REQUEST starts, as another of its role. */
+function withOneOff(sessionList: SessionList, { addresses, task }: StartRequest): SessionList {
   if (task === undefined) {
     return sessionList;
   }
   const address = addresses[0]!;
   const role = roleEntry(sessionList, roleOf(address));
-  const base = `${role.base}-${splitAddress(address).task}`;
+  const base = `${role.base}-${splitAddress(address).oneOff}`;
   const entry = { ...role, address, base, sessions: [] };
   return { ...sessionList, roles: { ...sessionList.roles, [address]: entry } };
 }
 
 /** What REQUEST starts by the session list of now, or its refusal. It changes nothing. */
 function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequest) {
-  const before = withTask(ports.coordination.sessionList(), request);
+  const before = withOneOff(ports.coordination.sessionList(), request);
   const roles = namedRoles(before, request).map(({ address }) => address);
   const filled = selectedRoles(before, request).map(({ address }) => address);
-  // A one-off task has only the session that was started for it.
+  // The address of a one-off session has only those that were started there.
   const lacking = roles.filter(
-    (address) => !filled.includes(address) && (request.task !== undefined || !isTask(address)),
+    (address) => !filled.includes(address) && (request.task !== undefined || !isOneOff(address)),
   );
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (sessionList: SessionList) =>
@@ -732,7 +732,7 @@ export async function startSessions(
     request.lead === true && request.harness !== undefined
       ? await changeLeads(
           ports,
-          roles.filter((address) => !isTask(address)),
+          roles.filter((address) => !isOneOff(address)),
           request.harness,
           report,
         )

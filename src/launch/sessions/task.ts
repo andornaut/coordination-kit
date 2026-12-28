@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { isTask, roleOf, sessionArgs, sessionLabel } from "../../core/address.ts";
+import { isOneOff, roleOf, sessionArgs, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { sessionEntry } from "../sessionList.ts";
@@ -22,16 +22,16 @@ const taskFile = (stateDir: string, name: string) =>
 
 /** The ID of the message with the task of a session, or undefined without a task. */
 function taskOf(stateDir: string, { address, name }: SessionEntry): string | undefined {
-  const id = isTask(address) ? readPrivateJson(taskFile(stateDir, name)) : null;
+  const id = isOneOff(address) ? readPrivateJson(taskFile(stateDir, name)) : null;
   return typeof id === "string" ? id : undefined;
 }
 
-/** Delete the files that no session with a one-off task of SESSION-LIST has. */
+/** Delete the files that no one-off session of SESSION-LIST has. */
 export function pruneTasks(sessionList: SessionList): void {
   const { stateDir } = workspaceLayout(sessionList);
   const kept = new Set(
     Object.values(sessionList.sessions)
-      .filter(({ address }) => isTask(address))
+      .filter(({ address }) => isOneOff(address))
       .map(({ name }) => `${name}.json`),
   );
   const directory = taskDirectory(stateDir);

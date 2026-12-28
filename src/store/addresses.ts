@@ -3,7 +3,7 @@
 // project's default role, resolved against the configured projects and the registry.
 import {
   AddressError,
-  isTask,
+  isOneOff,
   OPERATOR,
   parseAddress,
   resolveRecipient,
@@ -73,28 +73,28 @@ export function registeredRecipient(layout: Layout, value: string, code: string)
   return refusing(code, () => resolveRecipient(layout.config.projects, value));
 }
 
-/** Refuse an address of a one-off task where a command takes the name of a role or project. */
-export function refuseTaskName(address: string): void {
-  const { task } = parseAddress(address);
-  if (task !== undefined) {
+/** Refuse an address of a one-off session where a command takes the name of a role or project. */
+export function refuseOneOffName(address: string): void {
+  const { oneOff } = parseAddress(address);
+  if (oneOff !== undefined) {
     throw new ReasonedStoreError(
       "name-reserved",
-      `${task} is the name of a one-off task, which no role can have`,
+      `${oneOff} is the name of a one-off session, which no role can have`,
     );
   }
 }
 
-/** Refuse a change of the names of `project` while a one-off task of it is registered. */
-export function refuseOpenTasks(registry: Registry | undefined, project: string): void {
-  const task = registry?.sessions.find(
-    ({ address }) => isTask(address) && splitAddress(address).project === project,
+/** Refuse a change of the names of `project` while a one-off session of it is registered. */
+export function refuseOneOffs(registry: Registry | undefined, project: string): void {
+  const oneOff = registry?.sessions.find(
+    ({ address }) => isOneOff(address) && splitAddress(address).project === project,
   );
-  if (task !== undefined) {
-    const args = sessionArgs(task);
+  if (oneOff !== undefined) {
+    const args = sessionArgs(oneOff);
     throw new ReasonedStoreError(
       "task-open",
       reasonLine(
-        `${sessionLabel(task)} is a one-off task; ` +
+        `${sessionLabel(oneOff)} is a one-off session; ` +
           `end it first with session stop ${args}, then session remove ${args}`,
       ),
     );

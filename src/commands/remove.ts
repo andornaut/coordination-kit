@@ -19,7 +19,7 @@ import type { LockHandle } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import type { Registry, SessionRecord } from "../registry/schema.ts";
 import { projectKey, removeFromRegistry, writtenRegistry } from "../registry/store.ts";
-import { refuseTaskName } from "../store/addresses.ts";
+import { refuseOneOffName } from "../store/addresses.ts";
 import { journalRenames, type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
@@ -193,7 +193,7 @@ export async function removeProject(
   project: string,
 ): Promise<RemoveOutput> {
   const { layout } = context;
-  refuseTaskName(project);
+  refuseOneOffName(project);
   if (parseAddress(project).role !== null) {
     throw new Usage("project remove takes a project; remove a role with role remove PROJECT/ROLE");
   }

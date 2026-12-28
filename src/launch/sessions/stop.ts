@@ -1,6 +1,6 @@
 // `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
 // SIGKILL, and close its pane. The membership and the conversation stay, so the next start resumes
-// them. Only the session of a closed one-off task is removed, with its address.
+// them. Only a one-off session whose work is finished is removed, with its address.
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
@@ -53,7 +53,7 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   reason?: string | undefined;
   /** The pane that the session left was closed, and with it its window unless that has other panes. */
   paneClosed?: true;
-  /** Its one-off task is closed, so it and its address were removed. */
+  /** Its one-off work is finished, so it and its address were removed. */
   removed?: true;
   /** Why it was not removed. */
   removeReason?: string;
@@ -390,7 +390,7 @@ async function closePanes(
   );
 }
 
-/** Remove those of the sessions STOPPED whose one-off task is closed. */
+/** Remove those of the sessions STOPPED whose one-off work is finished. */
 async function removeAllFinished(
   context: SessionContext,
   stopped: StopResult[],
@@ -427,7 +427,7 @@ export const turnProblems = (sessions: StopResult[]): Problem[] =>
         ],
   );
 
-/** A problem for each of SESSIONS that was not removed with its closed task. */
+/** A problem for each of SESSIONS that was not removed with its finished work. */
 const removeProblems = (sessions: StopResult[]): Problem[] =>
   sessions.flatMap((session) =>
     session.removeReason === undefined

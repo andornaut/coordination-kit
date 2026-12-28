@@ -2,7 +2,7 @@
 // `session observe`.
 import { randomUUID } from "node:crypto";
 
-import { isTask, sessionLabel } from "../../core/address.ts";
+import { isOneOff, sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import { EFFORTS, type ModelConfig } from "../../core/configuration/launch.ts";
@@ -162,7 +162,7 @@ export function sessionCommands(system: SystemPorts = {}) {
       ({ cwd, ports, root }, values, addresses) => {
         // `PROJECT/task-N` is a task of the default role.
         const stored = addresses.map((address) =>
-          isTask(address)
+          isOneOff(address)
             ? registeredRecipient(loadLayout(root), address, "address-unknown")
             : address,
         );

@@ -1,6 +1,7 @@
 // The text forms of the `msg` verbs.
 import {
   ELSEWHERE,
+  isOneOff,
   RESERVED_ADDRESSES,
   senderName,
   sessionArgs,
@@ -222,17 +223,28 @@ export function closeText(result: CloseOutput): string {
 type HistoryDetail = Awaited<ReturnType<typeof storeHistory>>["events"][number]["detail"];
 
 /**
- * Who sent a message, from its event: the session, else the role, with the root of one elsewhere.
+ * The session with the key NAME, or the address when there is no name. The address also names a one-off
+ * session that ended, which was alone there.
  */
+function eventSession(
+  find: SessionLookup,
+  name: unknown,
+  address: unknown,
+  root: string | null = null,
+): string {
+  return typeof name !== "string" || (isOneOff(String(address)) && find(name, root) === undefined)
+    ? String(address)
+    : shownSession(find, name, root);
+}
+
+/** Who sent a message, from its event: the session, else the role, with the root of one elsewhere. */
 function historySender(
   { bySession, from, fromAddress, fromRoot, fromSession }: HistoryDetail,
   find: SessionLookup,
 ): string {
   const root = (fromRoot as string | undefined) ?? null;
-  const session = (bySession ?? fromSession) as string | undefined;
   return senderName({
-    from:
-      session === undefined ? ((fromAddress ?? from) as string) : shownSession(find, session, root),
+    from: eventSession(find, bySession ?? fromSession, fromAddress ?? from, root),
     fromRoot: root,
   });
 }
@@ -245,19 +257,21 @@ export function historyText(
   { events, omitted }: Awaited<ReturnType<typeof storeHistory>>,
   find: SessionLookup,
 ): string {
-  const named = (session: unknown) =>
-    typeof session === "string" ? shownSession(find, session) : undefined;
   const older = omitted === 0 ? "" : `, ${omitted} older not shown: raise --limit`;
   return textOf([
     `${counted(events.length, "event")}${older}`,
     ...events.map(({ actor, at, detail, kind }) => {
       switch (kind) {
-        case "msg.sent":
-          return `- ${at} ${historySender(detail, find)} sent ${detail.id} to ${named(detail.session) ?? detail.to}`;
-        case "msg.taken":
-          return `- ${at} ${named(detail.session)} took ${(detail.messages as string[]).join(", ")}`;
+        case "msg.sent": {
+          const to = eventSession(find, detail.session, detail.to);
+          return `- ${at} ${historySender(detail, find)} sent ${detail.id} to ${to}`;
+        }
+        case "msg.taken": {
+          const taker = eventSession(find, detail.session, detail.address);
+          return `- ${at} ${taker} took ${(detail.messages as string[]).join(", ")}`;
+        }
         default:
-          return `- ${at} ${named(detail.bySession) ?? actor.address} closed ${detail.id}`;
+          return `- ${at} ${eventSession(find, detail.bySession, actor.address)} closed ${detail.id}`;
       }
     }),
   ]);

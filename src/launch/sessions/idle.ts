@@ -16,7 +16,7 @@ import { LifecycleBusy, LONG_WAIT_SECONDS, withWorkspaceLifecycle } from "./work
 /** How long a command waits for each session to be idle. */
 const IDLE_WAIT_MS = 600_000;
 const POLL_MS = 2000;
-/** After how long the command names the sessions that it waits for. */
+/** After how long the command names the sessions that it waits for, and why. */
 const NOTICE_MS = 5000;
 /** How long a command waits for another one before it acts on idle sessions. */
 const ACT_WAIT_SECONDS = 60;
@@ -238,7 +238,8 @@ export async function actWhenIdle<T>(
       if (waited >= NOTICE_MS) {
         for (const name of pending().filter((other) => !noticed.has(other))) {
           noticed.add(name);
-          ports.notice?.(`waiting for ${sessionLabel(sessionEntry(context.sessionList, name))}`);
+          const label = sessionLabel(sessionEntry(context.sessionList, name));
+          ports.notice?.(`waiting for ${label}: ${reasons.get(name) ?? BUSY}`);
         }
       }
       await clock.sleep(POLL_MS);

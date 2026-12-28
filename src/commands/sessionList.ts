@@ -13,7 +13,7 @@ import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { workingDirectory } from "../registry/roleDirectory.ts";
 import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
-import { isLead, sessionBase, sessionsAt, withTasks } from "../registry/sessions.ts";
+import { isLead, sessionBase, sessionsAt, withOneOffs } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
 import { listProjects, projectCheckout } from "../work/projects.ts";
@@ -106,7 +106,7 @@ function controlSocket(env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * Each configured role and one-off task, or those `addresses` name, with its launch facts and its
+ * Each configured role and one-off session, or those `addresses` name, with its launch facts and its
  * sessions. With
  * `harness`, only its sessions and the roles that have one. Internal callers that discard `branch`
  * may set `resolveBranches: false` to report `main` without reading Git.
@@ -137,7 +137,7 @@ export function sessionList(
         }),
       )
     : new Map<string, string>();
-  const keys = withTasks(
+  const keys = withOneOffs(
     registry,
     addresses.length === 0
       ? roleAddresses(layout.config).sort()

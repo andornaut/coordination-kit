@@ -5,7 +5,7 @@
 // another.
 import { randomUUID } from "node:crypto";
 
-import { isTask, roleOf, splitAddress } from "../core/address.ts";
+import { isOneOff, roleOf, splitAddress } from "../core/address.ts";
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import {
   type Harness,
@@ -26,9 +26,9 @@ export function leadAt(registry: Registry, address: string): SessionRecord | und
   return registry.sessions.find((session) => session.address === address);
 }
 
-/** Whether `session` leads its role. The session of a one-off task leads none. */
+/** Whether `session` leads its role. A one-off session leads none. */
 export const isLead = (registry: Registry, { address, name }: SessionRecord): boolean =>
-  !isTask(address) && leadAt(registry, address)?.name === name;
+  !isOneOff(address) && leadAt(registry, address)?.name === name;
 
 /** Make the session `name` its role's lead: move it before the role's other sessions. */
 export function makeLead(draft: RegistryDraft, name: string): void {
@@ -65,26 +65,26 @@ export function sessionOnHarness<T extends Registry | RegistryDraft>(
   );
 }
 
-/** `addresses`, each with the registered one-off tasks of its role. */
-export const withTasks = (registry: Registry, addresses: readonly string[]): string[] => {
-  const tasks = registry.sessions.map(({ address }) => address).filter(isTask);
+/** `addresses`, each with the registered one-off sessions of its role. */
+export const withOneOffs = (registry: Registry, addresses: readonly string[]): string[] => {
+  const oneOffs = registry.sessions.map(({ address }) => address).filter(isOneOff);
   return [
     ...new Set(
-      addresses.flatMap((role) => [role, ...tasks.filter((address) => roleOf(address) === role)]),
+      addresses.flatMap((role) => [role, ...oneOffs.filter((address) => roleOf(address) === role)]),
     ),
   ];
 };
 
 /** The base of a role's session names, which is also the title of its sessions. */
 export function sessionBase(config: Pick<WorkspaceConfig, "projects">, key: string): string {
-  const { project, role, task } = splitAddress(key);
+  const { oneOff, project, role } = splitAddress(key);
   const base = role === null ? project : `${config.projects[project]?.short ?? project}-${role}`;
-  return task === undefined ? base : `${base}-${task}`;
+  return oneOff === undefined ? base : `${base}-${oneOff}`;
 }
 
 /**
  * The name of the role's session on `harness`: its base, else `BASE-HARNESS` when that is taken. That
- * of a task is a UUID when its base is taken or too long.
+ * of a one-off session is a UUID when its base is taken or too long.
  */
 export function nextSessionName(
   registry: Registry,
@@ -96,7 +96,7 @@ export function nextSessionName(
   if (sessionNamed(registry, base) === undefined && SESSION_NAME_PATTERN.test(base)) {
     return base;
   }
-  return isTask(address) ? randomUUID() : `${base}-${harness}`;
+  return isOneOff(address) ? randomUUID() : `${base}-${harness}`;
 }
 
 /**
