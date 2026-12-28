@@ -1687,7 +1687,7 @@ when both of these hold, before and after the CI wait:
 - A squash, a rebase and a merge on the forge keep the pass. When another item changed one of the same files between the
   review and the landing, the item needs a new review.
 - After a local rebase that landed by fast-forward, delete the branch or review the item again.
-- Not seen: an additional commit that touches other files and lands before branch `WORK_ID` is deleted.
+- Not seen, once branch `WORK_ID` is deleted: an additional commit that landed and touches other files.
 - `--unreviewed REASON` closes the item without that pass, as when the reviewer is unavailable or wrong. Only the user may
   give it, in a plain shell (`caller-unauthorized`). [work history](#work-history) shows the reason.
 
