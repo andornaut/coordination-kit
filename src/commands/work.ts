@@ -29,6 +29,7 @@ import {
   workClose as closeFile,
   workDrop as dropFile,
   workHistoryOf,
+  workReview as reviewFile,
   workShow as showFile,
   workTake as takeFile,
   workUnblock as unblockFile,
@@ -68,6 +69,7 @@ import {
   listText,
   newText,
   otherProjects,
+  reviewText,
   showText,
   takeText,
   unblockText,
@@ -88,7 +90,10 @@ export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
   reason: { type: "string" },
 } as const;
-export const WORK_CLOSE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
+export const WORK_CLOSE_OPTIONS = {
+  "ci-timeout": { type: "string" },
+  unreviewed: { type: "string" },
+} as const;
 export const WORK_SYNC_OPTIONS = { resolve: { multiple: true, type: "string" } } as const;
 export const WORK_LIST_OPTIONS = {
   all: { type: "boolean" },
@@ -271,6 +276,14 @@ export const workUnblock = transition(
   unblockText,
 );
 
+export const workReview = verb(
+  "work review",
+  {},
+  (context, _values, item) => reviewFile(context, item),
+  reviewText,
+  ({ verdict }) => (verdict === "pass" ? undefined : "problems"),
+);
+
 export const workClose = transition(
   "work close",
   WORK_CLOSE_OPTIONS,
@@ -279,7 +292,12 @@ export const workClose = transition(
     const seconds =
       duration(values, "ci-timeout", CI_TIMEOUT_SECONDS * 1000, CI_TIMEOUT_MAX_SECONDS * 1000) /
       1000;
-    return closeFile(context, item, (sha) => defaultBranchCi(context, item.project, sha, seconds));
+    return closeFile(
+      context,
+      item,
+      (sha) => defaultBranchCi(context, item.project, sha, seconds),
+      text(values, "unreviewed"),
+    );
   },
   closeText,
   // CI runs that failed or still run leave the item open: problems, not a refusal.

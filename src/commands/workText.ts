@@ -9,10 +9,12 @@ import type {
   workClose,
   workDrop,
   workHistoryOf,
+  workReview,
   workShow,
   workTake,
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
+import { REVIEW_NEEDS } from "../work/review.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
 /** Whether `work list` left out items of other projects; kept out of the JSON report. */
@@ -122,8 +124,14 @@ function worktreeLines({ branch, worktree }: Placed): string[] {
       : [];
 }
 
-/** The next step: before `work close`, the push of the finished work file that the close needs. */
+/**
+ * The next step, with what `work review` and `work close` need before it: the commit of the change,
+ * and the push of the finished work file.
+ */
 function afterChange(next: string | null, { path }: { readonly path: string }): string | null {
+  if (next?.startsWith("work review ") === true) {
+    return `commit the finished change, then ${next}`;
+  }
   return next?.startsWith("work close ") === true
     ? `push status: done in ${path} on the default branch, then ${next}`
     : next;
@@ -168,6 +176,31 @@ export function unblockText(result: Written): Rendered {
   );
 }
 
+type Reviewed = Awaited<ReturnType<typeof workReview>>;
+
+const findingLines = (findings: Reviewed["findings"]): string[] =>
+  findings.flatMap(({ actual, condition, expected, id, location, severity }) => [
+    `- ${severity} ${oneLine(id)} at ${oneLine(location)}: ${oneLine(condition)}`,
+    `  Expected: ${oneLine(expected)}`,
+    `  Actual: ${oneLine(actual)}`,
+  ]);
+
+export function reviewText(result: Reviewed): string {
+  const { base, findings, head, id, next, verdict } = result;
+  const passed = verdict === "pass";
+  const range = `${short(base)}..${short(head)}`;
+  const count = counted(findings.length, "finding").toLowerCase();
+  return textOf([
+    `${passed ? "Pass" : "Changes required"}: ${name(result)}, ${range}, ${count}`,
+    ...findingLines(findings),
+    ...nextLine(
+      passed
+        ? `land it with status: done, then ${next}`
+        : `commit the fixes on branch ${id}, then ${next}`,
+    ),
+  ]);
+}
+
 /** What the CI runs of an item that stays open did. */
 const CI_OUTCOMES = {
   cancelled: "was cancelled",
@@ -208,7 +241,7 @@ export function showText(
   result: Awaited<ReturnType<typeof workShow>> & { readonly [checkout]: string | null },
   find: SessionLookup,
 ): string {
-  const { assignee, owner, record, workFile } = result;
+  const { assignee, owner, record, review, workFile } = result;
   const title = workFile?.title ?? null;
   const running = { false: ", which is stopped", null: ", which may be running", true: "" };
   return textOf([
@@ -224,6 +257,14 @@ export function showText(
           ? `closed as ${finish(record)}`
           : record.state
     }`,
+    ...(review === undefined
+      ? []
+      : [
+          review === "passed"
+            ? `Review: passed at commit ${short(record!.review!.head)}`
+            : `Review: ${REVIEW_NEEDS[review]}; run work review ${name(result)}`,
+          ...(review === "changes-required" ? findingLines(record!.review!.findings) : []),
+        ]),
     ...(record?.block == null
       ? []
       : [
@@ -239,7 +280,16 @@ export function showText(
 }
 
 /** The payload fields of the work events that say more than the event's kind, in this order. */
-const EVENT_FIELDS = ["session", "status", "successors", "reason", "summary", "evidence"];
+const EVENT_FIELDS = [
+  "session",
+  "status",
+  "successors",
+  "reason",
+  "verdict",
+  "unreviewed",
+  "summary",
+  "evidence",
+];
 
 export function historyText(
   result: Awaited<ReturnType<typeof workHistoryOf>>,

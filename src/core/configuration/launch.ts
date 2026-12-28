@@ -5,6 +5,7 @@ import {
   checkBoolean,
   checkEnum,
   checkObject,
+  checkRelativePath,
   checkString,
   type Issues,
   type Json,
@@ -61,6 +62,36 @@ function section(issues: Issues, at: string, optional: readonly string[], value:
     : {};
 }
 
+/** Validate the model and the effort that SETTINGS, the object at AT, has. */
+function checkModel(issues: Issues, at: string, settings: Json): void {
+  if (settings.model !== undefined) {
+    checkString(issues, `${at}/model`, null, settings.model);
+  }
+  if (settings.effort !== undefined) {
+    checkEnum(issues, `${at}/effort`, EFFORTS, settings.effort);
+  }
+}
+
+/** The `review` of a project, or the defaults for it in the user's configuration. */
+export interface ReviewSettings extends ModelConfig {
+  readonly harness?: "claude" | "codex";
+  /** The file that replaces the kit's guidance on what to look for. */
+  readonly prompt?: string;
+}
+
+/** Validate the `review` at AT and return it, which holds only without an issue. */
+export function checkReview(issues: Issues, at: string, value: unknown): ReviewSettings {
+  const review = section(issues, at, ["effort", "harness", "model", "prompt"], value);
+  if (review.harness !== undefined) {
+    checkEnum(issues, `${at}/harness`, ["claude", "codex"], review.harness);
+  }
+  if (review.prompt !== undefined) {
+    checkRelativePath(issues, `${at}/prompt`, review.prompt);
+  }
+  checkModel(issues, at, review);
+  return review;
+}
+
 /** Validate the settings of HARNESS in HARNESSES, its model, effort and the keys OPTIONAL. */
 function checkHarness(
   issues: Issues,
@@ -70,12 +101,7 @@ function checkHarness(
 ): Json {
   const at = `/launch/harnesses/${harness}`;
   const settings = section(issues, at, ["effort", "model", ...optional], harnesses[harness]);
-  if (settings.model !== undefined) {
-    checkString(issues, `${at}/model`, null, settings.model);
-  }
-  if (settings.effort !== undefined) {
-    checkEnum(issues, `${at}/effort`, EFFORTS, settings.effort);
-  }
+  checkModel(issues, at, settings);
   return settings;
 }
 

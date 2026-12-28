@@ -1,6 +1,6 @@
 // The user's own configuration file on this machine: the folders below which the user trusts every
-// directory, and defaults for the `launch` settings. No command writes it, and no workspace or
-// project supplies it.
+// directory, and defaults for the `launch` and `review` settings. No command writes it, and no
+// workspace or project supplies it.
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -14,7 +14,7 @@ import {
   INVALID_JSON,
   Issues,
 } from "../validate.ts";
-import { checkLaunch, type LaunchValues } from "./launch.ts";
+import { checkLaunch, checkReview, type LaunchValues, type ReviewSettings } from "./launch.ts";
 
 export interface UserConfig {
   /** The file, which can be absent. */
@@ -22,6 +22,8 @@ export interface UserConfig {
   /** Whether `session start` and `session restart` first update the harnesses that they launch. */
   readonly autoUpdate: boolean;
   readonly launch: LaunchValues;
+  /** Defaults for the `review` of the projects that set one. */
+  readonly review?: ReviewSettings;
   /** Real paths. A listed folder that does not exist is left out. */
   readonly trustedParents: readonly string[];
 }
@@ -110,10 +112,13 @@ function parse(path: string, text: string): UserConfig {
     throw new Error(INVALID_JSON.join("; "));
   }
   const issues = new Issues();
-  const shape = { optional: ["autoUpdate", "launch", "schema", "trustedParents"], required: [] };
+  const shape = {
+    optional: ["autoUpdate", "launch", "review", "schema", "trustedParents"],
+    required: [],
+  };
   let config: UserConfig = { autoUpdate: true, launch: {}, path, trustedParents: [] };
   if (checkObject(issues, "", shape, value)) {
-    const { autoUpdate = true, launch, schema = 1, trustedParents = [] } = value;
+    const { autoUpdate = true, launch, review, schema = 1, trustedParents = [] } = value;
     if (schema !== 1) {
       issues.add("/schema", "must be 1");
     }
@@ -121,6 +126,7 @@ function parse(path: string, text: string): UserConfig {
       autoUpdate: checkBoolean(issues, "/autoUpdate", autoUpdate) && autoUpdate,
       launch: checkLaunch(issues, launch, "user"),
       path,
+      ...(review === undefined ? {} : { review: checkReview(issues, "/review", review) }),
       trustedParents: checkParents(issues, trustedParents),
     };
   }

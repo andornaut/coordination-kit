@@ -9,6 +9,7 @@ export const WORK_KINDS = [
   "work.dropped",
   "work.blocked",
   "work.unblocked",
+  "work.reviewed",
   // Recorded up to version 34; `work history` still prints it.
   "work.ready",
   "work.finished",
@@ -37,6 +38,7 @@ function touch(
     parent_repository: null,
     previous: "[]",
     repository,
+    review: null,
     started_at: null,
     taken_at: null,
     taken_from: null,
@@ -151,6 +153,8 @@ export const WORK_PROJECTION: Projection = {
     "work.dropped": dropped,
     "work.finished": finished,
     "work.ready": (index, event) => touch(index, event),
+    "work.reviewed": (index, event) =>
+      touch(index, event, { review: JSON.stringify({ ...event.payload, at: event.at }) }),
     "work.started": started,
     "work.taken": taken,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),

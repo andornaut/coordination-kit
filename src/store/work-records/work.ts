@@ -45,6 +45,29 @@ interface Assignee {
   readonly takenAt: string;
 }
 
+/** One finding of a reviewer. */
+export interface Finding {
+  readonly id: string;
+  readonly severity: "blocking" | "advisory";
+  readonly location: string;
+  readonly condition: string;
+  readonly expected: string;
+  readonly actual: string;
+}
+
+/** What a reviewer said of the change from `base` to `head`. */
+export interface WorkReview {
+  readonly verdict: "pass" | "changes-required";
+  readonly findings: readonly Finding[];
+  readonly base: string;
+  readonly head: string;
+  /** The digest of the reviewed diff. */
+  readonly diff: string;
+  readonly harness: string;
+}
+
+type RecordedReview = WorkReview & { readonly at: string };
+
 export interface WorkRecord extends WorkRef {
   /** The owner recorded at start or finish; null for a record made only by import. */
   readonly owner: string | null;
@@ -64,6 +87,8 @@ export interface WorkRecord extends WorkRef {
   readonly assignee: Assignee | null;
   /** The sessions that had the item before, oldest first. */
   readonly previous: readonly (Assignee & { readonly droppedAt: string })[];
+  /** The latest review; absent without one. */
+  readonly review?: RecordedReview;
   readonly updatedAt: string;
 }
 
@@ -194,6 +219,7 @@ function workView(
         : { id: parentId, repository: parentRepository },
     previous: JSON.parse((row.previous as string | null) ?? "[]") as WorkRecord["previous"],
     repository: ref.repository,
+    ...(row.review == null ? {} : { review: JSON.parse(row.review as string) as RecordedReview }),
     startedAt: nullable(row, "started_at"),
     state: row.state as WorkState,
     successors: finish?.successors ?? [],
@@ -396,6 +422,25 @@ export function unblockWork(
   });
 }
 
+/** `work.reviewed`: each review replaces the one before it. */
+export function reviewWork(
+  store: Store,
+  actor: Actor,
+  input: { readonly ref: WorkRef; readonly review: WorkReview },
+): WorkWrite {
+  const ref = checkRef(input.ref);
+  return store.transaction(() => {
+    ensure(readWorkRecord(store, ref)?.finishedAt == null, "work-finished");
+    store.record({
+      actor,
+      key: transitionKey("work.reviewed", ref),
+      kind: "work.reviewed",
+      payload: { ...ref, ...(input.review as unknown as JsonObject) },
+    });
+    return result(store, ref, false);
+  });
+}
+
 export interface FinishInput {
   readonly ref: WorkRef;
   readonly owner: string;
@@ -405,11 +450,13 @@ export interface FinishInput {
   readonly status?: FinishStatus;
   /** The work items that supersede this one; required, and only allowed, for `superseded`. */
   readonly successors?: readonly string[];
+  /** Why the operator closes a done item without the review that its project needs. */
+  readonly unreviewed?: string;
 }
 
 /**
  * `work.finished`, once per item; it closes any open block. A `done` finish records
- * `{repository, id, owner, sha?}`; `superseded` adds `status` and the sorted `successors`, and
+ * `{repository, id, owner, sha?, unreviewed?}`; `superseded` adds `status` and the sorted `successors`, and
  * `cancelled` adds `status`.
  */
 export function finishWork(store: Store, actor: Actor, input: FinishInput): WorkWrite {
@@ -436,6 +483,9 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
         ...ref,
         owner: input.owner,
         ...(input.sha === undefined ? {} : { sha: input.sha }),
+        ...(input.unreviewed === undefined
+          ? {}
+          : { unreviewed: workText(input.unreviewed, "reason-invalid") }),
         ...(status === "done" ? {} : { status }),
         ...(status === "superseded" ? { successors } : {}),
       },

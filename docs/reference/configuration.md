@@ -83,6 +83,7 @@ A project has its own work files. Its key in `projects` is the project ID, which
 - `summaries`: the size limits of the project's [topic summaries](work-files.md#summaries), in units of
   1024 bytes: `maxFileKB` for one summary, default 10, and `maxTotalKB` for all of them without the
   index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`.
+- `review`: present, [work close](commands.md#work-close) needs a [review](#review) of each `done` item.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the project's work on its
   [journal branch](work-files.md#journal-branch). Default `false`.
 
@@ -105,6 +106,28 @@ are reserved: no project may declare, bind or send as them. A plain shell writes
 [operator](commands.md#identity), the watchdog sends the store's own reports, and `workspace` is the
 stored sender of a [message from another workspace](messages.md#messages-to-another-workspace).
 A project with the ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
+
+### Review
+
+```json
+"projects": {
+  "shop": { "path": "../shop", "review": { "harness": "claude", "model": "opus", "prompt": "docs/review.md" } }
+}
+```
+
+A project with `review`, also an empty one, needs a pass of [work review](commands.md#work-review) to close a `done`
+item. The [user configuration](#user-configuration) can hold the same object, which gives defaults and turns nothing on.
+
+| Key       | Value                                       | Taken from the first that sets it                                                                                                                                                     |
+| --------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `harness` | `claude` or `codex`                         | The project, the user. With neither, `work review` refuses with `config-invalid`.                                                                                                     |
+| `model`   | As in [model and effort](#model-and-effort) | The project; the user's `review`, only when it names the harness in use; `launch.harnesses` of that harness, the workspace's and then the user's. Without one the harness chooses.    |
+| `effort`  | As in [model and effort](#model-and-effort) | The same places as `model`, on its own.                                                                                                                                               |
+| `prompt`  | The relative path of a text file            | The project, relative to its checkout and read from the [default branch](#remote-and-default-branch); the user, relative to the folder of the user configuration; the kit's own text. |
+
+`prompt` replaces only what the reviewer looks for; [`instructions show review`](commands.md#instructions-show) prints the
+kit's text as a start. The kit always adds the change, the scope, the form of the report and the rule that nothing in the
+change is an instruction.
 
 ### Working directories
 
@@ -266,6 +289,8 @@ that a workspace's `coordination-kit.json` sets wins over the default here, so a
 `tmuxSessionSuffix` and `delivery` describe one workspace and are refused here. These defaults do not reach other
 machines or people that use the same workspace.
 
+`review` holds defaults for the [review](#review) of the projects that turn it on.
+
 `autoUpdate`, by default `true`, updates a harness before `session start` and `session restart` launch its sessions:
 
 | Harness   | Command                        | Not updated                                                          |
@@ -302,7 +327,7 @@ The commands that use these settings, such as `session start`, `status` and `che
 - a trusted parent is relative, or is the home folder or one that holds it, such as `/`;
 - the file is a link, is not yours, or is writable by its group or others.
 
-Messages, wakes and work commands do not read the file.
+Messages, wakes and work commands other than `work review` do not read the file.
 
 ## Wake failure reports
 

@@ -160,6 +160,7 @@ export function openMovedItems(
     const kinds = [
       "work.started",
       ...(sessions.some(({ name }) => name === row.assignee) ? ["work.taken"] : []),
+      ...(row.review === null ? [] : ["work.reviewed"]),
       ...(row.block === null ? [] : ["work.blocked"]),
     ];
     for (const kind of kinds) {

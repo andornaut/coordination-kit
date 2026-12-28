@@ -167,11 +167,8 @@ export function mainSuccessors(git: GitRunner, project: Project, id: string): st
     .sort();
 }
 
-/**
- * The released commit of a done item: the newest commit on the default branch that set the status
- * of its work file at `path` to `done`. With a remote, the remote-tracking branch must contain it.
- */
-export function releasedCommit(git: GitRunner, project: Project, path: string): string {
+/** The newest commit on the default branch that set the status of the work file `path` to `done`. */
+export function doneCommit(git: GitRunner, project: Project, path: string): string {
   const checkout = projectCheckout(project);
   const branch = defaultBranchRef(project);
   let sha: string;
@@ -187,6 +184,16 @@ export function releasedCommit(git: GitRunner, project: Project, path: string): 
       "commit status: done in the work file on the default branch",
     );
   }
+  return sha;
+}
+
+/**
+ * The released commit of a done item, its `doneCommit`. With a remote, the remote-tracking branch
+ * must contain it.
+ */
+export function releasedCommit(git: GitRunner, project: Project, path: string): string {
+  const checkout = projectCheckout(project);
+  const sha = doneCommit(git, project, path);
   const remote = project.remote ?? (project.remotes.length === 0 ? null : projectRemote(project));
   if (remote !== null) {
     try {

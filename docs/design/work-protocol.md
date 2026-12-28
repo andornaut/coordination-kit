@@ -15,6 +15,9 @@ settling wait. `work close` checks that and records the commit on the close; not
 or shipment by hand, and `work list` reads the work files and those records without walking Git
 history. Deployment and acceptance follow under the project's own process.
 
+In a project that sets [`review`](../reference/configuration.md#review), `work close` also needs a pass that covers the
+released change. It compares diffs, not commits, because a rebase or squash after the review keeps the change.
+
 Items land through the forge or a fast-forward push of the default branch, by the project's own
 procedure, so no merge setting or check list is configured. Coordination Kit
 observes the landing with `work close`.

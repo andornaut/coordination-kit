@@ -92,16 +92,16 @@ wake claim holds the command of its notice in `inbox`, and `manual-list-required
 
 Coordination Kit writes these kinds:
 
-| Family    | Kinds                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                   |
-| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                      |
-| Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                                                     |
-| Sessions  | `session.started`, `session.left`                                                                                                       |
-| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.finished`, and `work.ready` of an earlier version |
-| Names     | `name.renamed`                                                                                                                          |
-| Roles     | `role.removed`                                                                                                                          |
-| Projects  | `project.moved`                                                                                                                         |
+| Family    | Kinds                                                                                                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `msg.taken`, `msg.closed`                                                                                                                    |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.refused`, `wake.coalesced`                                                                                       |
+| Questions | `question.opened`, `question.answer-recorded`, `question.cancelled`                                                                                      |
+| Sessions  | `session.started`, `session.left`                                                                                                                        |
+| Work      | `work.started`, `work.taken`, `work.dropped`, `work.blocked`, `work.unblocked`, `work.reviewed`, `work.finished`, and `work.ready` of an earlier version |
+| Names     | `name.renamed`                                                                                                                                           |
+| Roles     | `role.removed`                                                                                                                                           |
+| Projects  | `project.moved`                                                                                                                                          |
 
 A [move of a project](commands.md#projects-of-another-workspace) records `project.moved` in both journals: it ends the
 open items in the one that the project leaves, and the other gets copies of the events that opened them. A copy
@@ -127,7 +127,7 @@ Projections, rebuilt from the events:
 - `sessions`: the latest session start per session.
 
 The keys of `msg.taken` and of the work transitions after the start (`work.taken`, `work.dropped`,
-`work.blocked`, `work.unblocked` and `work.ready`) end in a random UUID.
+`work.blocked`, `work.unblocked`, `work.reviewed` and `work.ready`) end in a random UUID.
 [store prune](commands.md#store-prune) keeps each kept event's key, IDs and links and renumbers
 `seq`, so nothing refers to an event by `seq`.
 
@@ -411,11 +411,17 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 | [`work drop`](commands.md#work-drop)       | `work.dropped`               | The session that has the item, or the operator (`work-taken`).                                                              |
 | [`work block`](commands.md#work-block)     | `work.blocked`               | Not finished. A named owner must be a configured role (`owner-unknown`).                                                    |
 | [`work unblock`](commands.md#work-unblock) | `work.unblocked`             | Clears the open block.                                                                                                      |
+| [`work review`](commands.md#work-review)   | `work.reviewed`              | Not finished. Replaces the review before it.                                                                                |
 | [`work close`](commands.md#work-close)     | `work.finished`              | See [close](#close).                                                                                                        |
 
 `work.taken` records `{repository, id, session, harness, conversation}`, and `work.dropped`
 `{repository, id, session}`. A take from another session, a drop and `session.left` move the
 assignee to the record's `previous`. `work sync` shares `work.started` without the session.
+
+`work.reviewed` records `{repository, id, verdict, findings, base, head, diff, harness}`, where `diff` is a digest of the
+reviewed diff. A finding's text that has the shape of a secret is left out. The event stays while the item is open and moves with
+its project. `work sync` does not share it: on another machine the item is `review-required` until it is reviewed
+there, while a close on the machine that has the review is shared.
 
 A block reason is one line of at most 2000 characters (`reason-invalid`) and refused when secret-shaped
 (`text-secret`).
@@ -434,6 +440,6 @@ names it, and a `cancelled` item; see [work close](commands.md#work-close).
 
 The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
 the project ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
-`successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
+`successors` for `superseded`. `unreviewed` is the user's reason for a close without the review that the project needs. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, the
 assignment, the branch and the worktree. `work history` prints the item's events in order.

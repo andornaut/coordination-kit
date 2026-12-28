@@ -5,6 +5,7 @@
 import type { ForgeCi } from "../adapters/forge/index.ts";
 import { sessionNamer } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
+import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { leadAt, sessionNamed } from "../registry/sessions.ts";
@@ -35,12 +36,14 @@ import {
   type FinishStatus,
   finishWork,
   readWorkRecord,
+  reviewWork,
   type Taker,
   takeWork,
   unblockWork,
   workHistory,
   type WorkHistoryEntry,
   type WorkRecord,
+  type WorkReview,
   type WorkWrite,
 } from "../store/work-records/work.ts";
 import { OPEN_STATUSES } from "../workfiles/files.ts";
@@ -65,6 +68,8 @@ import {
   resolveItem,
   workFilePath,
 } from "./projects.ts";
+import { REVIEW_NEEDS, reviewRequest, reviewState } from "./review.ts";
+import { reviewerOf, runReviewer } from "./reviewer.ts";
 import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
 /** The role that owns an open work item; a missing or closed item is `work-not-open`. */
@@ -193,6 +198,19 @@ function output(at: Target, written: WorkWrite, next: string | null = null): Wor
     schema: 2,
     workFile: { path: at.file.path, status: at.file.status },
   };
+}
+
+/** The item as its review reads it. */
+const reviewItem = ({ file, project, ref }: Pick<Target, "file" | "project" | "ref">) => ({
+  file,
+  id: ref.id,
+  project,
+});
+
+/** The command after the work on an item: its review where the project needs one, else its close. */
+function afterWork(context: WorkContext, at: Target, record: WorkRecord): string {
+  const state = reviewState(context, reviewItem(at), record);
+  return `work ${state === undefined || state === "passed" ? "close" : "review"} ${itemName(at)}`;
 }
 
 /** Whether the named session runs: false once it left. */
@@ -363,7 +381,7 @@ export async function workTake(
   const add = `git -C ${checkout} worktree add`;
   const next =
     placed.worktree !== null
-      ? `work close ${itemName(at)}`
+      ? afterWork(context, at, written.record)
       : placed.branch === null
         ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
@@ -421,9 +439,89 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
     const next =
       written.record.startedAt === null
         ? `work take ${itemName(at)}`
-        : `work close ${itemName(at)}`;
+        : afterWork(context, at, written.record);
     return output(at, written, next);
   });
+}
+
+interface ReviewOutput extends Pick<WorkReview, "base" | "findings" | "head" | "verdict"> {
+  readonly schema: 1;
+  readonly project: string;
+  readonly id: string;
+  readonly next: string;
+}
+
+/**
+ * `work review`: a fresh reviewer of the harness that the project's `review` names judges the
+ * item's change, and the store records what it said. Nothing is recorded of a run that fails.
+ */
+export async function workReview(
+  context: WorkContext,
+  item: ItemRef,
+  timeout?: number,
+): Promise<ReviewOutput> {
+  const at = target(context, item);
+  const actor = callerFor(context, at);
+  if (context.layout.config.projects[at.project.id]?.review === undefined) {
+    throw new ReasonedStoreError(
+      "review-not-configured",
+      reasonLine(`set projects.${at.project.id}.review in coordination-kit.json`),
+    );
+  }
+  const user = readUserConfig();
+  const reviewer = reviewerOf(user, context.layout, at.project.id);
+  requireStatus(at, [...OPEN_STATUSES, "done"], "work-not-open");
+  const record = await withStore(context, (store) => readWorkRecord(store, at.ref), {
+    existingOnly: true,
+  });
+  if (record?.finishedAt != null) {
+    throw new StoreError("work-finished");
+  }
+  const { digest, prompt, range } = reviewRequest(context, reviewItem(at), record, user);
+  const report = runReviewer(context.env, reviewer, prompt, timeout);
+  const review = { ...range, ...report, diff: digest, harness: reviewer.harness };
+  withWorkWrite(context, (store) => reviewWork(store, actor, { ref: at.ref, review }));
+  return {
+    ...range,
+    ...report,
+    id: at.ref.id,
+    next: `work ${report.verdict === "pass" ? "close" : "review"} ${itemName(at)}`,
+    project: at.project.id,
+    schema: 1,
+  };
+}
+
+/**
+ * Refuse a done item with `review-required` unless a passing review covers its release. With
+ * `unreviewed`, a reason that only the operator may give, it returns that reason to record.
+ */
+async function requireReview(
+  context: WorkContext,
+  at: Target,
+  actor: Actor,
+  unreviewed: string | undefined,
+): Promise<string | undefined> {
+  if (unreviewed !== undefined && !isOperator(actor)) {
+    throw new ReasonedStoreError(
+      "caller-unauthorized",
+      "only the user closes work without its review, in a plain shell",
+    );
+  }
+  const state = await withStore(
+    context,
+    (store) => reviewState(context, reviewItem(at), readWorkRecord(store, at.ref)),
+    { existingOnly: true },
+  );
+  if (state === undefined || state === "passed") {
+    return undefined;
+  }
+  if (unreviewed === undefined) {
+    throw new ReasonedStoreError(
+      "review-required",
+      reasonLine(`${REVIEW_NEEDS[state]}; run work review ${itemName(at)}`),
+    );
+  }
+  return unreviewed;
 }
 
 /**
@@ -467,7 +565,8 @@ interface UnverifiedOutput extends Pick<
  * `work close`: close an item as its work file on the default branch says. A done item is released:
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
- * without a forge. The finish records the released commit. A superseded item needs a successor
+ * without a forge. In a project that sets `review` it also needs its review; see `requireReview`.
+ * The finish records the released commit. A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
  */
@@ -475,16 +574,19 @@ export async function workClose(
   context: WorkContext,
   item: ItemRef,
   ci: (sha: string) => Promise<undefined>,
+  unreviewed?: string,
 ): Promise<WorkOutput>;
 export async function workClose(
   context: WorkContext,
   item: ItemRef,
   ci: (sha: string) => Promise<ForgeCi | undefined>,
+  unreviewed?: string,
 ): Promise<WorkOutput | UnverifiedOutput>;
 export async function workClose(
   context: WorkContext,
   item: ItemRef,
   ci: (sha: string) => Promise<ForgeCi | undefined>,
+  unreviewed?: string,
 ): Promise<WorkOutput | UnverifiedOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
@@ -501,6 +603,7 @@ export async function workClose(
     throw new StoreError("successor-missing");
   }
   const released = status === "done" ? releasedCommit(context.git, at.project, at.file.path) : null;
+  const reason = await requireReview(context, at, actor, unreviewed);
   if (released !== null) {
     const reading = await ci(released);
     if (reading !== undefined && reading.state !== "passed") {
@@ -524,6 +627,7 @@ export async function workClose(
       status,
       successors,
       ...(released === null ? {} : { sha: released }),
+      ...(reason === undefined ? {} : { unreviewed: reason }),
     });
     const { parent } = written.record;
     const owner = parent === null ? null : openParentOwner(context, store, parent);
@@ -596,8 +700,13 @@ export async function workShow(context: WorkContext, item: ItemRef) {
     },
     { existingOnly: true },
   );
+  const review = at === undefined ? undefined : reviewState(context, reviewItem(at), record);
   const placed = at ?? { project: item.project, ref, registry: registry(context) };
-  return { ...shown, ...(await placement(context, placed, record)) };
+  return {
+    ...shown,
+    ...(await placement(context, placed, record)),
+    ...(review === undefined ? {} : { review }),
+  };
 }
 
 /** `work history`: the item's store events, also once its work file is deleted. */

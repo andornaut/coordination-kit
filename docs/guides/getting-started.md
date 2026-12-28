@@ -192,6 +192,18 @@ included. To hand an item to another session of its role, use `work take ID --ha
 an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
 default branch and run `work close`.
 
+### Require a review
+
+Add `"review": { "harness": "claude" }` to a project in `coordination-kit.json`, or `codex`. Its finished items then
+close only after a [review](../reference/configuration.md#review) passes. Before step 4 above, the agent runs:
+
+```sh
+coordination-kit work review my-0001
+```
+
+It fixes the blocking findings on the item's branch and runs the command again until it passes. When the reviewer is
+unavailable or wrong, only you can close the item, in a plain shell: `work close my-0001 --unreviewed REASON`.
+
 ## Add a role
 
 One session per harness works at an address. For a second agent of the same harness with a responsibility of its own,

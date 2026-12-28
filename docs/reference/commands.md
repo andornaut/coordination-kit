@@ -36,6 +36,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`work list`](#work-list), [`show`](#work-show), [`history`](#work-history)                             | Read work items                                                    |
 | [`work new`](#work-new), [`take`](#work-take), [`drop`](#work-drop)                                     | Create an item, and take or give it up                             |
 | [`work block`](#work-block), [`unblock`](#work-unblock)                                                 | Record what an item waits for                                      |
+| [`work review`](#work-review)                                                                           | Runs the review of an item                                         |
 | [`work close`](#work-close)                                                                             | Closes an item once it is released                                 |
 | [`work sync`](#work-sync)                                                                               | Shares work through Git                                            |
 | [`summary start`](#summary-start), [`close`](#summary-close)                                            | Replace old work files with summaries                              |
@@ -1376,8 +1377,7 @@ and `session` as in [status](#status).
 
 ## Instructions
 
-The texts that tell an agent how to work. Both commands read nothing, so they run in any directory and without a
-session.
+The texts that tell an agent how to work. Both commands run in any directory and without a session.
 
 ### instructions list
 
@@ -1393,7 +1393,8 @@ Prints each name with one line. The JSON is `{schema, instructions: [{name, summ
 coordination-kit instructions show NAME
 ```
 
-Prints one text. The JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error.
+Prints one text. In a project that sets [`review`](configuration.md#review), `work` also says when to run it. The
+JSON is `{schema, instructions}`, with the same text. Another `NAME` is a usage error.
 
 | `NAME`   | Tells                                                                           |
 | -------- | ------------------------------------------------------------------------------- |
@@ -1510,6 +1511,9 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
   exist.
 - `worktree`: `{path, dirty}` for the worktree on that branch, or null, also when Git lists a
   worktree whose folder is gone; `dirty` is whether it has uncommitted changes.
+- `review`: only for an open item of a project that sets [`review`](configuration.md#review), `missing`,
+  `changes-required`, `outdated` (the released change is not the reviewed one) or `passed`. The record's `review`
+  holds the latest one. The text lists the findings to fix.
 
 ### work history
 
@@ -1609,10 +1613,49 @@ coordination-kit work unblock WORK
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
 took, else `work close PROJECT:WORK_ID`.
 
+### work review
+
+```text
+coordination-kit work review WORK
+```
+
+Runs the review of an item: a fresh Claude or Codex process, which [`review`](configuration.md#review)
+configures, judges the item's committed change against the scope in its work file on the default branch. The store
+records the verdict and findings, which [work close](#work-close) then needs. Run it from any worktree of the project.
+It takes minutes, and is stopped after 15.
+
+The change is read from the first of these that applies, without the item's own work file:
+
+1. The item is `done` on the default branch: from before the commit that added its work file to the one that set it to
+   `done`, or to the end of branch `WORK_ID` when that goes on from there.
+2. Branch `WORK_ID`, else the caller's `HEAD`, has commits that the default branch lacks: from their merge base.
+3. Otherwise: from before the commit that added the work file to the end of the default branch.
+
+In 1 and 3 the change includes what other items landed in between.
+
+The reviewer has no tools, no session identity and an empty folder, so it cannot write to the checkout. It gets the
+diff, the scope, the findings of the previous review and its [prompt](configuration.md#review). The kit marks the
+diff as material with a random mark, and takes the report only from the structured output of the harness.
+
+Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
+`{schema, project, id, base, head, verdict, findings, next}`, with `verdict` `pass` or `changes-required`, and each
+finding's `id`, `severity`, `location`, `condition`, `expected` and `actual`. After a review that requires changes, commit
+the fixes on branch `WORK_ID` and run it again, also for an item that already landed.
+
+These refusals record nothing:
+
+| Code                    | Meaning                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `review-not-configured` | The project does not set `review`.                                                    |
+| `review-failed`         | The reviewer failed, took too long or gave no valid report. `reason` gives the cause. |
+| `review-diff-empty`     | The item changes nothing but its work file.                                           |
+| `review-diff-too-large` | The diff has more than 250,000 characters.                                            |
+| `review-prompt-invalid` | The file that `prompt` names is missing or empty.                                     |
+
 ### work close
 
 ```text
-coordination-kit work close WORK [--ci-timeout DURATION]
+coordination-kit work close WORK [--ci-timeout DURATION] [--unreviewed REASON]
 ```
 
 Closes an item as its work file on the project's
@@ -1633,6 +1676,16 @@ An item is released when all of these hold:
 3. Every [CI](configuration.md#ci) run on that commit passed. GitHub's check runs and commit statuses
    count, and the latest run of each name decides. A check run passes with `success` or `skipped`,
    and a status with `success`. A remote that names no forge has nothing to wait for.
+
+In a project that sets [`review`](configuration.md#review), a `done` item also needs a pass of [work review](#work-review)
+that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review
+covers the release when its diff equals the diff from some commit before the released one to the released one, or to the
+end of branch `WORK_ID` when the default branch has that. Line numbers do not count, so a rebase, a squash and a later commit that only sets
+`status: done` keep the pass. Any other commit in between, also of another item, needs a new review.
+
+- Not seen: commits of the item that landed before the reviewed ones, or after the released commit without branch `WORK_ID`.
+- `--unreviewed REASON` closes the item without that pass, as when the reviewer is unavailable or wrong. Only the user may
+  give it, in a plain shell (`caller-unauthorized`). [work history](#work-history) shows the reason.
 
 While a run is still running, the command reads the forge every 30 seconds for up to `--ci-timeout`,
 a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.

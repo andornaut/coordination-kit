@@ -310,7 +310,7 @@ export const SPECS = {
     options: {},
     summary:
       "print the instructions for agents that NAME names: work, the rules for work in a role; status, how " +
-      "to report the status to the user; review, how to review a change; reads nothing and needs no session",
+      "to report the status to the user; review, how to review a change; needs no session",
   },
   "work list": {
     forms: [
@@ -369,13 +369,22 @@ export const SPECS = {
     options: {},
     summary: "clear a work-file item's open block",
   },
+  "work review": {
+    forms: [["WORK"]],
+    options: {},
+    summary:
+      "have a fresh agent of the harness that the project's review setting names review the committed " +
+      "change of an item, and record its verdict, which work close then needs; exits 1 when changes " +
+      "are required",
+  },
   "work close": {
-    forms: [["WORK", "ci-timeout?"]],
+    forms: [["WORK", "ci-timeout?", "unreviewed?"]],
     options: WORK_CLOSE_OPTIONS,
     summary:
       "close an item as its work file on the default branch says: a done item once its released " +
-      "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once",
-    values: { "ci-timeout": "DURATION" },
+      "commit is pushed and its CI passed, or had no runs for 120 seconds, a cancelled or superseded one at once; " +
+      "--unreviewed, for the user in a plain shell, closes it without the review that its project needs",
+    values: { "ci-timeout": "DURATION", unreviewed: "REASON" },
   },
   "work sync": {
     forms: [["[PROJECT]", "resolve?"]],

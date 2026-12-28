@@ -115,7 +115,7 @@ The reasons for its rules are in the [summary of work sync](https://github.com/a
 
 An item is done once it is released: its work file says `done` on the default branch, that commit is
 on the remote's default branch when a remote exists, and the CI wait of [work close](commands.md#work-close)
-passes. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
+passes, and in a project that sets [`review`](configuration.md#review) a review of the change passed. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
 
 ## Summaries
 
