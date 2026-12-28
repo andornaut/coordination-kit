@@ -237,6 +237,25 @@ describe("completion suggest", () => {
     ]);
   });
 
+  it("completes another argument only where the form takes one", async () => {
+    const { root } = kitFixture();
+    rememberWorkspace(root);
+    expect(await suggest(root, ["work", "show", "sample-kit:sk-0001", ""])).toEqual([]);
+    expect(await suggest(root, ["work", "show", "sample-kit:sk-0001", "s"])).toEqual([]);
+    const take = ["work", "take", "sample-kit:sk-0001", ""];
+    expect(await suggest(root, take)).toEqual(["--parent", "--harness", "--reassign"]);
+    expect(await suggest(root, ["project", "rename", "sample-kit", ""])).toEqual([]);
+    // ADDRESS... repeats, except in a form with --task or --work.
+    const start = ["session", "start", "sample-kit"];
+    expect(await suggest(root, [...start, "sample-game/"])).toEqual([
+      "sample-game/art",
+      "sample-game/tech",
+    ]);
+    const task = [...start, "--harness", "claude", "--task", "Look."];
+    expect(await suggest(root, [...task, "s"])).toEqual([]);
+    expect(await suggest(root, [...task, ""])).toEqual(["--model", "--effort", "--trust"]);
+  });
+
   it("completes the items that a one-off session of the role can have", async () => {
     const { root } = kitFixture();
     otherWorkspace();

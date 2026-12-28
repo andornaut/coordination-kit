@@ -304,6 +304,13 @@ export function positionalsOf(form: readonly string[]): string[] {
   );
 }
 
+/** The positional argument of a form at `index`: only a last one with `...` repeats. */
+function positionalAt(form: readonly string[], index: number): string | undefined {
+  const positionals = positionalsOf(form);
+  const last = positionals.at(-1);
+  return positionals[index] ?? (last?.includes("...") === true ? last : undefined);
+}
+
 /** The options of a form, with those that exclude each other in one group. */
 function optionsOf(form: readonly string[]): string[][] {
   return form
@@ -441,10 +448,9 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
   // The forms that take what is typed so far.
   const forms = spec.forms.filter((form) => {
     const options = optionsOf(form).flat();
-    const positionals = positionalsOf(form);
     return (
       [...given.keys()].every((option) => options.includes(option)) &&
-      (typed.length <= positionals.length || positionals.at(-1)?.includes("...") === true)
+      (typed.length === 0 || positionalAt(form, typed.length - 1) !== undefined)
     );
   });
   const options = new Set(
@@ -468,12 +474,7 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
         : [...nextWords(globals.rest), ...(first === undefined ? ["help"] : [])],
     );
   }
-  const placeholders = new Set(
-    forms.flatMap((form) => {
-      const positionals = positionalsOf(form);
-      return positionals[Math.min(typed.length, positionals.length - 1)] ?? [];
-    }),
-  );
+  const placeholders = new Set(forms.flatMap((form) => positionalAt(form, typed.length) ?? []));
   const names = [...placeholders]
     .flatMap((placeholder) =>
       values(placeholder, typed.length === 0 && NAMES_PROJECT.test(placeholder)),
