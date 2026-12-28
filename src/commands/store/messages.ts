@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
-import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
+import { currentWorkspace, refuseForeignRoot, rootAt } from "../../core/cli/root.ts";
 import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
