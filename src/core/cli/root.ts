@@ -104,6 +104,8 @@ export interface Place {
   readonly root: string | null;
   /** The workspace above `folder` that does not count, because nothing says that the user trusts it. */
   readonly untrusted?: string;
+  /** The refusal of the workspace above `folder`, when it is another user's. Nothing in it is read. */
+  readonly foreign?: WorkspaceForeign;
 }
 
 /**
@@ -125,7 +127,15 @@ export function currentWorkspace(
   const folder = rootAt(env, cwd);
   const start = realpathIfExists(folder) ?? folder;
   for (let at = start; ; at = dirname(at)) {
-    const root = workspaceAt(at);
+    let root: string | null;
+    try {
+      root = workspaceAt(at);
+    } catch (error) {
+      if (error instanceof WorkspaceForeign && at !== start) {
+        return { folder, foreign: error, root: null };
+      }
+      throw error;
+    }
     if (root !== null) {
       return at === start || at === repositoryTop(start) || isRecorded(realpathSync(root))
         ? { folder, root }

@@ -167,7 +167,10 @@ function another(root: string): Found {
 }
 
 /** The refusal of a command that needs a workspace, outside one. */
-function workspaceRequired({ untrusted }: Place): Error {
+function workspaceRequired({ foreign, untrusted }: Place): Error {
+  if (foreign !== undefined) {
+    return foreign;
+  }
   const workspaces = workspaceRoots();
   const reason =
     untrusted === undefined
@@ -227,7 +230,7 @@ export function workspaceFor(
     }
     return found === null ? stay : another(found);
   }
-  if (rule === "every" && own === null && untrusted === undefined) {
+  if (rule === "every" && own === null && untrusted === undefined && place.foreign === undefined) {
     const several = workspaceRoots();
     return several.length === 0 ? stay : { ...stay, several };
   }

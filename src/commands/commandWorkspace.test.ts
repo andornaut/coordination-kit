@@ -245,6 +245,17 @@ describe("a report outside a workspace", () => {
 });
 
 describe("a command below a workspace that does not count", () => {
+  it("reads nothing of another user's, and goes where the command names a workspace", async () => {
+    const { depot, json, parent, runs } = setup();
+    const below = join(workspace(join(parent, "shared"), "depot", STRANGER, false), "src");
+    const foreign = process.getuid!() + 1;
+    const spy = vi.spyOn(process, "getuid").mockReturnValueOnce(foreign);
+    onTestFinished(() => spy.mockRestore());
+    expect(runs(below, {}, "session", "list", "depot")).toBe(depot);
+    spy.mockReturnValueOnce(foreign);
+    expect((await json(below, {}, "status")).err).toContain('"error":"workspace-foreign"');
+  });
+
   it("uses another workspace only when the command names it or belongs to it", async () => {
     const { depot, json, parent, runs, shop } = setup();
     const shared = workspace(join(parent, "shared"), "shared", STRANGER, false);
