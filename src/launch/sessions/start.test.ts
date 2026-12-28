@@ -393,6 +393,7 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
       state.paused = true;
       onLaunch((launched) => {
         if (paneLeft) {
+          launched.dialog = "Error: no such session.";
           launched.exit();
           return;
         }
@@ -407,11 +408,14 @@ for (const harness of ["codex", "vibe", "pi"] as const) {
       assert.equal(code, 1);
       const [session] = report.sessions;
       assert.deepEqual([session.state, session.pane], ["blocked", paneLeft ? "%1" : undefined]);
+      const told = paneLeft
+        ? "Its pane ends with: Error: no such session. Read its pane, then run"
+        : "Run";
       assert.deepEqual(report.problems, [
         {
           code: "session-blocked",
           message:
-            `The session ended right after its launch. ${paneLeft ? "Read its pane, then run" : "Run"} ` +
+            `The session ended right after its launch. ${told} ` +
             `session start ada --harness ${harness}`,
           subject: `ada (${harness})`,
         },
@@ -515,18 +519,21 @@ test("a model that Pi refuses is reported in its words", async (t) => {
   );
 });
 
-test("a Claude session that ends right after its launch is blocked without a wait for its prompt", async (t) => {
+test("a resumed Claude session that ends at once is blocked in its words, without a wait for its prompt", async (t) => {
   const { clock, onLaunch, run } = workspace(t, (dir) => [
     role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
   ]);
   onLaunch((launched) => {
-    launched.dialog = null;
+    launched.dialog = "error: unknown option '--nope'";
     launched.exit();
   });
   const began = clock.now();
   const { code, report } = await run(start);
   assert.equal(code, 1);
-  assert.match(report.problems[0].message, /^The session ended right after its launch\. Read its/);
+  assert.match(
+    report.problems[0].message,
+    /^The session ended right after its launch\. Its pane ends with: error: unknown option '--nope'\. Read its/,
+  );
   assert.ok(clock.now() - began < 10000);
 });
 

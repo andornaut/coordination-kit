@@ -608,12 +608,7 @@ export async function launchPlanned(
   const ended = launched && observed !== undefined && isStopped(observed);
   recordAct(stateDir, planned, ended ? "stopped" : "started");
   const reason = ended
-    ? endedReason(
-        planned,
-        observed.pane,
-        // It can have refused the model.
-        observed.pane && target.model !== undefined ? lastWords(tmux, observed.pane) : "",
-      )
+    ? endedReason(planned, observed.pane, observed.pane ? lastWords(tmux, observed.pane) : "")
     : ((observed && namePrompt(tmux, observed, true).reason) ??
       "The session could not be verified after launch");
   const startupMessage = !work
