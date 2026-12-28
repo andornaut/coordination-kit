@@ -279,6 +279,9 @@ machines or people that use the same workspace.
 A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. So is one
 that takes more than 5 minutes, which is ended with every process that it started. A command that launches nothing or is refused updates nothing.
 
+Ctrl-C, SIGTERM or the end of the terminal ends the running updates and then the command. An update that does not end
+by itself is killed after 10 seconds, or at a second signal.
+
 Only one update of a harness runs at a time for the user, in any workspace. Another command says that it waits,
 and after 5 minutes gives the same warning.
 

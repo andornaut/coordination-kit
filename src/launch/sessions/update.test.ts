@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, vi } from "vitest";
@@ -178,3 +180,51 @@ test("an update that ignores SIGTERM ends at the limit, with the process that it
   await updateHarness("codex", env, 4000);
   assert.ok(Date.now() - started < 4000);
 });
+
+test.each(["SIGHUP", "SIGINT", "SIGTERM"] as const)(
+  "%s ends every update, also one that ignores SIGTERM, before the command",
+  async (signal) => {
+    const base = scratchDirectory("update-");
+    const bin = join(base, "bin");
+    mkdirSync(bin);
+    const pidOf = (name: string) => Number(readFileSync(join(base, name), "utf8"));
+    for (const [name, trap] of [
+      ["codex", 'trap "" HUP INT TERM'],
+      ["claude", ":"],
+    ] as const) {
+      const file = join(bin, name);
+      const pid = join(base, name);
+      writeFileSync(
+        file,
+        `#!/bin/sh\n${trap}\necho $$ >${pid}.new\nmv ${pid}.new ${pid}\nwhile :; do sleep 0.1; done\n`,
+      );
+      chmodSync(file, 0o755);
+    }
+    const script = `
+      import { updateHarness } from ${JSON.stringify(join(import.meta.dirname, "update.ts"))};
+      const env = { PATH: ${JSON.stringify(`${bin}:/usr/bin:/bin`)} };
+      await Promise.allSettled(
+        ["codex", "claude"].map((name) => updateHarness(name, env, 60_000, 1000)),
+      );
+      console.log("went on");
+    `;
+    const starter = spawn(process.execPath, ["--input-type=module", "--eval", script], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let printed = "";
+    starter.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      printed += chunk;
+    });
+    await vi.waitFor(
+      () => assert.ok(["codex", "claude"].every((name) => existsSync(join(base, name)))),
+      10_000,
+    );
+    starter.kill(signal);
+    assert.deepEqual(await once(starter, "close"), [null, signal]);
+    assert.equal(printed, "");
+    for (const name of ["codex", "claude"]) {
+      assert.throws(() => process.kill(pidOf(name), 0), { code: "ESRCH" }, name);
+    }
+  },
+  20_000,
+);
