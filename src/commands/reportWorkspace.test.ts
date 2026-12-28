@@ -5,10 +5,13 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, type Io } from "../core/cli/io.ts";
+import { titled, workspaceName } from "../core/cli/text.ts";
 import { runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture } from "../work/testLive.ts";
+import { located } from "./args.ts";
 import { ruleOf } from "./commandWorkspace.ts";
+import { wakeNextWith } from "./harness/next.ts";
 import { type Command, commandOf, COMMANDS } from "./spec.ts";
 
 /** The commands that this test does not run, each with the test that checks its report. */
@@ -197,9 +200,9 @@ describe("text", () => {
     const { root, run } = setup();
     for (const [searched, ...one] of [
       ["every known workspace", "status", "nope"],
-      ["every known workspace", "msg", "show", MISSING],
+      ["no known workspace has it", "msg", "show", MISSING],
       ["every known workspace", "msg", "send", "--to", "nope", "--body", "x"],
-      ["every known workspace", "question", "cancel", "nope", "--reason", "x"],
+      ["no known workspace has it", "question", "cancel", "nope", "--reason", "x"],
       [HUB, "status", "sample-game/nope"],
       [HUB, "--workspace", root, "status", "nope"],
       [HUB, "--workspace", root, "msg", "show", MISSING],
@@ -228,9 +231,39 @@ describe("text", () => {
       expect(code).not.toBe(EXIT_OK);
       expect([one, err]).toEqual([one, expect.stringContaining(`: ${HUB}: `)]);
     }
+    // Only the stdout of this one has a fixed format.
+    let failure = "";
+    const next = wakeNextWith({ input: () => '{"event":"model","id":"x"}' });
+    const io = {
+      cwd: root,
+      env: {},
+      err: (text: string) => (failure += text),
+      out: () => undefined,
+    };
+    const client = ["--harness", "claude", "--conversation", IDS.kit, "--client", "1"];
+    expect(await next({ ...io, workspace: root }, root, client)).not.toBe(EXIT_OK);
+    expect(failure).toContain(`coordination-kit: ${HUB}: `);
     const all = [...commandsOf([...RUNS, ...others]), "wake next"];
     expect(
       COMMANDS.filter((command) => ruleOf(command) !== "any" && !all.includes(command)),
     ).toEqual([]);
   }, 60_000);
+
+  it("leaves the workspace out of a refusal only when that has its path", () => {
+    const io = { workspace: "/w/project" } as Io;
+    for (const [message, text] of [
+      ["there is no project nope", "project: there is no project nope"],
+      ["/w/project-2/x: unreadable", "project: /w/project-2/x: unreadable"],
+      ["/w/project/x: unreadable", "/w/project/x: unreadable"],
+      ["unreadable: /w/project", "unreadable: /w/project"],
+    ] as const) {
+      expect(located(io, message)).toBe(text);
+    }
+  });
+
+  it("escapes the name of a folder on one line", () => {
+    const workspace = "/w/a\nb\u001b[2K";
+    expect(titled("Status", workspaceName({ workspace }), "of")).toBe("Status of a b\\x1b[2K");
+    expect(located({ workspace } as Io, "no")).toBe("a b\\x1b[2K: no");
+  });
 });

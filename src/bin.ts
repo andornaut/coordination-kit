@@ -53,7 +53,7 @@ if (!failed) {
         entry,
         env: process.env,
         err: (text) => process.stderr.write(text),
-        ...(received === undefined ? {} : { found: received.root }),
+        ...(received === undefined ? {} : { found: received }),
         out: (text) => process.stdout.write(text),
       },
       argv,

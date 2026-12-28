@@ -46,7 +46,15 @@ import { readRegistry } from "../../registry/store.ts";
 import { clearedClaudeSession, moveClearedSession } from "../../store/context.ts";
 import { storeWaiting, storeWakeWaiting } from "../../store/messages/service.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
-import { conversationId, fail, parseOptions, required, Usage, wellFormed } from "../args.ts";
+import {
+  conversationId,
+  fail,
+  located,
+  parseOptions,
+  required,
+  Usage,
+  wellFormed,
+} from "../args.ts";
 import { launchPorts } from "../launch/coordination.ts";
 import { SPECS } from "../spec.ts";
 import { storeContext } from "../store/context.ts";
@@ -264,7 +272,7 @@ async function wakeWaiting(io: Io, root: string, address: string, session?: stri
       await storeWakeWaiting(storeContext(io, root), { address, ...again });
     }
   } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
+    io.err(`coordination-kit: ${located(io, errorMessage(error))}\n`);
   }
 }
 
@@ -403,14 +411,13 @@ export const wakeNextWith =
         } catch (error) {
           // Without the move the session stays on its earlier conversation, and this client waits for
           // a join of its own. A start sends instructions that could not be sent.
-          io.err(`coordination-kit: ${errorMessage(error)}\n`);
+          io.err(`coordination-kit: ${located(io, errorMessage(error))}\n`);
         }
       }
       io.out(`${JSON.stringify(await next(io, root, request, input, ports))}\n`);
       return EXIT_OK;
     } catch (error) {
-      // The wake service logs the line, which names no workspace for a reader.
-      return fail({ ...io, headed: true }, error, "wake next");
+      return fail(io, error, "wake next");
     }
   };
 

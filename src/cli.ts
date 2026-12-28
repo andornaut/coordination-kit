@@ -291,7 +291,7 @@ function findWorkspace(
     return { root: resolve(cwd, given ?? ".") };
   }
   if (known !== undefined) {
-    return { root: known };
+    return known;
   }
   const place = currentWorkspace({ cwd, env }, root);
   if (place.root !== null && (found === undefined || given !== undefined)) {
@@ -402,6 +402,8 @@ export interface Handover {
   /** The real path of its `dist/cli.js`. */
   readonly pinned: string;
   readonly root: string;
+  /** Whether no known workspace has what the command names. */
+  readonly nowhere?: boolean;
 }
 
 /**
@@ -428,6 +430,7 @@ export function pinnedCli(
     return undefined;
   }
   let resolved: string;
+  let nowhere: boolean;
   try {
     const found = findWorkspace({ cwd, env }, root, args);
     // A folder that is no workspace supplies no code.
@@ -435,6 +438,7 @@ export function pinnedCli(
       return undefined;
     }
     resolved = args[0] === "init" ? initRoot(env, found.root) : found.root;
+    nowhere = found.nowhere === true;
   } catch {
     return undefined;
   }
@@ -482,7 +486,9 @@ export function pinnedCli(
       "the calling dist/cli.js is missing or unreadable: reinstall the calling package",
     );
   }
-  return upgrades || pinned === calling ? undefined : { pinned, root: resolved };
+  return upgrades || pinned === calling
+    ? undefined
+    : { pinned, root: resolved, ...(nowhere ? { nowhere } : {}) };
 }
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {

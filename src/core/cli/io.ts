@@ -29,8 +29,8 @@ export interface Io {
   readonly rootGiven?: boolean;
   /** The folder of the workspace that a command reports on, by its real path, for the JSON. */
   readonly workspace?: string;
-  /** The workspace that the copy which handed this command over found. */
-  readonly found?: string;
+  /** What the copy that handed this command over found: the workspace, and `nowhere`. */
+  readonly found?: { readonly nowhere?: boolean; readonly root: string };
   /** Whether a line above the text of the command names the workspace. */
   readonly headed?: boolean;
   /** Whether no known workspace has what the command names, rather than only `workspace`. */

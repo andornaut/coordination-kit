@@ -1,5 +1,6 @@
 // A read-only command outside a workspace: the report of each known workspace.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
+import { oneLine } from "../core/cli/text.ts";
 
 /**
  * Run `handler` in each of `roots` and print its reports under a heading for each workspace, or for
@@ -45,7 +46,7 @@ export async function everyWorkspace(
   io.out(
     io.format === "json"
       ? `${JSON.stringify({ schema: 1, workspaces: runs.map(({ out }) => JSON.parse(out) as unknown) })}\n`
-      : runs.map(({ out, root }) => `Workspace ${root}\n${out}`).join("\n"),
+      : runs.map(({ out, root }) => `Workspace ${oneLine(root)}\n${out}`).join("\n"),
   );
   const err = runs.map((run) => run.err).join("");
   if (err !== "") {

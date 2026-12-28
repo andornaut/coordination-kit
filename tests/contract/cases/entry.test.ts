@@ -260,6 +260,22 @@ await import(${JSON.stringify(pathToFileURL(CLI).href)});`;
     });
   });
 
+  it("hands over that no known workspace has what the command names", async () => {
+    const ws = workspace();
+    copyFileSync(CLI, install(ws.coordinator, JSON.stringify({ type: "module", version }), ""));
+    const id = "00000000-0000-4000-8000-0000000000f3";
+    for (const [args, code] of [
+      [["msg", "show", id], "message-unknown"],
+      [["question", "answer", id, "--text", "x"], "question-unknown"],
+    ] as const) {
+      const result = await run(ws.coordinator, ws.baseEnv(), args);
+      expect(result).toMatchObject({
+        code: 3,
+        stderr: `coordination-kit: no known workspace has it: ${id} (${code})\n`,
+      });
+    }
+  });
+
   it("ends with an error when an older pinned copy hands the command back", async () => {
     const ws = workspace();
     const pinned = install(

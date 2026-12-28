@@ -74,9 +74,9 @@ export function counted(count: number, noun: string): string {
   return `${count === 0 ? "No" : count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** The workspace of a command as its text names it, by its folder; "" below a line that names it. */
+/** The workspace of a command as its text names it, by its folder on one line; "" below a line that names it. */
 export const workspaceName = ({ headed, workspace }: Pick<Io, "headed" | "workspace">): string =>
-  headed === true || workspace === undefined ? "" : basename(workspace) || workspace;
+  headed === true || workspace === undefined ? "" : oneLine(basename(workspace) || workspace);
 
 /** The first line of a text: `title`, and the workspace or the parts of it that it is about. */
 export const titled = (title: string, about: string, word: "in" | "of" = "in"): string =>

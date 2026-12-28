@@ -261,7 +261,7 @@ export function workspaceFor(
     if (found !== null) {
       return { root: found };
     }
-    const reason = [`no workspace has it: ${ids.join(", ")}`, unreadableNote() ?? []].flat();
+    const reason = [`no known workspace has it: ${ids.join(", ")}`, unreadableNote() ?? []].flat();
     return own === null && untrusted === undefined
       ? {
           outside: () => new ReasonedStoreError(`${rule}-unknown`, reasonLine(reason.join("; "))),

@@ -474,18 +474,24 @@ export function classify(error: unknown): Failure {
 }
 
 /**
- * The text of a refusal or failure `message` with the workspace that the command searched, named once.
- * With `--format json` a failure stays as it is.
+ * The text of a refusal or failure `message` with the workspace that the command searched, unless the
+ * message has its path. With `--format json` a failure stays as it is.
  */
-function located(io: Io, message: string, code = ""): string {
+export function located(io: Io, message: string, code = ""): string {
+  const { format, nowhere, workspace } = io;
   const name = workspaceName(io);
-  if (name === "" || io.format === "json") {
+  if (name === "" || format === "json") {
     return message;
   }
-  if (io.nowhere === true && code.endsWith("-unknown")) {
-    return `every known workspace: ${message}`;
+  if (nowhere === true && code.endsWith("-unknown")) {
+    // The reason of a message or question is its ID alone.
+    return /^(?:message|question)-/u.test(code)
+      ? `no known workspace has it: ${message}`
+      : `every known workspace: ${message}`;
   }
-  return message.split(/[^\w.-]+/u).includes(name) ? message : `${name}: ${message}`;
+  // The path of a folder whose name only begins the same is another one.
+  const [, ...after] = message.split(workspace!);
+  return after.some((rest) => !/^[\w-]|^\.\w/u.test(rest)) ? message : `${name}: ${message}`;
 }
 
 /**

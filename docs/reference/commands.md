@@ -202,8 +202,8 @@ Commands print short plain text: what happened, the item, address or message it 
 line when a command follows. Text about a whole workspace names it in the first line, by the name of its folder, as in
 `4 roles in WORKSPACE` or `No pending questions in WORKSPACE`; below a line `Workspace PATH` it does not name it again. Text about a
 part names the part: a role by its address, a work item as `PROJECT:WORK_ID`, and a message or question with the address that it is
-for. A refusal and a failure start with the workspace that was searched, or with `every known workspace` when none has what the
-command names, unless the message names the workspace itself. Titles, reasons and other recorded text print on one line, or as an
+for. A refusal and a failure start with the workspace that was searched, unless the message has its path. When none has what the
+command names, they start with `every known workspace`, or for a message or question with `no known workspace has it`. Titles, reasons and other recorded text print on one line, or as an
 indented block for a body, with control characters escaped. The wording may change in any release.
 
 With `--format json` a command prints one JSON object, whose first keys are `schema` and `workspace`, the folder of the
