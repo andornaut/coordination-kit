@@ -142,6 +142,10 @@ it("gives the item to a session of its own, with one message", async () => {
   expect(message!.actor.address).toBe(KIT);
   expect(message!.payload.body).toContain(ITEM);
   expect(message!.payload.body).toContain(` msg close ${json.sessions[0].task}\``);
+  // Without this, an agent whose rules tell workers not to merge leaves its branch behind.
+  expect(message!.payload.body).toMatch(
+    / work close \S+`: you are its main session, not a worker/u,
+  );
   // The command that `work take` names next.
   const taken = await run("take", [ITEM], own());
   expect(taken.json).toMatchObject({ duplicate: true });
