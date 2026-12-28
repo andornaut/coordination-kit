@@ -1,8 +1,8 @@
 // Starts of work items by other people, told apart by the Git author of each start.
 import type { Store } from "../store/db.ts";
-import type { WorkRef } from "../store/types.ts";
+import type { StoredEvent, WorkRef } from "../store/types.ts";
 import { type Author, authorText, samePerson } from "../store/work-records/author.ts";
-import { readWorkRecord, startAuthor, startKey } from "../store/work-records/work.ts";
+import { startAuthor, startKey } from "../store/work-records/work.ts";
 import type { Item } from "./journal.ts";
 
 /** What `work take` warns of; the item is taken all the same. */
@@ -38,7 +38,7 @@ export function startWarning(
   }
   const { at, author } = start;
   const same = samePerson(author, me);
-  if (same === true || (same === undefined && startedHere(store, ref, at))) {
+  if (same === true || (same === undefined && startedHere(local, at))) {
     return null;
   }
   const role = start.crew!;
@@ -51,18 +51,11 @@ export function startWarning(
 }
 
 /**
- * Whether this clone recorded the start made at `at`. It takes an item as it starts it, and an
- * imported start names no conversation.
+ * Whether this clone recorded the start made at `at`: `local` marks one, and an unmarked one of an
+ * earlier version names its session's conversation, which an imported start never does.
  */
-function startedHere(store: Store, ref: WorkRef, at: string): boolean {
-  const local = store.event(startKey(ref));
-  const record = readWorkRecord(store, ref);
-  return (
-    local?.at === at &&
-    (local.actor.conversation !== null ||
-      record?.assignee != null ||
-      (record?.previous.length ?? 0) > 0)
-  );
+function startedHere(local: StoredEvent | undefined, at: string): boolean {
+  return local?.at === at && (local.payload.local === true || local.actor.conversation !== null);
 }
 
 /** The person who started an item, as text shows them, or null unless that is someone else. */

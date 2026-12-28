@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import type { Rendered } from "../core/cli/io.ts";
 import { counted, nextLine, oneLine, problemLine, textOf, withCauses } from "../core/cli/text.ts";
+import { authorText, recordedAuthor } from "../store/work-records/author.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import type {
   workBlock,
@@ -305,9 +306,12 @@ export function historyText(
   result: Awaited<ReturnType<typeof workHistoryOf>>,
   find: SessionLookup,
 ): string {
+  const authors = result.events.map(({ payload }) => recordedAuthor(payload.author));
   return textOf([
     `${counted(result.events.length, "event")} of ${name(result)}`,
-    ...result.events.map(({ actor, at, kind, payload }) => {
+    ...result.events.map(({ actor, at, kind, payload }, index) => {
+      const author = authors[index];
+      const person = author === undefined ? "" : ` (${oneLine(authorText(author, authors))})`;
       const details = EVENT_FIELDS.flatMap((field) => {
         const value = payload[field];
         if (value == null) {
@@ -318,7 +322,7 @@ export function historyText(
       });
       const by = actor === null ? "" : ` by ${actor}`;
       const said = details.length === 0 ? "" : `: ${oneLine(details.join("; "))}`;
-      return `- ${at} ${kind.replace("work.", "")}${by}${said}`;
+      return `- ${at} ${kind.replace("work.", "")}${by}${person}${said}`;
     }),
   ]);
 }

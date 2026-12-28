@@ -5,7 +5,7 @@ import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
 import { ADDRESS, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
-import { type Author, isAuthor } from "../store/work-records/author.ts";
+import { type Author, isAuthor, recordedAuthor } from "../store/work-records/author.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
 import { ITEM_ID } from "./projects.ts";
 
@@ -86,8 +86,8 @@ export function localItems(store: Store, repository: string): Journal {
     ) {
       continue;
     }
-    const { author } = payload;
-    item.entries.push({ at, ...(isAuthor(author) ? { author } : {}), crew, data, kind });
+    const author = recordedAuthor(payload.author);
+    item.entries.push({ at, ...(author === undefined ? {} : { author }), crew, data, kind });
     items.set(id, item);
   }
   return items;
@@ -123,14 +123,15 @@ export function validate(items: Journal, repository: string, source: string) {
 
 /**
  * The items of `items` that are valid on their own under the current rules. A journal published
- * under earlier rules can hold items these rules refuse, such as one whose ID is not a work ID.
+ * under earlier rules can hold items these rules refuse, such as one whose ID is not a work ID. Their
+ * authors are read without secret-shaped fields, as the store holds them.
  */
 export function validItems(items: Journal, repository: string): Journal {
   const valid: Journal = new Map();
   for (const [id, item] of items) {
     try {
       validateItems(new Map([[id, item]]), repository);
-      valid.set(id, item);
+      valid.set(id, { ...item, entries: item.entries.map(withoutSecrets) });
     } catch (error) {
       if (!(error instanceof StoreError)) {
         throw error;
@@ -138,6 +139,12 @@ export function validItems(items: Journal, repository: string): Journal {
     }
   }
   return valid;
+}
+
+function withoutSecrets(entry: Entry): Entry {
+  const { author: recorded, ...rest } = entry;
+  const author = recordedAuthor(recorded);
+  return author === undefined ? rest : { ...rest, author };
 }
 
 function validateItems(items: Journal, repository: string) {

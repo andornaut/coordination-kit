@@ -30,6 +30,17 @@ export function isAuthor(value: unknown): value is Author {
   );
 }
 
+/** The author that a record holds, without a secret-shaped field; undefined when none is left. */
+export function recordedAuthor(value: unknown): Author | undefined {
+  if (!isAuthor(value)) {
+    return undefined;
+  }
+  const author = Object.fromEntries(
+    Object.entries(value).filter(([, field]) => secretShape(field) === null),
+  );
+  return isAuthor(author) ? author : undefined;
+}
+
 /**
  * The author that Git is configured with in `checkout`, or undefined without a name and an email. A
  * value that is too long or secret-shaped counts as not configured.
@@ -46,11 +57,11 @@ export function gitAuthor(git: GitRunner, checkout: string): Author | undefined 
       }
       throw error;
     }
-    if (isField(value) && secretShape(value) === null) {
+    if (isField(value)) {
       author[field] = value;
     }
   }
-  return isAuthor(author) ? author : undefined;
+  return recordedAuthor(author);
 }
 
 /**

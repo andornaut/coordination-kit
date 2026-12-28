@@ -425,7 +425,12 @@ there, while a close on the machine that has the review is shared.
 
 `work.started`, `work.blocked`, `work.unblocked` and `work.finished` also record `author`, `{name, email}` from Git's
 `user.name` and `user.email` in the project's checkout. Each is one line of at most 200 characters; one that is not
-configured, longer or secret-shaped is left out, and without both there is no `author`.
+configured, longer or secret-shaped is left out, and without both there is no `author`. An imported
+entry loses a secret-shaped name or email in the same way.
+
+A start that this clone records has `local: true`, which `work sync` does not share. `work take` uses it to tell a start
+of its own from an imported one. A start that an operator recorded with an earlier version has no such mark and counts
+as imported.
 
 A block reason is one line of at most 2000 characters (`reason-invalid`) and refused when secret-shaped
 (`text-secret`).

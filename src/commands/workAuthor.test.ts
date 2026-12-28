@@ -1,10 +1,12 @@
 // Who started an item, across clones of one project that share its work through a local remote.
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
 import { main } from "../cli.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { type Journal, validate } from "../work/journal.ts";
 import { commit, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
@@ -188,6 +190,11 @@ it("starts without an author, whose entry reads as those of earlier versions", a
       ],
     });
     expect(published()).toEqual([start]);
+    // An assignment here never makes the imported start one of this clone.
+    const again = await grace.json("take", ID);
+    await grace.json("drop", ID);
+    const retaken = await grace.json("take", ID);
+    expect([again.warnings, retaken.warnings]).toEqual([taken.warnings, taken.warnings]);
     // The clone without an author cannot tell a named start of its own from another's, except that
     // it came from another clone.
     await grace.json("take", "sk-0002");
@@ -255,6 +262,84 @@ it("records the author and warns of nothing in a project without work sync", asy
     expect((await ada.text("show", ID)).out).not.toContain("Started by");
     expect((await ada.text("list")).out).not.toContain("started by");
     expect(git(bare, "for-each-ref")).toBe("");
+  } finally {
+    cleanup();
+  }
+});
+
+it("never warns of an authorless start that the operator recorded here", async () => {
+  const { cleanup, made } = clones([{}]);
+  const [{ f }] = made as [(typeof made)[0]];
+  try {
+    const operator = async (...args: string[]) => {
+      const io = liveIo(f, f.kit);
+      await main(io, ["work", ...args, "--format=json"]);
+      expect(io.output().err).toBe("");
+      return JSON.parse(io.output().out);
+    };
+    expect((await operator("take", ID)).warnings).toEqual([]);
+    expect((await operator("take", ID)).warnings).toEqual([]);
+    await operator("drop", ID);
+    expect((await operator("take", ID)).warnings).toEqual([]);
+  } finally {
+    cleanup();
+  }
+});
+
+it("names the author of each entry in the history", async () => {
+  const { cleanup, made } = clones([ADA, GRACE]);
+  const [ada, grace] = made as [(typeof made)[0], (typeof made)[0]];
+  try {
+    await ada.json("take", ID);
+    await grace.json("sync");
+    await grace.json("block", ID, "--reason", "Paused");
+    const { out } = await grace.text("history", ID);
+    expect(out).toContain(` started by ${KIT} (Ada Example)\n`);
+    expect(out).toContain(` blocked by ${KIT} (Grace Example): Paused\n`);
+    expect(
+      (await grace.json("history", ID)).events.map(
+        ({ payload }: { payload: { author?: Person } }) => payload.author,
+      ),
+    ).toEqual([ADA, GRACE]);
+  } finally {
+    cleanup();
+  }
+});
+
+it("imports an entry without the secret-shaped field of its author", async () => {
+  const { bare, cleanup, made, published } = clones([ADA, GRACE]);
+  const [ada, grace] = made as [(typeof made)[0], (typeof made)[0]];
+  const secret = `ghp_${"a".repeat(36)}`;
+  try {
+    await ada.json("take", ID);
+    await ada.json("block", ID, "--reason", "Paused");
+    // Publish the item again with a secret-shaped name, as another program could.
+    const item = JSON.parse(git(bare, "show", `coordination-kit-work:${ID}.json`));
+    for (const entry of item.entries) {
+      entry.author.name = secret;
+    }
+    const raw = join(ada.f.base, "item.json");
+    writeFileSync(raw, `${canonicalJson(item)}\n`);
+    const blob = git(bare, "hash-object", "-w", raw);
+    const tree = execFileSync("git", ["mktree"], {
+      cwd: bare,
+      encoding: "utf8",
+      input: `100644 blob ${blob}\t${ID}.json\n`,
+    }).trim();
+    const tip = git(bare, "commit-tree", tree, "-p", "coordination-kit-work", "-m", "Edited");
+    git(bare, "update-ref", "refs/heads/coordination-kit-work", tip);
+
+    expect(await grace.json("sync")).toMatchObject({ code: 0, conflicts: [], invalid: [] });
+    const history = await grace.json("history", ID);
+    expect(JSON.stringify(history)).not.toContain(secret);
+    expect(history.events).toMatchObject([
+      { kind: "work.started", payload: { author: { email: ADA.email } } },
+      { kind: "work.blocked", payload: { author: { email: ADA.email } } },
+    ]);
+    // The entries stay the same two, now published without the secret.
+    expect(await grace.json("sync")).toMatchObject({ code: 0, conflicts: [], items: 1 });
+    expect(published()).toHaveLength(2);
+    expect(JSON.stringify(published())).not.toContain(secret);
   } finally {
     cleanup();
   }

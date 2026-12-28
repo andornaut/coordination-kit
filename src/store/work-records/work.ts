@@ -22,7 +22,7 @@ import {
   type StoredEvent,
   type WorkRef,
 } from "../types.ts";
-import { type Author, isAuthor } from "./author.ts";
+import { type Author, recordedAuthor } from "./author.ts";
 
 type WorkState = "recorded" | "started" | "blocked" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
@@ -136,8 +136,7 @@ export function startKey(ref: WorkRef): string {
 
 /** The Git author a start event records, if any. */
 export function startAuthor(event: StoredEvent | undefined): Author | undefined {
-  const author = event?.payload.author;
-  return isAuthor(author) ? author : undefined;
+  return recordedAuthor(event?.payload.author);
 }
 
 function finishKey(ref: WorkRef): string {
@@ -360,6 +359,8 @@ export function takeWork(
         payload: {
           ...ref,
           ...authored(input),
+          // `work sync` does not share it, so an imported start lacks it.
+          local: true,
           owner: input.owner,
           parent: parent === null ? null : { id: parent.id, repository: parent.repository },
         },

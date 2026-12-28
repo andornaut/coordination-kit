@@ -1529,7 +1529,8 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
 coordination-kit work history WORK
 ```
 
-Prints a work item's store events in order, also once its work file is deleted. An item with neither a
+Prints a work item's store events in order, also once its work file is deleted. An event with an
+[author](store.md#work-records) names them after its role, and in the JSON as `payload.author`. An item with neither a
 work file nor a store record is `work-file-missing`.
 
 ### work new
