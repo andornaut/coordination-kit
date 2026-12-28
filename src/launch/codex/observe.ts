@@ -1,5 +1,6 @@
 // `session observe`: act on a changed title of a Codex pane, which can show that a reset replaced
-// its conversation.
+// its conversation, and on the end of its process, after which the app server keeps the thread loaded.
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { configuredModel, sendClearedInstructions } from "../instructions/cleared.ts";
@@ -36,6 +37,8 @@ interface Observation {
   pane: Pane;
   pid: number | undefined;
   valid: boolean;
+  /** The pane is dead, and no other process runs the session. */
+  ended: boolean;
 }
 
 function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Observation | null {
@@ -67,7 +70,14 @@ function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Obs
     frontend.remoteRequested === true &&
     frontend.threadTitleConfigured === true &&
     frontend.mode === settings.mode;
-  return { sessionList, entry, pane, pid: frontend?.pid, valid };
+  return {
+    sessionList,
+    entry,
+    pane,
+    pid: frontend?.pid,
+    valid,
+    ended: pane.dead === true && !owners.length,
+  };
 }
 
 function samePane(
@@ -240,7 +250,7 @@ export interface PaneReport {
   readonly warning?: string;
 }
 
-/** Reconcile the pane of the request, which a launch made, after its title changed. */
+/** Reconcile the pane of the request, which a launch made, after its title changed or its process ended. */
 export async function runObserve(
   ports: Ports,
   { pane: paneId, root }: ObserveRequest,
@@ -280,6 +290,10 @@ export async function runObserve(
         }
         managed = true;
         if (!original.valid) {
+          if (original.ended) {
+            // Until the next start, its messages wait instead of starting a turn that no window shows.
+            recordAct(stateDir, original.entry, "stopped");
+          }
           return unverified();
         }
         const { address, conversation, name, title } = original.entry;

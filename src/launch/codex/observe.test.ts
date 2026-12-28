@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
+import { lastAct } from "../../adapters/shared/kitAct.ts";
 import { oweInstructions } from "../instructions/owedInstructions.ts";
 import { marker, plan } from "../sessions/plan.ts";
 import { coordinationKit, type FixtureSession, role } from "../testing/coordinationKit.ts";
@@ -51,6 +52,10 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
     "%7",
     "pane-title-changed[1000]",
   ]);
+  const died = calls.find(
+    ([name, , , , event]) => name === "set-hook" && event === "pane-died[1000]",
+  );
+  assert.equal(died?.at(-1), calls[3]!.at(-1));
   assert.match(calls[3]!.at(-1)!, /observe\.test\.ts --root/);
   assert.match(calls[3]!.at(-1)!, / session observe --pane %7/);
   assert.doesNotMatch(calls[3]!.at(-1)!, /pane_title/);
@@ -72,7 +77,7 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
         "%7",
         { cli: CLI, root: "/project" },
       ),
-    /shadow an inherited title hook/,
+    /shadow an inherited pane-title-changed hook/,
   );
 });
 
@@ -101,6 +106,7 @@ function codexPane(t: TestContext) {
     remoteRequested: true,
     threadTitleConfigured: true,
   };
+  const processes = [frontend];
   const pane: Pane = {
     pane: "%7",
     tmuxSession: "codex-fixture",
@@ -144,7 +150,7 @@ function codexPane(t: TestContext) {
     },
     entry: CLI,
     env: { CODEX_THREAD_ID: oldId },
-    processes: () => [frontend],
+    processes: () => processes,
     panes: () => [pane],
     tmux: (args) => {
       if (args[0] === "show-options") {
@@ -218,6 +224,7 @@ function codexPane(t: TestContext) {
     frontend,
     grouped,
     pane,
+    processes,
     observe: async () => JSON.parse(JSON.stringify(await runObserve(ports, { pane: "%7", root }))),
     root,
     seen,
@@ -262,6 +269,19 @@ test("a pane or frontend that is not as a launch made it stays unverified", asyn
     assert.equal(seen.short, oldId.slice(-12));
   }
   assert.equal(seen.transitions, 0);
+});
+
+test("the end of a session outside the kit is recorded, unless another process runs it", async (t) => {
+  const { frontend, observe, pane, processes, root } = codexPane(t);
+  const act = () =>
+    lastAct(join(root, ".coordination-kit/launch"), { conversation: oldId })?.act ?? null;
+  Object.assign(pane, { dead: true, frontends: [] });
+  assert.equal((await observe()).state, "unverified");
+  assert.equal(act(), null);
+  processes.splice(0);
+  assert.equal((await observe()).state, "unverified");
+  assert.equal(act(), "stopped");
+  assert.equal(frontend.conversation, oldId);
 });
 
 test("a reset rebinds the session once, also after a failure, and sends the instructions last", async (t) => {
