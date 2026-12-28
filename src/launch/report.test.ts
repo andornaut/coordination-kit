@@ -40,10 +40,10 @@ const report = {
   warnings: [],
 };
 
-const text = (fields: object) => causeText({ schema: 1, ok: true, ...fields } as Report);
+const text = (fields: object) => causeText({ schema: 1, ok: true, ...fields } as Report, "hub");
 
 const TEXT = [
-  "Sessions:",
+  "Sessions in hub:",
   "  ada (claude, lead, pane %5): live, waits for the user's answer, busy",
   "  ada (vibe): live, instructions sent, collect it",
   "  ada/tech (pi): blocked",
@@ -70,7 +70,7 @@ test("a start names each tmux session that has a live session, and the page of P
     ...(tmuxSession ? { tmuxSession } : {}),
   });
   const next = (sessions: object[]) =>
-    causeText({ schema: 6, ok: true, sessions, problems: [], warnings: [] }).out.split(
+    causeText({ schema: 6, ok: true, sessions, problems: [], warnings: [] }, "hub").out.split(
       "Next:\n",
     )[1];
   const claude = session("claude", "live", "claude-w");
@@ -122,7 +122,7 @@ test("a problem names the most specific thing to fix", () => {
       { code: "y", message: "ada: no remote", subject: "ada", path: "." },
     ],
   });
-  assert.equal(out, "Sessions: none\n");
+  assert.equal(out, "No sessions in hub\n");
   assert.equal(
     err,
     "warning: ada:docs/a.md:3: look here (w)\nwarning: /w/a.json: unreadable twice (x)\n" +

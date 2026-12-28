@@ -437,10 +437,12 @@ describe("store message commands", () => {
       `${missing} (message-unknown)`,
     );
     // An ID given twice counts once.
-    expect(await tech("msg", "close", first, first)).toBe(`Closed ${first}\n`);
+    expect(await tech("msg", "close", first, first)).toBe(
+      `Closed message ${first} to ${TECH_ADDRESS}\n`,
+    );
     expect(await tech("msg", "list")).toContain(`\nNext, once handled: msg close ${second}\n`);
     expect(await tech("msg", "close", first, second)).toBe(
-      `Already closed ${first}\nClosed ${second}\n`,
+      `Already closed message ${first} to ${TECH_ADDRESS}\nClosed message ${second} to ${TECH_ADDRESS}\n`,
     );
     expect(await tech("msg", "list")).toBe(empty);
   });

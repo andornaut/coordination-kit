@@ -1,11 +1,12 @@
 // The text form of `status`: what waits, the sessions, the runner, the work of each project, the
 // next commands and the problems.
-import { senderName } from "../core/address.ts";
-import { counted, oneLine, problemCount, problemLine, textOf } from "../core/cli/text.ts";
+import { itemName, senderName } from "../core/address.ts";
+import { counted, oneLine, problemCount, problemLine, textOf, titled } from "../core/cli/text.ts";
 import type { StatusReport } from "../status/collect.ts";
 import type { ProjectWork } from "../status/projectWork.ts";
 import type { StatusSession } from "../status/sessions.ts";
 import type { UnreadMessage } from "../store/types.ts";
+import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import type { Status } from "./status.ts";
 import { questionLines } from "./store/questionText.ts";
@@ -102,16 +103,16 @@ function workLines(work: ProjectWork, find: SessionLookup): string[] {
         blocked === true && "blocked",
         session !== null && shownSession(find, session),
       );
-      return `    Item ${id} (${facts})${title === null ? "" : `: ${oneLine(title)}`}`;
+      return `    Item ${itemName(project, id)} (${facts})${title === null ? "" : `: ${oneLine(title)}`}`;
     }),
   ];
 }
 
-export function statusText(report: Status, find: SessionLookup): string {
-  const { addresses, changing, instructions, next, problems, rolesWithoutSession, runner } = report;
+export function statusText(report: Status, find: SessionLookup, { about }: Asked): string {
+  const { changing, instructions, next, problems, rolesWithoutSession, runner } = report;
   const { sessions, wakes, warnings, work } = report;
   return textOf([
-    `Status of ${addresses.join(", ") || "every project"}`,
+    titled("Status", about, "of"),
     ...(changing
       ? [
           "A command that changes sessions, such as a restart, is at work. Run status again when it ends",

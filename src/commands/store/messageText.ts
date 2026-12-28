@@ -9,7 +9,7 @@ import {
   splitAddress,
 } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
-import { counted, indented, textOf } from "../../core/cli/text.ts";
+import { counted, indented, textOf, titled } from "../../core/cli/text.ts";
 import { workspaceWith } from "../../core/configuration/findWorkspace.ts";
 import type {
   CloseOutput,
@@ -19,6 +19,7 @@ import type {
 } from "../../store/messages/service.ts";
 import { SESSION_NOT_RUNNING } from "../../store/messages/wake.ts";
 import type { MessageView, MessageWakeView } from "../../store/types.ts";
+import type { Asked } from "../args.ts";
 import { type SessionLookup, shownSession } from "../sessionLookup.ts";
 
 type Sender = Pick<MessageView, "from" | "fromRoot" | "fromSession">;
@@ -31,6 +32,10 @@ function sender({ from, fromRoot, fromSession }: Sender, find: SessionLookup): s
   const session = fromSession === null ? undefined : find(fromSession, fromRoot);
   return senderName({ from: session === undefined ? from : sessionLabel(session), fromRoot });
 }
+
+/** Whom a message is for: one session, else the role. */
+const recipientOf = ({ session, to }: Pick<MessageView, "session" | "to">, find: SessionLookup) =>
+  session === null ? to : shownSession(find, session);
 
 /** Whether an address of `project` finds the workspace at `root` by itself. */
 function reaches(root: string, project: string): boolean {
@@ -83,6 +88,8 @@ function messageLines(
       ? `From: ${sender(message, find)}, ${message.senderVerification}`
       : `From: ${sender(message, find)}`,
     ...reply(message, find),
+    // A listing names the session that it is for.
+    ...(position === null ? [`To: ${recipientOf(message, find)}`] : []),
     `Sent: ${message.createdAt}`,
     ...(message.item === null ? [] : [`Item: ${message.item}`]),
     ...(links.length === 0 ? [] : [`Links: ${links.join(", ")}`]),
@@ -140,7 +147,7 @@ function deliveryLine(
   find: SessionLookup,
 ): string {
   const { fyi, session, state, takenBy, to } = message;
-  const recipient = session === null ? to : shownSession(find, session);
+  const recipient = recipientOf(message, find);
   if (state === "closed") {
     return "closed";
   }
@@ -183,8 +190,8 @@ export function sendText(
   { duplicate, message, wake }: Awaited<ReturnType<typeof storeSend>>,
   find: SessionLookup,
 ): string {
-  const { id, item, session, to } = message;
-  const recipient = `${session === null ? to : shownSession(find, session)}${item === null ? "" : `, for ${item}`}`;
+  const { id, item } = message;
+  const recipient = `${recipientOf(message, find)}${item === null ? "" : `, for ${item}`}`;
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
     `Delivery: ${deliveryLine(message, wake.status, wake.evidence.reason, find)}`,
@@ -214,9 +221,12 @@ export function showText(
   return textOf(lines);
 }
 
-export function closeText(result: CloseOutput): string {
+export function closeText(result: CloseOutput, find: SessionLookup): string {
   return ("results" in result ? result.results : [result])
-    .map(({ duplicate, message }) => `${duplicate ? "Already closed" : "Closed"} ${message.id}\n`)
+    .map(
+      ({ duplicate, message }) =>
+        `${duplicate ? "Already closed" : "Closed"} message ${message.id} to ${recipientOf(message, find)}\n`,
+    )
     .join("");
 }
 
@@ -256,10 +266,11 @@ function historySender(
 export function historyText(
   { events, omitted }: Awaited<ReturnType<typeof storeHistory>>,
   find: SessionLookup,
+  { about }: Asked,
 ): string {
   const older = omitted === 0 ? "" : `, ${omitted} older not shown: raise --limit`;
   return textOf([
-    `${counted(events.length, "event")}${older}`,
+    `${titled(counted(events.length, "event"), about)}${older}`,
     ...events.map(({ actor, at, detail, kind }) => {
       switch (kind) {
         case "msg.sent": {

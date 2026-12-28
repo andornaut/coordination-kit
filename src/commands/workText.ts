@@ -1,8 +1,17 @@
 // The text forms of the `work` verbs: what happened to the named item, then the next command.
 import { join } from "node:path";
 
+import { itemName } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
-import { counted, nextLine, oneLine, problemLine, textOf, withCauses } from "../core/cli/text.ts";
+import {
+  counted,
+  nextLine,
+  oneLine,
+  problemLine,
+  textOf,
+  titled,
+  withCauses,
+} from "../core/cli/text.ts";
 import { authorText, recordedAuthor } from "../store/work-records/author.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import type {
@@ -16,10 +25,11 @@ import type {
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
 import { REVIEW_NEEDS } from "../work/review.ts";
+import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
-/** Whether `work list` left out items of other projects; kept out of the JSON report. */
-export const otherProjects = Symbol("otherProjects");
+/** The one project of several whose items `work list` shows, or null; kept out of the JSON report. */
+export const onlyProject = Symbol("onlyProject");
 
 /** The directory in which `work show` finds the item's work file; kept out of the JSON report. */
 export const checkout = Symbol("checkout");
@@ -42,7 +52,7 @@ type Item = { readonly project: string; readonly id: string };
 type Synced = { readonly sync: SyncNote | null };
 type Written = Awaited<ReturnType<typeof workDrop>> & Synced;
 
-const name = ({ id, project }: Item) => `${project}:${id}`;
+const name = ({ id, project }: Item) => itemName(project, id);
 
 /** The items a sync left out, each with what settles it, as the causes of an incomplete sync. */
 function unsyncedCauses(
@@ -53,13 +63,13 @@ function unsyncedCauses(
     ...conflicts.map((id) =>
       problemLine(
         "error",
-        `${project}:${id}`,
+        itemName(project, id),
         `the local and the published item differ: work sync ${project} --resolve ${id}=local, or ${id}=published`,
         "work-journal-conflict",
       ),
     ),
     ...invalid.map(({ code, id, message }) =>
-      problemLine("error", `${project}:${id}`, `not synced: ${message}`, code),
+      problemLine("error", itemName(project, id), `not synced: ${message}`, code),
     ),
   ];
 }
@@ -282,7 +292,9 @@ export function showText(
           `Blocked: ${oneLine(record.block.reason)}`,
           ...(record.block.owner === null ? [] : [`For ${record.block.owner} to clear`]),
         ]),
-    ...(record?.parent == null ? [] : [`Parent: ${record.parent.repository}:${record.parent.id}`]),
+    ...(record?.parent == null
+      ? []
+      : [`Parent: ${itemName(record.parent.repository, record.parent.id)}`]),
     ...(assignee === null
       ? []
       : [`Session: ${shownSession(find, assignee.session)}${running[`${assignee.running}`]}`]),
@@ -317,7 +329,9 @@ export function historyText(
         if (value == null) {
           return [];
         }
-        const said = Array.isArray(value) ? value.join(", ") : String(value);
+        const said = Array.isArray(value)
+          ? value.map((id) => itemName(result.project, String(id))).join(", ")
+          : String(value);
         return [field === "session" ? shownSession(find, said) : said];
       });
       const by = actor === null ? "" : ` by ${actor}`;
@@ -333,7 +347,9 @@ export function syncText(result: SyncResult): Rendered {
     [
       `Synced ${counted(items, "work item").toLowerCase()} of ${repository}`,
       ...(newJournal === null ? [] : ["The shared journal was restarted from these items"]),
-      ...(resolved.length === 0 ? [] : [`Settled: ${resolved.join(", ")}`]),
+      ...(resolved.length === 0
+        ? []
+        : [`Settled: ${resolved.map((id) => itemName(repository, id)).join(", ")}`]),
     ],
     unsyncedCauses(repository, result),
   );
@@ -370,17 +386,23 @@ interface Listing {
   /** The TEXT the items match; absent or null for a list by state. */
   readonly query?: string | null;
   readonly store: { readonly status: string; readonly reason?: string };
-  readonly [otherProjects]: boolean;
+  readonly [onlyProject]: string | null;
 }
 
 /**
  * The count, with the TEXT the items match, one line per item, then what could not be read and
  * whether other projects are left out.
  */
-export function listText(result: Listing, find: SessionLookup): string {
+export function listText(
+  result: Listing,
+  find: SessionLookup,
+  { about, values: { state } }: Asked,
+): string {
+  const only = result[onlyProject];
+  const noun = state === "closed" ? "closed work item" : "work item";
   const matching = result.query == null ? "" : ` matching ${JSON.stringify(result.query)}`;
   return textOf([
-    `${counted(result.items.length, "work item")}${matching}`,
+    `${titled(counted(result.items.length, noun), only ?? about)}${matching}`,
     ...result.items.map((item) => {
       const { assignee, blocked, closedAt, milestone, title } = item;
       const facts = [
@@ -397,6 +419,6 @@ export function listText(result: Listing, find: SessionLookup): string {
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),
     ...(result.complete ? [] : [`Incomplete: could not read ${unread(result).join(", ")}`]),
-    ...(result[otherProjects] ? ["Only this project's items; --all lists every project's"] : []),
+    ...(only !== null ? ["Only this project's items; --all lists every project's"] : []),
   ]);
 }

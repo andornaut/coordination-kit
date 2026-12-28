@@ -1,13 +1,14 @@
 // The text forms of the role, session and project commands.
 import { isOneOff, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
-import { counted, nextLine, textOf } from "../core/cli/text.ts";
+import { counted, nextLine, textOf, titled } from "../core/cli/text.ts";
 import type {
   JoinOutput,
   LeadOutput,
   SessionRemoveOutput,
   storeVibeEnd,
 } from "../store/sessions/service.ts";
+import type { Asked } from "./args.ts";
 import type { MoveOutput } from "./move.ts";
 import type { Entry, RemoveOutput } from "./remove.ts";
 import type { RenameOutput } from "./rename.ts";
@@ -94,9 +95,14 @@ export function endText({ address, retired }: ReturnType<typeof storeVibeEnd>): 
     : `Nothing to end: the conversation is not the active Vibe session of ${address}\n`;
 }
 
-export function sessionListText({ roles }: SessionList): string {
+export function sessionListText(
+  { roles }: SessionList,
+  _find: SessionLookup,
+  { about, values: { harness } }: Asked,
+): string {
+  const count = counted(roles.filter(({ address }) => !isOneOff(address)).length, "role");
   return textOf([
-    counted(roles.filter(({ address }) => !isOneOff(address)).length, "role"),
+    titled(harness === undefined ? count : `${count} with a ${String(harness)} session`, about),
     ...roles.map(({ address, default: isDefault, sessions }) => {
       const members = sessions.map(({ harness, lead }) => `${harness}${lead ? " (lead)" : ""}`);
       return `- ${address}${isDefault ? ", default" : ""}: ${

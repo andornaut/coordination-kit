@@ -156,7 +156,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
     // The report for a person lists the same items.
     expect((await run(repo, "work", "list", "--format=text")).json).toBe(
-      "2 work items\n- sample:sample-0001 proposed: Review\n" +
+      "2 work items in sample\n- sample:sample-0001 proposed: Review\n" +
         "- sample:sample-0002 approved: Review\n",
     );
     expect(await run(repo, "work", "new", "sample-0001", ...scope)).toMatchObject({

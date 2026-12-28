@@ -13,7 +13,14 @@ import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
 import type { Handler, Problem } from "../core/cli/io.ts";
-import { counted, fileSubject, problemCount, problemLine, textOf } from "../core/cli/text.ts";
+import {
+  counted,
+  fileSubject,
+  problemCount,
+  problemLine,
+  textOf,
+  titled,
+} from "../core/cli/text.ts";
 import { otherWorkspacesWith, unreadableRecords } from "../core/configuration/findWorkspace.ts";
 import {
   namedRole,
@@ -37,7 +44,9 @@ import { listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { callerWorktree, worktreeFor } from "../work/worktree.ts";
 import { checkSummaries, checkWork } from "../workfiles/check.ts";
 import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles/summaries.ts";
+import type { Asked } from "./args.ts";
 import { lostState } from "./lostState.ts";
+import type { SessionLookup } from "./sessionLookup.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -252,12 +261,16 @@ function checkProject(
   };
 }
 
-/** One line per problem and warning, then the count of them and of what was checked. */
-function checkText(result: {
-  readonly projects: readonly ProjectCheck[];
-  readonly problems: readonly Problem[];
-  readonly warnings: readonly Problem[];
-}): string {
+/** What was checked, one line per problem and warning, then the count of them. */
+function checkText(
+  result: {
+    readonly projects: readonly ProjectCheck[];
+    readonly problems: readonly Problem[];
+    readonly warnings: readonly Problem[];
+  },
+  _find: SessionLookup,
+  { about }: Asked,
+): string {
   const { problems, projects, warnings } = result;
   const items = projects.reduce((sum, { workItems }) => sum + workItems, 0);
   // A problem of the project's directory itself names the project alone.
@@ -268,15 +281,11 @@ function checkText(result: {
       message,
       code,
     );
-  const names = projects.map(({ project }) => project).join(", ");
   return textOf([
+    titled("Check", about, "of"),
     ...problems.map((problem) => lineOf("error", problem)),
     ...warnings.map((warning) => lineOf("warning", warning)),
-    problemCount(
-      problems.length,
-      warnings.length,
-      `${items === 0 ? "" : `${counted(items, "work file")} of `}${names}`,
-    ),
+    problemCount(problems.length, warnings.length, items === 0 ? "" : counted(items, "work file")),
   ]);
 }
 

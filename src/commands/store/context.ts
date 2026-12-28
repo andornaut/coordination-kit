@@ -1,3 +1,4 @@
+import { itemName } from "../../core/address.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
@@ -52,5 +53,5 @@ export function workReference(
   value: string,
 ): string {
   const { id, project } = workItem(context, what, value);
-  return `${project}:${id}`;
+  return itemName(project, id);
 }

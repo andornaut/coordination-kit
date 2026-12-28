@@ -31,6 +31,8 @@ export interface Io {
   readonly workspace?: string;
   /** The workspace that the copy which handed this command over found. */
   readonly found?: string;
+  /** Whether a line above the text of the command names the workspace. */
+  readonly headed?: boolean;
   /** Outside a workspace, why a command that needs one is refused. */
   readonly outside?: () => Error;
   /** Takes the refusal or failure of a command in place of its line on stderr. */

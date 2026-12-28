@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 
 import { itemOf } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
+import { titled } from "../core/cli/text.ts";
 import { isRecord as isRow } from "../core/validate.ts";
 import type { Problem } from "./problems.ts";
 
@@ -121,15 +122,18 @@ const problemLines = (report: Row): string[] => [
 ];
 
 /**
- * The text of REPORT without its problems. Its sections depend on which fields the command reports.
+ * The text of REPORT on the sessions of ABOUT, without its problems.
+ * Its sections depend on which fields the command reports.
  */
-function reportText(report: Row): string {
+function reportText(report: Row, about: string): string {
   const { runner, wakes } = report;
   const sessions = rows(report.sessions);
   return [
-    ...(Array.isArray(report.sessions) && !report.sessions.length ? ["Sessions: none"] : []),
+    ...(Array.isArray(report.sessions) && !report.sessions.length
+      ? [titled("No sessions", about)]
+      : []),
     ...section(
-      "Sessions:",
+      `${titled("Sessions", about)}:`,
       sessions.map((session) => sessionLine(session)),
     ),
     ...(typeof report.detachedOutput === "string"
@@ -155,7 +159,7 @@ const lines = (...parts: string[]): string => {
  * The text of a command that did something: its problems, why it did not do all of it, go to
  * stderr.
  */
-export const causeText = (report: Report): Rendered => ({
+export const causeText = (report: Report, about: string): Rendered => ({
   err: lines(...problemLines(report)),
-  out: lines(reportText(report)),
+  out: lines(reportText(report, about)),
 });

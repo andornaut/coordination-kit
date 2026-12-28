@@ -1,5 +1,5 @@
 // The text forms of `init`: one line per file with what was done to it.
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import type { Rendered } from "../../core/cli/io.ts";
 import { problemLine, textOf, withCauses } from "../../core/cli/text.ts";
@@ -64,6 +64,9 @@ export const joinLines = (join: string): string[] => [
   `    Run \`${join}\` and follow what it prints.`,
 ];
 
+/** The first line of `init`, by the configuration in the folder of the workspace. */
+const workspaceLine = (configFile: string): string => `Workspace ${basename(dirname(configFile))}`;
+
 /** `init` of a single-project root. */
 export function initText({
   commit,
@@ -88,6 +91,7 @@ export function initText({
 }): string {
   const { createWorkDirectory, localExclude, next, roleInstructions, workDirectory } = scaffold;
   return textOf([
+    workspaceLine(configFile),
     ...kitLines(kit),
     fileLine({ action: duplicate ? "preserve" : "create", path: configFile }),
     // A folder, unlike the other paths.
@@ -123,6 +127,7 @@ export function initWorkspaceText({
 }): Rendered {
   return withCauses(
     [
+      workspaceLine(configFile),
       ...kitLines(kit),
       fileLine({ action: "preserve", path: configFile }),
       ...checkouts.flatMap(checkoutFiles).map(fileLine),

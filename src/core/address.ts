@@ -87,10 +87,13 @@ export const isOneOff = (address: string): boolean => ONE_OFF_END.test(address);
 /** The address of the role that `address` names, or whose one-off session it names. */
 export const roleOf = (address: string): string => address.replace(ONE_OFF_END, "");
 
+/** A work item as every text names it. */
+export const itemName = (project: string, id: string): string => `${project}:${id}`;
+
 /** The `PROJECT:WORK_ID` item that the one-off session at `address` was started for, if any. */
 export function itemOf(address: string): string | undefined {
   const { oneOff, project } = splitAddress(address);
-  return oneOff === undefined || isTaskName(oneOff) ? undefined : `${project}:${oneOff}`;
+  return oneOff === undefined || isTaskName(oneOff) ? undefined : itemName(project, oneOff);
 }
 
 /** The base of a one-off session: `base`, that of its role, and `oneOff`, or a work ID alone when it begins so. */

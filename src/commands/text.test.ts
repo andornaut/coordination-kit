@@ -10,7 +10,7 @@ import { runCli, textAt } from "../testCli.ts";
 import { commit, IDS, KIT, liveFixture, workFile } from "../work/testLive.ts";
 import { initWorkspaceText } from "./setup/initText.ts";
 import { WORK_INSTRUCTIONS } from "./workInstructions.ts";
-import { closeText, listText, otherProjects } from "./workText.ts";
+import { closeText, listText, onlyProject } from "./workText.ts";
 
 const TECH_ADDRESS = `${GAME}/tech`;
 const ART_ADDRESS = `${GAME}/art`;
@@ -60,7 +60,7 @@ describe("text output", () => {
     );
     await tech("msg", "close", id);
     const history = await tech("msg", "history", TECH_ADDRESS);
-    expect(history).toMatch(/^5 events\n/u);
+    expect(history).toContain(`5 events in ${TECH_ADDRESS}\n`);
     expect(history).toContain(` game-coordinator (claude) sent ${id} to ${TECH_ADDRESS}\n`);
     expect(history).toContain(` ${TECH_ADDRESS} (claude) took ${id}, `);
     expect(history).toContain(` ${TECH_ADDRESS} (claude) closed ${id}\n`);
@@ -71,28 +71,28 @@ describe("text output", () => {
     expect(
       await art("question", "open", "q-1", "--title", "Pick\none?\u001b[2K", "--option", "A"),
     ).toBe(
-      "Opened question q-1\nNext: question answer q-1 --text TEXT, with the user's exact reply\n",
+      `Opened question q-1 of ${ART_ADDRESS}\nNext: question answer q-1 --text TEXT, with the user's exact reply\n`,
     );
     await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Hi.");
     expect(await operator("question", "list")).toBe(
-      `1 question\n- q-1 of ${ART_ADDRESS}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
+      `1 question in game-coordinator\n- q-1 of ${ART_ADDRESS}, pending: Pick one?\\x1b[2K\n    Option 1: A\n`,
     );
     const status = await operator("status");
     expect(status).toContain("Pick one?\\x1b[2K\n");
     expect(status).not.toContain(ART);
     const answered = await operator("question", "answer", "q-1", "--text", "A");
     expect(answered).toMatch(
-      /^Recorded the answer to question q-1\nDecision line for a work file:\n {4}- D<n> .*: A\n/u,
+      /^Recorded the answer to question q-1 of \S+\nDecision line for a work file:\n {4}- D<n> .*: A\n/u,
     );
     expect(answered).toContain(
       `\n2 messages for ${ART_ADDRESS} that no session has read: msg list\n`,
     );
     expect(await operator("question", "answer", "q-1", "--text", "A")).toMatch(
-      /^Already recorded the answer to question q-1\n/u,
+      /^Already recorded the answer to question q-1 of \S+\n/u,
     );
     await art("question", "open", "q-2", "--title", "Again?");
     expect(await operator("question", "cancel", "q-2", "--reason", "Moot")).toMatch(
-      /^Cancelled question q-2\n/u,
+      /^Cancelled question q-2 of \S+\n/u,
     );
     expect(await operator("question", "list", "--state", "cancelled")).toContain(
       "\n    Reason: Moot\n",
@@ -124,11 +124,11 @@ describe("text output", () => {
     expect(roles).toContain(`- ${TECH_ADDRESS}, default: claude (lead), pi\n`);
     expect(roles).not.toMatch(UUID);
     expect(await operator("wake", "pause")).toBe(
-      "Wakes are paused; messages are still stored\nNext: wake resume\n",
+      "Wakes of game-coordinator are paused; messages are still stored\nNext: wake resume\n",
     );
     expect(await operator("status")).toMatch(/paused/u);
     expect(await operator("wake", "resume")).toBe(
-      `Wakes are on\n${TECH_ADDRESS} sees its messages when it next reads them\n`,
+      `Wakes of game-coordinator are on\n${TECH_ADDRESS} sees its messages when it next reads them\n`,
     );
     await tech("msg", "list");
     const config = join(root, "coordination-kit.json");
@@ -144,16 +144,16 @@ describe("text output", () => {
       `Removed project art-kit\nNext: commit ${config}\n`,
     );
     expect(await operator("store", "verify")).toMatch(
-      /^Verified \d+ events; the head is sequence \d+\n$/u,
+      /^Verified \d+ events of game-coordinator; the head is sequence \d+\n$/u,
     );
     await expect(operator("store", "prune", "--before", "yesterday")).rejects.toThrow(
       "--before needs an ISO date or timestamp with a timezone",
     );
     expect(await operator("store", "prune", "--before", "2026-01-01")).toMatch(
-      /^Pruned the journal from (\d+) to \1 events\n$/u,
+      /^Pruned the journal of game-coordinator from (\d+) to \1 events\n$/u,
     );
     expect(await operator("store", "prune")).toMatch(
-      /^Pruned the journal from \d+ to \d+ events\n$/u,
+      /^Pruned the journal of game-coordinator from \d+ to \d+ events\n$/u,
     );
   });
 
@@ -172,16 +172,18 @@ describe("text output", () => {
       /(?:^|\n)error: sample-kit:docs\/work\/sk-0001\.md: status must be .* \(status-invalid\)\n/u,
     );
     expect(checked.out).toMatch(
-      /\nwarning: sample-kit: the checkout has no Git remote.*\n1 problem, 1 warning in 1 work file of sample-kit\n$/u,
+      /\nwarning: sample-kit: the checkout has no Git remote.*\n1 problem, 1 warning in 1 work file\n$/u,
     );
-    // A project without work files is only named.
+    // Without work files the count stands alone.
     const empty = await runCli(fixture.root, env, [
       "--workspace",
       fixture.root,
       "check",
       "game-coordinator",
     ]);
-    expect(empty.out).toMatch(/(?:No problems|\d+ (?:problem|warning)s?) in game-coordinator\n$/u);
+    expect(empty.out).toMatch(
+      /^Check of game-coordinator\n(?:.*\n)*(?:No problems|.*\d+ (?:problem|warning)s?)\n$/u,
+    );
   });
 
   it("names each project and the store an incomplete work list could not read", () => {
@@ -196,13 +198,14 @@ describe("text output", () => {
           projects: [project("sample-game", null), project("sample-kit", "project-path-missing")],
           complete: false,
           items: [],
-          [otherProjects]: false,
+          [onlyProject]: null,
           store: { reason: "journal-corrupt", status: "unavailable" },
         },
         () => undefined,
+        { about: "hub", values: {} },
       ),
     ).toBe(
-      "No work items\n" +
+      "No work items in hub\n" +
         "Incomplete: could not read sample-kit (project-path-missing), the store (journal-corrupt)\n",
     );
   });
@@ -221,14 +224,16 @@ describe("text output", () => {
       })("work", ...argv);
     const item = `${KIT}:sk-0001`;
     const hint = "Only this project's items; --all lists every project's\n";
-    expect(await work("list")).toBe(`1 work item\n- ${item} approved: An item\n${hint}`);
+    expect(await work("list")).toBe(`1 work item in ${KIT}\n- ${item} approved: An item\n${hint}`);
     const all = await work("list", "--all");
-    expect(all).toMatch(/^2 work items\n- sample-game:sg-0001 approved: Parent\n/u);
+    expect(all).toMatch(
+      /^2 work items in game-coordinator\n- sample-game:sg-0001 approved: Parent\n/u,
+    );
     expect(all).not.toContain("Only this project's");
     // A search says what it searched for, so no match does not read as no open work.
-    expect(await work("list", "Absent")).toBe(`No work items matching "Absent"\n${hint}`);
+    expect(await work("list", "Absent")).toBe(`No work items in ${KIT} matching "Absent"\n${hint}`);
     expect(await work("list", "An item")).toBe(
-      `1 work item matching "An item"\n- ${item} approved: An item\n${hint}`,
+      `1 work item in ${KIT} matching "An item"\n- ${item} approved: An item\n${hint}`,
     );
     expect(await work("take", "sk-0001", "--parent", "sample-game:sg-0001")).toMatch(
       new RegExp(`^${KIT} \\(claude\\) has ${item}\\nNext: git -C \\S+ worktree add `),
@@ -304,7 +309,7 @@ describe("text output", () => {
     ).toEqual({
       err: "warning: gone: skipped: its checkout is unavailable (project-path-missing)\n",
       out:
-        "Kept /w/coordination-kit.json\n" +
+        "Workspace w\nKept /w/coordination-kit.json\n" +
         "To let an agent that you opened yourself take part, tell it:\n" +
         "    Run `ck session join PROJECT` and follow what it prints.\n",
     });

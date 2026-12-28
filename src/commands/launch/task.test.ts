@@ -241,7 +241,7 @@ it("gives a task none of the role's messages, lead or work", async () => {
   ]);
   // It is listed with its role, and by its own address.
   const text = await textAt(root, base, { HOME: base })("session", "list", ADDRESS);
-  expect(text).toMatch(/^1 role\n/u);
+  expect(text).toMatch(new RegExp(`^1 role in ${ADDRESS}\\n`, "u"));
   for (const target of [ADDRESS, address]) {
     // eslint-disable-next-line no-await-in-loop
     const listed = await cli(OPERATOR_ENV)("session", "list", target);

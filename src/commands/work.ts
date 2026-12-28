@@ -74,7 +74,7 @@ import {
   historyText,
   listText,
   newText,
-  otherProjects,
+  onlyProject,
   reviewText,
   showText,
   starter,
@@ -447,7 +447,7 @@ export const workList = work(
     const { complete, failure, inventory, items } = listed(context, only);
     const common = {
       complete,
-      [otherProjects]: only !== undefined && context.projects.length > 1,
+      [onlyProject]: only !== undefined && context.projects.length > 1 ? only.id : null,
       projects: inventory.projects,
       schema: 2,
       store: inventory.store,

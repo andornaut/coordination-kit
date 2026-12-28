@@ -26,6 +26,7 @@ export async function everyWorkspace(
               ? `${JSON.stringify({ schema: 1, ...failure, workspace: root })}\n`
               : `Not read: ${failure.reason} (${failure.error})\n`;
         },
+        headed: true,
         out: (text) => {
           run.out += text;
         },

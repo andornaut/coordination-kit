@@ -1,7 +1,7 @@
 // `wake pause` and `wake resume`: pausing or resuming workspace wakes. Neither needs a session.
 // `status` reports whether wakes are paused.
 import type { Handler } from "../core/cli/io.ts";
-import { textOf } from "../core/cli/text.ts";
+import { textOf, titled } from "../core/cli/text.ts";
 import { roleAddresses } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -12,23 +12,34 @@ import { readRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import { Store } from "../store/db.ts";
 import { wakeOwner } from "../store/messages/service.ts";
+import type { Asked } from "./args.ts";
+import type { SessionLookup } from "./sessionLookup.ts";
 import { storeVerb } from "./store/context.ts";
 
-function pauseText({ paused }: { readonly paused: boolean }): string {
+function pauseText(
+  { paused }: { readonly paused: boolean },
+  _find: SessionLookup,
+  { about }: Asked,
+): string {
+  const wakes = titled("Wakes", about, "of");
   return paused
-    ? "Wakes are paused; messages are still stored\nNext: wake resume\n"
-    : "Wakes are not paused\n";
+    ? `${wakes} are paused; messages are still stored\nNext: wake resume\n`
+    : `${wakes} are not paused\n`;
 }
 
-function resumeText({
-  paused,
-  wakes,
-}: {
-  readonly paused: boolean;
-  readonly wakes: readonly { readonly address: string; readonly status: string }[];
-}): string {
+function resumeText(
+  {
+    paused,
+    wakes,
+  }: {
+    readonly paused: boolean;
+    readonly wakes: readonly { readonly address: string; readonly status: string }[];
+  },
+  _find: SessionLookup,
+  { about }: Asked,
+): string {
   return textOf([
-    paused ? "Wakes are still paused" : "Wakes are on",
+    `${titled("Wakes", about, "of")} are ${paused ? "still paused" : "on"}`,
     ...wakes.map(({ address, status }) =>
       status === "accepted"
         ? `Woke ${address}`

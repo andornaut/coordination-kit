@@ -2,7 +2,9 @@
 // body or a reason, prints through `oneLine` or `indented`, so it cannot imitate the output's
 // lines.
 
-import type { Rendered } from "./io.ts";
+import { basename } from "node:path";
+
+import type { Io, Rendered } from "./io.ts";
 
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
 
@@ -71,6 +73,14 @@ export function withCauses(done: readonly string[], causes: readonly string[]): 
 export function counted(count: number, noun: string): string {
   return `${count === 0 ? "No" : count} ${noun}${count === 1 ? "" : "s"}`;
 }
+
+/** The workspace of a command as its text names it, by its folder; "" below a line that names it. */
+export const workspaceName = ({ headed, workspace }: Pick<Io, "headed" | "workspace">): string =>
+  headed === true || workspace === undefined ? "" : basename(workspace) || workspace;
+
+/** The first line of a text: `title`, and the workspace or the parts of it that it is about. */
+export const titled = (title: string, about: string, word: "in" | "of" = "in"): string =>
+  about === "" ? title : `${title} ${word} ${about}`;
 
 /** The closing line that names the next command, if there is one. */
 export function nextLine(next: string | null): string[] {

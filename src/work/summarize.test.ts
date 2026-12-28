@@ -208,7 +208,7 @@ describe("summary start and close", () => {
       { id: "sk-0001", namedBy: ["sk-0004"] },
     ]);
     const { out } = await text(fixture, "start", "--limit", "2");
-    expect(out).toContain("sk-0003 (named later by sk-0001, sk-0004)\n");
+    expect(out).toContain("sk-0003 (named later by sample-kit:sk-0001, sample-kit:sk-0004)\n");
   });
 
   it("closes a second run after a relink and a formatter, but not after an edit", async () => {
@@ -249,7 +249,7 @@ describe("summary start and close", () => {
       { id: "sk-0003", supersededBy: ["sk-0004"] },
     ]);
     const { out } = await text(fixture, "start", "--limit", "1");
-    expect(out).toContain("Third (superseded by sk-0004)\n");
+    expect(out).toContain("Third (superseded by sample-kit:sk-0004)\n");
   });
 
   it("takes at most 80 KB in one run and leaves the rest for the next", async () => {

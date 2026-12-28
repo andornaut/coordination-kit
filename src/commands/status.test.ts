@@ -168,6 +168,8 @@ async function cli(root: string, ...args: string[]) {
 
 const codes = ({ problems }: Status) => problems.map(({ code }) => code);
 
+const ASKED = { about: KIT, values: {} };
+
 describe("status", () => {
   let fixture: string;
 
@@ -478,7 +480,7 @@ describe("status", () => {
     const wake = { ...message!.wake, outcome: "refused", reason: "session-not-running" } as const;
     const from = "coordination-kit/workspace";
     const unread = [{ ...message!, from, fromRoot: "/w", wake }];
-    const text = statusText({ ...status, unread }, sessionLookup(fixture));
+    const text = statusText({ ...status, unread }, sessionLookup(fixture), ASKED);
     // A reason that a problem gives is not repeated in the line of the session.
     const [first] = status.sessions;
     const problem = { code: "pi-roam-unavailable", message: "server down", subject: "x" };
@@ -489,6 +491,7 @@ describe("status", () => {
         sessions: [{ ...first!, reason: "server down", state: "unknown" }],
       },
       sessionLookup(fixture),
+      ASKED,
     );
     expect(once.split("server down")).toHaveLength(2);
     expect(text).toContain(
@@ -594,7 +597,7 @@ describe("status", () => {
         },
       ],
     };
-    const text = statusText(shown, sessionLookup(fixture));
+    const text = statusText(shown, sessionLookup(fixture), ASKED);
     expect(text.split("\n").slice(0, -4)).toEqual([
       `Status of ${KIT}`,
       "Wakes are paused",
@@ -615,8 +618,8 @@ describe("status", () => {
       "    Delivery is paused",
       "    Branch sk-0002: 2026-12-25T11:00:00Z, Draw less",
       "    Branch sk-0003: no commit yet",
-      `    Item sk-0002 (in-progress, blocked, ${KIT}): Faster`,
-      "    Item sk-0004 (progress unknown)",
+      `    Item sample-kit:sk-0002 (in-progress, blocked, ${KIT}): Faster`,
+      "    Item sample-kit:sk-0004 (progress unknown)",
       "- eve: what is live is unknown",
       "    Branches: unknown",
       "    Items: unknown",

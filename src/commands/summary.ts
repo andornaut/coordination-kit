@@ -2,6 +2,7 @@
 import { hostname } from "node:os";
 import { join } from "node:path";
 
+import { itemName } from "../core/address.ts";
 import {
   counted,
   fileSubject,
@@ -49,8 +50,11 @@ function selection(values: Values): SummarySelection {
   return { count: Number(limit) };
 }
 
-const noted = (relation: string, ids: readonly string[]) =>
-  ids.length === 0 ? "" : ` (${relation} ${formatCovers(ids)})`;
+const itemNames = (project: string, ids: readonly string[]) =>
+  ids.map((id) => itemName(project, id)).join(", ");
+
+const noted = (relation: string, project: string, ids: readonly string[]) =>
+  ids.length === 0 ? "" : ` (${relation} ${itemNames(project, ids)})`;
 
 const index = join(SUMMARY_DIR, SUMMARY_INDEX);
 
@@ -74,7 +78,9 @@ function startText(plan: Plan): string {
   const held =
     waiting.length === 0
       ? []
-      : [`Left out until work close records them or what they supersede: ${waiting.join(", ")}`];
+      : [
+          `Left out until work close records them or what they supersede: ${itemNames(project, waiting)}`,
+        ];
   const stay = `Closed work files that stay: ${remaining}`;
   if (instructions === null) {
     return textOf([
@@ -99,9 +105,10 @@ function startText(plan: Plan): string {
       [
         `- ${path}, closed ${closedAt?.slice(0, 10) ?? "at an unknown time"}: `,
         oneLine(title ?? ""),
-        noted("superseded by", supersededBy),
+        noted("superseded by", project, supersededBy),
         noted(
           "named later by",
+          project,
           namedBy.filter((id) => !supersededBy.includes(id)),
         ),
       ].join(""),

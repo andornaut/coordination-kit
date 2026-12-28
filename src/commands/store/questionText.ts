@@ -1,5 +1,5 @@
 // The text forms of the question verbs.
-import { counted, indented, nextLine, oneLine, textOf } from "../../core/cli/text.ts";
+import { counted, indented, nextLine, oneLine, textOf, titled } from "../../core/cli/text.ts";
 import type { QuestionView } from "../../store/decisions/questions.ts";
 import type {
   AnswerOutput,
@@ -7,10 +7,15 @@ import type {
   storeQuestionCancel,
   storeQuestionList,
 } from "../../store/decisions/questionService.ts";
+import type { Asked } from "../args.ts";
+import type { SessionLookup } from "../sessionLookup.ts";
 
-export function openText({ duplicate, question: { id } }: QuestionOutput): string {
+const named = ({ address, id }: QuestionView) => `question ${id} of ${address}`;
+
+export function openText({ duplicate, question }: QuestionOutput): string {
+  const { id } = question;
   return textOf([
-    duplicate ? `Question ${id} is already recorded` : `Opened question ${id}`,
+    `${duplicate ? "Already recorded" : "Opened"} ${named(question)}`,
     ...nextLine(`question answer ${id} --text TEXT, with the user's exact reply`),
   ]);
 }
@@ -29,7 +34,7 @@ export function answerText(result: AnswerOutput): string {
   const { decisionLine, duplicate, question } = result;
   const work = question.answer?.work ?? null;
   return textOf([
-    `${duplicate ? "Already recorded" : "Recorded"} the answer to question ${question.id}`,
+    `${duplicate ? "Already recorded" : "Recorded"} the answer to ${named(question)}`,
     `Decision line for ${work === null ? "a work file" : `the work file of ${work}`}:`,
     ...indented(decisionLine),
     ...waitingLine(result),
@@ -39,7 +44,7 @@ export function answerText(result: AnswerOutput): string {
 export function cancelText(result: Closed): string {
   const { duplicate, question } = result;
   return textOf([
-    `${duplicate ? "Already cancelled" : "Cancelled"} question ${question.id}`,
+    `${duplicate ? "Already cancelled" : "Cancelled"} ${named(question)}`,
     ...waitingLine(result),
   ]);
 }
@@ -55,6 +60,15 @@ export function questionLines(question: QuestionView): string[] {
   ];
 }
 
-export function listText({ questions }: Awaited<ReturnType<typeof storeQuestionList>>): string {
-  return textOf([counted(questions.length, "question"), ...questions.flatMap(questionLines)]);
+export function listText(
+  { questions }: Awaited<ReturnType<typeof storeQuestionList>>,
+  _find: SessionLookup,
+  { about, values: { state } }: Asked,
+): string {
+  const noun =
+    state === undefined ? "question" : `${String(state).split(",").join(" or ")} question`;
+  return textOf([
+    titled(counted(questions.length, noun), about),
+    ...questions.flatMap(questionLines),
+  ]);
 }

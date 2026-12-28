@@ -20,6 +20,7 @@ import {
   type Rendered,
 } from "../core/cli/io.ts";
 import { WorkspaceForeign } from "../core/cli/root.ts";
+import { workspaceName } from "../core/cli/text.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
@@ -232,6 +233,16 @@ export function parseOptions<const O extends Options>(
   return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
 }
 
+/** What a text is about, as the command line says it. */
+export interface Asked {
+  /** The projects or addresses given, else the name of the workspace; "" when a line above names it. */
+  readonly about: string;
+  readonly values: Values;
+}
+
+/** Positional arguments that select parts of a workspace. */
+const PARTS = /^\[(?:ADDRESS|PROJECT)\b/u;
+
 /**
  * What a printed result means for the exit code: nothing (0), problems the result reports (1,
  * nothing on stderr), or an error `fail` reports after it.
@@ -241,7 +252,7 @@ export type Outcome = "problems" | Error | undefined;
 /**
  * The one wrapper of the verbs. It parses with `parseOptions`, also refusing a blank option value
  * or positional, builds the context and runs `action`. The result prints as `render` gives it,
- * which can look up the sessions that the result names by key, or
+ * which can look up the sessions that the result names by key and what the command is about, or
  * as one JSON line for `--format json`. It exits 0, or by its `outcome`: 1 with nothing on stderr
  * for `"problems"`, or an error reported by `fail`. A `Usage` error prints through `usage` and
  * exits 2; any other error goes to `fail`.
@@ -252,7 +263,7 @@ export function verbFamily<C>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
-  render: (result: Awaited<Result>, find: SessionLookup) => string | Rendered,
+  render: (result: Awaited<Result>, find: SessionLookup, asked: Asked) => string | Rendered,
   positionals?: readonly string[],
   outcome?: (result: Awaited<Result>) => Outcome,
 ) => Handler {
@@ -271,7 +282,10 @@ export function verbFamily<C>(
           parsed.values as Values,
           parsed.positionals,
         );
-        print(io, result, (value) => render(value, sessionLookup(root)));
+        const parts = positionals.some((name) => PARTS.test(name)) ? parsed.positionals : [];
+        const about = [...new Set(parts)].join(", ") || workspaceName(io);
+        const values = parsed.values as Values;
+        print(io, result, (value) => render(value, sessionLookup(root), { about, values }));
         const after = outcome?.(result);
         if (after === undefined) {
           return EXIT_OK;
@@ -469,7 +483,8 @@ function refuse(io: Io, code: string, details: JsonObject = {}): number {
     io.err(`${JSON.stringify({ error: code, ...details })}\n`);
   } else {
     const { blockers, reason, workspaces } = details;
-    io.err(`coordination-kit: ${typeof reason === "string" ? `${reason} (${code})` : code}\n`);
+    const message = typeof reason === "string" ? `${reason} (${code})` : code;
+    io.err(`coordination-kit: ${message}\n`);
     for (const { id, kind, settle } of Array.isArray(blockers) ? blockers.filter(isRecord) : []) {
       io.err(`  ${String(kind)} ${String(id)}: ${String(settle)}\n`);
     }

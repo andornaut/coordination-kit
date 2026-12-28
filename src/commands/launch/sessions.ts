@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { isOneOff, parseAddress, sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
+import { titled } from "../../core/cli/text.ts";
 import type { Options } from "../../core/cli/usage.ts";
 import { EFFORTS, type ModelConfig } from "../../core/configuration/launch.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -26,6 +27,7 @@ import { registeredRecipient } from "../../store/addresses.ts";
 import { checkBody } from "../../store/messages/messages.ts";
 import type { LeadOutput } from "../../store/sessions/service.ts";
 import {
+  type Asked,
   fileText,
   harnessName,
   required,
@@ -36,6 +38,7 @@ import {
   wellFormed,
 } from "../args.ts";
 import { refuseTakenProjects } from "../namedWorkspace.ts";
+import type { SessionLookup } from "../sessionLookup.ts";
 import { leadText } from "../sessionText.ts";
 import { storeContext } from "../store/context.ts";
 import { workRef } from "../workContext.ts";
@@ -73,8 +76,8 @@ function explicitSelection(values: Values, addresses: readonly string[]): Select
 }
 
 /** A report as text, after what a start did to the leads. */
-function reportText(report: LaunchReport): Rendered {
-  const { err, out } = causeText(report);
+function reportText(report: LaunchReport, _find: SessionLookup, { about }: Asked): Rendered {
+  const { err, out } = causeText(report, about);
   const { leads = [] } = report as Partial<LeadOutput>;
   return { err, out: (leads.length === 0 ? "" : leadText({ leads })) + out };
 }
@@ -222,8 +225,8 @@ export function sessionCommands(system: SystemPorts = {}) {
           pane: wellFormed("--pane", required(values, "pane"), /^%\d+$/u, "a tmux pane ID, %N"),
           root,
         }),
-      ({ address, pane, state }) =>
-        `${address === undefined ? pane : sessionLabel({ address, harness: "codex" })}: ${state}\n`,
+      ({ address, pane, state }, _find, { about }) =>
+        `${address === undefined ? titled(pane, about) : sessionLabel({ address, harness: "codex" })}: ${state}\n`,
       [],
       ({ state }) => (state === "unverified" ? "problems" : undefined),
     ),
