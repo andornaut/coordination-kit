@@ -76,6 +76,9 @@ it("wakes a Codex session in the shared Codex directory", async () => {
 });
 
 /** The wake file's parsed contents. */
+/** The time from which the `seq` of a wake file counts. */
+const START = TEST_CLOCK().getTime();
+
 function onDisk(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -128,7 +131,7 @@ describe("wakes behind an accepted wake", () => {
     expect(
       outstandingWake(store, TECH_ADDRESS, { conversation: TECH, session: TECH_SESSION })?.id,
     ).toBe(second.wake);
-    expect(onDisk(path)).toMatchObject({ count: 3, seq: 2 });
+    expect(onDisk(path)).toMatchObject({ count: 3, seq: START + 2 });
     expect(messageWake(store, uuid(90))).toMatchObject({
       outcome: "accepted",
       reason: null,
@@ -175,7 +178,7 @@ describe("wakes behind an accepted wake", () => {
       onTestFinished(() => void vi.unstubAllEnvs());
       expect(await send(TECH_ADDRESS)).toMatchObject({ status: "refused" });
       expect(wakes()).toMatchObject([{ detail: `wake-service-${state}`, outcome: "refused" }]);
-      expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ seq: 1 });
+      expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ seq: START + 1 });
       vi.unstubAllEnvs();
       expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
     },
@@ -204,7 +207,7 @@ describe("wake targets", () => {
     const context = { env: { CLAUDE_CONFIG_DIR: config }, layout: fixture.layout, store };
     const seq = (session: string) => {
       const path = wakeFilePath(fixture.layout, session);
-      return existsSync(path) ? (onDisk(path) as { seq: number }).seq : 0;
+      return existsSync(path) ? (onDisk(path) as { seq: number }).seq - START : 0;
     };
     return { context, seq, store };
   }
@@ -337,16 +340,16 @@ describe("Claude wakes", () => {
     const { layout, send, store, wakes } = await setup();
     expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
     const path = wakeFilePath(layout, TECH_SESSION);
-    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: START + 1, session: TECH_SESSION });
     expect(readFileSync(path, "utf8")).not.toContain("Private body");
     expect(await send(TECH_ADDRESS)).toMatchObject({ status: "coalesced" });
-    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 1, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: START + 1, session: TECH_SESSION });
     takeAll(store, { conversation: TECH, address: TECH_ADDRESS }, "archie-tech");
     expect(
       outstandingWake(store, TECH_ADDRESS, { conversation: TECH, session: TECH_SESSION }),
     ).toBeNull();
     expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
-    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: 2, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 1, schema: 2, seq: START + 2, session: TECH_SESSION });
     expect(wakes()).toEqual([
       { count: 1, detail: null, harness: "claude", outcome: "accepted", address: TECH_ADDRESS },
       { count: 1, detail: null, harness: "claude", outcome: "accepted", address: TECH_ADDRESS },
@@ -364,7 +367,7 @@ describe("Claude wakes", () => {
     });
     // The wake went to the earlier conversation, so the same sender's next message wakes again.
     expect(await send(TECH_ADDRESS)).toMatchObject({ status: "accepted" });
-    expect(onDisk(path)).toEqual({ count: 3, schema: 2, seq: 2, session: TECH_SESSION });
+    expect(onDisk(path)).toEqual({ count: 3, schema: 2, seq: START + 2, session: TECH_SESSION });
     expect(await send(TECH_ADDRESS)).toMatchObject({ status: "coalesced" });
     expect(
       [...store.index.rows("wakes")]

@@ -47,6 +47,8 @@ import { withStore } from "../../store/testStore.ts";
 import { storeContext } from "../store/context.ts";
 import { type NextPorts, wakeNextWith } from "./next.ts";
 
+/** The `seq` of the first wake of a file. */
+const FIRST_SEQ = TEST_CLOCK().getTime() + 1;
 const FIRST = "01900000-0000-7000-8000-0000000000f1";
 const SECOND = "01900000-0000-7000-8000-0000000000f2";
 const THIRD = "01900000-0000-7000-8000-0000000000f4";
@@ -157,12 +159,12 @@ describe("wake next", () => {
     const text = wakeText(command(undefined, layout.root, "msg list"), [
       "coordination-kit/operator",
     ]);
-    expect((await run()).notices).toEqual([{ seq: 1, text }]);
+    expect((await run()).notices).toEqual([{ seq: FIRST_SEQ, text }]);
     expect(await seqs()).toEqual([]);
     // Several increases between two runs are one wake.
     queue(layout);
     queue(layout);
-    expect(await seqs()).toEqual([3]);
+    expect(await seqs()).toEqual([FIRST_SEQ + 2]);
   });
 
   it("announces at the start what came before it, also without a wake file", async () => {
@@ -174,7 +176,7 @@ describe("wake next", () => {
     expect(await early.seqs("open")).toEqual([0]);
     expect(await early.seqs()).toEqual([]);
     queue(layout);
-    expect(await client(layout, RECIPIENT).seqs("open")).toEqual([1]);
+    expect(await client(layout, RECIPIENT).seqs("open")).toEqual([FIRST_SEQ]);
   });
 
   it("announces the messages of its first look once more only with a new one", async () => {
@@ -273,19 +275,32 @@ describe("wake next", () => {
     const { run, seqs } = client(layout, RECIPIENT);
     await run("open");
     queue(layout);
-    expect(await seqs()).toEqual([1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
     const path = join(layout.varDir, "wake", `${SESSION}.json`);
     writeFileSync(path, "{");
     expect(await seqs()).toEqual([]);
     // A service that starts now announces what waits.
     expect(await client(layout, RECIPIENT, { pid: process.pid }).seqs("open")).toEqual([0]);
     queue(layout);
-    expect(await seqs()).toEqual([TEST_CLOCK().getTime() + 1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
     // A file that was removed counts from the start again.
     rmSync(path);
     expect(await seqs()).toEqual([]);
     queue(layout);
-    expect(await seqs()).toEqual([1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
+  });
+
+  it("announces a wake that comes right after the wake folder was removed", async () => {
+    const { layout } = claudeFixture();
+    const { run, seqs } = client(layout, RECIPIENT);
+    await run("open");
+    queue(layout);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
+    rmSync(join(layout.varDir, "wake"), { recursive: true });
+    // The run that the removal starts finds the next wake already.
+    const later = () => new Date(TEST_CLOCK().getTime() + 1000);
+    const seq = writeWakeFile(later, layout, { count: 1, session: SESSION });
+    expect(await seqs()).toEqual([seq]);
   });
 
   it("waits for the end of a pause, whose file it watches", async () => {
@@ -298,7 +313,7 @@ describe("wake next", () => {
     expect(paused.notices).toEqual([]);
     expect(paused.watch).toContain(join(layout.varDir, "workspace-wakes-paused.json"));
     await setWorkspaceWakePaused(layout, false);
-    expect(await seqs()).toEqual([1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
   });
 
   it("holds a wake while the client's parent is in a directory", async () => {
@@ -317,7 +332,7 @@ describe("wake next", () => {
     directory = null;
     expect(await run()).toMatchObject({ after: 1000, notices: [] });
     directory = "/";
-    expect(await seqs()).toEqual([1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
   });
 
   it("stops an archived session instead of waking it", async () => {
@@ -397,7 +412,7 @@ describe("the connection of wake next", () => {
     });
     child.kill("SIGKILL");
     await exited;
-    expect(await seqs()).toEqual([1]);
+    expect(await seqs()).toEqual([FIRST_SEQ]);
     expect(readConnection(layout, SESSION)).toMatchObject({ id });
   });
 
@@ -409,10 +424,10 @@ describe("the connection of wake next", () => {
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       draft.sessions.find(({ name }) => name === SESSION)!.conversation = NEXT;
     });
-    expect(await later.seqs()).toEqual([1]);
+    expect(await later.seqs()).toEqual([FIRST_SEQ]);
     writeTranscript(join(base, "claude", "projects", "p"), LATER, [RECIPIENT, NEXT]);
     const env = { CLAUDE_CONFIG_DIR: join(base, "claude") };
-    expect(await client(layout, LATER, { env }).seqs("open")).toEqual([1]);
+    expect(await client(layout, LATER, { env }).seqs("open")).toEqual([FIRST_SEQ]);
   });
 
   it("starts again for a new record of its session, and leaves the old one", async () => {
@@ -420,11 +435,11 @@ describe("the connection of wake next", () => {
     const { run, seqs } = client(layout, RECIPIENT);
     queue(layout);
     queue(layout);
-    expect(await seqs("open")).toEqual([2]);
+    expect(await seqs("open")).toEqual([FIRST_SEQ + 1]);
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       draft.sessions.find(({ name }) => name === SESSION)!.joinedAt = "2030-01-01T00:00:00.000Z";
     });
-    expect(await seqs()).toEqual([2]);
+    expect(await seqs()).toEqual([FIRST_SEQ + 1]);
     updateRegistry(TEST_CLOCK, layout, 2, (draft) => {
       draft.sessions = draft.sessions.filter(({ name }) => name !== SESSION);
     });

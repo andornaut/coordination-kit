@@ -25,6 +25,8 @@ import {
 
 const WAKE = { count: 2, session: "game-coordinator" };
 const SESSION = WAKE.session;
+/** The `seq` of the first wake of a file. */
+const FIRST_SEQ = TEST_CLOCK().getTime() + 1;
 
 describe("wake files", () => {
   it("are keyed by session under .coordination-kit/wake/ and advance seq", () => {
@@ -36,17 +38,17 @@ describe("wake files", () => {
     );
     expect(existsSync(path)).toBe(false);
     expect(readWakeFile(path)).toBe("absent");
-    expect(writeWakeFile(TEST_CLOCK, layout, WAKE)).toBe(1);
-    expect(writeWakeFile(TEST_CLOCK, layout, { ...WAKE, count: 3 })).toBe(2);
+    expect(writeWakeFile(TEST_CLOCK, layout, WAKE)).toBe(FIRST_SEQ);
+    expect(writeWakeFile(TEST_CLOCK, layout, { ...WAKE, count: 3 })).toBe(FIRST_SEQ + 1);
     expect(readWakeFile(path)).toEqual({
       count: 3,
       session: "game-coordinator",
-      seq: 2,
+      seq: FIRST_SEQ + 1,
     });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
       count: 3,
       schema: 2,
-      seq: 2,
+      seq: FIRST_SEQ + 1,
       session: "game-coordinator",
     });
   });

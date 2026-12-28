@@ -237,12 +237,14 @@ one, `.coordination-kit/wake/<name>.json` in the [state directory](configuration
 after the session, so the session `dashboard-builder` uses `wake/dashboard-builder.json`.
 
 ```json
-{ "schema": 2, "seq": 3, "session": "dashboard-builder", "count": 2 }
+{ "schema": 2, "seq": 1798459200003, "session": "dashboard-builder", "count": 2 }
 ```
 
-`seq` increases by one per write and `count` is the number of messages offered to the session that its next `msg list` takes.
-The file is replaced atomically under a per-session lock. A torn or malformed file, whose seq is
-unknown, is refused, and the wake fails. Because the file is keyed by the session's name, it stays through a new
+`seq` starts above the time of the first write in milliseconds and increases by one per write, so a file that was
+removed or broken gets a higher one than before.
+`count` is the number of messages offered to the session that its next `msg list` takes.
+The file is replaced atomically under a per-session lock. A file that
+cannot be read is refused, and the wake fails. Because the file is keyed by the session's name, it stays through a new
 conversation. [session remove](commands.md#session-remove) removes it.
 
 ## Announcing a wake
@@ -262,7 +264,7 @@ run announced wait: it can be the retry of a `session start`.
 The first run of a connection announces what waits, once: with the wake file's `seq`, or 0 without a wake file, as when
 the first message came before the session connected. So does the first run after a rename, or after a removal and a join.
 When the senders cannot be read, the wake is announced without them. A broken wake file announces
-nothing; the next wake replaces it, with the time in milliseconds as its `seq`, which is above every earlier one.
+nothing; the next wake replaces it.
 
 A run finds the session by its conversation each time, so a later join, a rename and a `/clear` need no new connection. A Claude
 session keeps its launch ID after a `/clear`; the run follows the [clear chain](registry.md#clear-chain), and the

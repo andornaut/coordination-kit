@@ -90,8 +90,9 @@ export function readWakeFile(path: string): Wake | "absent" | "invalid" | "unrea
 
 /**
  * Record a wake for `session`: replace its wake file atomically with the next `seq`, under a
- * per-session lock. Returns the new seq. The seq of a file that holds no wake is lost, so the time
- * of `clock`, which no count reaches, replaces it. A file that cannot be read is refused.
+ * per-session lock. Returns the new seq. Without a file that holds a wake it is above the time of
+ * `clock`, and so above that of any earlier file, which a running client may have handled. A file
+ * that cannot be read is refused.
  */
 export function writeWakeFile(
   clock: Clock,
@@ -108,7 +109,7 @@ export function writeWakeFile(
     if (current === "unreadable") {
       throw new Error(`wake file is unreadable: ${path}`);
     }
-    const last = current === "absent" ? 0 : current === "invalid" ? clock().getTime() : current.seq;
+    const last = typeof current === "string" ? clock().getTime() : current.seq;
     const seq = last + 1;
     writeJsonDurable(
       path,

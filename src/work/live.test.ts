@@ -11,7 +11,7 @@ import { classify } from "../commands/args.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { GitError, type GitRunner } from "../core/git.ts";
-import { TEST_CONTEXT } from "../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
 import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
 import { takeAll } from "../store/messages/testMessages.ts";
@@ -94,7 +94,9 @@ describe("work verbs on work-file items", () => {
       return withStore(layout, (store) => takeAll(store, recipient, "sample-tech").messages);
     };
     const wakeCount = () =>
-      existsSync(wakePath) ? JSON.parse(readFileSync(wakePath, "utf8")).seq : 0;
+      existsSync(wakePath)
+        ? JSON.parse(readFileSync(wakePath, "utf8")).seq - TEST_CLOCK().getTime()
+        : 0;
 
     await workTake(kit, item, { parent: `${GAME}:sg-0001` });
     await workBlock(kit, item, { reason: "Local check" });

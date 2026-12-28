@@ -71,8 +71,9 @@ Every command reads one root: the directory holding `coordination-kit.json`. It 
 Without `--root` and `COORDINATION_KIT_ROOT`, a command whose first argument names a project, as in
 `status PROJECT`, `session start PROJECT/ROLE` or `work show PROJECT:WORK_ID`, finds the workspace of the project when the
 root above does not have it. `msg send --to` finds it also with a root given. The kit remembers each workspace that a command of the user
-ran in, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
-of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped. Only one of them
+succeeded in, never a linked worktree, one file each in `$XDG_STATE_HOME/coordination-kit/workspaces/`, by default below `~/.local/state`. It is only a list
+of folders and [grants no trust](configuration.md#user-configuration); a workspace that no longer exists is skipped, and so is an entry
+that cannot be read, which `check` names with the warning `workspace-record-unreadable`. Only one of them
 may have a [project ID](configuration.md#projects-and-roles). A duplicate is `project-ambiguous`: `project rename` in one of them repairs
 it, and until then `--root` names the workspace for every command but `msg send`.
 
@@ -329,8 +330,8 @@ newer copy on `PATH`, because the installed copy is the old one; see
 [upgrade](../guides/operations.md#upgrade). It creates no `package.json`: without the entry nothing is
 installed. A failed install restores `package.json` and the lock file.
 
-An upgrade is refused with `kit-unsupported` when the release does not accept the installed Delivery Kit: install
-both together, as the refusal says. It is refused with `runner-running` while the [managed delivery runner](../guides/delivery.md) runs,
+`init` is refused with `kit-unsupported` when the release does not accept the installed Delivery Kit, or the one that its
+install brings: install both together, as the refusal says. An upgrade is refused with `runner-running` while the [managed delivery runner](../guides/delivery.md) runs,
 with `runner-unknown` when that cannot be told, and with `kit-newer` when `package.json` names a newer release
 than the one that runs.
 
@@ -678,10 +679,10 @@ The sessions' other findings are in [problems of sessions](#problems-of-sessions
 and `wake-service-incompatible` say that no Claude, Pi or Pi Roam session is woken; see [wake service](service.md).
 
 `status` and `check` report `state-missing` when the workspace was in use and its [state](configuration.md#state) is
-gone: the registry, although the store has sessions, or the content of `.coordination-kit/`, although a project's
+gone: the registry, although the store has sessions, the store, although the registry has sessions, or the content of `.coordination-kit/`, although a project's
 checkout links to this root or `init` changed its `.git/info/exclude`. Restore it from a
 [backup](../guides/operations.md#back-up-verify-and-restore-the-store), or join the sessions again. A fresh clone has
-none of these signs. Neither has a workspace whose only project is at the root and whose `.gitignore` has
+none of these signs, unless you added `/.worktrees/` to that file by hand; `init` ends the report. Neither has a workspace whose only project is at the root and whose `.gitignore` has
 `.worktrees/`.
 
 ## Sessions
@@ -1080,7 +1081,7 @@ fix as `subject`:
 | `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                      |
 | `harness-not-updated`                              | A warning: the [update](configuration.md#user-configuration) of a harness failed, and its installed version started.                                                                                |
 | `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                     |
-| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit, one whose `package.json` cannot be read, or one outside the accepted versions.                                                            |
+| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, the installed one has a `package.json` that cannot be read, or a version outside the accepted ones.            |
 | `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
