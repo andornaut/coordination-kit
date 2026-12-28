@@ -1,6 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { connect, createServer, Socket } from "node:net";
 import { join } from "node:path";
 
@@ -187,6 +196,44 @@ it("refuses a second service, and takes over the socket of one that crashed", as
     status: { pid: process.pid, subscriptions: 0 },
     version: "9.9.9",
   });
+});
+
+it.each(["removed", "replaced"])("refuses a socket %s during the probe", async (change) => {
+  const base = scratchDirectory("service-change-");
+  const path = join(base, "s.sock");
+  const next = join(base, "next.sock");
+  const original = createServer();
+  const replacement = createServer();
+  original.listen(path);
+  await once(original, "listening");
+  onTestFinished(() => void original.close());
+  replacement.listen(next);
+  await once(replacement, "listening");
+  onTestFinished(() => void replacement.close());
+  const inode = lstatSync(next, { bigint: true }).ino;
+
+  // Make the real connect fail with ENOENT, then change the path before the probe handles it.
+  const spy = vi.spyOn(Socket.prototype, "connect");
+  spy.mockImplementationOnce(function (this: Socket) {
+    renameSync(path, join(base, "old.sock"));
+    if (change === "replaced") {
+      this.once("error", () => renameSync(next, path));
+    }
+    return this.connect(path);
+  });
+  try {
+    const start = startService({ path, version: "9.9.9", log: () => undefined });
+    await expect(start.then((service) => service.close())).rejects.toThrow(
+      "changed during the service probe",
+    );
+    if (change === "replaced") {
+      expect(lstatSync(path, { bigint: true }).ino).toBe(inode);
+    } else {
+      expect(existsSync(path)).toBe(false);
+    }
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 it("tells a service of other protocols from one that does not answer, and sends it nothing", async () => {

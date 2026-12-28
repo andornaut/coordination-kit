@@ -3,7 +3,15 @@
 // workspace's own kit decides what a wake is. extensions/pi-roam/service.ts defines the protocol.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, type FSWatcher, lstatSync, mkdirSync, rmSync, statSync, watch } from "node:fs";
+import {
+  chmodSync,
+  type FSWatcher,
+  lstatSync,
+  mkdirSync,
+  statSync,
+  unlinkSync,
+  watch,
+} from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { basename, dirname, isAbsolute } from "node:path";
 
@@ -361,7 +369,7 @@ async function holdPath(path: string): Promise<LockHandle> {
     },
   );
   try {
-    const found = lstatSync(path, { throwIfNoEntry: false });
+    const found = lstatSync(path, { bigint: true, throwIfNoEntry: false });
     if (!found) {
       return lock;
     }
@@ -371,7 +379,11 @@ async function holdPath(path: string): Promise<LockHandle> {
     if (await answers(path)) {
       throw running();
     }
-    rmSync(path, { force: true });
+    const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!current?.isSocket() || current.dev !== found.dev || current.ino !== found.ino) {
+      throw new Error(`${path} changed during the service probe`);
+    }
+    unlinkSync(path);
     return lock;
   } catch (error) {
     lock.release();
