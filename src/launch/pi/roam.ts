@@ -27,7 +27,7 @@ const installCommand = (server: string): string =>
 const replaceCommands = (server: string): string =>
   `pi-roam plugin sources --pi ${server} to see its source, ` +
   `pi-roam plugin remove SOURCE --pi ${server} and then ${installCommand(server)}`;
-/** An archive waits up to 10 seconds for the session's turn to stop. */
+/** Allow time for the server to stop an active turn before archiving (STOP_MS in socket.ts). */
 const REQUEST_MS = 30_000;
 
 /** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */

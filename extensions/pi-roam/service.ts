@@ -42,12 +42,12 @@ export interface ServiceStatus {
   readonly subscriptions: number;
 }
 
-/** The longest line that either side reads. */
+/** Maximum UTF-8 bytes per socket line, excluding the newline. */
 export const MAX_LINE = 1024 * 1024;
 
 type Json = Record<string, unknown>;
 
-/** Calls LINE with each object line of SOCKET. A line that is no object, or too long, ends it. */
+/** Close the socket on an oversized line or anything other than a JSON object. */
 export function readLines(socket: Socket, line: (value: Json) => void): void {
   let buffer = "";
   socket.setEncoding("utf8");
@@ -56,6 +56,10 @@ export function readLines(socket: Socket, line: (value: Json) => void): void {
     for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
       const text = buffer.slice(0, at);
       buffer = buffer.slice(at + 1);
+      if (Buffer.byteLength(text) > MAX_LINE) {
+        socket.destroy();
+        return;
+      }
       let value: unknown;
       try {
         value = JSON.parse(text);
@@ -67,8 +71,11 @@ export function readLines(socket: Socket, line: (value: Json) => void): void {
         return;
       }
       line(value as Json);
+      if (socket.destroyed) {
+        return;
+      }
     }
-    if (buffer.length > MAX_LINE) {
+    if (Buffer.byteLength(buffer) > MAX_LINE) {
       socket.destroy();
     }
   });
@@ -86,7 +93,7 @@ export function servicePath(env: NodeJS.ProcessEnv = process.env): string {
   return env.COORDINATION_KIT_SERVICE_SOCKET || join(folder, "coordination-kit", "service.sock");
 }
 
-/** The variables that a command of the kit may need: folders and the search path, no secrets. */
+/** Pass only the paths and locale needed by the command. */
 const PASSED = [
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",

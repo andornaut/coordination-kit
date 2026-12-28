@@ -329,15 +329,21 @@ function serve(
   };
 }
 
-/** Whether a service answers at PATH. */
+/** A false result allows socket removal, so propagate errors that leave its state unknown. */
 function answers(path: string): Promise<boolean> {
-  return new Promise((done) => {
+  return new Promise((done, fail) => {
     const socket = connect(path);
     socket.once("connect", () => {
       socket.destroy();
       done(true);
     });
-    socket.once("error", () => done(false));
+    socket.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ECONNREFUSED" || error.code === "ENOENT") {
+        done(false);
+      } else {
+        fail(error);
+      }
+    });
   });
 }
 
@@ -355,13 +361,15 @@ async function holdPath(path: string): Promise<LockHandle> {
     },
   );
   try {
-    // One of an earlier version holds no lock.
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    if (!found) {
+      return lock;
+    }
+    if (!found.isSocket()) {
+      throw new Error(`${path} is no socket, so the service does not replace it: move it away`);
+    }
     if (await answers(path)) {
       throw running();
-    }
-    const found = lstatSync(path, { throwIfNoEntry: false });
-    if (found && !found.isSocket()) {
-      throw new Error(`${path} is no socket, so the service does not replace it: move it away`);
     }
     rmSync(path, { force: true });
     return lock;
@@ -371,7 +379,7 @@ async function holdPath(path: string): Promise<LockHandle> {
   }
 }
 
-export interface ServiceOptions {
+interface ServiceOptions {
   readonly path: string;
   readonly version: string;
   readonly log: Log;
@@ -395,6 +403,8 @@ export async function startService({
   const lock = await holdPath(path);
   const shared: Shared = { folders: new Folders(), log, retryMs, turns: new Turns() };
   const startedAt = new Date().toISOString();
+  // Shutdown must also close idle connections and status probes that never subscribe.
+  const sockets = new Set<Socket>();
   const clients = new Map<Socket, ReturnType<typeof serve>>();
   const ending = new Set<Promise<void>>();
   const greeting: Greeting = { protocols: PROTOCOLS, service: "coordination-kit", version };
@@ -411,7 +421,11 @@ export async function startService({
       socket.write(`${JSON.stringify(value)}\n`);
     };
     socket.on("error", () => undefined);
-    socket.on("close", () => end(socket, true));
+    sockets.add(socket);
+    socket.on("close", () => {
+      sockets.delete(socket);
+      end(socket, true);
+    });
     readLines(socket, (request) => {
       const subscription = subscriptionOf(request.subscribe);
       if (!PROTOCOLS.includes(request.protocol as number) || clients.has(socket)) {
@@ -438,6 +452,9 @@ export async function startService({
     });
     chmodSync(path, 0o600);
   } catch (error) {
+    if (server.listening) {
+      server.close();
+    }
     lock.release();
     throw error;
   }
@@ -448,7 +465,7 @@ export async function startService({
       const stopped = new Promise((done) => {
         server.close(done);
       });
-      for (const socket of [...clients.keys()]) {
+      for (const socket of sockets) {
         end(socket, false);
         socket.destroy();
       }

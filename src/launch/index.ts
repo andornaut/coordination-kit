@@ -1,7 +1,7 @@
 // The one entry of the launch layer: other folders import nothing else from it.
-export { type CheckedWorkspace, checkSessions } from "./check.ts";
+export { checkSessions } from "./check.ts";
 export { runObserve } from "./codex/observe.ts";
-export type { Coordination, RoleEntry, SessionEntry, SessionList } from "./coordination.ts";
+export type { Coordination, SessionEntry, SessionList } from "./coordination.ts";
 export { deliveryKitProblem } from "./delivery/installedKits.ts";
 export { configuredModel, followCleared } from "./instructions/cleared.ts";
 export { piRoamRuns, placePiRoam } from "./pi/roam.ts";

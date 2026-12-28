@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { once } from "node:events";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer, Socket } from "node:net";
 import { join } from "node:path";
 
 import { expect, it, onTestFinished, vi } from "vitest";
 
-import { type Notice, PROTOCOLS, subscribe } from "../../extensions/pi-roam/service.ts";
+import { type Notice, PROTOCOLS, readLines, subscribe } from "../../extensions/pi-roam/service.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { probeService } from "./probe.ts";
 import { startService } from "./server.ts";
@@ -217,4 +218,79 @@ it("tells a service of other protocols from one that does not answer, and sends 
   });
   close();
   expect(received).toBe("");
+});
+
+it.each([
+  { name: "complete", suffix: "\n" },
+  { name: "unfinished", suffix: "" },
+])("limits $name lines to 1 MiB of UTF-8", ({ suffix }) => {
+  const socket = new Socket();
+  const receive = vi.fn();
+  readLines(socket, receive);
+  const available = 1024 * 1024 - Buffer.byteLength(JSON.stringify({ x: "" }));
+  const line = JSON.stringify({ x: "é".repeat(available / 2) });
+  socket.emit("data", `${line}\n`);
+  expect(receive).toHaveBeenCalledTimes(1);
+  socket.emit("data", `${line} ${suffix}`);
+  expect(socket.destroyed).toBe(true);
+  expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("stops reading buffered lines when the receiver closes the socket", () => {
+  const socket = new Socket();
+  const receive = vi.fn(() => socket.destroy());
+  readLines(socket, receive);
+  socket.emit("data", "{}\n{}\n");
+  expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("shuts down with an idle connection that never subscribed", async () => {
+  const path = join(scratchDirectory("service-idle-"), "s.sock");
+  const service = await startService({ path, version: "9.9.9", log: () => undefined });
+  const socket = connect(path);
+  await once(socket, "data");
+  const closing = service.close();
+  try {
+    await vi.waitFor(() => expect(socket.destroyed).toBe(true));
+  } finally {
+    socket.destroy();
+    await closing;
+  }
+});
+
+it.runIf(process.platform === "linux")("keeps a live socket when access is denied", async () => {
+  const path = join(scratchDirectory("service-denied-"), "s.sock");
+  const other = createServer();
+  other.listen(path);
+  await once(other, "listening");
+  onTestFinished(() => void other.close());
+  chmodSync(path, 0o000);
+  const start = startService({ path, version: "9.9.9", log: () => undefined });
+  await expect(start).rejects.toMatchObject({ code: "EACCES" });
+  expect(existsSync(path)).toBe(true);
+});
+
+const greeting = { protocols: [1], service: "coordination-kit", version: "9.9.9" };
+const status = { pid: 1, startedAt: "2026-01-01T00:00:00Z", subscriptions: 0 };
+
+it.each([
+  { name: "another service", hello: { ...greeting, service: "other" }, reply: status },
+  { name: "mixed protocols", hello: { ...greeting, protocols: [1, "2"] }, reply: status },
+  { name: "a zero pid", hello: greeting, reply: { ...status, pid: 0 } },
+  { name: "an invalid date", hello: greeting, reply: { ...status, startedAt: "bad" } },
+  { name: "a negative count", hello: greeting, reply: { ...status, subscriptions: -1 } },
+])("reports the service as unreachable for $name", async ({ hello, reply }) => {
+  const path = join(scratchDirectory("service-probe-"), "s.sock");
+  const other = createServer((socket) => {
+    socket.on("error", () => undefined);
+    socket.once("data", () => socket.end(`${JSON.stringify(reply)}\n`));
+    socket.write(`${JSON.stringify(hello)}\n`);
+  });
+  other.listen(path);
+  await once(other, "listening");
+  onTestFinished(() => void other.close());
+  expect(await probeService({ COORDINATION_KIT_SERVICE_SOCKET: path })).toMatchObject({
+    state: "unreachable",
+    status: null,
+  });
 });

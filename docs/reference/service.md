@@ -35,7 +35,9 @@ Without a common number the client sends nothing. Then each wake is `refused` wi
 for the service and restart it.
 
 `service show` compares the service with the kit that runs the command. Run it with each workspace's own copy to compare
-that one.
+that one. It reports `unreachable` if the service fails to answer or sends an invalid greeting or status. A valid
+greeting identifies `coordination-kit` and gives a version string and an array of integer protocol numbers. The status
+must include a positive integer PID, a parseable start time and a nonnegative integer subscription count.
 
 | Protocol | Spoken since |
 | -------- | ------------ |
@@ -44,17 +46,21 @@ that one.
 ## Socket
 
 The service listens at `$XDG_RUNTIME_DIR/coordination-kit/service.sock`, or below `/run/user/UID` without that variable,
-and on macOS always at `~/.local/state/coordination-kit/service.sock`, with mode `0600`.
-`COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with `service-running`;
-the socket of a service that crashed is replaced. A service holds a lock on `service.sock.lock` beside the socket for as
-long as it runs, and refuses when the path holds a file that is no socket.
+and on macOS by default at `~/.local/state/coordination-kit/service.sock`, with mode `0600`.
+Set `COORDINATION_KIT_SERVICE_SOCKET` to override the path. The service appends `.lock` to the socket path and holds
+that lock while it runs. A busy lock or a successful connection to the existing socket gives `service-running`.
+
+On startup the service replaces a stale socket only if the connection fails with `ECONNREFUSED` or `ENOENT`.
+Other errors, including permission failures, stop startup and leave the path intact. The service refuses to replace
+anything other than a socket.
 
 A client that cannot connect or loses its connection tries again after 1 second, doubling to 30 seconds.
 
 ## Protocol 1
 
-Each side sends JSON objects, one per line of at most 1 MiB. A line that is no object, or that the service does not
-know, ends the connection.
+Each side sends one JSON object per line. The limit is 1 MiB of UTF-8 per line, excluding the newline.
+Exceeding the limit closes the connection even before the newline arrives. Invalid JSON, a value other than
+an object or an unrecognized request also closes the connection.
 
 The service sends the greeting first, on every connection. Its three fields are the same in every protocol:
 

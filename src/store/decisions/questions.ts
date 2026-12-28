@@ -28,7 +28,7 @@ const MAX_OPTIONS = 8;
 export type QuestionState = "pending" | "answered" | "cancelled";
 export const QUESTION_STATES: readonly QuestionState[] = ["pending", "answered", "cancelled"];
 
-export interface QuestionOption {
+interface QuestionOption {
   readonly label: string;
 }
 

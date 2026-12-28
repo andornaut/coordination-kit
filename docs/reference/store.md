@@ -195,9 +195,8 @@ takes, less work notices no longer current. A command reports one wake: the firs
 the last attempted, else `none`. One adapter per harness delivers the wake:
 
 - Claude, Pi and Pi Roam: the session's [wake file](messages.md#wake-files) advances by one, and the
-  [wake service](service.md) announces it. When the service does not answer, or has no protocol in common with the
-  kit, the wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`. The wake file has advanced
-  all the same, so the service announces it when it returns.
+  [wake service](service.md) announces it. See [announcing a wake](messages.md#announcing-a-wake) for
+  refusals and recovery when the service is unreachable or incompatible.
 - Codex: the claimed notice, sent once on the control socket, whose outcome the completion
   records. While a turn runs it is a `turn/steer`, which the agent sees at its next step. When the
   session is idle or Codex refuses the steer, as for a review or a compaction, it is a

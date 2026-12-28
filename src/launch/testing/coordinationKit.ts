@@ -83,7 +83,7 @@ export type Message = Parameters<Coordination["sendMessage"]>[0];
 
 type Name = keyof Coordination;
 
-export interface FixtureCoordination extends Coordination {
+interface FixtureCoordination extends Coordination {
   readonly calls: { readonly name: Name; readonly args: readonly unknown[] }[];
   readonly state: FixtureState;
 }

@@ -16,7 +16,7 @@ import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 const STATUS_SCHEMA = 7;
 
 /** What waits in the store for the roles that a report covers. Null is unknown. */
-export interface Attention {
+interface Attention {
   readonly store: StoreWorkSnapshot["state"];
   readonly pendingQuestions: readonly QuestionView[] | null;
   readonly unread: readonly UnreadMessage[] | null;
@@ -29,7 +29,7 @@ interface Runner {
 }
 
 /** What the commands gather for the report. */
-export interface StatusParts {
+interface StatusParts {
   readonly sessions: readonly StatusSession[];
   readonly runner: Runner;
   /** Null when Delivery Kit could not say what is deployed. */

@@ -17,7 +17,7 @@ import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
 /** The longest diff that a reviewer gets, in characters. */
 const MAX_DIFF = 250_000;
 
-export interface ReviewItem {
+interface ReviewItem {
   readonly project: Project;
   readonly id: string;
   readonly file: Pick<MainWorkFile, "path" | "status" | "text">;

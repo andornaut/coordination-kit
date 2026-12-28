@@ -677,7 +677,7 @@ A session whose harness does not have its conversation gets the warning `convers
 first launch, unless it runs: Claude saves a conversation only at its first turn. One whose Claude or Codex conversation could not be read gets `conversation-unknown`.
 A broken [connection file](messages.md#connection-file) is `connection-invalid`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
-and `wake-service-incompatible` say that no Claude, Pi or Pi Roam session is woken; see [wake service](service.md).
+and `wake-service-incompatible` report [wake service problems](service.md#compatibility) for Claude, Pi and Pi Roam.
 
 `status` and `check` report `state-missing` when the workspace was in use and its [state](configuration.md#state) is
 gone: the registry, although the store has sessions, the store, although the registry has sessions, or the content of `.coordination-kit/`, although a project's
@@ -918,7 +918,7 @@ warning `session-archived`.
 ### session start
 
 ```text
-coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
+coordination-kit session start [ADDRESS...] [--trust PATH]...
 coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
@@ -969,7 +969,8 @@ user answers it. A Pi session must prove itself within 30 seconds, and a Vibe se
 ### session stop
 
 ```text
-coordination-kit session stop [ADDRESS...] [--harness HARNESS] [--now]
+coordination-kit session stop ADDRESS... [--harness HARNESS] [--now]
+coordination-kit session stop --harness HARNESS [--now]
 coordination-kit session stop --all [--now]
 ```
 
@@ -997,7 +998,8 @@ A session with several processes, or with one that cannot be read, is `blocked` 
 ### session restart
 
 ```text
-coordination-kit session restart [ADDRESS...] [--harness HARNESS] [--now]
+coordination-kit session restart ADDRESS... [--harness HARNESS] [--now]
+coordination-kit session restart --harness HARNESS [--now]
 coordination-kit session restart --all [--now]
 ```
 
@@ -1011,7 +1013,8 @@ as a whole, the error names the command that starts the stopped sessions.
 ### session regroup
 
 ```text
-coordination-kit session regroup [ADDRESS...] [--harness HARNESS]
+coordination-kit session regroup ADDRESS... [--harness HARNESS]
+coordination-kit session regroup --harness HARNESS
 coordination-kit session regroup --all
 ```
 
@@ -1029,7 +1032,8 @@ without a launch or a stop, each once it is [idle](#run-sessions). It exits 1 wh
 ### session instruct
 
 ```text
-coordination-kit session instruct [ADDRESS...] [--harness HARNESS]
+coordination-kit session instruct ADDRESS... [--harness HARNESS]
+coordination-kit session instruct --harness HARNESS
 coordination-kit session instruct --all
 ```
 
@@ -1163,8 +1167,8 @@ coordination-kit service show
 ```
 
 Tells whether the service runs, its version, its protocols and those of this kit, and how many sessions are connected.
-It waits up to 3 seconds for a service that has just been started, and exits 1 when no service answers or none of the
-protocols is common. The JSON is
+It retries for 3 seconds if the service is unreachable. The last attempt can finish after that interval.
+It exits 1 if the service is [unreachable or incompatible](service.md#compatibility). The JSON is
 `{"schema": 1, "socket", "state", "version", "protocols", "clientProtocols", "status"}`: `state` is `running`,
 `incompatible` or `unreachable`, and `status` is `{pid, startedAt, subscriptions}` or null.
 

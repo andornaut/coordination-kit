@@ -62,7 +62,7 @@ export interface Registry {
 }
 
 /** A registry as a mutate callback sees it: a private deep copy it may change in place. */
-export type Mutable<T> = { -readonly [K in keyof T]: T[K] extends object ? Mutable<T[K]> : T[K] };
+type Mutable<T> = { -readonly [K in keyof T]: T[K] extends object ? Mutable<T[K]> : T[K] };
 export type RegistryDraft = Mutable<Registry>;
 
 const ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;

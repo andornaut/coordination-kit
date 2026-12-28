@@ -12,8 +12,7 @@ import {
 /** A link or record reference: one token of at most 512 characters. */
 const REF = /^[A-Za-z0-9][A-Za-z0-9._:/#@+-]{0,511}$/;
 /** What `REF` accepts, as refusals say it. */
-export const REF_FORM =
-  "one word without spaces or commas, such as commit:SHA, work:PROJECT:ID or a path";
+const REF_FORM = "one word without spaces or commas, such as commit:SHA, work:PROJECT:ID or a path";
 const LINK_KIND = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** JSON with object keys sorted at every depth and no whitespace; the hash input form. */

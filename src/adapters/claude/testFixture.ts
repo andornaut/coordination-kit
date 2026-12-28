@@ -17,7 +17,7 @@ import { processFrontend } from "../shared/process.ts";
 
 export const RECIPIENT = CLAUDE_COORDINATOR;
 
-export interface ClaudeFixture {
+interface ClaudeFixture {
   readonly base: string;
   readonly layout: Layout;
 }

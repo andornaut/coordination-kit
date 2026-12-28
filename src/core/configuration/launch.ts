@@ -33,7 +33,7 @@ export interface LaunchValues {
 }
 
 /** The settings in effect, with the default of each value that no file sets. */
-export interface LaunchConfig {
+interface LaunchConfig {
   readonly delivery: { readonly managed: boolean; readonly notify: readonly string[] };
   readonly harnesses: {
     readonly claude: ModelConfig & { readonly remoteControl: boolean };

@@ -9,7 +9,7 @@ export type ForgeRunner = (command: "gh", args: readonly string[]) => string;
 export type ForgeCiState = "passed" | "pending" | "failed" | "cancelled";
 
 /** One CI run on a commit: a GitHub check run or commit status. */
-export interface ForgeRun {
+interface ForgeRun {
   readonly name: string;
   readonly state: ForgeCiState;
 }
@@ -30,7 +30,7 @@ export interface ForgeAdapter {
   readCi(sha: string): ForgeCi;
 }
 
-export type ForgeFailure =
+type ForgeFailure =
   | "forge-target-invalid"
   | "forge-input-invalid"
   | "forge-cli-unavailable"

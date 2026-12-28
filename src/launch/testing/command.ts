@@ -4,7 +4,7 @@ import type { Harness } from "../../registry/schema.ts";
 import type { Ports } from "../types.ts";
 
 /** Every field of a request; each command reads its own. */
-export interface AnyRequest {
+interface AnyRequest {
   root: string;
   addresses: string[];
   names: string[];

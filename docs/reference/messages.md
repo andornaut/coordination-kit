@@ -270,8 +270,9 @@ A run finds the session by its conversation each time, so a later join, a rename
 session keeps its launch ID after a `/clear`; the run follows the [clear chain](registry.md#clear-chain), and the
 transcripts for a `/clear` that no command [recorded yet](store.md#rebind-after-clear).
 
-When no service answers, or one without a [common protocol](service.md#compatibility), the wake file advances and the
-wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`. The service announces it when it returns.
+The wake file advances before the kit checks the [wake service](service.md#compatibility). If the service is
+unreachable or incompatible, the wake is `refused` with `wake-service-unreachable` or `wake-service-incompatible`.
+The service announces pending wakes when the client reconnects.
 
 ### Connection file
 

@@ -36,7 +36,7 @@ const PASSING: ReadonlySet<string> = new Set<ProblemCode>([
 ]);
 
 /** A session as its pane, processes or server show it. */
-export interface ObservedSession extends Omit<Session, "state"> {
+interface ObservedSession extends Omit<Session, "state"> {
   state: "live" | "stopped" | "blocked" | "unknown";
 }
 

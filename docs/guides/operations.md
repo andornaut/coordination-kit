@@ -26,7 +26,7 @@ recipient can run `coordination-kit msg list` at any time. Read the outcome with
 | `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.                         |
 | `session-not-running`        | None: start a session at the address, or wait for one; the messages wait.                  |
 | `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.                          |
-| `wake-service-unreachable`   | Start the [wake service](getting-started.md#run-the-wake-service). The wake goes out then. |
+| `wake-service-unreachable`   | Check `service show` and the [log](../reference/service.md#log). Restart it if it stopped. |
 | `wake-service-incompatible`  | [Update the service](../reference/service.md#compatibility) and restart it.                |
 
 An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from

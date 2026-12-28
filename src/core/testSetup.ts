@@ -11,7 +11,9 @@ process.env.COORDINATION_KIT_SERVICE_SOCKET = join(scratchDirectory("service-"),
 
 const service = createServer((socket) => {
   socket.on("error", () => undefined);
-  socket.on("data", () => socket.write('{"pid":1,"startedAt":"","subscriptions":0}\n'));
+  socket.on("data", () =>
+    socket.write('{"pid":1,"startedAt":"2026-01-01T00:00:00.000Z","subscriptions":0}\n'),
+  );
   socket.write('{"protocols":[1],"service":"coordination-kit","version":"0.0.0"}\n');
 });
 service.unref();

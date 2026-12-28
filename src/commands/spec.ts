@@ -62,8 +62,10 @@ const MSG_LIST = {
     "role's other open messages, closing those for information only; close each other one with " +
     "msg close once handled; --peek lists them without taking them",
 } as const satisfies CommandSpec;
+const SELECT_FORMS = [["ADDRESS...", "harness?"], ["harness"], ["all"]] as const;
 const STOP_FORMS = [
-  ["[ADDRESS...]", "harness?", "now?"],
+  ["ADDRESS...", "harness?", "now?"],
+  ["harness", "now?"],
   ["all", "now?"],
 ] as const;
 /** Commands by their words: a noun group and its verb. */
@@ -183,7 +185,7 @@ export const SPECS = {
   },
   "session start": {
     forms: [
-      ["[ADDRESS...]", "harness?", "trust?"],
+      ["[ADDRESS...]", "trust?"],
       ["[ADDRESS...]", "harness", "lead?", "model?", "effort?", "trust?"],
     ],
     options: START_OPTIONS,
@@ -216,7 +218,7 @@ export const SPECS = {
     values: { harness: HARNESS_NAMES },
   },
   "session regroup": {
-    forms: [["[ADDRESS...]", "harness?"], ["all"]],
+    forms: SELECT_FORMS,
     options: REGROUP_OPTIONS,
     summary:
       "put live sessions under their repository in the Claude or Codex app, without a restart; " +
@@ -225,7 +227,7 @@ export const SPECS = {
     values: { harness: HARNESS_NAMES },
   },
   "session instruct": {
-    forms: [["[ADDRESS...]", "harness?"], ["all"]],
+    forms: SELECT_FORMS,
     options: INSTRUCT_OPTIONS,
     summary:
       "send live sessions their startup instructions, or what changed in them; takes the same " +

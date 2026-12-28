@@ -27,7 +27,7 @@ import {
  * The open items of the moved projects: their IDs, work as `PROJECT:WORK_ID`, and the events that
  * open them.
  */
-export type MovedItems = Readonly<Record<MovedList, readonly string[]>> & {
+type MovedItems = Readonly<Record<MovedList, readonly string[]>> & {
   readonly events: readonly EventInput[];
 };
 

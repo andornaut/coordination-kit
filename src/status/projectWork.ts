@@ -38,7 +38,7 @@ interface Branch {
 }
 
 /** An open work item. Without the store its progress is null. */
-export interface StatusItem {
+interface StatusItem {
   readonly id: string;
   readonly title: string | null;
   readonly milestone: string | null;

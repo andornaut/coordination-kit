@@ -1,10 +1,7 @@
-// `project rename OLD NEW` and `role rename PROJECT/OLD PROJECT/NEW`, and the rename that `role add`
-// applies to the only role of a project and `role remove` to the last one. A rename edits
-// coordination-kit.json, records the rename in the store's journal, renames the registry's addresses
-// and the sessions of each role whose session base changes, and for a role rewrites the `role` of its
-// project's work files. Store history recorded under a former name, session names included, reads
-// under the new one. The operator or a session of the project may rename, while none of the renamed
-// sessions runs. The instructions file of the renamed project or role follows.
+// `project rename` and `role rename` share this logic with `role add` and `role remove` when a role
+// gains or loses a name. A rename updates coordination-kit.json, the registry and the instructions
+// file. Role renames also update work files. Only sessions whose base changes must stop.
+// The journal maps former names to current names when reading store history.
 import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -364,6 +361,21 @@ export interface RenameOutput {
   readonly resumed: boolean;
 }
 
+function removeWakeFiles(layout: Layout, sessions: readonly SessionMove[]): void {
+  for (const { from: name } of sessions) {
+    for (const path of sessionWakeFiles(layout, name)) {
+      rmSync(path, { force: true });
+    }
+  }
+}
+
+function instructionPaths(move: InstructionsMove | null): string[] {
+  if (move === null) {
+    return [];
+  }
+  return move.action === "copy" ? [move.to] : [move.from, move.to];
+}
+
 /** Apply a change of names under the journal writer and registry locks. */
 export async function renameNames(
   context: StoreServiceContext,
@@ -432,21 +444,12 @@ export async function renameNames(
           place(instructions.from, instructions.to);
         }
         change.applied?.();
-        for (const { from: name } of sessions) {
-          for (const path of sessionWakeFiles(layout, name)) {
-            rmSync(path, { force: true });
-          }
-        }
+        removeWakeFiles(layout, sessions);
         const workFiles = edits.map(({ path }) => path);
-        const moved =
-          instructions === null
-            ? []
-            : instructions.action === "copy"
-              ? [instructions.to]
-              : [instructions.from, instructions.to];
+        const configPath = resolve(layout.configFile);
         return {
-          commit: [resolve(layout.configFile), ...workFiles, ...moved],
-          config: resolve(layout.configFile),
+          commit: [configPath, ...workFiles, ...instructionPaths(instructions)],
+          config: configPath,
           from,
           instructions,
           kind: step.kind,
@@ -479,7 +482,6 @@ function renameIdentity(context: StoreServiceContext, from: string, to: string) 
   });
 }
 
-/** `project rename OLD NEW`: rename a project. */
 export const projectRename: Handler = storeVerb(
   "project rename",
   {},
@@ -495,7 +497,6 @@ export const projectRename: Handler = storeVerb(
   ["PROJECT", "NEW"],
 );
 
-/** `role rename PROJECT/OLD PROJECT/NEW`: rename one role of a project. */
 export const roleRename: Handler = storeVerb(
   "role rename",
   {},

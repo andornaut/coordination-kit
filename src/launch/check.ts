@@ -13,7 +13,7 @@ import type { Env, SystemPorts } from "./types.ts";
 import { workspaceSettings } from "./workspaceSettings.ts";
 
 /** What `check` knows of a root: its projects by ID, roles by address and sessions by name. */
-export interface CheckedWorkspace {
+interface CheckedWorkspace {
   root: string;
   projects: object;
   roles: Record<string, Pick<RoleEntry, "cwd">>;

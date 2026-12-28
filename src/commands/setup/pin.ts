@@ -137,7 +137,7 @@ function planPin(
 
 /** Install what the package.json at `root` names. */
 export function npmInstall(root: string, env: NodeJS.ProcessEnv): void {
-  const { error, status } = spawnSync(
+  const { error, signal, status } = spawnSync(
     "npm",
     [
       ...["install", "--prefix", root, "--include=dev", "--ignore-scripts"],
@@ -149,7 +149,7 @@ export function npmInstall(root: string, env: NodeJS.ProcessEnv): void {
   if (error !== undefined || status !== 0) {
     throw new Error(
       error === undefined
-        ? `npm install failed with exit ${status}; its message is above`
+        ? `npm install failed with ${signal ?? `exit ${status}`}; its message is above`
         : `npm did not run: ${error.message}`,
     );
   }

@@ -232,8 +232,39 @@ async function groupThread(
   return { group, startupMessage };
 }
 
+async function repairThread(
+  ports: Ports,
+  tmux: Tmux,
+  settings: WorkspaceSettings,
+  look: () => Observation | null,
+  original: Observation,
+  id: string,
+): Promise<Observation | null> {
+  const current = id === original.entry.conversation ? original : look();
+  if (!samePane(original, current, id) || !(await verifiedCurrent(ports, current))) {
+    return null;
+  }
+  const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
+    current.sessionList.codexControlSocket,
+    id,
+    original.entry.title,
+    true,
+  );
+  const repaired = repairMarkers(tmux, settings, current, id);
+  const changed = repaired || nameStatus === "set";
+  const verified = changed ? look() : current;
+  if (
+    !samePane(original, verified, id) ||
+    verified.pane.conversation !== id ||
+    (changed && !(await verifiedCurrent(ports, verified)))
+  ) {
+    return null;
+  }
+  return verified;
+}
+
 /** The session of a pane, or why nothing was done with it. */
-export interface PaneReport {
+interface PaneReport {
   readonly schema: 5;
   readonly pane: string;
   /**
@@ -296,7 +327,7 @@ export async function runObserve(
           }
           return unverified();
         }
-        const { address, conversation, name, title } = original.entry;
+        const { address, conversation, name } = original.entry;
         let id = conversation;
         if (!codexTitleMatches(original.pane.title, id)) {
           hide();
@@ -306,24 +337,8 @@ export async function runObserve(
           }
           id = candidate;
         }
-        const current = id === conversation ? original : look();
-        if (!samePane(original, current, id) || !(await verifiedCurrent(ports, current))) {
-          return unverified();
-        }
-        const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
-          current.sessionList.codexControlSocket,
-          id,
-          title,
-          true,
-        );
-        const repaired = repairMarkers(tmux, selectedSettings, current, id);
-        const changed = repaired || nameStatus === "set";
-        const verified = changed ? look() : current;
-        if (
-          !samePane(original, verified, id) ||
-          verified.pane.conversation !== id ||
-          (changed && !(await verifiedCurrent(ports, verified)))
-        ) {
+        const verified = await repairThread(ports, tmux, selectedSettings, look, original, id);
+        if (!verified) {
           return unverified();
         }
         setCodexThreadShort(tmux, paneId, id);

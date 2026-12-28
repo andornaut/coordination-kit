@@ -527,6 +527,19 @@ const endedReason = (session: SessionIdentity, pane: string | undefined, said: s
   return `The session ended right after its launch. ${said}${read} ${startCommand(session)}`;
 };
 
+function planLaunch(context: SessionContext, name: string): Session {
+  const current = observeCurrent(context, name);
+  if (!current) {
+    throw new Error(RECORD_CHANGED);
+  }
+  const planned = namePrompt(context.ports.tmux, current, true);
+  const problems = sessionProblems(context, planned);
+  if (problems.length) {
+    throw launchRefusal(problems);
+  }
+  return planned;
+}
+
 /**
  * Keep the session NAME when it is live, else launch it, and CREATE its conversation or resume it.
  * The result is `live`, or `blocked` with a reason. A Claude session that starts in another
@@ -540,15 +553,7 @@ export async function launchPlanned(
   const { ports, sessionList, settings, stateDir } = context;
   const { codexControlSocket, root } = sessionList;
   const { tmux } = ports;
-  const current = observeCurrent(context, name);
-  if (!current) {
-    throw new Error(RECORD_CHANGED);
-  }
-  const planned = namePrompt(tmux, current, true);
-  const problems = sessionProblems(context, planned);
-  if (problems.length) {
-    throw launchRefusal(problems);
-  }
+  const planned = planLaunch(context, name);
   const { model } = settings[planned.harness];
   // Claude does not keep the effort with the conversation.
   const chosen = planned.harness === "claude" ? chosenEffort(stateDir, planned.conversation) : null;
