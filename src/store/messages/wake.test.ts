@@ -709,8 +709,10 @@ describe("Codex wakes", () => {
         }
       };
       const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
-      expect(await send(ART_ADDRESS)).toMatchObject({ status });
+      const wake = await send(ART_ADDRESS);
+      expect(wake).toMatchObject({ status });
       expect(messageWake(store, uuid(1))?.reason ?? null).toBe(reason);
+      expect(missedWake(wake)).toBe(reason === "queue-not-started" ? reason : null);
       expect(methods.at(-1) === "thread/queue/start").toBe(starts);
     },
   );

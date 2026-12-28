@@ -242,6 +242,7 @@ function checkStoreGuard(context: WakeContext, address: string, target: Target):
 }
 
 const NOTICE_QUEUED = "native-notice-already-queued";
+const QUEUE_NOT_STARTED = "queue-not-started";
 
 /**
  * Why nothing shows the session the messages of the wake RESULT later, or null. A refusal is no failure
@@ -251,6 +252,7 @@ const NOTICE_QUEUED = "native-notice-already-queued";
 export function missedWake({ reason, status }: WakeResult): string | null {
   const later =
     status !== "failed" &&
+    reason !== QUEUE_NOT_STARTED &&
     (status !== "refused" ||
       reason === NOTICE_QUEUED ||
       reason?.startsWith("wake-service-") === true ||
@@ -327,9 +329,6 @@ function queuedWake(entry: QueueEntry): boolean {
     (item) => isRecord(item) && item.type === "text" && isWakeText(item.text),
   );
 }
-
-const NOTICE_QUEUED = "native-notice-already-queued";
-const QUEUE_NOT_STARTED = "queue-not-started";
 
 /** A matching notice and proof unavailable both withhold a new wake for different reasons. */
 async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<WakeGuard> {
