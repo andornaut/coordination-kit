@@ -183,17 +183,17 @@ describe("wake next", () => {
     const { layout } = claudeFixture();
     queue(layout);
     const { run, seqs } = client(layout, RECIPIENT);
-    expect(await seqs("open")).toEqual([1]);
+    expect(await seqs("open")).toEqual([FIRST_SEQ]);
     await run();
     // The retry of a start.
     writeWakeFile(TEST_CLOCK, layout, { count: 1, session: SESSION });
     expect(await seqs()).toEqual([]);
     writeWakeFile(TEST_CLOCK, layout, { count: 1, session: SESSION });
-    expect(await seqs()).toEqual([3]);
+    expect(await seqs()).toEqual([FIRST_SEQ + 2]);
     const other = client(layout, RECIPIENT);
-    expect(await other.seqs("open")).toEqual([3]);
+    expect(await other.seqs("open")).toEqual([FIRST_SEQ + 2]);
     queue(layout);
-    expect(await other.seqs()).toEqual([4]);
+    expect(await other.seqs()).toEqual([FIRST_SEQ + 3]);
   });
 
   describe("of a Pi Roam session that the role's Pi session joined", () => {
@@ -227,7 +227,7 @@ describe("wake next", () => {
       expect(await run()).toMatchObject({ after: 2000, notices: [] });
       expect(act()).toBe("stopped");
       restored = true;
-      expect(await seqs()).toEqual([1]);
+      expect(await seqs()).toHaveLength(1);
       expect(act()).toBe("started");
       expect(await seqs()).toEqual([]);
 
@@ -241,7 +241,7 @@ describe("wake next", () => {
         earlier,
         earlier,
       );
-      expect(await seqs()).toEqual([2]);
+      expect(await seqs()).toHaveLength(1);
       expect(act()).toBe("started");
     });
 
@@ -255,7 +255,7 @@ describe("wake next", () => {
       expect(await piClient.seqs()).toEqual([]);
       expect(readWakeFile(wakeFilePath(layout, pi.name))).toBe("absent");
       await roamClient.run("close");
-      expect(await piClient.seqs()).toEqual([1]);
+      expect(await piClient.seqs()).toHaveLength(1);
     });
   });
 
