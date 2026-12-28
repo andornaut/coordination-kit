@@ -112,12 +112,16 @@ async function threadInput(
     : { refusal: "state-unavailable" };
 }
 
-/** Start the queue of a held recipient. A failure leaves the notice queued for the next input. */
-export async function startQueue(client: RpcClient, recipient: string): Promise<void> {
+/**
+ * Start the queue of a held recipient, and return whether Codex did. Otherwise the notice stays queued
+ * for the next input, and nothing may send it again.
+ */
+export async function startQueue(client: RpcClient, recipient: string): Promise<boolean> {
   try {
     await client.call("thread/queue/start", { threadId: recipient });
+    return true;
   } catch {
-    // The notice was placed, and nothing may send it again.
+    return false;
   }
 }
 

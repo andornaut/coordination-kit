@@ -383,8 +383,8 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
     }
     attempt.sending = true;
     const sent = await sendNotice(client, turn, { recipient, requestId: wake.id, text });
-    if (held && sent.outcome === "accepted") {
-      await startQueue(client, recipient);
+    if (held && sent.outcome === "accepted" && !(await startQueue(client, recipient))) {
+      return { blocker: null, detail: "queue-not-started", outcome: "ambiguous" };
     }
     return { blocker: null, detail: sent.detail, outcome: sent.outcome };
   } finally {

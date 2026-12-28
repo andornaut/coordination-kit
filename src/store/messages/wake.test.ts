@@ -644,12 +644,13 @@ describe("Codex wakes", () => {
   });
 
   it.each([
-    ["interrupted", "the notice that it adds", [], "accepted", true],
-    ["interrupted", "a notice already there", [CURRENT_NOTICE], "refused", true],
-    ["completed", "nothing", [], "accepted", false],
+    ["interrupted", "the notice that it adds", [], "accepted", true, true],
+    ["interrupted", "a notice already there", [CURRENT_NOTICE], "refused", true, true],
+    ["interrupted", "a notice that Codex does not start", [], "ambiguous", true, false],
+    ["completed", "nothing", [], "accepted", false, true],
   ] as const)(
     "after a turn that was %s, starts the Codex queue for %s",
-    async (turn, _what, queued, status, starts) => {
+    async (turn, _what, queued, status, starts, startable) => {
       const codex = fakeCodex(ART);
       const call = codex.client.call.bind(codex.client);
       const methods: string[] = [];
@@ -667,8 +668,10 @@ describe("Codex wakes", () => {
               })),
             };
           case "thread/queue/start":
-            // A refusal changes nothing, since the notice is in the queue.
-            throw new RpcError({ code: -32600, message: "already started" });
+            if (!startable) {
+              throw new RpcError({ code: -32600, message: SECRET_BODY });
+            }
+            return {};
           default:
             return call(method, params);
         }
