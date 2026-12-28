@@ -1,7 +1,9 @@
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -13,7 +15,13 @@ import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 
 import { ReasonedStoreError } from "../../store/types.ts";
-import { ensureDirectory, ensureWorkFolder, regularFile, workFolder } from "./scaffold.ts";
+import {
+  ensureDirectory,
+  ensureWorkFolder,
+  regularFile,
+  workFolder,
+  writeRoleInstructions,
+} from "./scaffold.ts";
 
 it("uses fixed labels and actions for path conflicts without echoing supplied paths", () => {
   const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
@@ -74,4 +82,24 @@ it("refuses a symlinked keep entry without changing its target", () => {
   expect(() => workFolder(root)).toThrow(ReasonedStoreError);
   expect(lstatSync(keep).isSymbolicLink()).toBe(true);
   expect(readFileSync(target, "utf8")).toBe("target\n");
+});
+
+it("a killed writer's temp file neither counts as content nor stays", () => {
+  const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
+  onTestFinished(() => rmSync(root, { recursive: true }));
+  const folder = join(root, "docs", "work");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `..gitkeep.${2 ** 30}.0123456789ab.tmp`), "");
+  const plan = workFolder(root);
+  expect(plan.keepMissing).toBe(true);
+  ensureWorkFolder(plan);
+  expect(readdirSync(folder)).toEqual([".gitkeep"]);
+  // A role's instructions that are complete keep their text and lose the leftover beside them.
+  const path = join(root, "role.md");
+  writeFileSync(path, "mine\n");
+  const stale = join(root, `.role.md.${2 ** 30}.0123456789ab.tmp`);
+  writeFileSync(stale, "");
+  writeRoleInstructions([{ action: "preserve", address: "a/b", path }]);
+  expect(existsSync(stale)).toBe(false);
+  expect(readFileSync(path, "utf8")).toBe("mine\n");
 });

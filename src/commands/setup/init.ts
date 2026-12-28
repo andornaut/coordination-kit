@@ -16,7 +16,7 @@ import {
   validateConfig,
 } from "../../core/configuration/layout.ts";
 import { workspaceOf } from "../../core/configuration/workspaceLink.ts";
-import { writeDurable } from "../../core/files/durable.ts";
+import { removeStaleTemps, writeDurable } from "../../core/files/durable.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -169,6 +169,7 @@ function initProject(
     }
     const kit = pinning(io, git, repo, ports)();
     const config = existing ?? requested.config;
+    removeStaleTemps(configFile);
     if (existing === undefined) {
       withProjectNames(() => {
         refuseTaken();

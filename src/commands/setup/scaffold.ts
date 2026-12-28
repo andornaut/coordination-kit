@@ -9,7 +9,7 @@ import {
   STATE_DIR_NAME,
   type WorkspaceConfig,
 } from "../../core/configuration/layout.ts";
-import { writeDurable } from "../../core/files/durable.ts";
+import { isTempOf, removeStaleTemps, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored, outsideRepository } from "../../core/git.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
@@ -131,7 +131,7 @@ export function workFolder(path: string) {
     );
   }
   const kept = regularFile(keep);
-  const empty = found === undefined || readdirSync(folder).length === 0;
+  const empty = found === undefined || readdirSync(folder).every((name) => isTempOf(keep, name));
   return { folder, keep, keepMissing: !kept && empty, missing: found === undefined };
 }
 
@@ -142,6 +142,7 @@ export function ensureWorkFolder({
 }: ReturnType<typeof workFolder>): void {
   ensureDirectory(dirname(folder));
   ensureDirectory(folder);
+  removeStaleTemps(keep);
   if (keepMissing) {
     writeDurable(keep, "", { exclusive: true, mode: 0o644 });
   }
@@ -154,11 +155,14 @@ export function assertNoRegistry(varDir: string): void {
   }
 }
 
+/** The file in the state folder that every `init` leaves. */
+export const INIT_LOCK = "init.lock";
+
 /** Run `action` under the init lock of the private state directory, created when missing. */
 export function withInitLock<T>(repo: string, action: (varDir: string) => T): T {
   const varDir = join(repo, STATE_DIR_NAME);
   ensureDirectory(varDir, STATE_DIR_MODE);
-  const lock = join(varDir, "init.lock");
+  const lock = join(varDir, INIT_LOCK);
   regularFile(lock);
   return withLock(lock, () => action(varDir), { timeoutSeconds: 30 });
 }
@@ -195,6 +199,7 @@ export function roleInstructionsPlan(
 
 export function writeRoleInstructions(plan: ReturnType<typeof roleInstructionsPlan>): void {
   for (const { action, address, path } of plan) {
+    removeStaleTemps(path);
     if (action === "create") {
       mkdirSync(dirname(path), { mode: 0o755, recursive: true });
       ensureDirectory(dirname(path));

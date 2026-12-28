@@ -10,6 +10,7 @@ import {
   linkSync,
   lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -64,6 +65,47 @@ export function tempPrefix(path: string): string {
   return `.${basename(path)}.`;
 }
 
+/** Whether a process of this machine has PID. Only a confirmed absence is false. */
+export function processLives(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/** The process that writes the temp file NAME for a file with PREFIX, or null for another file. */
+function tempWriter(prefix: string, name: string): number | null {
+  const own = name.startsWith(prefix)
+    ? /^(\d+)\.[0-9a-f]{12}\.tmp$/.exec(name.slice(prefix.length))
+    : null;
+  return own === null ? null : Number(own[1]);
+}
+
+/** Whether NAME is a temp file of writeDurable for `path`. */
+export const isTempOf = (path: string, name: string): boolean =>
+  tempWriter(tempPrefix(path), name) !== null;
+
+/**
+ * Remove the temp files that killed writers of `path` left. That of a running process, which can be
+ * at work, stays. Each write of `path` does it first; a command that finds the file complete, and so
+ * does not write it, calls this.
+ */
+export function removeStaleTemps(path: string): void {
+  const directory = dirname(path);
+  try {
+    for (const name of readdirSync(directory)) {
+      const pid = tempWriter(tempPrefix(path), name);
+      if (pid !== null && !processLives(pid)) {
+        unlinkSync(join(directory, name));
+      }
+    }
+  } catch {
+    // Cleanup is best-effort: the folder can be missing, or another command removed the file first.
+  }
+}
+
 export function fsyncDirectory(directory: string): void {
   const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY);
   try {
@@ -85,6 +127,7 @@ export function writeDurable(
     `${tempPrefix(path)}${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
   );
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+  removeStaleTemps(path);
   const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode);
   let renamed = false;
   try {

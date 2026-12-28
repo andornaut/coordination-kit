@@ -715,6 +715,7 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   frontends.splice(frontends.indexOf(frontend("ada-3")), 1);
   // Files that a command was writing, among them those of a process with this PID.
   writeFileSync(join(files, `${id(1)}.mcp.json.${process.pid}.tmp`), "{");
+  writeFileSync(join(files, `${id(1)}.owed.json.${2 ** 30}.tmp`), "{");
   writeFileSync(join(files, `${id(1)}.mcp.json`), "{");
   const instructions = join(root, ".coordination-kit/launch/startup-instructions");
   for (const name of readdirSync(instructions)) {
@@ -733,6 +734,10 @@ test("a start that is cut off leaves nothing that blocks the next one", async (t
   state.work = { ada: { items: ["ada:ada-0001"], lost: [] } };
   sent.length = 0;
   const { code, report } = await run(start, ...CLAUDE);
+  assert.deepEqual(
+    readdirSync(files).filter((name) => name.endsWith(`.${2 ** 30}.tmp`)),
+    [],
+  );
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.ok(report.sessions.every(({ state: found }: any) => found === "live"));
   assert.deepEqual(

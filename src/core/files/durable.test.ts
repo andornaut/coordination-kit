@@ -179,3 +179,16 @@ describe("JSON helpers", () => {
     expect(readJsonIfExists(link)).toBeUndefined();
   });
 });
+
+it("a write removes the temp files of killed writers of its file only", () => {
+  const directory = mkdtempSync(join(tmpdir(), "durable-stale-"));
+  const path = join(directory, "a.json");
+  // No process has a PID above the kernel's maximum.
+  const temp = (name: string, pid: number) => `.${name}.${pid}.0123456789ab.tmp`;
+  const kept = [temp("a.json", process.pid), temp("b.json", 2 ** 30), ".a.json.mine.tmp"];
+  for (const name of [...kept, temp("a.json", 2 ** 30)]) {
+    writeFileSync(join(directory, name), "");
+  }
+  writeDurable(path, "{}\n");
+  expect(readdirSync(directory).sort()).toEqual([...kept, "a.json"].sort());
+});
