@@ -465,7 +465,7 @@ describe("status", () => {
     const unread = [{ ...message!, from, fromRoot: "/w", wake }];
     const text = statusText({ ...status, unread }, sessionLookup(fixture));
     expect(text).toContain(
-      `- ${UNREAD} from unknown session in /w to ${TECH_ADDRESS}, wake refused (session-not-running)\n`,
+      `- ${UNREAD} from session without a known role in /w to ${TECH_ADDRESS}, wake refused (session-not-running)\n`,
     );
   });
 

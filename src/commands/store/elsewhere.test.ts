@@ -150,7 +150,7 @@ describe("msg send --workspace", () => {
     expect(unreadable.err).not.toContain("DO_NOT_PRINT");
   });
 
-  it("sends from a session whose role is unknown as an unknown session, never the operator", async () => {
+  it("sends from a session without a known role as such, never as the operator", async () => {
     const here = storeFixture();
     const there = storeFixture();
     const hereRoot = realpathSync(here.root);
@@ -182,13 +182,29 @@ describe("msg send --workspace", () => {
       "msg",
       "list",
     );
-    expect(out).toContain(
-      [
-        `From: unknown session in ${hereRoot}`,
-        `Reply: msg send --workspace ${hereRoot} --to ADDRESS --body TEXT`,
-      ].join("\n"),
+    expect(out).toContain(`From: session without a known role in ${hereRoot}\nSent: `);
+    expect(out).toMatch(/^From: session without a known role\nSent: /mu);
+  });
+
+  it("sends within a root from a session without a role, which hears that no one can reply", async () => {
+    const { base, root } = storeFixture();
+    const from = realpathSync(root);
+    const env = { CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000e3" };
+    const ambiguous = { CLAUDE_CODE_SESSION_ID: TECH, CODEX_THREAD_ID: TECH };
+    const send = ["msg", "send", "--to", TECH_ADDRESS, "--body", "x"];
+    expect((await cli(root, base, env)(...send)).json).toMatchObject({
+      message: { from: ELSEWHERE, fromRoot: from, senderVerification: "declared" },
+    });
+    expect((await cli(root, base, ambiguous)(...send)).json).toMatchObject({
+      message: { from: ELSEWHERE, fromRoot: from },
+    });
+    expect(await textAt(root, base, env)(...send)).toContain(
+      "\nNo one can reply, because this session has no known role; session join ADDRESS gives it one\n",
     );
-    expect(out).toMatch(/^From: unknown session\nSent: /mu);
+    // It can only send.
+    expect((await cli(root, base, env)("msg", "list")).code).toBe(EXIT_REFUSED);
+    const unknown = await cli(root, base, env)("msg", "send", "--to", "nobody", "--body", "x");
+    expect(unknown.err).toContain("recipient-unknown");
   });
 
   it("reads a linked worktree as its main checkout, the target's and the caller's", async () => {
@@ -227,7 +243,7 @@ describe("msg send --workspace", () => {
     expect((await tech("msg", "send", "--workspace", root, "--body", "x")).json).toMatchObject({
       message: { from: TECH_ADDRESS, fromRoot: null, senderVerification: "verified" },
     });
-    // An unknown session there is never refused for its sender.
+    // A session without a role there is never refused for its sender.
     const unbound = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000e2",
     });

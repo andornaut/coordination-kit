@@ -30,7 +30,7 @@ function* linesFromEnd(fd: number): Generator<string> {
   yield rest.toString("utf8");
 }
 
-/** Whether the user typed the prompt RECORD. Claude before 2.1.300 records no origin. */
+/** Whether the user typed the prompt RECORD. An older Claude records no origin. */
 const isTyped = ({ isCompactSummary, isMeta, origin, toolUseResult }: Record<string, unknown>) =>
   isMeta !== true &&
   isCompactSummary !== true &&

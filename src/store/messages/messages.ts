@@ -326,7 +326,7 @@ export function offeredIds(
 export function sendersOf(store: Pick<Store, "index">, ids: readonly string[]): string[] {
   return ids.map((id) => {
     const { from } = senderOf(messageRow(store, id)!);
-    return from === ELSEWHERE ? "an unknown session" : from;
+    return from === ELSEWHERE ? "a session without a known role" : from;
   });
 }
 

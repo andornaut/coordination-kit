@@ -22,12 +22,13 @@ export const OPERATOR = "coordination-kit/operator";
 export const WATCHDOG = "coordination-kit/watchdog";
 /**
  * The stored sender of a message from a session of another workspace, whose role and root the
- * message records beside it, so no reader takes that role for one of this root.
+ * message records beside it, so no reader takes that role for one of this root. Also that of a
+ * session without a known role, in any workspace or none.
  */
 export const ELSEWHERE = "coordination-kit/workspace";
 
 /**
- * The sender for a reader: a role of this root, or a role or unknown session of another workspace.
+ * The sender for a reader: a role of this root, or a role of another workspace or a session without one.
  */
 export function senderName({
   from,
@@ -36,7 +37,7 @@ export function senderName({
   readonly from: string;
   readonly fromRoot: string | null;
 }): string {
-  const name = from === ELSEWHERE ? "unknown session" : from;
+  const name = from === ELSEWHERE ? "session without a known role" : from;
   return fromRoot === null ? name : `${name} in ${fromRoot}`;
 }
 

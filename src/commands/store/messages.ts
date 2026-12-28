@@ -232,8 +232,8 @@ function ownRoot(env: NodeJS.ProcessEnv, root: string): OwnRoot | null {
 
 /**
  * The sender of a message to another workspace, never refused: the operator without a session
- * variable, else the session's role in its own root, or an unknown session when its role cannot be
- * found, so that the message never reads as the user's.
+ * variable, else the session's role in its own root, or a session without a known role when it cannot
+ * be found, so that the message never reads as the user's.
  */
 function origin(io: Parameters<Handler>[0], own: OwnRoot | null): Origin | "operator" {
   const layout = own?.layout ?? undefined;
@@ -293,6 +293,9 @@ function addressee(context: ReturnType<typeof storeContext>, send: Addressee): A
   return { address: owner, item };
 }
 
+/** Why a caller has no role: it sends as a session without one. */
+const WITHOUT_ROLE: ReadonlySet<string> = new Set(["caller-ambiguous", "caller-unbound"]);
+
 /** The descriptor that `--body-file -` reads. */
 const STDIN = 0;
 
@@ -329,7 +332,7 @@ export const msgSend: Handler = async (io, root, args) => {
       const layout = workspaceLayout(io.env, path);
       const own = ownRoot(io.env, root);
       const elsewhere = origin(io, own);
-      // The own root takes a local send, except from an unknown session, which it cannot identify.
+      // The own root takes a local send, except from a session whose role it cannot identify.
       if (
         own === null ||
         own.root !== layout.root ||
@@ -353,11 +356,24 @@ export const msgSend: Handler = async (io, root, args) => {
     }
     // A send without --workspace, or to the caller's own root from a known session or the operator.
     const context = storeContext(io, here);
-    const result = await storeSend(context, {
+    const send = {
       ...request.send,
       ...addressee(context, request.target ?? { to: rootRecipient(context.layout) }),
       body,
-    });
+    };
+    let result;
+    try {
+      result = await storeSend(context, send);
+    } catch (error) {
+      if (!(error instanceof StoreError) || !WITHOUT_ROLE.has(error.code)) {
+        throw error;
+      }
+      // The refusal came before anything was stored.
+      result = await storeSend(
+        { ...context, env: withoutSession(io.env) },
+        { ...send, elsewhere: { address: null, root: context.layout.root, session: null } },
+      );
+    }
     print(io, result, (sent) => sendText(sent, sessionLookup(here)));
     return EXIT_OK;
   } catch (error) {

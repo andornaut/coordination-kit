@@ -19,7 +19,7 @@ import { type SessionLookup, shownSession } from "../sessionLookup.ts";
 
 type Sender = Pick<MessageView, "from" | "fromRoot" | "fromSession">;
 
-/** A session elsewhere whose role is unknown. */
+/** A session without a known role, so without an address to answer. */
 const unknown = ({ from }: Sender) => from === ELSEWHERE;
 
 /** The sender as `senderName` names it, with the harness of a session that its root still has. */
@@ -29,23 +29,20 @@ function sender({ from, fromRoot, fromSession }: Sender, find: SessionLookup): s
 }
 
 /**
- * The command that answers a message: to the session that sent it, else to its role, and ADDRESS
- * for an unknown session of another workspace. A reserved sender and a declared one of this root,
- * such as a delivery runner, may have no role to answer.
+ * The command that answers a message: to the session that sent it, else to its role. A session
+ * without a known role has no address. A reserved sender and a declared one of this root, such as a
+ * delivery runner, may have no role to answer.
  */
 function reply(
-  {
-    from,
-    fromRoot,
-    fromSession,
-    senderVerification,
-  }: Sender & Pick<MessageView, "senderVerification">,
+  message: Sender & Pick<MessageView, "senderVerification">,
   find: SessionLookup,
 ): string[] {
+  if (unknown(message)) {
+    return [];
+  }
+  const { from, fromRoot, fromSession, senderVerification } = message;
   const session = fromSession === null ? undefined : find(fromSession, fromRoot);
-  const to = `--to ${
-    session !== undefined ? sessionArgs(session) : from === ELSEWHERE ? "ADDRESS" : from
-  }`;
+  const to = `--to ${session === undefined ? from : sessionArgs(session)}`;
   if (fromRoot === null) {
     return senderVerification === "verified" && !RESERVED_ADDRESSES.includes(from)
       ? [`Reply: msg send ${to} --body TEXT`]
@@ -151,6 +148,11 @@ export function sendText(
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
     `Delivery: ${deliveryLine(message, wake.status, find)}`,
+    ...(unknown(message)
+      ? [
+          "No one can reply, because this session has no known role; session join ADDRESS gives it one",
+        ]
+      : []),
   ]);
 }
 

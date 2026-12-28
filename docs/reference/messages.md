@@ -62,17 +62,14 @@ worktree means the same folder of the primary checkout, as for any [root](comman
   `From: ADDRESS (HARNESS) in PATH` and the reply command, and JSON gives `from`, `fromSession` and
   `fromRoot`. The message is `declared`.
 - Without a session variable the sender is the operator, with no root.
-- A send is never refused for its sender. A session whose role cannot be found, for any reason
-  such as `caller-unbound`, `caller-ambiguous` or an unreadable registry or configuration of its
-  own root, is an unknown session: JSON gives `from` as `coordination-kit/workspace` and `fromRoot`
-  as its root, or null without one. The text reads `From: unknown session in PATH` with
-  `Reply: msg send --workspace PATH --to ADDRESS --body TEXT`, ADDRESS being a role to name there, or
-  `From: unknown session` without a reply when it has no root.
+- A send is never refused for its sender. A session whose role cannot be found, also because the registry or
+  configuration of its own root is unreadable, sends as a
+  [session without a role](#sessions-without-a-role).
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,
   by the root's resolved path. `--from`, a `PROJECT:WORK_ID` recipient and a `work` link
   are usage errors.
 - A PATH that is the caller's own root sends as without `--workspace`, from a registered session
-  or the operator; an unknown session sends there as to another workspace.
+  or the operator.
 - A configuration this version cannot read is `workspace-unreadable`, with the fixed configuration
   filename, the problem and the restore action. An invalid registry, a broken store or journal chain,
   a corrupt journal, or a session of an unconfigured role maps to `workspace-unreadable` with the path
@@ -81,6 +78,17 @@ worktree means the same folder of the primary checkout, as for any [root](comman
 
 A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
 has one, else the sender's own CLI.
+
+### Sessions without a role
+
+An agent session that the user opened outside the kit, or that is registered in another workspace, has no role in the
+registry. It can send messages, with or without `--workspace`, but not list or close them, take work or ask questions. It
+never counts as the operator, so its message does not read as the user's.
+
+JSON gives `from` as `coordination-kit/workspace`, `fromSession` as null and `fromRoot` as the root it was sent from, or null
+outside a root. The text reads `From: session without a known role in PATH`, or without the path. There is no reply command,
+because the session has no address, and `msg send` tells it so. [`session join ADDRESS`](commands.md#session-join) gives it
+one.
 
 ### Messages for information only
 
@@ -122,26 +130,24 @@ is `failed`.
 
 The refusal codes for exit 3 include:
 
-| Code                         | Cause                                                                         |
-| ---------------------------- | ----------------------------------------------------------------------------- |
-| `recipient-unknown`          | `--to` names an unknown project or role.                                      |
-| `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.               |
-| `project-unknown`            | `--to PROJECT:WORK_ID` names a project that is not configured.                |
-| `owner-unresolved`           | The `role` in that item's work file names no role of its project.             |
-| `session-missing`            | The role has no session of `--harness`.                                       |
-| `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project.     |
-| `caller-unbound`             | Without `--from`, the session matches no registered role.                     |
-| `caller-ambiguous`           | Without `--from`, the environment has the session variables of two harnesses. |
-| `id-conflict`                | The key's message ID is stored for another recipient or sender.               |
-| `empty-body`                 | The body file is empty.                                                       |
-| `body-encoding-invalid`      | The body file is not valid UTF-8.                                             |
-| `body-too-large`             | The body is larger than 1 MiB.                                                |
-| `body-secret`                | The body matches a secret shape.                                              |
-| `link-invalid`               | A link kind or reference is malformed.                                        |
-| `registry-role-unconfigured` | The registry has an address the configuration no longer declares.             |
-| `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.                 |
-| `workspace-unreadable`       | Invalid configuration or registry, broken store, or unconfigured role.        |
-| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.         |
+| Code                         | Cause                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `recipient-unknown`          | `--to` names an unknown project or role.                                  |
+| `work-not-open`              | `--to PROJECT:WORK_ID` names an item without an open work file.           |
+| `project-unknown`            | `--to PROJECT:WORK_ID` names a project that is not configured.            |
+| `owner-unresolved`           | The `role` in that item's work file names no role of its project.         |
+| `session-missing`            | The role has no session of `--harness`.                                   |
+| `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project. |
+| `id-conflict`                | The key's message ID is stored for another recipient or sender.           |
+| `empty-body`                 | The body file is empty.                                                   |
+| `body-encoding-invalid`      | The body file is not valid UTF-8.                                         |
+| `body-too-large`             | The body is larger than 1 MiB.                                            |
+| `body-secret`                | The body matches a secret shape.                                          |
+| `link-invalid`               | A link kind or reference is malformed.                                    |
+| `registry-role-unconfigured` | The registry has an address the configuration no longer declares.         |
+| `workspace-missing`          | `--workspace` names no folder with a `coordination-kit.json`.             |
+| `workspace-unreadable`       | Invalid configuration or registry, broken store, or unconfigured role.    |
+| `recipient-required`         | `--workspace` without `--to` names a root without one project at `.`.     |
 
 A runner without a session sends as its own address, configured or not:
 

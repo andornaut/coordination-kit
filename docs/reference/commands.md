@@ -96,6 +96,7 @@ identity `coordination-kit/operator`. No command but `msg send`, with `--from`, 
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
   With two session variables
   set, the caller is `caller-ambiguous`.
+  `msg send` accepts both, as a [session without a role](messages.md#sessions-without-a-role).
 - Read-only commands need no identity.
 
 Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
@@ -1193,8 +1194,7 @@ registered session of this root reads `From: ADDRESS (HARNESS)`, followed
 by `Reply: msg send --to ADDRESS --harness HARNESS --body TEXT`. A message from a session of another workspace
 reads `From: ADDRESS (HARNESS) in PATH`, followed by `Reply: msg send --workspace PATH --to ADDRESS
 --harness HARNESS --body TEXT`. The reply to a session that is gone, or that the message does not record, goes to the role. One
-from a session whose role is unknown reads `From: unknown session in PATH` and the reply with `--to
-ADDRESS` for a role to name there.
+from a [session without a role](messages.md#sessions-without-a-role) has no reply.
 
 A message for information only is closed by the read, also when the output is then lost.
 Until a [store prune](#store-prune), [msg history](#msg-history) still lists it and
