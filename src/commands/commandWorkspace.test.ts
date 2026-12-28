@@ -129,6 +129,10 @@ describe("the current workspace", () => {
     expect(runs(parent, {}, "session", "list", "depot")).toBeNull();
     const named = await json(parent, {}, "session", "list", "depot");
     expect(named.err).toContain('"error":"workspace-foreign"');
+    expect(await json(parent, {}, "status")).toMatchObject({
+      code: EXIT_INVALID,
+      json: { workspaces: [1, 2, 3].map(() => ({ error: "workspace-foreign" })) },
+    });
   });
 });
 
