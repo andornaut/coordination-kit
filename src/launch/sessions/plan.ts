@@ -103,6 +103,11 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
       ...MODE_ARGS.codex[session.mode],
       "--remote",
       `unix://${socket}`,
+      // Until its first turn, a resume gives a thread the model and effort of the user's defaults.
+      ...(session.model === undefined ? [] : ["--model", session.model]),
+      ...(session.effort === undefined
+        ? []
+        : ["-c", `model_reasoning_effort=${JSON.stringify(session.effort)}`]),
       "-C",
       session.cwd,
       session.conversation,

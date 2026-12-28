@@ -3,6 +3,7 @@
 import { sessionLabel } from "../../core/address.ts";
 import type { Handler, Io, Rendered } from "../../core/cli/io.ts";
 import type { Options } from "../../core/cli/usage.ts";
+import { EFFORTS, type ModelConfig } from "../../core/configuration/launch.ts";
 import {
   causeText,
   type LaunchPorts,
@@ -64,6 +65,25 @@ function reportText(report: LaunchReport): Rendered {
   const { err, out } = causeText(report);
   const { leads = [] } = report as Partial<LeadOutput>;
   return { err, out: (leads.length === 0 ? "" : leadText({ leads })) + out };
+}
+
+/** The model and effort that the command line gives the sessions it creates. */
+function modelChoice({ effort, model }: Values): ModelConfig {
+  return {
+    ...(effort === undefined
+      ? {}
+      : {
+          effort: wellFormed(
+            "--effort",
+            effort as string,
+            (level) => (EFFORTS as readonly string[]).includes(level),
+            EFFORTS.join(", "),
+          ) as NonNullable<ModelConfig["effort"]>,
+        }),
+    ...(model === undefined
+      ? {}
+      : { model: wellFormed("--model", model as string, /^\S(?:.*\S)?$/u, "a nonempty line") }),
+  };
 }
 
 /** The handlers, with `system` in place of the real processes, tmux and harnesses in a test. */
@@ -137,8 +157,12 @@ export function sessionCommands(system: SystemPorts = {}) {
       if (lead && selected.harness === undefined) {
         throw new Usage("--lead needs --harness");
       }
+      const choice = modelChoice(values);
+      if (Object.keys(choice).length > 0 && selected.harness === undefined) {
+        throw new Usage("--model and --effort need --harness");
+      }
       const trust = [...new Set((values.trust as string[] | undefined) ?? [])];
-      return runStart(ports, { ...selected, lead, root, trust });
+      return runStart(ports, { ...selected, choice, lead, root, trust });
     }),
     sessionStop: sessions("session stop", STOP_OPTIONS, (ports, root, values, addresses) =>
       runStop(ports, stopRequest(root, values, addresses)),

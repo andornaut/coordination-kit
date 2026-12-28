@@ -10,7 +10,7 @@ import {
   type Json,
 } from "../validate.ts";
 
-const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /**
  * The model and the reasoning effort of the sessions that the kit creates, and for Claude the effort

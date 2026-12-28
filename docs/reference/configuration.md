@@ -192,23 +192,25 @@ in `bypass`.
 `max`, for each of `claude`, `codex`, `pi`, `pi-roam` and `vibe`. Each works without the other. Without a key the harness
 uses its own default.
 
+[`session start --model MODEL --effort LEVEL`](commands.md#session-start) replaces them for the sessions that it creates.
+
 A new conversation starts with both, and a resumed one keeps what it has, also what you chose inside the session. A
 changed setting therefore applies to new sessions only, except for Claude's effort, which every launch passes, and the
 Session defaults of the Pi Roam project.
 
-| Harness   | `model`                                             | `model` passed as                      | `effort` passed as                                  |
-| --------- | --------------------------------------------------- | -------------------------------------- | --------------------------------------------------- |
-| `claude`  | An alias or a model name                            | `--model`                              | `--effort`, at every launch                         |
-| `codex`   | A model name                                        | `model` of the app server's new thread | `config.model_reasoning_effort` of that thread      |
-| `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                              | `--thinking`, which wins over `:LEVEL` of the model |
-| `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`       | `thinking` of the plugin's `create`                 |
-| `vibe`    | An alias from Vibe's configuration                  | `--model`                              | `--thinking`                                        |
+| Harness   | `model`                                             | `model` passed as                    | `effort` passed as                                  |
+| --------- | --------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| `claude`  | An alias or a model name                            | `--model`                            | `--effort`, at every launch                         |
+| `codex`   | A model name                                        | `model` of the new thread, `--model` | `model_reasoning_effort` of the new thread and `-c` |
+| `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                            | `--thinking`, which wins over `:LEVEL` of the model |
+| `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`     | `thinking` of the plugin's `create`                 |
+| `vibe`    | An alias from Vibe's configuration                  | `--model`                            | `--thinking`                                        |
 
 The kit does not check the model, nor whether it supports the effort. When Pi Roam refuses a model, or a harness ends
 because of it, as Pi does, `session start` reports the harness's message. Claude and Codex accept any name and show the
 error in the session at its first turn.
 
-- **Claude's effort.** A level that you pick in the session holds until the next launch, also one that you saved as your
+- **Claude's effort.** Each launch passes that of `session start --effort` when the session has one, until `/clear`. A level that you pick in the session holds until the next launch, also one that you saved as your
   default. A live session with another effort is no problem to `status`. A level that the model does not support runs as
   the highest supported one below it. `CLAUDE_CODE_EFFORT_LEVEL` in Claude's environment
   [overrides the setting](https://code.claude.com/docs/en/model-config#adjust-effort-level).

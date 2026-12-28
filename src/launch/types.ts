@@ -164,9 +164,9 @@ export interface Session {
   shell?: boolean;
   marker?: string;
   create?: boolean;
-  /** Claude, Pi and Vibe only: the model of a conversation that the launch creates. */
+  /** The model of a new conversation. Pi Roam has it from the creation. */
   model?: string;
-  /** Claude, Pi and Vibe only: the reasoning effort that the launch asks for. */
+  /** The reasoning effort that the launch asks for. Pi Roam has it from the creation. */
   effort?: string;
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
@@ -256,6 +256,8 @@ export interface Request extends Selection {
 export interface StartRequest extends Request {
   /** The directories that the user agrees to trust. */
   trust: string[];
+  /** The model and effort of the sessions that the start creates, before the settings. */
+  choice?: ModelConfig;
   /** Make the sessions of HARNESS that are live the leads of their roles. */
   lead?: boolean;
 }

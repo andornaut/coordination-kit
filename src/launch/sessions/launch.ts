@@ -27,7 +27,7 @@ import { laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
 import { groupingFor } from "./grouping.ts";
 import { groupDirectory, isStopped, launchArgs, unappliedSetting } from "./plan.ts";
-import { frontendFile, writePrivate } from "./privateFile.ts";
+import { frontendFile, readPrivateJson, writePrivate } from "./privateFile.ts";
 
 /**
  * Observe a launched session until it is live or its pane has ended or changed, for about two
@@ -450,6 +450,8 @@ export async function instructMoved(
 
 interface LaunchRequest {
   create: boolean;
+  /** Whether the conversation is new, also one of Codex, which exists before its launch. */
+  fresh?: boolean;
   name: string;
   /** Wait for the launched session, when that takes more than its process. */
   settle?: () => Promise<Session | undefined>;
@@ -467,6 +469,18 @@ function lastWords(tmux: Tmux, pane: string): string {
 }
 
 /** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
+const effortFile = (stateDir: string, conversation: string) =>
+  frontendFile(stateDir, conversation, "effort.json");
+
+/** Keep the EFFORT that `session start --effort` gave a Claude session for its later launches. */
+export const keepEffort = (stateDir: string, conversation: string, effort: string): void =>
+  writePrivate(effortFile(stateDir, conversation), `${JSON.stringify(effort)}\n`);
+
+function chosenEffort(stateDir: string, conversation: string): string | null {
+  const effort = readPrivateJson(effortFile(stateDir, conversation));
+  return typeof effort === "string" ? effort : null;
+}
+
 const endedReason = (session: SessionIdentity, pane: string | undefined, said: string): string => {
   const read = pane ? "Read its pane, then run" : "Run";
   return `The session ended right after its launch. ${said}${read} ${startCommand(session)}`;
@@ -480,7 +494,7 @@ const endedReason = (session: SessionIdentity, pane: string | undefined, said: s
  */
 export async function launchPlanned(
   context: SessionContext,
-  { create, name, settle }: LaunchRequest,
+  { create, fresh = create, name, settle }: LaunchRequest,
 ): Promise<Session> {
   const { ports, sessionList, settings, stateDir } = context;
   const { codexControlSocket, root } = sessionList;
@@ -494,9 +508,11 @@ export async function launchPlanned(
   if (problems.length) {
     throw launchRefusal(problems);
   }
-  const { effort, model } = settings[planned.harness];
+  const { model } = settings[planned.harness];
   // Claude does not keep the effort with the conversation.
-  const asksEffort = effort !== undefined && (create || planned.harness === "claude");
+  const chosen = planned.harness === "claude" ? chosenEffort(stateDir, planned.conversation) : null;
+  const effort = chosen ?? settings[planned.harness].effort;
+  const asksEffort = effort !== undefined && (fresh || planned.harness === "claude");
   let target = planned;
   let work = owedInstructions(stateDir, planned.conversation);
   // Pi Roam creates a session running.
@@ -510,7 +526,8 @@ export async function launchPlanned(
       ? planned
       : wakeServer({ root, stateDir }, ports, true, {
           ...planned,
-          ...(create ? { create, ...(model === undefined ? {} : { model }) } : {}),
+          ...(create ? { create } : {}),
+          ...(fresh && model !== undefined ? { model } : {}),
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
         });

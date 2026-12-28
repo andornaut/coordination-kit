@@ -887,7 +887,7 @@ state. `session start ADDRESS --harness claude` brings the session back.
 
 ```text
 coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]...
-coordination-kit session start [ADDRESS...] --harness HARNESS --lead [--trust PATH]...
+coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
 Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
@@ -899,6 +899,10 @@ With `--lead` each of those sessions that is live then becomes the lead of its r
 does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
 `lead-not-changed`. Without `ADDRESS` it does so for every role.
 Without `--lead` no lead changes.
+
+`--model` and `--effort` choose the [model and effort](configuration.md#model-and-effort) of the sessions that this start
+creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
+on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
 
 Without `ADDRESS` it takes every address, and also starts the delivery runner when the
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,

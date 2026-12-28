@@ -1,4 +1,6 @@
 // `service run`, `service show` and `service unit`: the user's wake service, one for all workspaces.
+import { fstatSync } from "node:fs";
+
 import { servicePath } from "../../extensions/pi-roam/service.ts";
 import { EXIT_OK, type Handler, type Io, type Problem } from "../core/cli/io.ts";
 import { VERSION } from "../core/cli/version.ts";
@@ -15,12 +17,31 @@ const stopped = (): Promise<void> =>
     process.once("SIGINT", () => done());
   });
 
+/** Whether stderr is the systemd journal, and not a variable that an ancestor's journal left. */
+function writesToJournal({ JOURNAL_STREAM: stream }: NodeJS.ProcessEnv): boolean {
+  if (stream === undefined) {
+    return false;
+  }
+  const { dev, ino } = fstatSync(2);
+  return stream === `${dev}:${ino}`;
+}
+
+/** TEXT as log lines. The journal reads the severity LEVEL from a prefix of each line. */
+export const logLines = (level: 3 | 4 | 6, text: string, journal: boolean): string =>
+  text
+    .trimEnd()
+    .split("\n")
+    .map((line) => `${journal ? `<${level}>` : ""}${line}\n`)
+    .join("");
+
 export const serviceRun: Handler = async (io, _root, args) => {
+  const journal = writesToJournal(process.env);
   try {
     parseOptions(SPECS["service run"].options, args);
     const path = servicePath();
     const service = await startService({
-      log: (line) => io.err(`${line}\n`),
+      // The service logs only failures, which it tries again.
+      log: (line) => io.err(logLines(4, line, journal)),
       path,
       version: VERSION,
     }).catch((error: unknown) => {
@@ -28,12 +49,12 @@ export const serviceRun: Handler = async (io, _root, args) => {
         ? new ReasonedStoreError("service-running", error.message)
         : error;
     });
-    io.err(`coordination-kit ${VERSION} serves wakes at ${path}\n`);
+    io.err(logLines(6, `coordination-kit ${VERSION} serves wakes at ${path}`, journal));
     await stopped();
     await service.close();
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error, "service run");
+    return fail({ ...io, err: (text) => io.err(logLines(3, text, journal)) }, error, "service run");
   }
 };
 
@@ -58,7 +79,8 @@ function serviceProblem({ clientProtocols, protocols, socket, state, version }: 
         code: "wake-service-unreachable",
         message:
           `no wake service answers at ${socket}, so no Claude, Pi or Pi Roam session is woken. ` +
-          "Start it; service unit prints a systemd unit for it",
+          "Start it; service unit prints a systemd unit for it, and " +
+          "journalctl --user -u coordination-kit shows its log",
         subject: "service",
       };
   }
@@ -110,6 +132,7 @@ export const serviceUnit: Handler = (io: Io, _root, args) => {
         `ExecStart=${[process.execPath, io.entry, "service", "run"].map(unitWord).join(" ")}`,
         "Restart=always",
         "RestartSec=2",
+        "SyslogIdentifier=coordination-kit",
         "",
         "[Install]",
         "WantedBy=default.target",

@@ -106,11 +106,13 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, harness, root } = this.#request;
+    const { addresses, choice = {}, harness, root } = this.#request;
     const args = [
       "session start",
       ...addresses,
       ...(harness === undefined ? [] : [`--harness ${harness}`]),
+      ...(choice.model === undefined ? [] : [`--model ${shellWord(choice.model)}`]),
+      ...(choice.effort === undefined ? [] : [`--effort ${choice.effort}`]),
       ...this.#needed.map((path) => `--trust ${shellWord(path)}`),
     ].join(" ");
     return new ProblemError(

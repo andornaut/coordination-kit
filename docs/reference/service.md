@@ -94,5 +94,7 @@ prints one object and exits 0:
 | `watch`   | The files whose next change starts a run. They need not exist. |
 | `after`   | Optional: milliseconds after which a run starts in any case.   |
 
+`journalctl --user -u coordination-kit` shows the log of the systemd unit, and `-p warning` only its failures.
+
 A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to 10
 minutes. The service compares every watched file each 30 seconds, which finds a change that the kernel did not report.

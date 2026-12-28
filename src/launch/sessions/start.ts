@@ -29,6 +29,7 @@ import { type MessageReason, sessionsChanged } from "../instructions/startupMess
 import { piRoam, roamProject, setRoamDefaults, startPiRoam } from "../pi/roam.ts";
 import { settlePi } from "../pi/start.ts";
 import { type Problem, problem, type ProblemCode, problemCodeOf } from "../problems.ts";
+import { Refusal } from "../refusal.ts";
 import type { Report } from "../report.ts";
 import {
   launchDecision,
@@ -59,7 +60,7 @@ import {
   runDetachedFor,
   unverifiedGroupProblems,
 } from "./grouping.ts";
-import { launchPlanned, sendInstructions, unsentProblems } from "./launch.ts";
+import { keepEffort, launchPlanned, sendInstructions, unsentProblems } from "./launch.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
@@ -105,6 +106,7 @@ async function startSession(
     }
     session = await launchPlanned(context, {
       create,
+      fresh: create || fresh,
       name,
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
     });
@@ -526,6 +528,35 @@ export async function settleWakes(
 }
 
 /**
+ * SETTINGS with the model and effort that REQUEST chooses for the sessions it creates. Refuses a
+ * choice for a role of ROLES that has a session of the harness, which keeps its own.
+ */
+function createdSettings(
+  settings: WorkspaceSettings,
+  { choice = {}, harness }: StartRequest,
+  sessionList: SessionList,
+  roles: string[],
+): WorkspaceSettings {
+  if (harness === undefined || Object.keys(choice).length === 0) {
+    return settings;
+  }
+  const existing = roles.filter((address) =>
+    roleEntry(sessionList, address).sessions.some(
+      (name) => sessionList.sessions[name]?.harness === harness,
+    ),
+  );
+  if (existing.length > 0) {
+    const labels = existing.map((address) => sessionLabel({ address, harness })).join(", ");
+    throw new Refusal(
+      "session-exists",
+      `--model and --effort are for new sessions, and ${labels} exists. ` +
+        "Its conversation keeps its own: change them inside the session",
+    );
+  }
+  return { ...settings, [harness]: { ...settings[harness], ...choice } };
+}
+
+/**
  * As runStart, under the lifecycle lock of the caller. It is also the recovery after a crash, so it
  * relies on no record of an earlier process.
  */
@@ -546,6 +577,7 @@ export async function startSessions(
   const select = (sessionList: SessionList) =>
     startableSessions(ports, sessionList, request).map((name) => sessionEntry(sessionList, name));
   const existing = select(before);
+  const created = createdSettings(settings, request, before, roles);
   if (!selectedSessions(before, request).length && request.harness === undefined) {
     throw new Error(
       "The selected roles have no session. Create one in each with --harness HARNESS",
@@ -580,11 +612,17 @@ export async function startSessions(
           roles,
           request.harness,
           trusts.get(request.harness)!,
-          settings,
+          created,
         );
   const sessionList = added.size ? coordination.sessionList() : before;
   pruneConversations(sessionList);
-  const context = sessionContext(ports, settings, sessionList, launchReason);
+  const context = sessionContext(ports, created, sessionList, launchReason);
+  if (request.harness === "claude" && request.choice?.effort !== undefined) {
+    for (const name of added) {
+      const { conversation } = sessionEntry(sessionList, name);
+      keepEffort(context.stateDir, conversation, request.choice.effort);
+    }
+  }
   const sessions = added.size ? select(sessionList) : existing;
   const names = sessions.map(({ name }) => name);
   const check = await coordination.sessionCheck(roles);

@@ -161,6 +161,8 @@ it("starts a missing session in a root without launch settings", async () => {
 
 it.each([
   ["sessionStart", [ADDRESS, "--lead"], /--lead needs --harness/u],
+  ["sessionStart", [ADDRESS, "--model", "opus"], /--model and --effort need --harness/u],
+  ["sessionStart", ["--harness", "claude", "--effort", "huge"], /--effort must be low, medium/u],
   ["sessionStop", [], /ADDRESS, --harness or --all is required/u],
   ["sessionRestart", ["--now"], /is required/u],
   ["sessionRegroup", ["--all", ADDRESS], /--all cannot be combined/u],

@@ -400,7 +400,33 @@ test("the configured model and effort go to a new conversation, and to Claude th
   };
   assert.deepEqual(asked, [{ effort, model }]);
   assert.deepEqual([created.model, created.thinking], [model, effort]);
-  assert.doesNotMatch(launches()[0]!.at(-1)!, /--(?:model|effort|thinking)/);
+  // A resume before the first turn would set Codex's defaults.
+  const words = shellWords(launches()[0]!.at(-1)!);
+  assert.equal(words[words.indexOf("--model") + 1], model);
+  assert.ok(words.includes(`model_reasoning_effort="${effort}"`));
+});
+
+test("a chosen model and effort go only to the sessions that the start creates", async (t) => {
+  const { frontend, launches, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })], {
+    harnesses: { claude: { effort: "low", model: "other" } },
+  });
+  const choice = { effort: "max", model: "opus" } as const;
+  const chosen = command((ports, request) => runStart(ports, { ...request, choice }));
+  const given = () => {
+    const words = shellWords(launches().at(-1)!.at(-1)!);
+    return ["--model", "--effort"].map((option) =>
+      words.includes(option) ? words[words.indexOf(option) + 1] : undefined,
+    );
+  };
+  assert.equal((await run(chosen, "--harness", "claude")).code, 0);
+  assert.deepEqual(given(), ["opus", "max"]);
+  await assert.rejects(run(chosen, "--harness", "claude"), /ada \(claude\) exists/);
+  assert.equal(launches().length, 1);
+  // Claude forgets the effort, so each launch passes the chosen one.
+  frontend("ada").exit();
+  state.roles[0]!.sessions[0]!.frontend = null;
+  assert.equal((await run(start)).code, 0);
+  assert.deepEqual(given(), [undefined, "max"]);
 });
 
 test("a model that Pi refuses is reported in its words", async (t) => {

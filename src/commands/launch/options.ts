@@ -3,7 +3,9 @@ import { HARNESS_OPTIONS } from "../args.ts";
 
 export const START_OPTIONS = {
   ...HARNESS_OPTIONS,
+  effort: { type: "string" },
   lead: { type: "boolean" },
+  model: { type: "string" },
   trust: { multiple: true, type: "string" },
 } as const;
 const SELECT_OPTIONS = { ...HARNESS_OPTIONS, all: { type: "boolean" } } as const;
