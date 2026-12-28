@@ -64,8 +64,8 @@ plugin API (wk-0022). Session groups are in
 
 ## Limits
 
-- The kit needs version 0.179.0 of the Codex app server, which its exchanges were tested with
-  (`requireQualified` in [`src/launch/codex/grouping.ts`](../../src/launch/codex/grouping.ts)). With another version,
+- The kit needs a release of the Codex app server from 0.179.0 on, the first that its exchanges were tested with
+  (`requireQualified` in [`src/launch/codex/grouping.ts`](../../src/launch/codex/grouping.ts)). With an earlier one,
   creating, resuming, grouping and interrupting Codex conversations fail.
 - Vibe has no transport for wakes, so its sessions collect their messages themselves (wk-0012).
 - Vibe was tested only offline, without model traffic (wk-0012). The live test of several sessions in a

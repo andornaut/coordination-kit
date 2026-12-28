@@ -312,22 +312,25 @@ test("a JSON-RPC error, a refused upgrade or silence rejects and closes the tran
   assert.equal(silent.closed(), true);
 });
 
-test("only the exact qualified app server is used", () => {
+test("only a release of the app server from 0.179.0 on is used", () => {
   for (const userAgent of [
     "coordination-kit/0.179.0 (Debian 12.0.0; x86_64) unknown (coordination-kit; 1)",
     "codex-tui/0.179.0 (Linux; x86_64)",
+    "coordination-kit/0.180.0",
+    "codex-tui/1.0.0 (Linux; x86_64)",
   ]) {
     requireQualified({ userAgent });
   }
   for (const userAgent of [
     undefined,
-    "coordination-kit/0.179.00",
     "coordination-kit/0.179.0-rc.1",
-    "coordination-kit/0.180.0",
-    "codex-tui/0.180.0",
+    "coordination-kit/0.178.9",
     "other/0.179.0",
     "other coordination-kit/0.179.0",
   ]) {
-    assert.throws(() => requireQualified({ userAgent }), /qualified app-server 0.179.0/);
+    assert.throws(
+      () => requireQualified({ userAgent }),
+      /require a release of the app server from 0\.179\.0 on/,
+    );
   }
 });

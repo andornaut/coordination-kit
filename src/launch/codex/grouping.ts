@@ -29,14 +29,17 @@ function belongs(directory: unknown, { cwd, root }: CodexTarget): directory is s
   }
 }
 
-/** Fail unless SERVER, an `initialize` result, is the version these exchanges are tested with. */
+/**
+ * Fail unless SERVER, an `initialize` result, is a release from 0.179.0 on, the first that these
+ * exchanges were tested with. The server updates itself, so a later one is accepted, and each
+ * exchange checks the answers it uses.
+ */
 export function requireQualified(server: unknown): void {
-  if (
-    !isRecord(server) ||
-    typeof server.userAgent !== "string" ||
-    !/^(?:coordination-kit|codex-tui)\/0\.179\.0(?:\s|$)/.test(server.userAgent)
-  ) {
-    throw new Error("Codex threads require the qualified app-server 0.179.0");
+  const agent = isRecord(server) && typeof server.userAgent === "string" ? server.userAgent : "";
+  const version = /^(?:coordination-kit|codex-tui)\/((\d+)\.(\d+)\.\d+)(?:\s|$)/.exec(agent);
+  if (!version || (Number(version[2]) === 0 && Number(version[3]) < 179)) {
+    const found = version ? `, not ${version[1]}` : "";
+    throw new Error(`Codex threads require a release of the app server from 0.179.0 on${found}`);
   }
 }
 
