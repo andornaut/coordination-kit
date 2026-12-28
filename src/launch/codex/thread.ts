@@ -8,7 +8,7 @@ import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import type { Env } from "../types.ts";
 import { isIdle, requireQualified } from "./grouping.ts";
-import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
+import { codexProxy, CodexUnreachable, type Transport, withCodexControl } from "./threadName.ts";
 
 type Open = (socket: string) => Transport;
 type Client = Parameters<Parameters<typeof withCodexControl>[4]>[0];
@@ -93,6 +93,36 @@ export function createThread(
   });
 }
 
+const isRunning = (thread: Record<string, unknown>) =>
+  !isIdle(thread) && isRecord(thread.status) && thread.status.type !== "notLoaded";
+
+/** Whether a conversation runs a turn in the app server at SOCKET. None does without a server. */
+export async function readBusy(open: Open, timeoutMs: number, socket: string): Promise<boolean> {
+  try {
+    return await withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
+      requireQualified(server);
+      const loaded = await client.call("thread/loaded/list", {});
+      if (!isRecord(loaded) || !Array.isArray(loaded.data)) {
+        throw new Error("Codex returned no list of loaded conversations");
+      }
+      for (const threadId of loaded.data as unknown[]) {
+        // eslint-disable-next-line no-await-in-loop
+        const read = await client.call("thread/read", { threadId, includeTurns: false });
+        if (isRunning(threadOf(read))) {
+          return true;
+        }
+      }
+      // A further page can hold one that does.
+      return Boolean(loaded.nextCursor);
+    });
+  } catch (error) {
+    if (error instanceof CodexUnreachable) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /** Interrupt the running turn of conversation THREAD-ID. Returns false when none runs. */
 export function interruptTurn(
   open: Open,
@@ -112,9 +142,7 @@ export function interruptTurn(
     }
     const read = async (includeTurns: boolean) =>
       threadOf(await client.call("thread/read", { threadId, includeTurns }));
-    const running = (thread: Record<string, unknown>) =>
-      !isIdle(thread) && isRecord(thread.status) && thread.status.type !== "notLoaded";
-    if (!running(await read(false))) {
+    if (!isRunning(await read(false))) {
       return false;
     }
     const { turns } = await read(true);
@@ -127,7 +155,7 @@ export function interruptTurn(
     await client.call("turn/interrupt", { threadId, turnId: turn.id });
     // The exchange's time limit ends the wait.
     // eslint-disable-next-line no-await-in-loop
-    while (running(await read(false))) {
+    while (isRunning(await read(false))) {
       // eslint-disable-next-line no-await-in-loop
       await delay(200);
     }
@@ -160,6 +188,8 @@ export const startCodexThread = (
 
 export const codexTrust = (socket: string, directory: string, grant: boolean): Promise<boolean> =>
   readTrust(codexProxy, 10000, socket, directory, grant);
+
+export const codexBusy = (socket: string): Promise<boolean> => readBusy(codexProxy, 10000, socket);
 
 export const interruptCodexTurn = (socket: string, threadId: string): Promise<boolean> =>
   interruptTurn(codexProxy, 10000, socket, threadId);

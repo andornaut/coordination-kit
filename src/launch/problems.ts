@@ -19,6 +19,7 @@ export type ProblemCode =
   | "connector-invalid"
   | "tmux-unavailable"
   | "pi-roam-unavailable"
+  | "harness-not-updated"
   | "pi-roam-defaults-not-set"
   | "delivery-unavailable"
   | "session-blocked"

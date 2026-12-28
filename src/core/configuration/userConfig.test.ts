@@ -25,7 +25,12 @@ afterEach(() => {
 
 it("reads the file in XDG_CONFIG_HOME, else in ~/.config, and an absent one sets nothing", () => {
   const { file, home, write } = user();
-  expect(readUserConfig()).toEqual({ launch: {}, path: file, trustedParents: [] });
+  expect(readUserConfig()).toEqual({
+    autoUpdate: true,
+    launch: {},
+    path: file,
+    trustedParents: [],
+  });
   const [src, other] = [join(home, "src"), join(home, "other")];
   mkdirSync(join(other, "coordination-kit"), { recursive: true });
   mkdirSync(src);
@@ -49,6 +54,7 @@ it("refuses a file that is not valid, with its path and the cause", () => {
     [[], "/: must be an object"],
     [{ schema: 2 }, "/schema: must be 1"],
     [{ trusted: [] }, "/trusted: unknown key"],
+    [{ autoUpdate: "no" }, "/autoUpdate: must be a boolean"],
     [{ trustedParents: "/src" }, "/trustedParents: must be an array"],
     [{ trustedParents: ["src"] }, "/trustedParents/0: must be an absolute path"],
     [{ trustedParents: [7] }, "/trustedParents/0: must be a non-empty string"],

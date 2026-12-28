@@ -1,5 +1,6 @@
 // `session restart`: stop sessions as `stop` does, and then start the same ones.
 import { errorMessage } from "../../core/errors.ts";
+import { startableSessions } from "../claude/archived.ts";
 import { assertNotifyAddresses, type RunnerResult } from "../delivery/deliveryRunner.ts";
 import { setRoamDefaults } from "../pi/roam.ts";
 import { type Problem, problem } from "../problems.ts";
@@ -21,6 +22,7 @@ import {
   stopsRunner,
   turnProblems,
 } from "./stop.ts";
+import { updateHarnesses } from "./update.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** Whether PROBLEM is that of a session or runner that the report has as blocked. */
@@ -163,8 +165,17 @@ export async function runRestart(ports: Ports, request: StopRequest): Promise<Re
   const context = requestContext(ports, request);
   // The start refuses these too, but only once the sessions have ended.
   assertNotifyAddresses(context.sessionList, context.settings.deliveryNotify);
-  const report = await new Restart(context, request).run();
   const { sessionList, settings } = context;
-  const warnings = setRoamDefaults(ports, sessionList, settings, report.sessions);
+  // Before the sessions end, so that they are away only for the restart.
+  const updates = await updateHarnesses(
+    ports,
+    settings,
+    sessionList,
+    startableSessions(ports, sessionList, request).map(
+      (name) => sessionEntry(sessionList, name).harness,
+    ),
+  );
+  const report = await new Restart(context, request).run();
+  const warnings = [...updates, ...setRoamDefaults(ports, sessionList, settings, report.sessions)];
   return lifecycleReport({ ...report, warnings });
 }

@@ -66,6 +66,7 @@ import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
 import { pruneConversations } from "./prune.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
+import { updateHarnesses } from "./update.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /**
@@ -313,14 +314,39 @@ function scheduleBusy(context: SessionContext, result: StartResult): StartResult
   }
 }
 
+/** Update the harnesses of the sessions that REQUEST launches or creates. */
+function updateLaunched(
+  ports: Ports,
+  settings: WorkspaceSettings,
+  request: StartRequest,
+): Promise<Problem[]> {
+  const sessionList = ports.coordination.sessionList();
+  const { harness } = request;
+  const lacking =
+    harness !== undefined &&
+    namedRoles(sessionList, request).some(
+      ({ sessions }) => !sessions.some((name) => sessionList.sessions[name]?.harness === harness),
+    );
+  const names = startableSessions(ports, sessionList, request);
+  const stopped = observeSessions(sessionList, settings, ports, names).filter(isStopped);
+  return updateHarnesses(ports, settings, sessionList, [
+    ...(lacking ? [harness] : []),
+    ...stopped.map((session) => session.harness),
+  ]);
+}
+
 /** Start the sessions that REQUEST selects, and create those that its harness lacks. */
 export async function runStart(ports: Ports, request: StartRequest): Promise<Report> {
   const settings = readWorkspaceSettings(request.root);
+  const updates = await updateLaunched(ports, settings, request);
   return lifecycleReport(
     await withWorkspaceLifecycle(workspaceLayout(request), async () => {
       const report = await startSessions(ports, settings, request);
       const sessionList = ports.coordination.sessionList();
-      const warnings = setRoamDefaults(ports, sessionList, settings, report.sessions);
+      const warnings = [
+        ...updates,
+        ...setRoamDefaults(ports, sessionList, settings, report.sessions),
+      ];
       return { ...report, warnings };
     }),
   );

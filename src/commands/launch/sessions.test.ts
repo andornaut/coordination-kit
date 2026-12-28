@@ -32,6 +32,7 @@ function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
     panes: () => [],
     piRoam,
     piRoamStart: () => undefined,
+    updateHarness: async () => undefined,
     processes: () => [],
     tmux: (args) => {
       tmux.push(args);

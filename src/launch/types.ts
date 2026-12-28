@@ -58,6 +58,8 @@ export interface WorkspaceSettings extends SessionSettings {
   deliveryNotify: string[];
   /** The folders below which the user trusts every directory, by real path. */
   trustedParents: readonly string[];
+  /** Whether a start first updates the harnesses that it launches. */
+  autoUpdate: boolean;
 }
 
 /** A frontend or other process from /proc. Identity fields are absent for other processes. */
@@ -354,6 +356,10 @@ export interface SystemPorts {
   ask?: ((question: string) => Promise<string>) | undefined;
   /** Interrupt the running turn of a Codex conversation; see interruptCodexTurn. */
   codexInterrupt?: (socket: string, conversation: string) => Promise<boolean>;
+  /** Whether a Codex conversation runs a turn; see readBusy. */
+  codexBusy?: (socket: string) => Promise<boolean>;
+  /** Update a harness; see updateHarness. */
+  updateHarness?: (harness: Harness, env: Env) => Promise<void>;
   /** Ask a Pi Roam server; see askPiRoam. */
   piRoam?: (server: string, request: RoamRequest) => unknown;
   /** Start a Pi Roam server unless it runs; see startPiRoam. */

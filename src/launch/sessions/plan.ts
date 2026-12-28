@@ -99,6 +99,9 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
       "codex",
       "-c",
       CODEX_TITLE_CONFIG,
+      // Its question at the start would block the session. The kit updates Codex; see update.ts.
+      "-c",
+      "check_for_update_on_startup=false",
       "resume",
       ...MODE_ARGS.codex[session.mode],
       "--remote",

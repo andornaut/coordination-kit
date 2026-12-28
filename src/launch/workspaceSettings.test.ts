@@ -28,6 +28,7 @@ test("the settings of a root are those of its launch key", (t) => {
     pi: {},
     "pi-roam": { server: "default" },
     tmuxSessionSuffix: "games",
+    autoUpdate: true,
     trustedParents: [],
     vibe: {},
   });

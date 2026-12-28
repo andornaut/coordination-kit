@@ -34,6 +34,7 @@ export function workspaceSettings(
     mode,
     sources,
     tmuxSessionSuffix: tmuxSessionSuffix ?? defaultSuffix(root, projects),
+    autoUpdate: user.autoUpdate,
     trustedParents: user.trustedParents,
   };
 }

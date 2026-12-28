@@ -120,6 +120,7 @@ function workspace(t: TestContext, names = ["project"], directory = "workspace")
     processes: [],
   };
   const ports: Ports = {
+    updateHarness: async () => {},
     codexServerStart: () => {},
     codexTrust: async () => true,
     env: { HOME: join(dir, "home") },

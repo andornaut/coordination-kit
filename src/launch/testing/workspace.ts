@@ -282,6 +282,8 @@ export function workspace(
     },
     piRoam,
     piRoamStart: () => {},
+    codexBusy: async () => false,
+    updateHarness: async () => {},
     codexServerStart: () => {},
     codexTrust: async () => true,
     codexThreadStart: async () => id(900 + ++created),

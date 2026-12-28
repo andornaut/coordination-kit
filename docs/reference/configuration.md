@@ -247,6 +247,7 @@ workspace or project can supply it.
 ```json
 {
   "schema": 1,
+  "autoUpdate": true,
   "trustedParents": ["/srv/projects"],
   "launch": { "mode": "bypass", "harnesses": { "claude": { "remoteControl": true } } }
 }
@@ -257,6 +258,20 @@ that a workspace's `coordination-kit.json` sets wins over the default here, so a
 `"remoteControl": false` runs without Remote Control, and one that sets only a model keeps the other defaults.
 `tmuxSessionSuffix` and `delivery` describe one workspace and are refused here. These defaults do not reach other
 machines or people that use the same workspace.
+
+`autoUpdate`, by default `true`, updates a harness before `session start` and `session restart` launch its sessions:
+
+| Harness   | Command                        | Not updated                                                          |
+| --------- | ------------------------------ | -------------------------------------------------------------------- |
+| `claude`  | `claude update`                |                                                                      |
+| `codex`   | `codex update`                 | While a conversation runs a turn, because its app server can restart |
+| `pi`      | `pi update --self`             |                                                                      |
+| `vibe`    | `uv tool upgrade mistral-vibe` |                                                                      |
+| `pi-roam` | None                           | Always: a restart of its server interrupts every session             |
+
+A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. A start
+that launches nothing updates nothing. Codex's own question about an update is off in the kit's sessions in either case,
+because it would block them.
 
 `trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
 [`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder

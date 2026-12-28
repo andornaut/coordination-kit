@@ -6,12 +6,21 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { errorMessage } from "../errors.ts";
-import { checkArray, checkObject, checkString, INVALID_JSON, Issues } from "../validate.ts";
+import {
+  checkArray,
+  checkBoolean,
+  checkObject,
+  checkString,
+  INVALID_JSON,
+  Issues,
+} from "../validate.ts";
 import { checkLaunch, type LaunchValues } from "./launch.ts";
 
 export interface UserConfig {
   /** The file, which can be absent. */
   readonly path: string;
+  /** Whether `session start` and `session restart` first update the harnesses that they launch. */
+  readonly autoUpdate: boolean;
   readonly launch: LaunchValues;
   /** Real paths. A listed folder that does not exist is left out. */
   readonly trustedParents: readonly string[];
@@ -101,14 +110,15 @@ function parse(path: string, text: string): UserConfig {
     throw new Error(INVALID_JSON.join("; "));
   }
   const issues = new Issues();
-  const shape = { optional: ["launch", "schema", "trustedParents"], required: [] };
-  let config: UserConfig = { launch: {}, path, trustedParents: [] };
+  const shape = { optional: ["autoUpdate", "launch", "schema", "trustedParents"], required: [] };
+  let config: UserConfig = { autoUpdate: true, launch: {}, path, trustedParents: [] };
   if (checkObject(issues, "", shape, value)) {
-    const { launch, schema = 1, trustedParents = [] } = value;
+    const { autoUpdate = true, launch, schema = 1, trustedParents = [] } = value;
     if (schema !== 1) {
       issues.add("/schema", "must be 1");
     }
     config = {
+      autoUpdate: checkBoolean(issues, "/autoUpdate", autoUpdate) && autoUpdate,
       launch: checkLaunch(issues, launch, "user"),
       path,
       trustedParents: checkParents(issues, trustedParents),
