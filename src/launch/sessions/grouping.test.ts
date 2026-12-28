@@ -572,9 +572,11 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   const { extra, ports, root, run, state, tmuxCalls } = workspace(t, ["codex", "vibe"]);
   const [codex, vibe] = state.roles as [any, any];
   codex.sessions[0].harness = "codex";
-  const proof = { conversation: conversation(1), cwd: vibe.cwd, pid: 8, startTime: "5" };
   const vibeProcess: ProcessInfo = {
-    ...proof,
+    conversation: conversation(1),
+    cwd: vibe.cwd,
+    pid: 8,
+    startTime: "5",
     harness: "vibe",
     mode: "auto",
     remoteRequested: false,
@@ -584,7 +586,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     directory: null,
     reason: "Vibe has no session groups",
   } as const;
-  Object.assign(vibe.sessions[0], { harness: "vibe", frontend: proof });
+  Object.assign(vibe.sessions[0], { harness: "vibe" });
   let directory = codex.cwd;
   let idle = false;
   const writes: string[] = [];

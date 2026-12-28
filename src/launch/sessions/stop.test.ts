@@ -334,17 +334,6 @@ test("a session that never reached its working directory stops too", async (t) =
   assert.equal(report.sessions[0].endedBy, "exit");
 });
 
-test("stop finds a Vibe session by the evidence of its hook, after a reset too", async (t) => {
-  const { frontend, run, state } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
-  assert.equal((await run(start, "--harness", "vibe")).code, 0);
-  const [member] = state.roles[0]!.sessions;
-  member!.conversation = id(5);
-  member!.frontend = { ...member!.frontend!, conversation: id(5) };
-  const { code, report } = await run(stop, "--name", "ada");
-  assert.equal(code, 0, JSON.stringify(report.problems));
-  assert.equal(frontend("ada").running, false);
-});
-
 test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async (t) => {
   const { clock, frontend, run, signals } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   assert.equal((await run(start, "--harness", "pi")).code, 0);

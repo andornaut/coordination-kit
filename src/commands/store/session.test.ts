@@ -332,8 +332,6 @@ describe("session join", () => {
     );
     expect((await stranger("session", "join", "Bad Project")).code).toBe(EXIT_USAGE);
     expect((await stranger("session", "join", KIT, TECH_ADDRESS)).code).toBe(EXIT_USAGE);
-    const hooked = ["session", "join", KIT, "--vibe-hook", "--harness", "codex"];
-    expect((await stranger(...hooked, "--conversation", TECH_CODEX)).code).toBe(EXIT_USAGE);
     const both = cliAt(root, base, {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,

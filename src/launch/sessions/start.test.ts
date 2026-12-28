@@ -384,6 +384,24 @@ test("wakes stay paused when a session is blocked or ends during start", async (
   assert.deepEqual((await run(start, ...CODEX)).report.wakes, { paused: true, resumed: false });
 });
 
+test("a start resumes the conversation that a /clear in a stopped Vibe session started", async (t) => {
+  const { launches, run, state } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "vibe", conversation: id(1) }),
+  ]);
+  const launched = () =>
+    launches().map((argv) =>
+      /VIBE_SESSION_ID=(\S+) vibe --resume (\S+)/u.exec(argv.at(-1)!)?.slice(1),
+    );
+  assert.equal((await run(start, "--harness", "vibe")).code, 0);
+  state.clears = { ada: id(2) };
+  // The running session keeps the ID that its commands have.
+  assert.equal((await run(start, "--harness", "vibe")).code, 0);
+  assert.deepEqual(launched(), [[id(1), id(1)]]);
+  const { code, report } = await run(restart, "--harness", "vibe");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(launched().slice(1), [[id(2), id(2)]]);
+});
+
 for (const harness of ["codex", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {
@@ -637,7 +655,7 @@ test("an occupied title hook reports a problem and keeps the live frontend", asy
 });
 
 test("a launch that is refused or cannot be verified is blocked and not instructed", async (t) => {
-  const { launches, onLaunch, root, run, sent, state } = workspace(t, (dir) => [
+  const { launches, onLaunch, root, run, sent } = workspace(t, (dir) => [
     role("ada", { cwd: join(dir, "ada") }, { conversation: id(1) }),
   ]);
   const cwd = join(root, "ada");
@@ -652,14 +670,6 @@ test("a launch that is refused or cannot be verified is blocked and not instruct
   assert.deepEqual(codes(report), ["session-blocked"]);
   assert.match(report.problems[0].message, /identity is ambiguous/);
   assert.equal(report.sessions[0].startupMessage.state, "not-sent");
-  // Vibe needs the evidence of its hook.
-  state.roles[0]!.sessions[0]!.harness = "vibe";
-  onLaunch(() => (state.roles[0]!.sessions[0]!.frontend = null));
-  const vibe = await run(start, "--harness", "vibe");
-  assert.match(
-    vibe.report.problems[0].message,
-    /Vibe's identity hooks have not verified the session/,
-  );
   assert.deepEqual(sent, []);
 });
 

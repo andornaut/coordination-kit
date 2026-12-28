@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,10 +10,9 @@ import { Store } from "../../store/db.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { takeAll } from "../../store/messages/testMessages.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
-import { COORDINATOR, GAME, storeFixture, TECH_CODEX, withStore } from "../../store/testStore.ts";
+import { storeFollowClears } from "../../store/sessions/rebind.ts";
+import { COORDINATOR, GAME, storeFixture } from "../../store/testStore.ts";
 import { cliAt } from "../../testCli.ts";
-import { sessionCheck } from "../sessionCheck.ts";
-import type { RoleEntry } from "../sessionList.ts";
 
 const ADDRESS = `${GAME}/tech`;
 const VIBE = "00000000-0000-4000-8000-0000000000e1";
@@ -32,31 +32,52 @@ function setup() {
     cliAt(fixture.root, fixture.root, { HOME: fixture.base, PATH: process.env.PATH, ...env })(
       ...args,
     );
-  const read = <T>(fn: (store: Store) => T): T => withStore(fixture.layout, fn);
-  return { ...fixture, read, run };
+  return { ...fixture, run };
 }
 
 describe("Vibe harness core", () => {
-  it("lists a registered Vibe ID but cannot verify it or attribute an unidentified Vibe caller", async () => {
-    const { layout, read, run } = setup();
+  it("acts as its session by the ID that the kit gave it, and refuses a Vibe that the user opened", async () => {
+    const { layout, run } = setup();
+    const env = { COORDINATION_KIT_VIBE_SESSION_ID: VIBE, VIBE_SESSION: "1" };
+    expect((await run(["msg", "list"], env)).json).toMatchObject({ address: ADDRESS });
+    expect((await run(["session", "join"], env)).json).toMatchObject({
+      address: ADDRESS,
+      joined: false,
+      session: { conversation: VIBE, harness: "vibe" },
+    });
     const before = readRegistry(layout);
-    const { roles } = (await run(["session", "list"])).json as { roles: RoleEntry[] };
-    expect(roles.find(({ address }: { address: string }) => address === ADDRESS)).toMatchObject({
-      sessions: [{ conversation: VIBE, harness: "vibe", frontend: null }],
-    });
-    expect(await sessionCheck({}, layout, before, [ADDRESS])).toMatchObject({
-      // No start hook has run for it yet.
-      sessions: [{ conversation: VIBE, exists: false, harness: "vibe", running: false }],
-    });
-    expect((await run(["session", "join", ADDRESS], { VIBE_SESSION: "1" })).err).toContain(
-      "caller-unbound",
-    );
-    expect((await run(["msg", "list"], { VIBE_SESSION: "1" })).err).toContain("caller-unbound");
-    expect(
-      (await run(["msg", "list"], { VIBE_SESSION: "1", CODEX_THREAD_ID: TECH_CODEX })).err,
-    ).toContain("caller-ambiguous");
+    for (const args of [
+      ["session", "join", ADDRESS],
+      ["msg", "list"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { err } = await run(args, { VIBE_SESSION: "1" });
+      expect(err).toContain('"error":"caller-unbound"');
+      expect(err).toContain("run session start ADDRESS --harness vibe");
+    }
     expect(readRegistry(layout)).toEqual(before);
-    expect(read((store) => store.events())).toEqual([]);
+  });
+
+  it("moves only for a launch to the conversation that the last /clear in it started", () => {
+    const { base, layout } = setup();
+    const [next, last] = [1, 2].map((n) => `00000000-0000-4000-8000-0000000001e${n}`);
+    const env = { HOME: base };
+    const clear = (from: string, into: string) => {
+      const directory = join(base, ".vibe", "logs", "session", "unified", from);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, "meta.json"), JSON.stringify({ cleared_into: into }));
+    };
+    const context = { ...TEST_CONTEXT, env, layout };
+    const vibe = () => readRegistry(layout).sessions.find(({ harness }) => harness === "vibe")!;
+    const { name } = vibe();
+    expect(storeFollowClears(context, [name])).toBe(false);
+    clear(VIBE, next!);
+    clear(next!, last!);
+    expect(storeFollowClears(context, [])).toBe(false);
+    expect(vibe().conversation).toBe(VIBE);
+    expect(storeFollowClears(context, [name])).toBe(true);
+    expect(vibe()).toMatchObject({ clearedFrom: [VIBE, next], conversation: last, name });
+    expect(storeFollowClears(context, [name])).toBe(false);
   });
 
   it("keeps messages durable and a role without a running session out of the failure streak", async () => {

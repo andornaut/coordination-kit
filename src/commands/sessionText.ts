@@ -2,12 +2,7 @@
 import { isOneOff, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
 import { counted, nextLine, textOf, titled } from "../core/cli/text.ts";
-import type {
-  JoinOutput,
-  LeadOutput,
-  SessionRemoveOutput,
-  storeVibeEnd,
-} from "../store/sessions/service.ts";
+import type { JoinOutput, LeadOutput, SessionRemoveOutput } from "../store/sessions/service.ts";
 import type { Asked } from "./args.ts";
 import type { MoveOutput } from "./move.ts";
 import type { Entry, RemoveOutput } from "./remove.ts";
@@ -87,12 +82,6 @@ export function leadText({ leads }: Pick<LeadOutput, "leads">): string {
       ];
     }),
   );
-}
-
-export function endText({ address, retired }: ReturnType<typeof storeVibeEnd>): string {
-  return retired
-    ? `Ended the Vibe session of ${address}\n`
-    : `Nothing to end: the conversation is not the active Vibe session of ${address}\n`;
 }
 
 export function sessionListText(

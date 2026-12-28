@@ -62,12 +62,12 @@ export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
  */
 function senderActor(context: StoreServiceContext, registered: Registry, from?: string): Actor {
   if (from === undefined) {
-    return identifyCaller(registered, context.env, context.layout);
+    return identifyCaller(registered, context.env);
   }
   const address = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
-    caller = identifyCaller(registered, context.env, context.layout);
+    caller = identifyCaller(registered, context.env);
   } catch (error) {
     if (!(error instanceof StoreError)) {
       throw error;
@@ -310,7 +310,7 @@ export async function storeMessageList(
   options: { readonly peek?: boolean } = {},
 ): Promise<MessageListOutput> {
   const registered = registry(context);
-  const actor = identifySession(registered, context.env, context.layout);
+  const actor = identifySession(registered, context.env);
   const address = await membersAt(context, registered, actor.address, actor.session);
   return withStore(context, (store) => ({
     ...takeMessages(store, actor, address, options.peek === true),
@@ -372,7 +372,7 @@ export async function storeClose(
   context: StoreServiceContext,
   ids: readonly string[],
 ): Promise<CloseOutput> {
-  const actor = identifyCaller(registry(context), context.env, context.layout);
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, (store) =>
     store.transaction(() => {
       const unique = [...new Set(ids)];

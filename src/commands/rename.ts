@@ -333,7 +333,7 @@ export function authorize(
   roles: readonly string[],
   command?: string,
 ): Actor {
-  const actor = callerIn(registry, context.env, context.layout);
+  const actor = callerIn(registry, context.env);
   const projects = new Set(roles.map((key) => parseAddress(key).project));
   authorizeCaller(
     actor,

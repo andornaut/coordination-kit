@@ -62,7 +62,7 @@ test("sessions are selected by role, project, session name and harness, by defau
   assert.deepEqual(roles({ addresses: ["ada"], harness: "codex" }), ["ada/tech"]);
 });
 
-test("a planned session is unaffected by other sessions, its lead or its Vibe evidence", () => {
+test("a planned session is unaffected by other sessions, its lead or the proof of its process", () => {
   const changed = (change: (tech: FixtureRole) => unknown) => {
     const state = fixture();
     change(state.roles[1]!);
@@ -126,7 +126,7 @@ test("a session launches only when the session check knows its conversation", ()
     decideCodex({ exists: false }),
     /session remove ada\/tech --harness codex, then session start/,
   );
-  // Vibe proves a conversation only while its frontend runs.
+  // Where Vibe saves its conversations cannot be read.
   const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(
     launchDecision(facts({ ...codexFacts, harness: "vibe", exists: null }), vibe, false),

@@ -49,11 +49,11 @@ export interface SessionEntry {
   readonly harness: Harness;
   readonly conversation: string;
   readonly lead: boolean;
-  /** The Claude conversations this one was cleared from with `/clear`, oldest first. */
+  /** The conversations this one was cleared from, oldest first. */
   readonly clearedFrom: readonly string[];
   /** The Codex conversations this one was reset from, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The proof of a running Vibe or Pi session, whose command line does not prove it. */
+  /** The proof of a running Pi session, whose command line does not prove it. */
   readonly frontend: FrontendProof | null;
 }
 
@@ -151,6 +151,11 @@ export interface Coordination {
   ) => Promise<Work & { readonly name: string }>;
   /** Make the session of HARNESS the lead of each of ADDRESSES, or of none. */
   setLead: (roles: readonly string[], harness: Harness) => Promise<readonly LeadChange[]>;
+  /**
+   * Move each of the stopped Vibe sessions NAMES to the conversation that the last `/clear` in it started,
+   * and return whether there was one.
+   */
+  followClears: (names: readonly string[]) => boolean;
   /** Move the Codex session NAME to the conversation that a proven reset started. */
   rebindSession: (reset: { name: string; from: string; to: string }) => Promise<void>;
   /** Store a message to SESSION once for each KEY, and wake the session. */

@@ -43,14 +43,12 @@ export interface SessionRecord {
   readonly conversation: string;
   readonly joinedAt: string;
   /**
-   * The conversations a session was cleared from by proven rebinds (Claude /clear, Vibe clear,
+   * The conversations a session was cleared from by proven rebinds (Claude /clear, Vibe /clear,
    * Pi /new), oldest first, at most LINEAGE_DEPTH. Absent means none.
    */
   readonly clearedFrom?: readonly string[];
   /** Proven Codex reset predecessors, oldest first, at most LINEAGE_DEPTH. */
   readonly codexResetFrom?: readonly string[];
-  /** When the Vibe start hook first ran for this session. Absent until then. */
-  readonly hookedAt?: string;
 }
 
 export interface Registry {
@@ -75,7 +73,7 @@ function checkTimestamp(issues: Issues, at: string, value: unknown): void {
 
 function checkSession(issues: Issues, at: string, value: unknown): value is SessionRecord {
   const shape = {
-    optional: ["clearedFrom", "codexResetFrom", "hookedAt"],
+    optional: ["clearedFrom", "codexResetFrom"],
     required: ["name", "address", "harness", "conversation", "joinedAt"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -90,12 +88,6 @@ function checkSession(issues: Issues, at: string, value: unknown): value is Sess
   checkEnum(issues, `${at}/harness`, HARNESSES, value.harness);
   checkString(issues, `${at}/conversation`, CONVERSATION_ID_PATTERN, value.conversation);
   checkTimestamp(issues, `${at}/joinedAt`, value.joinedAt);
-  if (value.hookedAt !== undefined) {
-    checkTimestamp(issues, `${at}/hookedAt`, value.hookedAt);
-    if (value.harness !== "vibe") {
-      issues.add(`${at}/hookedAt`, "is only for a Vibe session");
-    }
-  }
   for (const field of ["clearedFrom", "codexResetFrom"] as const) {
     const chain = value[field];
     if (chain !== undefined && checkArray(issues, `${at}/${field}`, { unique: true }, chain)) {

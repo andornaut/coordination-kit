@@ -5,14 +5,13 @@ import { join, relative, resolve } from "node:path";
 import { liveFrontend } from "../adapters/shared/connection.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Frontend } from "../adapters/shared/process.ts";
-import { vibeSessionView } from "../adapters/vibe/session.ts";
 import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
 import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { workingDirectory } from "../registry/roleDirectory.ts";
-import type { Harness, Registry, SessionRecord } from "../registry/schema.ts";
+import type { Harness, Registry } from "../registry/schema.ts";
 import { isLead, sessionBase, sessionsAt, withOneOffs } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
 import { ReasonedStoreError } from "../store/types.ts";
@@ -27,23 +26,12 @@ interface ListedSession {
   readonly conversation: string;
   readonly lead: boolean;
   readonly joinedAt: string;
-  /** The conversations a Claude session was cleared from by /clear, oldest first. */
+  /** The conversations a Claude, Pi or Vibe session was cleared from, oldest first. */
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The running frontend process of a Vibe or Pi session; null for other harnesses. */
+  /** The running frontend process of a Pi session; null for other harnesses. */
   readonly frontend: Frontend | null;
-}
-
-function frontendOf(layout: Layout, address: string, session: SessionRecord): Frontend | null {
-  switch (session.harness) {
-    case "vibe":
-      return vibeSessionView(layout, address, session.conversation);
-    case "pi":
-      return liveFrontend(layout, session.name, session.conversation);
-    default:
-      return null;
-  }
 }
 
 export interface RoleEntry {
@@ -160,7 +148,10 @@ export function sessionList(
         clearedFrom: session.clearedFrom ?? [],
         codexResetFrom: session.codexResetFrom ?? [],
         conversation: session.conversation,
-        frontend: frontendOf(layout, key, session),
+        frontend:
+          session.harness === "pi"
+            ? liveFrontend(layout, session.name, session.conversation)
+            : null,
         harness: session.harness,
         joinedAt: session.joinedAt,
         lead: isLead(registry, session),

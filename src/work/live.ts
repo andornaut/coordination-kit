@@ -154,7 +154,7 @@ const worksFor = (at: Target, { address }: Actor): boolean =>
 
 /** The caller, who must be the item's owner unless the caller is the operator. */
 function callerFor(context: WorkContext, at: Target): Actor {
-  const caller = identifyCaller(at.registry, context.env, context.layout);
+  const caller = identifyCaller(at.registry, context.env);
   if (!isOperator(caller) && !worksFor(at, caller)) {
     if (isOneOff(caller.address!)) {
       throw new ReasonedStoreError(
@@ -321,7 +321,7 @@ function taker(
   readonly actor: Actor;
   readonly session: Taker;
 } {
-  const actor = identifyCaller(at.registry, context.env, context.layout);
+  const actor = identifyCaller(at.registry, context.env);
   if (harness === undefined && !isOperator(actor)) {
     const { session } = callerFor(context, at) as SessionActor;
     return { actor, session: sessionNamed(at.registry, session)! };
@@ -395,7 +395,7 @@ export async function workStartAddress(
       `${at.ref.id} is the name of a one-off task, so it can be no address; use work take`,
     );
   }
-  const actor = identifyCaller(at.registry, context.env, context.layout);
+  const actor = identifyCaller(at.registry, context.env);
   authorizeGiver(context, at, actor);
   requireStatus(at, OPEN_STATUSES, "work-not-open");
   const record = await withStore(context, (store) => readWorkRecord(store, at.ref), {

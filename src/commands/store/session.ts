@@ -1,6 +1,5 @@
-// `session join`, `session remove`, `session lead` and `session end`. A refusal prints one stderr
+// `session join`, `session remove` and `session lead`. A refusal prints one stderr
 // line and exits 3, a transient failure exits 1 and a usage error exits 2.
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { parseAddress, resolveTargetList } from "../../core/address.ts";
@@ -14,18 +13,10 @@ import {
   storeLead,
   storeRecordJoin,
   storeSessionRemove,
-  storeVibeEnd,
-  storeVibeJoin,
 } from "../../store/sessions/service.ts";
 import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
 import { launchSessions } from "../launch/coordination.ts";
-import {
-  endText,
-  joinText,
-  leadText,
-  type SessionJoinOutput,
-  sessionRemoveText,
-} from "../sessionText.ts";
+import { joinText, leadText, type SessionJoinOutput, sessionRemoveText } from "../sessionText.ts";
 import { lastingEntry } from "../setup/pin.ts";
 import { joinInstructions } from "../workInstructions.ts";
 import { storeVerb } from "./context.ts";
@@ -33,7 +24,6 @@ import { storeVerb } from "./context.ts";
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
   harness: { type: "string" },
-  "vibe-hook": { type: "boolean" },
 } as const;
 
 /**
@@ -66,14 +56,10 @@ export const sessionJoin: Handler = storeVerb(
   "session join",
   JOIN_OPTIONS,
   async (context, values, [address]): Promise<SessionJoinOutput> => {
-    const vibeHook = values["vibe-hook"] === true;
     const harness = text(values, "harness");
     const conversation = text(values, "conversation");
     if ((harness === undefined) !== (conversation === undefined)) {
       throw new Usage("--harness and --conversation go together");
-    }
-    if (vibeHook && (address === undefined || harness !== undefined)) {
-      throw new Usage("--vibe-hook needs ADDRESS without other options");
     }
     if (harness !== undefined) {
       if (address === undefined) {
@@ -90,9 +76,7 @@ export const sessionJoin: Handler = storeVerb(
       );
     }
     const request = { version: VERSION, ...(address === undefined ? {} : { address }) };
-    const joined = vibeHook
-      ? await storeVibeJoin(context, { ...request, address: address! }, hookInput())
-      : await storeJoin(context, request);
+    const joined = await storeJoin(context, request);
     const { entry, layout } = context;
     const lasting = lastingEntry(layout.root, entry);
     return {
@@ -136,22 +120,4 @@ export const sessionLead: Handler = storeVerb(
   },
   leadText,
   ["ADDRESS..."],
-);
-
-/** Read native hook JSON. A malformed startup still reaches the marker invalidation path. */
-function hookInput(): unknown {
-  try {
-    return JSON.parse(readFileSync(0, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-/** `session end ADDRESS`: the Vibe end hook. */
-export const sessionEnd: Handler = storeVerb(
-  "session end",
-  {},
-  (context, _values, [address]) => storeVibeEnd(context, address!, hookInput()),
-  endText,
-  ["ADDRESS"],
 );

@@ -8,7 +8,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitAddress, unknownAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { roleInstructions } from "../core/configuration/instructions.ts";
@@ -176,26 +175,20 @@ async function collapseRole(
     : withUnchangedConfig(layout, configBytes, (_raw, lock) =>
         removeSessions(context, registry, sessions, leaves, lock),
       ).removed;
-  // The marker lock comes first, as in the hooks, which join under it.
-  const output = await withVibeMarkers(layout, (renameMarkers) =>
-    renameNames(context, {
-      applied() {
-        renameMarkers(remaining, project);
-      },
-      caller,
-      config: (raw) => withSettings(raw, project, { defaultRole: undefined, roles: undefined }),
-      dropped: [role],
-      plan(store) {
-        if (!resumed) {
-          if (writtenRegistry(layout)?.sessions.some((session) => leaves(session.address))) {
-            throw new StoreError("registry-conflict");
-          }
-          recordRemoval(store, actor, address, remaining);
+  const output = await renameNames(context, {
+    caller,
+    config: (raw) => withSettings(raw, project, { defaultRole: undefined, roles: undefined }),
+    dropped: [role],
+    plan(store) {
+      if (!resumed) {
+        if (writtenRegistry(layout)?.sessions.some((session) => leaves(session.address))) {
+          throw new StoreError("registry-conflict");
         }
-        return { ...step, keepSessions: true, project, resumed, roles: [step] };
-      },
-    }),
-  );
+        recordRemoval(store, actor, address, remaining);
+      }
+      return { ...step, keepSessions: true, project, resumed, roles: [step] };
+    },
+  });
   return {
     ...base,
     commit: output.commit,
@@ -254,7 +247,7 @@ async function removeRole(
   const configBytes = readFileSync(layout.configFile);
   const registry = writtenRegistry(layout);
   const caller = (current: Registry | undefined) => {
-    const actor = callerIn(current, context.env, layout);
+    const actor = callerIn(current, context.env);
     rootCaller(layout, actor);
     return actor;
   };

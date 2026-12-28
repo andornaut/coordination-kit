@@ -1,12 +1,13 @@
-// Moving a session to another conversation: after a Codex reset and after `/new` in Pi.
+// Moving a session to another conversation: after a Codex reset, `/new` in Pi and `/clear` in Vibe.
 import { realpathSync } from "node:fs";
 
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";
 import { readConnection } from "../../adapters/shared/connection.ts";
 import type { Frontend } from "../../adapters/shared/process.ts";
+import { vibeClears } from "../../adapters/vibe/session.ts";
 import { unknownSession } from "../../core/address.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
-import type { Registry, SessionRecord } from "../../registry/schema.ts";
+import { LINEAGE_DEPTH, type Registry, type SessionRecord } from "../../registry/schema.ts";
 import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
@@ -108,11 +109,11 @@ export async function storeSessionRebind(context: StoreServiceContext, request: 
   if (record.harness !== "codex") {
     throw new StoreError("rebind-not-codex");
   }
-  const caller = identifyCaller(registered, context.env, context.layout);
+  const caller = identifyCaller(registered, context.env);
   if (
     !isOperator(caller) &&
     ((caller as SessionActor).session !== name ||
-      sessionOf(context.env, context.layout)?.conversation !== record.conversation)
+      sessionOf(context.env)?.conversation !== record.conversation)
   ) {
     throw new StoreError("owner-mismatch");
   }
@@ -239,4 +240,36 @@ export async function storeFrontendRebind(
       }
     }
   }
+}
+
+/**
+ * Move each of the stopped Vibe sessions `names` to the conversation that the last `/clear` in it
+ * started, unless a session has that one; returns whether any moved. While a session runs, its commands have
+ * the ID that it started with, so it moves only for its next launch.
+ */
+export function storeFollowClears(context: StoreServiceContext, names: readonly string[]): boolean {
+  const registered = registry(context);
+  const moves = registered.sessions
+    .filter(({ harness, name }) => harness === "vibe" && names.includes(name))
+    .map(({ conversation, name }) => ({
+      from: conversation,
+      name,
+      started: vibeClears(context.env, conversation, LINEAGE_DEPTH),
+    }))
+    .filter(
+      ({ started }) =>
+        started.length > 0 &&
+        sessionWithConversation(registered, "vibe", started.at(-1)!) === undefined,
+    );
+  if (moves.length > 0) {
+    writeRegistry(context, registered, (draft) => {
+      for (const { from, name, started } of moves) {
+        moveSession(draft, name, started.at(-1)!, {
+          field: "clearedFrom",
+          from: [from, ...started.slice(0, -1)],
+        });
+      }
+    });
+  }
+  return moves.length > 0;
 }

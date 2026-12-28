@@ -1,5 +1,6 @@
 // Who sends a message: the calling session, also one of another workspace or without a role, or the
 // operator.
+import { withoutCaller } from "../../adapters/shared/caller.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { currentWorkspace } from "../../core/cli/root.ts";
 import { workspaceRoots } from "../../core/configuration/findWorkspace.ts";
@@ -7,12 +8,7 @@ import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { registry } from "../../store/context.ts";
 import type { Origin } from "../../store/messages/messages.ts";
 import { storeSend } from "../../store/messages/service.ts";
-import {
-  identifyCaller,
-  type SessionActor,
-  sessionOf,
-  withoutSession,
-} from "../../store/sessions/identity.ts";
+import { identifyCaller, type SessionActor, sessionOf } from "../../store/sessions/identity.ts";
 import { systemClock } from "../args.ts";
 import { storeContext } from "./context.ts";
 
@@ -46,19 +42,15 @@ function* callerLayouts(io: Io, own: Layout | null): Generator<Layout> {
  */
 export function origin(io: Io, own: Layout | null): Origin | "operator" {
   try {
-    if (sessionOf(io.env, own ?? undefined) === null) {
+    if (sessionOf(io.env) === null) {
       return "operator";
     }
   } catch {
-    // Two session variables, or a Vibe session that this root does not have.
+    // Two session variables, or a Vibe that the kit did not start.
   }
   for (const layout of callerLayouts(io, own)) {
     try {
-      const actor = identifyCaller(
-        registry({ clock: systemClock, env: io.env, layout }),
-        io.env,
-        layout,
-      );
+      const actor = identifyCaller(registry({ clock: systemClock, env: io.env, layout }), io.env);
       return {
         address: actor.address!,
         root: layout.root,
@@ -92,5 +84,5 @@ export async function sendAsCaller(
   };
   await (isMember(from, context.layout)
     ? storeSend(context, request)
-    : storeSend({ ...context, env: withoutSession(io.env) }, { ...request, elsewhere: from }));
+    : storeSend({ ...context, env: withoutCaller(io.env) }, { ...request, elsewhere: from }));
 }

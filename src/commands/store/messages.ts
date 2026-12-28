@@ -5,6 +5,7 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
 import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
@@ -34,7 +35,6 @@ import {
   storePeekMessage,
   storeSend,
 } from "../../store/messages/service.ts";
-import { withoutSession } from "../../store/sessions/identity.ts";
 import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "../../store/types.ts";
 import { openWorkTarget } from "../../work/live.ts";
 import {
@@ -262,7 +262,7 @@ function workspaceContext(io: Parameters<Handler>[0], layout: Layout): StoreServ
   );
   return {
     clock: systemClock,
-    env: withoutSession(io.env),
+    env: withoutCaller(io.env),
     layout,
     ...(existsSync(entry) ? { entry } : io.entry === undefined ? {} : { entry: io.entry }),
   };
@@ -356,7 +356,7 @@ export const msgSend: Handler = async (io, root, args) => {
       }
       // The refusal came before anything was stored.
       result = await storeSend(
-        { ...context, env: withoutSession(io.env) },
+        { ...context, env: withoutCaller(io.env) },
         { ...send, elsewhere: origin(io, own) },
       );
     }

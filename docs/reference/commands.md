@@ -27,7 +27,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | [`session join`](#session-join), [`remove`](#session-remove)                                            | Register a session at an address, or remove it                     |
 | [`session list`](#session-list)                                                                         | Show the registered sessions                                       |
 | [`session lead`](#session-lead)                                                                         | Changes which harness leads                                        |
-| [`session end`](#session-end), [`observe`](#session-observe)                                            | Run by hooks                                                       |
+| [`session observe`](#session-observe)                                                                   | Run by a hook                                                      |
 | [`msg send`](#msg-send), [`list`](#msg-list), [`show`](#msg-show)                                       | Send and read messages                                             |
 | [`msg close`](#msg-close), [`history`](#msg-history)                                                    | Close messages and list their events                               |
 | [`question open`](#question-open), [`answer`](#question-answer)                                         | Record a question to the user, and its answer                      |
@@ -129,7 +129,7 @@ that was called runs itself, because it [upgrades](#upgrade) the root, and the [
 
 The caller is the calling session in the [registry](registry.md): the session whose harness and
 conversation are `CLAUDE_CODE_SESSION_ID` on Claude, `CODEX_THREAD_ID` on Codex, `PI_SESSION_ID`
-on Pi or `PI_ROAM_SESSION_ID` on Pi Roam. It acts for its address. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
+on Pi, `PI_ROAM_SESSION_ID` on Pi Roam or `COORDINATION_KIT_VIBE_SESSION_ID` on Vibe. It acts for its address. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
 spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` (default
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
@@ -142,16 +142,24 @@ identity `coordination-kit/operator`. No command but `msg send`, with `--from`, 
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
   With two session variables
-  set, the caller is `caller-ambiguous`.
+  set, the caller is `caller-ambiguous`, except in Vibe's shell.
   `msg send` accepts both, as a [session without a role](messages.md#sessions-without-a-role).
 - Read-only commands need no identity.
 
-Pi gives each command of its bash tool `PI_SESSION_ID`; the Coordination Kit plugin gives each
-command of a Pi Roam session's bash tool `PI_ROAM_SESSION_ID`.
+Pi gives each command of its bash tool `PI_SESSION_ID`, and the kit's extension gives it to every other program
+that Pi starts. The kit's plugin gives `PI_ROAM_SESSION_ID` to every program that a Pi Roam session or a
+subagent of it starts.
 
-`VIBE_SESSION=1` identifies the Vibe harness only. A Vibe caller needs an active
-marker matching its live `vibe-rs` ancestor, conversation, address and checkout. Unverified callers
-are `caller-unbound`; a simultaneous session ID of another harness is `caller-ambiguous`. A wake whose
+Vibe sets only `VIBE_SESSION=1` in its shell, which names no session, and passes on its own environment. There the
+caller is the first of these that is set:
+
+1. the Claude or Codex session that runs in that shell; with both, the caller is `caller-ambiguous`;
+2. the Vibe session, by the ID that `session start` gave it, which it keeps after `/clear`;
+3. the Pi Roam session, or else the Pi session, whose model Vibe runs.
+
+Without any the caller is `caller-unbound`, and the `reason` says to start Vibe with `session start`.
+
+A wake whose
 target is a Vibe session, or a Claude session without a connection to the wake service, is `refused` with
 `manual-list-required` when the other guards clear. Pending messages
 stay open.
@@ -315,7 +323,7 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   least four digits. Their front matter, between `---` lines, has the line `status: VALUE`, and `done` is the
   value of finished work.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
-  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
   `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.
 
 New fields, commands, options and refusal codes do not change the number.
@@ -568,8 +576,7 @@ settle}`, for the operator to settle afterwards:
 coordination-kit role add PROJECT/NEW
 ```
 
-Adds a role to a configured project, also one in use: its sessions keep running and keep their names,
-and the markers of its Vibe sessions follow the rename.
+Adds a role to a configured project, also one in use: its sessions keep running and keep their names.
 
 - A project with several roles gets `NEW` appended to its `roles`.
 - The unnamed role of a project without `roles` takes the name it had before [`role remove`](#role-remove) left it alone,
@@ -756,8 +763,8 @@ The lead is the session that joined first, unless [`session lead`](#session-lead
 resumes the conversation.
 
 A session runs when the process that holds its [connection](messages.md#connection-file) lives (Claude, Pi
-and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
-(Vibe). The app server keeps the thread of an ended session loaded, so a Codex session that
+and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or a Vibe
+process whose command line opened its conversation lives. The app server keeps the thread of an ended session loaded, so a Codex session that
 [`session stop`](#session-stop) ended counts as stopped until its next `session start` or `session join`. So does a Pi Roam session that it ended,
 until the server says that the user restored it or, when the server cannot be asked, its connection lasts 10 seconds. For launch and `status` observation, a Pi Roam session's socket `list` state takes
 precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
@@ -774,7 +781,6 @@ The kit checks this only when it is needed.
 ```text
 coordination-kit session join [ADDRESS]
 coordination-kit session join ADDRESS --harness claude|codex|pi|pi-roam|vibe --conversation ID
-coordination-kit session join ADDRESS --vibe-hook
 ```
 
 Adds the calling session to an address, or resumes its membership without one, then records
@@ -818,13 +824,6 @@ the rules, for a session that `session start` joined or whose context was compac
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
-Vibe's main `session_start` hook runs `session join ADDRESS --vibe-hook` with its JSON on stdin; `PROJECT`
-as `ADDRESS` is the project's default role. The
-hook must identify a root session, the exact configured checkout and a live `vibe-rs` ancestor.
-A verified `/clear` from the same process moves the session to the new conversation, with
-`cleared`. Only a successful join writes a new marker. A second live active marker for the same
-conversation blocks identity until the ambiguity clears.
-
 ### session remove
 
 ```text
@@ -840,18 +839,6 @@ may name itself or a [one-off session](#one-off-tasks); naming another needs the
 project at `.` (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
-
-### session end
-
-```text
-coordination-kit session end ADDRESS
-```
-
-Vibe's main `session_end` hook passes its JSON on stdin; `PROJECT` as `ADDRESS` is the project's default role.
-Coordination Kit marks the matching
-process, address and conversation marker inactive, keeping it for a later clear. A delayed end for
-another conversation has no effect. The JSON is `{schema: 2, address, conversation, retired}`, with
-`retired` true only when an active marker changed.
 
 ### session list
 
@@ -891,8 +878,7 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
   revision 0 with no sessions.
 - `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
-  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Vibe session
-  exactly one live active marker matching it, for a Pi session the Pi process that its connection
+  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Pi session the Pi process that its connection
   recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
@@ -1021,8 +1007,7 @@ refused with `trust-unused`. Vibe and Pi Roam ask nothing.
 
 Each launched Claude pane is watched for up to 60 seconds. The kit confirms Claude's development-channels
 warning when it names exactly the `coordination-kit` server; any other prompt blocks the session until the
-user answers it. A Pi session must prove itself within 30 seconds, and a Vibe session through its
-[hook](../guides/run-sessions.md#configure-vibes-identity-hooks).
+user answers it. A Pi session must prove itself within 30 seconds.
 
 ### One-off tasks
 

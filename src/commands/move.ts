@@ -556,7 +556,7 @@ export async function moveProjects(
     throw new StoreError("move-same-workspace");
   }
   // As `project add`: the operator or a session of the receiving root's project.
-  const actor = callerIn(writtenRegistry(target), context.env, target);
+  const actor = callerIn(writtenRegistry(target), context.env);
   rootCaller(target, actor);
   return withStore(from, (store) =>
     withStore(context, async (targetStore) => {

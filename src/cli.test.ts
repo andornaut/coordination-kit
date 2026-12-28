@@ -46,7 +46,7 @@ describe("dispatcher", () => {
     // The commands that a harness runs are listed apart from the topics.
     expect(help.out).toContain(
       "Run by harnesses and the shell, not by hand:\n" +
-        "  session observe, session end, wake next, harness extension, completion suggest",
+        "  session observe, wake next, harness extension, completion suggest",
     );
     const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect([...listed, "harness"].sort()).toEqual([...new Set(expected)].sort());

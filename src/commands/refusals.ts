@@ -5,8 +5,6 @@ export const REASONS: Readonly<Record<string, string>> = {
   "body-secret": "the text has the shape of a secret; leave the value out",
   "body-too-large": "the body is over 1 MiB",
   "caller-ambiguous": "the environment has the session variables of two harnesses; unset one",
-  "caller-bound":
-    "this Vibe process already runs a session at another address; start Vibe anew for this one",
   "config-conflict": "coordination-kit.json changed during the command; run it again",
   "empty-body": "the body is empty",
   "forge-cli-unavailable": "install gh, the GitHub CLI, or put it on PATH",

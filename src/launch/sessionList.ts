@@ -135,9 +135,8 @@ export function launchDecision(
         `Run session remove ${sessionArgs({ address, harness })}, then session start to create another session`,
     };
   }
-  // Vibe proves a conversation only while its frontend runs, so an unknown one resumes. Pi resumes
-  // or creates one by the same option, and Pi Roam's server reports a missing one when it is
-  // observed.
+  // Vibe's then resumes. Pi resumes or creates one by the same option, and Pi Roam's server reports a
+  // missing one when it is observed.
   if (entry.exists === null && (harness === "claude" || harness === "codex")) {
     return { reason: `Whether conversation ${conversation} exists is unknown` };
   }

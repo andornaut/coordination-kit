@@ -741,6 +741,16 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
   return { before, created, directoriesOf, existing, harnesses, lacking, roles, select };
 }
 
+/** As startPlan, once each stopped Vibe session has the conversation that its last `/clear` started. */
+function clearedPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequest) {
+  const found = startPlan(ports, settings, request);
+  const names = found.existing.filter(({ harness }) => harness === "vibe").map(({ name }) => name);
+  const stopped = observeSessions(found.before, settings, ports, names).filter(isStopped);
+  return ports.coordination.followClears(stopped.map(({ name }) => name))
+    ? startPlan(ports, settings, request)
+    : found;
+}
+
 /**
  * As runStart, under the lifecycle lock of the caller. It is also the recovery after a crash, so it
  * relies on no record of an earlier process.
@@ -756,7 +766,7 @@ export async function startSessions(
   // Only a start of the whole workspace manages the runner.
   const whole = !request.addresses.length && !request.names.length;
   // Read under the lock, so that two starts do not both add a session.
-  const { before, created, directoriesOf, harnesses, lacking, roles, select } = startPlan(
+  const { before, created, directoriesOf, harnesses, lacking, roles, select } = clearedPlan(
     ports,
     settings,
     request,

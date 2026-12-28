@@ -208,7 +208,7 @@ export async function removeProject(
   if (!configured && sessions.length === 0) {
     throw projectUnknown(project);
   }
-  rootCaller(layout, callerIn(registry, context.env, layout));
+  rootCaller(layout, callerIn(registry, context.env));
   const roles = configured
     ? projectAddresses(layout.config, project)
     : [...new Set(sessions.map(({ address }) => address))].sort();

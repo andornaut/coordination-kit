@@ -173,8 +173,8 @@ export function workspace(
     } else {
       frontends[at] = frontend;
     }
-    if (found.harness === "vibe" || found.harness === "pi") {
-      // The Vibe hook or the Pi extension records the session.
+    if (found.harness === "pi") {
+      // The Pi extension records the session.
       const conversation = found.conversation ?? argv[argv.indexOf("--session-id") + 1];
       const member = state.roles
         .flatMap(({ sessions }) => sessions)

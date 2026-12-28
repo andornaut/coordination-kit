@@ -1,6 +1,6 @@
 // A process generation: its ID with its start time, so a reused ID reads as another process. Linux
 // gives that time in clock ticks since boot and macOS in seconds since 1970.
-import { readFileSync, readlinkSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 import { macDirectories, type MacProcess, macProcesses } from "./macProcess.ts";
 
@@ -64,24 +64,31 @@ export function processIdentity(pid: number): ProcessIdentity | null {
   return isMac ? macIdentity(macProcesses(pid)[0]) : linuxIdentity(pid);
 }
 
-/** The process `pid` and its ancestors, up to the first that cannot be read. */
-export function processAncestry(pid: number): ProcessIdentity[] {
-  // One run of ps gives them all.
-  const table = isMac ? macProcesses() : null;
-  const found: ProcessIdentity[] = [];
-  let next = pid;
-  while (next > 0 && !found.some((known) => known.pid === next)) {
-    const identity =
-      table === null
-        ? linuxIdentity(next)
-        : macIdentity(table.find(({ pid: own }) => own === next));
-    if (identity === null) {
-      break;
-    }
-    found.push(identity);
-    next = identity.parent;
+/** The command line of each process that goes by `name`. */
+export function commandLines(name: string): string[][] {
+  if (isMac) {
+    return macProcesses()
+      .filter((found) => macIdentity(found)?.comm === name)
+      .map(({ argv }) => argv);
   }
-  return found;
+  return readdirSync("/proc")
+    .filter((entry) => /^\d+$/u.test(entry) && linuxIdentity(Number(entry))?.comm === name)
+    .flatMap((pid) => {
+      try {
+        return [readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean)];
+      } catch {
+        // It ended meanwhile.
+        return [];
+      }
+    });
+}
+
+/** The value of `option` in `argv`, given as `OPTION VALUE` or `OPTION=VALUE`. */
+export function optionValue(argv: readonly string[], option: string): string | undefined {
+  const index = argv.indexOf(option);
+  return index >= 0
+    ? argv[index + 1]
+    : argv.find((value) => value.startsWith(`${option}=`))?.slice(option.length + 1);
 }
 
 /** The working directory of the process `pid`. Throws when it cannot be read. */

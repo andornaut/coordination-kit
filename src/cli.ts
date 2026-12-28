@@ -40,7 +40,7 @@ import {
   questionList,
   questionOpen,
 } from "./commands/store/questions.ts";
-import { sessionEnd, sessionJoin, sessionLead, sessionRemove } from "./commands/store/session.ts";
+import { sessionJoin, sessionLead, sessionRemove } from "./commands/store/session.ts";
 import { summaryClose, summaryStart } from "./commands/summary.ts";
 import { wakePause, wakeResume } from "./commands/wake.ts";
 import {
@@ -182,7 +182,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "service run": serviceRun,
   "service show": serviceShow,
   "service unit": serviceUnit,
-  "session end": sessionEnd,
   "session instruct": sessionInstruct,
   "session join": sessionJoin,
   "session lead": sessionLead,

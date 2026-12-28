@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { CALLER_VARIABLES, CONVERSATION_VARIABLES } from "../../adapters/shared/caller.ts";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
@@ -178,7 +178,7 @@ function launchCommand(session: Session, socket: string, root: string): string {
       codex: [`CODEX_CONTROL_SOCKET=${socket}`],
       vibe: [
         `COORDINATION_KIT_WORKSPACE=${root}`,
-        `COORDINATION_KIT_VIBE_ADDRESS=${session.address}`,
+        `${CONVERSATION_VARIABLES.vibe}=${session.conversation}`,
       ],
       pi: [`COORDINATION_KIT_WORKSPACE=${root}`],
       "pi-roam": [],
@@ -186,7 +186,7 @@ function launchCommand(session: Session, socket: string, root: string): string {
   ];
   const launch = ["env", ...launchEnv, ...launchArgs(session, socket)].map(shellWord).join(" ");
   // The pane is marked before the launcher gets its ID, so that a start that is cut off leaves no
-  // pane whose owner is unknown, and Vibe's session_start hook can verify the owner.
+  // pane whose owner is unknown.
   const markers = Object.entries(paneMarkers(session)).map(
     ([key, value]) =>
       `tmux set-option -p -t "$TMUX_PANE" ${shellWord(`@${key}`)} ${shellWord(String(value))}`,

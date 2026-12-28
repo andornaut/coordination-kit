@@ -377,18 +377,13 @@ reuses the latest start of the session. Questions keep their original native pro
 
 ### Vibe harness
 
-Mistral Vibe sessions use the same registry, work and message records. The native startup hook records one
-marker per live Vibe TUI PID in `.coordination-kit/vibe-sessions/<pid>.json` with schema 2,
-`pid`, `startTime` (decimal string), `conversation`, `cwd`, `address` and `active` (Boolean).
-Ordinary calls verify the live ancestor and checkout. Markers are published after a successful
-join; inactive markers retain successful predecessors but convey no authority. A conversation must
-identify exactly one live active marker throughout caller verification. A wake whose target is a
+Mistral Vibe sessions use the same registry, work and message records. A wake whose target is a
 Vibe session records `wake.refused` with `manual-list-required`. This expected guard does not
 count toward the wake failure streak. There is no native delivery attempt.
 
 ### Pi and Pi Roam harnesses
 
-Pi and Pi Roam sessions use the same registry, work and message records, and keep no markers. Their
+Pi and Pi Roam sessions use the same registry, work and message records. Their
 wakes are [wake files](messages.md#wake-files) that [their connections](messages.md#pi-and-pi-roam)
 to the wake service announce. A Pi session's [connection file](messages.md#connection-file) records the Pi process, which
 proves a `/new` rebind. Its `session.started` event has the key `session.started:rebind:TO`

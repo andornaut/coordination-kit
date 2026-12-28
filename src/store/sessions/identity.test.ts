@@ -18,12 +18,12 @@ describe("identifyCaller", () => {
   it("is the session whose harness and conversation are the calling session's", () => {
     const { layout } = storeFixture();
     const roles = readRegistry(layout);
-    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout)).toEqual({
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: TECH })).toEqual({
       conversation: TECH,
       address: "archies-dog-walks/tech",
       session: "archie-tech",
     });
-    expect(identifyCaller(roles, { CODEX_THREAD_ID: ART }, layout)).toEqual({
+    expect(identifyCaller(roles, { CODEX_THREAD_ID: ART })).toEqual({
       conversation: ART,
       address: "archies-dog-walks/art",
       session: "archie-art",
@@ -31,11 +31,7 @@ describe("identifyCaller", () => {
     // Both variables set is ambiguous, whether or not each names a session.
     for (const codex of [TECH_CODEX, ART]) {
       expect(() =>
-        identifyCaller(
-          roles,
-          { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex },
-          layout,
-        ),
+        identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex }),
       ).toThrow("caller-ambiguous");
     }
   });
@@ -43,15 +39,13 @@ describe("identifyCaller", () => {
   it("is the operator without a session and refuses an unbound session", () => {
     const { layout } = storeFixture();
     const roles = readRegistry(layout);
-    expect(identifyCaller(roles, {}, layout)).toEqual(OPERATOR_ACTOR);
-    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" }, layout)).toEqual(OPERATOR_ACTOR);
-    expect(isOperator(identifyCaller(roles, {}, layout))).toBe(true);
+    expect(identifyCaller(roles, {})).toEqual(OPERATOR_ACTOR);
+    expect(identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: "" })).toEqual(OPERATOR_ACTOR);
+    expect(isOperator(identifyCaller(roles, {}))).toBe(true);
     // A conversation names a session only on its own harness: Art's is a Codex thread.
-    expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART }, layout)).toThrow(
-      "caller-unbound",
-    );
-    expect(() => identifySession(roles, {}, layout)).toThrow("session-required");
-    expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }, layout).address).toBe(
+    expect(() => identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: ART })).toThrow("caller-unbound");
+    expect(() => identifySession(roles, {})).toThrow("session-required");
+    expect(identifySession(roles, { CLAUDE_CODE_SESSION_ID: TECH }).address).toBe(
       "archies-dog-walks/tech",
     );
   });
@@ -66,6 +60,41 @@ describe("sessionOf for Pi", () => {
     expect(() => sessionOf({ PI_ROAM_SESSION_ID: PI, PI_SESSION_ID: PI })).toThrow(
       "caller-ambiguous",
     );
+  });
+});
+
+describe("sessionOf in Vibe's shell", () => {
+  const VIBE = { COORDINATION_KIT_VIBE_SESSION_ID: "vibe", VIBE_SESSION: "1" };
+  const MODEL_OF = { PI_ROAM_SESSION_ID: "roam", PI_SESSION_ID: "pi", VIBE_SESSION: "1" };
+
+  it.each([
+    ["the Vibe that the kit started", { ...MODEL_OF, ...VIBE }, "vibe"],
+    [
+      "the Vibe that the kit started, without Vibe's own variable",
+      { ...MODEL_OF, ...VIBE, VIBE_SESSION: "" },
+      "vibe",
+    ],
+    ["Pi Roam, whose model Vibe runs", MODEL_OF, "pi-roam"],
+    ["Pi, whose model Vibe runs", { ...MODEL_OF, PI_ROAM_SESSION_ID: "" }, "pi"],
+    [
+      "Claude, which Vibe's shell runs",
+      { ...MODEL_OF, ...VIBE, CLAUDE_CODE_SESSION_ID: "claude" },
+      "claude",
+    ],
+    ["Codex, which Vibe's shell runs", { ...MODEL_OF, ...VIBE, CODEX_THREAD_ID: "codex" }, "codex"],
+  ])("is %s", (_case, env, harness) => {
+    expect(sessionOf(env)).toEqual({ conversation: harness.replace("pi-", ""), harness });
+  });
+
+  it("refuses a Vibe without an ID and says what to do, and two harnesses in the shell", () => {
+    expect(() => sessionOf({ VIBE_SESSION: "1" })).toThrow(
+      expect.objectContaining({
+        code: "caller-unbound",
+        reason: expect.stringContaining("session start ADDRESS --harness vibe") as string,
+      }),
+    );
+    const both = { ...VIBE, CLAUDE_CODE_SESSION_ID: "claude", CODEX_THREAD_ID: "codex" };
+    expect(() => sessionOf(both)).toThrow("caller-ambiguous");
   });
 });
 
@@ -91,16 +120,14 @@ describe("identifyCaller for a Codex child thread", () => {
   it("acts as the session of its parent's Codex conversation", () => {
     const { layout } = storeFixture();
     const roles = readRegistry(layout);
-    expect(
-      identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD }, layout),
-    ).toEqual({
+    expect(identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD })).toEqual({
       conversation: ART,
       address: "archies-dog-walks/art",
       session: "archie-art",
     });
     // No Codex session has the coordinator's Claude conversation.
     expect(() =>
-      identifyCaller(roles, { CODEX_HOME: codexHome(COORDINATOR), CODEX_THREAD_ID: CHILD }, layout),
+      identifyCaller(roles, { CODEX_HOME: codexHome(COORDINATOR), CODEX_THREAD_ID: CHILD }),
     ).toThrow("caller-unbound");
   });
 });

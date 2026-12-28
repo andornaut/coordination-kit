@@ -80,6 +80,8 @@ export interface FixtureState {
   failures?: Record<string, "codex-socket-unavailable" | "conversation-missing">;
   /** The work items of a session, by name. */
   work?: Record<string, Work>;
+  /** The conversation that a `/clear` in the Vibe session started, by name. */
+  clears?: Record<string, string>;
   /** What becomes of a message, by default stored with an accepted wake. */
   send?: (message: Message) => Partial<StoredMessage> | undefined;
   /** How many one-off tasks got an address. */
@@ -121,6 +123,17 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
   const given = new Set<string>();
   const roleAt = (address: string) => state.roles.find((entry) => entry.address === address)!;
   const coordination: Coordination = {
+    followClears: (names) => {
+      const cleared = state.roles
+        .flatMap(({ sessions }) => sessions)
+        .filter(({ name }) => names.includes(name) && state.clears?.[name] !== undefined);
+      for (const found of cleared) {
+        found.clearedFrom = [found.conversation];
+        found.conversation = state.clears![found.name]!;
+        delete state.clears![found.name];
+      }
+      return cleared.length > 0;
+    },
     sessionList: () => ({
       revision: state.revision,
       root: state.root,

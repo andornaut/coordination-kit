@@ -73,7 +73,7 @@ export async function storeQuestionOpen(
   },
 ): Promise<QuestionOutput> {
   const registered = registry(context);
-  const actor = identifySession(registered, context.env, context.layout);
+  const actor = identifySession(registered, context.env);
   const harness = sessionNamed(registered, actor.session)!.harness;
   const { work, ...question } = request;
   const input = {
@@ -118,7 +118,7 @@ export function storeQuestionAnswer(
   id: string,
   request: { readonly text: string; readonly work?: WorkItem },
 ): Promise<AnswerOutput> {
-  const actor = identifyCaller(registry(context), context.env, context.layout);
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, async (store) => {
     // An unknown question is refused by the answer itself.
     const owner = questionOwner(store, id);
@@ -170,7 +170,7 @@ export async function storeQuestionCancel(
   id: string,
   reason: string,
 ): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
-  const actor = identifyCaller(registry(context), context.env, context.layout);
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, async (store) => {
     const result = cancelQuestion(store, actor, id, reason);
     return {

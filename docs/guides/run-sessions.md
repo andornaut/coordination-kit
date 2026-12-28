@@ -71,49 +71,22 @@ In Codex, `/new` can ask where to run and start the conversation in a new worktr
 `status` says that the pane shows another conversation. `coordination-kit session restart ADDRESS --harness codex`
 returns the pane to the session's own. The other conversation stays in Codex.
 
-## Configure Vibe's identity hooks
+## Vibe
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
 (qualified with version 3.2.7) and configure its models in Vibe's own
 configuration. [`harnesses.vibe.model`](../reference/configuration.md#model-and-effort) can choose
-one of them for new sessions. `session start` passes `COORDINATION_KIT_WORKSPACE` and
-`COORDINATION_KIT_VIBE_ADDRESS` to the session and leaves the other settings to Vibe.
+one of them for new sessions. Leave `session_logging.save_dir` at its default, where the kit looks for saved
+conversations.
 
-Add the following entries to Vibe's existing user `hooks.toml` (normally
-`~/.vibe/hooks.toml`, or under `VIBE_HOME` if set). Keep existing entries.
-A trusted project's hook with the same name takes precedence, so keep
-this name unique. See [Vibe hooks](https://docs.mistral.ai/vibe/code/cli/hooks).
+Open Vibe with `session start ADDRESS --harness vibe`. Vibe does not tell its shell which session it is, so the kit
+chooses the ID and passes it on. In a Vibe that you opened yourself, a command that needs a session is refused
+(`caller-unbound`).
 
-```toml
-[[hooks]]
-name = "coordination-kit-vibe-start"
-type = "session_start"
-command = '''
-if [ -n "${COORDINATION_KIT_WORKSPACE:-}" ] && \
-   [ -n "${COORDINATION_KIT_VIBE_ADDRESS:-}" ] && \
-   [ -n "${TMUX_PANE:-}" ]; then
-  exec node "$COORDINATION_KIT_WORKSPACE/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --workspace "$COORDINATION_KIT_WORKSPACE" session join "$COORDINATION_KIT_VIBE_ADDRESS" --vibe-hook >/dev/null
-fi
-'''
-
-[[hooks]]
-name = "coordination-kit-vibe-end"
-type = "session_end"
-command = '''
-if [ -n "${COORDINATION_KIT_WORKSPACE:-}" ] && \
-   [ -n "${COORDINATION_KIT_VIBE_ADDRESS:-}" ] && \
-   [ -n "${TMUX_PANE:-}" ]; then
-  exec node "$COORDINATION_KIT_WORKSPACE/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --workspace "$COORDINATION_KIT_WORKSPACE" session end "$COORDINATION_KIT_VIBE_ADDRESS" >/dev/null
-fi
-'''
-```
-
-The start hook proves the native session, its process and its directory, and the
-end hook ends that proof. After Vibe's `/clear` they record the new conversation.
-A resumed Vibe conversation can keep its earlier saved directory. Vibe's `/cd`
-within the working directory is supported.
+After `/clear` in Vibe the session keeps its address, messages and work items, but the new conversation has not
+read the kit's rules: tell it to run `coordination-kit session join`. `session list` shows the earlier conversation until the
+next `session restart` or stop and start, which resumes the new one. After two `/clear` in a row without a turn between
+them it opens an empty conversation. After `/resume` in Vibe it returns to the session's own.
 
 ## Set up Pi Roam
 

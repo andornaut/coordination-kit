@@ -3,27 +3,12 @@
 // subagent shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import { CONVERSATION_VARIABLES, withoutCaller } from "../../adapters/shared/caller.ts";
-import type { Frontend } from "../../adapters/shared/process.ts";
-import { vibeAncestor, vibeSession } from "../../adapters/vibe/session.ts";
+import { CONVERSATION_VARIABLES } from "../../adapters/shared/caller.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
 import { type Layout, rootProject } from "../../core/configuration/layout.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { sessionWithConversation } from "../../registry/sessions.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
-
-/**
- * Marks the environment of `withoutSession`. A copy keeps it, and a child process never gets it.
- */
-const operator = Symbol("operator");
-
-/**
- * `env` as the operator's: without the variables that name a calling session, and marked, because a
- * Vibe session is also known by the processes above this one.
- */
-export function withoutSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.assign(withoutCaller(env), { [operator]: true });
-}
 
 /** Coordination Kit's own sender writes as the watchdog, with no conversation ID and no worker. */
 export function systemSender(actor: Actor, sender: string | null): boolean {
@@ -56,47 +41,41 @@ export function callerUnbound(): StoreError {
   );
 }
 
-/** The harness and conversation ID of each harness variable that is set. */
-function sessionIds(env: NodeJS.ProcessEnv): [Harness, string][] {
-  return (Object.entries(CONVERSATION_VARIABLES) as [Harness, string][]).flatMap(
-    ([harness, name]) => (env[name] ? [[harness, env[name]] as [Harness, string]] : []),
+type CallingSession = { readonly harness: Harness; readonly conversation: string };
+
+/** The refusal in the shell of a Vibe that got no session ID. */
+function vibeUnknown(): StoreError {
+  return new ReasonedStoreError(
+    "caller-unbound",
+    "this Vibe was not started by Coordination Kit, so its session is unknown; exit it and run " +
+      "session start ADDRESS --harness vibe",
   );
 }
 
-/** The harness and conversation ID of the calling session, or null for a plain shell. */
-export function sessionOf(
-  env: NodeJS.ProcessEnv,
-  layout?: Layout,
-  verifiedHook?: Frontend & { readonly address: string },
-): { readonly harness: Harness; readonly conversation: string; readonly address?: string } | null {
-  if (operator in env) {
-    return null;
-  }
-  const entries = sessionIds(env);
-  const ancestor = vibeAncestor();
-  if (env.VIBE_SESSION === "1" || ancestor !== null || verifiedHook !== undefined) {
-    if (entries.length !== 0) {
-      throw new StoreError("caller-ambiguous");
+/**
+ * The harness and conversation ID of the calling session, or null for a plain shell. Vibe passes its
+ * environment to its shell and names no session of its own there. So in it Claude or Codex, which
+ * runs in that shell, counts first, then the Vibe that the kit started, then the Pi Roam or Pi session
+ * whose model Vibe runs.
+ */
+export function sessionOf(env: NodeJS.ProcessEnv): CallingSession | null {
+  const found = (harnesses: readonly Harness[]) =>
+    harnesses.flatMap((harness): CallingSession[] => {
+      const conversation = env[CONVERSATION_VARIABLES[harness]];
+      return conversation ? [{ conversation, harness }] : [];
+    });
+  let sessions = found(["claude", "codex", "vibe", "pi-roam", "pi"]);
+  if (env.VIBE_SESSION === "1" || sessions.some(({ harness }) => harness === "vibe")) {
+    const nearest = found(["claude", "codex"]);
+    sessions = nearest.length > 0 ? nearest : sessions.slice(0, 1);
+    if (sessions.length === 0) {
+      throw vibeUnknown();
     }
-    const marker =
-      layout === undefined || ancestor === null
-        ? null
-        : verifiedHook?.pid === ancestor.pid && verifiedHook.startTime === ancestor.startTime
-          ? verifiedHook
-          : vibeSession(layout, ancestor);
-    if (marker === null) {
-      throw new StoreError("caller-unbound");
-    }
-    return { address: marker.address, conversation: marker.conversation, harness: "vibe" };
   }
-  if (entries.length === 0) {
-    return null;
-  }
-  if (entries.length > 1) {
+  if (sessions.length > 1) {
     throw new StoreError("caller-ambiguous");
   }
-  const [harness, conversation] = entries[0]!;
-  return { conversation, harness };
+  return sessions[0] ?? null;
 }
 
 function registered(
@@ -136,8 +115,7 @@ function codexAncestor(
 export function identifyCaller(
   registry: Registry,
   env: NodeJS.ProcessEnv,
-  layout: Layout,
-  session = sessionOf(env, layout),
+  session = sessionOf(env),
 ): Actor {
   if (session === null) {
     return OPERATOR_ACTOR;
@@ -145,19 +123,15 @@ export function identifyCaller(
   const match =
     registered(registry, session.harness, session.conversation) ??
     (session.harness === "codex" ? codexAncestor(registry, env, session.conversation) : undefined);
-  if (match === undefined || (session.address !== undefined && match.address !== session.address)) {
+  if (match === undefined) {
     throw callerUnbound();
   }
   return match;
 }
 
 /** The calling session. A plain shell is `session-required`. */
-export function identifySession(
-  registry: Registry,
-  env: NodeJS.ProcessEnv,
-  layout: Layout,
-): SessionActor {
-  const actor = identifyCaller(registry, env, layout);
+export function identifySession(registry: Registry, env: NodeJS.ProcessEnv): SessionActor {
+  const actor = identifyCaller(registry, env);
   if (actor.conversation === null) {
     throw new StoreError("session-required");
   }
@@ -172,15 +146,11 @@ export function isOperator(actor: Actor): boolean {
 /**
  * The caller under `registry`; without a registry, the operator, and a session is `caller-unbound`.
  */
-export function callerIn(
-  registry: Registry | undefined,
-  env: NodeJS.ProcessEnv,
-  layout: Layout,
-): Actor {
+export function callerIn(registry: Registry | undefined, env: NodeJS.ProcessEnv): Actor {
   if (registry !== undefined) {
-    return identifyCaller(registry, env, layout);
+    return identifyCaller(registry, env);
   }
-  if (sessionOf(env, layout) !== null) {
+  if (sessionOf(env) !== null) {
     throw callerUnbound();
   }
   return OPERATOR_ACTOR;

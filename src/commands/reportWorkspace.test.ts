@@ -16,7 +16,6 @@ import { type Command, commandOf, COMMANDS } from "./spec.ts";
 
 /** The commands that this test does not run, each with the test that checks its report. */
 const ELSEWHERE: Readonly<Partial<Record<Command, string>>> = {
-  "session end": "tests/contract/cases/role-add-vibe.test.ts",
   "session observe": "src/commands/launch/sessions.test.ts",
   "wake next": "none: it has a format of its own",
   "work review": "src/work/review.test.ts",
@@ -220,7 +219,6 @@ describe("text", () => {
     // Every command names it when it cannot read the workspace.
     writeFileSync(join(root, "coordination-kit.json"), "{");
     const others: readonly Run[] = [
-      [["session", "end", "sample-kit"]],
       [["session", "observe", "--pane", "%7"]],
       [["work", "review", "sample-kit:sk-0001"]],
       [["work", "sync", "sample-kit"]],

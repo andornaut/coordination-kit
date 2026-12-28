@@ -33,11 +33,9 @@ plugin API (wk-0022). Session groups are in
 
 ### Vibe
 
-- Vibe is identified by its native session hooks, which Coordination Kit records (wk-0012). A launch
-  argument is not enough, also because it does not change after `/clear`
-  ([Vibe native sessions](../design/architecture.md#session-identity)).
-- The user adds those hooks to Vibe's own `hooks.toml`
-  ([setup](../guides/run-sessions.md#configure-vibes-identity-hooks)).
+- The kit starts Vibe with a conversation ID that it chose, and gives it the same ID in the environment, which Vibe
+  passes on to its shell. Vibe needs no hooks (ck-0319, [identity](../reference/commands.md#identity)).
+- In the shell of a Vibe that runs a model of Pi or Pi Roam, a command acts as that Pi or Pi Roam session (ck-0319).
 
 ### Pi
 

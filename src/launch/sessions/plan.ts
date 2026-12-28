@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
+import { optionValue } from "../../adapters/shared/process.ts";
+import { vibeConversation } from "../../adapters/vibe/session.ts";
 import { sessionLabel } from "../../core/address.ts";
-import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { codexTitle, codexTitleMatches } from "../codex/title.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
@@ -252,14 +253,6 @@ interface FrontendIdentity {
   threadTitleConfigured?: true;
 }
 
-/** The value of OPTION in ARGV, given as `OPTION VALUE` or `OPTION=VALUE`. */
-function optionValue(argv: string[], option: string): string | undefined {
-  const index = argv.indexOf(option);
-  return index >= 0
-    ? argv[index + 1]
-    : argv.find((value) => value.startsWith(`${option}=`))?.slice(option.length + 1);
-}
-
 /** The permission mode that the bypass and auto options request: null for neither or both. */
 function requestedMode(bypass: boolean, auto: boolean): PermissionMode | null {
   if (bypass === auto) {
@@ -292,16 +285,14 @@ export function identity(socket: string, argv: string[]): FrontendIdentity | nul
       : null;
   }
   if (binary === "vibe" || binary === "vibe-rs") {
-    const fresh = optionValue(argv, "--session-id");
-    const resume = optionValue(argv, "--resume");
-    const id = fresh ?? resume;
-    if ((fresh && resume) || !id || !CONVERSATION_ID_PATTERN.test(id)) {
+    const conversation = vibeConversation(argv);
+    if (conversation === null) {
       return null;
     }
     const approval = optionValue(argv, "--approval-policy");
     return {
       harness: "vibe",
-      conversation: id,
+      conversation,
       remoteRequested: false,
       mode: requestedMode(approval === "auto-approve", approval === "smart-approve"),
     };
@@ -377,9 +368,8 @@ function sessionMatcher(entry: SessionEntry) {
   const own = (candidate: string | null | undefined): boolean =>
     typeof candidate === "string" && lineage.has(candidate);
   const managed = (pane: Pane): boolean => managedPane(pane, name, harness, lineage);
-  // Coordination Kit proves the frontend of the current conversation of Vibe and Pi, whatever its
-  // command line says.
-  const needsProof = harness === "vibe" || harness === "pi";
+  // Pi blanks its command line, so Coordination Kit proves the frontend of its current conversation.
+  const needsProof = harness === "pi";
   const proof = needsProof && entry.frontend?.conversation === conversation ? entry.frontend : null;
   const proves = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
@@ -502,12 +492,9 @@ function sessionOutcome(
       );
     }
     return blocked(
-      harness === "vibe"
-        ? "Vibe's identity hooks have not verified the session. Set them up as " +
-            "https://github.com/andornaut/coordination-kit/blob/main/docs/guides/run-sessions.md says"
-        : harness === "pi"
-          ? "Coordination Kit's extension has not verified the Pi session. Inspect its pane"
-          : "Live pane identity is ambiguous. Inspect the pane",
+      harness === "pi"
+        ? "Coordination Kit's extension has not verified the Pi session. Inspect its pane"
+        : "Live pane identity is ambiguous. Inspect the pane",
     );
   }
   if (owners.length) {

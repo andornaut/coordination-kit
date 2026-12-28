@@ -1,12 +1,16 @@
 // The environment variables that say which conversation runs a command.
 import type { Harness } from "../../registry/schema.ts";
 
-/** The variable each harness sets to the ID of the running conversation. */
-export const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> = {
+/**
+ * The variable that has the ID of the running conversation of each harness. Claude, Codex and Pi set
+ * their own; Coordination Kit sets those of Pi Roam and Vibe, and Pi's for the programs that Pi itself starts.
+ */
+export const CONVERSATION_VARIABLES: Readonly<Record<Harness, string>> = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
   pi: "PI_SESSION_ID",
   "pi-roam": "PI_ROAM_SESSION_ID",
+  vibe: "COORDINATION_KIT_VIBE_SESSION_ID",
 };
 
 /**
@@ -15,7 +19,6 @@ export const CONVERSATION_VARIABLES: Readonly<Partial<Record<Harness, string>>> 
  */
 export const CALLER_VARIABLES: readonly string[] = [
   ...Object.values(CONVERSATION_VARIABLES),
-  "COORDINATION_KIT_VIBE_ADDRESS",
   "PI_SESSION_FILE",
   "VIBE_SESSION",
 ];

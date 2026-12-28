@@ -1,6 +1,7 @@
 // The roles, messages and work of a root for the launch layer, which imports no store. Every call
 // loads the layout and the registry anew, and all but `sendAsCaller`, `itemAddress` and `giveItem` act
 // as the operator, whichever session runs the command.
+import { withoutCaller } from "../../adapters/shared/caller.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -12,8 +13,7 @@ import type { Coordination, LaunchPorts, SessionEntry, SessionList } from "../..
 import { readRegistry } from "../../registry/store.ts";
 import { readAttention, selectedRoles } from "../../status/collect.ts";
 import { storePeekMessage, storeSend, storeWakeWaiting } from "../../store/messages/service.ts";
-import { withoutSession } from "../../store/sessions/identity.ts";
-import { storeSessionRebind } from "../../store/sessions/rebind.ts";
+import { storeFollowClears, storeSessionRebind } from "../../store/sessions/rebind.ts";
 import {
   storeLead,
   storeNextTask,
@@ -70,10 +70,11 @@ export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionL
 
 /** The coordination of `root`, as the operator. */
 export function coordinationOf(caller: Io, root: string): Coordination {
-  const io = { ...caller, env: withoutSession(caller.env) };
+  const io = { ...caller, env: withoutCaller(caller.env) };
   const context = () => storeContext(io, root);
   return {
     ...itemStarts(caller, root),
+    followClears: (names) => storeFollowClears(context(), names),
     itemLosers: () => itemLosers(context()),
     joinSession: async ({ address, conversation, harness }) => {
       const request = { address, conversation, harness, start: true, version: VERSION };

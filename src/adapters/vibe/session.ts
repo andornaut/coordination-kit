@@ -1,337 +1,71 @@
-// Vibe's native hook supplies the conversation ID. Process ancestry ties its evidence to
-// later shell commands without reading transcripts or process environments.
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-} from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+// What Vibe shows of a conversation: the command line of its interface, which names the one that it
+// opened, and the `meta.json` that it keeps for each saved one. Vibe has no command that prints
+// either.
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
-import { type Layout, roleAddresses } from "../../core/configuration/layout.ts";
-import { writeJsonDurable } from "../../core/files/durable.ts";
-import { withLock } from "../../core/files/lock.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
-import { isRecord } from "../../core/validate.ts";
-import { workingDirectory } from "../../registry/roleDirectory.ts";
-import {
-  type Frontend,
-  processAncestry,
-  processDirectory,
-  type ProcessIdentity,
-  processIdentity,
-} from "../shared/process.ts";
+import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
+import { commandLines, optionValue } from "../shared/process.ts";
 
-export class VibeHookError extends Error {
-  readonly code: "caller-bound" | "caller-unbound";
-
-  constructor(code: "caller-bound" | "caller-unbound") {
-    super(code);
-    this.code = code;
-  }
+/** The conversation that the command line ARGV of Vibe opened, or null. */
+export function vibeConversation(argv: readonly string[]): string | null {
+  const fresh = optionValue(argv, "--session-id");
+  const resumed = optionValue(argv, "--resume");
+  const id = fresh ?? resumed;
+  return (fresh && resumed) || !id || !CONVERSATION_ID_PATTERN.test(id) ? null : id;
 }
 
-/** The nearest live Vibe TUI ancestor of this CLI invocation. */
-export const vibeAncestor = (): ProcessIdentity | null =>
-  processAncestry(process.ppid).find(({ comm }) => comm === "vibe-rs") ?? null;
+/** Whether a Vibe interface runs that opened `conversation`. */
+export const vibeRunning = (conversation: string): boolean =>
+  commandLines("vibe-rs").some((argv) => vibeConversation(argv) === conversation);
 
-interface VibeMarker extends Frontend {
-  readonly schema: 2;
-  readonly address: string;
-  readonly active: boolean;
+/** Where Vibe saves its conversations by default; null without an absolute home. */
+function savedDir(env: NodeJS.ProcessEnv): string | null {
+  const home = env.VIBE_HOME || (env.HOME && join(env.HOME, ".vibe"));
+  return home && isAbsolute(home) ? join(home, "logs", "session", "unified") : null;
 }
-
-function markerDirectory(layout: Layout): string {
-  return join(layout.varDir, "vibe-sessions");
-}
-
-function checkout(layout: Layout, address: string): string | null {
-  try {
-    return roleAddresses(layout.config).includes(address)
-      ? realpathSync(workingDirectory(realpathSync(layout.root), layout.config, address))
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function inside(cwd: string, path: string): boolean {
-  const part = relative(cwd, path);
-  return !isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`);
-}
-
-/** Read a frontend's cwd, checking process identity again after the read. */
-function liveCwd(identity: ProcessIdentity): string | null {
-  try {
-    const actual = processDirectory(identity.pid);
-    const current = processIdentity(identity.pid);
-    return current?.comm === "vibe-rs" && current.startTime === identity.startTime ? actual : null;
-  } catch {
-    return null;
-  }
-}
-
-function markerDirectoryExists(layout: Layout): boolean {
-  return (
-    lstatSync(layout.varDir, { throwIfNoEntry: false })?.isDirectory() === true &&
-    lstatSync(markerDirectory(layout), { throwIfNoEntry: false })?.isDirectory() === true
-  );
-}
-
-/** The JSON of the marker file `name`, or null unless it is a small regular file. */
-function markerJson(layout: Layout, name: string): unknown {
-  const fd = openSync(
-    join(markerDirectory(layout), name),
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
-  try {
-    const stat = fstatSync(fd);
-    return !stat.isFile() || stat.size > 8192 ? null : JSON.parse(readFileSync(fd, "utf8"));
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/** Read the marker for this process generation, including an inactive predecessor. */
-function readMarker(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
-  try {
-    if (!markerDirectoryExists(layout)) {
-      return null;
-    }
-    const value = markerJson(layout, `${identity.pid}.json`);
-    if (
-      !isRecord(value) ||
-      value.schema !== 2 ||
-      value.pid !== identity.pid ||
-      value.startTime !== identity.startTime ||
-      !isCanonicalUuid(value.conversation) ||
-      typeof value.address !== "string" ||
-      typeof value.cwd !== "string" ||
-      typeof value.active !== "boolean" ||
-      !isAbsolute(value.cwd) ||
-      checkout(layout, value.address) !== value.cwd
-    ) {
-      return null;
-    }
-    return {
-      active: value.active,
-      address: value.address,
-      conversation: value.conversation,
-      cwd: value.cwd,
-      pid: identity.pid,
-      schema: 2,
-      startTime: identity.startTime,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function liveMarker(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
-  const marker = readMarker(layout, identity);
-  const cwd = liveCwd(identity);
-  return marker?.active === true && cwd !== null && inside(marker.cwd, cwd) ? marker : null;
-}
-
-/** Later shell calls must run in the registered checkout, including its subdirectories. */
-export function vibeSession(layout: Layout, identity: ProcessIdentity): VibeMarker | null {
-  const marker = liveMarker(layout, identity);
-  try {
-    return marker !== null &&
-      inside(marker.cwd, realpathSync(process.cwd())) &&
-      uniqueLiveMarker(layout, marker)
-      ? marker
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** All live active markers for a native UUID, or null if the inventory cannot be read. */
-function liveMarkers(layout: Layout, conversation: string): VibeMarker[] | null {
-  try {
-    if (!markerDirectoryExists(layout)) {
-      return null;
-    }
-    const matches: VibeMarker[] = [];
-    for (const name of readdirSync(markerDirectory(layout))) {
-      const match = /^([1-9]\d*)\.json$/u.exec(name);
-      if (match === null) {
-        continue;
-      }
-      const identity = processIdentity(Number(match[1]));
-      if (identity?.comm !== "vibe-rs") {
-        continue;
-      }
-      const marker = liveMarker(layout, identity);
-      if (marker?.conversation === conversation) {
-        matches.push(marker);
-      }
-    }
-    return matches;
-  } catch {
-    return null;
-  }
-}
-
-/** Exactly one live active marker for the role's registered conversation. */
-export function vibeSessionView(
-  layout: Layout,
-  address: string,
-  conversation: string,
-): Frontend | null {
-  const matches = liveMarkers(layout, conversation);
-  const match = matches?.[0];
-  return matches?.length === 1 && match?.address === address
-    ? { conversation, cwd: match.cwd, pid: match.pid, startTime: match.startTime }
-    : null;
-}
-
-/** Match the same process generation through the shared uniqueness check. */
-function uniqueLiveMarker(layout: Layout, marker: VibeMarker): boolean {
-  const view = vibeSessionView(layout, marker.address, marker.conversation);
-  return view?.pid === marker.pid && view.startTime === marker.startTime;
-}
-
-function writeMarker(layout: Layout, marker: VibeMarker): void {
-  writeJsonDurable(join(markerDirectory(layout), `${marker.pid}.json`), marker);
-}
-
-const MARKER_LOCK = "vibe-sessions.lock";
 
 /**
- * Run `body` under the lock of the hooks, with a function that gives each marker of the role
- * `from` the role `to`, each file replaced whole. Without a marker directory there is nothing to
- * lock or to rename.
+ * Whether Vibe has saved `conversation`, which it does at its first turn; null when that cannot be
+ * read. Vibe resumes only a saved one, and takes a chosen ID only for one that is not.
  */
-export function withVibeMarkers<T>(
-  layout: Layout,
-  body: (rename: (from: string, to: string) => void) => T,
-): T {
-  if (!markerDirectoryExists(layout)) {
-    return body(() => undefined);
+export function vibeExists(env: NodeJS.ProcessEnv, conversation: string): boolean | null {
+  const saved = savedDir(env);
+  if (saved === null) {
+    return null;
   }
-  return withLock(join(layout.varDir, MARKER_LOCK), () =>
-    body((from, to) => {
-      for (const name of readdirSync(markerDirectory(layout))) {
-        if (!/^[1-9]\d*\.json$/u.test(name)) {
-          continue;
-        }
-        let value: unknown;
-        try {
-          value = markerJson(layout, name);
-        } catch {
-          continue;
-        }
-        if (isRecord(value) && value.address === from) {
-          writeJsonDurable(join(markerDirectory(layout), name), { ...value, address: to });
-        }
-      }
-    }),
-  );
+  try {
+    accessSync(saved, constants.R_OK | constants.X_OK);
+    return existsSync(join(saved, conversation, "meta.json"));
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? false : null;
+  }
 }
 
-/** Serialize asynchronous start/end hooks so a stale end cannot overwrite a newer start. */
-function withHook<T>(layout: Layout, run: (identity: ProcessIdentity) => T): T {
-  const identity = vibeAncestor();
-  if (identity === null) {
-    throw new VibeHookError("caller-unbound");
+/** The conversation that a `/clear` of `conversation` started, by its file in `saved`, or null. */
+function clearedInto(saved: string, conversation: string): string | null {
+  try {
+    const meta: unknown = JSON.parse(readFileSync(join(saved, conversation, "meta.json"), "utf8"));
+    const next = isRecord(meta) ? meta.cleared_into : null;
+    return typeof next === "string" && CONVERSATION_ID_PATTERN.test(next) ? next : null;
+  } catch {
+    // Vibe has not saved it.
+    return null;
   }
-  if (lstatSync(layout.varDir, { throwIfNoEntry: false }) === undefined) {
-    mkdirSync(layout.varDir, { mode: 0o700, recursive: true });
-  }
-  if (!lstatSync(layout.varDir).isDirectory()) {
-    throw new VibeHookError("caller-unbound");
-  }
-  if (lstatSync(markerDirectory(layout), { throwIfNoEntry: false }) === undefined) {
-    mkdirSync(markerDirectory(layout), { mode: 0o700, recursive: true });
-  }
-  if (!markerDirectoryExists(layout)) {
-    throw new VibeHookError("caller-unbound");
-  }
-  return withLock(join(layout.varDir, MARKER_LOCK), () => run(identity));
 }
 
-/** Invalidate the predecessor before validating a new main startup. Keep it for clear recovery. */
-export function withVibeStart<T>(
-  layout: Layout,
-  address: string,
-  raw: unknown,
-  joinSession: (marker: VibeMarker, previous: VibeMarker | null, source: string) => Promise<T>,
-): Promise<T> {
-  return withHook(layout, async (identity) => {
-    // Child session hooks carry a parent ID and cannot retire the main session marker.
-    if (isRecord(raw) && raw.parent_session_id != null) {
-      throw new VibeHookError("caller-unbound");
-    }
-    const previous = readMarker(layout, identity);
-    if (previous !== null && previous.address !== address) {
-      throw new VibeHookError("caller-bound");
-    }
-    if (previous !== null) {
-      writeMarker(layout, { ...previous, active: false });
-    }
-    const cwd = checkout(layout, address);
-    if (
-      cwd === null ||
-      !isRecord(raw) ||
-      raw.hook_event_name !== "session_start" ||
-      raw.parent_session_id !== null ||
-      !isCanonicalUuid(raw.session_id) ||
-      raw.cwd !== cwd ||
-      (raw.source !== "startup" && raw.source !== "resume" && raw.source !== "clear") ||
-      liveCwd(identity) !== cwd ||
-      !inside(cwd, realpathSync(process.cwd()))
-    ) {
-      throw new VibeHookError("caller-unbound");
-    }
-    const marker: VibeMarker = {
-      active: true,
-      address,
-      conversation: raw.session_id,
-      cwd,
-      pid: identity.pid,
-      schema: 2,
-      startTime: identity.startTime,
-    };
-    if (liveMarkers(layout, marker.conversation)?.length !== 0) {
-      throw new VibeHookError("caller-unbound");
-    }
-    const predecessor =
-      previous !== null && liveMarkers(layout, previous.conversation)?.length === 0
-        ? previous
-        : null;
-    // Only a successful join can publish a marker or become a clear predecessor.
-    const result = await joinSession(marker, predecessor, raw.source);
-    writeMarker(layout, marker);
-    return result;
-  });
-}
-
-/** A delayed end hook only retires the matching conversation in this process generation. */
-export function vibeSessionEnd(layout: Layout, address: string, raw: unknown) {
-  return withHook(layout, (identity) => {
-    if (
-      !isRecord(raw) ||
-      raw.hook_event_name !== "session_end" ||
-      raw.parent_session_id !== null ||
-      !isCanonicalUuid(raw.session_id)
-    ) {
-      throw new VibeHookError("caller-unbound");
-    }
-    const marker = readMarker(layout, identity);
-    if (marker !== null && marker.address !== address) {
-      throw new VibeHookError("caller-bound");
-    }
-    const retired = marker?.active === true && marker.conversation === raw.session_id;
-    if (retired) {
-      writeMarker(layout, { ...marker, active: false });
-    }
-    return { address, conversation: raw.session_id, retired, schema: 2 as const };
-  });
+/**
+ * The conversations that `/clear` started from `conversation`, one after the other, at most
+ * `depth`. Vibe notes the next one in the `cleared_into` of each, and removes that when the earlier
+ * one goes on.
+ */
+export function vibeClears(env: NodeJS.ProcessEnv, conversation: string, depth: number): string[] {
+  const saved = savedDir(env);
+  const chain = [conversation];
+  let next = saved === null ? null : clearedInto(saved, conversation);
+  while (next !== null && chain.length <= depth && !chain.includes(next)) {
+    chain.push(next);
+    next = clearedInto(saved!, next);
+  }
+  return chain.slice(1);
 }

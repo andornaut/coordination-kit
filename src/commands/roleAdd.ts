@@ -1,15 +1,13 @@
 // `role add PROJECT/NEW`: add a role to a configured project. A project with several roles gets NEW
 // in its `roles`. The only role of a project gets a name first: the one it had before `role remove`
 // left it alone, else `main`. `roles` is then that name and NEW, with the first as the default,
-// through the rename `role rename` applies, except that its sessions keep their names and may run,
-// and the markers of its Vibe sessions follow. The operator or a session of the project may add,
-// and a rerun finishes an interrupted add while a session or a store record is still under
-// `PROJECT`. The new role, and the only one that gets a name, get placeholder instructions where
-// they have none.
+// through the rename `role rename` applies, except that its sessions keep their names and may run.
+// The operator or a session of the project may add, and a rerun finishes an interrupted add while a
+// session or a store record is still under `PROJECT`. The new role, and the only one that gets a name,
+// get placeholder instructions where they have none.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { withVibeMarkers } from "../adapters/vibe/session.ts";
 import { parseAddress, splitAddress } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
@@ -176,40 +174,34 @@ async function promoteRole(
     key,
   ]);
   const step = { from: project, kind: "role" as const, to: first };
-  // The marker lock comes first, as in the hooks, which join under it.
-  const output = await withVibeMarkers(layout, (renameMarkers) =>
-    renameNames(context, {
-      applied() {
-        write();
-        renameMarkers(project, first);
-      },
-      command: "role add",
-      config: (current) => withSettings(current, project, settings),
-      plan(store) {
-        if (
-          resumed &&
-          (renameRecorded(store.renameSteps(), step) ||
-            !(
-              writtenRegistry(layout)?.sessions.some((session) => session.address === project) ===
-                true || ownsProjectionRows(store.index, "role", project)
-            ))
-        ) {
-          throw new ReasonedStoreError("role-exists", key);
-        }
-        // History under a name stays its own, as for a rename.
-        if (!resumed) {
-          if (own === undefined) {
-            refuseFormer(store, first);
-            if (ownsProjectionRows(store.index, "role", first)) {
-              throw new ReasonedStoreError("name-taken", first);
-            }
+  const output = await renameNames(context, {
+    applied: write,
+    command: "role add",
+    config: (current) => withSettings(current, project, settings),
+    plan(store) {
+      if (
+        resumed &&
+        (renameRecorded(store.renameSteps(), step) ||
+          !(
+            writtenRegistry(layout)?.sessions.some((session) => session.address === project) ===
+              true || ownsProjectionRows(store.index, "role", project)
+          ))
+      ) {
+        throw new ReasonedStoreError("role-exists", key);
+      }
+      // History under a name stays its own, as for a rename.
+      if (!resumed) {
+        if (own === undefined) {
+          refuseFormer(store, first);
+          if (ownsProjectionRows(store.index, "role", first)) {
+            throw new ReasonedStoreError("name-taken", first);
           }
-          refuseFormer(store, key);
         }
-        return { ...step, keepSessions: true, project, resumed, roles: [step] };
-      },
-    }),
-  );
+        refuseFormer(store, key);
+      }
+      return { ...step, keepSessions: true, project, resumed, roles: [step] };
+    },
+  });
   return {
     address: key,
     commit: [config, ...writtenPaths(files)],

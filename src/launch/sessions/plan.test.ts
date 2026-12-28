@@ -410,44 +410,18 @@ test("Vibe launch uses its native ID and supported approval mode without Remote 
   );
 });
 
-test("Vibe argv is a candidate until exact native pane, process start and cwd are corroborated", () => {
-  const proof = { conversation: id(1), cwd, pid: 42, startTime: "420" };
+test("a Vibe session is identified by its command line, also with a conversation that it was cleared from", () => {
   const { pane, process } = run("ada", "vibe", id(1), 42);
-  const observeVibe = (frontend: FrontendProof | null, runs = [{ pane, process }]) =>
-    observe(
-      runs,
-      read(
-        role(
-          "ada",
-          { cwd },
-          { harness: "vibe", conversation: id(1), clearedFrom: [id(2)], frontend },
-        ),
-      ),
-      ["ada"],
-    )[0]?.state;
-  assert.equal(observeVibe(null), "blocked");
-  assert.equal(observeVibe(proof), "live");
-  process.conversation = id(2); // stale argv after /clear
-  assert.equal(observeVibe(proof), "live");
-  assert.equal(observeVibe({ ...proof, startTime: "421" }), "blocked");
-  assert.equal(observeVibe({ ...proof, cwd: "/other" }), "blocked");
-  const dead: Pane = {
-    ...pane,
-    conversation: id(2),
-    marker: marker("ada", "vibe", id(2)),
-    dead: true,
-    frontends: [],
-  };
-  const elsewhere = { ...pane, pane: "%9", tmuxSession: "unrelated", window: "x", name: "" };
-  // The earlier conversation still runs in another pane.
-  assert.equal(
-    observeVibe(null, [
-      { pane: dead, process },
-      { pane: elsewhere, process },
-    ]),
-    "blocked",
-  );
-  assert.equal(observeVibe(null, [{ pane: dead, process: {} }]), "dead");
+  const vibe = { harness: "vibe" as const, conversation: id(1), clearedFrom: [id(2)] };
+  const observeVibe = () =>
+    observe([{ pane, process }], read(role("ada", { cwd }, vibe)), ["ada"])[0]?.state;
+  assert.equal(observeVibe(), "live");
+  process.conversation = id(2);
+  assert.equal(observeVibe(), "live");
+  process.cwd = "/other";
+  assert.equal(observeVibe(), "blocked");
+  Object.assign(process, { conversation: id(3), cwd });
+  assert.equal(observeVibe(), "blocked");
 });
 
 test("a Pi session is identified only by the proof of its process", () => {

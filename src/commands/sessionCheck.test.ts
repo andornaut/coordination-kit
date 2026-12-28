@@ -1,5 +1,6 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -257,22 +258,20 @@ describe("session check", () => {
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
   });
 
-  it("reports a Vibe conversation as missing until its start hook ran, else unknown without a marker", async () => {
+  it("reports a Vibe conversation as missing until Vibe saved it", async () => {
     const input = registry([
       { conversation: ART_CODEX, address: `${GAME}/art`, harness: "vibe" },
       { conversation: GAMEPLAY_CODEX, address: `${GAME}/gameplay`, harness: "vibe" },
     ]);
-    const hooked: Registry = {
-      ...input,
-      sessions: input.sessions.map((session) =>
-        session.address === `${GAME}/gameplay` ? { ...session, hookedAt: TEST_NOW } : session,
-      ),
-    };
-    const result = await check({}, hooked, [`${GAME}/art`, `${GAME}/gameplay`]);
+    const home = mkdtempSync(join(tmpdir(), "ck-vibe-home-"));
+    const saved = join(home, ".vibe", "logs", "session", "unified", GAMEPLAY_CODEX);
+    mkdirSync(saved, { recursive: true });
+    writeFileSync(join(saved, "meta.json"), "{}");
+    const result = await check({ HOME: home }, input, [`${GAME}/art`, `${GAME}/gameplay`]);
     expect(result.problems).toEqual([]);
     expect(result.sessions.map(({ exists, record }) => [record.name, exists])).toEqual([
       ["archie-art", false],
-      ["archie-gameplay", null],
+      ["archie-gameplay", true],
     ]);
     expect(sessionWarnings(result)).toEqual([
       ["archie-art", "conversation-missing"],

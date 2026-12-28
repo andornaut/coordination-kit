@@ -4,10 +4,10 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`. A missing file is an empty registry at revision 0; the first write creates it.
 
-| Field                             | Content                                                                                                                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `3`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                                   |
-| `sessions[]`                      | In joining order, except that a role's lead comes first among the sessions of its role: `name`, `address`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom`, `codexResetFrom` and `hookedAt`. |
+| Field                             | Content                                                                                                                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `3`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                       |
+| `sessions[]`                      | In joining order, except that a role's lead comes first among the sessions of its role: `name`, `address`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom` and `codexResetFrom`. |
 
 - `harness` is `claude`, `codex`, `pi`, `pi-roam` or `vibe`, and `conversation` a canonical UUID. No two
   sessions share a name, a harness and conversation, or an address and harness.
@@ -22,8 +22,6 @@
   or a rename changes the base.
 - A session's working directory is derived from the configuration, never stored; see
   [working directories](configuration.md#working-directories). Any other field is `registry-invalid`.
-- `hookedAt`, for a Vibe session only, is when its start hook first ran: until then its
-  conversation may not exist, and [status](commands.md#status) warns `conversation-missing`.
 - A record never proves that a session runs; see [sessions](commands.md#sessions).
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
   durably and increments `revision`. A changed revision is `registry-conflict`.
@@ -31,7 +29,7 @@
 ## Clear chain
 
 `clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, a
-Vibe session by a `clear` start, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
+Vibe session by `/clear`, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
 was launched with after `/clear`, so a connection whose launch ID is the session's conversation or
 in this list is of that session. `codexResetFrom` records proven Codex reset predecessors from
 [session observe](commands.md#session-observe) the same way; its last entry proves the source of an
@@ -48,8 +46,8 @@ Only these write the registry:
 - The first command of a Claude conversation whose transcript proves its `/clear` from a session's
   conversation, directly or through several `/clear`s, moves that session to it and appends the old IDs
   to `clearedFrom`.
-- A Vibe `clear` start moves the session its previous marker names and appends the old ID to
-  `clearedFrom`.
+- The start of a stopped Vibe session in which `/clear` started a new conversation moves the session to that and
+  appends the old ID to `clearedFrom`.
 - A Pi `/new` moves the session whose recorded [connection](messages.md#connection-file) is of the same Pi process,
   and appends the old ID to `clearedFrom`; see [wake next](commands.md#wake-next).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.

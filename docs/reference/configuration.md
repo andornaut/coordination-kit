@@ -367,7 +367,6 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                            |
 | `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                         |
 | `wake/`                                                      | Ignored | [Wake files](messages.md#wake-files) and channel status files.                       |
-| `vibe-sessions/`, `vibe-sessions.lock`                       | Ignored | [Vibe session markers](store.md#vibe-harness) and their lock.                        |
 | `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.               |
 | `init.lock`, `workspace-wakes.lock`, `work-sync.lock`        | Ignored | Locks of `init`, the wake pause and `work sync`.                                     |
 | `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.              |

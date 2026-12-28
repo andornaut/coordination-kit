@@ -7,16 +7,13 @@ import { join } from "node:path";
 
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
-import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
 import { isOneOff, isTaskName, roleOf, sessionLabel, splitAddress } from "../../core/address.ts";
-import { isIgnored, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import type { Harness, Registry, SessionRecord } from "../../registry/schema.ts";
 import {
   isLead,
   leadAt,
   makeLead,
-  moveSession,
   nextSessionName,
   sessionNamed,
   sessionOnHarness,
@@ -40,7 +37,7 @@ import {
   sessionOf,
 } from "./identity.ts";
 import { knownToRun, reachable, sessionStates } from "./running.ts";
-import { recordSession, writeRegistry } from "./sessions.ts";
+import { recordSession } from "./sessions.ts";
 
 /** A session as `session join` prints it. */
 interface SessionView {
@@ -62,7 +59,7 @@ export interface JoinOutput {
   /** The items another session took from this one since its last start and still has. */
   readonly lost: readonly { readonly item: string; readonly session: string }[];
   readonly counts: { readonly messages: number; readonly questions: number };
-  /** Present when this join moved a Claude or Vibe session to its cleared conversation. */
+  /** Present when this join moved a Claude session to its cleared conversation. */
   readonly cleared?: { readonly from: string };
   /** Present when this join took the place of a stopped session's conversation. */
   readonly replaced?: { readonly from: string };
@@ -113,7 +110,7 @@ function callerSession(
   session: Session,
 ): SessionRecord | undefined {
   try {
-    const actor = identifyCaller(registered, context.env, context.layout, session) as SessionActor;
+    const actor = identifyCaller(registered, context.env, session) as SessionActor;
     return sessionNamed(registered, actor.session);
   } catch (error) {
     if (error instanceof StoreError && error.code === "caller-unbound") {
@@ -234,79 +231,12 @@ async function addSession(
 }
 
 /**
- * Resolve the address VALUE of a hook, `PROJECT` alone being the project's default role, and ensure
- * marker state stays in ignored storage.
- */
-function vibeHookAddress(context: StoreServiceContext, value: string): string {
-  if (context.env.VIBE_SESSION === "1") {
-    throw new StoreError("caller-unbound");
-  }
-  const address = registeredRecipient(context.layout, value, "address-unknown");
-  if (!isIgnored(systemGit(context.env), context.layout.root, ".coordination-kit/")) {
-    throw new StoreError("state-not-ignored");
-  }
-  return address;
-}
-
-/**
- * `session join ADDRESS --vibe-hook`: join from the Vibe start hook. A `clear` start moves the
- * session whose conversation the previous marker names; any other unregistered clear is
- * `caller-unbound`.
- */
-export async function storeVibeJoin(
-  context: StoreServiceContext,
-  request: Parameters<typeof storeJoin>[1] & { readonly address: string },
-  raw: unknown,
-): Promise<JoinOutput> {
-  const address = vibeHookAddress(context, request.address);
-  try {
-    return await withVibeStart(context.layout, address, raw, async (marker, previous, source) => {
-      const registered = registry(context);
-      const current = sessionWithConversation(registered, "vibe", marker.conversation);
-      const prior =
-        source === "clear" && previous !== null && previous.conversation !== marker.conversation
-          ? sessionWithConversation(registered, "vibe", previous.conversation)
-          : undefined;
-      if (source === "clear" && current === undefined && prior?.address !== address) {
-        throw new StoreError("caller-unbound");
-      }
-      return storeJoin(
-        context,
-        {
-          ...request,
-          vibeHook: true,
-          ...(prior === undefined ? {} : { vibePrevious: prior.name }),
-        },
-        sessionOf(context.env, context.layout, marker),
-      );
-    });
-  } catch (error) {
-    throw hookRefusal(error);
-  }
-}
-
-/** A Vibe hook's error as the refusal of its code; any other error as it is. */
-function hookRefusal(error: unknown): unknown {
-  return error instanceof VibeHookError ? new StoreError(error.code) : error;
-}
-
-/** `session end ADDRESS`: the Vibe end hook. */
-export function storeVibeEnd(context: StoreServiceContext, address: string, raw: unknown) {
-  try {
-    return vibeSessionEnd(context.layout, vibeHookAddress(context, address), raw);
-  } catch (error) {
-    throw hookRefusal(error);
-  }
-}
-
-/**
  * Add the calling session to the role `address` names, or resume its membership without an
  * address, then record its session start. A plain shell is `session-required`.
  *
  * - A registered session resumes (`joined` false). An address of another role is `session-in-role`.
  *   A Claude session cleared from a session's conversation is that session from its first command
  *   (see `registry`); when that command is this join, the output has `cleared`.
- * - A Vibe clear start moves the session the previous marker names, with `cleared`.
  * - Otherwise the session joins the addressed role as its one session on the harness, in the place
  *   of one that stopped (see `addSession`), or without an
  *   address is `caller-unbound`.
@@ -315,14 +245,10 @@ export async function storeJoin(
   context: StoreServiceContext,
   request: {
     readonly address?: string;
-    /** The session a Vibe clear moves. */
-    readonly vibePrevious?: string;
-    /** The join comes from the Vibe start hook. */
-    readonly vibeHook?: boolean;
     readonly version: string;
   },
-  session = sessionOf(context.env, context.layout),
 ): Promise<JoinOutput> {
+  const session = sessionOf(context.env);
   if (session === null) {
     throw new StoreError("session-required");
   }
@@ -333,9 +259,6 @@ export async function storeJoin(
     request.address === undefined
       ? null
       : registeredRecipient(context.layout, request.address, "address-unknown");
-  if (session.address !== undefined && target !== null && target !== session.address) {
-    throw new ReasonedStoreError("session-in-role", session.address);
-  }
   const registered = registry(context);
   const current = callerSession(context, registered, session);
   if (current !== undefined) {
@@ -343,21 +266,6 @@ export async function storeJoin(
     return startSession(context, registered, current.name, request, {
       joined: false,
       ...(registered.cleared === undefined ? {} : { cleared: registered.cleared }),
-    });
-  }
-  const moved =
-    request.vibePrevious === undefined ? undefined : sessionNamed(registered, request.vibePrevious);
-  if (moved !== undefined) {
-    refuseOtherAddress(moved, target);
-    const next = writeRegistry(context, registered, (draft) => {
-      moveSession(draft, moved.name, session.conversation, {
-        field: "clearedFrom",
-        from: [moved.conversation],
-      });
-    });
-    return startSession(context, next, moved.name, request, {
-      cleared: { from: moved.conversation },
-      joined: false,
     });
   }
   if (target === null) {
@@ -401,20 +309,11 @@ function joinedAs({ replaced }: { readonly replaced?: { readonly from: string } 
 /** Record a `session.started` event for the named session and print its orientation. */
 async function startSession(
   context: StoreServiceContext,
-  current: Registry,
+  registered: Registry,
   name: string,
-  request: { readonly version: string; readonly vibeHook?: boolean },
+  request: { readonly version: string },
   change: Pick<JoinOutput, "cleared" | "joined" | "replaced">,
 ): Promise<JoinOutput> {
-  // The first start hook of a Vibe session shows that its conversation exists.
-  const registered =
-    request.vibeHook === true && sessionNamed(current, name)!.hookedAt === undefined
-      ? writeRegistry(context, current, (draft) => {
-          draft.sessions.find((session) => session.name === name)!.hookedAt = context
-            .clock()
-            .toISOString();
-        })
-      : current;
   const record = sessionNamed(registered, name)!;
   recordAct(join(context.layout.varDir, "launch"), record, "started");
   const members = await membersAt(context, registered, record.address, name);
@@ -464,7 +363,7 @@ export async function storeRecordJoin(
   const harness = request.harness as Harness;
   const address = registeredRecipient(context.layout, request.address, "address-unknown");
   const registered = registry(context);
-  rootCaller(context.layout, identifyCaller(registered, context.env, context.layout));
+  rootCaller(context.layout, identifyCaller(registered, context.env));
   const existing = sessionWithConversation(registered, harness, conversation);
   refuseOtherAddress(existing, address);
   if (existing !== undefined) {
@@ -542,7 +441,7 @@ export async function storeSessionRemove(
   request?: { readonly address: string; readonly harness?: Harness },
 ): Promise<SessionRemoveOutput> {
   const registered = registry(context);
-  const actor = identifyCaller(registered, context.env, context.layout);
+  const actor = identifyCaller(registered, context.env);
   if (request === undefined && isOperator(actor)) {
     throw new ReasonedStoreError(
       "session-required",

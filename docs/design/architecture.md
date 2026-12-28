@@ -113,21 +113,19 @@ Control title, the Codex thread name, and the Pi and Pi Roam session name. Sessi
 harness's tmux session or Pi Roam server. `session start` corrects the window, Codex and Pi Roam titles of running
 sessions too. Claude and Pi take theirs only at a launch, and Vibe has only the window.
 
-Two harnesses need more than the command line:
-
-- **Vibe** can keep a saved directory that differs from its process directory, so a session is live only with
-  the proof of its [native hook](../guides/run-sessions.md#configure-vibes-identity-hooks): the ID, PID, process
-  start time and directory.
-- **Pi** overwrites its command line. The kit's extension records the conversation, process and directory. After
-  `/fork` or `/clone` the pane runs a conversation that has no address, and the session is blocked until it is
-  stopped and started again.
+Pi overwrites its command line, so the kit's extension records the conversation, process and directory. After
+`/fork` or `/clone` the pane runs a conversation that has no address, and the session is blocked until it is
+stopped and started again.
 
 ### Cleared, reset and new conversations
 
 After `/clear` a Claude frontend keeps its launch ID in its command line, which the registry has in
 `clearedFrom`. The launch settings of every Claude session hold a `SessionStart` hook for `clear`, which prints
 the session's startup instructions into the new conversation and, in the background, moves the session to it. After
-`/new`, the Pi extension moves the session and gives the new one the name of the earlier one. A Codex reset is observed by a hook on the pane's
+`/new`, the Pi extension moves the session and gives the new one the name of the earlier one. Vibe passes the
+environment of its launch to its shell also after `/clear`, so the session keeps the ID there while it runs. Vibe
+notes the new conversation as `cleared_into` in the saved `meta.json` of the earlier one, and the next launch follows
+that. No command of Vibe prints it. A Codex reset is observed by a hook on the pane's
 title, which runs [`session observe`](../reference/commands.md#session-observe): an unnamed new thread shows its
 full UUID there, because launches request `tui.terminal_title=["thread-title","thread-id"]`.
 

@@ -78,7 +78,7 @@ function positionalsOf({ options }: CommandSpec, args: readonly string[]): reado
 /** Whether the workspace at `root` has the calling session. It changes nothing, also after a /clear. */
 function hasCaller(root: string, env: NodeJS.ProcessEnv): boolean {
   const layout = loadLayout(root);
-  const session = sessionOf(env, layout);
+  const session = sessionOf(env);
   if (session === null) {
     return false;
   }
@@ -89,7 +89,7 @@ function hasCaller(root: string, env: NodeJS.ProcessEnv): boolean {
     return found !== undefined;
   }
   try {
-    identifyCaller(registry, env, layout, session);
+    identifyCaller(registry, env, session);
     return true;
   } catch {
     return false;

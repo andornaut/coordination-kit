@@ -1,7 +1,8 @@
 // Whether a session runs: the process that holds its connection to the wake service lives (Claude, Pi
-// and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or its live marker exists
-// (Vibe). A Claude session that never connected runs while its conversation exists, and one that the
-// user archived in the Claude app counts as stopped, although its process goes on until it is stopped.
+// and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or a process that opened
+// its conversation lives (Vibe). A Claude session that never connected runs while its conversation
+// exists, and one that the user archived in the Claude app counts as stopped, although its process goes
+// on until it is stopped.
 // A Codex or Pi Roam session that `session stop` ended counts as stopped until it starts or joins again.
 import { accessSync, constants, statSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
 import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { lastAct } from "../../adapters/shared/kitAct.ts";
-import { vibeSessionView } from "../../adapters/vibe/session.ts";
+import { vibeRunning } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 
@@ -174,10 +175,7 @@ export async function sessionStates(
         case "pi-roam":
           return [session.name, connectionLive(layout, session.name)];
         case "vibe":
-          return [
-            session.name,
-            vibeSessionView(layout, session.address, session.conversation) !== null,
-          ];
+          return [session.name, vibeRunning(session.conversation)];
         default:
           return [session.name, threads === null ? null : threads.has(session.conversation)];
       }

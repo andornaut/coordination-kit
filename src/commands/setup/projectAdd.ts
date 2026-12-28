@@ -116,7 +116,7 @@ function addProjects(
   const { cwd, env, layout } = context;
   const git = systemGit(env);
   const root = realpathSync(layout.root);
-  rootCaller(layout, callerIn(writtenRegistry(layout), env, layout));
+  rootCaller(layout, callerIn(writtenRegistry(layout), env));
   const directories = [...new Set(paths.map((path) => projectCheckout(git, resolve(cwd, path))))];
   if (directories.length > 1 && Object.keys(values).length > 0) {
     throw new Usage("--project, --role, --name and --short need a single PATH");

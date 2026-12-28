@@ -158,7 +158,7 @@ export const SPECS = {
       "project's work files, and its instructions file",
   },
   "session join": {
-    forms: [["[ADDRESS]"], ["ADDRESS", "vibe-hook"], ["ADDRESS", "harness", "conversation"]],
+    forms: [["[ADDRESS]"], ["ADDRESS", "harness", "conversation"]],
     options: JOIN_OPTIONS,
     summary:
       "join this session to a role, which has one session per harness, or resume its membership; " +
@@ -266,11 +266,6 @@ export const SPECS = {
       "check the Codex session of a tmux pane after its title changed, and record the thread that " +
       "a reset started; the hook of the pane runs it",
     values: { pane: "%ID" },
-  },
-  "session end": {
-    forms: [["ADDRESS"]],
-    options: {},
-    summary: "retire the exact Vibe session marker from the native session_end hook on stdin",
   },
   "msg send": {
     forms: [["to", "harness?", "from?", "key?", "body|body-file", "link?", "fyi?"]],
@@ -530,7 +525,6 @@ export const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 /** The commands that a harness or the shell runs. Help lists them apart, and completion leaves them out. */
 export const NOT_BY_HAND: readonly Command[] = [
   "session observe",
-  "session end",
   "wake next",
   "harness extension",
   "completion suggest",

@@ -5,7 +5,7 @@ import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { readConnection } from "../adapters/shared/connection.ts";
 import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { connectionPath } from "../adapters/shared/wakeFile.ts";
-import { vibeSessionView } from "../adapters/vibe/session.ts";
+import { vibeExists } from "../adapters/vibe/session.ts";
 import { sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/validate.ts";
@@ -33,7 +33,7 @@ interface ReportedSession {
   readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** The harness has the conversation: a Claude transcript, a Codex thread. Null when unknown. */
+  /** The harness has the conversation: a Claude transcript, a Codex thread, a saved Vibe one. Null when unknown. */
   readonly exists: boolean | null;
   /** Whether the session runs; null when unknown. */
   readonly running: boolean | null;
@@ -59,27 +59,17 @@ async function codexExists(client: RpcClient, conversation: string): Promise<boo
 /** Whether the session's harness has its conversation; null when that cannot be read. */
 async function conversationExists(
   env: NodeJS.ProcessEnv,
-  layout: Layout,
   client: RpcClient | null,
-  session: SessionRecord,
+  { conversation, harness }: SessionRecord,
 ): Promise<boolean | null> {
-  const { conversation, harness } = session;
   if (harness === "claude") {
     return claudeExists(env, conversation);
   }
   if (harness === "codex") {
     return client === null ? null : codexExists(client, conversation);
   }
-  if (harness !== "vibe") {
-    // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not
-    // read.
-    return null;
-  }
-  if (session.hookedAt === undefined) {
-    // A Vibe conversation exists once its start hook has run.
-    return false;
-  }
-  return vibeSessionView(layout, session.address, conversation) === null ? null : true;
+  // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
+  return harness === "vibe" ? vibeExists(env, conversation) : null;
 }
 
 /** The Codex control socket's path, or a description of the setting when it is invalid. */
@@ -141,9 +131,9 @@ export async function sessionChecks(
       const subject = sessionLabel(session);
       // One serial call per session over the shared connection.
       // eslint-disable-next-line no-await-in-loop
-      const exists = await conversationExists(env, layout, client ?? null, session);
-      // A session recorded before its first launch has no conversation yet: a warning. Claude writes the
-      // transcript of a running one, as after a `/clear`, only at its first turn.
+      const exists = await conversationExists(env, client ?? null, session);
+      // A session recorded before its first launch has no conversation yet: a warning. Claude and Vibe
+      // save that of a running one only at its first turn.
       if (exists === false && running.get(name) !== true) {
         warnings.push({
           code: "conversation-missing",
