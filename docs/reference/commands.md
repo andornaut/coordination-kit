@@ -1303,7 +1303,8 @@ bash completes. One that ends with `/` or `:` goes on after it.
   [the workspace of a project](#root). The first argument selects the workspace for the rest of the line.
 - `WORK` is an open item: its ID in the project of the working directory, and `PROJECT:ID` in the others of the workspace.
   Another workspace gives `PROJECT:`, and its items once that is typed. `session start ADDRESS --work` takes only the items of
-  that role. An item whose work file says `done` is not open, also before `work close`.
+  that role. `work close` also takes the items whose work file is `done`, `cancelled` or `superseded` while their store
+  record is not closed; without a store that it can read, only the open ones.
 - Message IDs are those of open messages, and question IDs those of pending questions, of the workspace that the command uses.
 - `--root`, also among the words, or `COORDINATION_KIT_ROOT` limits all of them to that workspace.
 

@@ -15,9 +15,10 @@ import { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
-import { committedWorkFiles, isOpen } from "../work/committed.ts";
+import { readWorkRecords } from "../store/work-records/work.ts";
+import { committedWorkFiles, isClosed, isOpen } from "../work/committed.ts";
 import { listProjects, type Project, projectAt } from "../work/projects.ts";
-import { parseFrontMatter } from "../workfiles/files.ts";
+import { type FrontMatter, parseFrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { fail, parseOptions } from "./args.ts";
 import { BASH_SCRIPT, FILES } from "./completionScript.ts";
@@ -101,12 +102,9 @@ const addresses: Source = (lookup) =>
   ]);
 const roles: Source = (lookup) => addresses(lookup).filter((address) => address.includes("/"));
 
-/** What `read` finds in the store of the command's workspace. It waits for no command that writes there. */
-function stored(
-  { workspaces }: Lookup,
-  read: (store: Store) => readonly string[],
-): readonly string[] {
-  const store = Store.readLayout(loadLayout(workspaces().root), { lockTimeoutSeconds: 0 });
+/** What `read` finds in the store of a workspace. It waits for no command that writes there. */
+function stored(layout: Layout, read: (store: Store) => readonly string[]): readonly string[] {
+  const store = Store.readLayout(layout, { lockTimeoutSeconds: 0 });
   try {
     return store === null ? [] : read(store);
   } finally {
@@ -114,66 +112,101 @@ function stored(
   }
 }
 
-/** The IDs of the items of `project` whose work file is open, of `owner` alone if given. */
-function openItems(git: GitRunner, project: Project, owner?: string): string[] {
+/** Whether a value takes the item `id` of `project`, whose work file has `fields`. */
+type Accepts = (project: Project, id: string, fields: FrontMatter["fields"]) => boolean;
+
+const statusOf = ({ status }: FrontMatter["fields"]) =>
+  typeof status === "string" ? status : null;
+const open: Accepts = (_project, _id, fields) => isOpen(statusOf(fields));
+
+/** The IDs of the items of `project` that `accepts` takes; none when it cannot be read. */
+function itemIds(git: GitRunner, project: Project, accepts: Accepts): string[] {
   if (project.checkout === null) {
     return [];
   }
   try {
     return [...committedWorkFiles(git, project)]
-      .filter(([id, text]) => {
-        const fields = parseFrontMatter(text)?.fields ?? {};
-        return (
-          WORK_ID.test(id) &&
-          typeof fields.status === "string" &&
-          isOpen(fields.status) &&
-          (owner === undefined || workOwner(project, fields) === owner)
-        );
-      })
+      .filter(
+        ([id, text]) =>
+          WORK_ID.test(id) && accepts(project, id, parseFrontMatter(text)?.fields ?? {}),
+      )
       .map(([id]) => id);
   } catch {
     return [];
   }
 }
 
-/** The open items of the project `id` of a workspace, without a look at its other projects. */
-function itemsOfProject(io: Io, layout: Layout, id: string, owner?: string): string[] {
+/** The items of the project `id` of a workspace, without a look at its other projects. */
+function itemsOfProject(io: Io, layout: Layout, id: string, accepts: Accepts): string[] {
   const { config } = layout;
   const entry = Object.hasOwn(config.projects, id) ? config.projects[id] : undefined;
   const git = localGit(io.env);
   return entry === undefined
     ? []
     : listProjects(git, { ...layout, config: { ...config, projects: { [id]: entry } } }).flatMap(
-        (project) => openItems(git, project, owner),
+        (project) => itemIds(git, project, accepts),
       );
 }
 
 const qualified = (project: string) => (id: string) => `${project}:${id}`;
 
 /**
- * The open items: the ID alone in the project of the working directory, and PROJECT:ID in the others
- * of the workspace. Another workspace gives `PROJECT:`, and its items once the word names the project.
+ * The items that `acceptsIn` takes in a workspace: the ID alone in the project of the working directory,
+ * and PROJECT:ID in the others of the workspace. Another workspace gives `PROJECT:`, and its items once
+ * the word names the project.
  */
-const workItems: Source = (lookup) => {
-  const { io, word, workspaces } = lookup;
-  if (word.includes(":")) {
-    const named = word.split(":")[0]!;
-    const layout = layouts(lookup).find(({ config }) => Object.hasOwn(config.projects, named));
-    return layout === undefined ? [] : itemsOfProject(io, layout, named).map(qualified(named));
+const itemsWhere =
+  (acceptsIn: (layout: Layout) => Accepts): Source =>
+  (lookup) => {
+    const { io, word, workspaces } = lookup;
+    if (word.includes(":")) {
+      const named = word.split(":")[0]!;
+      const layout = layouts(lookup).find(({ config }) => Object.hasOwn(config.projects, named));
+      return layout === undefined
+        ? []
+        : itemsOfProject(io, layout, named, acceptsIn(layout)).map(qualified(named));
+    }
+    const { others, root } = workspaces();
+    const [layout] = readable([root]);
+    const git = localGit(io.env);
+    const projects = layout === undefined ? [] : listProjects(git, layout);
+    const accepts = layout === undefined ? open : acceptsIn(layout);
+    const own =
+      projectAt(git, projects, io.cwd) ?? (projects.length === 1 ? projects[0] : undefined);
+    return [
+      ...projects.flatMap((project) => {
+        const ids = itemIds(git, project, accepts);
+        return project === own ? ids : ids.map(qualified(project.id));
+      }),
+      ...readable(others).flatMap(({ config }) =>
+        Object.keys(config.projects).map((id) => `${id}:`),
+      ),
+    ];
+  };
+
+const workItems = itemsWhere(() => open);
+
+/**
+ * The items that `work close` takes: the open ones, and those whose work file is closed while their
+ * store record is not. A closed file without a record, or with a store that cannot be read, is left out.
+ */
+const closableItems = itemsWhere((layout) => {
+  let unclosed: ReadonlySet<string> = new Set();
+  try {
+    unclosed = new Set(
+      stored(layout, (store) =>
+        [...readWorkRecords(store)]
+          .filter(([, { finishedAt }]) => finishedAt === null)
+          .map(([key]) => key),
+      ),
+    );
+  } catch {
+    // The open items need no store.
   }
-  const { others, root } = workspaces();
-  const [layout] = readable([root]);
-  const git = localGit(io.env);
-  const projects = layout === undefined ? [] : listProjects(git, layout);
-  const own = projectAt(git, projects, io.cwd) ?? (projects.length === 1 ? projects[0] : undefined);
-  return [
-    ...projects.flatMap((project) => {
-      const ids = openItems(git, project);
-      return project === own ? ids : ids.map(qualified(project.id));
-    }),
-    ...readable(others).flatMap(({ config }) => Object.keys(config.projects).map((id) => `${id}:`)),
-  ];
-};
+  return (project, id, fields) =>
+    open(project, id, fields) ||
+    (isClosed(statusOf(fields)) && unclosed.has(`${project.id}\n${id}`));
+});
 
 /** The open items that `session start ADDRESS --work` accepts: those of the one role of ADDRESS. */
 const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
@@ -183,12 +216,17 @@ const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
   const layout = loadLayout(workspaces().root);
   const { project } = parseAddress(address);
   const owner = resolveRecipient(layout.config.projects, address);
-  const ids = itemsOfProject(io, layout, project, owner);
+  const ids = itemsOfProject(
+    io,
+    layout,
+    project,
+    (at, id, fields) => open(at, id, fields) && workOwner(at, fields) === owner,
+  );
   return word.includes(":") ? ids.map(qualified(project)) : ids;
 };
 
 /**
- * What each placeholder of SPECS takes. A key with a topic is for that topic only, and one in
+ * What each placeholder of SPECS takes. A key with a topic or a command is for that one only, and one in
  * brackets for an optional argument only. A placeholder such as `open|closed` lists its own values.
  */
 const SOURCES: Readonly<Record<string, Source>> = {
@@ -234,14 +272,17 @@ const SOURCES: Readonly<Record<string, Source>> = {
   "harness HARNESS": () => RELAY_HARNESSES,
   "instructions NAME": () => NAMES,
   "msg ID": (lookup) =>
-    stored(lookup, (store) =>
+    stored(loadLayout(lookup.workspaces().root), (store) =>
       messageRows(store, null, OPEN_MESSAGE_STATES).map(({ id }) => id as string),
     ),
   "question ID": (lookup) =>
-    stored(lookup, (store) => listQuestions(store, { states: ["pending"] }).map(({ id }) => id)),
+    stored(loadLayout(lookup.workspaces().root), (store) =>
+      listQuestions(store, { states: ["pending"] }).map(({ id }) => id),
+    ),
   // The ID of a new question.
   "question [ID]": nothing,
   "session [PROJECT:]WORK_ID": roleItems,
+  "work close WORK": closableItems,
 };
 
 /** The values that `placeholder` takes in `command`, or undefined when nothing decides them. */
@@ -252,7 +293,7 @@ export function sourceOf(command: Command | null, placeholder: string): Source |
   const one = placeholder.replace("...", "");
   const topic = command?.split(" ")[0];
   return [one, one.replace(/^\[([^\]]*)\]$/u, "$1")]
-    .flatMap((name) => [SOURCES[`${topic} ${name}`], SOURCES[name]])
+    .flatMap((name) => [SOURCES[`${command} ${name}`], SOURCES[`${topic} ${name}`], SOURCES[name]])
     .find((source) => source !== undefined);
 }
 

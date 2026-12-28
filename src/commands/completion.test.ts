@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
+import { holdLock } from "../core/files/lock.ts";
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture, workFile } from "../work/testLive.ts";
@@ -249,6 +250,31 @@ describe("completion suggest", () => {
       "sample-kit:sk-0002",
     ]);
     expect(await start("nobody")).toEqual([]);
+  });
+
+  it("completes the items that work close can still close, or the open ones without a store", async () => {
+    const { kit, root } = kitFixture();
+    const env = {
+      CLAUDE_CODE_SESSION_ID: IDS.kit,
+      HOME: "/nonexistent/fixture",
+      PATH: process.env.PATH,
+    };
+    const at = (...words: string[]) => suggest(kit, words, { ...env, COORDINATION_KIT_ROOT: root });
+    expect((await cliAt(root, root, env)("work", "take", "sample-kit:sk-0001")).code).toBe(EXIT_OK);
+    commit(kit, "Finish", { "docs/work/sk-0001.md": workFile("sk-0001", "Item", "done") });
+    // The fixture's sk-0003 is done without a record.
+    expect(await at("work", "close", "sk")).toEqual(["sk-0001", "sk-0002"]);
+    expect(await at("work", "close", "sample-kit:")).toEqual([
+      "sample-kit:sk-0001",
+      "sample-kit:sk-0002",
+    ]);
+    expect(await at("work", "show", "sk")).toEqual(["sk-0002"]);
+    const lock = holdLock(join(root, ".coordination-kit/coordination/writer.lock"));
+    expect(await at("work", "close", "sk")).toEqual(["sk-0002"]);
+    lock.release();
+    const batches = join(root, ".coordination-kit/coordination/journal/batches");
+    writeFileSync(join(batches, readdirSync(batches)[0]!), "{");
+    expect(await at("work", "close", "sk")).toEqual(["sk-0002"]);
   });
 
   it("completes open messages and pending questions, and records nothing", async () => {

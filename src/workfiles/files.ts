@@ -14,7 +14,7 @@ export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "role"] as 
 
 export type FrontMatterValue = string | readonly string[];
 
-interface FrontMatter {
+export interface FrontMatter {
   readonly fields: Readonly<Record<string, FrontMatterValue>>;
   /** Malformed lines, each as `line N: reason`. */
   readonly problems: readonly string[];
