@@ -21,6 +21,7 @@ import { isRecord } from "../../core/validate.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
 import {
   type Frontend,
+  processAncestry,
   processDirectory,
   type ProcessIdentity,
   processIdentity,
@@ -36,22 +37,8 @@ export class VibeHookError extends Error {
 }
 
 /** The nearest live Vibe TUI ancestor of this CLI invocation. */
-export function vibeAncestor(): ProcessIdentity | null {
-  let pid = process.ppid;
-  const seen = new Set<number>();
-  while (pid > 0 && !seen.has(pid)) {
-    seen.add(pid);
-    const identity = processIdentity(pid);
-    if (identity === null) {
-      return null;
-    }
-    if (identity.comm === "vibe-rs") {
-      return identity;
-    }
-    pid = identity.parent;
-  }
-  return null;
-}
+export const vibeAncestor = (): ProcessIdentity | null =>
+  processAncestry(process.ppid).find(({ comm }) => comm === "vibe-rs") ?? null;
 
 interface VibeMarker extends Frontend {
   readonly schema: 2;

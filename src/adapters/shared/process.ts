@@ -25,8 +25,10 @@ export function macName({ argv, executable }: MacProcess): string {
     : executable;
 }
 
-function macIdentity(pid: number): ProcessIdentity | null {
-  const [found] = macProcesses(pid);
+function macIdentity(
+  pid: number,
+  found: MacProcess | undefined = macProcesses(pid)[0],
+): ProcessIdentity | null {
   return found === undefined || found.exited
     ? null
     : { comm: macName(found), parent: found.parent, pid, startTime: found.startTime };
@@ -63,6 +65,24 @@ function linuxIdentity(pid: number): ProcessIdentity | null {
 /** The process `pid`, or null when it has ended. */
 export function processIdentity(pid: number): ProcessIdentity | null {
   return isMac ? macIdentity(pid) : linuxIdentity(pid);
+}
+
+/** The process `pid` and its ancestors, up to the first that cannot be read. */
+export function processAncestry(pid: number): ProcessIdentity[] {
+  // One run of ps gives them all.
+  const table = isMac ? new Map(macProcesses().map((found) => [found.pid, found])) : null;
+  const found: ProcessIdentity[] = [];
+  let next = pid;
+  while (next > 0 && !found.some((known) => known.pid === next)) {
+    const own = table?.get(next);
+    const identity = table === null ? linuxIdentity(next) : own ? macIdentity(next, own) : null;
+    if (identity === null) {
+      break;
+    }
+    found.push(identity);
+    next = identity.parent;
+  }
+  return found;
 }
 
 /** The working directory of the process `pid`. Throws when it cannot be read. */
