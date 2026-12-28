@@ -14,6 +14,8 @@ export default defineConfig({
           include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
           name: "unit",
           setupFiles: ["src/core/testSetup.ts"],
+          // Some start hundreds of Git processes, which takes several seconds on a macOS runner.
+          testTimeout: process.platform === "darwin" ? 30_000 : 5000,
         },
       },
       {
