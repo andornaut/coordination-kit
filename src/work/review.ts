@@ -61,12 +61,16 @@ function reader(git: GitRunner, project: Project) {
   return { contains, forkOf, holds, main, read, tip };
 }
 
-/** The paths that a range changes, also the old one of a rename, without the item's work file. */
+/**
+ * The paths that the commits of a range change, without the item's work file. A file that one adds
+ * and a later one removes counts, since the default branch may have the first commit only.
+ */
 function pathsOf(git: GitRunner, { file, project }: ReviewItem, { base, head }: Range): string[] {
-  return reader(git, project)
-    .read("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, head)
-    .split("\0")
-    .filter((path) => path !== "" && path !== file.path);
+  const names = ["-z", "--format=", "--name-only", "--no-renames", "--diff-merges=first-parent"];
+  const paths = reader(git, project)
+    .read("log", ...names, `${base}..${head}`)
+    .split("\0");
+  return [...new Set(paths)].filter((path) => path !== "" && path !== file.path).sort();
 }
 
 /** The diff of a range without the item's own work file, which holds its scope and outcome. */
@@ -161,7 +165,8 @@ function startOf(git: GitRunner, { file, project }: ReviewItem, main: string): s
 
 /**
  * The change to review: the item's branch, else before done the caller's HEAD, when the default
- * branch lacks it. Else what landed from before the item's work file to the commit that set it to
+ * branch lacks it. Once the item is done, the branch is read from before the item's work file, as a
+ * part may have landed without a review. Else what landed from before the item's work file to the commit that set it to
  * done, or after an earlier review to the end of the default branch, which may have the fix.
  */
 function rangeOf({ cwd, git }: WorkContext, item: ReviewItem, review: WorkRecord["review"]): Range {
@@ -169,7 +174,9 @@ function rangeOf({ cwd, git }: WorkContext, item: ReviewItem, review: WorkRecord
   const { contains, forkOf, main, read, tip } = reader(git, project);
   const branch = tip(`refs/heads/${id}`);
   if (branch !== undefined && !contains(main, branch)) {
-    return forkOf(branch);
+    return file.status === "done"
+      ? { base: read("merge-base", startOf(git, item, main), branch).trim(), head: branch }
+      : forkOf(branch);
   }
   if (file.status !== "done") {
     const top = worktreeFor(callerWorktree({ cwd, git }), projectCheckout(project));

@@ -359,11 +359,47 @@ describe("work review and the review that work close needs", () => {
     commit(at.tree, "Fix", { "change.txt": "right\n" });
     at.says(PASS);
     expect((await after("review")).code).toBe(0);
-    expect(at.lastRun().prompt).toContain("-wrong\n+right");
+    // The whole change, not the fix alone.
+    expect(at.lastRun().prompt).toContain("new file mode");
     at.land();
     git(at.kit, "worktree", "remove", at.tree);
     git(at.kit, "branch", "-q", "-D", "sk-0001");
     expect((await after("close")).code).toBe(0);
+  });
+
+  it("reads the whole item when its branch goes on after it landed without a review", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { ...DONE, "change.txt": "landed\n" });
+    at.land();
+    commit(at.tree, "More", { "more.txt": "later\n" });
+    expect((await at.review()).code).toBe(0);
+    const { prompt } = at.lastRun();
+    expect(prompt).toContain("+landed");
+    expect(prompt).toContain("+later");
+    at.land();
+    expect((await at.close()).code).toBe(0);
+  });
+
+  it("reads a fix after a squash without the item that landed in between", async () => {
+    const at = reviewed();
+    // The branch adds the work file, so before it the default branch has the other item already.
+    commit(at.kit, "No work file yet", { [FILE]: null });
+    git(at.tree, "merge", "-q", "--ff-only", "main");
+    commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n", "kept.txt": "kept\n" });
+    commit(at.kit, "Another item", { "other.txt": "other\n" });
+    git(at.kit, "merge", "-q", "--squash", "sk-0001");
+    commit(at.kit, "Squashed", {});
+    at.says(CHANGES);
+    expect((await at.review()).code).toBe(1);
+    commit(at.tree, "Fix", { "change.txt": "right\n" });
+    at.says(PASS);
+    expect((await at.review()).code).toBe(0);
+    const { prompt } = at.lastRun();
+    expect(prompt).toContain("+right");
+    expect(prompt).toContain("+kept");
+    expect(prompt).not.toContain("other.txt");
+    commit(at.kit, "Fix, squashed", { "change.txt": "right\n" });
+    expect((await at.close()).code).toBe(0);
   });
 
   it("reads and covers a fix that landed without its branch before its review", async () => {

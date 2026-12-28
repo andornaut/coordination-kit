@@ -1626,7 +1626,8 @@ It takes minutes, and is stopped after 15.
 
 The change is read from the first of these that applies, without the item's own work file:
 
-1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base.
+1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base. Once the item is `done`, from where
+   the branch left the commit before the work file, so that the review covers the whole item and not a later fix alone.
 2. The item is not `done` and the caller's `HEAD` has such commits: from their merge base.
 3. Otherwise: from before the commit that added the work file to the one that set it to `done`, or to the end of the
    default branch when the item is not `done` or was reviewed before. This includes what other items landed in between.
@@ -1681,8 +1682,8 @@ when both of these hold, before and after the CI wait:
 
 1. Branch `WORK_ID`, if it exists, has nothing that was not reviewed: the reviewed commit contains it, or it
    changes the same files to the same content.
-2. The default branch has a commit, not before the `done` one, with the reviewed content of every file that the reviewed
-   change touches, deletions and modes included. The first one is the released commit.
+2. The default branch has a commit, not before the `done` one, with the reviewed content of every file that a commit of
+   the reviewed change touches, deletions and modes included. The first one is the released commit.
 
 - A squash, a rebase and a merge on the forge keep the pass. When another item changed one of the same files between the
   review and the landing, the item needs a new review.

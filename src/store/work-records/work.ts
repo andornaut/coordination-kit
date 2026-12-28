@@ -61,7 +61,7 @@ export interface WorkReview {
   readonly findings: readonly Finding[];
   readonly base: string;
   readonly head: string;
-  /** The paths that the change touches, without the item's work file. */
+  /** The paths that the commits of the change touch, without the item's work file. */
   readonly paths: readonly string[];
   readonly harness: string;
 }
