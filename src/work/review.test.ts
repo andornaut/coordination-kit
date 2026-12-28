@@ -421,6 +421,15 @@ describe("work review and the review that work close needs", () => {
     expect((await at.run(at.kit, "work", "take", WORK)).out).toContain(`work review ${WORK}\n`);
   });
 
+  it("reads a fix that landed before the first review", async () => {
+    const at = reviewed();
+    commit(at.kit, "Change", { ...DONE, "change.txt": "wrong\n" });
+    const fixed = commit(at.kit, "Fix", { "change.txt": "right\n" });
+    expect((await at.review()).code).toBe(0);
+    expect(at.lastRun().prompt).toContain("+right");
+    expect(await closeAt(at)).toEqual([fixed, fixed]);
+  });
+
   it("reads and covers a fix that landed without its branch before its review", async () => {
     const at = reviewed();
     commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n" });
@@ -490,6 +499,11 @@ describe("work review and the review that work close needs", () => {
 
   it("refuses an empty and a too large change", async () => {
     const at = reviewed();
+    commit(at.kit, "Another item", { "other.txt": "x\n" });
+    const nothing = await at.review();
+    expect(nothing.err).toContain(
+      "commit the change on branch sk-0001, then retry (review-diff-empty)",
+    );
     commit(at.tree, "Only the work file", DONE);
     expect((await at.review()).err).toContain("(review-diff-empty)");
     commit(at.tree, "Large", { "large.txt": "x".repeat(260_000) });

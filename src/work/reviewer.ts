@@ -114,7 +114,8 @@ function answer(
       encoding: "utf8",
       env: withoutCaller(env),
       input: prompt,
-      killSignal: "SIGKILL",
+      // An npm wrapper of Codex forwards this one to the real process.
+      killSignal: "SIGTERM",
       maxBuffer: 64 * 1024 * 1024,
       timeout,
     });

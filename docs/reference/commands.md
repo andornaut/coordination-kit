@@ -1582,7 +1582,8 @@ operator needs `--harness` only when the role has several sessions (`harness-req
 Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
-`work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed.
+`work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed, or first
+`work review PROJECT:WORK_ID` while the project's [`review`](configuration.md#review) needs one.
 
 ### work drop
 
@@ -1611,7 +1612,8 @@ coordination-kit work unblock WORK
 ```
 
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
-took, else `work close PROJECT:WORK_ID`.
+took, else `work close PROJECT:WORK_ID`, or `work review PROJECT:WORK_ID` while the project's
+[`review`](configuration.md#review) needs one.
 
 ### work review
 
@@ -1629,8 +1631,10 @@ The change is read from the first of these that applies, without the item's own 
 1. Branch `WORK_ID` has commits that the default branch lacks: from their merge base. Once the item is `done`, from before
    the commit that added its work file; the branch must then have the `done` commit.
 2. The item is not `done` and the caller's `HEAD` has such commits: from their merge base.
-3. Otherwise: from before the commit that added the work file to the one that set it to `done`, or to the end of the
-   default branch when the item is not `done` or was reviewed before. This includes what other items landed in between.
+3. The item is `done`: from before the commit that added the work file to the end of the default branch. This includes
+   what other items landed since, which is the price of a review after the landing.
+
+Otherwise there is nothing to review (`review-diff-empty`).
 
 Land an item whole, once its review passed: a part that landed before `done` is not in the diff of 1 and 2. A part that
 must land earlier is an item of its own.
@@ -1650,7 +1654,7 @@ These refusals record nothing:
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | `review-not-configured`  | The project does not set `review`.                                                                                        |
 | `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                     |
-| `review-diff-empty`      | The item changes nothing but its work file.                                                                               |
+| `review-diff-empty`      | No change is committed, or only the work file.                                                                            |
 | `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                |
 | `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed. |
 | `review-prompt-invalid`  | The file that `prompt` names is missing or empty.                                                                         |

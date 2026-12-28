@@ -174,21 +174,19 @@ function startOf(git: GitRunner, { file, project }: ReviewItem, main: string): s
 
 /**
  * The change to review: the item's branch, else before done the caller's HEAD, when the default
- * branch lacks it. Else what landed, to the commit that set the item to done, or after an earlier
- * review to the end of the default branch, which may have the fix. A done item is read from before
- * its work file, so its branch must have what landed.
+ * branch lacks it. A done item is read from before its work file, so its branch must have what
+ * landed; without such a branch it is read to the end of the default branch, which may have a fix.
  */
-function rangeOf({ cwd, git }: WorkContext, item: ReviewItem, review: WorkRecord["review"]): Range {
+function rangeOf({ cwd, git }: WorkContext, item: ReviewItem): Range {
   const { file, id, project } = item;
   const { contains, forkOf, main, read, tip } = reader(git, project);
   const branch = tip(`refs/heads/${id}`);
-  const base = startOf(git, item, main);
   if (file.status === "done") {
-    const done = doneCommit(git, project, file.path);
+    const base = startOf(git, item, main);
     if (branch === undefined || contains(main, branch)) {
-      return { base, head: review === undefined ? done : main };
+      return { base, head: main };
     }
-    if (!contains(branch, done)) {
+    if (!contains(branch, doneCommit(git, project, file.path))) {
       throw new ReasonedStoreError(
         "review-branch-diverged",
         reasonLine(
@@ -203,7 +201,13 @@ function rangeOf({ cwd, git }: WorkContext, item: ReviewItem, review: WorkRecord
   const open = [branch, read("-C", top, "rev-parse", "HEAD").trim()].find(
     (commit) => commit !== undefined && !contains(main, commit),
   );
-  return open === undefined ? { base, head: main } : forkOf(open);
+  if (open === undefined) {
+    throw new ReasonedStoreError(
+      "review-diff-empty",
+      reasonLine(`commit the change on branch ${id}, then retry`),
+    );
+  }
+  return forkOf(open);
 }
 
 /**
@@ -253,7 +257,7 @@ export function reviewRequest(
   user: UserConfig,
 ) {
   const { git } = context;
-  const range = rangeOf(context, item, record?.review);
+  const range = rangeOf(context, item);
   const { base, head } = range;
   const diff = diffOf(git, item, range);
   const between = `${base.slice(0, 12)}..${head.slice(0, 12)}`;
