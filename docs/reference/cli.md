@@ -19,9 +19,10 @@ commands; this page states the rules they follow.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [PROJECT...]`. `PROJECT`
    alone means the project's default role where one role is needed and all its roles elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.
-5. **Refusals.** Text is `coordination-kit: REASON (CODE)`, or `coordination-kit: CODE` for a code without a reason. With
+5. **Refusals.** Text is `coordination-kit: WORKSPACE: REASON (CODE)`, or `coordination-kit: WORKSPACE: CODE` for a code without a
+   reason, by the [rules of all text](commands.md#output-and-exit-status). With
    `--format json` it is one JSON line `{"error": CODE, "reason"?, ...}`, the last on stderr, where
-   `reason` is the text's message. Refusals from setup and configuration loading use fixed labels or
+   `reason` is the text's message without the workspace. Refusals from setup and configuration loading use fixed labels or
    JSON pointers for location, and do not repeat supplied values in their causes or actions. Usage errors and exit 1
    failures are text in both formats.
 6. **Codes** are `noun-problem` and the same for the same condition: `project-unknown`,

@@ -199,7 +199,11 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 ### Output and exit status
 
 Commands print short plain text: what happened, the item, address or message it concerns, and a `Next:`
-line when a command follows. Titles, reasons and other recorded text print on one line, or as an
+line when a command follows. Text about a whole workspace names it in the first line, by the name of its folder, as in
+`4 roles in WORKSPACE` or `No pending questions in WORKSPACE`; below a line `Workspace PATH` it does not name it again. Text about a
+part names the part: a role by its address, a work item as `PROJECT:WORK_ID`, and a message or question with the address that it is
+for. A refusal and a failure start with the workspace that was searched, or with `every known workspace` when none has what the
+command names, unless the message names the workspace itself. Titles, reasons and other recorded text print on one line, or as an
 indented block for a body, with control characters escaped. The wording may change in any release.
 
 With `--format json` a command prints one JSON object, whose first keys are `schema` and `workspace`, the folder of the
@@ -215,27 +219,27 @@ that is the subject, and `line` is 1-based. A
 problem fails the result and a warning does not. In text each is one line,
 `error: SUBJECT: MESSAGE (CODE)` or `warning: SUBJECT: MESSAGE (CODE)`, where `SUBJECT` is the most
 specific thing to fix: a file as `PROJECT:PATH` or `PROJECT:PATH:LINE`, else the session, address or project. The
-text of [check](#check) ends with one count line, such as `2 problems, 1 warning in 12 work files of ops` or
-`No problems in 12 work files of ops`.
+text of [check](#check) ends with one count line, such as `2 problems, 1 warning in 12 work files` or
+`No problems in 12 work files`.
 
 Stdout carries the answer to what was asked and stderr says why a command did not do it; nothing
 prints on both. With `--format json` the causes that a report names are in its JSON alone. Every command
 follows one exit status rule:
 
-| Exit | Meaning                                                                                      | Stderr                                                                       |
-| ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 0    | Success.                                                                                     | Nothing, or warnings.                                                        |
-| 1    | The command ran and reports problems.                                                        | Nothing, or for a command that acts the problems as text.                    |
-| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.          |
-| 2    | A usage error: bad arguments, a malformed value, an unknown option.                          | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`. |
-| 3    | A refusal: the command will not do this as asked.                                            | `coordination-kit: REASON (CODE)`, or `coordination-kit: CODE`.              |
+| Exit | Meaning                                                                                      | Stderr                                                                                    |
+| ---- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 0    | Success.                                                                                     | Nothing, or warnings.                                                                     |
+| 1    | The command ran and reports problems.                                                        | Nothing, or for a command that acts the problems as text.                                 |
+| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: WORKSPACE: MESSAGE`, or `coordination-kit: WORKSPACE: CODE[: REASON]`. |
+| 2    | A usage error: bad arguments, a malformed value, an unknown option.                          | `coordination-kit: MESSAGE` and `Hint: run coordination-kit COMMAND --help`.              |
+| 3    | A refusal: the command will not do this as asked.                                            | `coordination-kit: WORKSPACE: REASON (CODE)`, or `coordination-kit: WORKSPACE: CODE`.     |
 
 With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on stderr; it adds
-`reason`, the text's message, when there is one, as in
+`reason`, the text's message without the workspace, when there is one, as in
 `{"error":"root-project-protected","reason":"the project at the root cannot be removed"}`. The reason names what was refused or says what the
 caller can do. `project remove`
 adds `project` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
-Usage errors and exit 1 failures are text in both formats. A usage error names the option or
+Usage errors and exit 1 failures are text in both formats, a failure without the workspace in JSON. A usage error names the option or
 argument, never a value: `unknown option --x`, `WORK is required`.
 
 Commands whose normal result can be negative print their report and exit 1. [check](#check) and
@@ -268,7 +272,7 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 `config-invalid` (it does not parse or validate), `registry-invalid`, `registry-role-unconfigured`, `project-unavailable`
 (a project's directory is missing or outside its checkout), `address-unknown` or `project-unknown`.
 The `reason` of an address, project or session that does not exist says so and what to give instead, as in
-`coordination-kit: there is no project nope; session list prints the addresses (address-unknown)`. A refusal for a
+`coordination-kit: every known workspace: there is no project nope; session list prints the addresses (address-unknown)`. A refusal for a
 caller that may not act is `caller-unauthorized`, whose `reason` says to run as the operator or a
 session of the project. The `reason` of `config-invalid` and
 `registry-invalid` lists each problem, such as `/projects/sample/path: is required`, separated by
@@ -396,7 +400,7 @@ Read-only validation of every configured project, or of the projects named. With
 front matter in the working tree. Run from a linked worktree of a project's checkout, it reads that
 worktree's work files for each project in the checkout; every other project, and every project from anywhere
 else, is read from its primary checkout. Configuration, role instructions and remotes are always the
-root's and the primary checkout's. Prints one [line](#output-and-exit-status) per problem and
+root's and the primary checkout's. Prints `Check of WORKSPACE`, or of the projects named, one [line](#output-and-exit-status) per problem and
 warning, then the count line. The JSON is
 
 ```text
@@ -1456,7 +1460,7 @@ coordination-kit msg show ID
 
 An unknown ID is `message-unknown`. Prints one message with its body and its latest `wake` (`outcome`,
 `reason`, and `wake`, its ID) for any caller, a plain shell included, and records nothing.
-The text shows the message as `msg list` does, with a `State` line that says who has it or how
+The text shows the message as `msg list` does, with a `To` line, a `State` line that says who has it or how
 its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried.
 
 ### msg close
@@ -1472,7 +1476,7 @@ operator, closes it (`recipient-mismatch`). Closing a closed message is a no-op,
 [one-off task](#one-off-tasks), again too, ends its session. When that cannot be scheduled, the message is still closed, and
 a warning on stderr has the command to run.
 
-Prints `Closed ID` or, for a repeat, `Already closed ID` per message. `--format json` prints
+Prints `Closed message ID to ADDRESS` or, for a repeat, `Already closed message ID to ADDRESS` per message. `--format json` prints
 `{schema, message, duplicate}` for one message and `{schema, results}`, in input order, for several.
 
 ### msg history
