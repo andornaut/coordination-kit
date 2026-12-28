@@ -536,13 +536,14 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     rootGiven: Boolean(root ?? io.env.COORDINATION_KIT_WORKSPACE),
   };
   try {
-    const { outside, root: resolved, several } = findWorkspace(io, root, args);
+    const { nowhere = false, outside, root: resolved, several } = findWorkspace(io, root, args);
     if (several !== undefined) {
       return await everyWorkspace(formatted, several, HANDLERS[found.command], found.rest);
     }
     const code = await HANDLERS[found.command](
       {
         ...formatted,
+        nowhere,
         ...(outside === undefined ? {} : { outside }),
         ...(outside !== undefined || ruleOf(found.command) === "any"
           ? {}

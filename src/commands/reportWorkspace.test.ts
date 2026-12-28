@@ -1,10 +1,11 @@
 // Every command says which workspace it is about: the folder in the JSON of its report, and the name of the
 // workspace or of the project in its text.
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
 import { runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture } from "../work/testLive.ts";
 import { ruleOf } from "./commandWorkspace.ts";
@@ -191,4 +192,45 @@ describe("text", () => {
       expect([one, err, out.split("\n")[0]]).toEqual([one, err, first]);
     }
   });
+
+  it("names the workspace that was searched in a refusal, or says that all were", async () => {
+    const { root, run } = setup();
+    for (const [searched, ...one] of [
+      ["every known workspace", "status", "nope"],
+      ["every known workspace", "msg", "show", MISSING],
+      ["every known workspace", "msg", "send", "--to", "nope", "--body", "x"],
+      ["every known workspace", "question", "cancel", "nope", "--reason", "x"],
+      [HUB, "status", "sample-game/nope"],
+      [HUB, "--workspace", root, "status", "nope"],
+      [HUB, "--workspace", root, "msg", "show", MISSING],
+      [HUB, "work", "show", "sample-kit:sk-0099"],
+      [HUB, "session", "remove"],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err } = await run([one]);
+      expect(code).toBe(EXIT_REFUSED);
+      expect(err).toMatch(
+        new RegExp(`^coordination-kit: ${searched}: [^\\n]+ \\([a-z-]+\\)\\n$`, "u"),
+      );
+    }
+
+    // Every command names it when it cannot read the workspace.
+    writeFileSync(join(root, "coordination-kit.json"), "{");
+    const others: readonly Run[] = [
+      [["session", "end", "sample-kit"]],
+      [["session", "observe", "--pane", "%7"]],
+      [["work", "review", "sample-kit:sk-0001"]],
+      [["work", "sync", "sample-kit"]],
+    ];
+    for (const one of [...RUNS, ...others]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err } = await run(one);
+      expect(code).not.toBe(EXIT_OK);
+      expect([one, err]).toEqual([one, expect.stringContaining(`: ${HUB}: `)]);
+    }
+    const all = [...commandsOf([...RUNS, ...others]), "wake next"];
+    expect(
+      COMMANDS.filter((command) => ruleOf(command) !== "any" && !all.includes(command)),
+    ).toEqual([]);
+  }, 60_000);
 });

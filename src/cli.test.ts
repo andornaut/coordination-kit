@@ -243,7 +243,7 @@ describe("addresses", () => {
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
       err:
-        "coordination-kit: there is no project nobody; session list prints the addresses " +
+        "coordination-kit: game-coordinator: there is no project nobody; session list prints the addresses " +
         "(address-unknown)\n",
       out: "",
     });
@@ -268,13 +268,15 @@ describe("configuration and registry refusals", () => {
     writeFileSync(configFile, "{");
     expect(await run(root, "session", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: coordination-kit.json: /: invalid JSON (config-invalid)\n",
+      err: "coordination-kit: game-coordinator: coordination-kit.json: /: invalid JSON (config-invalid)\n",
       out: "",
     });
     writeFileSync(configFile, JSON.stringify({ ...coordinatorConfig(), extra: 1, other: 2 }));
     expect(await run(root, "msg", "list")).toEqual({
       code: EXIT_REFUSED,
-      err: "coordination-kit: coordination-kit.json: /extra: unknown key; /other: unknown key (config-invalid)\n",
+      err:
+        "coordination-kit: game-coordinator: coordination-kit.json: /extra: unknown key; " +
+        "/other: unknown key (config-invalid)\n",
       out: "",
     });
   });
@@ -285,7 +287,9 @@ describe("configuration and registry refusals", () => {
     const file = writeUserConfig({ launch: { mode: "x" } });
     expect(await run(root, "session", "start")).toEqual({
       code: EXIT_REFUSED,
-      err: `coordination-kit: ${file}: /launch/mode: must be one of auto, bypass (user-config-invalid)\n`,
+      err:
+        `coordination-kit: game-coordinator: ${file}: /launch/mode: ` +
+        `must be one of auto, bypass (user-config-invalid)\n`,
       out: "",
     });
     const send = await run(root, "msg", "send", "--to", "game-coordinator", "--body", "Hi.");

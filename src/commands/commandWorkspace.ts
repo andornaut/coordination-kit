@@ -58,6 +58,8 @@ const FOR_OPERATOR: readonly Command[] = ["work drop", "work take"];
 export interface Found {
   /** The folder of the workspace, or outside one the working directory. */
   readonly root: string;
+  /** Whether no known workspace has what the command names. */
+  readonly nowhere?: boolean;
   /** Outside a workspace, the refusal of a command that needs one. */
   readonly outside?: () => Error;
   /** Outside a workspace, the known ones, each of which the command reports on. */
@@ -222,7 +224,7 @@ export function workspaceFor(
     if (found === null && own === null) {
       throw projectNowhere("project-unknown", project);
     }
-    return found === null ? stay : { root: found };
+    return found === null ? { ...stay, nowhere: unreadableNote() === null } : { root: found };
   }
   if (rule === "every" && own === null && untrusted === undefined && place.foreign === undefined) {
     const several = workspaceRoots();
@@ -265,7 +267,7 @@ export function workspaceFor(
           outside: () => new ReasonedStoreError(`${rule}-unknown`, reasonLine(reason.join("; "))),
           root: folder,
         }
-      : stay;
+      : { ...stay, nowhere: unreadableNote() === null };
   }
   return stay;
 }

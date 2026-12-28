@@ -6,7 +6,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { parseAddress } from "../../core/address.ts";
-import { EXIT_OK, type Handler, print } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
 import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
 import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
 import {
@@ -301,6 +301,8 @@ export const msgSend: Handler = async (io, root, args) => {
   } catch (error) {
     return usage(io, "msg send", error);
   }
+  /** Where the address was searched, for a refusal. */
+  let searched: Pick<Io, "nowhere" | "workspace"> = {};
   try {
     const body = request.body ?? fileText(io.cwd, "--body-file", request.file!);
     const own = ownLayout(io, root);
@@ -313,12 +315,14 @@ export const msgSend: Handler = async (io, root, args) => {
     let there: string | null = null;
     if (!request.own) {
       there = otherRoot(own, project);
+      searched = { nowhere: there === null && own !== null && !hasProject(own.root, project) };
     } else if (own !== null && hasProject(own.root, project)) {
       workspaceNamed(project, own.root);
     }
     if (there !== null) {
       const layout = workspaceLayout(io.env, there);
       const from = origin(io, own);
+      searched = { workspace: there };
       try {
         // A session of the other workspace sends there as in its own.
         const local = isMember(from, layout);
@@ -359,7 +363,7 @@ export const msgSend: Handler = async (io, root, args) => {
     print(io, result, (sent) => sendText(sent, sessionLookup(root)));
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error, "msg send");
+    return fail({ ...io, ...searched }, error, "msg send");
   }
 };
 

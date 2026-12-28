@@ -198,7 +198,7 @@ describe("role remove", () => {
     });
     const text = await runCli(root, env, ["--workspace", root, "role", "remove", ART]);
     expect(text.err.split("\n")).toEqual([
-      "coordination-kit: it has a session that runs or may run, or started work: " +
+      "coordination-kit: game-coordinator: it has a session that runs or may run, or started work: " +
         `session ${ART} (claude); work ${GAME}:adw-0001 (remove-blocked)`,
       `  session ${ART} (claude): session stop ${ART} --harness claude`,
       `  work ${GAME}:adw-0001: work close ${GAME}:adw-0001`,

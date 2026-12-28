@@ -474,8 +474,23 @@ export function classify(error: unknown): Failure {
 }
 
 /**
- * Print a refusal on stderr and return 3: `coordination-kit: REASON (CODE)`, or
- * `coordination-kit: CODE` without a reason, then a line for each of its `blockers` or `workspaces`. For
+ * The text of a refusal or failure `message` with the workspace that the command searched, named once.
+ * With `--format json` a failure stays as it is.
+ */
+function located(io: Io, message: string, code = ""): string {
+  const name = workspaceName(io);
+  if (name === "" || io.format === "json") {
+    return message;
+  }
+  if (io.nowhere === true && code.endsWith("-unknown")) {
+    return `every known workspace: ${message}`;
+  }
+  return message.split(/[^\w.-]+/u).includes(name) ? message : `${name}: ${message}`;
+}
+
+/**
+ * Print a refusal on stderr and return 3: `coordination-kit: WORKSPACE: REASON (CODE)`, or
+ * `coordination-kit: WORKSPACE: CODE` without a reason, then a line for each of its `blockers` or `workspaces`. For
  * `--format json` it is the one line `{"error":CODE,...}`.
  */
 function refuse(io: Io, code: string, details: JsonObject = {}): number {
@@ -484,7 +499,7 @@ function refuse(io: Io, code: string, details: JsonObject = {}): number {
   } else {
     const { blockers, reason, workspaces } = details;
     const message = typeof reason === "string" ? `${reason} (${code})` : code;
-    io.err(`coordination-kit: ${message}\n`);
+    io.err(`coordination-kit: ${located(io, message, code)}\n`);
     for (const { id, kind, settle } of Array.isArray(blockers) ? blockers.filter(isRecord) : []) {
       io.err(`  ${String(kind)} ${String(id)}: ${String(settle)}\n`);
     }
@@ -518,7 +533,7 @@ export function fail(io: Io, caught: unknown, command: string | null = null): nu
         ...failure.details,
       });
     default:
-      io.err(`coordination-kit: ${failure.message}\n`);
+      io.err(`coordination-kit: ${located(io, failure.message)}\n`);
       return EXIT_INVALID;
   }
 }

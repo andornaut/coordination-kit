@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -144,7 +144,7 @@ describe("msg send to another workspace", () => {
   });
 
   it("sends as the operator from any folder, and refuses what it cannot deliver", async () => {
-    const { outside, parent, there } = workspaces();
+    const { here, outside, parent, there } = workspaces();
     const shell = (...argv: string[]) => runCli(outside, { HOME }, ["--format=json", ...argv]);
     expect((await shell(...sent("--to", "depot", "--harness", "claude"))).json).toMatchObject({
       message: { from: OPERATOR, fromRoot: null, session: "depot-desk", to: "depot/desk" },
@@ -157,6 +157,10 @@ describe("msg send to another workspace", () => {
       })}\n`,
     );
     expect((await shell(...sent("--to", "depot/none"))).err).toContain("recipient-unknown");
+    // The text names the workspace of the address, not that of the sender.
+    expect((await runCli(here.root, { HOME }, sent("--to", "depot/none"))).err).toMatch(
+      new RegExp(`^coordination-kit: ${basename(there.root)}: .*\\(recipient-unknown\\)\\n$`, "u"),
+    );
 
     const twin = workspace(parent, "twin");
     expect((await shell(...sent("--to", "depot"))).err).toBe(

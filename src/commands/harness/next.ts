@@ -409,7 +409,8 @@ export const wakeNextWith =
       io.out(`${JSON.stringify(await next(io, root, request, input, ports))}\n`);
       return EXIT_OK;
     } catch (error) {
-      return fail(io, error, "wake next");
+      // The wake service logs the line, which names no workspace for a reader.
+      return fail({ ...io, headed: true }, error, "wake next");
     }
   };
 
