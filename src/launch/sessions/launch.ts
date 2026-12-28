@@ -60,7 +60,7 @@ async function observeStartup(
  * while the session is still outside its working directory. It serves the Claude session that
  * starts it. The other harnesses have none. With WRITE it replaces an earlier configuration.
  */
-export function wakeServer<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
+export function connectorConfig<S extends Pick<Session, "conversation" | "harness" | "launchCwd">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
   ports: Pick<SystemPorts, "entry">,
   write: boolean,
@@ -340,7 +340,7 @@ export function sessionProblems(
   }
   if (state !== "live") {
     try {
-      wakeServer({ root: sessionList.root, stateDir }, ports, false, session);
+      connectorConfig({ root: sessionList.root, stateDir }, ports, false, session);
     } catch (error) {
       problems.push(problem("connector-invalid", errorMessage(error), label));
     }
@@ -468,7 +468,6 @@ function lastWords(tmux: Tmux, pane: string): string {
     : "";
 }
 
-/** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
 const effortFile = (stateDir: string, conversation: string) =>
   frontendFile(stateDir, conversation, "effort.json");
 
@@ -481,6 +480,7 @@ function chosenEffort(stateDir: string, conversation: string): string | null {
   return typeof effort === "string" ? effort : null;
 }
 
+/** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
 const endedReason = (session: SessionIdentity, pane: string | undefined, said: string): string => {
   const read = pane ? "Read its pane, then run" : "Run";
   return `The session ended right after its launch. ${said}${read} ${startCommand(session)}`;
@@ -524,7 +524,7 @@ export async function launchPlanned(
     // was.
     const configured = served
       ? planned
-      : wakeServer({ root, stateDir }, ports, true, {
+      : connectorConfig({ root, stateDir }, ports, true, {
           ...planned,
           ...(create ? { create } : {}),
           ...(fresh && model !== undefined ? { model } : {}),
@@ -545,7 +545,7 @@ export async function launchPlanned(
     }
   }
   const result = served
-    ? launchPiRoam(ports, sessionList, settings, target, create)
+    ? launchPiRoam(ports, settings, target, create)
     : launchSession(target, codexControlSocket, tmux, { cli: laterCli(root, ports), root });
   const launched = result.action === "started";
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);

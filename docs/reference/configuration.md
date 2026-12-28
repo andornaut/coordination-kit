@@ -269,9 +269,13 @@ machines or people that use the same workspace.
 | `vibe`    | `uv tool upgrade mistral-vibe` |                                                                      |
 | `pi-roam` | None                           | Always: a restart of its server interrupts every session             |
 
-A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. A start
-that launches nothing updates nothing. Codex's own question about an update is off in the kit's sessions in either case,
-because it would block them.
+A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. So is one
+that takes more than 5 minutes, which is stopped. A command that launches nothing or is refused updates nothing.
+
+Only one update of a harness runs at a time for the user, in any workspace. Another command waits for it up to 5
+minutes, and then gives the same warning.
+
+Codex's own question about an update is always off in the kit's sessions, because it would block them.
 
 `trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
 [`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder
@@ -347,7 +351,7 @@ dashboard/
   docs/work/                                     tracked
 ```
 
-Registry files use durable file replacement, and locks use `flock(1)`.
+Registry files use durable file replacement, and locks are those of `flock(2)`.
 
 ### Kit state
 

@@ -1,4 +1,4 @@
-// A running Vibe session of a project's only role through `role add`: an actual Linux ancestor and
+// A running Vibe session of a project's only role through `role add`: an actual ancestor process and
 // the compiled CLI, with synthetic Vibe hook IDs.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

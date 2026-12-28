@@ -49,7 +49,7 @@ function placed(
     return joined;
   }
   const { config, root } = layout;
-  const warning = placePiRoam(entry === undefined ? {} : { entry }, layout, config.launch, {
+  const warning = placePiRoam(entry === undefined ? {} : { entry }, config.launch, {
     folder: resolve(root, config.projects[parseAddress(joined.address).project]!.path),
     session: conversation,
     sessionList: () => launchSessions(layout, env),

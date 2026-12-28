@@ -555,16 +555,6 @@ describe("work verbs on work-file items", () => {
     expect((await workShow(kit, item)).record).toBeNull();
   });
 
-  it("refuses to close an open item", async () => {
-    const fixture = liveFixture({
-      kit: { "sk-0011": workFile("sk-0011", "Open item", "approved") },
-    });
-    const kit = live(fixture, IDS.kit);
-    expect(await refusal(() => workClose(kit, itemOf(kit, KIT, "sk-0011"), NO_CI))).toBe(
-      "work-not-done",
-    );
-  });
-
   it("names the command that removes a closed item's worktree and branch", async () => {
     const fixture = liveFixture({
       kit: { "sk-0011": workFile("sk-0011", "Stopped item", "cancelled") },

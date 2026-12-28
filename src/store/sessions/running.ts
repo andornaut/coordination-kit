@@ -2,16 +2,15 @@
 // and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or its live marker exists
 // (Vibe). A Claude session that never connected runs while its conversation exists, and one that the
 // user archived in the Claude app counts as stopped, although its process goes on until it is stopped.
-import { accessSync, constants, lstatSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import { claudeArchived } from "../../adapters/claude/archive.ts";
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
-import { connectionLive } from "../../adapters/shared/connection.ts";
+import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
-import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import { vibeSessionView } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
@@ -92,19 +91,10 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
     return false;
   }
   const state = connectionLive(context.layout, session.name);
-  if (state !== false) {
+  if (state !== false || readConnection(context.layout, session.name) !== "absent") {
     return state;
   }
-  try {
-    // An existing entry, including a symlink, is not the absent status that permits this fallback.
-    lstatSync(connectionPath(context.layout, session.name));
-    return state;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      return null;
-    }
-  }
-  // Without a status file, transcripts that cannot be read prove nothing, so the session is not
+  // Without a connection file, transcripts that cannot be read prove nothing, so the session is not
   // taken as stopped.
   return claudeExists(context.env, session.conversation) === false ? false : "assumed";
 }

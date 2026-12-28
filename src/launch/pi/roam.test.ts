@@ -267,7 +267,6 @@ test("a joined session gets its project's folder and defaults, or a warning that
   const place = (settings: object) =>
     placePiRoam(
       { piRoam },
-      { root: "/w" },
       { harnesses: { "pi-roam": settings } },
       {
         folder: "/w/ada",

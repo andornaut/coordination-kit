@@ -96,28 +96,28 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | 6     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
 | 7     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                       |
 | 8     | `commands/`        | Each command's options, parsing and output                                                                                     |
-| 9     | `src/*.ts`         | `bin.ts` and `cli.ts`                                                                                                          |
+| 9     | `src/*.ts`         | `bin.ts` and `cli.ts`, and `connect.ts`, the connector of a Claude session                                                     |
 
 `launch/` has a narrower place than its layer: only `commands/` imports it, and only `launch/index.ts`, and it imports
 neither `workfiles/` nor, through a type, anything above it. It gets joins, messages, wakes and work through the
 `Coordination` interface of `launch/coordination.ts`, whose implementation is in `commands/launch/`.
 
-Only `bin.ts`, `cli.ts` and `commands/` read the host name. The process environment is read there, in
-`launch/` and in `core/configuration/userConfig.ts`. The wall clock is read in `commands/` and `launch/`,
-with `work/ci.ts` the only other default. The remaining layers take these inputs as explicit leading
-parameters or context fields.
+Only `commands/` reads the host name. The process environment is read in `src/*.ts`, `commands/`, `launch/`,
+`core/configuration/userConfig.ts`, `core/configuration/findWorkspace.ts` and, for the socket of the wake service,
+`store/messages/wake.ts`. The wall clock is read in `commands/` and `launch/`, by default in `work/ci.ts`, and in
+`service/server.ts` for its start time. The remaining layers take these inputs as explicit leading parameters or context
+fields.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
 record families live under `messages/`, `decisions/`, `sessions/` and `work-records/`.
 `files/journal.ts` owns the journal on disk, and `maintenance/` holds store verify and prune.
 
-`core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
-`coordination-kit.json` schema, `core/files/` owns durable
-I/O and locks, and `core/cli/` owns the command contract. Within `commands/`, `harness/` holds
-`wake next`, `launch/` the session commands, `setup/` holds `init` and `project add`, and `store/` groups the message, question, session and
-store handlers.
-`args.ts` and `spec.ts` provide the shared parser and command forms.
+`core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the `coordination-kit.json`
+schema, `core/files/` owns durable I/O and locks, and `core/cli/` owns the command contract. Within `commands/`,
+`harness/` holds `wake next` and `harness extension`, `launch/` the session commands, `setup/` holds `init` and
+`project add`, and `store/` groups the message, question, session and store handlers. `args.ts` and `spec.ts` provide
+the shared parser and command forms.
 
 ## Agent instructions
 

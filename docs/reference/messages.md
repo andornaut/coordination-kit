@@ -361,19 +361,19 @@ next step.
   The installation lasts over server restarts and `pi-roam plugin off` and `on`. Each workspace runs its own pinned
   kit; update that kit separately.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
-  `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and
-  gets one back, `{"ok": true, ...}` or `{"ok": false, "error"}`.
-  The requests are `create` (`project`, `folder`, `name`, optional `projectFolder` and `model`;
-  gives `session`), `list` (`sessions`; gives each `session`, `name` and `state`: `idle`, `working`,
-  `archived` or `missing`, the name null for the last two), `name` (`session`, `name`), `move`
-  (`session`, `folder`; from its next turn the session works in `folder`, unless its folder is in the same workspace;
-  refused when its folder is in another workspace whose registry has the session), `archive`
-  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam
-  project with it). `create` reuses the live Pi Roam project of that name below the Pi only when
-  successful lookups of the project's folder and `projectFolder` produce matching, non-null real
-  workspace roots, and the project keeps its folder. Null on either side never reuses a project.
-  Different roots or confirmed absence follow the new-project path in `projectFolder`, an absolute
-  path, else in `folder`, one request at a time; the session opens in `folder`. Lookup errors
-  propagate and refuse the request. A `projectFolder` that is not a nonempty absolute path is refused.
-  `create` gives the session `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model,
-  else the server's. It is refused when there is none, or when not exactly one provider offers `model`.
+  `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and gets one back,
+  `{"ok": true, ...}` or `{"ok": false, "error"}`. The requests are `create` (`project`, `folder`, `name`, optional
+  `projectFolder`, `model` and `thinking`; gives `session`), `defaults` (`project`, `folder`, optional `model` and
+  `thinking`; sets them in the Session defaults of the workspace's Pi Roam project), `list` (`sessions`; gives each
+  `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null for the last two), `name`
+  (`session`, `name`), `move` (`session`, `folder`; from its next turn the session works in `folder`, unless its folder
+  is in the same workspace; refused when its folder is in another workspace whose registry has the session), `archive`
+  (`session`; stops a running turn first) and `restore` (`session`; can bring back an archived Pi Roam project with it).
+  `create` reuses the live Pi Roam project of that name below the Pi only when successful lookups of the project's
+  folder and `projectFolder` produce matching, non-null real workspace roots, and the project keeps its folder. Null on
+  either side never reuses a project. Different roots or confirmed absence follow the new-project path in
+  `projectFolder`, an absolute path, else in `folder`, one request at a time; the session opens in `folder`. Lookup
+  errors propagate and refuse the request. A `projectFolder` that is not a nonempty absolute path is refused. `create`
+  gives the session `model`, `MODEL` or `PROVIDER/MODEL`, else the project's default model, else the server's. It is
+  refused when there is none, or when not exactly one provider offers `model`. The session's level is `thinking`, else
+  that of the default model, else `medium`.

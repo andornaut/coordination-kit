@@ -66,7 +66,7 @@ The kit reads its settings only from its own JSON files, never from prose.
 `src/` is layered, and a module imports only from its own layer or a lower one:
 
 ```text
-src/*.ts       the process: bin.ts and cli.ts
+src/*.ts       the processes: bin.ts with cli.ts, and connect.ts
 commands/      options, parsing and output of each command
 status/ work/  the status report; work verbs, summaries and Git sync
 store/         the journal, its projections, messages, questions, wakes

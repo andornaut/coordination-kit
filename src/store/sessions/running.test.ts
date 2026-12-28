@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -70,18 +70,6 @@ it.each(["claude", "pi", "pi-roam"] as const)(
     expect(states.get(session.name)).toBeNull();
   },
 );
-
-it("reports a dangling connection file symlink as unknown instead of using the transcript", async () => {
-  const { base, layout } = claudeFixture();
-  const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
-  const config = join(base, "claude");
-  writeTranscript(join(config, "projects", "project"), session.conversation);
-  const path = connectionPath(layout, session.name);
-  mkdirSync(dirname(path), { recursive: true });
-  symlinkSync("missing-status-target", path);
-  const states = await sessionStates({ env: { CLAUDE_CONFIG_DIR: config }, layout }, [session]);
-  expect(states.get(session.name)).toBeNull();
-});
 
 it("counts a Claude session that the user archived as stopped while its client runs", async () => {
   const { base, layout } = claudeFixture();

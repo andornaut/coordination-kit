@@ -10,10 +10,11 @@ commands; this page states the rules they follow.
    are `init`, `check`, `status` and `help`.
 2. **Global options:** `--root DIR`, `--format text|json` (text by
    default), `-h`/`--help` and `--version`, which prints JSON only with `--format json`.
-3. **[Root](commands.md#root).** `--root`, then `COORDINATION_KIT_ROOT`, then the working directory or the
-   workspace that its link names, else the workspace of the project that the command names. A directory in a linked worktree means that repository's primary checkout. `init` alone refuses
-   in a linked worktree, with `checkout-not-primary`. The copy that the root pins in `node_modules`
-   runs the command, also when another copy was called.
+3. **[Root](commands.md#root).** `--root`, then `COORDINATION_KIT_ROOT`, then the working directory or the workspace
+   that its link names, else the workspace of the project that the command names. A directory in a linked worktree means
+   that repository's primary checkout. `init` alone refuses in a linked worktree, with `checkout-not-primary`. The copy
+   that the root pins in `node_modules` runs the command, also when another copy was called. The exceptions are the
+   `service` commands, which belong to no root, and the `init` of a newer copy, which upgrades the root.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [PROJECT...]`. `PROJECT`
    alone means the project's default role where one role is needed and all its roles elsewhere. A
    record reference is `KIND:ID`, or a bare ID when the flag names the kind.

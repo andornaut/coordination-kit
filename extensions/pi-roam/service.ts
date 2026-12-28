@@ -75,8 +75,8 @@ export function readLines(socket: Socket, line: (value: Json) => void): void {
 }
 
 /**
- * The socket of the user's service. On macOS no variable moves it, because launchd starts the service
- * without those of a shell.
+ * The socket of the user's service. On macOS its folder follows no XDG variable, because launchd starts
+ * the service without those of a shell.
  */
 export function servicePath(env: NodeJS.ProcessEnv = process.env): string {
   const folder =

@@ -35,6 +35,7 @@ import {
   launchDecision,
   namedRoles,
   roleEntry,
+  selectedRoles,
   selectedSessions,
   sessionEntry,
   workOf,
@@ -165,7 +166,7 @@ async function addSession(
     (await ports.coordination.joinSession({ conversation, address, harness })).name;
   if (harness === "pi-roam") {
     const entry = roleEntry(sessionList, address);
-    const ask = (request: RoamRequest) => piRoam(ports, sessionList, settings, request);
+    const ask = (request: RoamRequest) => piRoam(ports, settings, request);
     const { effort, model } = settings["pi-roam"];
     const { session } = ask({
       op: "create",
@@ -188,7 +189,7 @@ async function addSession(
   return join();
 }
 
-/** Add a session of HARNESS to each of ADDRESSES that has none. */
+/** Add a session of HARNESS to each of ROLES, which have none. */
 async function fillRoles(
   ports: Ports,
   sessionList: SessionList,
@@ -200,10 +201,6 @@ async function fillRoles(
   const added = new Set<string>();
   const problems: Problem[] = [];
   for (const address of roles) {
-    const { sessions } = roleEntry(sessionList, address);
-    if (sessions.some((name) => sessionList.sessions[name]?.harness === harness)) {
-      continue;
-    }
     try {
       // eslint-disable-next-line no-await-in-loop
       added.add(await addSession(ports, sessionList, address, harness, trust, settings));
@@ -314,23 +311,18 @@ function scheduleBusy(context: SessionContext, result: StartResult): StartResult
   }
 }
 
-/** Update the harnesses of the sessions that REQUEST launches or creates. */
+/** Update the harnesses of the sessions that REQUEST launches or creates, unless it is refused. */
 function updateLaunched(
   ports: Ports,
   settings: WorkspaceSettings,
   request: StartRequest,
 ): Promise<Problem[]> {
-  const sessionList = ports.coordination.sessionList();
+  const { before: sessionList, existing, lacking } = startPlan(ports, settings, request);
   const { harness } = request;
-  const lacking =
-    harness !== undefined &&
-    namedRoles(sessionList, request).some(
-      ({ sessions }) => !sessions.some((name) => sessionList.sessions[name]?.harness === harness),
-    );
-  const names = startableSessions(ports, sessionList, request);
+  const names = existing.map(({ name }) => name);
   const stopped = observeSessions(sessionList, settings, ports, names).filter(isStopped);
   return updateHarnesses(ports, settings, sessionList, [
-    ...(lacking ? [harness] : []),
+    ...(harness !== undefined && lacking.length > 0 ? [harness] : []),
     ...stopped.map((session) => session.harness),
   ]);
 }
@@ -555,24 +547,18 @@ export async function settleWakes(
 
 /**
  * SETTINGS with the model and effort that REQUEST chooses for the sessions it creates. Refuses a
- * choice for a role of ROLES that has a session of the harness, which keeps its own.
+ * choice when roles, FILLED, already have a session of the harness, which keeps its own.
  */
 function createdSettings(
   settings: WorkspaceSettings,
   { choice = {}, harness }: StartRequest,
-  sessionList: SessionList,
-  roles: string[],
+  filled: string[],
 ): WorkspaceSettings {
   if (harness === undefined || Object.keys(choice).length === 0) {
     return settings;
   }
-  const existing = roles.filter((address) =>
-    roleEntry(sessionList, address).sessions.some(
-      (name) => sessionList.sessions[name]?.harness === harness,
-    ),
-  );
-  if (existing.length > 0) {
-    const labels = existing.map((address) => sessionLabel({ address, harness })).join(", ");
+  if (filled.length > 0) {
+    const labels = filled.map((address) => sessionLabel({ address, harness })).join(", ");
     throw new Refusal(
       "session-exists",
       `--model and --effort are for new sessions, and ${labels} exists. ` +
@@ -580,6 +566,36 @@ function createdSettings(
     );
   }
   return { ...settings, [harness]: { ...settings[harness], ...choice } };
+}
+
+/** What REQUEST starts by the session list of now, or its refusal. It changes nothing. */
+function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequest) {
+  const before = ports.coordination.sessionList();
+  const roles = namedRoles(before, request).map(({ address }) => address);
+  const filled = selectedRoles(before, request).map(({ address }) => address);
+  const lacking = roles.filter((address) => !filled.includes(address));
+  assertNotifyAddresses(before, settings.deliveryNotify);
+  const select = (sessionList: SessionList) =>
+    startableSessions(ports, sessionList, request).map((name) => sessionEntry(sessionList, name));
+  const existing = select(before);
+  const created = createdSettings(settings, request, filled);
+  if (!selectedSessions(before, request).length && request.harness === undefined) {
+    throw new Error(
+      "The selected roles have no session. Create one in each with --harness HARNESS",
+    );
+  }
+  // With a harness, each role can get a session of it. Else only the roles' own ones count.
+  const members: { address: string; harness: Harness }[] =
+    request.harness === undefined
+      ? existing
+      : roles.map((address) => ({ address, harness: request.harness! }));
+  const directoriesOf = (harness: Harness) =>
+    members
+      .filter((member) => member.harness === harness)
+      .flatMap(({ address }) => trustDirectories(before, address, harness));
+  const harnesses = [...new Set(members.map(({ harness }) => harness))];
+  Trust.assertUsed(request.trust, harnesses.flatMap(directoriesOf));
+  return { before, created, directoriesOf, existing, harnesses, lacking, roles, select };
 }
 
 /**
@@ -597,29 +613,11 @@ export async function startSessions(
   // Only a start of the whole workspace manages the runner.
   const whole = !request.addresses.length && !request.names.length;
   // Read under the lock, so that two starts do not both add a session.
-  const before = coordination.sessionList();
-  const roles = namedRoles(before, request).map(({ address }) => address);
-  assertNotifyAddresses(before, settings.deliveryNotify);
-  const select = (sessionList: SessionList) =>
-    startableSessions(ports, sessionList, request).map((name) => sessionEntry(sessionList, name));
-  const existing = select(before);
-  const created = createdSettings(settings, request, before, roles);
-  if (!selectedSessions(before, request).length && request.harness === undefined) {
-    throw new Error(
-      "The selected roles have no session. Create one in each with --harness HARNESS",
-    );
-  }
-  // With a harness, each role can get a session of it. Else only the roles' own ones count.
-  const members: { address: string; harness: Harness }[] =
-    request.harness === undefined
-      ? existing
-      : roles.map((address) => ({ address, harness: request.harness! }));
-  const directoriesOf = (harness: Harness) =>
-    members
-      .filter((member) => member.harness === harness)
-      .flatMap(({ address }) => trustDirectories(before, address, harness));
-  const harnesses = [...new Set(members.map(({ harness }) => harness))];
-  Trust.assertUsed(request.trust, harnesses.flatMap(directoriesOf));
+  const { before, created, directoriesOf, existing, harnesses, lacking, roles, select } = startPlan(
+    ports,
+    settings,
+    request,
+  );
   const { trusts, unserved } = await serveHarnesses(
     ports,
     settings,
@@ -635,7 +633,7 @@ export async function startSessions(
       : await fillRoles(
           ports,
           before,
-          roles,
+          lacking,
           request.harness,
           trusts.get(request.harness)!,
           created,

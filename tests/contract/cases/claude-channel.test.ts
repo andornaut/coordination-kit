@@ -29,6 +29,14 @@ async function message(ws: Workspace): Promise<void> {
 const announced = (channel: Channel, seq: number) =>
   channel.waitFor(() => channel.channel().at(-1)?.params.meta.seq === String(seq));
 
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 describe("Claude connector", () => {
   const workspace = workspaces();
 
@@ -86,15 +94,14 @@ describe("Claude connector", () => {
     }
 
     // A wake written while no service runs goes out once one is back.
-    const show = async () =>
-      JSON.parse((await execute(bare(ws, ["service", "show", "--format", "json"]))).stdout) as {
-        state: string;
-        status: { pid: number; subscriptions: number };
-      };
-    const before = await show();
-    expect(before).toMatchObject({ state: "running", status: { subscriptions: 1 } });
-    process.kill(before.status.pid, "SIGKILL");
-    await expect.poll(async () => (await show()).state, { timeout: 5000 }).toBe("unreachable");
+    const shown = await execute(bare(ws, ["service", "show", "--format", "json"]));
+    const { state, status } = JSON.parse(shown.stdout) as {
+      state: string;
+      status: { pid: number; subscriptions: number };
+    };
+    expect([state, status.subscriptions]).toEqual(["running", 1]);
+    process.kill(status.pid, "SIGKILL");
+    await expect.poll(() => isRunning(status.pid)).toBe(false);
     wake(ws, seq + 1, 1);
     const service = start(bare(ws, ["service", "run"]));
     onTestFinished(async () => {

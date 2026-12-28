@@ -62,11 +62,11 @@ export interface WorkspaceSettings extends SessionSettings {
   autoUpdate: boolean;
 }
 
-/** A frontend or other process from /proc. Identity fields are absent for other processes. */
+/** A frontend or other process of the process table. Identity fields are absent for other processes. */
 export interface ProcessInfo {
   pid?: number;
   ppid?: number;
-  /** Linux process start ticks of a frontend, which tell it from a later process with its PID. */
+  /** The start time of a frontend, which tells it from a later process with its PID. */
   startTime?: string;
   harness?: string;
   conversation?: string | null | undefined;

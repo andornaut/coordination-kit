@@ -19,7 +19,7 @@ test("a question needs a terminal on both sides, and the end of the input is no 
     stdin.end(input);
     // eslint-disable-next-line no-await-in-loop
     assert.equal(await reply, answer);
-    // Retain the sized read for the historical Node 24 case; Node 26.15.1 is supported now.
+    // Without a size, read() returns only the first buffered chunk.
     assert.match(String(stderr.read(stderr.readableLength)), /Trust \/ada\? /);
   }
 });

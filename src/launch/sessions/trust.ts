@@ -106,7 +106,9 @@ export class Trust {
 
   /** The error for DIRECTORY, with the command that states the user's agreement. */
   refusal(directory: string): ProblemError {
-    const { addresses, choice = {}, harness, root } = this.#request;
+    const { addresses, harness, root } = this.#request;
+    // Only Codex asks before it has the session, and one that exists refuses a choice.
+    const choice = (this.#harness === "codex" && this.#request.choice) || {};
     const args = [
       "session start",
       ...addresses,

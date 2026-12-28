@@ -11,7 +11,8 @@ run together.
 
 ## Get started
 
-You need Node 26.15.1 or later, Git, `flock`, tmux and an agent harness. Open an agent in your project and tell it:
+You need Node 26.15.1 or later, Git, tmux, on Linux `flock`, and an agent harness. Open an agent in your project and
+tell it:
 
 ```text
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
@@ -27,8 +28,11 @@ npx --no-install coordination-kit init
 npx --no-install coordination-kit session start --harness claude
 ```
 
-`init` makes the repository a workspace with itself as its first project, and `session start` creates a Claude session and
-prints how to open it. Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
+`init` makes the repository a workspace with itself as its first project, and `session start` creates a Claude session
+and prints how to open it. For Claude, Pi and Pi Roam sessions to hear of new messages, have the system run the
+[wake service](docs/guides/getting-started.md#run-the-wake-service), one for all your workspaces.
+
+Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
 Give the project roles, each with its own session and messages, or add another project:
 

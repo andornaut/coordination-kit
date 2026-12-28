@@ -6,7 +6,7 @@ import { test, type TestContext } from "vitest";
 import { ARCHIVE_RECORD, writeRecords } from "../../adapters/claude/testFixture.ts";
 import { runRestart } from "../sessions/restart.ts";
 import { runStart } from "../sessions/start.ts";
-import { runStop } from "../sessions/stop.ts";
+import { runStop, scheduleStop } from "../sessions/stop.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
@@ -53,6 +53,33 @@ test("stopping a lead that is not archived, or without a live successor, keeps i
   assert.equal((await run(stop, "--name", "ada-2")).code, 0);
   assert.equal((await run(stop, "--name", "ada")).report.leads, undefined);
   assert.deepEqual(leads(), ["ada", "ops"]);
+});
+
+test("a scheduled stop leaves a session to which the user returned while it waited", async (t) => {
+  const { archive, clock, frontend, leads, ports, root, run, tmuxCalls } = await running(t);
+  archive(id(1));
+  scheduleStop(ports, root, "ada");
+  const [, mark] = / (COORDINATION_KIT_DETACHED=\S+) .* session stop ada --harness claude /.exec(
+    tmuxCalls.at(-1)!.at(-1)!,
+  )!;
+  const [name, value] = mark!.split("=");
+  ports.env = { ...ports.env, [name!]: value };
+  const ada = frontend("ada");
+  ada.busy = true;
+  clock.at(clock.now() + 20_000, () => {
+    ada.busy = false;
+    writeRecords(join(root, "home/.claude/projects/project"), id(1), [
+      ARCHIVE_RECORD,
+      { subtype: "bridge_status", type: "system" },
+    ]);
+  });
+  const { report } = await run(stop, "--name", "ada");
+  assert.match(report.sessions[0].reason, /no longer archived/);
+  assert.deepEqual([ada.running, leads()], [true, ["ada", "ops"]]);
+
+  archive(id(1));
+  assert.equal((await run(stop, "--name", "ada")).code, 0);
+  assert.deepEqual([ada.running, leads()], [false, ["ada-2", "ops"]]);
 });
 
 test("only a command that names an archived session starts it", async (t) => {

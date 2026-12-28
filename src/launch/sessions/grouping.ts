@@ -197,6 +197,8 @@ export function callersOf({ ports, sessionList }: SessionContext, sessions: Sess
 
 /** Set for a command of runDetached, whose output goes to detachedOutput. */
 export const DETACHED = "COORDINATION_KIT_DETACHED";
+/** The value of DETACHED for a stop that ends the session only while it is archived. */
+export const WHILE_ARCHIVED = "while-archived";
 
 /** The private file that holds the output of the last command of runDetached at ROOT. */
 export const detachedOutput = (root: string): string =>
@@ -216,7 +218,12 @@ export function detachedCli(ports: SessionContext["ports"], root: string): strin
  * file that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached
  * shell runs it.
  */
-function runDetached(ports: SessionContext["ports"], root: string, args: string[]): string {
+function runDetached(
+  ports: SessionContext["ports"],
+  root: string,
+  args: string[],
+  mark: string,
+): string {
   const cli = detachedCli(ports, root);
   const output = detachedOutput(root);
   // The shell truncates this file, which is private from here on.
@@ -228,7 +235,7 @@ function runDetached(ports: SessionContext["ports"], root: string, args: string[
     ...CALLER_VARIABLES.flatMap((name) => ["-u", name]),
     // It reads the same user configuration as this command.
     ...(config ? [`XDG_CONFIG_HOME=${config}`] : ["-u", "XDG_CONFIG_HOME"]),
-    `${DETACHED}=1`,
+    `${DETACHED}=${mark}`,
     process.execPath,
     cli,
     "--root",
@@ -251,16 +258,17 @@ function runDetached(ports: SessionContext["ports"], root: string, args: string[
   return output;
 }
 
-/** Run `session VERB` with ARGS for the session NAME in a detached process. */
+/** Run `session VERB` with ARGS for the session NAME in a detached process, with DETACHED as MARK. */
 export function runDetachedFor(
   { ports, sessionList }: SessionContext,
   verb: "regroup" | "restart" | "stop",
   name: string,
-  ...args: string[]
+  args: string[] = [],
+  mark = "1",
 ): string {
   const { address, harness } = sessionEntry(sessionList, name);
   const command = ["session", verb, address, "--harness", harness, ...args];
-  return runDetached(ports, sessionList.root, command);
+  return runDetached(ports, sessionList.root, command, mark);
 }
 
 /**

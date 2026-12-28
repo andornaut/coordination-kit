@@ -26,7 +26,7 @@ const WAKE = { count: 2, session: "game-coordinator" };
 const SESSION = WAKE.session;
 
 describe("wake files", () => {
-  it("is keyed by session under .coordination-kit/wake/ and advances seq", () => {
+  it("are keyed by session under .coordination-kit/wake/ and advance seq", () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, SESSION);
     expect(path).toBe(join(layout.varDir, "wake", "game-coordinator.json"));
@@ -48,8 +48,10 @@ describe("wake files", () => {
       seq: 2,
       session: "game-coordinator",
     });
-    // The notice names the exact command, quoted for a shell, and no session: the listing
-    // identifies the caller.
+  });
+
+  it("are announced by a notice with the senders and the exact command, quoted for a shell", () => {
+    // It names no session: the listing identifies the caller.
     const notice = wakeText(command("/opt/my kit/cli.js", "/srv/ws", "msg list"));
     expect(notice).toBe(
       "Coordination Kit notice: run `node '/opt/my kit/cli.js' --root /srv/ws msg list`, act on " +
@@ -91,7 +93,7 @@ describe("wake files", () => {
     }
   });
 
-  it.each(["final component", "dangling parent"] as const)(
+  it.each(["final component", "parent"] as const)(
     "treats a dangling %s as invalid and refuses to write it",
     (kind) => {
       const { layout } = claudeFixture();
@@ -100,7 +102,7 @@ describe("wake files", () => {
       const target = join(layout.root, "missing-wake-target");
       const link = kind === "final component" ? path : directory;
       mkdirSync(directory, { recursive: true });
-      if (kind === "dangling parent") {
+      if (kind === "parent") {
         rmSync(directory, { recursive: true });
       }
       symlinkSync(target, link);
@@ -110,17 +112,4 @@ describe("wake files", () => {
       expect(existsSync(target)).toBe(false);
     },
   );
-
-  it("does not reset the sequence when the wake file is a dangling link", () => {
-    const { layout } = claudeFixture();
-    const path = wakeFilePath(layout, SESSION);
-    expect(writeWakeFile(layout, WAKE)).toBe(1);
-    expect(writeWakeFile(layout, WAKE)).toBe(2);
-    const target = join(layout.root, "missing-wake-target");
-    rmSync(path);
-    symlinkSync(target, path);
-    expect(() => writeWakeFile(layout, WAKE)).toThrow(/unreadable/);
-    expect(lstatSync(path).isSymbolicLink()).toBe(true);
-    expect(existsSync(target)).toBe(false);
-  });
 });

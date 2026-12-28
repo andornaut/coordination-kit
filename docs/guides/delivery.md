@@ -6,8 +6,8 @@ by the project's own procedure.
 
 ## Add it
 
-1. Install a Delivery Kit 0.34 release in the root, beside Coordination Kit, and give a project a
-   `delivery-kit.json` in its checkout, as
+1. Install a Delivery Kit release that this kit [accepts](../design/architecture.md#boundaries) in the root, beside
+   Coordination Kit, and give a project a `delivery-kit.json` in its checkout, as
    [its guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md) describes. Project
    checkouts need no install.
 2. To have the runner started and stopped with the sessions, set this in `coordination-kit.json`

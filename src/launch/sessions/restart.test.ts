@@ -242,6 +242,8 @@ test.skipIf(process.platform === "darwin")(
   "restart takes the lock once, so no other command runs between its stop and its start",
   async (t) => {
     const { root, run } = world(t);
+    // An update has a lock of its own.
+    writeUserConfig({ autoUpdate: false });
     await run(start);
     const bin = join(root, "bin");
     const log = join(root, "flock.log");

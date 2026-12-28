@@ -1,29 +1,40 @@
 #!/bin/sh
-# Install the built wake service as a launchd agent, as docs/guides/getting-started.md does, and
-# check that it runs, returns after it was killed, and ends. For a disposable macOS runner.
-set -eu
+# Install, update and remove the built wake service as a launchd agent, as
+# docs/guides/getting-started.md does, and check that it returns after it was killed. For a
+# disposable macOS runner.
+set -eux
 
 kit() { node dist/cli.js "$@"; }
 domain=gui/$(id -u)
+service=$domain/coordination-kit
 agent=$HOME/Library/LaunchAgents/coordination-kit.plist
+trap '[ $? = 0 ] || cat "$HOME/Library/Logs/coordination-kit.log" >&2' EXIT
 
-running() {
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        kit service show && return
-        sleep 1
-    done
-    cat "$HOME/Library/Logs/coordination-kit.log" >&2
-    return 1
+# One service show without a retry: it waits itself for a service that starts.
+load() {
+    kit service unit >"$agent"
+    launchctl bootstrap "$domain" "$agent"
+    kit service show
+}
+unload() {
+    launchctl bootout "$service"
+    while launchctl print "$service" >/dev/null 2>&1; do sleep 1; done
 }
 
 mkdir -p "$HOME/Library/LaunchAgents"
-kit service unit >"$agent"
+load
 plutil -lint "$agent"
-launchctl bootstrap "$domain" "$agent"
-running
-launchctl kill SIGKILL "$domain/coordination-kit"
-sleep 1
-running
-launchctl bootout "$domain/coordination-kit"
+
+unload
+load
+
+before=$(kit service show)
+launchctl kill SIGKILL "$service"
+# launchd starts it again ThrottleInterval, 2 seconds, after its last start.
+sleep 2
+after=$(kit service show)
+[ "$after" != "$before" ]
+
+unload
 rm "$agent"
 ! kit service show

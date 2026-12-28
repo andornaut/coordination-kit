@@ -189,7 +189,8 @@ export const SPECS = {
     options: START_OPTIONS,
     summary:
       "start the sessions of every role, or of the projects (PROJECT) and roles (PROJECT/ROLE) named, in tmux " +
-      "and resume their conversations, or keep those that run; --harness starts only its sessions " +
+      "and resume their conversations, or keep those that run; first updates the harnesses that it launches, unless " +
+      "the user configuration turns autoUpdate off; --harness starts only its sessions " +
       "and creates one in each role that has none; --lead then makes those the leads, and a former lead " +
       "keeps running until session stop [ADDRESS...] --harness OLD; --model and --effort are for the sessions " +
       "that it creates; --trust agrees that the harness trusts a " +

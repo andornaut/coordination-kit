@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { controlSocket } from "../testing/controlSocket.ts";
-import { createThread, interruptTurn, readTrust } from "./thread.ts";
+import { createThread, interruptTurn, readBusy, readTrust } from "./thread.ts";
+import { CodexUnreachable, type Transport } from "./threadName.ts";
 
 const socket = "/run/codex/control.sock";
 const threadId = "019a0000-0000-7000-8000-000000000001";
@@ -158,5 +159,33 @@ test("only a running turn is interrupted, and its end is awaited", async () => {
   await assert.rejects(
     interruptTurn(() => nameless.transport, 1000, socket, threadId),
     /names no running turn/,
+  );
+});
+
+test("the app server is busy while one of its conversations runs a turn", async () => {
+  const busy = (statuses: Record<string, string>, nextCursor: string | null = null) => {
+    const { transport } = server({
+      "thread/loaded/list": () => ({ data: Object.keys(statuses), nextCursor }),
+      "thread/read": ({ threadId: id }) => ({ thread: { id, status: { type: statuses[id] } } }),
+    });
+    return readBusy(() => transport, 1000, socket);
+  };
+  assert.equal(await busy({ ada: "idle", bob: "active" }), true);
+  assert.equal(await busy({ ada: "idle", bob: "notLoaded" }), false);
+  assert.equal(await busy({}), false);
+  assert.equal(await busy({ ada: "idle" }, "next"), true, "a further page can hold one");
+});
+
+test("no app server is not busy, and one that refuses the question is a failure", async () => {
+  const absent: Transport = {
+    close: () => {},
+    listen: (_data, end) => queueMicrotask(() => end(new CodexUnreachable("proxy exited"))),
+    write: () => {},
+  };
+  assert.equal(await readBusy(() => absent, 1000, socket), false);
+  const refusing = server({ "thread/loaded/list": () => "overloaded" });
+  await assert.rejects(
+    readBusy(() => refusing.transport, 1000, socket),
+    /overloaded/,
   );
 });

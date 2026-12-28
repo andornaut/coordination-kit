@@ -22,12 +22,11 @@ export class ProjectAmbiguous extends Error {
   }
 }
 
-const recordsDirectory = (): string =>
-  join(
-    process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
-    "coordination-kit",
-    "workspaces",
-  );
+/** The kit's folder in the user's state directory. */
+export const userStateDirectory = (): string =>
+  join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "coordination-kit");
+
+const recordsDirectory = (): string => join(userStateDirectory(), "workspaces");
 
 /** Record the workspace at `root`, a real path. A state directory that cannot be written is no error. */
 export function rememberWorkspace(root: string): void {

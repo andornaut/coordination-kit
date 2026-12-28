@@ -18,7 +18,7 @@ import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
-import { launchSession, wakeServer } from "./launch.ts";
+import { connectorConfig, launchSession } from "./launch.ts";
 
 const HOOK = { cli: "/fixture/cli.js", root: "/fixture" };
 
@@ -62,8 +62,11 @@ test("only Claude sessions get a connector, which needs a CLI that exists", (t) 
   const layout = emptyWorkspace(t);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const codex = { ...session, harness: "codex" as Harness };
-  assert.equal(wakeServer(layout, {}, true, codex), codex);
-  assert.throws(() => wakeServer(layout, {}, true, session), /the CLI that would run is missing/);
+  assert.equal(connectorConfig(layout, {}, true, codex), codex);
+  assert.throws(
+    () => connectorConfig(layout, {}, true, session),
+    /the CLI that would run is missing/,
+  );
 });
 
 test("the connector is that of the installed kit for the workspace root", (t) => {
@@ -71,7 +74,7 @@ test("the connector is that of the installed kit for the workspace root", (t) =>
   const cli = installKit(layout.root);
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
   const server = "coordination-kit";
-  const ready = wakeServer(layout, {}, true, session);
+  const ready = connectorConfig(layout, {}, true, session);
   assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
       [server]: {
@@ -80,14 +83,14 @@ test("the connector is that of the installed kit for the workspace root", (t) =>
       },
     },
   });
-  assert.deepEqual(wakeServer(layout, {}, false, session), ready);
+  assert.deepEqual(connectorConfig(layout, {}, false, session), ready);
   // A launch replaces the configuration of an earlier release, and a report leaves it.
   const path = String(ready.channelConfig);
   const direct = readFileSync(path, "utf8");
   const moving = { ...session, launchCwd: layout.root };
-  wakeServer(layout, {}, false, moving);
+  connectorConfig(layout, {}, false, moving);
   assert.equal(readFileSync(path, "utf8"), direct);
-  wakeServer(layout, {}, true, moving);
+  connectorConfig(layout, {}, true, moving);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
     mcpServers: {
       [server]: {
@@ -104,11 +107,11 @@ test("the connector is that of the installed kit for the workspace root", (t) =>
     },
   });
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  wakeServer(layout, {}, true, session);
+  connectorConfig(layout, {}, true, session);
   assert.equal(readFileSync(path, "utf8"), direct);
   rmSync(path);
   mkdirSync(path);
-  assert.throws(() => wakeServer(layout, {}, true, session), /not an owned file/);
+  assert.throws(() => connectorConfig(layout, {}, true, session), /not an owned file/);
 });
 
 test("without an installed copy the connector is that of the CLI that runs now", (t) => {
@@ -116,7 +119,7 @@ test("without an installed copy the connector is that of the CLI that runs now",
   const entry = join(layout.root, "cli.js");
   writeFileSync(entry, "");
   const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
-  const { channelConfig } = wakeServer(layout, { entry }, true, session);
+  const { channelConfig } = connectorConfig(layout, { entry }, true, session);
   assert.equal(
     JSON.parse(readFileSync(String(channelConfig), "utf8")).mcpServers["coordination-kit"].args[0],
     join(layout.root, "connect.js"),
@@ -131,7 +134,7 @@ test("the connector configuration never follows a link", (t) => {
   writeFileSync(original, "private fixture");
   symlinkSync(original, join(stateDir, `session-frontends/${id(2)}.mcp.json`));
   assert.throws(
-    () => wakeServer({ root, stateDir }, {}, true, { harness: "claude", conversation: id(2) }),
+    () => connectorConfig({ root, stateDir }, {}, true, { harness: "claude", conversation: id(2) }),
     /not an owned file/,
   );
   assert.equal(readFileSync(original, "utf8"), "private fixture");

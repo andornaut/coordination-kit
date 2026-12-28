@@ -1,6 +1,7 @@
 // `service run`, `service show` and `service unit`: the user's wake service, one for all workspaces.
 import { fstatSync } from "node:fs";
 import { homedir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { PROTOCOLS, servicePath } from "../../extensions/pi-roam/service.ts";
 import { EXIT_OK, type Handler, type Io, type Problem } from "../core/cli/io.ts";
@@ -82,7 +83,7 @@ export const serviceRun: Handler = async (io, _root, args) => {
 
 const numbers = (protocols: readonly number[] | null) => (protocols ?? []).join(", ");
 
-/** What is wrong with the service, for `status` and `check`; null while it serves this kit. */
+/** What is wrong with the service, for `status` and `service show`; null while it serves this kit. */
 function serviceProblem({ clientProtocols, protocols, socket, state, version }: ServiceProbe) {
   switch (state) {
     case "running":
@@ -119,10 +120,25 @@ export async function serviceProblems(
   return problem === null ? [] : [problem];
 }
 
+/** How long `service show` waits for a service that the system has just started. */
+const STARTING_MS = 3_000;
+
+async function probeStarting(): Promise<ServiceProbe> {
+  const end = Date.now() + STARTING_MS;
+  let probe = await probeService(process.env);
+  while (probe.state === "unreachable" && Date.now() < end) {
+    // eslint-disable-next-line no-await-in-loop
+    await delay(100);
+    // eslint-disable-next-line no-await-in-loop
+    probe = await probeService(process.env);
+  }
+  return probe;
+}
+
 export const serviceShow: Handler = verbFamily((io) => io)(
   "service show",
   {},
-  async () => probeService(process.env),
+  probeStarting,
   (probe) => {
     const problem = serviceProblem(probe);
     return problem === null

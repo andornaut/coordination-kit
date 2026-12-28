@@ -1,5 +1,5 @@
-// Vibe's native hook supplies the conversation ID. Linux ancestry ties its evidence to later
-// shell commands without reading transcripts, process arguments or process environments.
+// Vibe's native hook supplies the conversation ID. Process ancestry ties its evidence to
+// later shell commands without reading transcripts or process environments.
 import {
   closeSync,
   constants,

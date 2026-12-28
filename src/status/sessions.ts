@@ -1,5 +1,5 @@
-// Whether each session runs, from what its pane or server shows and from what its connection to the wake service, live
-// marker or the Codex app server says.
+// Whether each session runs, from what its pane or server shows and from what its connection to the
+// wake service, its live marker or the Codex app server says.
 import type { Harness } from "../registry/schema.ts";
 import type { RunState } from "../store/sessions/running.ts";
 

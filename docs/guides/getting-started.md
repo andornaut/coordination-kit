@@ -86,8 +86,8 @@ coordination-kit service show
 systemd stops a user's services at the last logout. Where the home directory is mounted only at login, systemd is ready
 before the unit's `default.target` can find the kit: enable the unit for a later target of the desktop session, with
 `systemctl --user add-wants graphical-session.target coordination-kit.service`. Without systemd, keep
-`coordination-kit service run` running by other means. After an update of the global release, run the `service unit` line
-again when the path of Node or the kit changed, then `systemctl --user daemon-reload` and
+`coordination-kit service run` running by other means. The unit names the paths of Node and the kit, so after an update
+of either, run the `service unit` line again, then `systemctl --user daemon-reload` and
 `systemctl --user restart coordination-kit`.
 
 On macOS, launchd runs it from login to logout:
@@ -99,8 +99,15 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/coordination-kit.plist
 coordination-kit service show
 ```
 
-After an update of the global release there, run `launchctl bootout gui/$(id -u)/coordination-kit` and then the last three
-lines again.
+After an update of Node or the global release, stop the service and wait until it has ended, because launchd refuses to
+load it before that:
+
+```sh
+launchctl bootout gui/$(id -u)/coordination-kit
+while launchctl print gui/$(id -u)/coordination-kit > /dev/null 2>&1; do sleep 1; done
+```
+
+Then run the last three lines of the installation again.
 
 ### Verify a release
 

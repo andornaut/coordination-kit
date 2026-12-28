@@ -30,7 +30,7 @@ Ask in the reply only if none is available. In a subagent, return the questions 
 
 Find out yourself what the machine can tell. Change nothing yet.
 
-- Tools: Node.js 26.15.1 or later, npm, Git, tmux and `flock`. If one is missing, say how to install it on
+- Tools: Node.js 26.15.1 or later, npm, Git, tmux and, on Linux only, `flock`. If one is missing, say how to install it on
   this system and stop until it is there.
 - Git's `user.name` and `user.email`, because you will commit. If one is not set, ask the user for it.
 - Harnesses on `PATH`: `claude`, `codex`, `vibe`, `pi` and `pi-roam`.

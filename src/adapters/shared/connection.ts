@@ -1,7 +1,8 @@
 // The connection file of a session: `.coordination-kit/wake/NAME.connection.json`, which `wake next`
-// writes when the wake service first runs it for the session and removes when the client has left.
-// It names the process that holds the connection, so a reader can tell whether the session runs
-// without contacting the service.
+// writes when the wake service first runs it for the session. It removes the file when Pi or the Pi
+// Roam server leaves the session; that of a Claude session stays and shows that it stopped. The file
+// names the process that holds the connection, so a reader can tell whether the session runs without
+// contacting the service.
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 

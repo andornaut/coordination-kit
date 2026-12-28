@@ -1,5 +1,5 @@
-// Exercise the hook wire through an actual Linux ancestor and compiled CLI, with synthetic Vibe
-// hook IDs. This fixture uses no native model or transcript.
+// Exercise the hook wire through an actual ancestor process and the compiled CLI, with synthetic
+// Vibe hook IDs. This fixture uses no native model or transcript.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 

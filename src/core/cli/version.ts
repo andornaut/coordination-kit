@@ -21,7 +21,7 @@ declare const __CK_INTERFACE__: number;
  */
 export const INTERFACE = typeof __CK_INTERFACE__ === "number" ? __CK_INTERFACE__ : 0;
 /** The digest a CLI run from source reports, since no dist/cli.js runs: 64 zeros. */
-export const SOURCE_DIGEST = "0".repeat(64);
+const SOURCE_DIGEST = "0".repeat(64);
 
 const digests = new Map<string, string>();
 

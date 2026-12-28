@@ -10,7 +10,7 @@ usage errors that name the problem and the help to read; an unknown verb also li
 
 ## Usage
 
-The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
+The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git, on Linux
 `flock`, tmux or a Pi Roam server for the [sessions it runs](#run-sessions), and `gh` for the optional CI wait of
 [work close](#work-close).
 
@@ -82,9 +82,10 @@ a linked worktree, for example after the primary checkout moved, the folder is i
 `.coordination-kit/`; otherwise the command exits 1 with Git's error. Project files come from each project's
 configured [path](configuration.md#projects-and-roles) under the root.
 
-When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was
-called. A kit on `PATH` thus works at the version that each workspace pins, `--version` and help included.
-For `init` a newer copy that was called runs itself, because it [upgrades](#upgrade) the root.
+When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. A
+kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
+that was called runs itself, because it [upgrades](#upgrade) the root, and the [`service`](#service) commands always run
+the copy that was called.
 
 ### Identity
 
@@ -872,11 +873,13 @@ detached process in the tmux server does that one, by the same rule. Its `state`
 
 ### Archived sessions
 
-Archiving or ending a session in the Claude app only disconnects Remote Control, which Claude records in the
-transcript. From then on the kit counts the session as stopped: its role's messages go to the next session that runs,
-and its work items are free. The [wake service](service.md) sees the archive at the next wake, and within 5 minutes, and has a
-detached [`session stop`](#session-stop) end the process once it is idle, which keeps the conversation. That stop, like
-any other of an archived session, makes the first other live session of the role the lead when the archived one led, and
+Archiving or ending a session in the Claude app only disconnects Remote Control, which Claude records in the transcript.
+From then on the kit counts the session as stopped: its role's messages go to the next session that runs, and its work
+items are free. The [wake service](service.md) sees the archive at the next wake, and within 5 minutes, and has a
+detached [`session stop`](#session-stop) end the process once it is idle, which keeps the conversation. A session that
+is no longer archived by then keeps running, and keeps its lead.
+
+The stop of an archived session makes the first other live session of the role the lead when the archived one led, and
 adds the `leads` of [`session lead`](#session-lead). Without another live session the lead stays, the messages wait and
 a send reports `session-not-running`.
 
@@ -890,10 +893,11 @@ coordination-kit session start [ADDRESS...] [--harness HARNESS] [--trust PATH]..
 coordination-kit session start [ADDRESS...] --harness HARNESS [--lead] [--model MODEL] [--effort LEVEL] [--trust PATH]...
 ```
 
-Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none
-and fails when the addresses have no session. With `--harness` it creates one at each address that has none on
-that harness. Running sessions stay as they are, so it is also the command after a reboot or a crash. An
-[archived](#archived-sessions) session starts only when `ADDRESS` names it.
+Starts the [selected](#selection) sessions that do not run, which resumes their conversations. It creates none and fails
+when the addresses have no session. With `--harness` it creates one at each address that has none on that harness.
+Running sessions stay as they are, so it is also the command after a reboot or a crash. An
+[archived](#archived-sessions) session starts only when `ADDRESS` names it. The harnesses of the sessions that it
+launches are [updated](configuration.md#user-configuration) first.
 
 With `--lead` each of those sessions that is live then becomes the lead of its role, as [`session lead`](#session-lead)
 does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
@@ -961,11 +965,12 @@ coordination-kit session restart [ADDRESS...] [--harness HARNESS] [--now]
 coordination-kit session restart --all [--now]
 ```
 
-Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that their conversations go on with the installed kit
-and the current settings. One that does not run is started too, except an [archived](#archived-sessions) one that no `ADDRESS` names. `--all` pauses wakes before it waits, and at the end restarts a managed runner and resumes the wakes. The
-report is that of [`session start`](#session-start), with `endedBy`, `interrupted` and `draftLost`. A session
-that did not stop is `blocked` and still runs. When the start fails as a whole, the error names the command
-that starts the stopped sessions.
+Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that
+their conversations go on with the installed kit and the current settings. One that does not run is started too, except
+an [archived](#archived-sessions) one that no `ADDRESS` names. `--all` pauses wakes before it waits, and at the end
+restarts a managed runner and resumes the wakes. The report is that of [`session start`](#session-start), with
+`endedBy`, `interrupted` and `draftLost`. A session that did not stop is `blocked` and still runs. When the start fails
+as a whole, the error names the command that starts the stopped sessions.
 
 ### session regroup
 
@@ -1109,8 +1114,9 @@ call, also in a folder whose workspace pins another.
 coordination-kit service show
 ```
 
-Tells whether the service runs, its version, its protocols and those of this kit, and how many sessions are connected. It
-exits 1 when no service answers or none of the protocols is common. The JSON is
+Tells whether the service runs, its version, its protocols and those of this kit, and how many sessions are connected.
+It waits up to 3 seconds for a service that has just been started, and exits 1 when no service answers or none of the
+protocols is common. The JSON is
 `{"schema": 1, "socket", "state", "version", "protocols", "clientProtocols", "status"}`: `state` is `running`,
 `incompatible` or `unreachable`, and `status` is `{pid, startedAt, subscriptions}` or null.
 
@@ -1120,8 +1126,9 @@ exits 1 when no service answers or none of the protocols is common. The JSON is
 coordination-kit service unit
 ```
 
-Prints a systemd user unit, or on macOS a launchd agent, that runs `service run` with this copy of the kit and this Node, and restarts it when it ends.
-It installs nothing; see [Run the wake service](../guides/getting-started.md#run-the-wake-service).
+Prints a systemd user unit, or on macOS a launchd agent, that runs `service run` with this copy of the kit and this
+Node, and restarts it when it ends. It installs nothing; see
+[Run the wake service](../guides/getting-started.md#run-the-wake-service).
 
 ### service run
 

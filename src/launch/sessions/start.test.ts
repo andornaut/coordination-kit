@@ -622,9 +622,11 @@ test("Pi's trust question is answered only when the user agrees, and holds back 
     };
   });
   const PI = ["--harness", "pi"];
-  const refused = await run(start, ...PI);
+  const chosen = command((own, request) => runStart(own, { ...request, choice: { model: "m" } }));
+  const refused = await run(chosen, ...PI);
   assert.deepEqual(codes(refused.report), ["directory-not-trusted"]);
-  assert.match(refused.report.problems[0].message, /Ask the user whether to trust .* --trust /);
+  // The session exists from here on, so its next start takes no model.
+  assert.match(refused.report.problems[0].message, /start --harness pi --trust /);
   assert.deepEqual([frontend("ada").received, sent.length], [[], 0]);
 
   // The next start goes on at the question that the first one left.

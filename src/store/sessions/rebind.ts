@@ -1,5 +1,4 @@
-// Moving a session to another conversation: for a Codex reset and the Pi relay's
-// rebind after `/new`.
+// Moving a session to another conversation: after a Codex reset and after `/new` in Pi.
 import { realpathSync } from "node:fs";
 
 import { verifyResetThread } from "../../adapters/codex/rebind.ts";

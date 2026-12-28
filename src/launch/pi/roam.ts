@@ -96,7 +96,6 @@ export function startPiRoam(name: string, env: Env): void {
 /** The reply of the workspace's Pi Roam server to REQUEST, or an error that says what to do. */
 export function piRoam(
   ports: SystemPorts,
-  _workspace: Pick<SessionList, "root">,
   settings: Pick<SessionSettings, "pi-roam">,
   request: RoamRequest,
 ): Record<string, unknown> {
@@ -122,14 +121,13 @@ export function piRoam(
 }
 
 /**
- * Let the joined SESSION work in FOLDER, that of its project, unless its own
- * folder is in the workspace: the server relays the wakes of the workspaces that its sessions'
- * folders are in. Also set the Session defaults of the workspace's project. LAUNCH is what the workspace
- * sets. Gives why either failed, or undefined.
+ * Let the joined SESSION work in FOLDER, that of its project, unless its own folder is in the
+ * workspace: the server relays the wakes of the workspaces that its sessions' folders are in. Also
+ * set the Session defaults of the workspace's project. LAUNCH is what the workspace sets. Gives
+ * why either failed, or undefined.
  */
 export function placePiRoam(
   ports: SystemPorts,
-  workspace: Pick<SessionList, "root">,
   launch: LaunchValues,
   {
     folder,
@@ -141,7 +139,7 @@ export function placePiRoam(
   let settings: Pick<SessionSettings, "pi-roam"> | undefined;
   try {
     settings = launchSettings(launch, readUserConfig()).harnesses;
-    piRoam(ports, workspace, settings, { op: "move", session, folder });
+    piRoam(ports, settings, { op: "move", session, folder });
   } catch (error) {
     warnings.push(
       `The session may get no wakes: ${errorMessage(error)}. ` +
@@ -164,7 +162,6 @@ export function placePiRoam(
 /** The sessions ENTRIES as their server reports them. An archived one is stopped. */
 export function observePiRoam(
   ports: SystemPorts,
-  sessionList: SessionList,
   settings: SessionSettings,
   entries: SessionEntry[],
 ): Session[] {
@@ -181,7 +178,7 @@ export function observePiRoam(
   let found: unknown;
   try {
     const ids = sessions.map(({ conversation }) => conversation);
-    found = piRoam(ports, sessionList, settings, { op: "list", sessions: ids }).sessions;
+    found = piRoam(ports, settings, { op: "list", sessions: ids }).sessions;
     if (!Array.isArray(found) || !found.every(isRecord)) {
       throw new Error("Unexpected reply of the Pi Roam server");
     }
@@ -237,17 +234,16 @@ export function observePiRoam(
  */
 export function launchPiRoam(
   ports: SystemPorts,
-  sessionList: SessionList,
   settings: SessionSettings,
   session: Session,
   isNew: boolean,
 ): Session {
   const { conversation, state, title } = session;
   if (state === "dead") {
-    piRoam(ports, sessionList, settings, { op: "restore", session: conversation });
+    piRoam(ports, settings, { op: "restore", session: conversation });
   }
   if (state === "dead" || session.missingMarkers) {
-    piRoam(ports, sessionList, settings, { op: "name", session: conversation, name: title });
+    piRoam(ports, settings, { op: "name", session: conversation, name: title });
   }
   const launched = state === "dead" || isNew;
   return { ...session, action: launched ? "started" : "kept" };
@@ -278,7 +274,7 @@ export function setRoamDefaults(
   }
   const project = roamProject(sessionList);
   try {
-    piRoam(ports, sessionList, settings, {
+    piRoam(ports, settings, {
       op: "defaults",
       project,
       folder: sessionList.root,

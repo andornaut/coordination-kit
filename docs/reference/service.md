@@ -31,8 +31,8 @@ command reads and prints. Any change to them is a new number, and a release may 
 use the highest number that both speak.
 
 Without a common number the client sends nothing. Then each wake is `refused` with `wake-service-incompatible`, and
-`status` and [`service show`](commands.md#service-show) report the protocols of both sides. Install the newer release for the service and restart
-it.
+`status` and [`service show`](commands.md#service-show) report the protocols of both sides. Install the newer release
+for the service and restart it.
 
 `service show` compares the service with the kit that runs the command. Run it with each workspace's own copy to compare
 that one.
@@ -44,9 +44,9 @@ that one.
 ## Socket
 
 The service listens at `$XDG_RUNTIME_DIR/coordination-kit/service.sock`, or below `/run/user/UID` without that variable,
-and on macOS always at `~/.local/state/coordination-kit/service.sock`,
-with mode `0600`. `COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with
-`service-running`; the socket of a service that crashed is replaced.
+and on macOS always at `~/.local/state/coordination-kit/service.sock`, with mode `0600`.
+`COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with `service-running`;
+the socket of a service that crashed is replaced.
 
 A client that cannot connect or loses its connection tries again after 1 second, doubling to 30 seconds.
 
@@ -79,10 +79,10 @@ The service runs the command of a subscription, one run at a time, with one JSON
 { "event": "open", "id": "UUID", "state": null }
 ```
 
-`event` is `open` for the first run, `change` for later ones and `close` for the last, after the client has left. A service that is stopped gives no last run, because its clients live on
-and connect to the next one. `id`
-names the subscription. `state` is what the last run returned, `null` at first; the service does not read it. The command
-prints one object and exits 0:
+`event` is `open` for the first run, `change` for later ones and `close` for the last, after the client has left. A
+service that is stopped gives no last run, because its clients live on and connect to the next one. `id` names the
+subscription. `state` is what the last run returned, `null` at first; the service does not read it. The command prints
+one object and exits 0:
 
 ```json
 { "state": {}, "notices": [], "watch": ["/absolute/path"], "after": 300000 }
@@ -95,8 +95,9 @@ prints one object and exits 0:
 | `watch`   | The files whose next change starts a run. They need not exist. |
 | `after`   | Optional: milliseconds after which a run starts in any case.   |
 
-A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to 10
-minutes. The service compares every watched file each 30 seconds, on macOS each 2 seconds, which finds a change that the kernel did not report.
+A run has 60 seconds, and at most 4 run at once. One that fails is logged and tried again after 5 seconds, doubling to
+10 minutes. The service compares every watched file each 30 seconds, on macOS each 2 seconds, which finds a change that
+the kernel did not report.
 
 ## Log
 

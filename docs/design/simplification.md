@@ -14,14 +14,13 @@ shell is the operator. Each thing has one way of doing it: no compatibility
 aliases, second paths or deprecation period. A renamed or removed command, flag
 or configuration key stops working in the release that changes it.
 
-Every Boolean that can be omitted defaults to `false`, so omitting it means
-false: optional parameters, option keys, optional fields, configuration, CLI
-options and environment variables. A caller that wants `true` passes it
-explicitly; a Boolean may instead take a positive name for the other state, such
-as `flat` for `lit: true` or `manual` for `auto: true`, or become an enum. Names
-never start with `no`, `disable`, `skip` or `without`. Required Booleans, computed state and
-external schemas are exempt. Stored records and store events keep their names
-unless a migration ships with the change.
+Every Boolean that can be omitted defaults to `false`, so omitting it means false: optional parameters, option keys,
+optional fields, configuration, CLI options and environment variables. A caller that wants `true` passes it explicitly;
+a Boolean may instead take a positive name for the other state, such as `flat` for `lit: true` or `manual` for
+`auto: true`, or become an enum. Names never start with `no`, `disable`, `skip` or `without`. Required Booleans,
+computed state and external schemas are exempt, and so is
+[`autoUpdate`](../reference/configuration.md#user-configuration), which is on by default. Stored records and store
+events keep their names unless a migration ships with the change.
 
 Validate metadata at the command boundary and before committing state. Required
 fields must be present, valid and unambiguous. Missing required metadata is a

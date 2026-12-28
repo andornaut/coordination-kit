@@ -21,7 +21,7 @@ import type { Report } from "../report.ts";
 import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { requestContext, type SessionContext } from "./context.ts";
-import { callersOf, detachedCli, runDetachedFor } from "./grouping.ts";
+import { callersOf, DETACHED, detachedCli, runDetachedFor, WHILE_ARCHIVED } from "./grouping.ts";
 import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
@@ -256,11 +256,11 @@ class Stopper {
     { busy, conversation, reason, state }: Session,
     label: Pick<Session, "address" | "harness" | "name">,
   ): StopResult {
-    const { ports, sessionList, settings } = this.#context;
+    const { ports, settings } = this.#context;
     if (state !== "live") {
       return { ...label, state: "blocked", ...(reason ? { reason } : {}) };
     }
-    piRoam(ports, sessionList, settings, { op: "archive", session: conversation });
+    piRoam(ports, settings, { op: "archive", session: conversation });
     return {
       ...label,
       state: "stopped",
@@ -407,7 +407,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   let { detachedOutput } = finished;
   for (const name of own) {
     try {
-      detachedOutput = runDetachedFor(context, verb, name, ...(request.now ? ["--now"] : []));
+      detachedOutput = runDetachedFor(context, verb, name, request.now ? ["--now"] : []);
       sessions.set(name, { ...labelOf(name), state: "scheduled" });
     } catch (error) {
       sessions.set(name, blocked(name, errorMessage(error)));
@@ -455,9 +455,9 @@ async function passLeads(
   return { leads, problems };
 }
 
-/** Have a detached process stop the session NAME of ROOT once it is idle. */
+/** Have a detached process stop the archived session NAME of ROOT once it is idle, if it still is archived. */
 export function scheduleStop(ports: Ports, root: string, name: string): void {
-  runDetachedFor(requestContext(ports, { root }), "stop", name);
+  runDetachedFor(requestContext(ports, { root }), "stop", name, [], WHILE_ARCHIVED);
 }
 
 /** End the sessions that REQUEST selects. */
@@ -465,9 +465,21 @@ export async function runStop(ports: Ports, request: StopRequest): Promise<Repor
   const context = requestContext(ports, request);
   const { settings } = context;
   const stopped: StopResult[] = [];
+  // The user can return to the session while the stop waits.
+  const whileArchived = (ports.env ?? process.env)[DETACHED] === WHILE_ARCHIVED;
   const report = await endSessions<StopResult>(context, "stop", request, {
     act: async (current, names) => {
-      const results = await stopSessions(current, names, request.now);
+      const { sessionList } = current;
+      const returned = names
+        .map((name) => sessionEntry(sessionList, name))
+        .filter((entry) => whileArchived && !isArchived(ports, sessionList, entry))
+        .map(({ address, harness, name }): StopResult => {
+          const reason = "The session is no longer archived. It keeps running";
+          return { address, harness, name, reason, state: "blocked" };
+        });
+      const left = byName(returned);
+      const others = names.filter((name) => !left.has(name));
+      const results = [...returned, ...(await stopSessions(current, others, request.now))];
       stopped.push(...results);
       return byName(results);
     },

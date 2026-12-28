@@ -25,13 +25,10 @@ export function macName({ argv, executable }: MacProcess): string {
     : executable;
 }
 
-function macIdentity(
-  pid: number,
-  found: MacProcess | undefined = macProcesses(pid)[0],
-): ProcessIdentity | null {
+function macIdentity(found: MacProcess | undefined): ProcessIdentity | null {
   return found === undefined || found.exited
     ? null
-    : { comm: macName(found), parent: found.parent, pid, startTime: found.startTime };
+    : { comm: macName(found), parent: found.parent, pid: found.pid, startTime: found.startTime };
 }
 
 /** Linux stat fields after the final closing parenthesis (comm can contain parentheses). */
@@ -64,18 +61,20 @@ function linuxIdentity(pid: number): ProcessIdentity | null {
 
 /** The process `pid`, or null when it has ended. */
 export function processIdentity(pid: number): ProcessIdentity | null {
-  return isMac ? macIdentity(pid) : linuxIdentity(pid);
+  return isMac ? macIdentity(macProcesses(pid)[0]) : linuxIdentity(pid);
 }
 
 /** The process `pid` and its ancestors, up to the first that cannot be read. */
 export function processAncestry(pid: number): ProcessIdentity[] {
   // One run of ps gives them all.
-  const table = isMac ? new Map(macProcesses().map((found) => [found.pid, found])) : null;
+  const table = isMac ? macProcesses() : null;
   const found: ProcessIdentity[] = [];
   let next = pid;
   while (next > 0 && !found.some((known) => known.pid === next)) {
-    const own = table?.get(next);
-    const identity = table === null ? linuxIdentity(next) : own ? macIdentity(next, own) : null;
+    const identity =
+      table === null
+        ? linuxIdentity(next)
+        : macIdentity(table.find(({ pid: own }) => own === next));
     if (identity === null) {
       break;
     }
@@ -97,22 +96,6 @@ export function processDirectory(pid: number): string {
   return directory;
 }
 
-/**
- * Reads the working directory of the process that started this one: null once that process exited,
- * when another adopts this one, or when the directory cannot be read.
- */
-export function parentDirectory(): () => string | null {
-  const parent = process.ppid;
-  return () => {
-    try {
-      const directory = processDirectory(parent);
-      return process.ppid === parent ? directory : null;
-    } catch {
-      return null;
-    }
-  };
-}
-
 /** The process that shows a session to the user, as `session list` reports it. */
 export interface Frontend {
   readonly conversation: string;
@@ -121,7 +104,7 @@ export interface Frontend {
   readonly startTime: string;
 }
 
-/** A frontend process without the conversation it shows: what a Pi relay's status records. */
+/** A frontend process without the conversation it shows: what a connection file records. */
 export type FrontendProcess = Omit<Frontend, "conversation">;
 
 /**

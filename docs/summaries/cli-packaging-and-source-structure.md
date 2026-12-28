@@ -20,9 +20,9 @@ layered; see [source layers](../design/architecture.md#source-layers).
   including the CLI, JSON output and work files. The package exports only `./package.json` (ck-0187).
   `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery Kit reads
   (ck-0288), which checks it instead of the version (ck-0257).
-- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of
-  its checkout names (ck-0287). Global options are
-  accepted anywhere before `--` (ck-0217).
+- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of its
+  checkout names (ck-0287), else the workspace of the project that the command names
+  ([root](../reference/commands.md#root)). Global options are accepted anywhere before `--` (ck-0217).
 - One specification gives the options of a command for both parsing and help (ck-0032). `--help` on a command prints its
   syntax and summary (ck-0071).
 - A test checks that the help of each command names every option that the command parses, because the two had drifted
@@ -49,10 +49,9 @@ layered; see [source layers](../design/architecture.md#source-layers).
 - Commands print text by default and JSON with `--format json`, except `help`, `wake next`, `service unit`
   and `harness extension`, which print one format (ck-0259). A closed stdout pipe keeps the exit
   result and prints no stack trace (ck-0130).
-- Library code takes the clock, environment and host name as explicit parameters or context fields
-  (ck-0050). Only `commands/` reads the host name. Only `bin.ts`, `launch/` and
-  `core/configuration/userConfig.ts` read the process environment (ck-0297). The wall clock is read in
-  `commands/` and `launch/`, with `work/ci.ts` the only other default.
+- Library code takes the clock, environment and host name as explicit parameters or context fields (ck-0050). Only
+  `commands/` reads the host name. [Source layout](../guides/development.md#source-layout) lists the few modules that
+  read the process environment or the wall clock (ck-0297).
 - `--version --format json` reports the version, the interface number and the SHA-256 of
   `dist/cli.js`. From source the digest is 64 zeros (ck-0262).
 - `coordination-kit.json` has schema 4 (ck-0287). Unknown keys are refused as `config-invalid`, so a

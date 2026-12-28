@@ -53,7 +53,7 @@ export class Workspace {
   env: Record<string, string> = {};
 
   constructor() {
-    // Short paths keep Unix socket names under the 108-byte limit.
+    // Short paths keep Unix socket names under the limit: 108 bytes on Linux, 104 on macOS.
     this.root = mkdtempSync(join(tmpdir(), "dk-"));
     this.home = join(this.root, "home");
     this.coordinator = join(this.root, "game-coordinator");
