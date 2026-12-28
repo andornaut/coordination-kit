@@ -644,13 +644,38 @@ describe("Codex wakes", () => {
   });
 
   it.each([
-    ["interrupted", "the notice that it adds", [], "accepted", true, true],
-    ["interrupted", "a notice already there", [CURRENT_NOTICE], "refused", true, true],
-    ["interrupted", "a notice that Codex does not start", [], "ambiguous", true, false],
-    ["completed", "nothing", [], "accepted", false, true],
+    ["interrupted", "the notice that it adds", [], "accepted", null, true, true],
+    [
+      "interrupted",
+      "a notice already there",
+      [CURRENT_NOTICE],
+      "refused",
+      "native-notice-already-queued",
+      true,
+      true,
+    ],
+    [
+      "interrupted",
+      "a notice there that Codex does not start",
+      [CURRENT_NOTICE],
+      "refused",
+      "queue-not-started",
+      true,
+      false,
+    ],
+    [
+      "interrupted",
+      "a notice that Codex does not start",
+      [],
+      "ambiguous",
+      "queue-not-started",
+      true,
+      false,
+    ],
+    ["completed", "nothing", [], "accepted", null, false, true],
   ] as const)(
     "after a turn that was %s, starts the Codex queue for %s",
-    async (turn, _what, queued, status, starts, startable) => {
+    async (turn, _what, queued, status, reason, starts, startable) => {
       const codex = fakeCodex(ART);
       const call = codex.client.call.bind(codex.client);
       const methods: string[] = [];
@@ -676,8 +701,9 @@ describe("Codex wakes", () => {
             return call(method, params);
         }
       };
-      const { send } = await setup({ connect: () => Promise.resolve(codex.client) });
+      const { send, store } = await setup({ connect: () => Promise.resolve(codex.client) });
       expect(await send(ART_ADDRESS)).toMatchObject({ status });
+      expect(messageWake(store, uuid(1))?.reason ?? null).toBe(reason);
       expect(methods.at(-1) === "thread/queue/start").toBe(starts);
     },
   );

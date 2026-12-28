@@ -308,6 +308,7 @@ function queuedWake(entry: QueueEntry): boolean {
 }
 
 const NOTICE_QUEUED = "native-notice-already-queued";
+const QUEUE_NOT_STARTED = "queue-not-started";
 
 /** A matching notice and proof unavailable both withhold a new wake for different reasons. */
 async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<WakeGuard> {
@@ -367,8 +368,8 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
       } else {
         ({ held, turn } = input);
         guard = await noticeQueueGuard(client, recipient);
-        if (held && guard.reason === NOTICE_QUEUED) {
-          await startQueue(client, recipient);
+        if (held && guard.reason === NOTICE_QUEUED && !(await startQueue(client, recipient))) {
+          guard = { reason: QUEUE_NOT_STARTED, status: "blocked" };
         }
       }
     } catch (error) {
@@ -384,7 +385,7 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
     attempt.sending = true;
     const sent = await sendNotice(client, turn, { recipient, requestId: wake.id, text });
     if (held && sent.outcome === "accepted" && !(await startQueue(client, recipient))) {
-      return { blocker: null, detail: "queue-not-started", outcome: "ambiguous" };
+      return { blocker: null, detail: QUEUE_NOT_STARTED, outcome: "ambiguous" };
     }
     return { blocker: null, detail: sent.detail, outcome: sent.outcome };
   } finally {

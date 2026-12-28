@@ -201,8 +201,8 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
   records. While a turn runs it is a `turn/steer`, which the agent sees at its next step. When the
   session is idle or Codex refuses the steer, as for a review or a compaction, it is a
   `thread/queue/add`. After an interrupted turn Codex holds its queue until someone types, so the wake
-  then starts the queue with `thread/queue/start`; when Codex does not, the outcome is `ambiguous`
-  (`queue-not-started`). Otherwise the outcome is `accepted` when the response matches the request, `failed`
+  then starts the queue with `thread/queue/start`; when Codex does not, the outcome is `ambiguous`,
+  or `refused` for a notice that was already there, with the reason `queue-not-started`. Otherwise the outcome is `accepted` when the response matches the request, `failed`
   when Codex refuses the queue add, and `ambiguous` when no response comes or it matches another
   request. Nothing sends that wake again; a repeated wake costs the session one `msg list`.
 
