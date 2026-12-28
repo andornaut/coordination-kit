@@ -80,6 +80,22 @@ describe("Vibe harness core", () => {
     expect(storeFollowClears(context, [name])).toBe(false);
   });
 
+  it("follows more /clear than the registry keeps, to the last one", () => {
+    const { base, layout } = setup();
+    const chain = Array.from({ length: 21 }, (_, n) =>
+      n === 0 ? VIBE : `00000000-0000-4000-8000-0000000002${String(n).padStart(2, "0")}`,
+    );
+    for (const [n, into] of chain.slice(1).entries()) {
+      const directory = join(base, ".vibe", "logs", "session", "unified", chain[n]!);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, "meta.json"), JSON.stringify({ cleared_into: into }));
+    }
+    const vibe = () => readRegistry(layout).sessions.find(({ harness }) => harness === "vibe")!;
+    const context = { ...TEST_CONTEXT, env: { HOME: base }, layout };
+    expect(storeFollowClears(context, [vibe().name])).toBe(true);
+    expect(vibe()).toMatchObject({ clearedFrom: chain.slice(4, 20), conversation: chain[20] });
+  });
+
   it("keeps messages durable and a role without a running session out of the failure streak", async () => {
     const { layout } = setup();
     const store = Store.forLayout(TEST_CONTEXT, layout);

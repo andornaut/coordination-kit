@@ -1,7 +1,7 @@
 // What Vibe shows of a conversation: the command line of its interface, which names the one that it
 // opened, and the `meta.json` that it keeps for each saved one. Vibe has no command that prints
 // either.
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
@@ -35,8 +35,8 @@ export function vibeExists(env: NodeJS.ProcessEnv, conversation: string): boolea
     return null;
   }
   try {
-    accessSync(saved, constants.R_OK | constants.X_OK);
-    return existsSync(join(saved, conversation, "meta.json"));
+    statSync(join(saved, conversation, "meta.json"));
+    return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? false : null;
   }
@@ -55,15 +55,14 @@ function clearedInto(saved: string, conversation: string): string | null {
 }
 
 /**
- * The conversations that `/clear` started from `conversation`, one after the other, at most
- * `depth`. Vibe notes the next one in the `cleared_into` of each, and removes that when the earlier
- * one goes on.
+ * The conversations that `/clear` started from `conversation`, one after the other, up to the last.
+ * Vibe notes the next one in the `cleared_into` of each, and removes that when the earlier one goes on.
  */
-export function vibeClears(env: NodeJS.ProcessEnv, conversation: string, depth: number): string[] {
+export function vibeClears(env: NodeJS.ProcessEnv, conversation: string): string[] {
   const saved = savedDir(env);
   const chain = [conversation];
   let next = saved === null ? null : clearedInto(saved, conversation);
-  while (next !== null && chain.length <= depth && !chain.includes(next)) {
+  while (next !== null && !chain.includes(next)) {
     chain.push(next);
     next = clearedInto(saved!, next);
   }

@@ -7,7 +7,7 @@ import type { Frontend } from "../../adapters/shared/process.ts";
 import { vibeClears } from "../../adapters/vibe/session.ts";
 import { unknownSession } from "../../core/address.ts";
 import { workingDirectory } from "../../registry/roleDirectory.ts";
-import { LINEAGE_DEPTH, type Registry, type SessionRecord } from "../../registry/schema.ts";
+import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { moveSession, sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
@@ -254,7 +254,7 @@ export function storeFollowClears(context: StoreServiceContext, names: readonly 
     .map(({ conversation, name }) => ({
       from: conversation,
       name,
-      started: vibeClears(context.env, conversation, LINEAGE_DEPTH),
+      started: vibeClears(context.env, conversation),
     }))
     .filter(
       ({ started }) =>

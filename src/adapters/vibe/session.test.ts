@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,16 +53,26 @@ describe("Vibe conversations", () => {
     expect(vibeExists({}, id(11))).toBeNull();
   });
 
-  it("follows each /clear to the last conversation, saved or not, and stops at the depth or a loop", () => {
+  it("is unknown, not missing, when its folder cannot be read", () => {
+    const env = home({ [id(11)]: "{}" });
+    const folder = join(env.HOME!, ".vibe", "logs", "session", "unified", id(11));
+    chmodSync(folder, 0);
+    try {
+      expect(vibeExists(env, id(11))).toBeNull();
+    } finally {
+      chmodSync(folder, 0o700);
+    }
+  });
+
+  it("follows each /clear to the last conversation, saved or not, and stops at a loop", () => {
     const env = home({ [id(11)]: cleared(id(12)), [id(12)]: cleared(id(13)) });
-    expect(vibeClears(env, id(11), 16)).toEqual([id(12), id(13)]);
-    expect(vibeClears(env, id(11), 1)).toEqual([id(12)]);
+    expect(vibeClears(env, id(11))).toEqual([id(12), id(13)]);
     expect(
-      vibeClears(home({ [id(11)]: cleared(id(12)), [id(12)]: cleared(id(11)) }), id(11), 16),
+      vibeClears(home({ [id(11)]: cleared(id(12)), [id(12)]: cleared(id(11)) }), id(11)),
     ).toEqual([id(12)]);
     for (const meta of [cleared(null), cleared("../x"), "[]", "{"]) {
-      expect(vibeClears(home({ [id(11)]: meta }), id(11), 16)).toEqual([]);
+      expect(vibeClears(home({ [id(11)]: meta }), id(11))).toEqual([]);
     }
-    expect(vibeClears({}, id(11), 16)).toEqual([]);
+    expect(vibeClears({}, id(11))).toEqual([]);
   });
 });
