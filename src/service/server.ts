@@ -197,7 +197,7 @@ export type Level = "error" | "warning" | "info" | "debug";
 export type Log = (level: Level, line: string) => void;
 
 const duration = (ms: number): string =>
-  ms < 60_000 ? `${Math.ceil(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`;
+  ms < 120_000 ? `${Math.ceil(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`;
 
 interface Shared {
   readonly folders: Folders;

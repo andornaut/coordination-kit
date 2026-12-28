@@ -44,7 +44,7 @@ test("Delivery Kit is needed and called only when delivery is configured", (t) =
   const missing = {
     code: "kit-missing",
     message:
-      "delivery configuration needs it installed at the root (accepted versions >=0.33.0 <0.36.0)",
+      "delivery configuration needs it installed at the root (accepted versions >=0.33.0 <0.37.0)",
     subject: "delivery-kit",
   };
   assert.deepEqual(run({ delivery: { managed: false, notify: [] } }), none);

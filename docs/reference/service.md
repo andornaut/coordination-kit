@@ -101,17 +101,22 @@ minutes. The service compares every watched file each 30 seconds, on macOS each 
 ## Log
 
 `journalctl --user -u coordination-kit` shows the log of the systemd unit. On macOS launchd writes it to
-`~/Library/Logs/coordination-kit.log`. Delivery Kit's runner logs in the same form.
+`~/Library/Logs/coordination-kit.log`. Delivery Kit's runner logs by the same convention:
 
-A line is `SUBJECT: MESSAGE (CODE)`. The subject is the folder of a session, and a line about the service itself has
-none. Only what has a stable code shows one. Outside the journal the local time and the level come first, as in
-`2026-12-28T02:00:00-05:00 info stopped`.
+- **Line:** `SUBJECT: MESSAGE (CODE)`. The subject is the folder of a session; a line about the service itself has none.
+  The code appears only where a refusal has one.
+- **Message:** one entry for each thing that happened, in words for a person. It starts in lower case and has no full
+  stop, JSON, time, program name or internal name. `\n` replaces a newline.
+- **Levels:**
+  - `error`: it will not mend itself, or a person has to act.
+  - `warning`: it failed and is tried again, or the service works with less.
+  - `info`: a start, a stop, a change or a result.
+  - `debug`: routine without a change, such as a session that connected or a notice that was sent.
+- **Lifecycle:** `started VERSION: FACTS`, `stopping: SIGNAL`, `stopped`.
+- **Repeats:** a failure that is tried again ends with `; next try in 5 s`. The first of a run is a warning and repeats
+  are `debug` until the cause changes. The end of a run is `works again after 12 failures`, at `info`.
+- **Files:** without the journal, the same line follows an ISO time with its offset and the level:
+  `2026-12-28T02:00:00-05:00 warning /srv/demo: ...`.
 
-| Level     | Meaning                                          | Here                                             |
-| --------- | ------------------------------------------------ | ------------------------------------------------ |
-| `error`   | It does not mend itself, or a person has to act. | The service cannot start                         |
-| `warning` | It failed and is tried again, or runs with less. | A run failed for the first time, or a new reason |
-| `info`    | A start, a stop, a change or a result.           | `started`, `stopping`, `stopped`, `works again`  |
-| `debug`   | Routine, and the same failure again.             | A session came or left, a notice was sent        |
-
-`-p warning` shows only what is wrong, and `-p info` leaves out the routine.
+In the journal, output without a level, such as a crash, is a `warning`. `-p warning` shows only what is wrong, and
+`-p info` leaves out the routine.
