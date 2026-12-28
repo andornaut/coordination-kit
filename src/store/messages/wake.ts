@@ -11,7 +11,7 @@ import {
   type QueueEntry,
   QueueInventoryError,
 } from "../../adapters/codex/inventory.ts";
-import { recipientInput, sendNotice } from "../../adapters/codex/queue.ts";
+import { recipientInput, sendNotice, startQueue } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
 import {
   isWakeText,
@@ -307,14 +307,14 @@ function queuedWake(entry: QueueEntry): boolean {
   );
 }
 
+const NOTICE_QUEUED = "native-notice-already-queued";
+
 /** A matching notice and proof unavailable both withhold a new wake for different reasons. */
 async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<WakeGuard> {
   try {
     const entries = await queueEntries(client, recipient, 10);
     const queued = entries.some(queuedWake);
-    return queued
-      ? { reason: "native-notice-already-queued", status: "blocked" }
-      : { status: "clear" };
+    return queued ? { reason: NOTICE_QUEUED, status: "blocked" } : { status: "clear" };
   } catch (error) {
     const reason =
       error instanceof QueueInventoryError
@@ -357,6 +357,7 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
     const detail = error instanceof RpcError ? error.category : "transport-unavailable";
     return { blocker: null, detail, outcome: "failed" };
   }
+  let held = false;
   let turn: string | null = null;
   try {
     try {
@@ -364,8 +365,11 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
       if ("refusal" in input) {
         guard = { reason: input.refusal, status: "blocked" };
       } else {
-        ({ turn } = input);
+        ({ held, turn } = input);
         guard = await noticeQueueGuard(client, recipient);
+        if (held && guard.reason === NOTICE_QUEUED) {
+          await startQueue(client, recipient);
+        }
       }
     } catch (error) {
       const reason = error instanceof RpcError ? error.category : "unknown";
@@ -379,6 +383,9 @@ const codexWake: WakeAdapter = async (context, address, target, wake, attempt) =
     }
     attempt.sending = true;
     const sent = await sendNotice(client, turn, { recipient, requestId: wake.id, text });
+    if (held && sent.outcome === "accepted") {
+      await startQueue(client, recipient);
+    }
     return { blocker: null, detail: sent.detail, outcome: sent.outcome };
   } finally {
     client.close();

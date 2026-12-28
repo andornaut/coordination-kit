@@ -643,6 +643,42 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
   });
 
+  it.each([
+    ["interrupted", "the notice that it adds", [], "accepted", true],
+    ["interrupted", "a notice already there", [CURRENT_NOTICE], "coalesced", true],
+    ["completed", "nothing", [], "accepted", false],
+  ] as const)(
+    "after a turn that was %s, starts the Codex queue for %s",
+    async (turn, _what, queued, status, starts) => {
+      const codex = fakeCodex(ART);
+      const call = codex.client.call.bind(codex.client);
+      const methods: string[] = [];
+      codex.client.call = async (method, params) => {
+        methods.push(method);
+        switch (method) {
+          case "thread/turns/list":
+            return { data: [{ id: "turn-1", status: turn }] };
+          case "thread/queue/list":
+            return {
+              data: queued.map((text) => ({
+                clientUserMessageId: "earlier",
+                id: "queue-1",
+                input: [{ text, type: "text" }],
+              })),
+            };
+          case "thread/queue/start":
+            // A refusal changes nothing, since the notice is in the queue.
+            throw new RpcError({ code: -32600, message: "already started" });
+          default:
+            return call(method, params);
+        }
+      };
+      const { send } = await setup({ connect: () => Promise.resolve(codex.client) });
+      expect(await send(ART_ADDRESS)).toMatchObject({ status });
+      expect(methods.at(-1) === "thread/queue/start").toBe(starts);
+    },
+  );
+
   it("wakes a Codex session again once it is rebound to a new thread", async () => {
     let codex = fakeCodex(ART);
     const { layout, send } = await setup({ connect: () => Promise.resolve(codex.client) });

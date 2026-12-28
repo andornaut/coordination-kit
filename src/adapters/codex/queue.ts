@@ -53,8 +53,12 @@ export function isRootRecipient(
 
 type InputRefusal = "input-unavailable" | "state-unavailable";
 
-/** The turn a recipient runs, null when it is idle, or the reason it takes no wake now. */
-type RecipientInput = { readonly turn: string | null } | { readonly refusal: InputRefusal };
+/**
+ * The turn a recipient runs, null when it is idle, or the reason it takes no wake now. An idle one whose
+ * latest turn was interrupted is HELD: Codex starts nothing from its queue until someone types.
+ */
+type RecipientInput =
+  { readonly held: boolean; readonly turn: string | null } | { readonly refusal: InputRefusal };
 
 /**
  * A recipient accepts a wake when it takes direct input and is idle unless its latest turn still
@@ -103,7 +107,18 @@ async function threadInput(
     throw new Error("native turn shape unknown");
   }
   const turn = latest?.status === "inProgress" ? (latest.id as string) : null;
-  return (turn === null) === idle ? { turn } : { refusal: "state-unavailable" };
+  return (turn === null) === idle
+    ? { held: latest?.status === "interrupted", turn }
+    : { refusal: "state-unavailable" };
+}
+
+/** Start the queue of a held recipient. A failure leaves the notice queued for the next input. */
+export async function startQueue(client: RpcClient, recipient: string): Promise<void> {
+  try {
+    await client.call("thread/queue/start", { threadId: recipient });
+  } catch {
+    // The notice was placed, and nothing may send it again.
+  }
 }
 
 interface Sent {

@@ -149,16 +149,31 @@ describe("recipientInput", () => {
   }
 
   it.each([
-    ["accepts an idle thread with no turn yet", idle, [], { turn: null }],
-    ["accepts an idle thread whose latest turn is completed", idle, ["completed"], { turn: null }],
+    ["accepts an idle thread with no turn yet", idle, [], { held: false, turn: null }],
+    [
+      "accepts an idle thread whose latest turn is completed",
+      idle,
+      ["completed"],
+      { held: false, turn: null },
+    ],
     [
       "accepts an idle thread whose latest turn is interrupted",
       idle,
       ["interrupted"],
-      { turn: null },
+      { held: true, turn: null },
     ],
-    ["accepts an idle thread whose latest turn is failed", idle, ["failed"], { turn: null }],
-    ["accepts an active thread whose latest turn runs", active, ["inProgress"], { turn: "turn-0" }],
+    [
+      "accepts an idle thread whose latest turn is failed",
+      idle,
+      ["failed"],
+      { held: false, turn: null },
+    ],
+    [
+      "accepts an active thread whose latest turn runs",
+      active,
+      ["inProgress"],
+      { held: false, turn: "turn-0" },
+    ],
     ["refuses an active thread with no turn", active, [], { refusal: "state-unavailable" }],
     [
       "refuses an active thread whose latest turn ended",
