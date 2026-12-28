@@ -16,7 +16,7 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
 Open an agent in the project and tell it:
 
 ```text
-Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit/SKILL.md and set up Coordination Kit for me.
 ```
 
 It asks a few questions, does everything that follows and starts the sessions. The same page adds a project, a role or a

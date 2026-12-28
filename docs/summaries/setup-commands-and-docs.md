@@ -5,7 +5,7 @@ read-when: You change `init`, the setup skill, options, output, exit codes, the 
 
 ## Current state
 
-A new user tells an agent to follow the skill `coordination-kit-setup`, which asks a few questions and runs
+A new user tells an agent to follow the skill `coordination-kit`, which asks a few questions and runs
 `init`, `project add`, `role add` and `session start`. The same steps by hand are in
 [getting started](../guides/getting-started.md). The commands share one grammar, and those that report results one
 report form, which [commands](../reference/commands.md) defines.

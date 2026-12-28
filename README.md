@@ -15,7 +15,7 @@ You need Node 26.15.1 or later, Git, tmux, on Linux `flock`, and an agent harnes
 tell it:
 
 ```text
-Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit-setup/SKILL.md and set up Coordination Kit for me.
+Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit/SKILL.md and set up Coordination Kit for me.
 ```
 
 Or do it by hand, in the project's primary checkout:
