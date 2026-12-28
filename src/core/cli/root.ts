@@ -76,7 +76,7 @@ function refuseForeign(folder: string, ...names: readonly string[]): void {
   }
 }
 
-const refuseForeignRoot = (root: string): void => {
+export const refuseForeignRoot = (root: string): void => {
   refuseForeign(root, CONFIG_FILE_NAME, "node_modules");
 };
 

@@ -1,7 +1,7 @@
 // The workspace that each command uses, from a folder outside any, from below one, and in a session of
 // another one.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -125,6 +125,10 @@ describe("the current workspace", () => {
       expect(err).toContain('"error":"workspace-foreign"');
       expect(runs(cwd, {}, "--workspace", shared, "wake", "pause")).toBe(shared);
     }
+    // Nor of one that the command names, from anywhere.
+    expect(runs(parent, {}, "session", "list", "depot")).toBeNull();
+    const named = await json(parent, {}, "session", "list", "depot");
+    expect(named.err).toContain('"error":"workspace-foreign"');
   });
 });
 
@@ -277,6 +281,10 @@ describe("a command below a workspace that does not count", () => {
       expect(err).toContain('"error":"workspace-required"');
       expect(err).toContain(shared);
     }
+    // A copy of a workspace has its messages.
+    const store = ".coordination-kit/coordination";
+    cpSync(join(depot, store), join(shared, store), { force: true, recursive: true });
+    expect(runs(below, {}, "msg", "close", id)).toBeNull();
   });
 });
 
