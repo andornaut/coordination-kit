@@ -26,6 +26,7 @@ import {
   COMMANDS,
   commandUsage,
   NOT_BY_HAND,
+  ROOT_OPTION,
   SPECS,
   synopsis,
 } from "./commands/spec.ts";
@@ -68,7 +69,7 @@ function describeCommand(command: Command): string[] {
 
 const GLOBAL_HELP = [
   "Global options, anywhere before --:",
-  "  --root DIR          The workspace; else COORDINATION_KIT_ROOT, else that of the working directory",
+  `  ${`--${ROOT_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_ROOT, else that of the working directory`,
   "                      or of the project that the command names. Needed only for another workspace",
   "                      without naming its project. A linked worktree means the primary checkout.",
   "  --format text|json  Text by default; JSON for programs. No effect on wake next, completion,",
@@ -266,7 +267,7 @@ interface Globals {
  * also one among the words that it completes.
  */
 function extractGlobals(args: string[]): Globals {
-  const root = extractValue(args, "root");
+  const root = extractValue(args, ROOT_OPTION);
   const format = extractValue(args, "format");
   if (format !== undefined && format !== "json" && format !== "text") {
     throw new Usage("--format must be text or json");

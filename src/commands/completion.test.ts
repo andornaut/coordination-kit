@@ -10,9 +10,9 @@ import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWor
 import { scratchDirectory } from "../core/testFixtures.ts";
 import { cliAt, runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture, workFile } from "../work/testLive.ts";
-import { GLOBALS, positionalsOf, sourceOf } from "./completion.ts";
+import { positionalsOf, sourceOf } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
-import { type Command, COMMANDS, SPECS, valueOf } from "./spec.ts";
+import { type Command, COMMANDS, GLOBAL_OPTIONS, SPECS, valueOf } from "./spec.ts";
 
 /** What completes the last of `words` in `cwd`; nothing may print on stderr. */
 async function suggest(
@@ -82,7 +82,7 @@ describe("completion suggest", () => {
   it("knows the global options that help prints", async () => {
     const { out } = await runCli("/nonexistent", {}, ["--help"]);
     const listed = out.split("Global options")[1]!.matchAll(/^ {2}(?:-h, )?--([a-z]+)/gmu);
-    expect([...listed].map(([, name]) => name).sort()).toEqual(Object.keys(GLOBALS).sort());
+    expect([...listed].map(([, name]) => name).sort()).toEqual(Object.keys(GLOBAL_OPTIONS).sort());
   });
 
   it("completes topics, verbs and help, without the commands that nobody types", async () => {
@@ -107,7 +107,7 @@ describe("completion suggest", () => {
   it("completes the options of the forms that fit, less those given", async () => {
     const nowhere = scratchDirectory("nowhere-");
     const options = (...words: string[]) => suggest(nowhere, [...words, "--"]);
-    const globals = ["--format", "--help", "--root", "--version"];
+    const globals = Object.keys(GLOBAL_OPTIONS).map((name) => `--${name}`);
     expect(await options("work", "take", "ck-0001", "--reassign")).toEqual([
       "--parent",
       "--harness",

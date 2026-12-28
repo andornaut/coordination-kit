@@ -24,27 +24,33 @@ import { BASH_SCRIPT, FILES } from "./completionScript.ts";
 import { RELAY_HARNESSES } from "./harness/extension.ts";
 import { NAMES } from "./instructions.ts";
 import { NAMES_PROJECT, rootNamed } from "./namedWorkspace.ts";
-import { type Command, commandOf, COMMANDS, NOT_BY_HAND, SPECS, valueOf } from "./spec.ts";
+import {
+  type Command,
+  commandOf,
+  COMMANDS,
+  GLOBAL_OPTIONS,
+  NOT_BY_HAND,
+  ROOT_OPTION,
+  SPECS,
+  valueOf,
+} from "./spec.ts";
 
-/** The global options, each with the placeholder of its value, or null for a flag. */
-export const GLOBALS: Readonly<Record<string, string | null>> = {
-  format: "text|json",
-  help: null,
-  root: "DIR",
-  version: null,
-};
+/** The roots of the workspaces that suggestions come from. */
+interface Workspaces {
+  /** The one that the command would use. */
+  readonly root: string;
+  /** The user's others, where the value can name one of them. */
+  readonly others: readonly string[];
+}
 
-/** Where the names that a value takes are looked up. */
+/** What a value is looked up by. */
 interface Lookup {
   readonly io: Io;
-  /** The workspace that the command would use. */
-  readonly root: string;
-  /** Whether the value can name another workspace of the user. */
-  readonly elsewhere: boolean;
   /** The value typed so far. */
   readonly word: string;
   /** The positional arguments before it. */
   readonly typed: readonly string[];
+  readonly workspaces: () => Workspaces;
 }
 
 type Source = (lookup: Lookup) => readonly string[];
@@ -52,16 +58,39 @@ type Source = (lookup: Lookup) => readonly string[];
 const nothing: Source = () => [];
 const files: Source = () => [FILES];
 
-/** The layouts of the workspaces whose names a value takes, without those that cannot be read. */
-function layouts({ elsewhere, root }: Pick<Lookup, "elsewhere" | "root">): Layout[] {
-  const own = realpathIfExists(root) ?? root;
-  return [...new Set([own, ...(elsewhere ? workspaceRoots() : [])])].flatMap((each) => {
+/**
+ * The one choice of the workspaces for suggestions, as the command makes it: a given root is the only
+ * one, and else the first positional argument selects it. `elsewhere` says whether the value can name
+ * another one. A configuration that cannot be read may have any project, so the command stays there.
+ */
+function chooseWorkspaces(
+  io: Io,
+  own: string,
+  spec: CommandSpec,
+  typed: readonly string[],
+  elsewhere: boolean,
+): Workspaces {
+  if (io.rootGiven === true || isUnreadable(own)) {
+    return { others: [], root: own };
+  }
+  const root = typed.length > 0 ? rootNamed(own, spec, typed.slice(0, 1)) : own;
+  const real = realpathIfExists(root) ?? root;
+  return { others: elsewhere ? workspaceRoots().filter((other) => other !== real) : [], root };
+}
+
+/** The layouts at `roots`, without those that cannot be read. */
+const readable = (roots: readonly string[]): Layout[] =>
+  roots.flatMap((root) => {
     try {
-      return [loadLayout(each)];
+      return [loadLayout(root)];
     } catch {
       return [];
     }
   });
+
+function layouts({ workspaces }: Lookup): Layout[] {
+  const { others, root } = workspaces();
+  return readable([root, ...others]);
 }
 
 const projectIds: Source = (lookup) =>
@@ -73,8 +102,11 @@ const addresses: Source = (lookup) =>
 const roles: Source = (lookup) => addresses(lookup).filter((address) => address.includes("/"));
 
 /** What `read` finds in the store of the command's workspace. It waits for no command that writes there. */
-function stored(root: string, read: (store: Store) => readonly string[]): readonly string[] {
-  const store = Store.readLayout(loadLayout(root), { lockTimeoutSeconds: 0 });
+function stored(
+  { workspaces }: Lookup,
+  read: (store: Store) => readonly string[],
+): readonly string[] {
+  const store = Store.readLayout(loadLayout(workspaces().root), { lockTimeoutSeconds: 0 });
   try {
     return store === null ? [] : read(store);
   } finally {
@@ -123,14 +155,14 @@ const qualified = (project: string) => (id: string) => `${project}:${id}`;
  * of the workspace. Another workspace gives `PROJECT:`, and its items once the word names the project.
  */
 const workItems: Source = (lookup) => {
-  const { elsewhere, io, root, word } = lookup;
+  const { io, word, workspaces } = lookup;
   if (word.includes(":")) {
     const named = word.split(":")[0]!;
     const layout = layouts(lookup).find(({ config }) => Object.hasOwn(config.projects, named));
     return layout === undefined ? [] : itemsOfProject(io, layout, named).map(qualified(named));
   }
-  const [layout] = layouts({ elsewhere: false, root });
-  const others = elsewhere ? layouts(lookup).filter((each) => each.root !== layout?.root) : [];
+  const { others, root } = workspaces();
+  const [layout] = readable([root]);
   const git = localGit(io.env);
   const projects = layout === undefined ? [] : listProjects(git, layout);
   const own = projectAt(git, projects, io.cwd) ?? (projects.length === 1 ? projects[0] : undefined);
@@ -139,16 +171,16 @@ const workItems: Source = (lookup) => {
       const ids = openItems(git, project);
       return project === own ? ids : ids.map(qualified(project.id));
     }),
-    ...others.flatMap(({ config }) => Object.keys(config.projects).map((id) => `${id}:`)),
+    ...readable(others).flatMap(({ config }) => Object.keys(config.projects).map((id) => `${id}:`)),
   ];
 };
 
 /** The open items that `session start ADDRESS --work` accepts: those of the one role of ADDRESS. */
-const roleItems: Source = ({ io, root, typed: [address], word }) => {
+const roleItems: Source = ({ io, typed: [address], word, workspaces }) => {
   if (address === undefined) {
     return [];
   }
-  const layout = loadLayout(root);
+  const layout = loadLayout(workspaces().root);
   const { project } = parseAddress(address);
   const owner = resolveRecipient(layout.config.projects, address);
   const ids = itemsOfProject(io, layout, project, owner);
@@ -165,7 +197,9 @@ const SOURCES: Readonly<Record<string, Source>> = {
   // The items follow once a project is typed, so that they do not hide the addresses. An item of
   // another workspace is refused.
   "ADDRESS|PROJECT:WORK_ID": (lookup) =>
-    lookup.word.includes(":") ? workItems({ ...lookup, elsewhere: false }) : addresses(lookup),
+    lookup.word.includes(":")
+      ? workItems({ ...lookup, workspaces: () => ({ ...lookup.workspaces(), others: [] }) })
+      : addresses(lookup),
   DATE: nothing,
   DIR: files,
   DURATION: nothing,
@@ -199,12 +233,12 @@ const SOURCES: Readonly<Record<string, Source>> = {
   "[WORK]": (lookup) => projectIds(lookup).map((id) => `${id}:`),
   "harness HARNESS": () => RELAY_HARNESSES,
   "instructions NAME": () => NAMES,
-  "msg ID": ({ root }) =>
-    stored(root, (store) =>
+  "msg ID": (lookup) =>
+    stored(lookup, (store) =>
       messageRows(store, null, OPEN_MESSAGE_STATES).map(({ id }) => id as string),
     ),
-  "question ID": ({ root }) =>
-    stored(root, (store) => listQuestions(store, { states: ["pending"] }).map(({ id }) => id)),
+  "question ID": (lookup) =>
+    stored(lookup, (store) => listQuestions(store, { states: ["pending"] }).map(({ id }) => id)),
   // The ID of a new question.
   "question [ID]": nothing,
   "session [PROJECT:]WORK_ID": roleItems,
@@ -281,7 +315,9 @@ function takeOptions(
 }
 
 const takeGlobals = (words: readonly string[]): Arguments =>
-  takeOptions(words, (name) => (Object.hasOwn(GLOBALS, name) ? GLOBALS[name] !== null : undefined));
+  takeOptions(words, (name) =>
+    Object.hasOwn(GLOBAL_OPTIONS, name) ? GLOBAL_OPTIONS[name] !== null : undefined,
+  );
 
 /** The words after `completion suggest --`, or undefined for other arguments. */
 function wordsOf(args: readonly string[]): readonly string[] | undefined {
@@ -293,7 +329,7 @@ function wordsOf(args: readonly string[]): readonly string[] | undefined {
 /** The `--root` among the words that the arguments of `completion suggest` complete. */
 export function typedRoot(args: readonly string[]): string | undefined {
   return takeGlobals(wordsOf(args)?.slice(0, -1) ?? [])
-    .given.get("root")
+    .given.get(ROOT_OPTION)
     ?.replace(/^~(?=\/|$)/u, homedir);
 }
 
@@ -324,20 +360,16 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
     values
       .map((value) => (value === FILES ? value : `${prefix}${value}`))
       .filter((value) => value === FILES || value.startsWith(word));
-  // As in the command, the first positional argument selects the workspace unless one was given. A
-  // configuration that cannot be read may have any project, so the command then stays there.
-  const free = io.rootGiven !== true && !isUnreadable(root);
   const values = (placeholder: string, elsewhere: boolean, prefix = ""): string[] =>
     matching(
       sourceOf(
         found?.command ?? null,
         placeholder,
       )?.({
-        elsewhere: free && elsewhere,
         io,
-        root: free && typed.length > 0 ? rootNamed(root, spec, typed.slice(0, 1)) : root,
         typed,
         word: word.slice(prefix.length),
+        workspaces: () => chooseWorkspaces(io, root, spec, typed, elsewhere),
       }) ?? [],
       prefix,
     );
@@ -348,8 +380,8 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
     given.get("link")?.startsWith("work:") !== true;
   /** The values of an option, or nothing for one that takes none. */
   const optionValues = (name: string, prefix?: string): string[] => {
-    const placeholder = Object.hasOwn(GLOBALS, name)
-      ? GLOBALS[name]
+    const placeholder = Object.hasOwn(GLOBAL_OPTIONS, name)
+      ? GLOBAL_OPTIONS[name]
       : spec.options[name]?.type === "string"
         ? valueOf(spec, name)
         : null;
@@ -384,7 +416,7 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
       .map((option) => `--${option}`),
   );
   if (!ended && word.startsWith("-")) {
-    const unused = Object.keys(GLOBALS).filter((option) => !globals.given.has(option));
+    const unused = Object.keys(GLOBAL_OPTIONS).filter((option) => !globals.given.has(option));
     return matching([...options, ...unused.map((option) => `--${option}`)]);
   }
   if (found === undefined) {

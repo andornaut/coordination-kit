@@ -31,6 +31,16 @@ import {
   WORK_SYNC_OPTIONS,
   WORK_TAKE_OPTIONS,
 } from "./work.ts";
+
+/** The global option that names the workspace. */
+export const ROOT_OPTION = "root";
+/** The global options, each with the placeholder of its value, or null for a flag. */
+export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
+  [ROOT_OPTION]: "DIR",
+  format: "text|json",
+  help: null,
+  version: null,
+};
 const BINARY = "coordination-kit";
 const HARNESS_NAMES = HARNESSES.join("|");
 /** The placeholder each string option shows in help. */

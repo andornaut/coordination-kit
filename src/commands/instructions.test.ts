@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { VERSION } from "../core/cli/version.ts";
 import { SETUP_INSTRUCTIONS } from "./setupInstructions.ts";
-import { type Command, SPECS } from "./spec.ts";
+import { type Command, GLOBAL_OPTIONS, SPECS } from "./spec.ts";
 import { USE_INSTRUCTIONS } from "./useInstructions.ts";
 
-const GLOBAL_OPTIONS = ["root", "format", "help", "version"];
 const COMMANDS = (Object.keys(SPECS) as Command[]).sort((a, b) => b.length - a.length);
 const NOUNS = new Set(COMMANDS.map((name) => name.split(" ")[0]));
 
@@ -34,7 +33,7 @@ function unknownPart(line: string): string | null {
   if (command === undefined) {
     return line;
   }
-  const known = [...Object.keys(SPECS[command].options), ...GLOBAL_OPTIONS];
+  const known = [...Object.keys(SPECS[command].options), ...Object.keys(GLOBAL_OPTIONS)];
   const options = [...line.matchAll(/(?<=\s)--([a-z-]+)/gu)].map((match) => match[1]!);
   return options.find((name) => !known.includes(name)) ?? null;
 }
@@ -54,7 +53,9 @@ describe("the instructions to use and to set up the kit", () => {
     // An option that is quoted alone is one of some command.
     const options = COMMANDS.flatMap((name) => Object.keys(SPECS[name].options));
     const alone = [...text.matchAll(/`--([a-z-]+)[^`]*`/gu)].map((match) => match[1]!);
-    expect(alone.filter((name) => ![...options, ...GLOBAL_OPTIONS].includes(name))).toEqual([]);
+    expect(
+      alone.filter((name) => ![...options, ...Object.keys(GLOBAL_OPTIONS)].includes(name)),
+    ).toEqual([]);
   });
 
   it("notices a command and an option that do not exist", () => {
