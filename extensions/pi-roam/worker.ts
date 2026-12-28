@@ -1,5 +1,7 @@
-// The worker facet: each command of a session's bash tool exports PI_ROAM_SESSION_ID, the session's
-// ID, which Coordination Kit reads to identify the session. Pi Roam sets no such variable itself.
+// The worker facet: PI_ROAM_SESSION_ID, the session's ID, by which Coordination Kit identifies the session.
+// Pi Roam sets no such variable itself. A worker process serves one session and its subagents, so every
+// program that it starts gets the variable from its environment, as the shell of a Vibe that runs the model.
+// A command of the bash tool can run in another process than the worker, so it exports the variable itself.
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { defineExtension, hook, ToolTask, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -9,6 +11,7 @@ import { coordinationKitPlugin } from "./plugin.ts";
 export default defineFacet((host) => {
   contribute(host, coordinationKitPlugin.id("identity"), (self) => {
     const { session } = self.registry(WorkerRuntime).value;
+    process.env.PI_ROAM_SESSION_ID = session;
     self.contribute(HarnessPlugins, [
       defineExtension({
         hooks: [

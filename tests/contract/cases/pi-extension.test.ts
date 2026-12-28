@@ -142,7 +142,9 @@ describe("Pi extension", () => {
     cli(ws, ["session", "join", address, "--harness", "pi", "--conversation", FIRST]);
     const first = new Pi(ws, FIRST);
     sessions.push(first);
+    vi.stubEnv("PI_SESSION_ID", undefined);
     first.start("startup");
+    expect(process.env.PI_SESSION_ID).toBe(FIRST);
     const proof = {
       conversation: FIRST,
       // The Pi process's own directory, which the launch sets to the checkout.
@@ -168,6 +170,7 @@ describe("Pi extension", () => {
     const renewed = new Pi(ws, SECOND);
     sessions.push(renewed);
     renewed.start("new");
+    expect(process.env.PI_SESSION_ID).toBe(SECOND);
     await vi.waitFor(
       () =>
         expect(session(ws, address)).toMatchObject({

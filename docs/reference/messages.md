@@ -342,9 +342,9 @@ next step.
   role session moves to the new conversation also when two `/new` follow each other at once, and gets its startup
   instructions there. A
   fork, a resume and a new Pi process start no move: the forked conversation is no session until it
-  joins. Pi gives each bash command `PI_SESSION_ID`, the current conversation.
+  joins. The extension sets `PI_SESSION_ID`, the current conversation, for every program that Pi starts.
 - Pi Roam: the Coordination Kit plugin runs in the Pi Roam server. Its worker part
-  gives each bash command `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
+  gives every program of a session `PI_ROAM_SESSION_ID`, the Roam session ID. Its server part serves
   every root that its sessions are in. A session's root is the nearest folder, at or above the session's
   folder, that holds a `coordination-kit.json` or a
   [workspace link](configuration.md#one-workspace-per-project) to such a folder. A session without one, or on another machine, is

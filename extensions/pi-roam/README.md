@@ -1,6 +1,6 @@
 # Coordination Kit
 
-Lets Pi Roam sessions take part in Coordination Kit roles. Each command of a session's bash tool gets
+Lets Pi Roam sessions take part in Coordination Kit roles. Every program that a session starts gets
 `PI_ROAM_SESSION_ID`, the session's ID, so `coordination-kit` commands act as that session. The server part delivers
 each Coordination Kit wake of a session that joined a role to the session as an input. A Unix socket in the server's
 data folder, which only its user can open, lets Coordination Kit create, list, name, move, archive and restore sessions,

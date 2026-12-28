@@ -131,6 +131,9 @@ export default function coordinationKit(pi: Pi): void {
     stop();
     ended = false;
     const id = ctx.sessionManager.getSessionId();
+    // Every program that Pi starts gets it, as the shell of a Vibe that runs Pi's model. Pi gives it only to
+    // the commands of its bash tool.
+    process.env.PI_SESSION_ID = id;
     const from = event.reason === "new" ? state.lineage.filter((each) => each !== id) : [];
     if (event.reason !== "reload" || state.lineage.at(-1) !== id) {
       state.lineage = [...from, id].slice(-LINEAGE_DEPTH);
