@@ -645,7 +645,7 @@ describe("Codex wakes", () => {
 
   it.each([
     ["interrupted", "the notice that it adds", [], "accepted", true],
-    ["interrupted", "a notice already there", [CURRENT_NOTICE], "coalesced", true],
+    ["interrupted", "a notice already there", [CURRENT_NOTICE], "refused", true],
     ["completed", "nothing", [], "accepted", false],
   ] as const)(
     "after a turn that was %s, starts the Codex queue for %s",
