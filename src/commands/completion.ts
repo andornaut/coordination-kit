@@ -385,9 +385,11 @@ const unquoted = (word: string): string =>
       single ?? double?.replace(/\\(["$\\`])/gu, "$1") ?? escaped!,
   );
 
-/** WORDS as typed, with all but the last, which is to complete, as bash reads them. */
+/** WORDS as typed, as bash reads them; the last, which is to complete, only loses its opening quote. */
 const asRead = (words: readonly string[]): string[] =>
-  words.map((word, index) => (index < words.length - 1 ? unquoted(word) : word));
+  words.map((word, index) =>
+    index < words.length - 1 ? unquoted(word) : word.replace(/["']/u, ""),
+  );
 
 /** The words after `completion suggest --`, or undefined for other arguments. */
 function wordsOf(args: readonly string[]): readonly string[] | undefined {
@@ -502,7 +504,7 @@ export function suggestions(io: Io, root: string, words: readonly string[]): str
   );
   if (!ended && word.startsWith("-")) {
     const unused = Object.keys(GLOBAL_OPTIONS).filter((option) => !globals.given.has(option));
-    return matching([...options, ...unused.map((option) => `--${option}`)]);
+    return matching([...options, ...unused.map((option) => `--${option}`), "-h"]);
   }
   if (found === undefined) {
     const [first] = globals.rest;

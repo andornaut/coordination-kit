@@ -12,7 +12,7 @@ export const FILES = "<FILE>";
  */
 export const BASH_SCRIPT = `# bash completion of coordination-kit, printed by: coordination-kit completion bash
 _coordination_kit() {
-  local words word rest typed head= line output i
+  local words word rest typed path space head= line output i
   words=()
   COMPREPLY=()
   rest=\${COMP_LINE:0:COMP_POINT}
@@ -28,18 +28,23 @@ _coordination_kit() {
     rest=\${typed#"$word"}
   done
   word=\${words[\${#words[@]} - 1]}
+  path=\${word%%[\\"\\']*}
   for i in : =; do
-    line=\${word%"\${word##*"$i"}"}
+    line=\${path%"\${path##*"$i"}"}
     if [[ $COMP_WORDBREAKS == *"$i"* && \${#line} -gt \${#head} ]]; then
       head=$line
     fi
   done
+  space=" "
+  [[ $path == "$word" ]] || space=
   output=$("$1" completion suggest -- "\${words[@]:1}" 2>/dev/null </dev/null) || return 0
   if [[ $output == "${FILES}" ]]; then
-    word=\${word#"$head"}
-    typed=$word
-    word=\${word#[\\"\\']}
-    typed=\${typed%"$word"}
+    path=$word
+    [[ $path != --*=* ]] || path=\${path#*=}
+    # The part of the path before a break, which stays on the line.
+    head=\${head#"\${word%"$path"}"}
+    typed=\${path%%[!\\"\\']*}
+    path=\${path#"$typed"}
     i=
     if type compopt >/dev/null 2>&1; then
       compopt -o filenames +o nospace 2>/dev/null
@@ -51,7 +56,7 @@ _coordination_kit() {
         rest=" "
         [[ ! -d $line ]] || rest=/
         if [[ -z $typed ]]; then
-          line=$(printf %q "$line")$rest
+          line=$(printf %q "\${line#"$head"}")$rest
         elif [[ $line == *[\\"\\'\\\`\\$\\\\!]* ]]; then
           # The shell would read these inside the quotes.
           continue
@@ -61,15 +66,16 @@ _coordination_kit() {
           line=$typed$line$typed
         fi
       fi
+      [[ -z $i ]] || line=\${line#"$head"}
       COMPREPLY+=("$line")
-    done <<<"$(compgen -f -- "$word")"
+    done <<<"$(compgen -f -- "$path")"
     return 0
   fi
   while IFS= read -r line; do
     case $line in
       "") ;;
       *[:=/]) COMPREPLY+=("\${line#"$head"}") ;;
-      *) COMPREPLY+=("\${line#"$head"} ") ;;
+      *) COMPREPLY+=("\${line#"$head"}$space") ;;
     esac
   done <<<"$output"
 }

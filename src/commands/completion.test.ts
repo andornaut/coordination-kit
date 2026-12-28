@@ -415,6 +415,13 @@ it.each([
   expect(typedRoot(["completion", "suggest", "--", "--root", typed, "status", ""])).toBe(path);
 });
 
+it("completes a quoted value, and -h", async () => {
+  const cwd = scratchDirectory("nowhere-");
+  expect(await suggest(cwd, ["status", "--format", '"j'])).toEqual(["json"]);
+  expect(await suggest(cwd, ["status", '--format="j'])).toEqual(["--format=json"]);
+  expect(await suggest(cwd, ["status", "-h"])).toEqual(["-h"]);
+});
+
 it("takes words without --, as its help shows", async () => {
   const cwd = scratchDirectory("nowhere-");
   const { out } = await runCli(cwd, {}, ["completion", "suggest", "work", "sh"]);
@@ -466,6 +473,14 @@ describe("the script of completion bash", () => {
     });
   });
 
+  it("completes a value after an opening quote, which bash closes", () => {
+    const words = ["coordination-kit", "--format", "=", '"j'];
+    expect(complete('coordination-kit --format="j', words, "--format=json\n")).toEqual({
+      args: ['--format="j'],
+      reply: ["[json]"],
+    });
+  });
+
   it("completes file names where the kit asks for them", () => {
     const cwd = scratchDirectory("files-");
     mkdirSync(join(cwd, "notes"));
@@ -483,6 +498,13 @@ describe("the script of completion bash", () => {
       "[note one.md]",
     ]);
     expect(file("coordination-kit x zz", ["coordination-kit", "x", "zz"])).toEqual([]);
+    // A break inside the path stays on the line.
+    mkdirSync(join(cwd, "a=b:c"));
+    writeFileSync(join(cwd, "a=b:c", "report"), "");
+    const broken = ["coordination-kit", "x", "a", "=", "b", ":", "c/r"];
+    expect(file("coordination-kit x a=b:c/r", broken)).toEqual(["[c/report]"]);
+    const quoted = ["coordination-kit", "x", "--f", "=", '"a=b:c/r'];
+    expect(file('coordination-kit x --f="a=b:c/r', quoted)).toEqual(["[a=b:c/report]"]);
     // As in bash 3.2, which has no compopt.
     const old = (line: string, words: string[]) =>
       complete(line, words, "<FILE>\n", {
