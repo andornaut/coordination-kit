@@ -148,16 +148,16 @@ from another workspace, use [`project add --move`](commands.md#projects-of-anoth
 workspace does with [Delivery Kit](../guides/delivery.md). The key and each key in it are optional. The
 [user configuration](#user-configuration) can change the defaults of `mode` and `harnesses` on a machine.
 
-| Key                              | Default           | Meaning                                                                                      |
-| -------------------------------- | ----------------- | -------------------------------------------------------------------------------------------- |
-| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`.       |
-| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.            |
-| `harnesses.HARNESS.model`        | The harness's own | The [model](#model-and-effort) of the sessions that `session start` creates on that harness. |
-| `harnesses.HARNESS.effort`       | The harness's own | The reasoning [effort](#model-and-effort): `low`, `medium`, `high`, `xhigh` or `max`.        |
-| `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`.                                         |
-| `harnesses.pi-roam.server`       | `default`         | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.        |
-| `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.           |
-| `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                       |
+| Key                              | Default           | Meaning                                                                                                            |
+| -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`.                             |
+| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.                                  |
+| `harnesses.HARNESS.model`        | The harness's own | The [model](#model-and-effort) of the sessions that `session start` creates on that harness.                       |
+| `harnesses.HARNESS.effort`       | The harness's own | The reasoning [effort](#model-and-effort): `low`, `medium`, `high`, `xhigh` or `max`.                              |
+| `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`. `false` also overrides Claude's own `remoteControlAtStartup`. |
+| `harnesses.pi-roam.server`       | `default`         | The [Pi Roam server](../guides/run-sessions.md#set-up-pi-roam) that has the sessions.                              |
+| `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.                                 |
+| `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                                             |
 
 - `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. By default a
   workspace of one project has no suffix, so its tmux sessions are `claude`, `codex`, `vibe` and `pi`, which other such

@@ -290,7 +290,8 @@ pause stays in the native queue.
 - `question answer Q [--work W] --text T` records the user's exact answer in
   `question.answer-recorded` and closes the question. The question's work ID is the default; a
   different one is `work-mismatch`. Repeating the recorded answer is a
-  no-op (`duplicate: true`).
+  no-op (`duplicate: true`). An answer that another session or the operator records is also sent to the session that asked,
+  in the same transaction.
 - The command prints the [decision line](work-files.md#decision-lines) for the answer's work file
   and leaves the file as it is: the agent adds the line. It reads `<project path>/docs/work/<W>.md` in
   the main checkout of the question owner's project: one line there that answers the question is

@@ -230,11 +230,12 @@ export function moveProblem(subject: string, cwd: string, env: Env): Problem | n
 
 /**
  * Write the settings file of a Claude session: what a launch outside its working directory needs,
- * and a hook that shows the startup INSTRUCTIONS again after `/clear`. It is private, because hook
+ * a hook that shows the startup INSTRUCTIONS again after `/clear`, and without Remote Control the value
+ * that keeps the user's `remoteControlAtStartup` from turning it on. It is private, because hook
  * commands are the user's. Each launch replaces it.
  */
 export function writeLaunchSettings<
-  S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd">,
+  S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd" | "remoteControl">,
 >(
   { stateDir }: Pick<Layout, "stateDir">,
   session: S,
@@ -250,6 +251,9 @@ export function writeLaunchSettings<
     matcher: "clear",
     hooks: [{ type: "command", command: `cat ${shellWord(instructions)}` }],
   };
+  if (session.remoteControl !== true) {
+    settings.remoteControlAtStartup = false;
+  }
   settings.hooks = { SessionStart: [...(settings.hooks?.SessionStart ?? []), show] };
   writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);
   return { ...session, settingsFile: path };

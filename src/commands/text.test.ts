@@ -83,7 +83,7 @@ describe("text output", () => {
       /^Recorded the answer to question q-1\nDecision line for a work file:\n {4}- D<n> .*: A\n/u,
     );
     expect(answered).toContain(
-      `\n1 message for ${ART_ADDRESS} that no session has read: msg list\n`,
+      `\n2 messages for ${ART_ADDRESS} that no session has read: msg list\n`,
     );
     expect(await operator("question", "answer", "q-1", "--text", "A")).toMatch(
       /^Already recorded the answer to question q-1\n/u,

@@ -224,6 +224,11 @@ test("the launch settings file is private, replaced on change and never a follow
     hooks: [{ type: "command", command: String.raw`cat '/state/it'\''s.md'` }],
   });
   assert.deepEqual(rest, []);
+  const atStartup = () =>
+    JSON.parse(readFileSync(settingsFile, "utf8")).remoteControlAtStartup as unknown;
+  assert.equal(atStartup(), false);
+  writeLaunchSettings(layout, { ...session, remoteControl: true }, "/state/it's.md", env);
+  assert.equal(atStartup(), undefined);
   rmSync(settingsFile);
   const other = join(dir, "other");
   writeFileSync(other, "kept");

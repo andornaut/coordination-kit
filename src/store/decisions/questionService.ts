@@ -5,9 +5,12 @@ import { splitAddress } from "../../core/address.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
 import { selectedRoles } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import type { Store } from "../db.ts";
+import { sendMessage } from "../messages/messages.ts";
+import { derivedId } from "../messages/notices.ts";
 import { type OwnerWake, wakeOwner } from "../messages/service.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
-import { ensure, type WorkItem } from "../types.ts";
+import { type Actor, ensure, type WorkItem } from "../types.ts";
 import {
   cancelQuestion,
   listQuestions,
@@ -84,8 +87,31 @@ export async function storeQuestionOpen(
   }));
 }
 
+/** Tell the session that asked QUESTION its answer, unless it is the one that recorded it. */
+function tellAsker(
+  store: Store,
+  actor: Actor,
+  { address, answer, id, session, title }: QuestionView,
+): void {
+  if (session !== null && "session" in actor && actor.session === session) {
+    return;
+  }
+  sendMessage(store, actor, {
+    body:
+      `The user answered your question ${id}.\nQuestion: ${title}\nAnswer: ${answer!.text}\n${
+        answer!.work === null
+          ? ""
+          : `Add the decision line to the work file of ${answer!.work}, with "answers ${id}".\n`
+      }`,
+    id: derivedId("question-answer", id),
+    to: address,
+    ...(session === null ? {} : { session }),
+  });
+}
+
 /**
  * `question answer`: record the answer, or repeat a recorded one, then wake the question's owner.
+ * A session that did not record the answer itself gets it as a message.
  * The work item defaults to the question's and must belong to the owner's project.
  */
 export function storeQuestionAnswer(
@@ -98,9 +124,15 @@ export function storeQuestionAnswer(
     // An unknown question is refused by the answer itself.
     const owner = questionOwner(store, id);
     const { work, ...answer } = request;
-    const result = recordQuestionAnswer(context.hostname, store, actor, id, {
-      ...answer,
-      ...(work === undefined ? {} : { work: owner === null ? work.id : ownedWork(owner, work) }),
+    const result = store.transaction(() => {
+      const recorded = recordQuestionAnswer(context.hostname, store, actor, id, {
+        ...answer,
+        ...(work === undefined ? {} : { work: owner === null ? work.id : ownedWork(owner, work) }),
+      });
+      if (!recorded.duplicate) {
+        tellAsker(store, actor, recorded.question);
+      }
+      return recorded;
     });
     const { at, by, text, work: item } = result.question.answer!;
     const decisions = item === null ? null : context.workDecisions(result.question.address, item);

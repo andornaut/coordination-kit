@@ -1325,7 +1325,8 @@ coordination-kit question answer ID [--work [PROJECT:]WORK_ID] --text TEXT
 ```
 
 Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
-belong to the question role's project (`work-project-mismatch`). On success it attempts to wake each session
+belong to the question role's project (`work-project-mismatch`). When the operator or another
+session records the answer, the session that asked gets it as a message. On success it attempts to wake each session
 of the question's role that has messages offered to it. When an answer fails and the question is
 still pending, the text says so.
 

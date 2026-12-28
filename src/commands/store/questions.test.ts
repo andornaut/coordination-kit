@@ -116,6 +116,27 @@ describe("question commands", () => {
     }
   });
 
+  it("tells the asking session once the answer that the operator records", async () => {
+    const { layout, reader, tech } = setup();
+    await runningClient(layout, TECH_SESSION);
+    await tech("question", "open", "q-1", "--title", "Ship it?");
+    expect((await reader("question", "answer", "q-1", "--text", "Yes")).json).toMatchObject({
+      wake: { status: "accepted" },
+    });
+    expect(existsSync(wakeFilePath(layout, TECH_SESSION))).toBe(true);
+    await reader("question", "answer", "q-1", "--text", "Yes");
+    const listed = (await tech("msg", "list")).json as { messages: { body: string }[] };
+    expect(listed.messages.map(({ body }) => body)).toEqual([
+      "The user answered your question q-1.\nQuestion: Ship it?\nAnswer: Yes\n",
+    ]);
+    // It knows the answers that it records itself.
+    await tech("question", "open", "q-2", "--title", "Again?");
+    await tech("question", "answer", "q-2", "--text", "No");
+    expect((await tech("msg", "list")).json).toMatchObject({
+      messages: [{ session: TECH_SESSION }],
+    });
+  });
+
   it("fences open, answer and cancel to the owning role's sessions", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await reader("question", "open", "--title", "Ship it?")).err).toContain(
