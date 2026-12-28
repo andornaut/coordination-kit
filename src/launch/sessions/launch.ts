@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
 import { errorMessage } from "../../core/errors.ts";
@@ -560,6 +561,7 @@ export async function launchPlanned(
       ? await groupingFor("codex").apply(context, observed)
       : undefined;
   const ended = launched && observed !== undefined && isStopped(observed);
+  recordAct(stateDir, planned, ended ? "stopped" : "started");
   const reason = ended
     ? endedReason(
         planned,

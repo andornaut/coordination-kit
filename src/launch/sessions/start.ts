@@ -7,7 +7,6 @@ import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { startableSessions } from "../claude/archived.ts";
 import { settleClaude, unfinishedClaude } from "../claude/start.ts";
 import {
   codexDirectories,
@@ -53,6 +52,7 @@ import type {
 } from "../types.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
+import { archivedWarnings, startableSessions } from "./archived.ts";
 import { type SessionContext, sessionContext } from "./context.ts";
 import {
   CODEX_NOT_IDLE,
@@ -337,6 +337,7 @@ export async function runStart(ports: Ports, request: StartRequest): Promise<Rep
       const sessionList = ports.coordination.sessionList();
       const warnings = [
         ...updates,
+        ...archivedWarnings(ports, settings, request),
         ...setRoamDefaults(ports, sessionList, settings, report.sessions),
       ];
       return { ...report, warnings };
@@ -576,7 +577,9 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
   const lacking = roles.filter((address) => !filled.includes(address));
   assertNotifyAddresses(before, settings.deliveryNotify);
   const select = (sessionList: SessionList) =>
-    startableSessions(ports, sessionList, request).map((name) => sessionEntry(sessionList, name));
+    startableSessions(ports, sessionList, settings, request).map((name) =>
+      sessionEntry(sessionList, name),
+    );
   const existing = select(before);
   const created = createdSettings(settings, request, filled);
   if (!selectedSessions(before, request).length && request.harness === undefined) {
@@ -613,7 +616,7 @@ export async function startSessions(
   // Only a start of the whole workspace manages the runner.
   const whole = !request.addresses.length && !request.names.length;
   // Read under the lock, so that two starts do not both add a session.
-  const { before, created, directoriesOf, existing, harnesses, lacking, roles, select } = startPlan(
+  const { before, created, directoriesOf, harnesses, lacking, roles, select } = startPlan(
     ports,
     settings,
     request,
@@ -647,7 +650,8 @@ export async function startSessions(
       keepEffort(context.stateDir, conversation, request.choice.effort);
     }
   }
-  const sessions = added.size ? select(sessionList) : existing;
+  // Again, because only a server that runs tells which of its sessions are archived.
+  const sessions = select(sessionList);
   const names = sessions.map(({ name }) => name);
   const check = await coordination.sessionCheck(roles);
   const launched = await launchSessions(context, check, sessions, added, trusts, unserved);

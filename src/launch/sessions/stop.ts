@@ -1,8 +1,8 @@
 // `session stop`: end sessions once they are idle, by the frontend's own exit, then SIGTERM, then
 // SIGKILL. The membership and the conversation stay, so the next start resumes them.
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { isArchived, startableSessions } from "../claude/archived.ts";
 import { viewPane } from "../claude/pane.ts";
 import { interruptCodexTurn } from "../codex/thread.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
@@ -20,6 +20,7 @@ import { type Problem, problem } from "../problems.ts";
 import type { Report } from "../report.ts";
 import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
+import { isArchived, startableSessions } from "./archived.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import { callersOf, DETACHED, detachedCli, runDetachedFor, WHILE_ARCHIVED } from "./grouping.ts";
 import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
@@ -295,7 +296,12 @@ class Stopper {
     const { address, harness, name } = session;
     const label = { name, address, harness };
     try {
-      return await this.#stop(session, label);
+      const result = await this.#stop(session, label);
+      // The user, not the kit, archived a Pi Roam session that had stopped already.
+      if (result?.state === "stopped" && (harness === "codex" || result.endedBy)) {
+        recordAct(this.#context.stateDir, session, "stopped");
+      }
+      return result;
     } catch (error) {
       return { ...label, state: "blocked", reason: errorMessage(error) };
     }
@@ -369,7 +375,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   const { root } = sessionList;
   const names =
     verb === "restart"
-      ? startableSessions(ports, sessionList, request)
+      ? startableSessions(ports, sessionList, settings, request)
       : selectedSessions(sessionList, request);
   const selected = observeSessions(sessionList, settings, ports, names);
   const own = callersOf(context, selected.map(target));

@@ -663,7 +663,7 @@ instructions      the command that prints how to report this
   the last [regroup](#session-regroup) of its conversation.
 - `waitsForAnswer` is true for a live Claude session that shows a question to the user. A stopped session with
   a `pane` left one behind, which its next start uses again.
-- `archived` is true for a session that the user [archived in the Claude app](#archived-sessions). `next` names no
+- `archived` is true for a session that the user [archived](#archived-sessions) in the Claude app or in Pi Roam. `next` names no
   start of it.
 
 `status` exits 0 when it read every source, whatever it found, and 1 with `complete: false` when it could not.
@@ -703,7 +703,8 @@ resumes the conversation.
 
 A session runs when the process that holds its [connection](messages.md#connection-file) lives (Claude, Pi
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
-(Vibe). For launch and `status` observation, a Pi Roam session's socket `list` state takes
+(Vibe). The app server keeps the thread of an ended session loaded, so a Codex session that
+[`session stop`](#session-stop) ended counts as stopped until its next `session start` or `session join`. For launch and `status` observation, a Pi Roam session's socket `list` state takes
 precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
 or an unknown state is blocked. A Claude session
 without a connection file is assumed to run while its conversation exists or
@@ -902,6 +903,14 @@ a send reports `session-not-running`.
 A launch by the kit after the archive, a reconnected Remote Control or a prompt that the user types there ends this
 state. `session start ADDRESS --harness claude` brings the session back.
 
+A Pi Roam session that the user archives there is stopped too, and `session start ADDRESS --harness pi-roam` restores
+it. `session stop` also archives a Pi Roam session. The kit records which of the two it was, so a start of
+all sessions restores only those that it stopped itself. An archive of a session that the kit has not started since 0.45.0 counts
+as its own stop.
+
+`session start` without `ADDRESS` and `session restart --all` leave out the sessions that the user archived, each with the
+warning `session-archived`.
+
 ### session start
 
 ```text
@@ -1068,6 +1077,7 @@ fix as `subject`:
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
 | `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
 | `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |
+| `session-archived`                                 | A warning: a start of all sessions left out one that the user [archived](#archived-sessions).                                                                                                       |
 | `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |

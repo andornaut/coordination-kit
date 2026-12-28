@@ -22,6 +22,7 @@ export type ProblemCode =
   | "harness-not-updated"
   | "pi-roam-defaults-not-set"
   | "delivery-unavailable"
+  | "session-archived"
   | "session-blocked"
   | "working-directory-not-reached"
   | "group-unverified"

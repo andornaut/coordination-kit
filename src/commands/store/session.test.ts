@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runningClient, writeTranscript } from "../../adapters/claude/testFixture.ts";
+import { lastAct, recordAct } from "../../adapters/shared/kitAct.ts";
 import { connectionPath, sessionWakeFiles, wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
@@ -77,6 +78,15 @@ function setup() {
 }
 
 describe("session join", () => {
+  it("ends the stop that `session stop` recorded for a Codex session", async () => {
+    const { codex, layout } = setup();
+    const launchDir = join(layout.varDir, "launch");
+    const session = { conversation: KIT_CODEX, harness: "codex" } as const;
+    recordAct(launchDir, session, "stopped");
+    expect((await codex(KIT_CODEX)("session", "join")).code).toBe(EXIT_OK);
+    expect(lastAct(launchDir, session)?.act).toBe("started");
+  });
+
   it("registers no session while Git does not ignore the state", async () => {
     const { layout, root, stranger } = setup();
     writeFileSync(join(root, ".gitignore"), "");

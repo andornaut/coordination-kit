@@ -2,7 +2,9 @@
 // and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or its live marker exists
 // (Vibe). A Claude session that never connected runs while its conversation exists, and one that the
 // user archived in the Claude app counts as stopped, although its process goes on until it is stopped.
+// A Codex or Pi Roam session that `session stop` ended counts as stopped until it starts or joins again.
 import { accessSync, constants, statSync } from "node:fs";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { claudeArchived } from "../../adapters/claude/archive.ts";
@@ -11,6 +13,8 @@ import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
 import { connectionLive, readConnection } from "../../adapters/shared/connection.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import { lastAct } from "../../adapters/shared/kitAct.ts";
+import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import { vibeSessionView } from "../../adapters/vibe/session.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
@@ -99,6 +103,23 @@ function claudeRunning(context: RunningContext, session: SessionRecord): RunStat
   return claudeExists(context.env, session.conversation) === false ? false : "assumed";
 }
 
+/**
+ * Whether `session stop` ended the session and nothing shows it running since. The Pi Roam server
+ * holds the connection of an archived session for some seconds; a later connection is that of a session
+ * which the user restored there.
+ */
+function stoppedByKit({ layout }: RunningContext, session: SessionRecord): boolean {
+  const last = lastAct(join(layout.varDir, "launch"), session);
+  if (last?.act !== "stopped") {
+    return false;
+  }
+  const connected =
+    session.harness === "pi-roam"
+      ? statSync(connectionPath(layout, session.name), { throwIfNoEntry: false })
+      : undefined;
+  return (connected?.mtimeMs ?? 0) <= last.at;
+}
+
 /** A control connection within `ms`; `ports.connect` replaces the resolved control socket. */
 export function connectCodex(
   context: Pick<RunningContext, "env" | "ports">,
@@ -154,6 +175,9 @@ export async function sessionStates(
   }
   return new Map(
     sessions.map((session): [string, RunState] => {
+      if (stoppedByKit(context, session)) {
+        return [session.name, false];
+      }
       switch (session.harness) {
         case "claude":
           return [session.name, claudeRunning(context, session)];

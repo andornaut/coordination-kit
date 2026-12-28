@@ -3,7 +3,9 @@
 // Identity comes from the registry: a session is a harness and a conversation ID in one role.
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
+import { join } from "node:path";
 
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionWakeFiles } from "../../adapters/shared/wakeFile.ts";
 import { VibeHookError, vibeSessionEnd, withVibeStart } from "../../adapters/vibe/session.ts";
 import { sessionLabel } from "../../core/address.ts";
@@ -375,6 +377,7 @@ async function startSession(
         })
       : current;
   const record = sessionNamed(registered, name)!;
+  recordAct(join(context.layout.varDir, "launch"), record, "started");
   const members = await membersAt(context, registered, record.address, name);
   const actor = { address: record.address, conversation: record.conversation, session: name };
   return withStore(context, (store) => {

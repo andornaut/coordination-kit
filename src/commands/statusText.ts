@@ -59,7 +59,10 @@ function sessionLine(session: StatusSession, { problems }: StatusReport): string
   const isProblem = state === "blocked" || problems.some(({ message }) => message === reason);
   const why = !isProblem && reason !== undefined && ` (${oneLine(reason)})`;
   const waits = waitsForAnswer === true ? ", waits for the user's answer" : "";
-  const inApp = archived === true ? ", archived in the Claude app" : "";
+  const inApp =
+    archived === true
+      ? `, archived in ${harness === "pi-roam" ? "Pi Roam" : "the Claude app"}`
+      : "";
   return `- ${address} (${place}): ${state}${inApp}${why || ""}${waits}`;
 }
 

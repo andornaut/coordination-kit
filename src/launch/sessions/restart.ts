@@ -1,6 +1,5 @@
 // `session restart`: stop sessions as `stop` does, and then start the same ones.
 import { errorMessage } from "../../core/errors.ts";
-import { startableSessions } from "../claude/archived.ts";
 import { assertNotifyAddresses, type RunnerResult } from "../delivery/deliveryRunner.ts";
 import { setRoamDefaults } from "../pi/roam.ts";
 import { type Problem, problem } from "../problems.ts";
@@ -8,6 +7,7 @@ import type { Report } from "../report.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports, StartResult, StopRequest } from "../types.ts";
 import { kitCommand } from "../workspace.ts";
+import { archivedWarnings, startableSessions } from "./archived.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import { actWaitSeconds } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
@@ -171,11 +171,15 @@ export async function runRestart(ports: Ports, request: StopRequest): Promise<Re
     ports,
     settings,
     sessionList,
-    startableSessions(ports, sessionList, request).map(
+    startableSessions(ports, sessionList, settings, request).map(
       (name) => sessionEntry(sessionList, name).harness,
     ),
   );
   const report = await new Restart(context, request).run();
-  const warnings = [...updates, ...setRoamDefaults(ports, sessionList, settings, report.sessions)];
+  const warnings = [
+    ...updates,
+    ...archivedWarnings(ports, settings, request),
+    ...setRoamDefaults(ports, sessionList, settings, report.sessions),
+  ];
   return lifecycleReport({ ...report, warnings });
 }

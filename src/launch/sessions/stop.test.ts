@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import { lastAct } from "../../adapters/shared/kitAct.ts";
 import { CodexUnreachable } from "../codex/threadName.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
@@ -480,4 +481,14 @@ test("exit keys never reach a session that runs another one as its child", async
   assert.equal(report.sessions[0].endedBy, "sigterm");
   assert.deepEqual(host.received, []);
   assert.deepEqual(signals, [[child.process.pid, "SIGTERM"]]);
+});
+
+test("a stop of a Codex session records it as stopped, and a start as started", async (t) => {
+  const { root, run } = await running(t);
+  const act = () => lastAct(join(root, ".coordination-kit/launch"), { conversation: id(3) })?.act;
+  assert.equal(act(), "started");
+  await run(stop, "ada", "--harness", "codex");
+  assert.equal(act(), "stopped");
+  await run(start, "ada", "--harness", "codex");
+  assert.equal(act(), "started");
 });

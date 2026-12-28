@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -11,6 +11,8 @@ import {
   writeRecords,
   writeTranscript,
 } from "../../adapters/claude/testFixture.ts";
+import type { RpcClient } from "../../adapters/codex/rpc.ts";
+import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { connectionPath } from "../../adapters/shared/wakeFile.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { CLAUDE_COORDINATOR } from "../../core/testFixtures.ts";
@@ -90,4 +92,36 @@ it("counts a Pi session without a connection as stopped", async () => {
   const session = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
   const states = await sessionStates({ env: {}, layout }, [{ ...session, harness: "pi" }]);
   expect(states.get(session.name)).toBe(false);
+});
+
+it("counts a Codex session with a loaded thread as stopped from `session stop` to its next start", async () => {
+  const { layout } = claudeFixture();
+  const found = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
+  const session = { ...found, harness: "codex" as const };
+  const client = {
+    call: () => Promise.resolve({ data: [session.conversation], nextCursor: null }),
+  } as unknown as RpcClient;
+  const state = async () =>
+    (await sessionStates({ env: {}, layout }, [session], client)).get(session.name);
+  // As one that the user runs in a terminal, of which the kit has no record.
+  expect(await state()).toBe(true);
+  recordAct(join(layout.varDir, "launch"), session, "stopped");
+  expect(await state()).toBe(false);
+  recordAct(join(layout.varDir, "launch"), session, "started");
+  expect(await state()).toBe(true);
+});
+
+it("counts a Pi Roam session as stopped while its server still holds the connection", async () => {
+  const { layout } = claudeFixture();
+  const found = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
+  const session = { ...found, harness: "pi-roam" as const };
+  await runningClient(layout, session.name);
+  const state = async () => (await sessionStates({ env: {}, layout }, [session])).get(session.name);
+  expect(await state()).toBe(true);
+  recordAct(join(layout.varDir, "launch"), session, "stopped");
+  expect(await state()).toBe(false);
+  // The user restores it in Pi Roam, which connects it again.
+  const later = new Date(Date.now() + 1000);
+  utimesSync(connectionPath(layout, session.name), later, later);
+  expect(await state()).toBe(true);
 });

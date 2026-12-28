@@ -2,8 +2,10 @@
 // live, in progress and next for each project. The report always prints, and what a source could
 // not tell is unknown in it. It exits 1 when a source could not be read, whatever the report found.
 import { lstatSync } from "node:fs";
+import { join } from "node:path";
 
 import { claudeArchived } from "../adapters/claude/archive.ts";
+import { lastAct } from "../adapters/shared/kitAct.ts";
 import { sessionArgs } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler, Io, Problem } from "../core/cli/io.ts";
@@ -160,8 +162,12 @@ export function statusCommand(system: SystemPorts = {}): Handler {
           seen.sessions,
           new Map(checks.sessions.map(({ record, run }) => [record.name, run])),
         ).map((session) =>
-          session.harness === "claude" &&
-          claudeArchived(io.env, layout.varDir, session.conversation)
+          (session.harness === "claude" &&
+            claudeArchived(io.env, layout.varDir, session.conversation)) ||
+          // Only an archive stops a Pi Roam session, and `session stop` records its own.
+          (session.harness === "pi-roam" &&
+            session.state === "stopped" &&
+            lastAct(join(layout.varDir, "launch"), session)?.act === "started")
             ? { ...session, archived: true as const }
             : session,
         ),

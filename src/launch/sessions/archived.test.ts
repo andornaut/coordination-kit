@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { test, type TestContext } from "vitest";
 
 import { ARCHIVE_RECORD, writeRecords } from "../../adapters/claude/testFixture.ts";
-import { runRestart } from "../sessions/restart.ts";
-import { runStart } from "../sessions/start.ts";
-import { runStop, scheduleStop } from "../sessions/stop.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
-import { id, workspace } from "../testing/workspace.ts";
+import { codes, id, workspace } from "../testing/workspace.ts";
+import { runRestart } from "./restart.ts";
+import { runStart } from "./start.ts";
+import { runStop, scheduleStop } from "./stop.ts";
 
 const start = command(runStart);
 const stop = command(runStop);
@@ -88,9 +88,42 @@ test("only a command that names an archived session starts it", async (t) => {
   assert.equal((await run(stop, "--name", "ops")).code, 0);
   const names = ({ report }: any) => report.sessions.map(({ name }: any) => name);
   assert.deepEqual(names(await run(restart, "--all")), ["ada", "ada-2"]);
-  assert.deepEqual(names(await run(start)), ["ada", "ada-2"]);
+  const all = await run(start);
+  assert.deepEqual([all.code, names(all)], [0, ["ada", "ada-2"]]);
+  assert.deepEqual(codes({ problems: all.report.warnings }), ["session-archived"]);
+  assert.match(all.report.warnings[0].message, /run session start ops --harness claude$/);
   assert.deepEqual(names(await run(start, "--harness", "claude")), ["ada"]);
   assert.equal(frontend("ops").running, false);
   assert.deepEqual(names(await run(start, "ops")), ["ops"]);
   assert.equal(frontend("ops").running, true);
+});
+
+test("a start of all leaves a Pi Roam session that the user archived, and starts a stopped one", async (t) => {
+  const { ports, roam, run } = workspace(t, (dir) => [
+    role("ada", { cwd: join(dir, "ada") }),
+    role("ops", { cwd: dir }),
+  ]);
+  assert.equal((await run(start, "--harness", "pi-roam")).code, 0);
+  const states = () => [...roam.sessions.values()].map(({ name, state }) => [name, state]);
+  assert.equal((await run(stop, "ops")).code, 0);
+  [...roam.sessions.values()].find(({ name }) => name === "ada")!.state = "archived";
+  // The server that a start brings up is the first to tell what is archived.
+  roam.failure = "it does not run";
+  ports.piRoamStart = () => (roam.failure = undefined);
+  const { code, report } = await run(start);
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.deepEqual(states(), [
+    ["ada", "archived"],
+    ["ops", "idle"],
+  ]);
+  assert.deepEqual(
+    report.warnings.map(({ code: found, subject }: any) => [found, subject]),
+    [["session-archived", "ada (pi-roam)"]],
+  );
+  // A stop of all does not make the archive of the user its own.
+  assert.equal((await run(stop, "--all")).code, 0);
+  assert.equal((await run(restart, "--all")).code, 0);
+  assert.deepEqual(states()[0], ["ada", "archived"]);
+  assert.equal((await run(start, "ada")).code, 0);
+  assert.deepEqual(states()[0], ["ada", "idle"]);
 });
