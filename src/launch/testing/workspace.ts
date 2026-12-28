@@ -251,6 +251,9 @@ export function workspace(
       case "capture-pane":
         return frontendOf(target)!.screen();
       case "display-message":
+        if (args.at(-1) === "#{pane_dead}") {
+          return frontendOf(target)!.pane.dead ? "1" : "0";
+        }
         return `0\n${frontendOf(target)!.screen()}`;
       case "send-keys":
         frontendOf(target)!.receive(args.at(-1)!);

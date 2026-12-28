@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { scratchDirectory, writeUserConfig } from "../../core/testFixtures.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
-import { codes, workspace } from "../testing/workspace.ts";
+import { codes, id, workspace } from "../testing/workspace.ts";
+import { workspaceLayout } from "../workspace.ts";
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { updateHarness } from "./update.ts";
+import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 const start = command(runStart);
 const restart = command(runRestart);
@@ -76,6 +78,59 @@ test("two starts do not update a harness at the same time", async (t) => {
   assert.equal(most, 1);
 });
 
+test("a command says that it waits for another update", async (t) => {
+  const { ports, run } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("ops", { cwd: dir }, { harness: "claude", conversation: id(2) }),
+  ]);
+  const notices: string[] = [];
+  let release = () => {};
+  ports.notice = (line) => {
+    notices.push(line);
+    if (line.startsWith("waiting")) {
+      release();
+    }
+  };
+  ports.updateHarness = () =>
+    new Promise((done) => {
+      release = done;
+      setTimeout(done, 5000);
+    });
+  const first = run(start, "ada");
+  while (notices.length === 0) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((done) => {
+      setTimeout(done, 10);
+    });
+  }
+  ports.updateHarness = async () => undefined;
+  await Promise.allSettled([first, run(start, "ops")]);
+  assert.deepEqual(notices, [
+    "updating claude",
+    "waiting for another command that updates claude",
+    "updating claude",
+  ]);
+});
+
+test("a start and a restart that another command keeps out update nothing", async (t) => {
+  const { ports, root, run } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
+  const updated: Harness[] = [];
+  ports.updateHarness = async (harness) => {
+    updated.push(harness);
+  };
+  const state = workspaceLayout({ root });
+  await withWorkspaceLifecycle(state, async () => {
+    const refusal = /Another command is changing sessions/;
+    await Promise.all([
+      assert.rejects(run(start, "ada"), refusal),
+      assert.rejects(run(restart, "ada"), refusal),
+    ]);
+  });
+  assert.deepEqual(updated, []);
+}, 30_000);
+
 test("a failed update is a warning, and the session starts", async (t) => {
   const { ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
   ports.updateHarness = async () => {
@@ -98,4 +153,28 @@ test("an update that fails gives the last line that it printed", async () => {
   await assert.rejects(updateHarness("codex", env, 500), {
     message: "codex update: stopped after 0.5 s",
   });
+});
+
+test("an update that ignores SIGTERM ends at the limit, with the process that it started", async () => {
+  const base = scratchDirectory("update-");
+  const bin = join(base, "bin");
+  mkdirSync(bin);
+  const file = join(bin, "codex");
+  const child = join(base, "child");
+  writeFileSync(
+    file,
+    `#!/bin/sh\ntrap "" TERM\nsleep 60 &\necho $! >${child}\nwhile :; do sleep 0.1; done\n`,
+  );
+  chmodSync(file, 0o755);
+  const env = { PATH: `${bin}:/usr/bin:/bin` };
+  await assert.rejects(updateHarness("codex", env, 500, 300), {
+    message: "codex update: stopped after 0.5 s",
+  });
+  const pid = Number(readFileSync(child, "utf8"));
+  await vi.waitFor(() => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }));
+  // One that ends well can leave a process that holds its output.
+  writeFileSync(file, "#!/bin/sh\nsleep 5 &\n");
+  const started = Date.now();
+  await updateHarness("codex", env, 4000);
+  assert.ok(Date.now() - started < 4000);
 });

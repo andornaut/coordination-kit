@@ -66,6 +66,7 @@ import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecy
 import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
 import { pruneConversations } from "./prune.ts";
+import { endArchived } from "./stop.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import { updateHarnesses } from "./update.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
@@ -95,6 +96,9 @@ async function startSession(
   const { create } = decision;
   let session: Session;
   try {
+    if (harness === "claude") {
+      await endArchived(context, name);
+    }
     const found = unfinishedClaude(context, workOf(check, name), name);
     if (found) {
       return { ...label, created: create, state: "live", ...found };

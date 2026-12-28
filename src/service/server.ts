@@ -3,7 +3,7 @@
 // workspace's own kit decides what a wake is. extensions/pi-roam/service.ts defines the protocol.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, type FSWatcher, mkdirSync, rmSync, statSync, watch } from "node:fs";
+import { chmodSync, type FSWatcher, lstatSync, mkdirSync, rmSync, statSync, watch } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { basename, dirname, isAbsolute } from "node:path";
 
@@ -15,6 +15,7 @@ import {
   type ServiceStatus,
   type Subscription,
 } from "../../extensions/pi-roam/service.ts";
+import { holdLockAsync, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import { isRecord } from "../core/validate.ts";
 
 /** What a run reads as its input. */
@@ -342,6 +343,34 @@ function answers(path: string): Promise<boolean> {
 
 export class ServiceRunning extends Error {}
 
+/**
+ * Hold PATH for the life of a service, and remove the socket that a crashed one left there. Without the
+ * lock, two services that start at once could each take the socket of the other for such a one.
+ */
+async function holdPath(path: string): Promise<LockHandle> {
+  const running = () => new ServiceRunning(`a service already runs at ${path}`);
+  const lock = await holdLockAsync(`${path}.lock`, { nonBlocking: true }).catch(
+    (error: unknown) => {
+      throw error instanceof LockBusy ? running() : error;
+    },
+  );
+  try {
+    // One of an earlier version holds no lock.
+    if (await answers(path)) {
+      throw running();
+    }
+    const found = lstatSync(path, { throwIfNoEntry: false });
+    if (found && !found.isSocket()) {
+      throw new Error(`${path} is no socket, so the service does not replace it: move it away`);
+    }
+    rmSync(path, { force: true });
+    return lock;
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
+}
+
 export interface ServiceOptions {
   readonly path: string;
   readonly version: string;
@@ -363,10 +392,7 @@ export async function startService({
   version,
 }: ServiceOptions): Promise<{ readonly close: () => Promise<void> }> {
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
-  if (await answers(path)) {
-    throw new ServiceRunning(`a service already runs at ${path}`);
-  }
-  rmSync(path, { force: true });
+  const lock = await holdPath(path);
   const shared: Shared = { folders: new Folders(), log, retryMs, turns: new Turns() };
   const startedAt = new Date().toISOString();
   const clients = new Map<Socket, ReturnType<typeof serve>>();
@@ -405,11 +431,16 @@ export async function startService({
     });
     send(greeting);
   });
-  await new Promise<void>((done, fail) => {
-    server.once("error", fail);
-    server.listen(path, done);
-  });
-  chmodSync(path, 0o600);
+  try {
+    await new Promise<void>((done, fail) => {
+      server.once("error", fail);
+      server.listen(path, done);
+    });
+    chmodSync(path, 0o600);
+  } catch (error) {
+    lock.release();
+    throw error;
+  }
   const sweep = setInterval(() => shared.folders.sweep(), sweepMs);
   return {
     close: async () => {
@@ -423,6 +454,7 @@ export async function startService({
       }
       await Promise.all(ending);
       await stopped;
+      lock.release();
     },
   };
 }

@@ -31,16 +31,21 @@ const UNPROVEN =
   "If it does, exit it, then run session start";
 const UNCHECKED = "Whether it runs could not be checked";
 
-/** The state of a session that no pane shows running. */
+/** The state of a session that no pane shows running. ENDED is whether its own pane shows that it ended. */
 function unseenState(
   harness: Harness,
   run: RunState | undefined,
+  ended: boolean,
 ): Pick<StatusSession, "reason" | "state"> {
   if (run === false) {
     return { state: "stopped" };
   }
   if (run === true && harness !== "codex") {
     return { reason: OUTSIDE, state: "live" };
+  }
+  // The app server keeps the conversation of a Codex session loaded for a while after its end.
+  if (ended) {
+    return { state: "stopped" };
   }
   const reasons = new Map([
     [true, LOADED],
@@ -69,7 +74,11 @@ export function statusSessions(
       return seen;
     }
     const { reason, ...known } = seen ?? { address, conversation, harness, lead, name };
-    const unseen = unseenState(harness, states.get(name));
+    const unseen = unseenState(
+      harness,
+      states.get(name),
+      seen?.state === "stopped" && seen.pane !== undefined,
+    );
     // Why the pane is unknown says more than what is missing besides.
     const why = unseen.state === "unknown" && reason !== undefined ? { reason } : {};
     return { ...known, ...unseen, ...why };

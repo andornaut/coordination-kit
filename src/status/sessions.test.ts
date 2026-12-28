@@ -52,6 +52,23 @@ describe("the state of a session", () => {
     }
   });
 
+  it("is stopped when its own pane shows that it ended, unless it runs elsewhere", () => {
+    const seen = { pane: "%1" };
+    for (const [harness, run] of [
+      ["claude", "assumed"],
+      ["claude", undefined],
+      ["codex", true],
+      ["codex", null],
+    ] as const) {
+      expect(state(harness, seen, run)).toEqual({
+        ...session(harness),
+        pane: "%1",
+        state: "stopped",
+      });
+    }
+    expect(state("claude", seen, true).state).toBe("live");
+  });
+
   it("without readable panes is what the other evidence proves, else unknown for that reason", () => {
     const seen = { reason: "tmux does not answer", state: "unknown" } as const;
     expect(state("claude", seen, true).state).toBe("live");

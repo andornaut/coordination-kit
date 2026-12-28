@@ -277,10 +277,10 @@ machines or people that use the same workspace.
 | `pi-roam` | None                           | Always: a restart of its server interrupts every session             |
 
 A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. So is one
-that takes more than 5 minutes, which is stopped. A command that launches nothing or is refused updates nothing.
+that takes more than 5 minutes, which is ended with every process that it started. A command that launches nothing or is refused updates nothing.
 
-Only one update of a harness runs at a time for the user, in any workspace. Another command waits for it up to 5
-minutes, and then gives the same warning.
+Only one update of a harness runs at a time for the user, in any workspace. Another command says that it waits,
+and after 5 minutes gives the same warning.
 
 Codex's own question about an update is always off in the kit's sessions, because it would block them.
 

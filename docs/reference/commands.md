@@ -901,7 +901,8 @@ adds the `leads` of [`session lead`](#session-lead). Without another live sessio
 a send reports `session-not-running`.
 
 A launch by the kit after the archive, a reconnected Remote Control or a prompt that the user types there ends this
-state. `session start ADDRESS --harness claude` brings the session back.
+state. `session start ADDRESS --harness claude` brings the session back. When its process still runs, the start ends it
+first, or is blocked while it is busy: [`session restart`](#session-restart) waits until it is idle.
 
 A Pi Roam session that the user archives there is stopped too, and `session start ADDRESS --harness pi-roam` restores
 it. `session stop` also archives a Pi Roam session. The kit records which of the two it was, so a start of

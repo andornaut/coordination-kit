@@ -15,7 +15,7 @@ import {
 import { type ProblemCode, problemCodeOf, startCommand } from "../problems.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { SessionContext } from "../sessions/context.ts";
-import { instructMoved } from "../sessions/launch.ts";
+import { endedAtLaunch, instructMoved } from "../sessions/launch.ts";
 import { isStopped } from "../sessions/plan.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Regrouped, StartResult } from "../types.ts";
@@ -40,6 +40,10 @@ interface PromptItem extends Pick<StartResult, "address" | "harness" | "name"> {
 async function promptStep(ports: PanePorts, item: PromptItem): Promise<PromptItem> {
   let text;
   try {
+    const ended = endedAtLaunch(ports.tmux, item);
+    if (ended !== null) {
+      return { ...item, done: true, blocked: ended };
+    }
     text = ports.tmux(["capture-pane", "-p", "-t", item.pane]);
   } catch {
     return { ...item, done: true, blocked: "Launched pane is unavailable" };

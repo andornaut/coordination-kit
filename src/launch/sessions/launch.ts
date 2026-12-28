@@ -481,6 +481,17 @@ function chosenEffort(stateDir: string, conversation: string): string | null {
   return typeof effort === "string" ? effort : null;
 }
 
+/** Why SESSION is blocked when its launch left a dead pane, else null. */
+export function endedAtLaunch(
+  tmux: Tmux,
+  session: SessionIdentity & { readonly pane: string },
+): string | null {
+  const { pane } = session;
+  return tmux(["display-message", "-p", "-t", pane, "#{pane_dead}"]) === "1"
+    ? endedReason(session, pane, lastWords(tmux, pane))
+    : null;
+}
+
 /** Why a session that left PANE, if any, is blocked after a launch that it did not survive. */
 const endedReason = (session: SessionIdentity, pane: string | undefined, said: string): string => {
   const read = pane ? "Read its pane, then run" : "Run";

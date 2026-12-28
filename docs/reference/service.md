@@ -46,7 +46,8 @@ that one.
 The service listens at `$XDG_RUNTIME_DIR/coordination-kit/service.sock`, or below `/run/user/UID` without that variable,
 and on macOS always at `~/.local/state/coordination-kit/service.sock`, with mode `0600`.
 `COORDINATION_KIT_SERVICE_SOCKET` names another path. A second service at the same path refuses with `service-running`;
-the socket of a service that crashed is replaced.
+the socket of a service that crashed is replaced. A service holds a lock on `service.sock.lock` beside the socket for as
+long as it runs, and refuses when the path holds a file that is no socket.
 
 A client that cannot connect or loses its connection tries again after 1 second, doubling to 30 seconds.
 

@@ -127,3 +127,23 @@ test("a start of all leaves a Pi Roam session that the user archived, and starts
   assert.equal((await run(start, "ada")).code, 0);
   assert.deepEqual(states()[0], ["ada", "idle"]);
 });
+
+test("a start that names an archived session which still runs launches it again once it is idle", async (t) => {
+  const { archive, frontend, launches, run } = await running(t);
+  archive(id(3));
+  const before = launches().length;
+  frontend("ops").busy = true;
+  const refused = await run(start, "ops");
+  assert.equal(refused.code, 1);
+  assert.match(
+    refused.report.sessions[0].reason,
+    /It is archived and still runs.*session restart ops/,
+  );
+  assert.deepEqual([frontend("ops").running, launches().length], [true, before]);
+  frontend("ops").busy = false;
+  const { code, report } = await run(start, "ops");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.equal(report.sessions[0].action, "started");
+  assert.equal(launches().length, before + 1);
+  assert.equal(frontend("ops").running, true);
+});

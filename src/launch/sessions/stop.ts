@@ -17,7 +17,7 @@ import {
 import { namePrompt } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
-import { type Problem, problem } from "../problems.ts";
+import { type Problem, problem, restartCommand } from "../problems.ts";
 import type { Report } from "../report.ts";
 import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
@@ -324,6 +324,28 @@ export async function stopSessions(
   const sessions = observeSessions(sessionList, settings, ports, names);
   const stopped = await Promise.all(sessions.map((session) => stopper.run(session)));
   return stopped.filter((result) => result !== null);
+}
+
+/**
+ * End the running Claude session NAME that the user archived, under the lifecycle lock of the caller, so
+ * that a start launches it again: its Remote Control does not come back by itself. Throws when it
+ * cannot be ended now.
+ */
+export async function endArchived(context: SessionContext, name: string): Promise<void> {
+  const { ports, sessionList, settings } = context;
+  const entry = sessionEntry(sessionList, name);
+  const [session] = observeSessions(sessionList, settings, ports, [name]);
+  if (!session || isStopped(session) || !isArchived(ports, sessionList, entry)) {
+    return;
+  }
+  const busy = await busyReason(context, target(session));
+  const [ended] = busy === null ? await stopSessions(context, [name], false) : [];
+  if (ended?.state !== "stopped") {
+    throw new Error(
+      `It is archived and still runs. ${busy ?? ended?.reason ?? "A turn began"}. Run ${restartCommand(entry)}, ` +
+        "which waits until it is idle",
+    );
+  }
 }
 
 /**

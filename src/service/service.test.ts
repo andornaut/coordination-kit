@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
@@ -147,11 +148,37 @@ it("has its clients connect again after a restart", async () => {
   );
 });
 
+it("starts one of several services that start at once, and the others do not end it", async () => {
+  const served = await fixture();
+  await served.service.current.close();
+  const starts = await Promise.allSettled([1, 2, 3, 4].map(() => served.start()));
+  const started = starts.flatMap((each) => (each.status === "fulfilled" ? [each.value] : []));
+  expect(started).toHaveLength(1);
+  onTestFinished(() => started[0]!.close());
+  expect(await probeService({ COORDINATION_KIT_SERVICE_SOCKET: served.path })).toMatchObject({
+    state: "running",
+  });
+});
+
+it("keeps a file that is no socket at its path", async () => {
+  const served = await fixture();
+  await served.service.current.close();
+  writeFileSync(served.path, "mine");
+  await expect(served.start()).rejects.toThrow("is no socket");
+  expect(readFileSync(served.path, "utf8")).toBe("mine");
+  rmSync(served.path);
+  served.service.current = await served.start();
+});
+
 it("refuses a second service, and takes over the socket of one that crashed", async () => {
   const served = await fixture();
   await expect(served.start()).rejects.toThrow("a service already runs");
   await served.service.current.close();
-  writeFileSync(served.path, "");
+  const crashing =
+    'require("node:net").createServer()' +
+    '.listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))';
+  spawnSync(process.execPath, ["-e", crashing, served.path]);
+  expect(existsSync(served.path)).toBe(true);
   served.service.current = await served.start();
   expect(await probeService({ COORDINATION_KIT_SERVICE_SOCKET: served.path })).toMatchObject({
     protocols: PROTOCOLS,
