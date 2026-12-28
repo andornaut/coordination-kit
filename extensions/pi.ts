@@ -2,7 +2,7 @@
 // connects the session to the wake service and sends each wake to the session as a user message, which
 // steers a running turn. The session's end closes the connection. After `/new` it names the
 // conversations this Pi process left by `/new`, so the role session moves to the new one, and gives
-// that one the model and effort that the kit has configured.
+// that one the model and effort that the kit has configured and the name of the earlier one.
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +28,8 @@ interface Pi {
   /** False when the provider of MODEL has no credentials. */
   setModel(model: unknown): Promise<boolean>;
   setThinkingLevel(level: string): void;
+  getSessionName(): string | undefined;
+  setSessionName(name: string): void;
   sendUserMessage(text: string, options: { readonly deliverAs: "steer" }): void;
 }
 
@@ -51,11 +53,12 @@ const LINEAGE_DEPTH = 16;
 
 /**
  * The conversations this Pi process went through by `/new` since it started, resumed or forked,
- * the current one last. Pi calls the factory again for each session; the list lives on the process.
+ * the current one last, and the name of the last one that ended. Pi calls the factory again for each
+ * session; both live on the process.
  */
-const state = ((globalThis as Record<symbol, { lineage: string[] } | undefined>)[
-  Symbol.for("andornaut.coordination-kit.pi")
-] ??= { lineage: [] });
+const state = ((
+  globalThis as Record<symbol, { lineage: string[]; name?: string | undefined } | undefined>
+)[Symbol.for("andornaut.coordination-kit.pi")] ??= { lineage: [] });
 
 /** Ask the kit for the model and effort of a new conversation, with the arguments of `wake next`. */
 function configured(
@@ -146,6 +149,9 @@ export default function coordinationKit(pi: Pi): void {
       ...from.flatMap((each) => ["--from", each]),
     ];
     if (from.length > 0) {
+      if (state.name !== undefined && pi.getSessionName() === undefined) {
+        pi.setSessionName(state.name);
+      }
       // Before the connection, whose first wake starts a turn.
       await setConfigured(pi, ctx, command);
       if (ended) {
@@ -160,6 +166,7 @@ export default function coordinationKit(pi: Pi): void {
   });
   pi.on("session_shutdown", () => {
     ended = true;
+    state.name = pi.getSessionName();
     stop();
   });
 }

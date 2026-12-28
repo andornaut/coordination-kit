@@ -56,6 +56,7 @@ class Pi {
   readonly sent: { text: string; options: unknown }[] = [];
   /** The model and thinking level that the extension set, and what it told the user. */
   readonly set: unknown[] = [];
+  name: string | undefined;
   private readonly ws: Workspace;
   private readonly id: string;
 
@@ -71,6 +72,14 @@ class Pi {
 
   sendUserMessage(text: string, options: unknown): void {
     this.sent.push({ options, text });
+  }
+
+  getSessionName(): string | undefined {
+    return this.name;
+  }
+
+  setSessionName(name: string): void {
+    this.name = name;
   }
 
   async setModel(model: { readonly id: string }): Promise<boolean> {
@@ -204,11 +213,14 @@ describe("Pi extension", () => {
     const first = new Pi(ws, FIRST);
     sessions.push(first);
     first.start("startup");
+    first.name = "archie-tech";
+    first.shutdown();
     const second = new Pi(ws, SECOND);
     sessions.push(second);
     second.start("new");
     await vi.waitFor(() => expect(second.set).toEqual(["opus", "high"]), WAIT);
     expect(first.set).toEqual([]);
+    expect(second.name).toBe("archie-tech");
 
     configure("missing");
     const third = new Pi(ws, FORK);
