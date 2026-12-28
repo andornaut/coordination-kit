@@ -705,7 +705,7 @@ A session runs when the process that holds its [connection](messages.md#connecti
 and Pi Roam), the Codex control socket lists its thread as loaded (Codex) or its live marker exists
 (Vibe). The app server keeps the thread of an ended session loaded, so a Codex session that
 [`session stop`](#session-stop) ended counts as stopped until its next `session start` or `session join`. So does a Pi Roam session that it ended,
-until the server says that the user restored it. For launch and `status` observation, a Pi Roam session's socket `list` state takes
+until the server says that the user restored it or, when the server cannot be asked, its connection lasts 10 seconds. For launch and `status` observation, a Pi Roam session's socket `list` state takes
 precedence: `idle` and `working` are live, `archived` is stopped, and `missing`, an unreadable reply
 or an unknown state is blocked. A Claude session
 without a connection file is assumed to run while its conversation exists or

@@ -1,7 +1,7 @@
 // Whether the kit last started or stopped a Codex or Pi Roam session, whose harness does not tell: the
 // Codex app server keeps the thread of an ended session loaded, and `session stop` archives a Pi
 // Roam session as its user can.
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { writeJsonDurable } from "../../core/files/durable.ts";
@@ -24,15 +24,15 @@ export function recordAct(launchDir: string, { conversation, harness }: Acted, a
   writeJsonDurable(path, act);
 }
 
-/** What the kit last did with the session, or null when nothing readable is recorded. */
+/** What the kit last did with the session and when, or null when nothing readable is recorded. */
 export function lastAct(
   launchDir: string,
   { conversation }: Pick<Acted, "conversation">,
-): { readonly act: Act } | null {
+): { readonly act: Act; readonly at: number } | null {
   const path = actFile(launchDir, conversation);
   try {
     const act: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return act === "started" || act === "stopped" ? { act } : null;
+    return act === "started" || act === "stopped" ? { act, at: statSync(path).mtimeMs } : null;
   } catch {
     return null;
   }

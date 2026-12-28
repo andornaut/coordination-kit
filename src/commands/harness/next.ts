@@ -58,6 +58,11 @@ type WakeHarness = (typeof HARNESSES)[number];
 const HELD_MS = 1_000;
 /** How often the Pi Roam server is asked about a stopped session that it still connects. */
 const RESTORED_MS = 2_000;
+/**
+ * How long the server may connect an archived session, twice its poll. One that is connected after that
+ * runs, when the server cannot be asked.
+ */
+const ARCHIVED_MS = 10_000;
 /** How soon after a first look the retry of a start comes. */
 const START_MS = 60_000;
 /** How often a Claude session is checked for an archive, which no file of the kit shows. */
@@ -99,8 +104,8 @@ export interface NextPorts {
   readonly input?: () => string;
   /** The working directory of the process that started the client, or null. */
   readonly parentDirectory?: (client: number) => string | null;
-  /** Whether the Pi Roam server says that the session NAME runs. */
-  readonly runs?: (name: string) => boolean;
+  /** Whether the Pi Roam server says that the session NAME runs, null when it does not say. */
+  readonly runs?: (name: string) => boolean | null;
   /** Stops the session NAME once it is idle. */
   readonly stop?: (name: string) => void;
 }
@@ -241,14 +246,15 @@ async function staysStopped(
   root: string,
   layout: Layout,
   session: SessionRecord,
-  runs: (name: string) => boolean,
+  runs: (name: string) => boolean | null,
 ): Promise<boolean> {
   const { address, harness, name } = session;
   const launchDir = join(layout.varDir, "launch");
-  if (harness !== "pi-roam" || lastAct(launchDir, session)?.act !== "stopped") {
+  const last = harness === "pi-roam" ? lastAct(launchDir, session) : null;
+  if (last?.act !== "stopped") {
     return false;
   }
-  if (!runs(name)) {
+  if (!(runs(name) ?? Date.now() - last.at >= ARCHIVED_MS)) {
     return true;
   }
   recordAct(launchDir, session, "started");

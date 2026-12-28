@@ -14,7 +14,7 @@ import type { SessionEntry, SessionList } from "../coordination.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import { type Problem, problem } from "../problems.ts";
 import { sessionEntry } from "../sessionList.ts";
-import { harnessMode } from "../sessions/plan.ts";
+import { harnessMode, isStopped } from "../sessions/plan.ts";
 import type { Env, Ports, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
@@ -242,11 +242,11 @@ export function observePiRoam(
   });
 }
 
-/** Whether the Pi Roam server of ROOT says that the session NAME runs. */
-export function piRoamRuns(ports: Ports, root: string, name: string): boolean {
+/** Whether the Pi Roam server of ROOT says that the session NAME runs, null when it does not say. */
+export function piRoamRuns(ports: Ports, root: string, name: string): boolean | null {
   const entry = sessionEntry(ports.coordination.sessionList(), name);
   const [session] = observePiRoam(ports, readWorkspaceSettings(root), [entry]);
-  return session?.state === "live";
+  return session === undefined || session.state === "blocked" ? null : !isStopped(session);
 }
 
 /**

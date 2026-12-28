@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -207,7 +215,7 @@ describe("wake next", () => {
 
     it("wakes one that the user restored before its connection ended, and no archived one", async () => {
       const { act, layout, record, send } = await setup();
-      let restored = false;
+      let restored: boolean | null = false;
       const ports = { runs: () => restored };
       const { run, seqs } = client(layout, FIRST, { harness: "pi-roam", ports });
       const { watch } = await run("open");
@@ -220,6 +228,19 @@ describe("wake next", () => {
       expect(await seqs()).toEqual([1]);
       expect(act()).toBe("started");
       expect(await seqs()).toEqual([]);
+
+      // Without an answer of the server, a connection that outlives an archive tells.
+      record("stopped");
+      restored = null;
+      expect(await run()).toMatchObject({ after: 2000, notices: [] });
+      const earlier = new Date(Date.now() - 10_000);
+      utimesSync(
+        join(layout.varDir, `launch/session-frontends/${FIRST}.act.json`),
+        earlier,
+        earlier,
+      );
+      expect(await seqs()).toEqual([2]);
+      expect(act()).toBe("started");
     });
 
     it("gives what waits to the role's running session once an archive ended the connection", async () => {
