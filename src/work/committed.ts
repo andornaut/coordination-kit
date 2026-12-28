@@ -187,13 +187,9 @@ export function doneCommit(git: GitRunner, project: Project, path: string): stri
   return sha;
 }
 
-/**
- * The released commit of a done item, its `doneCommit`. With a remote, the remote-tracking branch
- * must contain it.
- */
-export function releasedCommit(git: GitRunner, project: Project, path: string): string {
+/** Refuse a released commit that the remote-tracking branch, when there is a remote, lacks. */
+export function requirePushed(git: GitRunner, project: Project, sha: string): void {
   const checkout = projectCheckout(project);
-  const sha = doneCommit(git, project, path);
   const remote = project.remote ?? (project.remotes.length === 0 ? null : projectRemote(project));
   if (remote !== null) {
     try {
@@ -213,7 +209,6 @@ export function releasedCommit(git: GitRunner, project: Project, path: string): 
       throw projectGitFailed(error);
     }
   }
-  return sha;
 }
 
 /** An index without a valid `covers` hides which work IDs are taken, so it never reads as empty. */

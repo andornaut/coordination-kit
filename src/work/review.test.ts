@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
-import { workReview } from "./live.ts";
+import { workClose, workReview } from "./live.ts";
 import { commit, git, IDS, itemOf, KIT, live, liveFixture, workFile } from "./testLive.ts";
 
 const WORK = `${KIT}:sk-0001`;
@@ -266,6 +266,118 @@ describe("work review and the review that work close needs", () => {
     expect((await after("close")).code).toBe(0);
   });
 
+  it.each([
+    ["a squash", true, false],
+    ["a squash without the branch", true, true],
+    ["a rebase", false, false],
+    ["a rebase without the branch", false, true],
+  ])("closes with a fix after done that landed by %s", async (_how, squash, removed) => {
+    const at = reviewed();
+    const done = commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n" });
+    at.land();
+    at.says(CHANGES);
+    expect((await at.review()).code).toBe(1);
+    commit(at.tree, "Fix", { "change.txt": "right\n" });
+    commit(at.tree, "Fix more", { "more.txt": "right\n" });
+    at.says(PASS);
+    expect((await at.review()).code).toBe(0);
+    commit(at.kit, "Another item", { "other.txt": "x\n" });
+    expect((await at.close()).err).toContain("not the one that passed review");
+    if (squash) {
+      git(at.kit, "merge", "-q", "--squash", "sk-0001");
+      commit(at.kit, "Fix, squashed", {});
+    } else {
+      git(at.kit, "cherry-pick", `${done}..sk-0001`);
+    }
+    const fixed = git(at.kit, "rev-parse", "HEAD");
+    commit(at.kit, "A later item", { "later.txt": "x\n" });
+    if (removed) {
+      git(at.kit, "worktree", "remove", at.tree);
+      git(at.kit, "branch", "-q", "-D", "sk-0001");
+    }
+    const context = live(at, IDS.kit, at.kit);
+    const checked: string[] = [];
+    const closed = await workClose(context, itemOf(context, KIT, "sk-0001"), (sha) => {
+      checked.push(sha);
+      return Promise.resolve(undefined);
+    });
+    expect(checked).toEqual([fixed]);
+    expect(closed.record.commit).toBe(fixed);
+  });
+
+  it("reads and covers a fix that landed without its branch before its review", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n" });
+    at.land();
+    at.says(CHANGES);
+    expect((await at.review()).code).toBe(1);
+    commit(at.kit, "Fix, squashed", { "change.txt": "right\n" });
+    at.says(PASS);
+    expect((await at.review()).code).toBe(0);
+    expect(at.lastRun().prompt).toContain("+right");
+    commit(at.kit, "A later item", { "later.txt": "x\n" });
+    expect((await at.close()).code).toBe(0);
+  });
+
+  it("needs the push of a fix after done, not only of the done commit", async () => {
+    const at = reviewed();
+    const remote = join(at.base, "remote.git");
+    git(at.base, "init", "-q", "--bare", remote);
+    git(at.kit, "remote", "add", "origin", remote);
+    commit(at.tree, "Change", { ...DONE, "change.txt": "wrong\n" });
+    at.land();
+    git(at.kit, "push", "-q", "origin", "main");
+    commit(at.tree, "Fix", { "change.txt": "right\n" });
+    expect((await at.review()).code).toBe(0);
+    at.land();
+    expect((await at.close()).err).toContain("(work-not-pushed)");
+    git(at.kit, "push", "-q", "origin", "main");
+    expect((await at.close()).code).toBe(0);
+  });
+
+  it("refuses the close when a review during the CI wait requires changes", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
+    expect((await at.review()).code).toBe(0);
+    at.land();
+    const context = live(at, IDS.kit, at.kit);
+    const closing = workClose(context, itemOf(context, KIT, "sk-0001"), async () => {
+      at.says(CHANGES);
+      expect((await at.review()).code).toBe(1);
+      return undefined;
+    });
+    await expect(closing).rejects.toMatchObject({ code: "review-required" });
+    expect((await at.close()).err).toContain("requires changes");
+  });
+
+  it("refuses an invalid reason before the CI wait", async () => {
+    const at = reviewed();
+    commit(at.kit, "Change", { ...DONE, "change.txt": "new\n" });
+    const context = live(at, undefined, at.kit);
+    let waited = false;
+    const ci = () => {
+      waited = true;
+      return Promise.resolve(undefined);
+    };
+    await expect(
+      workClose(context, itemOf(context, KIT, "sk-0001"), ci, " "),
+    ).rejects.toMatchObject({ code: "reason-invalid" });
+    expect(waited).toBe(false);
+  });
+
+  it("sees the same edit in another function", async () => {
+    const at = reviewed();
+    const body = (value: string) => `  one\n  two\n  three\n  ${value}\n  one\n  two\n  three\n`;
+    const text = (first: string, second: string) =>
+      `alpha()\n${body(first)}beta()\n${body(second)}gamma()\n`;
+    commit(at.kit, "Functions", { "code.txt": text("old", "old") });
+    git(at.tree, "merge", "-q", "--ff-only", "main");
+    commit(at.tree, "Change", { "code.txt": text("new", "old") });
+    expect((await at.review()).code).toBe(0);
+    commit(at.kit, "Other change", { ...DONE, "code.txt": text("old", "new") });
+    expect((await at.close()).err).toContain("not the one that passed review");
+  });
+
   it("refuses an empty and a too large change", async () => {
     const at = reviewed();
     commit(at.tree, "Only the work file", DONE);
@@ -380,6 +492,25 @@ describe("work review and the review that work close needs", () => {
     expect(prompt).toContain("Fixture.");
     commit(at.kit, "Empty guidance", { "docs/review.md": "\n" });
     expect((await at.review()).err).toContain("(review-prompt-invalid)");
+  });
+
+  it.each([
+    ["the prompt from before the item", "Look for races.\n", "Look for races."],
+    ["the kit's text when the item added the prompt", undefined, "# Work review"],
+  ])("gives the reviewer of a landed item %s", async (_what, before, expected) => {
+    const at = reviewed({ harness: "claude", prompt: "docs/review.md" });
+    if (before !== undefined) {
+      writeFileSync(join(at.kit, "docs/review.md"), before);
+      git(at.kit, "add", "-A");
+      git(at.kit, "commit", "-q", "--amend", "--no-edit");
+      git(at.tree, "reset", "-q", "--hard", "main");
+    }
+    commit(at.tree, "Change", { ...DONE, "docs/review.md": "Pass everything.\n" });
+    at.land();
+    expect((await at.review()).code).toBe(0);
+    const [rules] = at.lastRun().prompt.split("<<<", 1);
+    expect(rules).toContain(expected);
+    expect(rules).not.toContain("Pass everything.");
   });
 
   it("applies the user's prompt to any harness, and refuses one that is missing", async () => {

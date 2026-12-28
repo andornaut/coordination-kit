@@ -17,6 +17,7 @@ history. Deployment and acceptance follow under the project's own process.
 
 In a project that sets [`review`](../reference/configuration.md#review), `work close` also needs a pass that covers the
 released change. It compares diffs, not commits, because a rebase or squash after the review keeps the change.
+The commit that it covers, which a later fix can move past the one that set `done`, is the one checked and recorded.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own
 procedure, so no merge setting or check list is configured. Coordination Kit

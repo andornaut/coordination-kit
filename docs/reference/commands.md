@@ -1627,7 +1627,8 @@ It takes minutes, and is stopped after 15.
 The change is read from the first of these that applies, without the item's own work file:
 
 1. The item is `done` on the default branch: from before the commit that added its work file to the one that set it to
-   `done`, or to the end of branch `WORK_ID` when that goes on from there.
+   `done`, or to the end of branch `WORK_ID` when that goes on from there. A further review, once the branch is landed or
+   gone, reads to the end of the default branch, which has the fix.
 2. Branch `WORK_ID`, else the caller's `HEAD`, has commits that the default branch lacks: from their merge base.
 3. Otherwise: from before the commit that added the work file to the end of the default branch.
 
@@ -1670,7 +1671,7 @@ Closes an item as its work file on the project's
 An item is released when all of these hold:
 
 1. A commit on the default branch set the work file to `done` (`work-merge-unobserved` otherwise).
-   The newest one is the released commit.
+   The newest one is the released commit, or with `review` the commit that has the reviewed fix of it, as below.
 2. The remote's default branch has that commit (`work-not-pushed` otherwise). A checkout without a
    remote skips this.
 3. Every [CI](configuration.md#ci) run on that commit passed. GitHub's check runs and commit statuses
@@ -1679,11 +1680,17 @@ An item is released when all of these hold:
 
 In a project that sets [`review`](configuration.md#review), a `done` item also needs a pass of [work review](#work-review)
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review
-covers the release when its diff equals the diff from some commit before the released one to the released one, or to the
-end of branch `WORK_ID` when the default branch has that. Line numbers do not count, so a rebase, a squash and a later commit that only sets
-`status: done` keep the pass. Any other commit in between, also of another item, needs a new review.
+covers the release when its diff equals the diff from some commit before the `done` commit to the end of the item's
+change. Line numbers do not count, so a rebase, a squash and a later commit that only sets `status: done` keep the pass.
+Any other commit in between, also of another item, needs a new review.
 
-- Not seen: commits of the item that landed before the reviewed ones, or after the released commit without branch `WORK_ID`.
+- The change ends at the `done` commit, or at a later fix on branch `WORK_ID` or in the reviewed range, once the default
+  branch has an equal diff of that fix, however it landed. The commit that completes it there is then the released commit,
+  whose push and CI are checked. It is looked for in the first 50 commits after the fix branched off.
+- A fix that landed with other content is not found. Delete branch `WORK_ID` and review the item again.
+- A review that is recorded during the CI wait and does not pass the same change refuses the close.
+- Not seen: commits of the item that landed before the reviewed ones, or after the `done` commit without a review or
+  branch `WORK_ID`.
 - `--unreviewed REASON` closes the item without that pass, as when the reviewer is unavailable or wrong. Only the user may
   give it, in a plain shell (`caller-unauthorized`). [work history](#work-history) shows the reason.
 
