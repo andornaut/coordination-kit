@@ -6,7 +6,6 @@ import { dirname, resolve } from "node:path";
 
 import type { UserConfig } from "../core/configuration/userConfig.ts";
 import { blobAt, GitError, type GitRunner, refTip } from "../core/git.ts";
-import { sha256Hex } from "../core/ids.ts";
 import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { doneCommit, type MainWorkFile } from "./committed.ts";
@@ -80,24 +79,6 @@ function diffOf(git: GitRunner, { file, project }: ReviewItem, { base, head }: R
 }
 
 /**
- * The digest of a diff that a rebase keeps: without line numbers, and without the object IDs of text
- * files. They stay for a binary file, and when a file is not UTF-8, since the diff then does
- * not show every change.
- */
-function digestOf(diff: string): string {
-  const exact = diff.includes("\uFFFD");
-  const lines = diff.split("\n");
-  return sha256Hex(
-    lines
-      .filter((line, at) => {
-        return exact || !line.startsWith("index ") || lines[at + 1]?.startsWith("Binary ") === true;
-      })
-      .map((line) => line.replace(/^@@ .*? @@/u, "@@"))
-      .join("\n"),
-  );
-}
-
-/**
  * The first commit on the default branch, from the one that set the item to done, with the reviewed
  * content at every path that the review records. Undefined without one, or while the item's branch
  * holds a change that was not reviewed.
@@ -109,21 +90,24 @@ function coveredCommit(
 ): string | undefined {
   const { file, id, project } = item;
   const { contains, forkOf, holds, main, read, tip } = reader(git, project);
+  const same = (commit: string) =>
+    holds(
+      ...["--literal-pathspecs", "diff-tree", "-r", "--quiet", review.head, commit],
+      ...["--", ...review.paths],
+    );
   const branch = tip(`refs/heads/${id}`);
-  if (
-    branch !== undefined &&
-    !contains(review.head, branch) &&
-    digestOf(diffOf(git, item, forkOf(branch))) !== review.diff
-  ) {
-    return undefined;
+  if (branch !== undefined && !contains(review.head, branch)) {
+    const paths = pathsOf(git, item, forkOf(branch));
+    if (paths.join("\0") !== review.paths.join("\0") || !same(branch)) {
+      return undefined;
+    }
   }
   // Only a commit that changes one of the paths can be the first; the done commit changes the file.
   const since = [main, `^${doneCommit(git, project, file.path)}^@`, "--", file.path];
   const walk = ["--literal-pathspecs", "rev-list", "--first-parent", "--reverse"];
-  const same = ["--literal-pathspecs", "diff-tree", "-r", "--quiet", review.head];
   return read(...walk, ...since, ...review.paths)
     .split("\n")
-    .find((commit) => commit !== "" && holds(...same, commit, "--", ...review.paths));
+    .find((commit) => commit !== "" && same(commit));
 }
 
 /** Why an item in each state but `passed` still waits for a review. */
@@ -240,7 +224,7 @@ function guidance(
   return applies == null || applies.trim() === "" ? REVIEW_INSTRUCTIONS : applies;
 }
 
-/** The range to review with its paths, the digest of its diff and the prompt of the reviewer. */
+/** The range to review with its paths and the prompt of the reviewer. */
 export function reviewRequest(
   context: WorkContext,
   item: ReviewItem,
@@ -293,5 +277,5 @@ export function reviewRequest(
       : [section("open findings of the previous review", JSON.stringify(record.review.findings))]),
     section("diff", diff),
   ].join("\n");
-  return { change: { ...range, diff: digestOf(diff), paths: pathsOf(git, item, range) }, prompt };
+  return { change: { ...range, paths: pathsOf(git, item, range) }, prompt };
 }

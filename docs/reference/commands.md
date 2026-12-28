@@ -1679,8 +1679,8 @@ In a project that sets [`review`](configuration.md#review), a `done` item also n
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review covers it
 when both of these hold, before and after the CI wait:
 
-1. Branch `WORK_ID`, if it exists, has nothing that was not reviewed: the reviewed commit contains it, or its diff from
-   the default branch is the reviewed one, whatever its line numbers.
+1. Branch `WORK_ID`, if it exists, has nothing that was not reviewed: the reviewed commit contains it, or it
+   changes the same files to the same content.
 2. The default branch has a commit, not before the `done` one, with the reviewed content of every file that the reviewed
    change touches, deletions and modes included. The first one is the released commit.
 
