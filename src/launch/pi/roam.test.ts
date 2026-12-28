@@ -147,10 +147,8 @@ test("a restart sets the Session defaults once, a detached one by itself", async
   const detached = await restarted("bob/art", ...ROAM);
   assert.deepEqual(detached.sent, [expected]);
   // The text goes to stderr, which the output file of the detached command holds.
-  assert.match(
-    causeText(detached.report, "hub").err!,
-    /^warning: default: Session defaults of \S+ not set: /,
-  );
+  const warned = `warning: default: Session defaults of ${basename(root)} not set: `;
+  assert.ok(causeText(detached.report, "hub").err!.startsWith(warned));
 });
 
 test("a restart of another harness does not ask the Pi Roam server", async (t) => {

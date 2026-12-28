@@ -309,12 +309,11 @@ export function setRoamDefaults(
     const message = isOutdated
       ? `the plugin of the Pi Roam server is older than this version. Run ${replaceCommands(server)}`
       : reason;
-    const subject = isOutdated ? server : project;
     return [
       problem(
         "pi-roam-defaults-not-set",
         `Session defaults of ${project} not set: ${message}`,
-        subject,
+        server,
       ),
     ];
   }
