@@ -28,6 +28,7 @@ import {
   StoreError,
   type WorkRef,
 } from "../store/types.ts";
+import { type Author, gitAuthor } from "../store/work-records/author.ts";
 import {
   blockWork,
   checkRef,
@@ -61,6 +62,8 @@ import {
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
+import { type Pulled, pullJournal } from "./journalSync.ts";
+import { startWarning, type TakeWarning, UNCHECKED } from "./otherStart.ts";
 import {
   type ItemRef,
   listProjects,
@@ -136,6 +139,11 @@ function target(context: WorkContext, item: ItemRef): Target {
     throw new StoreError("owner-unresolved");
   }
   return { file, owner, project: item.project, ref, registry: registered };
+}
+
+/** The Git author of what this clone records about the item. */
+function authorAt(context: WorkContext, { project }: Target): Author | undefined {
+  return gitAuthor(context.git, project.checkout!);
 }
 
 /** The caller, who must be the item's owner unless the caller is the operator. */
@@ -311,11 +319,15 @@ function taker(
   return { actor, session: oneSession(at.registry, at.owner, harness) };
 }
 
+/** The journal that `work take` pulled, for the sync after it; kept out of the JSON report. */
+export const pulledJournal = Symbol("pulledJournal");
+
 /**
  * `work take`: assign a proposed or approved item to the caller, or to the owner role's session on
  * `harness`. The first take starts the item and approves a proposed one. An item another session has is
  * `work-taken` while that session runs and `work-assignee-unknown` when that cannot be told;
- * `reassign` takes it anyway.
+ * `reassign` takes it anyway. A project that enables `workSync` first imports the published work, and
+ * a start by another person is a warning.
  */
 export async function workTake(
   context: WorkContext,
@@ -355,8 +367,12 @@ export async function workTake(
       );
     }
   }
-  const { notice, written } = withWorkWrite(context, (store) => {
+  const pulled = await pullJournal(context, at.project);
+  const author = authorAt(context, at);
+  const { notice, warnings, written } = withWorkWrite(context, (store) => {
+    const warnings = takeWarnings(store, at.ref, pulled, author);
     const taken = takeWork(store, actor, {
+      author,
       holder: holder?.session ?? null,
       owner: at.owner,
       parent: parent === null ? null : { id: parent.id, repository: parent.project.id },
@@ -370,6 +386,7 @@ export async function workTake(
         : sendWorkAction(store, actor, at.ref, "taken", at.owner, session.name);
     return {
       notice: id === null ? {} : { notice: { id, recipient: at.owner, session: session.name } },
+      warnings,
       written: taken,
     };
   });
@@ -388,7 +405,22 @@ export async function workTake(
         ? `${add} -b ${at.ref.id} .worktrees/${at.ref.id} ${at.project.branch}`
         : `${stale ? `git -C ${checkout} worktree prune && ` : ""}${add} .worktrees/${at.ref.id} ${at.ref.id}`;
   const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
-  return { ...result, ...placed };
+  return { ...result, ...placed, [pulledJournal]: pulled, warnings };
+}
+
+/** The warnings of a take, before it is recorded; none for a project that does not share its work. */
+function takeWarnings(
+  store: Store,
+  ref: WorkRef,
+  pulled: Pulled | null,
+  me: Author | undefined,
+): TakeWarning[] {
+  if (pulled === null) {
+    return [];
+  }
+  const failed = "failure" in pulled;
+  const started = startWarning(store, ref, failed ? undefined : pulled.published.get(ref.id), me);
+  return [...(failed ? [UNCHECKED] : []), ...(started === null ? [] : [started])];
 }
 
 /** `work drop`: the item's assignee gives it up. Only it or the operator may. */
@@ -424,8 +456,9 @@ export async function workBlock(
     input.owner === undefined
       ? null
       : registeredRecipient(context.layout, input.owner, "owner-unknown");
+  const author = authorAt(context, at);
   const blocked = withWorkWrite(context, (store) => {
-    const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
+    const written = blockWork(store, actor, { author, owner, reason: input.reason, ref: at.ref });
     return withNotice(at, actor, written, owner, `work unblock ${itemName(at)}`, (recipient) =>
       sendWorkAction(store, actor, at.ref, "blocked", recipient),
     );
@@ -436,8 +469,9 @@ export async function workBlock(
 export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);
+  const author = authorAt(context, at);
   return withWorkWrite(context, (store) => {
-    const written = unblockWork(store, actor, { ref: at.ref });
+    const written = unblockWork(store, actor, { author, ref: at.ref });
     const next =
       written.record.startedAt === null
         ? `work take ${itemName(at)}`
@@ -629,6 +663,7 @@ export async function workClose(
     }
   }
   const next = removalCommand(context.git, at.project, at.ref.id);
+  const author = authorAt(context, at);
   const closed = withWorkWrite(context, (store) => {
     // A review or a commit may have come in during the CI wait.
     if (review(store).commit !== commit) {
@@ -640,6 +675,7 @@ export async function workClose(
       );
     }
     const written = finishWork(store, actor, {
+      author,
       owner: at.owner,
       ref: at.ref,
       status,

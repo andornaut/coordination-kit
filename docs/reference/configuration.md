@@ -85,7 +85,7 @@ A project has its own work files. Its key in `projects` is the project ID, which
   index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`.
 - `review`: present, [work close](commands.md#work-close) needs a [review](#review) of each `done` item.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the project's work on its
-  [journal branch](work-files.md#journal-branch). Default `false`.
+  [journal branch](work-files.md#journal-branch), with the Git name and email of who recorded it. Default `false`.
 
 The address of a role is `PROJECT` in a project without `roles`, and `PROJECT/ROLE` in one with them. These are the
 addresses of the [registry](registry.md); `PROJECT` as an [address](commands.md#addresses) also targets every

@@ -423,6 +423,10 @@ reviewed change touches. A finding's text that has the shape of a secret is left
 its project. `work sync` does not share it: on another machine the item is `review-required` until it is reviewed
 there, while a close on the machine that has the review is shared.
 
+`work.started`, `work.blocked`, `work.unblocked` and `work.finished` also record `author`, `{name, email}` from Git's
+`user.name` and `user.email` in the project's checkout. Each is one line of at most 200 characters; one that is not
+configured, longer or secret-shaped is left out, and without both there is no `author`.
+
 A block reason is one line of at most 2000 characters (`reason-invalid`) and refused when secret-shaped
 (`text-secret`).
 
@@ -438,7 +442,7 @@ and its notice commit together, then one wake follows. A repeated transition wri
 `work close WORK` closes a `done` item once it is released, a `superseded` item once a successor
 names it, and a `cancelled` item; see [work close](commands.md#work-close).
 
-The `work.finished` payload is `{repository, id, owner, sha}` for `done`, where `repository` holds
+The `work.finished` payload is `{repository, id, author, owner, sha}` for `done`, where `repository` holds
 the project ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
 `successors` for `superseded`. `unreviewed` is the user's reason for a close without the review that the project needs. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, the

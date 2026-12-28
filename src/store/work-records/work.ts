@@ -19,8 +19,10 @@ import {
   type JsonObject,
   ReasonedStoreError,
   reasonLine,
+  type StoredEvent,
   type WorkRef,
 } from "../types.ts";
+import { type Author, isAuthor } from "./author.ts";
 
 type WorkState = "recorded" | "started" | "blocked" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
@@ -75,6 +77,8 @@ export interface WorkRecord extends WorkRef {
   readonly parent: WorkRef | null;
   readonly children: readonly WorkRef[];
   readonly startedAt: string | null;
+  /** The Git author of the start; null when it has none. */
+  readonly startedBy: Author | null;
   readonly finishedAt: string | null;
   /** The work file status the finish recorded; null until finished. */
   readonly finishedStatus: FinishStatus | null;
@@ -124,6 +128,17 @@ function workRow(index: ProjectionIndex, ref: WorkRef): Row | undefined {
 }
 
 const nullable = (row: Row, key: string): string | null => (row[key] as string | null) ?? null;
+
+/** The store key of an item's one start. */
+export function startKey(ref: WorkRef): string {
+  return `work.started:${ref.repository}:${ref.id}`;
+}
+
+/** The Git author a start event records, if any. */
+export function startAuthor(event: StoredEvent | undefined): Author | undefined {
+  const author = event?.payload.author;
+  return isAuthor(author) ? author : undefined;
+}
 
 function finishKey(ref: WorkRef): string {
   return `work.finished:${ref.repository}:${ref.id}`;
@@ -221,6 +236,7 @@ function workView(
     repository: ref.repository,
     ...(row.review == null ? {} : { review: JSON.parse(row.review as string) as RecordedReview }),
     startedAt: nullable(row, "started_at"),
+    startedBy: startAuthor(store.event(startKey(ref))) ?? null,
     state: row.state as WorkState,
     successors: finish?.successors ?? [],
     updatedAt: row.updated_at as string,
@@ -281,6 +297,13 @@ function transitionKey(kind: string, ref: WorkRef): string {
   return `${kind}:${ref.repository}:${ref.id}:${randomUUID()}`;
 }
 
+/** The Git author of a transition, recorded with each one that `work sync` shares. */
+interface Authored {
+  readonly author?: Author | undefined;
+}
+
+const authored = ({ author }: Authored) => (author === undefined ? {} : { author });
+
 /** The session a take assigns an item to. */
 export interface Taker {
   readonly name: string;
@@ -297,7 +320,7 @@ export interface Taker {
 export function takeWork(
   store: Store,
   actor: Actor,
-  input: {
+  input: Authored & {
     readonly ref: WorkRef;
     readonly owner: string;
     readonly parent: WorkRef | null;
@@ -332,10 +355,11 @@ export function takeWork(
     if (existing?.startedAt == null) {
       store.record({
         actor,
-        key: `work.started:${ref.repository}:${ref.id}`,
+        key: startKey(ref),
         kind: "work.started",
         payload: {
           ...ref,
+          ...authored(input),
           owner: input.owner,
           parent: parent === null ? null : { id: parent.id, repository: parent.repository },
         },
@@ -379,7 +403,11 @@ export function dropWork(store: Store, actor: Actor, input: { readonly ref: Work
 export function blockWork(
   store: Store,
   actor: Actor,
-  input: { readonly ref: WorkRef; readonly reason: string; readonly owner: string | null },
+  input: Authored & {
+    readonly ref: WorkRef;
+    readonly reason: string;
+    readonly owner: string | null;
+  },
 ): WorkWrite {
   const ref = checkRef(input.ref);
   workText(input.reason, "reason-invalid");
@@ -393,7 +421,7 @@ export function blockWork(
       actor,
       key: transitionKey("work.blocked", ref),
       kind: "work.blocked",
-      payload: { ...ref, blockOwner: input.owner, reason: input.reason },
+      payload: { ...ref, ...authored(input), blockOwner: input.owner, reason: input.reason },
     });
     return result(store, ref, false);
   });
@@ -403,7 +431,7 @@ export function blockWork(
 export function unblockWork(
   store: Store,
   actor: Actor,
-  input: { readonly ref: WorkRef },
+  input: Authored & { readonly ref: WorkRef },
 ): WorkWrite {
   const ref = checkRef(input.ref);
   return store.transaction(() => {
@@ -416,7 +444,7 @@ export function unblockWork(
       actor,
       key: transitionKey("work.unblocked", ref),
       kind: "work.unblocked",
-      payload: { ...ref },
+      payload: { ...ref, ...authored(input) },
     });
     return result(store, ref, false);
   });
@@ -441,7 +469,7 @@ export function reviewWork(
   });
 }
 
-export interface FinishInput {
+export interface FinishInput extends Authored {
   readonly ref: WorkRef;
   readonly owner: string;
   /** The released commit of a `done` finish. */
@@ -456,7 +484,7 @@ export interface FinishInput {
 
 /**
  * `work.finished`, once per item; it closes any open block. A `done` finish records
- * `{repository, id, owner, sha?, unreviewed?}`; `superseded` adds `status` and the sorted `successors`, and
+ * `{repository, id, author?, owner, sha?, unreviewed?}`; `superseded` adds `status` and the sorted `successors`, and
  * `cancelled` adds `status`.
  */
 export function finishWork(store: Store, actor: Actor, input: FinishInput): WorkWrite {
@@ -481,6 +509,7 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
       kind: "work.finished",
       payload: {
         ...ref,
+        ...authored(input),
         owner: input.owner,
         ...(input.sha === undefined ? {} : { sha: input.sha }),
         ...(input.unreviewed === undefined

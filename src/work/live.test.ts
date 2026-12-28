@@ -709,6 +709,7 @@ describe("work commands", () => {
       milestone: "in-progress",
       owner: KIT,
       started: true,
+      startedBy: null,
       title: "Approved item",
     });
     expect(open.items.find(({ id }: { id: string }) => id === "sg-0003")).toMatchObject({

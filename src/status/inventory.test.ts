@@ -146,6 +146,7 @@ describe("work inventory", () => {
       milestone: "done",
       owner: KIT,
       started: false,
+      startedBy: null,
       title: "Released",
     });
     // A file-only close has no recorded time; a record without its work file keeps its state.
@@ -154,6 +155,7 @@ describe("work inventory", () => {
       assignee: KIT,
       owner: KIT,
       started: true,
+      startedBy: null,
       title: null,
     });
     expect(inventory(fixture.root).projects.find(({ project }) => project === GAME)).toMatchObject({

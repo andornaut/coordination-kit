@@ -19,6 +19,7 @@ const item: InventoryItem = {
   milestone: "in-progress",
   owner: "ada",
   started: true,
+  startedBy: null,
   title: "Faster map",
 };
 const NOTHING = { at: null, commit: null, tag: null };

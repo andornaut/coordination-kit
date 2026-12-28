@@ -7,7 +7,7 @@ read-when: You change `work sync`, the journal branch, the cursor or what a work
 
 A project that sets `workSync` shares its work records with its other clones through a journal branch of its Git
 remote. `work sync` fetches the branch, reconciles it with the store, imports what the store lacks and pushes the
-result. The work commands that record a change run the same sync afterwards. A cursor file in the state directory keeps the
+result. The work commands that record a change run the same sync afterwards, and `work take` imports first. A cursor file in the state directory keeps the
 last tip this clone saw and the unresolved conflicts. See [work sync](../reference/commands.md#work-sync) and
 [share work through Git](../guides/operations.md#share-work-through-git).
 
@@ -23,10 +23,16 @@ last tip this clone saw and the unresolved conflicts. See [work sync](../referen
 - After a work command, a failure that a retry can clear leaves the sync `pending` and the exit code as it was. Conflicts,
   invalid items and other failures exit 1, because someone has to handle them (ck-0231,
   [sync after a transition](../reference/commands.md#sync-after-a-transition)).
+- `work take` imports before it records its start, so that a start by someone else is kept and named instead of becoming a
+  conflict. The sync after it uses the same fetch, and a failed import never stops the take
+  ([`src/work/journalSync.ts`](../../src/work/journalSync.ts)).
 - The push runs the `pre-push` hooks of the repository (ck-0278 D10).
 
 ### What it shares
 
+- Each entry has the Git author of the clone that recorded it, as a commit does. It is optional, because earlier
+  versions published entries without it, and nothing adds it later, because entries match by content
+  ([`src/work/journal.ts`](../../src/work/journal.ts)).
 - An item without a work file on the default branch is neither newly published nor imported. It is reported only when its
   parent did not sync (ck-0236 D2).
 - An item with something to publish or import syncs only when its work file on the default branch passes the field rules
@@ -57,6 +63,8 @@ last tip this clone saw and the unresolved conflicts. See [work sync](../referen
 
 ## Limits
 
+- A version that does not know the author treats an item with one as breaking the journal rules: it leaves the item out, or
+  replaces it with its own form ([share work through Git](../guides/operations.md#share-work-through-git)).
 - The journal has no sessions, assignments, messages or block reasons, which stay in each clone
   ([share work through Git](../guides/operations.md#share-work-through-git)).
 - A clone whose cursor has an earlier tip than the one that a fresh branch names follows only when it holds the named commit

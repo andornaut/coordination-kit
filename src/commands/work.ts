@@ -21,10 +21,18 @@ import {
 import { journalRenames } from "../store/context.ts";
 import { namedStates, type RunState, shownRunning } from "../store/sessions/running.ts";
 import { ensure } from "../store/types.ts";
+import { type Author, gitAuthor } from "../store/work-records/author.ts";
 import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS, defaultBranchCi } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
-import { syncAfter, syncNeedsHandling, type SyncNote } from "../work/journalSync.ts";
 import {
+  type Pulled,
+  sharesWork,
+  syncAfter,
+  syncNeedsHandling,
+  type SyncNote,
+} from "../work/journalSync.ts";
+import {
+  pulledJournal,
   workBlock as blockFile,
   workClose as closeFile,
   workDrop as dropFile,
@@ -35,6 +43,7 @@ import {
   workUnblock as unblockFile,
 } from "../work/live.ts";
 import { workNew as createWork } from "../work/new.ts";
+import { otherStarter } from "../work/otherStart.ts";
 import {
   isWorkRef,
   type ItemRef,
@@ -71,6 +80,7 @@ import {
   otherProjects,
   reviewText,
   showText,
+  starter,
   takeText,
   unblockText,
 } from "./workText.ts";
@@ -175,12 +185,14 @@ interface Synced {
   readonly sync: SyncNote | null;
 }
 
+/** Add the sync after a transition, which goes on from the journal that `work take` pulled. */
 async function withSync<Result extends object>(
   context: WorkContext,
   project: Project,
   result: Result,
 ): Promise<Result & Synced> {
-  return { ...result, sync: await syncAfter(context, project) };
+  const pulled = (result as { readonly [pulledJournal]?: Pulled | null })[pulledJournal];
+  return { ...result, sync: await syncAfter(context, project, pulled) };
 }
 
 function syncOutcome<Result extends Synced>(
@@ -304,13 +316,24 @@ export const workClose = transition(
   (result) => ("ci" in result ? "problems" : undefined),
 );
 
+/** Who reads a project's work: its Git author, or undefined when it does not share its work. */
+function viewer(context: WorkContext, project: Project | undefined): Author | undefined {
+  return project?.checkout != null && sharesWork(context, project)
+    ? gitAuthor(context.git, project.checkout)
+    : undefined;
+}
+
 export const workShow = verb(
   "work show",
   {},
-  async (context, _values, item) => ({
-    ...(await showFile(context, item)),
-    [checkout]: item.project.checkout,
-  }),
+  async (context, _values, item) => {
+    const shown = await showFile(context, item);
+    return {
+      ...shown,
+      [checkout]: item.project.checkout,
+      [starter]: otherStarter(shown.record?.startedBy ?? null, viewer(context, item.project)),
+    };
+  },
   showText,
 );
 
@@ -371,12 +394,27 @@ function assigneesRunning(
 }
 
 /**
- * The listed fields of an item, with whether its assignee runs: `closed` serves the selection only.
+ * The listed fields of an item, with whether its assignee runs, and for the text who else started
+ * an open one: `closed` serves the selection only.
  */
-function shown(running: (name: string) => RunState) {
+function shown(
+  context: WorkContext,
+  listing: readonly Listed[],
+  running: (name: string) => RunState,
+) {
+  const starters = listing.map(({ startedBy }) => startedBy);
+  const viewers = new Map(
+    [...new Set(listing.map(({ project }) => project))].map((name) => [
+      name,
+      viewer(
+        context,
+        context.projects.find(({ id }) => id === name),
+      ),
+    ]),
+  );
   return (item: Listed) => {
-    const { assignee, blocked, closedAt, commit, id, milestone, owner, project, started, title } =
-      item;
+    const { assignee, blocked, closedAt, commit, id, milestone, owner, project } = item;
+    const { closed, started, startedBy, title } = item;
     return {
       assignee:
         assignee === null ? null : { running: shownRunning(running(assignee)), session: assignee },
@@ -388,6 +426,8 @@ function shown(running: (name: string) => RunState) {
       owner,
       project,
       started,
+      startedBy,
+      [starter]: closed ? null : otherStarter(startedBy, viewers.get(project), starters),
       title,
     };
   };
@@ -435,7 +475,7 @@ export const workList = work(
         : null;
     const found = selected === null ? findNamedWork(query!, items, complete) : null;
     const listing = selected ?? found!.matches;
-    const show = shown(await assigneesRunning(context, listing));
+    const show = shown(context, listing, await assigneesRunning(context, listing));
     return {
       ...common,
       items: listing.map(show),

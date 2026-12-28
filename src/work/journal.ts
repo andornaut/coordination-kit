@@ -5,11 +5,14 @@ import type { Store } from "../store/db.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
 import { ADDRESS, type JsonObject, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { type Author, isAuthor } from "../store/work-records/author.ts";
 import { checkRef, FINISH_STATUSES, SHA } from "../store/work-records/work.ts";
 import { ITEM_ID } from "./projects.ts";
 
 export interface Entry {
   at: string;
+  /** The Git author; absent when the clone that recorded the entry had none or was older. */
+  author?: Author;
   kind: string;
   /** An address, under the name that published journals have. */
   crew: string | null;
@@ -83,7 +86,8 @@ export function localItems(store: Store, repository: string): Journal {
     ) {
       continue;
     }
-    item.entries.push({ at, crew, data, kind });
+    const { author } = payload;
+    item.entries.push({ at, ...(isAuthor(author) ? { author } : {}), crew, data, kind });
     items.set(id, item);
   }
   return items;
@@ -149,14 +153,15 @@ function validateItems(items: Journal, repository: string) {
       ready = false;
     let deps: string[] = [];
     for (const entry of item.entries) {
-      const { at, crew, data: p, kind } = entry;
+      const { at, author, crew, data: p, kind } = entry;
       const rule = (text: string) => `${kind}: ${text}`;
       check(isShared(kind), id, rule("not a shared kind"));
       check(typeof crew === "string" && ADDRESS.test(crew), id, rule("crew is not an address"));
       check(new Date(at).toISOString() === at, id, rule("at is not a UTC timestamp"));
+      check(author === undefined || isAuthor(author), id, rule("author is not a name and email"));
       check(!closed, id, rule("follows the close"));
       check(
-        canonicalJson(entry) === canonicalJson({ at, crew, data: portable(kind, p), kind }),
+        canonicalJson(entry) === canonicalJson({ at, author, crew, data: portable(kind, p), kind }),
         id,
         rule("has fields that are not shared"),
       );
@@ -263,10 +268,11 @@ export function entryKey({ id, repository }: Item, entry: Entry): string {
 export function appendEntries(store: Store, item: Item, entries: Entry[]) {
   const { id, repository } = item;
   for (const entry of entries) {
-    const { at, crew, data, kind } = entry;
+    const { at, author, crew, data, kind } = entry;
     const key = entryKey(item, entry);
     const payload = {
       ...data,
+      ...(author === undefined ? {} : { author }),
       id,
       repository,
       ...(kind === "work.blocked" ? { reason: "Blocked in shared journal" } : {}),

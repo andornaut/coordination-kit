@@ -643,14 +643,15 @@ describe("work sync against the work file on main", () => {
 
   it("keeps a start whose sync conflicts and exits 1, then resolves it either way", async () => {
     const id = "sk-0001";
-    const { a, b, bare, cleanup, refused, work } = pair("kit", {
+    const { a, b, bare, cleanup, failing, refused, work } = pair("kit", {
       [id]: workFile(id, "Kit item", "approved"),
     });
     try {
       expect((await work(b, "take", id)).json.sync).toMatchObject({ status: "synced" });
+      await failing(a, "unreachable", () => work(a, "take", id));
       expect(await work(a, "take", id)).toMatchObject({
         code: 1,
-        json: { sync: { conflicts: [id], status: "problems" } },
+        json: { duplicate: true, sync: { conflicts: [id], status: "problems" } },
       });
       expect((await work(a, "show", id)).json.record.state).toBe("started");
       const unneeded = await refused(a, "sync", "--resolve", "sk-0002=local");

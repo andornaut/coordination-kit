@@ -210,7 +210,18 @@ function matchesWorkFile(
   return matches || mismatch(`the work file's status ${file.status ?? "(none)"} differs`);
 }
 
-function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
+/** What a fetch of the journal branch found from the cursor's tip `base`. */
+type Fetched = ReturnType<ReturnType<typeof transport>["fetch"]> & { readonly base: string | null };
+
+/**
+ * Reconcile the local items with the published ones, without a fetch when `known` still fits the
+ * cursor, and import what the store lacks. `syncJournal` publishes the result.
+ */
+function importJournal(
+  run: Run,
+  resolve: ReadonlyMap<string, Resolution>,
+  known: Fetched | undefined,
+) {
   const { context, cursor, project, store } = run;
   const { env, layout } = context;
   const repository = project.id;
@@ -220,7 +231,9 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
     projectRemote(project),
     journalBranch(project),
   );
-  const { restart, tip } = git.fetch(cursor.tip);
+  const fetched =
+    known?.base === cursor.tip ? known : { ...git.fetch(cursor.tip), base: cursor.tip };
+  const { restart, tip } = fetched;
   // A branch deleted or renamed after this clone last saw it starts a fresh journal, and a journal
   // another clone restarted from that tip replaces it: both reconcile from an empty base.
   const previousTip = restart ?? (cursor.tip !== null && tip === null ? cursor.tip : null);
@@ -286,6 +299,24 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
       );
     }
   });
+  return {
+    diverged,
+    exists,
+    fetched,
+    git,
+    invalid,
+    merged,
+    newJournal,
+    previousTip,
+    remote,
+    resolved,
+  };
+}
+
+function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>, known?: Fetched) {
+  const { diverged, exists, fetched, git, invalid, merged, newJournal, previousTip, resolved } =
+    importJournal(run, resolve, known);
+  const { tip } = fetched;
   if (tip) {
     git.pin(tip);
   }
@@ -299,7 +330,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
     invalid: invalid.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     items: readLocal(run, exists).size,
     newJournal,
-    repository,
+    repository: run.project.id,
     resolved,
     schema: 1,
     tip: pushed,
@@ -309,9 +340,14 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
 /** The result of one sync: the items shared, the published tip and what needs handling. */
 export type SyncResult = ReturnType<typeof syncJournal>;
 
-/** Refuse a project that does not set `workSync` in coordination-kit.json. */
+/** Whether the project sets `workSync` in coordination-kit.json. */
+export function sharesWork({ layout }: Pick<WorkContext, "layout">, project: Project): boolean {
+  return layout.config.projects[project.id]?.workSync === true;
+}
+
+/** Refuse a project that does not share its work. */
 function requireWorkSync(context: WorkContext, project: Project): void {
-  if (context.layout.config.projects[project.id]?.workSync !== true) {
+  if (!sharesWork(context, project)) {
     throw new ReasonedStoreError(
       "work-sync-disabled",
       `project ${project.id} does not enable work sync; set projects.${project.id}.workSync to true in ` +
@@ -323,45 +359,55 @@ function requireWorkSync(context: WorkContext, project: Project): void {
 /** How many times a sync runs again after the remote branch moved during its push. */
 const PUSH_ATTEMPTS = 3;
 
+/** Run `body` under the sync lock with what reads the project's saved cursor into a run. */
+async function withJournal<T>(
+  context: WorkContext,
+  project: Project,
+  body: (run: () => Run) => T,
+): Promise<T> {
+  requireWorkSync(context, project);
+  projectCheckout(project);
+  return withStore(context, (store) => {
+    const { varDir } = context.layout;
+    const path = cursorPath(varDir, project.id);
+    return syncLocked(join(varDir, "work-sync.lock"), () =>
+      body(() => ({ context, cursor: readCursor(path, project.id), path, project, store })),
+    );
+  });
+}
+
 /**
  * Sync the project's journal under the sync lock: the one run `work sync` and each transition use.
  * A push rejected because the remote branch moved fetches and reconciles again, up to
- * `PUSH_ATTEMPTS` times. `resolve` settles conflicting items.
+ * `PUSH_ATTEMPTS` times. `resolve` settles conflicting items. The first attempt uses `fetched`, what
+ * `pullJournal` just found, instead of a fetch.
  */
 export async function syncProject(
   context: WorkContext,
   project: Project,
   resolve: ReadonlyMap<string, Resolution> = new Map(),
+  fetched?: Fetched,
 ): Promise<SyncResult> {
-  requireWorkSync(context, project);
-  projectCheckout(project);
-  return withStore(context, (store) => {
-    const { layout } = context;
-    const path = cursorPath(layout.varDir, project.id);
-    return syncLocked(join(layout.varDir, "work-sync.lock"), () => {
-      const held = readCursor(path, project.id).conflicts ?? [];
-      for (const id of resolve.keys()) {
-        if (!held.includes(id)) {
-          throw new ReasonedStoreError(
-            "work-resolve-unneeded",
-            `${id} is not a conflict this clone holds; only a conflict sync reported resolves`,
-          );
+  return withJournal(context, project, (run) => {
+    const held = run().cursor.conflicts ?? [];
+    for (const id of resolve.keys()) {
+      if (!held.includes(id)) {
+        throw new ReasonedStoreError(
+          "work-resolve-unneeded",
+          `${id} is not a conflict this clone holds; only a conflict sync reported resolves`,
+        );
+      }
+    }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return syncJournal(run(), resolve, attempt === 1 ? fetched : undefined);
+      } catch (error) {
+        const moved = error instanceof StoreError && error.code === "work-push-unconfirmed";
+        if (!moved || attempt >= PUSH_ATTEMPTS) {
+          throw error;
         }
       }
-      for (let attempt = 1; ; attempt++) {
-        try {
-          return syncJournal(
-            { context, cursor: readCursor(path, project.id), path, project, store },
-            resolve,
-          );
-        } catch (error) {
-          const moved = error instanceof StoreError && error.code === "work-push-unconfirmed";
-          if (!moved || attempt >= PUSH_ATTEMPTS) {
-            throw error;
-          }
-        }
-      }
-    });
+    }
   });
 }
 
@@ -401,20 +447,66 @@ export const SYNC_TRANSIENT_CODES: ReadonlySet<string> = new Set([
  * `pending` after a transient failure; or `refused` after any other failure.
  */
 export type SyncNote =
-  | ({ readonly status: "problems" | "synced" } & Omit<SyncResult, "schema">)
-  | { readonly status: "pending" | "refused"; readonly code: string; readonly reason?: string };
+  ({ readonly status: "problems" | "synced" } & Omit<SyncResult, "schema">) | SyncFailure;
+interface SyncFailure {
+  readonly status: "pending" | "refused";
+  readonly code: string;
+  readonly reason?: string;
+}
+
+function syncFailure(error: unknown): SyncFailure {
+  if (error instanceof StoreError) {
+    const reason = error instanceof ReasonedStoreError ? error.reason : "";
+    return {
+      code: error.code,
+      ...(reason === "" ? {} : { reason }),
+      status: SYNC_TRANSIENT_CODES.has(error.code) ? "pending" : "refused",
+    };
+  }
+  return { code: "work-sync-failed", reason: errorText(error).slice(0, 200), status: "refused" };
+}
+
+/** What `pullJournal` found, for the sync after the transition: the valid items, or its failure. */
+export type Pulled =
+  { readonly fetched: Fetched; readonly published: Journal } | { readonly failure: SyncFailure };
+
+/**
+ * Import the published journal before a transition records its change, or null when the project
+ * does not enable work sync. It publishes nothing, and a failure never stops the transition.
+ */
+export async function pullJournal(context: WorkContext, project: Project): Promise<Pulled | null> {
+  if (!sharesWork(context, project)) {
+    return null;
+  }
+  try {
+    return await withJournal(context, project, (run) => {
+      const { fetched, remote } = importJournal(run(), new Map(), undefined);
+      return { fetched, published: remote };
+    });
+  } catch (error) {
+    return { failure: syncFailure(error) };
+  }
+}
 
 /**
  * Sync the project's journal after a transition recorded its change, or null when the project does
  * not enable work sync. A failure never undoes the change: a transient one is `pending` until the
- * next transition or `work sync` retries; any other is `refused`.
+ * next transition or `work sync` retries; any other is `refused`. After a `pulled` journal it does
+ * not fetch again, and a failed pull is its result.
  */
-export async function syncAfter(context: WorkContext, project: Project): Promise<SyncNote | null> {
-  if (context.layout.config.projects[project.id]?.workSync !== true) {
+export async function syncAfter(
+  context: WorkContext,
+  project: Project,
+  pulled: Pulled | null = null,
+): Promise<SyncNote | null> {
+  if (!sharesWork(context, project)) {
     return null;
   }
+  if (pulled !== null && "failure" in pulled) {
+    return pulled.failure;
+  }
   try {
-    const synced = await syncProject(context, project);
+    const synced = await syncProject(context, project, new Map(), pulled?.fetched);
     const { conflicts, invalid, items, newJournal, repository, resolved, tip } = synced;
     return {
       conflicts,
@@ -427,15 +519,7 @@ export async function syncAfter(context: WorkContext, project: Project): Promise
       tip,
     };
   } catch (error) {
-    if (error instanceof StoreError) {
-      const reason = error instanceof ReasonedStoreError ? error.reason : "";
-      return {
-        code: error.code,
-        ...(reason === "" ? {} : { reason }),
-        status: SYNC_TRANSIENT_CODES.has(error.code) ? "pending" : "refused",
-      };
-    }
-    return { code: "work-sync-failed", reason: errorText(error).slice(0, 200), status: "refused" };
+    return syncFailure(error);
   }
 }
 

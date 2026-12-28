@@ -62,8 +62,9 @@ Git carries what the team shares:
 - **Settings:** `coordination-kit.json`, with the projects, roles and launch settings. A member's own defaults stay in
   their [user configuration](docs/reference/configuration.md#user-configuration).
 - **Work:** the work files, with the scope and decisions of each item, and the summaries of old work.
-- **Progress:** which role started, blocked or finished an item and when, once the project turns on
-  [work sync](docs/guides/operations.md#share-work-through-git). It is off by default.
+- **Progress:** which role and person started, blocked or finished an item and when, once the project turns on
+  [work sync](docs/guides/operations.md#share-work-through-git). It is off by default. `work take` then warns when someone
+  else already started the item.
 
 Sessions, messages, questions and which session has an item stay on each member's machine.
 

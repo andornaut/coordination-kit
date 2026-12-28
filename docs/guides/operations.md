@@ -178,7 +178,8 @@ Work files and role instructions are the project's own and stay.
 ## Share work through Git
 
 For a team, or one person with several machines, the work records of a project can travel between clones on a [journal branch](../reference/work-files.md#journal-branch)
-of its remote. Every reader of the repository can read them, so trust its writers with work decisions. To enable it,
+of its remote. Every reader of the repository can read them, with the name and email of the person behind each entry, as
+with commits. Trust its writers with work decisions. To enable it,
 set `"workSync": true` on the project in `coordination-kit.json`, commit that, and run `init` in each clone. Then:
 
 ```sh
@@ -187,7 +188,14 @@ coordination-kit work sync
 
 After that, every work command that records a change also syncs it. A failed sync never undoes the change, and the next
 one retries a transient failure ([outcomes](../reference/commands.md#sync-after-a-transition)). The journal has the start,
-parent, blocks and finish of each item. Sessions, assignments, messages and block reasons stay local.
+parent, blocks and finish of each item, each with its author, Git's `user.name` and `user.email` in the project's
+checkout. Sessions, assignments, messages and block reasons stay local.
+
+`work take` first imports what the others published. When someone else started the item it says who and when, and still
+takes it; when the remote cannot be reached it says so and goes on. Agree with that person who continues.
+
+Upgrade every clone to a version that records authors before one of them records work: an earlier version leaves an item
+with an author out of its sync, and replaces it with its own form when it has the item too.
 
 Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
 branch first. When sync reports conflicts or invalid items, it exits 1, syncs unrelated items and lists the others:

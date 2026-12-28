@@ -1423,7 +1423,8 @@ creates, resets or deletes an item's branch or worktree.
 
 `work new`, `take`, `drop`, `block`, `unblock` and `close` add `sync` to their JSON, and their text says when it is not `synced`. It is null when the project does not set [`workSync`](configuration.md#projects-and-roles); the
 command then never runs a sync. Otherwise the command runs [work sync](#work-sync) after it records
-its change, and `sync` reports the result. A failed sync never undoes the recorded change.
+its change, and `sync` reports the result. A failed sync never undoes the recorded change. [`work take`](#work-take)
+fetches before it records its change instead of after it.
 
 | `sync.status` | Meaning                                                                                              | Exit              |
 | ------------- | ---------------------------------------------------------------------------------------------------- | ----------------- |
@@ -1443,9 +1444,9 @@ coordination-kit work list --state closed [--since DATE] [--all]
 Lists the open work of the project holding the working directory, or of every configured project with `--all`
 or outside a project's checkout. `projects`, `items` and `complete` cover only the listed projects, in both
 formats. In the JSON each item has its project, title, owner, milestone,
-`blocked`, `closedAt`, `commit`, `assignee` and `started`. `assignee` is `{session, running}` or
+`blocked`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
 null, where `running` is null when it cannot be told; `started` is true once a session first took
-the item. An open item is a work file on the default branch, joined with
+the item, and `startedBy` is the [author](store.md#work-records) of that start or null. An open item is a work file on the default branch, joined with
 its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
@@ -1466,7 +1467,8 @@ default) or `closed`; `TEXT` takes no `--state`, and `--since` needs
 `--state closed`.
 
 The text is a count, then one line per item with its project,
-ID, milestone, `blocked`, assignee (marked `stopped` when it does not run) and title, and a closing
+ID, milestone, `blocked`, assignee (marked `stopped` when it does not run), the person who started an open item when that is
+[someone else](#work-show), and title, and a closing
 line when a project or the store could not be read or when other projects are left out.
 
 `commit` is the released commit [work close](#work-close) recorded for a done item, else null.
@@ -1498,10 +1500,16 @@ coordination-kit work show WORK
 
 The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree}`:
 the item's owner, its work file's `{path, status, title}` and its store record, null without one.
-The record is `{repository, id, owner, state, parent, children, startedAt,
+The record is `{repository, id, owner, state, parent, children, startedAt, startedBy,
 finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
 item is `work-file-missing`.
+
+`startedBy` is the [author](store.md#work-records) of the start, `{name, email}` with at least one of them, or null. In a
+project that sets [`workSync`](configuration.md#projects-and-roles), the text names that person when it is someone else
+than Git's configured user in the checkout, with the email only for a person without a name or beside another person of
+that name. Two authors are one person when their emails are equal, ignoring case, or, unless both have an email, when
+their names are.
 
 - `assignee`: `{session, harness, conversation, takenAt, running}`, or null when no session has the
   item. `running` is null when it cannot be told; for `work take` by the assignee itself it is true.
@@ -1579,7 +1587,18 @@ another caller gets one message about it, which `notice` names as `{id, recipien
 without such a session is `session-missing`. A session of another role that takes the item is `owner-mismatch`. The
 operator needs `--harness` only when the role has several sessions (`harness-required`).
 
-Prints the [work show](#work-show) fields. `next` is the `git worktree add` command that creates
+In a project that sets [`workSync`](configuration.md#projects-and-roles), it first imports the published work, so an item
+that another clone started keeps that start and its parent, and one that another clone closed is `work-finished`. A
+failure to do so never stops the take: it is then the result in [`sync`](#sync-after-a-transition).
+
+Prints the [work show](#work-show) fields and `warnings`, a list of `{code, message}`, which do not change the exit code:
+
+- `work-started-elsewhere`: another person started the item. It adds `start`, as `{at, author, role}`. When a start
+  cannot be compared, because it or this checkout has no author, only one from another clone counts, and a start
+  without an author has `author: null`.
+- `work-published-unchecked`: the published work could not be read, so someone else may have started the item.
+
+`next` is the `git worktree add` command that creates
 `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
 `work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed, or first
@@ -1765,7 +1784,7 @@ in the sync.
 #### Sync conflicts
 
 Entries match by store key: an item has one start and one close and only the first `ready` of an earlier version,
-and its other entries match by content. An item is in conflict when:
+and its other entries match by content, the author included. An item is in conflict when:
 
 - each side added entries the other lacks since this clone last synced;
 - the sides hold a different start or close, and this clone has not yet synced the published one; or

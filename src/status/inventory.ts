@@ -5,6 +5,7 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
 import { StoreError } from "../store/types.ts";
+import type { Author } from "../store/work-records/author.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { committedWorkFiles, parseMainWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
@@ -63,6 +64,8 @@ export interface InventoryItem {
   readonly assignee: string | null;
   /** Whether a session ever took the item. */
   readonly started: boolean;
+  /** The Git author of the start, or null. */
+  readonly startedBy: Author | null;
 }
 
 /** Every configured project's items, open and closed, by project and ID. */
@@ -125,6 +128,7 @@ function inventoryItem(
     owner: work.owner ?? record?.owner ?? null,
     project,
     started: record?.startedAt != null,
+    startedBy: record?.startedBy ?? null,
     title: work.title,
   };
 }

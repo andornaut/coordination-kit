@@ -23,6 +23,9 @@ export const otherProjects = Symbol("otherProjects");
 /** The directory in which `work show` finds the item's work file; kept out of the JSON report. */
 export const checkout = Symbol("checkout");
 
+/** Who else started an item, as `work show` and `work list` name them; kept out of the JSON. */
+export const starter = Symbol("starter");
+
 /** The start of a commit ID, enough to name it to Git. */
 const short = (commit: string) => commit.slice(0, 12);
 
@@ -141,7 +144,7 @@ export function takeText(
   result: Awaited<ReturnType<typeof workTake>> & Synced,
   find: SessionLookup,
 ): Rendered {
-  const { assignee, duplicate, next, notice, project, sync, workFile } = result;
+  const { assignee, duplicate, next, notice, project, sync, warnings, workFile } = result;
   const taker = shownSession(find, assignee!.session);
   return withCauses(
     [
@@ -151,7 +154,10 @@ export function takeText(
       ...syncLines(sync),
       ...nextLine(afterChange(next, workFile)),
     ],
-    syncCauses(project, sync),
+    [
+      ...warnings.map(({ code, message }) => problemLine("warning", name(result), message, code)),
+      ...syncCauses(project, sync),
+    ],
   );
 }
 
@@ -238,7 +244,10 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
 }
 
 export function showText(
-  result: Awaited<ReturnType<typeof workShow>> & { readonly [checkout]: string | null },
+  result: Awaited<ReturnType<typeof workShow>> & {
+    readonly [checkout]: string | null;
+    readonly [starter]: string | null;
+  },
   find: SessionLookup,
 ): string {
   const { assignee, owner, record, review, workFile } = result;
@@ -257,6 +266,7 @@ export function showText(
           ? `closed as ${finish(record)}`
           : record.state
     }`,
+    ...(result[starter] === null ? [] : [`Started by: ${oneLine(result[starter])}`]),
     ...(review === undefined
       ? []
       : [
@@ -331,6 +341,7 @@ interface ListedItem extends Item {
   readonly closedAt: string | null;
   readonly milestone: string;
   readonly title: string | null;
+  readonly [starter]: string | null;
 }
 
 /** Each project and the store that could not be read, with its reason. */
@@ -377,6 +388,7 @@ export function listText(result: Listing, find: SessionLookup): string {
           : [
               `${shownSession(find, assignee.session)}${assignee.running === false ? ", stopped" : ""}`,
             ]),
+        ...(item[starter] === null ? [] : [`started by ${oneLine(item[starter])}`]),
       ];
       return `- ${name(item)} ${facts.join(", ")}: ${oneLine(title ?? "untitled")}`;
     }),

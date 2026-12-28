@@ -109,6 +109,10 @@ for a project in a subdirectory. Projects that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
 [remote and default branch](configuration.md#remote-and-default-branch).
 
+Each item is one file, `WORK_ID.json`, with its `entries`. An entry has `at`, `kind`, `crew` (the role), `data` and, since
+the version that records them, `author`: the name and email of the person, or one of them. Entries without an author stay
+valid. Everyone who can read the repository can read the names and emails, as with commits.
+
 The reasons for its rules are in the [summary of work sync](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/work-sync.md).
 
 ## Close on release
