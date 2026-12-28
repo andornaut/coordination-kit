@@ -115,8 +115,8 @@ Run every command from a plain shell outside the workspace's sessions.
    ```
 
    With a newer release [on `PATH`](getting-started.md#install-on-path), `coordination-kit init` does the same.
-   When Delivery Kit has to change with it, npm refuses: install both together with
-   `npm install --save-dev --strict-peer-deps --ignore-scripts NEW_RELEASE_URL DELIVERY_KIT_URL`, then run `init`.
+   When Delivery Kit has to change with it, `init` refuses with `kit-unsupported` before it changes anything: install
+   both together with `npm install --save-dev --ignore-scripts NEW_RELEASE_URL DELIVERY_KIT_URL`, then run `init`.
 
    When `init` refuses the configuration with `config-invalid`, the release changed its format, and nothing was changed.
    Read the new format in that release's `docs/reference/configuration.md` and in its work file. Convert the

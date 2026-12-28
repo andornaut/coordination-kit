@@ -914,3 +914,29 @@ it("derives short names of at most eight characters that tell the projects apart
   ]);
   expect(shortName("delivery-kit", none, ["delivery-kit-old"])).toBe("delivery");
 });
+
+it("refuses to upgrade beside a Delivery Kit that the release does not accept", async () => {
+  const { file, init, installed, installs, name, read, write } = repositories("games");
+  name(archive("33.1.0"));
+  installed("33.1.0");
+  const deliveryKit = (version: string) =>
+    write(
+      "node_modules/@andornaut/delivery-kit/package.json",
+      JSON.stringify({ name: "@andornaut/delivery-kit", version }),
+    );
+  deliveryKit("0.1.0");
+  const before = read("package.json");
+  const { refusal } = await init();
+  expect(refusal?.error).toBe("kit-unsupported");
+  expect(refusal?.reason).toContain(`Coordination Kit ${VERSION}: version 0.1.0 is outside`);
+  expect(refusal?.reason).toContain(
+    "--ignore-scripts COORDINATION_KIT_URL DELIVERY_KIT_URL, then init",
+  );
+  expect([installs, read("package.json")]).toEqual([[], before]);
+  expect(existsSync(file("coordination-kit.json"))).toBe(false);
+  // Both installed together, as the refusal says.
+  name(archive(VERSION));
+  installed(VERSION);
+  deliveryKit("0.33.0");
+  expect((await init()).json.kit).toBeNull();
+});

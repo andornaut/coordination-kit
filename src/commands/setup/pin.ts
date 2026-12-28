@@ -12,7 +12,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
-import { type SystemPorts, whileReplaceable } from "../../launch/index.ts";
+import { deliveryKitProblem, type SystemPorts, whileReplaceable } from "../../launch/index.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import type { File, Kit } from "./initText.ts";
 import { assertIgnored } from "./scaffold.ts";
@@ -137,17 +137,14 @@ function planPin(
 
 /** Install what the package.json at `root` names. */
 export function npmInstall(root: string, env: NodeJS.ProcessEnv): void {
-  // npx passes its own options to its children.
-  const own = { ...env };
-  delete own.npm_config_legacy_peer_deps;
   const { error, status } = spawnSync(
     "npm",
     [
-      ...["install", "--prefix", root, "--include=dev", "--strict-peer-deps", "--ignore-scripts"],
+      ...["install", "--prefix", root, "--include=dev", "--ignore-scripts"],
       ...["--no-audit", "--no-fund"],
     ],
     // Standard output holds only the report.
-    { cwd: root, env: own, stdio: ["ignore", 2, 2] },
+    { cwd: root, env, stdio: ["ignore", 2, 2] },
   );
   if (error !== undefined || status !== 0) {
     throw new Error(
@@ -208,8 +205,6 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
   const paths = ["package.json", "package-lock.json"].map((name) => join(root, name));
   const before = paths.map(packageState);
   try {
-    // npm refuses a Delivery Kit that does not accept the kit only for what package.json names.
-    // Given the archive as an argument, it removes Delivery Kit and succeeds.
     if (archive !== null) {
       const current = before[0]!;
       if (current.content === undefined) {
@@ -256,6 +251,21 @@ function applyPin(root: string, { archive }: PinPlan, install: () => void): File
 export const lastingEntry = (root: string, entry: string | undefined): string | undefined =>
   installedCopy(root)?.cli ?? entry;
 
+/** Refuse to install `running` beside a Delivery Kit that it does not accept. */
+function assertDeliveryKit(root: string, running: string): void {
+  const found = deliveryKitProblem(root);
+  if (found !== null && found.code !== "kit-missing") {
+    const cause =
+      found.code === "kit-unsupported" ? found.message : "its package.json cannot be read";
+    // A refusal's reason has at most 260 characters, too few for the URLs.
+    throw new ReasonedStoreError(
+      found.code,
+      `the installed Delivery Kit does not go with Coordination Kit ${running}: ${cause}. Run ` +
+        "npm install --save-dev --ignore-scripts COORDINATION_KIT_URL DELIVERY_KIT_URL, then init",
+    );
+  }
+}
+
 /**
  * Plan the installation of the running copy at `repo`, which refuses before anything is written.
  * The result installs, and returns what it did.
@@ -269,6 +279,7 @@ export function pinning(
   const plan = planPin(repo, { entry, running: ports.version });
   // Validate the lock file before the init lock as well. `applyPin` reads both files again.
   if (plan !== null) {
+    assertDeliveryKit(repo, ports.version);
     packageState(join(repo, "package-lock.json"));
   }
   assertIgnored(git, repo, plan !== null);
