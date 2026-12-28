@@ -70,15 +70,20 @@ describe("Claude connector", () => {
     wake(ws, 1, 1);
     await announced(channel, 1);
 
-    // The next run is of the new CLI, without a restart of the connector or the service.
+    // A run that starts from now on is of the new CLI, without a restart of the connector or the
+    // service. One that had started may still announce the next wake.
     const runs = join(ws.coordinator, "runs");
     appendFileSync(
       entry,
       `\nprocess.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(runs)}, "run\\n");\n`,
     );
-    wake(ws, 2, 1);
-    await announced(channel, 2);
-    expect(existsSync(runs)).toBe(true);
+    let seq = 1;
+    while (!existsSync(runs)) {
+      seq += 1;
+      wake(ws, seq, 1);
+
+      await announced(channel, seq);
+    }
 
     // A wake written while no service runs goes out once one is back.
     const show = async () =>
@@ -90,12 +95,12 @@ describe("Claude connector", () => {
     expect(before).toMatchObject({ state: "running", status: { subscriptions: 1 } });
     process.kill(before.status.pid, "SIGKILL");
     await expect.poll(async () => (await show()).state, { timeout: 5000 }).toBe("unreachable");
-    wake(ws, 3, 1);
+    wake(ws, seq + 1, 1);
     const service = start(bare(ws, ["service", "run"]));
     onTestFinished(async () => {
       await service.stop();
     });
-    await announced(channel, 3);
+    await announced(channel, seq + 1);
     expect((await channel.close()).code).toBe(0);
   });
 
