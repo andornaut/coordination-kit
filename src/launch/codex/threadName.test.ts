@@ -318,6 +318,7 @@ test("only a release of the app server from 0.179.0 on is used", () => {
     "codex-tui/0.179.0 (Linux; x86_64)",
     "coordination-kit/0.180.0",
     "codex-tui/1.0.0 (Linux; x86_64)",
+    "Other Client/0.180.0 (Linux; x86_64) unknown (coordination-kit; 1)",
   ]) {
     requireQualified({ userAgent });
   }
@@ -325,8 +326,8 @@ test("only a release of the app server from 0.179.0 on is used", () => {
     undefined,
     "coordination-kit/0.179.0-rc.1",
     "coordination-kit/0.178.9",
-    "other/0.179.0",
-    "other coordination-kit/0.179.0",
+    "0.179.0",
+    "coordination-kit (Linux; x86_64) other/0.179.0-rc.1",
   ]) {
     assert.throws(
       () => requireQualified({ userAgent }),
