@@ -77,6 +77,16 @@ function refuseForeign(path: string | null): void {
 
 const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
+/** The workspace of the checkout `folder`, or null. That of another user is refused before it is read. */
+function ownWorkspace(folder: string): string | null {
+  const configured = present(join(folder, CONFIG_FILE_NAME));
+  const root = configured ? folder : linkedWorkspace(folder);
+  if (root !== null) {
+    refuseForeign(foreignPart(root));
+  }
+  return configured ? folder : workspaceOf(folder);
+}
+
 /** The workspace at `folder` itself, or the one that its link names; null without either. */
 function workspaceAt(folder: string): string | null {
   const configured = present(join(folder, CONFIG_FILE_NAME));
@@ -88,11 +98,7 @@ function workspaceAt(folder: string): string | null {
     }
   }
   refuseForeign(foreignPath(folder, STATE_DIR_NAME, relative(folder, linkFile(folder))));
-  const root = configured ? folder : linkedWorkspace(folder);
-  if (root !== null) {
-    refuseForeign(foreignPart(root));
-  }
-  return configured ? folder : workspaceOf(folder);
+  return ownWorkspace(folder);
 }
 
 /** Where a command runs. */
@@ -149,7 +155,7 @@ export function currentWorkspace(
 /** The root whose installed copy runs `init` for `path`: `path`, or the workspace that its link names. */
 export function initRoot(env: NodeJS.ProcessEnv, path: string): string {
   const folder = rootAt(env, path);
-  const root = (realpathIfExists(folder) === null ? null : workspaceOf(folder)) ?? folder;
+  const root = (realpathIfExists(folder) === null ? null : ownWorkspace(folder)) ?? folder;
   refuseForeign(foreignPart(root));
   return root;
 }
