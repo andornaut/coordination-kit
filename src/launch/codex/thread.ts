@@ -2,13 +2,14 @@
 import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { isIdle } from "../../adapters/codex/queue.ts";
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import type { ModelConfig } from "../../core/configuration/launch.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import type { Env } from "../types.ts";
-import { isIdle, requireQualified } from "./grouping.ts";
+import { requireQualified } from "./grouping.ts";
 import { codexProxy, CodexUnreachable, type Transport, withCodexControl } from "./threadName.ts";
 
 type Open = (socket: string) => Transport;

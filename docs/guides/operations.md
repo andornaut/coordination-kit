@@ -30,7 +30,8 @@ recipient can run `coordination-kit msg list` at any time. Read the outcome with
 | `wake-service-incompatible`  | [Update the service](../reference/service.md#compatibility) and restart it.                |
 
 An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from
-the senders it covers coalesce into it; a message from any other sender gets a new wake. A failed wake,
+the senders it covers coalesce into it for 10 minutes; a later one, or a message from any other sender, gets a new wake.
+So after a turn that failed, for example on a usage limit, the next message wakes the session for all that waits. A failed wake,
 or a refused wake for any reason other than `recipient-question-pending`, `session-not-running`,
 `workspace-wake-paused` or `manual-list-required`, counts toward a streak since the recipient last read
 its messages. At three, the watchdog sends one

@@ -120,10 +120,12 @@ type WakeAdapter = (
 ) => Promise<Delivery>;
 
 /**
- * A claim with no completion after this long belongs to a process that stopped between claim and
- * completion: a send gives up within seconds (each Codex connection has a 15-second deadline).
+ * How long an outstanding wake holds back the next message. One whose messages are still unread then may
+ * have led to a turn that failed, for example on a usage limit. A claim with no completion after this long
+ * belongs to a process that stopped between claim and completion: a send gives up within seconds (each
+ * Codex connection has a 15-second deadline).
  */
-export const ABANDONED_CLAIM_MS = 10 * 60_000;
+export const WAKE_HOLD_MS = 10 * 60_000;
 
 /** The reason a role's messages wait: no session of it runs. */
 export const SESSION_NOT_RUNNING = "session-not-running";
@@ -517,7 +519,7 @@ type Claimed = (WakeResult & { readonly reported?: string | null }) | WakeClaim;
 /**
  * The outstanding wake to `target` that `messages` wait behind, or null when a new wake goes out:
  * none stands, its claim was abandoned, which ends it as failed, or it may never have reached the
- * conversation.
+ * conversation or led to a turn that failed.
  */
 function coveringWake(
   context: WakeContext,
@@ -553,8 +555,11 @@ function coveringWake(
       store.index.get("message_wakes", [id, outstanding.id]) === undefined,
   );
   // An accepted wake may never have reached the conversation: a sender it does not cover wakes the
-  // recipient again rather than waiting behind it.
-  return newSender(store, outstanding, later) ? null : { coalesced: later, id: outstanding.id };
+  // recipient again rather than waiting behind it. So does any new message once the wake is old.
+  const again =
+    newSender(store, outstanding, later) ||
+    (later.length > 0 && isOld(store, store.index.get("wakes", [outstanding.id])));
+  return again ? null : { coalesced: later, id: outstanding.id };
 }
 
 /**
@@ -742,12 +747,12 @@ function newSender(
 /** Whether the outstanding wake `id` is a claim whose completion never came. */
 function abandonedClaim(store: Store, id: string): boolean {
   const row = store.index.get("wakes", [id]);
-  return (
-    row !== undefined &&
-    row.completed_at == null &&
-    Date.parse(store.now()) - Date.parse(String(row.at)) >= ABANDONED_CLAIM_MS
-  );
+  return row?.completed_at == null && isOld(store, row);
 }
+
+/** Whether the wake ROW was claimed WAKE_HOLD_MS ago or earlier. */
+const isOld = (store: Store, row: ProjectionRow | undefined): boolean =>
+  row !== undefined && Date.parse(store.now()) - Date.parse(String(row.at)) >= WAKE_HOLD_MS;
 
 /** The cause of a failed wake's error: its refusal code, else its system error code. */
 function wakeErrorReason(error: unknown): string {

@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { isIdle } from "../../adapters/codex/queue.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import type { CodexTarget } from "../types.ts";
 import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
@@ -74,10 +75,6 @@ function withThread<T>(
     return action(read, (method, params) => client.call(method, params));
   });
 }
-
-/** A thread whose last turn failed, for example on a usage limit, runs no turn either. */
-export const isIdle = ({ status }: Record<string, unknown>): boolean =>
-  isRecord(status) && (status.type === "idle" || status.type === "systemError");
 
 export async function groupCodexThread(
   open: (socket: string) => Transport,

@@ -16,8 +16,8 @@ its messages rather than receiving a payload.
   `manual-list-required`, and the recipient reads its messages by hand. A wake steers a running
   turn of Pi, Pi Roam and Codex; Claude Code announces it at the next turn.
 - **At most one outstanding wake.** While a wake is outstanding, a send coalesces behind it when
-  it already covers its sender; a send from another sender gets a new wake, which becomes the
-  outstanding one. A refused or failed wake leaves nothing outstanding, so the next send tries again.
+  it already covers its sender; a send from another sender, or one 10 minutes later, gets a new wake, which
+  becomes the outstanding one. So a session whose turn failed, for example on a usage limit, is woken again. A refused or failed wake leaves nothing outstanding, so the next send tries again.
 - **Guards before transport.** Registry state, pending questions and a workspace wake pause
   withhold a wake, so a waiting session is not interrupted. Repeated failed or refused wakes
   that the recipient's own state does not explain alert the default role of the project at `.` at

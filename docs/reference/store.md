@@ -199,7 +199,7 @@ the last attempted, else `none`. One adapter per harness delivers the wake:
   refusals and recovery when the service is unreachable or incompatible.
 - Codex: the claimed notice, sent once on the control socket, whose outcome the completion
   records. While a turn runs it is a `turn/steer`, which the agent sees at its next step. When the
-  session is idle or Codex refuses the steer, as for a review or a compaction, it is a
+  session is idle, also after a failed turn, or Codex refuses the steer, as for a review or a compaction, it is a
   `thread/queue/add`. After an interrupted turn Codex holds its queue until someone types, so the wake
   then starts the queue with `thread/queue/start`; when Codex does not, the outcome is `ambiguous`,
   or `refused` for a notice that was already there, with the reason `queue-not-started`. Otherwise the outcome is `accepted` when the response matches the request, `failed`
@@ -214,7 +214,8 @@ the session, the next message wakes the new conversation. A wake to one session 
 nor covers another session's. An outstanding wake covers a later message
 for the session whose sender already sent one of the messages that wake was claimed or coalesced
 for.
-A message from any other sender gets a new wake, which becomes the outstanding one. A generated work notice whose block
+A message from any other sender, and any message from 10 minutes after the claim, gets a new wake for all the waiting
+messages, which becomes the outstanding one: the turn of the first may have failed, for example on a usage limit. A generated work notice whose block
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
 1. The registry: a role with no running session (`session-not-running`) gets no wake. A registry
@@ -238,7 +239,7 @@ does not run and the wake is `session-not-running`.
 
 A message read by the woken session clears the outstanding wake on either harness. A `refused` or
 `failed` wake leaves nothing outstanding, so the next stored message attempts one new wake. An
-`accepted` or Codex `ambiguous` wake stays outstanding until that session reads its messages, is
+`accepted` or Codex `ambiguous` wake stays outstanding until a new wake replaces it or that session reads its messages, is
 removed or moves to another conversation; a wake for another session of the role does not coalesce with
 it. An adapter error raised
 before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,

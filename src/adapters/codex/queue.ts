@@ -51,6 +51,10 @@ export function isRootRecipient(
   return typeof source === "string" && ROOT_SOURCES.some((kind) => kind === source);
 }
 
+/** Whether THREAD runs no turn. One whose last turn failed, for example on a usage limit, is in `systemError`. */
+export const isIdle = ({ status }: Record<string, unknown>): boolean =>
+  isRecord(status) && (status.type === "idle" || status.type === "systemError");
+
 type InputRefusal = "input-unavailable" | "state-unavailable";
 
 /**
@@ -88,7 +92,7 @@ async function threadInput(
     return { refusal: "input-unavailable" };
   }
   const status = isRecord(thread.status) ? thread.status : {};
-  const idle = status.type === "idle";
+  const idle = isIdle(thread);
   const flags = status.activeFlags;
   if (!idle && (status.type !== "active" || !(Array.isArray(flags) && flags.length === 0))) {
     return { refusal: "state-unavailable" };

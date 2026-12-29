@@ -169,6 +169,12 @@ describe("recipientInput", () => {
       { held: false, turn: null },
     ],
     [
+      "accepts a thread that a failed turn left in an error",
+      { type: "systemError" },
+      ["failed"],
+      { held: false, turn: null },
+    ],
+    [
       "accepts an active thread whose latest turn runs",
       active,
       ["inProgress"],

@@ -225,8 +225,8 @@ The send reports its attempt as `wake.status`: `accepted`, `refused`, `failed` o
 `coalesced` when an outstanding wake to the session already covers the message's sender; or `none`
 when no wake is due. Of several sessions woken, it reports the first accepted wake, else the last
 attempted. A sender the outstanding wake
-does not cover gets a new wake, so an accepted wake that never reached the conversation holds back
-only further messages from the senders it covers.
+does not cover gets a new wake, so an accepted wake that never reached the conversation, or whose turn failed, holds back
+only further messages from the senders it covers, and those for 10 minutes.
 A refused wake leaves the messages open. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or refused wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the

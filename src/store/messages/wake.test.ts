@@ -28,9 +28,9 @@ import { sendMessage, takeMessages } from "./messages.ts";
 import { storeMessageList, storePeekMessage, storeSend, storeWakeWaiting } from "./service.ts";
 import { takeAll } from "./testMessages.ts";
 import {
-  ABANDONED_CLAIM_MS,
   missedWake,
   outstandingWake,
+  WAKE_HOLD_MS,
   type WakePorts,
   wakeRecipient,
 } from "./wake.ts";
@@ -832,7 +832,7 @@ describe("abandoned claims", () => {
           wake: stuck,
         },
       });
-      now += ABANDONED_CLAIM_MS - 1000;
+      now += WAKE_HOLD_MS - 1000;
       sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(72), to: TECH_ADDRESS });
       expect(await wakeRecipient(context, TECH_ADDRESS)).toEqual({
         status: "coalesced",
@@ -849,6 +849,35 @@ describe("abandoned claims", () => {
       });
       expect(store.index.get("wake_failures", [TECH_ADDRESS])).toMatchObject({ count: 1 });
       expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ count: 3 });
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("an accepted wake whose messages stay unread", () => {
+  it("holds back a later message of the same sender for a time only", async () => {
+    const { layout } = storeFixture();
+    await runningClient(layout, TECH_SESSION);
+    let now = Date.parse(TEST_NOW);
+    const store = Store.forLayout({ clock: () => new Date(now), env: {} }, layout);
+    try {
+      const context = { env: {}, layout, store };
+      const send = (id: string) => {
+        sendMessage(store, SENDER, { body: SECRET_BODY, id, to: TECH_ADDRESS });
+        return wakeRecipient(context, TECH_ADDRESS);
+      };
+      const first = await send(uuid(71));
+      expect(first.status).toBe("accepted");
+      now += WAKE_HOLD_MS - 1000;
+      expect(await send(uuid(72))).toEqual({ status: "coalesced", wake: first.wake });
+      now += 1000;
+      // Without a new message, nothing wakes the session again.
+      expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({ status: "coalesced" });
+      const again = await send(uuid(73));
+      expect(again.status).toBe("accepted");
+      expect(onDisk(wakeFilePath(layout, TECH_SESSION))).toMatchObject({ count: 3 });
+      expect(await send(uuid(74))).toEqual({ status: "coalesced", wake: again.wake });
     } finally {
       store.close();
     }
