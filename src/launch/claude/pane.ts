@@ -114,12 +114,16 @@ const DRAFT = "The prompt holds a draft, which this command does not clear";
 export const idleObstacle = (view: PaneView): string | null =>
   view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
 
-/** The screen of PANE, captured with OPTIONS, and whether the pane is in copy mode. */
+/**
+ * The screen of PANE, captured with OPTIONS, the row of its cursor, its width, and whether it is in copy
+ * mode.
+ */
 export function readScreen(tmux: Tmux, pane: string, ...options: string[]) {
-  const inMode = ["display-message", "-p", "-t", pane, "#{pane_in_mode}"];
+  const facts = ["display-message", "-p", "-t", pane, "#{pane_in_mode} #{cursor_y} #{pane_width}"];
   const capture = ["capture-pane", ...options, "-p", "-t", pane];
-  const [mode, ...screen] = tmux([...inMode, ";", ...capture]).split("\n");
-  return { copyMode: mode !== "0", text: screen.join("\n") };
+  const [first = "", ...screen] = tmux([...facts, ";", ...capture]).split("\n");
+  const [mode, cursor, width] = first.split(" ").map(Number);
+  return { copyMode: mode !== 0, cursor: cursor!, text: screen.join("\n"), width: width! };
 }
 
 /** Read a Claude pane. */

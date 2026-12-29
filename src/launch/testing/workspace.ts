@@ -35,6 +35,10 @@ const MARKERS: Record<string, string> = {
   "@session-marker": "marker",
 };
 
+/** The width of each pane, and the row of its cursor, in Pi's editor. */
+const WIDTH = 40;
+const CURSOR = 3;
+
 /** A frontend in a pane, and how it answers keys and signals. */
 export class Frontend {
   readonly pane: Pane;
@@ -96,6 +100,11 @@ export class Frontend {
   }
 
   screen(): string {
+    if (this.process.harness === "pi") {
+      const rule = "─".repeat(WIDTH);
+      const top = this.busy ? `── ⠸ Working ${"─".repeat(WIDTH - 13)}` : rule;
+      return this.dialog ?? ["Welcome", "", top, this.draft, rule, "~/ada"].join("\n");
+    }
     const footer = this.busy ? "  esc to interrupt" : "  ? for shortcuts";
     return this.dialog ?? ["Welcome", "────", `❯\u00a0${this.draft}`, "────", footer].join("\n");
   }
@@ -254,7 +263,7 @@ export function workspace(
         if (args.at(-1) === "#{pane_dead}") {
           return frontendOf(target)!.pane.dead ? "1" : "0";
         }
-        return `0\n${frontendOf(target)!.screen()}`;
+        return `0 ${CURSOR} ${WIDTH}\n${frontendOf(target)!.screen()}`;
       case "send-keys":
         frontendOf(target)!.receive(args.at(-1)!);
         return "";

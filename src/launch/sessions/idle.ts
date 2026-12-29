@@ -5,6 +5,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { COPY_MODE, idleObstacle, readScreen, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
 import { classifyPane, PROMPT_REASONS } from "../panes/prompt.ts";
+import { editorObstacle, viewEditor } from "../pi/editor.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports, Session, WorkspaceSettings } from "../types.ts";
 import { type SessionContext, sessionContext } from "./context.ts";
@@ -47,6 +48,10 @@ function paneReason({ ports }: SessionContext, { harness, state }: Session, pane
   try {
     if (harness === "claude") {
       return idleObstacle(viewPane(ports.tmux, pane));
+    }
+    if (harness === "pi") {
+      const editor = viewEditor(ports.tmux, pane);
+      return showsTurn(harness, editor.text) ? BUSY : editorObstacle(editor);
     }
     const { copyMode, text } = readScreen(ports.tmux, pane);
     if (copyMode) {
