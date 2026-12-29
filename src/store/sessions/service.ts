@@ -67,7 +67,7 @@ export interface JoinOutput {
   readonly next: string | null;
 }
 
-/** What `session remove` prints. */
+/** The removed session. */
 export interface SessionRemoveOutput {
   readonly schema: 2;
   /** The key that the session had. */
@@ -434,12 +434,13 @@ export async function storeStoppedRemove(
  * session may name itself or a one-off one; naming another needs the operator or a session
  * of the coordinator. The store records the removal, which closes the messages sent to that session
  * alone, returns what it had taken and passes its pending questions to the lead; a running session of
- * the role is woken for the returned messages.
+ * the role is woken for the returned messages. `ended` is the record of a one-off session that did not
+ * remove itself, else null.
  */
 export async function storeSessionRemove(
   context: StoreServiceContext,
   request?: { readonly address: string; readonly harness?: Harness },
-): Promise<SessionRemoveOutput> {
+): Promise<{ readonly ended: SessionRecord | null; readonly removed: SessionRemoveOutput }> {
   const registered = registry(context);
   const actor = identifyCaller(registered, context.env);
   if (request === undefined && isOperator(actor)) {
@@ -471,7 +472,10 @@ export async function storeSessionRemove(
     );
   }
   const lead = await leaveRole(context, registered, actor, record);
-  return { address: record.address, harness: record.harness, lead, schema: 2, session: name };
+  return {
+    ended: other && isOneOff(record.address) ? record : null,
+    removed: { address: record.address, harness: record.harness, lead, schema: 2, session: name },
+  };
 }
 
 /**

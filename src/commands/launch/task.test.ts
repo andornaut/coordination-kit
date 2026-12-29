@@ -8,10 +8,13 @@ import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { virtualClock } from "../../launch/testing/clock.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
+import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
 import { ART, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
 import { cliAt, textAt } from "../../testCli.ts";
 import { closeCommand } from "../store/messages.ts";
+import { removeCommand } from "../store/session.ts";
 import { coordinationOf } from "./coordination.ts";
 import { sessionCommands } from "./sessions.ts";
 
@@ -31,9 +34,16 @@ function setup() {
   writeFileSync(entry, "");
   const { piRoam, roam } = fakePiRoam();
   const scheduled: string[] = [];
-  const faults: { tmux?: string } = {};
+  const archived: string[] = [];
+  const faults: { codex?: string; tmux?: string } = {};
   const { now, sleep } = virtualClock();
   const system = {
+    codexThreadArchive: async (_socket: string, thread: string) => {
+      if (faults.codex !== undefined) {
+        throw new Error(faults.codex);
+      }
+      archived.push(thread);
+    },
     now,
     panes: () => [],
     piRoam,
@@ -51,7 +61,11 @@ function setup() {
     },
     updateHarness: async () => undefined,
   };
-  const commands = { ...sessionCommands(system), close: closeCommand(system) };
+  const commands = {
+    ...sessionCommands(system),
+    close: closeCommand(system),
+    remove: removeCommand(system),
+  };
   const run = async (name: keyof typeof commands, args: string[], env: object = TECH_ENV) => {
     let out = "";
     let err = "";
@@ -82,13 +96,27 @@ function setup() {
       (session) => session.address === address,
     )!.conversation,
   });
+  /** Register a session of HARNESS at ADDRESS that no kit command stopped, and return its conversation. */
+  const register = (address: string, harness: Harness) => {
+    const conversation = "00000000-0000-4000-8000-0000000000eb";
+    roam.sessions.set(conversation, { folder: base, name: "ended", state: "idle" });
+    registerSessions(layout, [{ address, conversation, harness }]);
+    return conversation;
+  };
+  /** The conversations that Codex and the Pi Roam server archived. */
+  const archives = () => [
+    ...archived,
+    ...roam.asked.flatMap((asked) => (asked.op === "archive" ? [asked.session] : [])),
+  ];
   return {
     addresses,
+    archives,
     base,
     cli,
     faults,
     layout,
     own,
+    register,
     roam,
     root,
     run,
@@ -282,6 +310,69 @@ it("lets any session remove a stopped task, but no other session of another role
     EXIT_REFUSED,
     expect.stringContaining("caller-unauthorized"),
   ]);
+});
+
+it.each([
+  ["codex", `${ADDRESS}/task-7`],
+  ["pi-roam", `${ADDRESS}/task-7`],
+  ["codex", `${ADDRESS}/adw-0001`],
+  ["pi-roam", `${ADDRESS}/adw-0001`],
+] as const)("archives the %s conversation of the removed %s", async (harness, address) => {
+  const { addresses, archives, register, run } = setup();
+  const conversation = register(address, harness);
+  const { code, json } = await run("remove", [address], OPERATOR_ENV);
+  expect([code, json.warnings, archives()]).toEqual([EXIT_OK, [], [conversation]]);
+  expect(addresses()).not.toContain(address);
+});
+
+it("asks for no second archive of a stopped Pi Roam task", async () => {
+  const { archives, run, start, stop } = setup();
+  const { address } = (await start()).json.sessions[0];
+  await stop(address);
+  const before = archives();
+  expect(before).toHaveLength(1);
+  expect((await run("remove", [address], OPERATOR_ENV)).json.warnings).toEqual([]);
+  expect(archives()).toEqual(before);
+});
+
+it.each([
+  ["codex", (id: string) => `Run codex archive ${id}`],
+  ["pi-roam", () => "Archive it on the server's page"],
+] as const)("removes a %s task whose conversation is not archived", async (harness, next) => {
+  const { addresses, faults, register, roam, run } = setup();
+  const address = `${ADDRESS}/task-7`;
+  const conversation = register(address, harness);
+  faults.codex = "no server";
+  roam.failure = "no server";
+  const { code, json } = await run("remove", [address], OPERATOR_ENV);
+  expect([code, addresses().includes(address)]).toEqual([EXIT_OK, false]);
+  expect(json.warnings).toEqual([
+    {
+      code: "codex-thread-not-archived",
+      message: expect.stringMatching(/no server.*/u),
+      subject: `${address} (${harness})`,
+    },
+  ]);
+  expect(json.warnings[0].message.endsWith(next(conversation))).toBe(true);
+});
+
+it.each([
+  ["codex", "CODEX_THREAD_ID"],
+  ["pi-roam", "PI_ROAM_SESSION_ID"],
+] as const)("archives no %s conversation of a role or of the caller", async (harness, variable) => {
+  for (const [address, own] of [
+    ["game-coordinator", false],
+    [`${ADDRESS}/task-7`, true],
+  ] as const) {
+    const { addresses, archives, register, run } = setup();
+    const before = addresses();
+    const conversation = register(address, harness);
+    const env = own ? { [variable]: conversation } : OPERATOR_ENV;
+    // eslint-disable-next-line no-await-in-loop
+    const { code, err, json } = await run("remove", [address, "--harness", harness], env);
+    expect([code, err, json?.warnings]).toEqual([EXIT_OK, "", []]);
+    expect([addresses(), archives()]).toEqual([before, []]);
+  }
 });
 
 it("removes only the registration that was stopped", async () => {

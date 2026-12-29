@@ -16,9 +16,12 @@ import {
 } from "../../core/files/lock.ts";
 import { codexThreadArchive } from "../codex/thread.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
+import { archivePiRoam } from "../pi/roam.ts";
+import { type Problem, problem } from "../problems.ts";
 import { codexSocket, sessionEntry } from "../sessionList.ts";
 import type { Ports } from "../types.ts";
 import { kitCommand, workspaceLayout } from "../workspace.ts";
+import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import { runDetachedFor, WHILE_FINISHED } from "./grouping.ts";
 import { readPrivateJson, writePrivate } from "./privateFile.ts";
@@ -119,9 +122,49 @@ export async function isFinished(
   return id !== undefined && (await ports.coordination.messageClosed(id));
 }
 
+type Removed = Pick<SessionEntry, "address" | "conversation" | "harness">;
+
+/**
+ * Archive the conversation of a removed one-off session of ROOT in Codex or Pi Roam. Returns why that
+ * failed, or undefined.
+ */
+async function archiveConversation(
+  ports: Ports,
+  root: string,
+  { conversation, harness }: Removed,
+): Promise<string | undefined> {
+  try {
+    if (harness === "codex") {
+      const archive = ports.codexThreadArchive ?? codexThreadArchive;
+      await archive(codexSocket(ports.coordination.sessionList()), conversation);
+    } else if (harness === "pi-roam") {
+      archivePiRoam(ports, readWorkspaceSettings(root), conversation);
+    }
+    return undefined;
+  } catch (error) {
+    const next =
+      harness === "codex" ? `Run codex archive ${conversation}` : "Archive it on the server's page";
+    return `removed, but its conversation ${conversation} was not archived: ${errorMessage(error)}. ${next}`;
+  }
+}
+
+/** A warning that the conversation of the removed SESSION was not archived, for REASON. */
+export const archiveWarning = (session: Pick<Removed, "address" | "harness">, reason: string) =>
+  problem("codex-thread-not-archived", reason, sessionLabel(session));
+
+/** Archive the conversation of the one-off session REMOVED before its work was finished. Returns warnings. */
+export async function archiveRemoved(
+  ports: Ports,
+  root: string,
+  removed: Removed,
+): Promise<Problem[]> {
+  const reason = await archiveConversation(ports, root, removed);
+  return reason === undefined ? [] : [archiveWarning(removed, reason)];
+}
+
 /**
  * Remove the stopped session NAME, and with it its address, when its work is finished, and archive its
- * conversation in Codex. Returns null when it stays, else `archiveReason` when the conversation could not
+ * conversation. Returns null when it stays, else `archiveReason` when the conversation could not
  * be archived.
  */
 export async function removeFinished(
@@ -137,20 +180,8 @@ export async function removeFinished(
   for (const file of [taskFile(stateDir, name), endFile(stateDir, name)]) {
     rmSync(file, { force: true });
   }
-  const { conversation, harness } = entry;
-  if (harness === "codex") {
-    try {
-      const archive = ports.codexThreadArchive ?? codexThreadArchive;
-      await archive(codexSocket(sessionList), conversation);
-    } catch (error) {
-      return {
-        archiveReason:
-          `removed, but its conversation ${conversation} was not archived: ${errorMessage(error)}. ` +
-          `Run codex archive ${conversation}`,
-      };
-    }
-  }
-  return {};
+  const archiveReason = await archiveConversation(ports, sessionList.root, entry);
+  return archiveReason === undefined ? {} : { archiveReason };
 }
 
 /**

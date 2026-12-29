@@ -522,6 +522,7 @@ describe("session remove", () => {
       lead: KIT,
       schema: 2,
       session: "art-kit-codex",
+      warnings: [],
     });
     expect((await coordinator("session", "remove", KIT)).json).toMatchObject({ lead: null });
     expect(readRegistry(layout).sessions.filter(({ address }) => address === KIT)).toEqual([]);

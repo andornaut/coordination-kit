@@ -1,7 +1,8 @@
 // The text forms of the role, session and project commands.
 import { isOneOff, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Rendered } from "../core/cli/io.ts";
-import { counted, nextLine, textOf, titled } from "../core/cli/text.ts";
+import { counted, nextLine, problemLine, textOf, titled } from "../core/cli/text.ts";
+import type { LaunchProblem } from "../launch/index.ts";
 import type { JoinOutput, LeadOutput, SessionRemoveOutput } from "../store/sessions/service.ts";
 import type { Asked } from "./args.ts";
 import type { MoveOutput } from "./move.ts";
@@ -20,6 +21,12 @@ export interface SessionJoinOutput extends JoinOutput {
   readonly instructions?: string;
   /** Why a Pi Roam session may get no wakes. */
   readonly warning?: string;
+}
+
+/** What `session remove` prints. */
+export interface SessionRemoval extends SessionRemoveOutput {
+  /** Why the conversation of a one-off session was not archived. */
+  readonly warnings: readonly LaunchProblem[];
 }
 
 export function joinText(result: SessionJoinOutput, find: SessionLookup): Rendered {
@@ -60,12 +67,19 @@ export function joinText(result: SessionJoinOutput, find: SessionLookup): Render
   return { err: warning === undefined ? "" : `warning: ${address}: ${warning}\n`, out };
 }
 
-export function sessionRemoveText(removed: SessionRemoveOutput, find: SessionLookup): string {
-  const { lead } = removed;
-  return textOf([
-    `Removed the session ${sessionLabel(removed)}`,
-    lead === null ? "The role has no sessions now" : `The lead is ${shownSession(find, lead)}`,
-  ]);
+export function sessionRemoveText(removed: SessionRemoval, find: SessionLookup): Rendered {
+  const { lead, warnings } = removed;
+  return {
+    err: textOf(
+      warnings.map(({ code, message, subject }) =>
+        problemLine("warning", subject ?? "", message, code),
+      ),
+    ),
+    out: textOf([
+      `Removed the session ${sessionLabel(removed)}`,
+      lead === null ? "The role has no sessions now" : `The lead is ${shownSession(find, lead)}`,
+    ]),
+  };
 }
 
 /** The text of `session lead`, and of what `session start --lead` did to the leads. */

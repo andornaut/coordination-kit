@@ -263,6 +263,22 @@ export function observePiRoam(
   });
 }
 
+/** Archive the session CONVERSATION. The server refuses one that is archived already or is gone. */
+export function archivePiRoam(
+  ports: SystemPorts,
+  settings: SessionSettings,
+  conversation: string,
+): void {
+  const { sessions } = piRoam(ports, settings, { op: "list", sessions: [conversation] });
+  const [row] = Array.isArray(sessions) ? (sessions as unknown[]) : [];
+  if (!isRecord(row)) {
+    throw new Error("Unexpected reply of the Pi Roam server");
+  }
+  if (row.state !== "archived" && row.state !== "missing") {
+    piRoam(ports, settings, { op: "archive", session: conversation });
+  }
+}
+
 /** Whether the Pi Roam server of ROOT says that the session NAME runs, null when it does not say. */
 export function piRoamRuns(ports: Ports, root: string, name: string): boolean | null {
   const entry = sessionEntry(ports.coordination.sessionList(), name);

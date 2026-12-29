@@ -914,11 +914,15 @@ Removes the calling session, or that of `ADDRESS`, from its address and removes 
 records the removal: the open messages sent to that session alone close,
 the messages it had taken return to `sent` and wake a running session of the role, its items have no
 session, and its pending questions pass to the lead. The JSON is
-`{schema: 2, session, address, harness, lead}`, where `lead` is the role's lead afterwards or null. A session
+`{schema: 2, session, address, harness, lead, warnings}`, where `lead` is the role's lead afterwards or null. A session
 may name itself or a [one-off session](#one-off-tasks); naming another needs the operator or a session of the
 [coordinator](configuration.md#coordinator) (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
+
+The removal of a [one-off session](#one-off-tasks) also archives its conversation in Codex or Pi Roam. When that fails, the session
+is still removed, and `warnings`, `[{code, message, subject}]` and in text on stderr, has `codex-thread-not-archived`. The conversation
+stays unarchived when the session removes itself, because its turn still runs, and when a session of a role is removed.
 
 ### session list
 
@@ -1120,7 +1124,7 @@ anyone who may close it, has a detached [`session stop`](#session-stop) end the 
 that takes. That stop also removes the session and its address. The conversation stays in its harness, in Codex and Pi Roam in the archive. A task that
 is not closed stays: idleness does not end it, and after a stop or a crash the next start resumes it. `session restart`
 never removes it. To end a task early, any session of the workspace, or the operator, can run `session stop` and then
-[`session remove`](#session-remove) with its address.
+[`session remove`](#session-remove) with its address, which archives the conversation too.
 
 `--all` and a start without `ADDRESS` include the open tasks. In `session start`, `stop`, `restart`, `regroup` and
 `instruct`, `PROJECT` and `PROJECT/ROLE` do not: give the address of the task. `status` and `session list` show the tasks of a
@@ -1283,7 +1287,7 @@ fix as `subject`:
 | `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. |
 | `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                         |
 | `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                       |
-| `codex-thread-not-archived`                        | A warning: a finished [one-off session](#one-off-tasks) of Codex was removed, but its conversation was not archived. The message has the command that does it.                                      |
+| `codex-thread-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex or Pi Roam was removed, but its conversation was not archived. The message says how to do it.                                               |
 | `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                     |
 | `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                   |
 | `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                           |

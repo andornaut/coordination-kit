@@ -29,7 +29,7 @@ interrupt no turn and lose no question. Answer what a session asks, or add `--no
 
 A [one-off task](../reference/commands.md#one-off-tasks) runs beside the role's own sessions at an address such as
 `PROJECT/task-3`. The session sends its result to who started it, closes the task and ends. Its conversation stays in the
-harness's app, in Codex and Pi Roam in the archive. To end one early, stop it and run `session remove` with its address. With
+harness's app, in Codex and Pi Roam in the archive, also when you end one early: stop it and run `session remove` with its address. With
 [`--work`](../reference/commands.md#one-off-sessions-for-work-items) the session works on a work item instead, and ends once
 the item is closed, dropped or given to another session.
 

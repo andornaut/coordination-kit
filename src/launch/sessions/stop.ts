@@ -36,7 +36,7 @@ import { actWaitSeconds, actWhenIdle, busyReason, showsTurn } from "./idle.ts";
 import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecycleReport.ts";
 import { observeSessions, readProcesses } from "./observation.ts";
 import { isStopped } from "./plan.ts";
-import { endOnce, isFinished, removeFinished } from "./task.ts";
+import { archiveWarning, endOnce, isFinished, removeFinished } from "./task.ts";
 import { LifecycleBusy, withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
 
 /** How long the frontend's exit may take, and then SIGTERM. */
@@ -462,9 +462,7 @@ const removeProblems = (sessions: StopResult[]): Problem[] =>
 /** A warning for each of SESSIONS whose Codex conversation was not archived with its removal. */
 const archiveWarnings = (sessions: StopResult[]): Problem[] =>
   sessions.flatMap((session) =>
-    session.archiveReason === undefined
-      ? []
-      : [problem("codex-thread-not-archived", session.archiveReason, sessionLabel(session))],
+    session.archiveReason === undefined ? [] : [archiveWarning(session, session.archiveReason)],
   );
 
 /** Stop the managed runner of ROOT, which waits for the deliveries that run. */

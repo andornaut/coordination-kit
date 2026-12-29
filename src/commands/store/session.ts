@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { parseAddress, resolveTargetList } from "../../core/address.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { placePiRoam } from "../../launch/index.ts";
+import { archiveRemoved, placePiRoam, type SystemPorts } from "../../launch/index.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import {
   type JoinOutput,
@@ -14,12 +14,26 @@ import {
   storeRecordJoin,
   storeSessionRemove,
 } from "../../store/sessions/service.ts";
-import { conversationId, HARNESS_OPTIONS, harnessName, required, text, Usage } from "../args.ts";
-import { launchSessions } from "../launch/coordination.ts";
-import { joinText, leadText, type SessionJoinOutput, sessionRemoveText } from "../sessionText.ts";
+import {
+  conversationId,
+  HARNESS_OPTIONS,
+  harnessName,
+  required,
+  text,
+  Usage,
+  verbFamily,
+} from "../args.ts";
+import { launchPorts, launchSessions } from "../launch/coordination.ts";
+import {
+  joinText,
+  leadText,
+  type SessionJoinOutput,
+  type SessionRemoval,
+  sessionRemoveText,
+} from "../sessionText.ts";
 import { lastingEntry } from "../setup/pin.ts";
 import { joinInstructions } from "../workInstructions.ts";
-import { storeVerb } from "./context.ts";
+import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
   conversation: { type: "string" },
@@ -88,26 +102,33 @@ export const sessionJoin: Handler = storeVerb(
   ["[ADDRESS]"],
 );
 
-/** `session remove [ADDRESS]`: remove the calling session, or that of a role, from its role. */
-export const sessionRemove: Handler = storeVerb(
-  "session remove",
-  HARNESS_OPTIONS,
-  (context, values, [address]) => {
-    const harness = text(values, "harness");
-    if (address === undefined) {
-      if (harness !== undefined) {
+/**
+ * `session remove [ADDRESS]`: remove the calling session, or that of a role, from its role. The
+ * conversation of a one-off session that did not remove itself is then archived, with `system` in place
+ * of the real harnesses in a test.
+ */
+export const removeCommand = (system: SystemPorts = {}): Handler =>
+  verbFamily((io, root) => ({ context: storeContext(io, root), io, root }))(
+    "session remove",
+    HARNESS_OPTIONS,
+    async ({ context, io, root }, values, [address]): Promise<SessionRemoval> => {
+      const harness = text(values, "harness");
+      if (address === undefined && harness !== undefined) {
         throw new Usage("ADDRESS is required with --harness");
       }
-      return storeSessionRemove(context);
-    }
-    return storeSessionRemove(context, {
-      address,
-      ...(harness === undefined ? {} : { harness: harnessName(harness) }),
-    });
-  },
-  sessionRemoveText,
-  ["[ADDRESS]"],
-);
+      const { ended, removed } = await storeSessionRemove(
+        context,
+        address === undefined
+          ? undefined
+          : { address, ...(harness === undefined ? {} : { harness: harnessName(harness) }) },
+      );
+      const ports = { ...launchPorts(io, root), ...system };
+      const warnings = ended === null ? [] : await archiveRemoved(ports, root, ended);
+      return { ...removed, warnings };
+    },
+    sessionRemoveText,
+    ["[ADDRESS]"],
+  );
 
 /** `session lead ADDRESS... --harness HARNESS`: the harness's session leads each role addressed. */
 export const sessionLead: Handler = storeVerb(
