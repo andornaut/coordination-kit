@@ -6,15 +6,17 @@ import { claudeProjectsDir } from "../adapters/claude/lineage.ts";
 import type { Place } from "../core/cli/root.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { hasProject, isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import { layoutPaths, loadLayout } from "../core/configuration/layout.ts";
+import { readJsonIfExists } from "../core/files/durable.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
 import { clearedClaudeSession } from "../store/context.ts";
-import { Store } from "../store/db.ts";
+import { Store, workspaceMoveFile } from "../store/db.ts";
 import { questionRow, RECORD_ID } from "../store/decisions/questions.ts";
 import { messageRow } from "../store/messages/messages.ts";
 import { callerUnbound, identifyCaller, sessionOf } from "../store/sessions/identity.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
+import { exists } from "./configEdit.ts";
 import { namedProject, projectNowhere, unreadableNote, workspaceNamed } from "./namedWorkspace.ts";
 import { type Command, SPECS } from "./spec.ts";
 
@@ -201,6 +203,14 @@ export function workspaceFor(
   args: readonly string[],
 ): Found {
   const { folder, root: own, untrusted } = place;
+  const left = layoutPaths(folder);
+  if (command === "workspace move" && !exists(left.configFile)) {
+    // A move that stopped between its last steps: only its plan is left, and it finishes from the new root.
+    const plan = readJsonIfExists(workspaceMoveFile(left)) as { readonly to: string } | undefined;
+    if (plan !== undefined) {
+      return { root: plan.to };
+    }
+  }
   const rule = ruleOf(command);
   const outside = () => workspaceRequired(place);
   /** Whether the workspace that does not count passes `test`, or cannot be read. It is only read. */

@@ -4,6 +4,7 @@ import { counted, titled } from "../../core/cli/text.ts";
 import { storePrune } from "../../store/maintenance/prune.ts";
 import { storeVerify } from "../../store/maintenance/verify.ts";
 import { isoInstant, text } from "../args.ts";
+import { refuseArriving } from "../workspaceMove.ts";
 import { storeVerb } from "./context.ts";
 
 export const STORE_PRUNE_OPTIONS = { before: { type: "string" } } as const;
@@ -20,6 +21,7 @@ export const storePruneCommand: Handler = storeVerb(
   "store prune",
   STORE_PRUNE_OPTIONS,
   (context, values) => {
+    refuseArriving(context.layout.root);
     const before = text(values, "before");
     return storePrune(context, before === undefined ? null : isoInstant(before, "--before"));
   },

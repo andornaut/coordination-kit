@@ -75,7 +75,7 @@ const EMPTY_REGISTRY: Registry = {
 };
 
 /** The stored JSON, or undefined only when the path's absence is confirmed. */
-function readRegistryValue(layout: Layout): unknown {
+function readRegistryValue(layout: Pick<Layout, "registryFile">): unknown {
   const path = layout.registryFile;
   const value = readJsonIfExists(path);
   if (value !== undefined) {
@@ -134,7 +134,7 @@ export function readRegistry(layout: Layout): Registry {
  * The registry as written, without the configuration check, which a rename or removal in
  * progress may fail; undefined without a registry file.
  */
-export function writtenRegistry(layout: Layout): Registry | undefined {
+export function writtenRegistry(layout: Pick<Layout, "registryFile">): Registry | undefined {
   const value = readRegistryValue(layout);
   return value === undefined ? undefined : validateRegistry(undefined, value);
 }

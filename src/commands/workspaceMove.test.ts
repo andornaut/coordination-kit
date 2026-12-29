@@ -7,6 +7,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -203,16 +204,24 @@ it("names each step of a move", async () => {
   expect(steps).toEqual(STEPS);
 });
 
+/** Move the workspace at `old` to `to`, and end the process after the step `stopped`. */
+const interrupted = (old: string, to: string, stopped: (typeof STEPS)[number], ports?: InitPorts) =>
+  expect(
+    move(old, to, {
+      ...(ports === undefined ? {} : { ports }),
+      wrote: (step) => {
+        if (step === stopped) {
+          throw new Error("interrupted");
+        }
+      },
+    }),
+  ).rejects.toThrow("interrupted");
+
 it.each(STEPS)("finishes a move that stopped after the step %s", async (stopped) => {
   const fixture = await workspace();
   const { base, old, shop, unread } = fixture;
   const to = join(base, "new");
-  const wrote = (step: string) => {
-    if (step === stopped) {
-      throw new Error("interrupted");
-    }
-  };
-  await expect(move(old, to, { wrote })).rejects.toThrow("interrupted");
+  await interrupted(old, to, stopped);
   const switched = STEPS.indexOf(stopped) >= STEPS.indexOf("switch");
   if (switched) {
     if (existsSync(join(old, "coordination-kit.json"))) {
@@ -234,6 +243,81 @@ it.each(STEPS)("finishes a move that stopped after the step %s", async (stopped)
   expect(existsSync(join(old, "coordination-kit.json"))).toBe(false);
 });
 
+it("finishes from an old root that is no project, whose configuration is gone", async () => {
+  const base = realpathSync(scratchDirectory("ck-workspace-move-"));
+  const [old, shop, to] = [join(base, "old"), join(base, "shop"), join(base, "new")];
+  [old, shop].forEach(repository);
+  writeFixtureJson(join(old, "coordination-kit.json"), {
+    projects: { shop: { path: "../shop" } },
+    schema: 4,
+  });
+  await ok(at(old)("init"));
+  await interrupted(old, to, "old configuration");
+  expect(await ok(at(old)("workspace", "move", to))).toMatchObject({
+    resumed: true,
+    workspace: to,
+  });
+  expect(readdirSync(join(old, ".coordination-kit"))).toEqual([
+    expect.stringMatching(/^retired-/u),
+  ]);
+});
+
+it("does not finish while a session or the runner of the new workspace may run", async () => {
+  const { base, old, shop } = await workspace();
+  const to = join(base, "new");
+  await interrupted(old, to, "configuration");
+  const file = join(to, "coordination-kit.json");
+  const text = readFileSync(file, "utf8");
+  writeFixtureJson(file, { ...JSON.parse(text), launch: { delivery: { managed: true } } });
+  const launch = { dk: () => ({ status: 0, stdout: "{}" }) };
+  const before = files(base);
+  await expect(move(old, to, { ports: { ...PORTS, launch } })).rejects.toMatchObject({
+    code: "runner-unknown",
+  });
+  expect(files(base)).toEqual(before);
+  writeFileSync(file, text);
+
+  await runningClient(loadLayout(to), "shop-review");
+  const running = files(base);
+  for (const folder of [old, shop]) {
+    // eslint-disable-next-line no-await-in-loop
+    expect((await at(folder)("workspace", "move", to)).err).toContain("session-running");
+  }
+  expect(files(base)).toEqual(running);
+});
+
+it.each(["arriving", "arriving/coordination/journal", "arriving/registry.json"])(
+  "keeps the old state when the new folder lost %s",
+  async (lost) => {
+    const { base, old } = await workspace();
+    const to = join(base, "new");
+    await interrupted(old, to, "switch");
+    rmSync(join(to, ".coordination-kit", lost), { recursive: true });
+    const before = files(base);
+    expect(await refusal(move(old, to))).toContain(
+      "has no whole copy of the store and the registry",
+    );
+    expect(files(base)).toEqual(before);
+  },
+);
+
+it("finishes after the new workspace was used, but not pruned, and keeps the old registry", async () => {
+  const fixture = await workspace();
+  const { base, old } = fixture;
+  const to = join(base, "new");
+  await interrupted(old, to, "links");
+  const registry = readFileSync(join(old, ".coordination-kit/registry.json"), "utf8");
+  const work = at(fixture.shop, BUILD);
+  await ok(work("work", "block", "sh-0001", "--reason", "Waits", "--owner", "shop"));
+  expect((await at(to)("store", "prune")).err).toContain("move-pending");
+  // An instruction file that is gone meanwhile stops nothing.
+  rmSync(join(old, "docs"), { recursive: true });
+  const { retired } = await move(old, to);
+  await expectWhole(to, fixture);
+  await ok(at(to)("store", "prune"));
+  expect(readFileSync(join(retired, ".coordination-kit/registry.old.json"), "utf8")).toBe(registry);
+});
+
 it("starts in a folder whose state folder is still empty", async () => {
   const fixture = await workspace();
   const to = join(fixture.base, "new");
@@ -248,12 +332,7 @@ it("keeps the copy of another workspace that has not finished its move", async (
   const [to, other] = [join(base, "new"), join(base, "other")];
   repository(other);
   await ok(at(other)("init"));
-  const wrote = (step: string) => {
-    if (step === "switch") {
-      throw new Error("interrupted");
-    }
-  };
-  await expect(move(old, to, { wrote })).rejects.toThrow("interrupted");
+  await interrupted(old, to, "switch");
   const before = files(base);
   expect(await refusal(move(other, to))).toContain(
     `project-root-conflict: the workspace ${old} is moving there`,
@@ -269,12 +348,7 @@ it("refuses the writes of a store that was open before the move", async () => {
   const store = Store.forLayout({ clock: TEST_CLOCK, env: ENV }, loadLayout(old));
   const refusedWith = (code: string) =>
     expect(() => store.transaction(() => expect.unreachable("written"))).toThrow(code);
-  const wrote = (step: string) => {
-    if (step === "switch") {
-      throw new Error("interrupted");
-    }
-  };
-  await expect(move(old, to, { wrote })).rejects.toThrow("interrupted");
+  await interrupted(old, to, "switch");
   refusedWith("move-pending");
   await move(old, to);
   refusedWith("config-conflict");
@@ -396,6 +470,14 @@ it("leaves the old workspace as it was when the kit cannot be installed", async 
   await expect(move(old, to, { ports: { ...PORTS, install } })).rejects.toThrow("no network");
   expect(files(old)).toEqual(before);
   await ok(at(old)("msg", "send", "--to", "ops", "--body", "Still here."));
+
+  // A rerun takes what the first one made there, and nothing else.
+  write(join(to, "notes.md"), "Mine.\n");
+  expect(await refusal(move(old, to))).toContain("has files and is no project of the workspace");
+  rmSync(join(to, "notes.md"));
+  const installed = (root: string) =>
+    write(join(root, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
+  expect((await move(old, to, { ports: { ...PORTS, install: installed } })).kit).toBe("9.8.7");
 });
 
 it("refuses without a change", async () => {
@@ -429,6 +511,9 @@ it("refuses without a change", async () => {
   await refused(shop, "instructions-conflict");
   rmSync(join(shop, "docs/roles"), { recursive: true });
   write(join(shop, "docs/roles"), "A file.\n");
+  await refused(shop, `path-conflict: move ${join(shop, "docs/roles")} away`);
+  rmSync(join(shop, "docs/roles"));
+  symlinkSync(join(full, ".git"), join(shop, "docs/roles"));
   await refused(shop, `path-conflict: move ${join(shop, "docs/roles")} away`);
   const unused = join(base, "unused");
   mkdirSync(join(unused, ".coordination-kit/arriving"), { recursive: true });

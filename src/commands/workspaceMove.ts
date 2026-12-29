@@ -6,9 +6,9 @@
 import {
   accessSync,
   constants,
-  copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -35,6 +35,7 @@ import {
   coordinatorProject,
   type Layout,
   layoutPaths,
+  loadLayout,
   STATE_DIR_NAME,
   validateConfig,
 } from "../core/configuration/layout.ts";
@@ -55,7 +56,7 @@ import { READ_ONLY_CLOCK, Store, storePath, workspaceMoveFile } from "../store/d
 import { movePending, pendingMove, refusePendingMove } from "../store/moves.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import { reachable, sessionStates } from "../store/sessions/running.ts";
-import { ReasonedStoreError, reasonLine } from "../store/types.ts";
+import { type JournalHead, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { configText, exists, withUnchangedConfig } from "./configEdit.ts";
 import { blocked, interruptedMove, realPath } from "./move.ts";
 import { workspaceMoveText } from "./sessionText.ts";
@@ -79,6 +80,10 @@ interface Plan {
   readonly kit: string | null;
   /** The folder in the old state folder that keeps the old state. */
   readonly retired: string;
+  /** The last event of the copied store. */
+  readonly head: JournalHead;
+  /** Whether the workspace had a registry. */
+  readonly registry: boolean;
 }
 
 export interface WorkspaceMoveOutput {
@@ -128,6 +133,16 @@ function arrivingFrom(root: string): string | null {
     arrival !== undefined &&
     (exists(layoutPaths(arrival.from).configFile) || planOf(arrival.from) !== undefined);
   return pending ? arrival.from : null;
+}
+
+/** Refuse `store prune` until the move to `root` ends, because a rerun looks for the event that the store had. */
+export function refuseArriving(root: string): void {
+  if (arrivingFrom(realpathSync(root)) !== null) {
+    throw new ReasonedStoreError(
+      "move-pending",
+      reasonLine(`finish it first: workspace move ${root}`),
+    );
+  }
 }
 
 /** Whether the state folder at `root` has nothing but what a move left that was just starting. */
@@ -205,9 +220,15 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
     } else if (repositoryTop(to) !== null) {
       throw blocked(`${to} is inside the repository ${repositoryTop(to)}`);
     }
-    const isOther = (name: string) =>
-      ![".git", ".gitignore"].includes(name) && !(name === STATE_DIR_NAME && isUnusedState(to));
-    if (arrival === null && names.some(isOther)) {
+    const own = [
+      ...[".git", ".gitignore"],
+      ...(arrival !== null || (names.includes(STATE_DIR_NAME) && isUnusedState(to))
+        ? [STATE_DIR_NAME]
+        : []),
+      // An interrupted move can have installed the kits.
+      ...(arrival === null ? [] : ["package.json", "package-lock.json", "node_modules"]),
+    ];
+    if (names.some((name) => !own.includes(name))) {
       throw blocked(`${to} has files and is no project of the workspace: run project add first`);
     }
   }
@@ -223,7 +244,10 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
   }
 }
 
-/** Refuse a file `copy` in `to` that could not be written there, or whose folders could not be made. */
+/**
+ * Refuse a file `copy` in `to` that could not be written there, or whose folders could not be made. A link
+ * among them could lead out of `to`.
+ */
 function checkCreatable(to: string, copy: string): void {
   let folder = dirname(to);
   while (!exists(folder)) {
@@ -234,7 +258,7 @@ function checkCreatable(to: string, copy: string): void {
     if (!exists(path)) {
       break;
     }
-    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    if (!lstatSync(path).isDirectory()) {
       throw new ReasonedStoreError(
         "path-conflict",
         reasonLine(`move ${path} away: the workspace brings ${copy}`),
@@ -354,6 +378,32 @@ function copyState(store: Store, from: string, to: string): void {
   }
 }
 
+/** Refuse to go on with `plan` unless `to` has the whole store and the registry: nothing old is touched before. */
+function checkCopy(from: string, { head, registry, to }: Plan): void {
+  /** Where the entry of the state folder is, before or after it left the copy. */
+  const place = (path: (state: { varDir: string }) => string): string => {
+    const arrived = path({ varDir: arriving(to) });
+    return exists(arrived) ? arrived : path({ varDir: stateDirectory(to) });
+  };
+  let isWhole: boolean;
+  try {
+    const store = Store.open(READ_ONLY_CLOCK, place(storePath));
+    const registryFile = place(({ varDir }) => join(varDir, "registry.json"));
+    // The workspace may have worked at `to` since.
+    isWhole =
+      (head.seq === 0 || store.eventAt(head.seq)?.hash === head.hash) &&
+      (!registry || writtenRegistry({ registryFile }) !== undefined);
+    store.close();
+  } catch {
+    isWhole = false;
+  }
+  if (!isWhole) {
+    throw blocked(
+      `${to} has no whole copy of the store and the registry; the old state is intact in ${stateDirectory(from)}`,
+    );
+  }
+}
+
 /** The steps after the switch, each of which a rerun may find done. */
 function finish(
   context: MoveContext,
@@ -374,9 +424,9 @@ function finish(
   }
   recordEarlierRoot(to, from);
   wrote("state");
-  for (const copy of copies.filter((file) => !existsSync(file.to))) {
+  for (const copy of copies.filter((file) => !existsSync(file.to) && existsSync(file.from))) {
     mkdirSync(dirname(copy.to), { recursive: true });
-    copyFileSync(copy.from, copy.to);
+    writeDurable(copy.to, readFileSync(copy.from), { mode: 0o644 });
   }
   // An earlier move away from `to` can have ended before it removed its plan.
   rmSync(workspaceMoveFile(layoutPaths(to)), { force: true });
@@ -394,12 +444,12 @@ function finish(
   const retired = join(old.varDir, plan.retired);
   const state = stateDirectory(retired);
   mkdirSync(state, { mode: 0o700, recursive: true });
-  // As in the archive of a workspace whose projects moved: its sessions are elsewhere now.
-  rmSync(old.registryFile, { force: true });
   for (const name of readdirSync(old.varDir)) {
+    // No command finds the sessions there: they are elsewhere now.
+    const kept = join(state, name === basename(old.registryFile) ? "registry.old.json" : name);
     // A command that ran since the interruption can have made a folder again.
-    if (!stays(from, name) && !exists(join(state, name))) {
-      renameSync(join(old.varDir, name), join(state, name));
+    if (!stays(from, name) && !exists(kept)) {
+      renameSync(join(old.varDir, name), kept);
     }
   }
   wrote("old state");
@@ -481,11 +531,28 @@ export async function moveWorkspace(
         reasonLine(`finish it first: workspace move ${pending.to}`),
       );
     }
+    // Sessions and the runner can have started since, at the root that had the configuration then.
+    const used = [from, to].filter((each) => {
+      const paths = layoutPaths(each);
+      return exists(paths.configFile) && exists(storePath(paths));
+    });
+    for (const each of used) {
+      // eslint-disable-next-line no-await-in-loop -- the first refusal ends the search
+      await checkIdle({ ...context, layout: loadLayout(each) });
+    }
     const old = layoutPaths(from);
-    const complete = () => finish(context, from, pending, true, wrote);
-    return exists(old.configFile)
-      ? withUnchangedConfig(old, readFileSync(old.configFile), complete)
-      : complete();
+    const complete = () => {
+      checkCopy(from, pending);
+      return finish(context, from, pending, true, wrote);
+    };
+    const unchanged = () =>
+      exists(old.configFile)
+        ? withUnchangedConfig(old, readFileSync(old.configFile), complete)
+        : complete();
+    return used.reduce<() => WorkspaceMoveOutput>(
+      (operation, each) => () => whileReplaceable({ env, ...ports.launch }, each, operation),
+      unchanged,
+    )();
   }
 
   const before = readFileSync(layout.configFile);
@@ -531,7 +598,16 @@ export async function moveWorkspace(
               .clock()
               .toISOString()
               .replace(/[-:]|\.\d+/gu, "");
-            const plan: Plan = { config, copies, kit, retired: `retired-${stamp}`, schema: 1, to };
+            const plan: Plan = {
+              config,
+              copies,
+              head: store.head(),
+              kit,
+              registry: exists(layout.registryFile),
+              retired: `retired-${stamp}`,
+              schema: 1,
+              to,
+            };
             writeJsonDurable(workspaceMoveFile(layout), plan);
             wrote("switch");
             return finish(context, from, plan, false, wrote);

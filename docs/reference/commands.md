@@ -476,7 +476,13 @@ It commits nothing, and prints what to commit and which lines `.gitignore` at PA
 `.git/info/exclude` of that clone has them.
 
 The old workspace works unchanged until PATH has a verified copy of the state. A move that stopped part way finishes
-when repeated, from the old root or the checkout of any project. From that copy on, the old store refuses each write with `move-pending` until then. The JSON is `{schema, from,
+when repeated, from the old root or the checkout of any project. From that copy on, the old store refuses each write with
+`move-pending` until then.
+
+A repeat needs stopped sessions too. It touches the old state only when PATH still has the whole store and the registry,
+else it is refused with `move-blocked`: copy `coordination/` and `registry.json` there again from the old state folder.
+
+The JSON is `{schema, from,
 workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, commit, next,
 resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null.
 
@@ -488,7 +494,7 @@ resumed}`, where `project` is the one at the old folder and `kit` the version th
 | `project-root-conflict`            | PATH is a workspace, a project of another one, or where another one is moving.                                              |
 | `checkout-not-primary`             | PATH is a linked worktree.                                                                                                  |
 | `state-not-ignored`                | PATH is a project whose `.gitignore` lacks a line, which the reason has.                                                    |
-| `path-conflict`                    | The state folder at PATH has an entry that the workspace brings, or a copy of instructions cannot be written.               |
+| `path-conflict`                    | The state folder at PATH has an entry that the workspace brings, or instructions cannot be copied there.                    |
 | `kit-missing`                      | `package.json` names Delivery Kit without Coordination Kit, which it needs.                                                 |
 | `instructions-conflict`            | Another instructions file is where one would be copied.                                                                     |
 | `move-pending`                     | This move, or a [move of projects](#projects-of-another-workspace), is unfinished; the reason has its command.              |
