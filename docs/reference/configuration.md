@@ -318,7 +318,8 @@ Codex's own question about an update is always off in the kit's sessions, becaus
 `searchPath` lists absolute folders in which the kit looks for the harnesses and its other commands, such as `tmux` and
 `gh`. It looks there first, then on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
 on macOS `/opt/homebrew/bin`. Set it only for a harness that is in none of these. The programs that the kit starts
-inherit the same `PATH`.
+inherit the same `PATH`. A launcher script in place of a harness must end with `exec`, because the kit sends keys only to
+a pane whose foreground program is the harness.
 
 `trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
 [`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder
