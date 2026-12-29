@@ -121,11 +121,14 @@ describe("the work of a project", () => {
     expect(ada.delivery).toEqual({
       ci: "success",
       deployment: "success",
+      gateFailed: false,
       mode: "scheduled",
       next: "2026-12-26T00:00:00Z",
       pushed: "a".repeat(40),
       state: "enabled",
     });
+    const failed = read(checkout, main, [{ ...delivered(shas[0]!), gateFailed: true }]);
+    expect(failed.ada.delivery).toMatchObject({ gateFailed: true });
     expect(read(checkout, main, null).ada).toMatchObject({ live: null, shipsNext: null });
     // The deployed commit can be missing in the checkout.
     const missing = read(checkout, main, [delivered("b".repeat(40))]);

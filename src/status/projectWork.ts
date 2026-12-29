@@ -10,6 +10,7 @@ export interface ProjectDelivery {
   readonly deliveryMode: string | null;
   readonly desiredState: string | null;
   readonly nextDelivery: string | null;
+  readonly gateFailed?: true;
   readonly outcome?: {
     readonly ci: unknown;
     readonly deployment: unknown;
@@ -62,6 +63,8 @@ export interface ProjectWork {
     readonly mode: string | null;
     readonly state: string | null;
     readonly next: string | null;
+    /** Whether the gate failed for the local HEAD, which then does not ship. */
+    readonly gateFailed: boolean;
     readonly pushed: string | null;
     readonly ci: unknown;
     readonly deployment: unknown;
@@ -164,10 +167,11 @@ function deliveryOf(delivery: ProjectDelivery | undefined): ProjectWork["deliver
   if (delivery === undefined) {
     return null;
   }
-  const { deliveryMode, desiredState, nextDelivery, outcome } = delivery;
+  const { deliveryMode, desiredState, gateFailed = false, nextDelivery, outcome } = delivery;
   return {
     ci: outcome?.ci ?? null,
     deployment: outcome?.deployment ?? null,
+    gateFailed,
     mode: deliveryMode,
     next: nextDelivery,
     pushed: outcome?.pushSha ?? null,

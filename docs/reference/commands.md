@@ -699,7 +699,7 @@ runner            {status: running | not running | not configured | unavailable,
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
                   reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?, archived?}]
 work              [{project, live: {commit, tag, at}, notLive, shipsNext, delivery: {mode, state, next, pushed, ci,
-                  deployment}, branches, items: [{id, title, milestone, blocked, session}]}]
+                  deployment, gateFailed}, branches, items: [{id, title, milestone, blocked, session}]}]
 rolesWithoutSession
                   the roles of the report that have no session
 next              the commands that are left to run
@@ -719,7 +719,8 @@ instructions      the command that prints how to report this
   session it was sent to with `--harness`, else null.
 - `live` is what Delivery Kit deployed last, else the newest tag on the default branch, and `shipsNext` has the
   subjects of the commits after it. Those that Delivery Kit pushed already are in `notLive` instead: their deployment runs,
-  failed or was skipped, as for a change of the documentation only. `delivery` is null for a project without Delivery Kit. `branches` lists the
+  failed or was skipped, as for a change of the documentation only. `delivery` is null for a project without Delivery Kit. Its `gateFailed`
+  tells that the gate failed for the local HEAD, which then does not ship. `branches` lists the
   local branches with their own commits or worktree. Git is read without a fetch.
 - `group` is `{state: verified | unverified | none | unsupported, directory, reason?}`, the
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`

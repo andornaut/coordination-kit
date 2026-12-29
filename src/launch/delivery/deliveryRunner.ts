@@ -464,6 +464,8 @@ export interface ProjectDelivery {
   desiredState: "enabled" | "paused" | null;
   /** The next scheduled delivery, or null without one. */
   nextDelivery: string | null;
+  /** The gate failed for the local HEAD, so nothing ships until it changes or is gated again. */
+  gateFailed?: true;
   outcome?: NonNullable<ReturnType<typeof deliveryOutcome>>;
 }
 
@@ -542,7 +544,8 @@ function describeDelivery(status: unknown): DeliveryObservation {
       if (!isRecord(entry) || typeof entry.projectId !== "string") {
         throw new Error("Delivery Kit status did not describe a project");
       }
-      const { control, delivery, deliveryMode, nextDelivery, projectId } = entry as Json;
+      const { control, delivery, deliveryMode, headSkipped, nextDelivery, projectId } =
+        entry as Json;
       const desired = isRecord(control) && isRecord(control.desired) ? control.desired.state : null;
       const outcome = deliveryOutcome(delivery);
       return {
@@ -551,6 +554,7 @@ function describeDelivery(status: unknown): DeliveryObservation {
           deliveryMode === "scheduled" || deliveryMode === "one-off" ? deliveryMode : null,
         desiredState: desired === "enabled" || desired === "paused" ? desired : null,
         nextDelivery: typeof nextDelivery === "string" ? nextDelivery : null,
+        ...(headSkipped === "gate-failed" ? { gateFailed: true } : {}),
         ...(outcome ? { outcome } : {}),
       };
     }),

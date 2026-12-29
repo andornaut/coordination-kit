@@ -104,6 +104,11 @@ function workLines(work: ProjectWork, find: SessionLookup): string[] {
         ]),
     ...shown((shipsNext ?? []).map((subject) => `      ${oneLine(subject)}`)),
     ...(delivery?.next == null ? [] : [`    Next delivery: ${delivery.next}`]),
+    ...(delivery?.gateFailed === true
+      ? [
+          "    The gate failed for the local HEAD: merge a fix, or gate it again with delivery-kit delivery ship",
+        ]
+      : []),
     ...(delivery?.state === "paused" ? ["    Delivery is paused"] : []),
     ...(branches === null ? ["    Branches: unknown"] : []),
     ...shown(

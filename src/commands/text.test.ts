@@ -41,8 +41,8 @@ describe("text output", () => {
     const sent = await coordinator(...send);
     const id = UUID.exec(sent)![0];
     const delivery =
-      `Delivery: waits, because no session of ${TECH_ADDRESS} runs; ` +
-      "the next one that starts sees it\n";
+      `Delivery: waits, because no session of ${TECH_ADDRESS} runs or has connected yet; ` +
+      "the next one that does sees it\n";
     expect(sent).toBe(`Sent message ${id} to ${TECH_ADDRESS}\n${delivery}`);
     expect(await coordinator(...send)).toBe(
       `Already sent message ${id} to ${TECH_ADDRESS}\n${delivery}`,

@@ -579,6 +579,7 @@ describe("status", () => {
           delivery: {
             ci: null,
             deployment: "skipped",
+            gateFailed: false,
             mode: "scheduled",
             next: "2026-12-26T00:00:00Z",
             pushed: null,
@@ -604,6 +605,7 @@ describe("status", () => {
           delivery: {
             ci: "timeout",
             deployment: "failure",
+            gateFailed: true,
             mode: "one-off",
             next: null,
             pushed: "d".repeat(40),
@@ -643,6 +645,7 @@ describe("status", () => {
       "    Item sample-kit:sk-0004 (progress unknown)",
       "- eve: what is live is unknown",
       "    Last push dddddddddddd: CI timeout, deployment failure",
+      "    The gate failed for the local HEAD: merge a fix, or gate it again with delivery-kit delivery ship",
       "    Branches: unknown",
       "    Items: unknown",
       "error: delivery-kit: no answer (delivery-unavailable)",
