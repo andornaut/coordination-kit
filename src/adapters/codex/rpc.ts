@@ -8,6 +8,7 @@ import { createConnection, type Socket } from "node:net";
 import { performance } from "node:perf_hooks";
 
 import { isRecord } from "../../core/validate.ts";
+import { socketTarget } from "../shared/endpoints.ts";
 import { acceptKey, decodeFrames, encodeFrame, MessageAssembler, OPCODE } from "./websocket.ts";
 
 /** Each socket wait is bounded as well as the whole exchange. */
@@ -240,7 +241,7 @@ class Connection implements RpcClient {
 
 /** Connect, upgrade and initialize within `deadline` (a performance.now() value). */
 export async function connectControl(deadline: number, socketPath: string): Promise<RpcClient> {
-  const socket = createConnection({ path: socketPath });
+  const socket = createConnection({ path: socketTarget(socketPath) });
   const connection = new Connection(deadline, socket);
   try {
     const timeout = Math.max(0, Math.min(STEP_MS, deadline - performance.now()));

@@ -104,6 +104,7 @@ async function startSession(
     check.sessions.find((session) => session.name === name),
     entry,
     fresh,
+    context.sessionList.codexControlSocket,
   );
   if ("reason" in decision) {
     return { ...label, state: "blocked", reason: decision.reason };

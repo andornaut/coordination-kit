@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -256,6 +256,29 @@ describe("session check", () => {
     const path = await socket();
     expect(await tech(path)).toMatchObject(unavailable(path));
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), path);
+  });
+
+  it("says that the path of the control socket is too long only when that of its target is", async () => {
+    const input = registry([
+      { conversation: CODEX_TECH, address: `${GAME}/tech`, harness: "codex" },
+    ]);
+    const scratch = scratchDirectory("session-check-long-");
+    const long = join(scratch, "x".repeat(120));
+    mkdirSync(long);
+    const target = join(long, "control.sock");
+    writeFileSync(target, "");
+    const short = join(scratch, "control.sock");
+    writeFileSync(short, "");
+    const link = join(long, "link.sock");
+    symlinkSync(short, link);
+    const message = async (path: string) => {
+      const found = await check({ CODEX_CONTROL_SOCKET: path }, input, [`${GAME}/tech`]);
+      return found.problems.map((problem) => problem.message);
+    };
+    expect(await message(target)).toEqual([
+      expect.stringMatching(/control\.sock has \d+ bytes, .* shorter path$/u),
+    ]);
+    expect(await message(link)).toEqual(["the Codex control socket does not answer"]);
   });
 
   it("reports a Vibe conversation as missing until Vibe saved it", async () => {

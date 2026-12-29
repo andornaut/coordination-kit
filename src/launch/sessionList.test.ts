@@ -13,13 +13,15 @@ import {
 import { coordinationKit, type FixtureRole, role } from "./testing/coordinationKit.ts";
 import { id } from "./testing/workspace.ts";
 
+const SOCKET = "/run/codex.sock";
+
 /**
  * Three sessions of ada/tech share one directory, and games is the role of the root's own project.
  */
 const fixture = () => ({
   revision: 7,
   root: "/games",
-  codexControlSocket: "/run/codex.sock",
+  codexControlSocket: SOCKET,
   projectInstructions: { ada: "/ada/docs/roles/ada.md" },
   roles: [
     role("games", { cwd: "/games" }, { harness: "claude", conversation: id(1) }),
@@ -107,7 +109,7 @@ test("a session launches only when the session check knows its conversation", ()
     ...fields,
   });
   const decide = (fields: Partial<SessionCheckEntry>, fresh = false) =>
-    launchDecision(facts(fields), entry("ada-tech"), fresh);
+    launchDecision(facts(fields), entry("ada-tech"), fresh, SOCKET);
   assert.deepEqual(decide({}), { create: false });
   assert.deepEqual(decide({ exists: false }), { create: true });
   assert.deepEqual(decide({}, true), { create: true });
@@ -115,11 +117,11 @@ test("a session launches only when the session check knows its conversation", ()
     assert.match((decision as { reason: string }).reason, reason);
   refused(decide({ exists: null }), /exists is unknown/);
   refused(decide({ conversation: id(5) }), /does not list the session/);
-  refused(launchDecision(undefined, entry("ada-tech"), false), /does not list the session/);
+  refused(launchDecision(undefined, entry("ada-tech"), false, SOCKET), /does not list the session/);
   const codex = entry("ada-tech-3");
   const codexFacts = { harness: codex.harness, conversation: codex.conversation };
   const decideCodex = (fields: Partial<SessionCheckEntry>) =>
-    launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true);
+    launchDecision(facts({ ...codexFacts, socket: true, ...fields }), codex, true, SOCKET);
   assert.deepEqual(decideCodex({}), { create: false });
   refused(decideCodex({ socket: false }), /control socket does not answer/);
   refused(
@@ -129,7 +131,7 @@ test("a session launches only when the session check knows its conversation", ()
   // Where Vibe saves its conversations cannot be read.
   const vibe = { ...codex, harness: "vibe" as const };
   assert.deepEqual(
-    launchDecision(facts({ ...codexFacts, harness: "vibe", exists: null }), vibe, false),
+    launchDecision(facts({ ...codexFacts, harness: "vibe", exists: null }), vibe, false, SOCKET),
     { create: false },
   );
 });

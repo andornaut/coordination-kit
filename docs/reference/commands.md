@@ -907,7 +907,9 @@ Wakes, `session list` and `status` use `$CODEX_CONTROL_SOCKET` when it is set, e
 `$HOME/.codex/app-server-control/app-server-control.sock`. A set `CODEX_CONTROL_SOCKET` that is
 not a nonempty absolute path, or a relative `HOME` without it, never falls back to the default:
 `session list` refuses with `codex-control-socket-invalid` when it would report the socket, and
-`status` reports `codex-socket-unavailable`.
+`status` reports `codex-socket-unavailable`. When the path is a link, as Codex makes for a path that is too long
+for a socket, the kit connects to its target. A target of more than 107 bytes (103 on macOS) cannot be
+connected to, which `status` and `session start` give as the reason.
 
 ## Run sessions
 

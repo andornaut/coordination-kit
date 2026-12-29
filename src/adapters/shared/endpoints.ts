@@ -1,4 +1,5 @@
 // Endpoint selection is separate from socket availability, authentication and readiness.
+import { realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 interface CodexControlSocketEndpoint {
@@ -51,4 +52,29 @@ export function resolveCodexControlSocket({
     throw new ControlSocketPathError("managed");
   }
   return endpoint("managed", join(env.HOME, ".codex/app-server-control/app-server-control.sock"));
+}
+
+/** The most bytes that the platform takes as the path of a socket. */
+const SOCKET_PATH_LIMIT = process.platform === "darwin" ? 103 : 107;
+
+/**
+ * The path to connect to for the control socket PATH. Codex leaves a link at a path that is too long
+ * for a socket, to a shorter one.
+ */
+export function socketTarget(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Why the control socket PATH, which did not answer, does not. */
+export function unansweredSocket(path: string): string {
+  const target = socketTarget(path);
+  const bytes = Buffer.byteLength(target);
+  return bytes > SOCKET_PATH_LIMIT
+    ? `the Codex control socket path ${target} has ${bytes} bytes, more than the ` +
+        `${SOCKET_PATH_LIMIT} that this platform allows. Set CODEX_CONTROL_SOCKET to a shorter path`
+    : "the Codex control socket does not answer";
 }

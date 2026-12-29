@@ -1,4 +1,5 @@
 // Look up sessions and roles in a session list, and decide what a session check allows.
+import { unansweredSocket } from "../adapters/shared/endpoints.ts";
 import { isOneOff, sessionArgs, unknownAddress, unknownSession } from "../core/address.ts";
 import type {
   RoleEntry,
@@ -115,18 +116,21 @@ export function workOf({ sessions }: SessionCheckReport, name: string): Work {
 
 /**
  * How a session launches by its ENTRY of the session check: whether to create its conversation, or
- * why it cannot launch. FRESH is whether `start` chose the conversation just now.
+ * why it cannot launch. FRESH is whether `start` chose the conversation just now, and SOCKET the path
+ * of the Codex control socket.
  */
 export function launchDecision(
   entry: SessionCheckEntry | undefined,
   { address, conversation, harness }: SessionEntry,
   fresh: boolean,
+  socket: string,
 ): { create: boolean } | { reason: string } {
   if (entry?.conversation !== conversation || entry.harness !== harness) {
     return { reason: "The session check does not list the session" };
   }
   if (entry.socket === false) {
-    return { reason: "The Codex control socket does not answer" };
+    const reason = unansweredSocket(socket);
+    return { reason: `${reason[0]!.toUpperCase()}${reason.slice(1)}` };
   }
   if (harness === "codex" && entry.exists === false) {
     return {

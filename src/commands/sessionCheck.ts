@@ -3,7 +3,11 @@
 // that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { readConnection } from "../adapters/shared/connection.ts";
-import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import {
+  ControlSocketPathError,
+  resolveCodexControlSocket,
+  unansweredSocket,
+} from "../adapters/shared/endpoints.ts";
 import { connectionPath } from "../adapters/shared/wakeFile.ts";
 import { vibeExists } from "../adapters/vibe/session.ts";
 import { sessionArgs, sessionLabel } from "../core/address.ts";
@@ -121,7 +125,7 @@ export async function sessionChecks(
       const path = socketPath(env);
       problems.push({
         code: "codex-socket-unavailable",
-        message: "the Codex control socket does not answer",
+        message: unansweredSocket(path),
         subject: path,
       });
     }
