@@ -601,7 +601,14 @@ describe("status", () => {
         {
           project: "eve",
           branches: null,
-          delivery: null,
+          delivery: {
+            ci: "timeout",
+            deployment: "failure",
+            mode: "one-off",
+            next: null,
+            pushed: "d".repeat(40),
+            state: null,
+          },
           items: null,
           live: null,
           notLive: null,
@@ -635,6 +642,7 @@ describe("status", () => {
       `    Item sample-kit:sk-0002 (in-progress, blocked, ${KIT}): Faster`,
       "    Item sample-kit:sk-0004 (progress unknown)",
       "- eve: what is live is unknown",
+      "    Last push dddddddddddd: CI timeout, deployment failure",
       "    Branches: unknown",
       "    Items: unknown",
       "error: delivery-kit: no answer (delivery-unavailable)",

@@ -76,12 +76,23 @@ function liveText({ live }: ProjectWork): string {
     : `live ${words(live.tag ?? live.commit.slice(0, 12), live.at)}`;
 }
 
+/** What failed after the last push, which Delivery Kit's own `status` describes. */
+function failedPush({ delivery }: ProjectWork): string[] {
+  const { ci, deployment, pushed } = delivery ?? {};
+  const failed = words(
+    (ci === "failure" || ci === "timeout" || ci === "unauthenticated") && `CI ${ci}`,
+    deployment === "failure" && "deployment failure",
+  );
+  return failed === "" ? [] : [`    Last push ${pushed?.slice(0, 12)}: ${failed}`];
+}
+
 /** The work of a project, which says so when there is nothing or when it is unknown. */
 function workLines(work: ProjectWork, find: SessionLookup): string[] {
   const { branches, delivery, items, notLive, project, shipsNext } = work;
   const skipped = delivery?.deployment === "skipped" && "deployment skipped";
   return [
     `- ${project}: ${liveText(work)}`,
+    ...failedPush(work),
     ...(notLive === null || notLive.length === 0
       ? []
       : [`    Pushed, not live: ${words(counted(notLive.length, "commit"), skipped)}`]),
