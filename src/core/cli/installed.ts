@@ -1,5 +1,5 @@
 // The copy of the kit that a root pins in its `node_modules`, or the command that it uses instead.
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { INSTALL_COMMAND, kitCommandFile, usesCommand } from "../../../extensions/pi-roam/root.ts";
 import { readJsonIfExists } from "../files/durable.ts";
@@ -30,11 +30,17 @@ export function installedCopy(root: string): InstalledCopy | undefined {
 }
 
 /**
- * The file of the user's `coordination-kit` command on `path`, or undefined without one. The entry point has
- * already put the folders of `searchPath` and the usual ones on the PATH of this process.
+ * The file of the user's `coordination-kit` command: the one that this process was called by, else the first on
+ * `path`, or undefined without one. The kit prints the command by its path, and a shell can find another one
+ * first. The entry point has already put the folders of `searchPath` and the usual ones on PATH.
  */
-export const userCommand = (path = ""): string | undefined =>
-  kitCommandFile(path.split(":")) ?? undefined;
+export function userCommand(path = ""): string | undefined {
+  const called = process.argv[1] ?? "";
+  return (
+    (kitCommandFile([dirname(called)]) === called ? called : kitCommandFile(path.split(":"))) ??
+    undefined
+  );
+}
 
 /** What else can be wrong with a file of `root` that this kit cannot read, when no pin fits the two. */
 export const outdatedCommand = (root: string): readonly string[] =>

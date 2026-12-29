@@ -265,6 +265,16 @@ describe("pinned entry", () => {
     expect(initialized.code, initialized.stderr).toBe(0);
     expect(initialized.stdout).toContain(` ${command} --workspace ${root} check\n`);
     expect(readFileSync(join(root, "package.json"), "utf8")).toBe(manifest);
+
+    // The path that the kit prints runs that command, also from a shell that finds another one first.
+    const other = install(join(ws.root, "other"), '{"type":"module","version":"0.49.3"}', own);
+    mkdirSync(join(ws.root, "other/bin"));
+    symlinkSync(other, join(ws.root, "other/bin/coordination-kit"));
+    const shell = { ...env, PATH: `${join(ws.root, "other/bin")}:${env.PATH}` };
+    expect((await run(root, shell, ["check"])).stderr).toContain("0.49.3 is older than");
+    const checked = await run(root, shell, ["init"], command);
+    expect(checked).toMatchObject({ code: 0 });
+    expect(checked.stdout).toContain(` ${command} --workspace ${root} check\n`);
   });
 
   it("hands over once, with the workspace that it found, and not in the environment", async () => {
