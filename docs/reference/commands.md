@@ -266,17 +266,17 @@ the pipe early, as `head` does, is no failure.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                            | Cause                                                                |
-| ----------------------------------------------- | -------------------------------------------------------------------- |
-| `journal-busy`                                  | The store is locked by another writer.                               |
-| `work-sync-busy`, `work-local-changed`          | Another sync of the workspace runs, or work was recorded during one. |
-| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.          |
-| `project-git-failed`                            | Git could not read a project's checkout; `reason` names the failure. |
-| `config-conflict`                               | `coordination-kit.json` changed during a command that changes it.    |
-| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                      |
-| `work-remote-unreachable`                       | `work sync` could not reach the remote.                              |
-| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.             |
-| `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.      |
+| Code                                            | Cause                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------- |
+| `journal-busy`                                  | The store is locked by another writer.                                      |
+| `work-sync-busy`, `work-local-changed`          | Another sync of the workspace runs, or work changed during a sync or close. |
+| `registry-unavailable`, `registry-conflict`     | The registry cannot be read, or changed during the command.                 |
+| `project-git-failed`                            | Git could not read a project's checkout; `reason` names the failure.        |
+| `config-conflict`                               | `coordination-kit.json` changed during a command that changes it.           |
+| `forge-cli-unavailable`, `forge-request-failed` | The forge CLI is missing or its request failed.                             |
+| `work-remote-unreachable`                       | `work sync` could not reach the remote.                                     |
+| `work-push-unconfirmed`                         | The journal branch kept moving while `work sync` pushed.                    |
+| `status-incomplete`                             | A source of `work list` was unavailable; the report is partial.             |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` names that fixed filename and the action),
@@ -2012,6 +2012,10 @@ When a run failed or was cancelled without a deciding later commit, or still run
 wait, the item stays open and the command exits 1. In the JSON, `commit` is then the released
 commit, `ci` is `{sha, state, runs}` with the commit whose runs were read, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
+
+After the wait the command reads the work file again. With another status, or another commit that set `done`, it refuses with
+the transient `work-local-changed`, and a repeat closes the item as the file then says. It does not fetch the default
+branch, so it sees a change only once that is on the branch in the checkout.
 
 The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.
 `next` is then the Git command that removes the item's worktree and branch, or null when the item has no

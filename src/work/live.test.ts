@@ -846,6 +846,26 @@ describe("work commands", () => {
 });
 
 describe("work resolution failures", () => {
+  it.each([
+    ["is cancelled", ["cancelled"]],
+    ["is done anew by another commit", ["approved", "done"]],
+  ])("refuses a close whose item %s during the CI wait", async (_what, statuses) => {
+    const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "First", "done") } });
+    const context = live(fixture, IDS.kit);
+    const item = itemOf(context, KIT, "sk-0001");
+    const closing = workClose(context, item, () => {
+      for (const status of statuses) {
+        commit(fixture.kit, status, {
+          "docs/work/sk-0001.md": workFile("sk-0001", "First", status),
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    await expect(closing).rejects.toMatchObject({ code: "work-local-changed" });
+    const { record } = await workClose(context, item, NO_CI);
+    expect(record.finishedStatus).toBe(statuses.at(-1));
+  });
+
   it("refuses unexpected ancestry failures instead of giving push advice", async () => {
     const fixture = kitFixture();
     commit(fixture.kit, "Finish sk-0001", {

@@ -752,7 +752,8 @@ interface UnverifiedOutput extends Pick<
  * its commit is pushed and every CI run that `ci` reports on it after its wait passed, else the
  * item stays open and the result reports the runs under `ci`; `ci` reports nothing for a project
  * without a forge. In a project that sets `review` it also needs its review; see `requireReview`.
- * The finish records the released commit, and is refused when the review no longer covers it after the wait.
+ * The finish records the released commit, and is refused when the work file has another status or `done` commit
+ * after the wait, or the review no longer covers it.
  * A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
@@ -813,6 +814,15 @@ export async function workClose(
   const author = authorAt(context, at);
   const closed = withWorkWrite(context, (store) => {
     // A review or a commit may have come in during the CI wait.
+    if (
+      readMainWorkFile(context.git, at.project, at.ref.id)?.status !== status ||
+      (done !== null && doneCommit(context.git, at.project, at.file.path) !== done)
+    ) {
+      throw new ReasonedStoreError(
+        "work-local-changed",
+        "the work file on the default branch changed during the close; run it again",
+      );
+    }
     if (review(store).commit !== commit) {
       throw new ReasonedStoreError(
         "review-required",
