@@ -12,8 +12,11 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
+import { runningClient } from "../../adapters/claude/testFixture.ts";
+import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
 import { validateConfig } from "../../core/configuration/config.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import { WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
 import type { Json } from "../../core/validate.ts";
@@ -96,4 +99,64 @@ it("init and project add refuse unknown ownership without creating or replacing 
   }
   expect(existsSync(join(checkout, "coordination-kit.json"))).toBe(false);
   expect(readFileSync(join(root, "coordination-kit.json"))).toEqual(before);
+});
+
+it("has the configured coordinator administer a workspace whose folder is no project", async () => {
+  const base = realpathSync(scratchDirectory("ck-coordinator-"));
+  const root = join(base, "root");
+  const [shop, kit, extra] = ["shop", "kit", "extra"].map((name) => join(base, name));
+  [root, shop!, kit!, extra!].forEach(repository);
+  const as =
+    (session?: string) =>
+    (...argv: string[]) =>
+      runCli(root, { CLAUDE_CODE_SESSION_ID: session, HOME: base, PATH: process.env.PATH }, [
+        "--workspace",
+        root,
+        "--format=json",
+        ...argv,
+      ]);
+  const ok = async (run: ReturnType<typeof runCli>) => {
+    const { code, err, json } = await run;
+    expect(code, err).toBe(EXIT_OK);
+    return json!;
+  };
+  const operator = as();
+  const build = as("00000000-0000-4000-8000-000000000001");
+  const review = as("00000000-0000-4000-8000-000000000002");
+  const other = as("00000000-0000-4000-8000-000000000003");
+  await ok(operator("init", "--project", "root"));
+  await ok(operator("project", "add", shop!, "--role", "build", "--role", "review"));
+  await ok(operator("project", "add", kit!));
+  const file = join(root, "coordination-kit.json");
+  writeFileSync(
+    file,
+    JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), coordinator: "shop" }),
+  );
+  await ok(operator("project", "remove", "root"));
+  await ok(build("session", "join", "shop/build"));
+  await ok(review("session", "join", "shop/review"));
+  await ok(other("session", "join", "kit"));
+
+  expect(await other("project", "add", extra!)).toMatchObject({
+    code: EXIT_REFUSED,
+    err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of shop"}\n',
+  });
+  await ok(review("project", "add", extra!));
+  const layout = loadLayout(root);
+  expect(Object.keys(layout.config.projects)).toEqual(["shop", "kit", "extra"]);
+
+  // A folder in place of the wake file fails each wake.
+  await runningClient(layout, "kit");
+  mkdirSync(wakeFilePath(layout, "kit"), { recursive: true });
+  for (let n = 0; n < 3; n++) {
+    // eslint-disable-next-line no-await-in-loop
+    const sent = await ok(review("msg", "send", "--to", "kit", "--body", `Hello ${n}.`));
+    expect(sent.wake).toMatchObject({ status: "failed" });
+  }
+  expect((await ok(build("msg", "list"))).messages).toMatchObject([
+    {
+      body: expect.stringContaining("Wakes for kit keep failing: 3 refused or failed"),
+      from: "coordination-kit/watchdog",
+    },
+  ]);
 });
