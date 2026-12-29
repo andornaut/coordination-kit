@@ -112,7 +112,7 @@ workspace, only step 4 is left.
    Each workspace must have its pinned kit installed in its own `node_modules`, which the plugin runs for that
    workspace, or use [the user's command](../reference/configuration.md#the-kit-that-runs). The plugin looks for that
    one where the kit does: in [`searchPath`](../reference/configuration.md#user-configuration), on the server's `PATH` and in the usual
-   folders. Agents need it on the `PATH` of their shell. Pi Roam loads only one copy: if an earlier folder installation
+   folders, and names it to agents by its path. Pi Roam loads only one copy: if an earlier folder installation
    exists, remove it with `pi-roam plugin remove FOLDER` before installing the tagged source.
 
    To move to a new tag, remove the old source and install the new one. Pi Roam keys a source without its ref,

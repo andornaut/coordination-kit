@@ -357,9 +357,14 @@ function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
     },
   );
   for (const [path, copy] of copies) {
+    // One that cannot be read ends the move here, before its first change.
+    if (!statSync(path).isFile()) {
+      throw new ReasonedStoreError("path-conflict", reasonLine(`${path} is no file`));
+    }
+    const text = readFileSync(path);
     if (!existsSync(copy)) {
       checkCreatable(to, copy);
-    } else if (!statSync(copy).isFile() || !readFileSync(copy).equals(readFileSync(path))) {
+    } else if (!statSync(copy).isFile() || !readFileSync(copy).equals(text)) {
       throw new ReasonedStoreError(
         "instructions-conflict",
         reasonLine(`${copy} differs from ${path}: make them the same first`),

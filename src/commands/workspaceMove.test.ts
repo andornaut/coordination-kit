@@ -622,6 +622,13 @@ it("refuses without a change", async () => {
   await refused(join(shop, "inside"), `is inside the repository ${shop}`);
   await refused(join(base, "linked"), "checkout-not-primary");
 
+  const instructions = join(old, "docs/roles/build.md");
+  const kept = readFileSync(instructions, "utf8");
+  rmSync(instructions);
+  mkdirSync(instructions);
+  await refused(join(base, "elsewhere"), `path-conflict: ${instructions} is no file`);
+  rmSync(instructions, { recursive: true });
+  write(instructions, kept);
   write(join(shop, "docs/roles/build.md"), "# Another\n");
   await refused(shop, "instructions-conflict");
   rmSync(join(shop, "docs/roles"), { recursive: true });
