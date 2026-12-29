@@ -240,7 +240,7 @@ export function closeText(result: Awaited<ReturnType<typeof workClose>> & Synced
   const where =
     ci.sha === commit
       ? `its released commit ${released}`
-      : `the later commit ${short(ci.sha)}, as its released commit ${released} has no complete CI result,`;
+      : `the later commit ${short(ci.sha)}, as its released commit ${released} has no passing CI run,`;
   // Nothing was closed: the runs that did not pass are the causes.
   return withCauses(
     [...syncLines(sync), ...nextLine(`${next}, once CI passes`)],

@@ -275,7 +275,7 @@ describe("text output", () => {
     ["a".repeat(40), `its released commit ${"a".repeat(12)}`],
     [
       "b".repeat(40),
-      `the later commit ${"b".repeat(12)}, as its released commit ${"a".repeat(12)} has no complete CI result,`,
+      `the later commit ${"b".repeat(12)}, as its released commit ${"a".repeat(12)} has no passing CI run,`,
     ],
   ])("names the commit whose CI keeps an item open: %s", (sha, where) => {
     const result = {

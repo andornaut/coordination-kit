@@ -1906,14 +1906,13 @@ when both of these hold, before and after the CI wait:
 While a run is still running, the command reads the forge every 30 seconds for up to `--ci-timeout`,
 a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.
 
-- A commit has a complete result when it has runs and none was cancelled, or when one failed. A
-  commit with a run in progress is waited for, also when another run was cancelled.
-- When the released commit has no complete result, as when a push of several commits ran CI only on its
-  last one or a newer push cancelled its runs, the first of the next 20 commits on the remote's
-  default branch that has one or still runs decides. A Git failure listing those commits is the
+- A commit with a run in progress is waited for, also when another run was cancelled.
+- When the released commit did not pass, as when a push of several commits ran CI only on its last one, a
+  newer push cancelled its runs or a run failed, the first of the next 20 commits on the remote's
+  default branch that passed or still runs decides. A Git failure listing those commits is the
   transient `project-git-failed`.
-- When runs were cancelled and no later commit decides, the item stays open until the runs are rerun
-  or a later commit passes.
+- When runs failed or were cancelled and no later commit decides, the item stays open until the runs are
+  rerun or a later commit passes.
 - When none of them has runs, the item stays pending until 120 seconds of the wait have passed, so
   the forge can register its runs, and then passes. With `--ci-timeout 0` it passes at once, and with
   a timeout under `2m` it stays pending.
@@ -1921,9 +1920,9 @@ a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.
   `forge-request-failed`, whose `reason` says to check that `gh` is logged in and can read the
   repository.
 
-When a run failed, was cancelled without a deciding later commit, or still runs at the end of the
+When a run failed or was cancelled without a deciding later commit, or still runs at the end of the
 wait, the item stays open and the command exits 1. In the JSON, `commit` is then the released
-commit, `ci` is `{sha, state, runs}` with the commit whose runs decided, `failed`, `cancelled` or
+commit, `ci` is `{sha, state, runs}` with the commit whose runs were read, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
 The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.

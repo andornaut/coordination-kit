@@ -9,8 +9,8 @@ proposed item without editing the file.
 
 An item is done when it is released: with a remote, the commit that set its work file to `done` is on
 the remote's default branch, and every [CI](../reference/configuration.md#ci) run in the deciding
-result passed. When that commit has no runs or cancelled ones, the first later commit with a
-complete result decides. Without a later result, a commit with no runs can pass after the forge's
+result passed. When that commit has no runs, or failed or cancelled ones, the first later commit that
+passed decides. Without one, a commit with no runs can pass after the forge's
 settling wait. `work close` checks that and records the commit on the close; nothing records stages
 or shipment by hand, and `work list` reads the work files and those records without walking Git
 history. Deployment and acceptance follow under the project's own process.

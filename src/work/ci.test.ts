@@ -139,11 +139,11 @@ describe("waiting for CI", () => {
     const none = (commit: string): ForgeCi => ({ runs: [], sha: commit, state: "passed" });
     const withRuns = (...commits: string[]) =>
       vi.fn((commit: string) =>
-        commits.includes(commit) ? { ...reading("failed"), sha: commit } : none(commit),
+        commits.includes(commit) ? { ...reading("passed"), sha: commit } : none(commit),
       );
     expect(ciReader(withRuns("b", "c"), sha, ["a", "b", "c"])()).toMatchObject({
+      runs: [{ name: "build" }],
       sha: "b",
-      state: "failed",
     });
     const own = withRuns(sha, "b");
     expect(ciReader(own, sha, ["b"])().sha).toBe(sha);
@@ -163,7 +163,7 @@ describe("waiting for CI", () => {
     expect(empty.mock.calls).toEqual([[sha], ["b"]]);
   });
 
-  it("moves past commits whose runs were cancelled to the first with a complete result", async () => {
+  it("moves past commits whose runs failed or were cancelled to the first that passed", async () => {
     const states: Record<string, ForgeCi["state"]> = {};
     const read = vi.fn((commit: string): ForgeCi => {
       const state = states[commit];
@@ -177,12 +177,16 @@ describe("waiting for CI", () => {
     };
     Object.assign(states, { [sha]: "cancelled", b: "cancelled", c: "passed" });
     expect(decided()).toEqual(["c", "passed"]);
-    states.b = "failed";
-    expect(decided()).toEqual(["b", "failed"]);
-    // A failed commit decides for itself.
-    states[sha] = "failed";
+    Object.assign(states, { [sha]: "failed", b: "failed" });
+    expect(decided()).toEqual(["c", "passed"]);
+    states.c = "pending";
+    expect(decided()).toEqual(["c", "pending"]);
+    // Without one that passed, the first failed commit is the reading.
+    states.c = "cancelled";
     expect(decided()).toEqual([sha, "failed"]);
-    // Without a complete result the first cancelled commit is the reading.
+    states[sha] = "cancelled";
+    expect(decided()).toEqual(["b", "failed"]);
+    // Without a failed one the first cancelled commit is the reading.
     Object.assign(states, { [sha]: "cancelled", b: "cancelled", c: "cancelled" });
     expect(decided()).toEqual([sha, "cancelled"]);
     delete states[sha];

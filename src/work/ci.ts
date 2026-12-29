@@ -1,9 +1,9 @@
 // The CI wait of `work close`: read every CI run the forge reports on a commit until none is still
 // running or the wait ends. A commit without runs passes once the forge has had time to register
-// them. A push of several commits runs CI on the last one only, and a newer push may cancel the
-// runs of an earlier one, so a commit without a complete result takes the reading of the first
-// later commit that has one. A project whose remote names no GitHub repository has no CI to wait
-// for.
+// them. A push of several commits runs CI on the last one only, a newer push may cancel the runs of
+// an earlier one, and a later commit may repair what failed. So a commit that did not pass takes the
+// reading of the first later commit that did or still runs. A project whose remote names no GitHub
+// repository has no CI to wait for.
 import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import type { CiClock, WorkContext } from "./context.ts";
@@ -24,7 +24,7 @@ export const CI_NO_RUNS_SETTLE_SECONDS = 120;
 /** How many failed forge requests in a row end a wait. */
 const CI_FAILED_READS = 3;
 
-/** How many later commits a commit without a complete CI result looks for one in. */
+/** How many later commits a commit that did not pass looks for one that did in. */
 const CI_LATER_COMMITS = 20;
 
 const SYSTEM_CI_CLOCK: CiClock = {
@@ -88,14 +88,15 @@ export async function waitForCi(
   }
 }
 
-/** Whether the commit's runs decide: it has some, and none that counts was cancelled. */
-const decides = ({ runs, state }: ForgeCi) => runs.length > 0 && state !== "cancelled";
+/** Whether the commit's runs decide: it has some, and they passed or still run. */
+const decides = ({ runs, state }: ForgeCi) =>
+  runs.length > 0 && (state === "passed" || state === "pending");
 
 /**
  * Reads the CI runs on `sha`, or when they do not decide those on the first of `later` that do.
- * When none does, the first cancelled reading is the result. A repeat starts at the commit that
- * decided, whose runs may be cancelled meanwhile, or at the newest one while none has runs, as only
- * its push may be recent.
+ * When none does, the first failed reading is the result, else the first cancelled one. A repeat starts at
+ * the commit that decided, whose runs may fail or be cancelled meanwhile, or at the newest one while none
+ * has runs, as only its push may be recent.
  */
 export function ciReader(
   read: (sha: string) => ForgeCi,
@@ -108,19 +109,20 @@ export function ciReader(
     if (decides(own)) {
       return own;
     }
-    let cancelled = own.state === "cancelled" ? own : undefined;
+    const readings = [own];
     for (const [index, commit] of commits.entries()) {
       const reading = read(commit);
       if (decides(reading)) {
         commits = commits.slice(index);
         return reading;
       }
-      if (reading.state === "cancelled") {
-        cancelled ??= reading;
-      }
+      readings.push(reading);
     }
-    if (cancelled !== undefined) {
-      return cancelled;
+    const stopped =
+      readings.find(({ state }) => state === "failed") ??
+      readings.find(({ state }) => state === "cancelled");
+    if (stopped !== undefined) {
+      return stopped;
     }
     commits = commits.slice(-1);
     return own;
@@ -148,10 +150,9 @@ function laterCommits(context: WorkContext, project: Project, sha: string): stri
 }
 
 /**
- * Every CI run on `sha`, or on the first later commit with a complete result when it has none, once
- * none is still running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its
- * remote names no GitHub repository: then there is no CI to wait for. A forge failure is refused
- * with its code.
+ * Every CI run on `sha`, or on the first later commit that passed when it did not, once none is still
+ * running or `timeoutSeconds` pass. Undefined when the checkout has no remote or its remote names no
+ * GitHub repository: then there is no CI to wait for. A forge failure is refused with its code.
  */
 export async function defaultBranchCi(
   context: WorkContext,
