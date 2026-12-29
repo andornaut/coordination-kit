@@ -58,6 +58,7 @@ class Pi {
   /** The model and thinking level that the extension set, and what it told the user. */
   readonly set: unknown[] = [];
   name: string | undefined;
+  readonly isIdle = vi.fn(() => true);
   private readonly ws: Workspace;
   private readonly id: string;
 
@@ -96,6 +97,7 @@ class Pi {
   start(reason: string): void {
     const ctx = {
       cwd: this.ws.coordinator,
+      isIdle: this.isIdle,
       modelRegistry: {
         getAll: () => [{ id: "opus", provider: "anthropic" }],
         getProviderAuthStatus: () => ({ configured: true }),
@@ -167,6 +169,21 @@ describe("Pi extension", () => {
     cli(ws, ["msg", "list"], { COORDINATION_KIT_PI_SESSION_ID: named()!, PI_SESSION_ID: CHILD });
     cli(ws, ["msg", "send", "--to", address, "--body", "two"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake, wake]), WAIT);
+    // Pi refuses a message during /compact, so the wake waits for its end.
+    cli(ws, ["msg", "list"], { PI_SESSION_ID: FIRST });
+    first.handlers.get("session_before_compact")!({ reason: "manual" });
+    first.isIdle.mockReturnValue(false);
+    cli(ws, ["msg", "send", "--to", address, "--body", "three"]);
+    await vi.waitFor(() => expect(first.isIdle).toHaveBeenCalled(), WAIT);
+    expect(first.sent).toHaveLength(2);
+    first.isIdle.mockReturnValue(true);
+    await vi.waitFor(() => expect(first.sent).toEqual([wake, wake, wake]), WAIT);
+    // It does not wait for the end of a turn.
+    cli(ws, ["msg", "list"], { PI_SESSION_ID: FIRST });
+    first.isIdle.mockReturnValue(false);
+    first.handlers.get("agent_start")!();
+    cli(ws, ["msg", "send", "--to", address, "--body", "four"]);
+    await vi.waitFor(() => expect(first.sent).toHaveLength(4), WAIT);
 
     first.shutdown();
     const renewed = new Pi(ws, SECOND);
@@ -187,8 +204,8 @@ describe("Pi extension", () => {
     const read = cli(ws, ["msg", "list"], { PI_SESSION_ID: SECOND }) as {
       messages: { body: string }[];
     };
-    // The first two are the messages from before it.
-    expect(read.messages.slice(2).map(({ body }) => body)).toEqual([
+    // The first four are the messages from before it.
+    expect(read.messages.slice(4).map(({ body }) => body)).toEqual([
       expect.stringMatching(/^This conversation replaced the session's earlier one\./u),
     ]);
     expect(renewed.set).toEqual([]);

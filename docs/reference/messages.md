@@ -335,7 +335,7 @@ goes out. A held wake stays outstanding while its messages wait, and is no probl
 
 The Pi extension and the Pi Roam plugin connect to the service themselves. They put each notice in front of the session
 as a user message, which starts a turn when the session is idle and steers a running one, so the agent sees it at its
-next step.
+next step. Pi takes none during `/compact` and `/tree`, so its extension sends the notice after them.
 
 - Pi: the extension at `harness extension pi` opens a connection for the current session at each
   session start and closes it at its end. After `/new` it passes every conversation the Pi process left by `/new`, so the

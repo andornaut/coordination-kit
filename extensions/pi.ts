@@ -11,6 +11,8 @@ import { commandEnv, subscribe } from "./pi-roam/service.ts";
 /** The parts of Pi's extension API this extension uses. */
 interface Context {
   readonly cwd: string;
+  /** False while a turn, a compaction or a move in the session tree runs. */
+  isIdle(): boolean;
   readonly modelRegistry: {
     getAll(): readonly unknown[];
     getProviderAuthStatus(provider: string): { readonly configured: boolean };
@@ -24,7 +26,8 @@ interface Pi {
     event: "session_start",
     handler: (event: { readonly reason: string }, ctx: Context) => Promise<void> | void,
   ): void;
-  on(event: "session_shutdown", handler: () => void): void;
+  on(event: "session_before_compact", handler: (event: { readonly reason: string }) => void): void;
+  on(event: "agent_start" | "session_before_tree" | "session_shutdown", handler: () => void): void;
   /** False when the provider of MODEL has no credentials. */
   setModel(model: unknown): Promise<boolean>;
   setThinkingLevel(level: string): void;
@@ -47,6 +50,7 @@ interface PiPackage {
 
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const ASK_MS = 10_000;
+const HELD_MS = 500;
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 /** As many conversations as the registry keeps in a clear chain. */
 const LINEAGE_DEPTH = 16;
@@ -123,6 +127,19 @@ async function setConfigured(pi: Pi, ctx: Context, command: readonly string[]): 
 export default function coordinationKit(pi: Pi): void {
   let connection: { readonly close: () => void } | undefined;
   let ended = false;
+  /** Whether what runs, if anything does, is one that Pi refuses user messages in, without a word to the sender. */
+  let refusing = false;
+  const deliver = (ctx: Context, text: string): void => {
+    if (ended) {
+      return;
+    }
+    if (refusing && !ctx.isIdle()) {
+      setTimeout(deliver, HELD_MS, ctx, text).unref();
+      return;
+    }
+    // Pi ignores the mode when no turn runs and starts one.
+    pi.sendUserMessage(text, { deliverAs: "steer" });
+  };
   const stop = (): void => {
     connection?.close();
     connection = undefined;
@@ -161,11 +178,19 @@ export default function coordinationKit(pi: Pi): void {
         return;
       }
     }
-    connection = subscribe(
-      { command, cwd: ctx.cwd, env: commandEnv() },
-      // Pi ignores the mode when no turn runs and starts one.
-      ({ text }) => pi.sendUserMessage(text, { deliverAs: "steer" }),
+    connection = subscribe({ command, cwd: ctx.cwd, env: commandEnv() }, ({ text }) =>
+      deliver(ctx, text),
     );
+  });
+  pi.on("session_before_compact", ({ reason }) => {
+    // Pi takes messages during a compaction of its own.
+    refusing = reason === "manual";
+  });
+  pi.on("session_before_tree", () => {
+    refusing = true;
+  });
+  pi.on("agent_start", () => {
+    refusing = false;
   });
   pi.on("session_shutdown", () => {
     ended = true;
