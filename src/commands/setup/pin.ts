@@ -115,6 +115,12 @@ export function unusedPin(root: string): boolean {
   return named[PACKAGE] !== undefined && named["@andornaut/delivery-kit"] === undefined;
 }
 
+/** Whether the root uses the user's command and lacks the copy that the Delivery Kit in its package.json calls. */
+export const lacksCopy = (root: string): boolean =>
+  usesCommand(root) &&
+  namedPackages(root)["@andornaut/delivery-kit"] !== undefined &&
+  installedCopy(root) === undefined;
+
 /** The archive of the release `version`. */
 export const releaseArchive = (version: string): string =>
   `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +

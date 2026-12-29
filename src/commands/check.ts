@@ -21,6 +21,7 @@ import {
   textOf,
   titled,
 } from "../core/cli/text.ts";
+import { VERSION } from "../core/cli/version.ts";
 import { otherWorkspacesWith, unreadableRecords } from "../core/configuration/findWorkspace.ts";
 import {
   namedRole,
@@ -52,7 +53,7 @@ import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles
 import type { Asked } from "./args.ts";
 import { lostState } from "./lostState.ts";
 import type { SessionLookup } from "./sessionLookup.ts";
-import { unusedPin } from "./setup/pin.ts";
+import { lacksCopy, releaseArchive, unusedPin } from "./setup/pin.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -355,6 +356,20 @@ const pinWarnings = ({ root }: Layout): Problem[] =>
       ]
     : [];
 
+/** Delivery Kit without the copy of the kit that it calls. */
+const copyProblems = ({ root }: Layout): Problem[] =>
+  lacksCopy(root)
+    ? [
+        {
+          code: "kit-missing",
+          message:
+            "Delivery Kit calls the copy in the root's node_modules, and there is none: run " +
+            `npm install --save-dev --ignore-scripts ${releaseArchive(VERSION)}`,
+          subject: "coordination-kit",
+        },
+      ]
+    : [];
+
 export const check: Handler = storeVerb(
   "check",
   {},
@@ -383,7 +398,7 @@ export const check: Handler = storeVerb(
     );
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
-      problems.push(...lostState(layout), ...sessions.problems);
+      problems.push(...lostState(layout), ...copyProblems(layout), ...sessions.problems);
       warnings.push(
         ...coordinatorWarnings(layout),
         ...pinWarnings(layout),

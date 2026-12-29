@@ -7,6 +7,7 @@ import { afterEach, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../core/cli/io.ts";
+import { VERSION } from "../core/cli/version.ts";
 
 const scratches: string[] = [];
 
@@ -441,6 +442,28 @@ it("warns of a workspace that no project administers", async () => {
   expect(await warnings("beta")).not.toContain("coordinator-missing");
   writeFileSync(join(root, "coordination-kit.json"), config("beta"));
   expect(await warnings()).not.toContain("coordinator-missing");
+});
+
+it("reports that Delivery Kit lacks the copy of the kit in a workspace with the user's command", async () => {
+  const root = fixture({
+    "coordination-kit.json": JSON.stringify({
+      kit: "path",
+      projects: { alpha: { path: "." } },
+      schema: 4,
+    }),
+    "package.json": JSON.stringify({ devDependencies: { "@andornaut/delivery-kit": "1.0.0" } }),
+  });
+  const missing = async () =>
+    ((await check(root)).json as { problems: { code: string; message: string }[] }).problems.filter(
+      ({ code }) => code === "kit-missing",
+    );
+  const [found] = await missing();
+  expect(found!.message).toMatch(/run npm install --save-dev --ignore-scripts https:\S+\.tgz$/u);
+  expect(found!.message).toContain(`/coordination-kit-${VERSION}.tgz`);
+  const copy = join(root, "node_modules/@andornaut/coordination-kit");
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, "package.json"), "{}");
+  expect(await missing()).toEqual([]);
 });
 
 it("warns of a pin that a workspace with the user's command leaves unused", async () => {
