@@ -389,14 +389,16 @@ describe("summary start and close", () => {
   });
 
   it("writes the index and replaces the links to deleted files", async () => {
-    const web = "https://example.invalid/x/blob/main/docs";
+    const web = "https://example.invalid/team/x/blob/main/docs";
+    const other = `[other](${web.replace("/x/", "/x-tools/")}/work/sk-0003.md)`;
     const fixture = closedFixture({
       "docs/guide.md":
         "See [the rule](work/sk-0003.md#scope), [sk-0001](work/sk-0001.md), [old](./work/sk-0001.md) " +
         `and [web](${web}/work/sk-0003.md), [sk-0003](work/sk-0003.md), ` +
-        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md).\n\n` +
+        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md), ${other}.\n\n` +
         "[cited]: work/sk-0003.md\n[uncited]: work/sk-0001.md\n",
     });
+    git(fixture.kit, "remote", "add", "fork", "git@example.invalid:team/x.git");
     await run(fixture, "start", "--limit", "2");
     const file = join(fixture.kit, "docs/summaries/rules.md");
     writeFileSync(file, summary("- A rule ([sk-0003](../work/sk-0003.md)).\n"));
@@ -414,7 +416,7 @@ describe("summary start and close", () => {
     expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toBe(
       "See [the rule](summaries/rules.md), sk-0001, old (sk-0001) " +
         `and [web](${web}/summaries/rules.md), [sk-0003 (Rules)](summaries/rules.md), ` +
-        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md).\n\n` +
+        `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md), ${other}.\n\n` +
         "[cited]: summaries/rules.md\n[uncited]: summaries/README.md\n",
     );
     expect(readFileSync(file, "utf8")).toContain("- A rule (sk-0003).\n");

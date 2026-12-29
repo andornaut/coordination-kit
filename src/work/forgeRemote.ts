@@ -10,25 +10,38 @@ export interface RemoteForge {
 
 const SCP = /^(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+):(?!\/)(.+)$/;
 
-/** Parse an HTTPS, SSH or scp-style remote URL; null when it names no GitHub repository. */
-export function parseRemote(url: string): RemoteForge | null {
-  let host: string;
-  let path: string;
+/** The host, with the port of HTTP, and the path of an HTTPS, SSH or scp-style URL, else null. */
+function addressOf(url: string): { host: string; path: string } | null {
   const scp = SCP.exec(url);
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(url)) {
     const parsed = URL.parse(url);
     if (parsed === null || !["https:", "http:", "ssh:", "git+ssh:"].includes(parsed.protocol)) {
       return null;
     }
-    host = parsed.protocol.endsWith("ssh:") ? parsed.hostname : parsed.host;
-    path = decodeURIComponent(parsed.pathname);
-  } else if (scp !== null) {
-    host = scp[1]!;
-    path = scp[2]!;
-  } else {
+    const host = parsed.protocol.endsWith("ssh:") ? parsed.hostname : parsed.host;
+    return { host, path: parsed.pathname };
+  }
+  return scp === null ? null : { host: scp[1]!, path: scp[2]! };
+}
+
+/** `HOST/PATH` of a remote or web URL, the same for each form of one repository; null for a local path. */
+export function repositoryPath(url: string): string | null {
+  const address = addressOf(url);
+  if (address === null) {
     return null;
   }
-  const parts = path
+  const host = address.host.replace(/^www\.|:\d+$/giu, "");
+  return `${host}/${address.path.replace(/^\/+|(?:\.git)?\/*$/gu, "")}`.toLowerCase();
+}
+
+/** Parse an HTTPS, SSH or scp-style remote URL; null when it names no GitHub repository. */
+export function parseRemote(url: string): RemoteForge | null {
+  const address = addressOf(url);
+  if (address === null) {
+    return null;
+  }
+  const { host } = address;
+  const parts = decodeURIComponent(address.path)
     .replace(/^\/+|\/+$/g, "")
     .replace(/\.git$/, "")
     .split("/");

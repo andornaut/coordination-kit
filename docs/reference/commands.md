@@ -2164,7 +2164,8 @@ then checks the summaries and, without a problem:
 
 - replaces each link to a covered work file with a link to the summary that cites its ID, else with
   the ID, or in a link definition with a link to the index. A link text that is only the ID gains the
-  title of the summary. A URL of another revision than the default branch stays;
+  title of the summary. A URL stays when it is of another repository than the project's Git remotes, or of another
+  revision than the default branch;
 - deletes the covered work files from the worktree.
 
 It does not commit. Commit the summaries and the deletions together once the user has read the

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { GitError, type GitRunner } from "../core/git.ts";
-import { parseRemote, remoteForge } from "./forgeRemote.ts";
+import { parseRemote, remoteForge, repositoryPath } from "./forgeRemote.ts";
 
 it("names the GitHub repository from HTTPS, SSH and scp-style remote URLs", () => {
   expect(parseRemote("https://github.com/example/product.git")).toEqual({
@@ -27,6 +27,18 @@ it("names no forge for local paths, other schemes, other hosts and malformed pro
   ]) {
     expect(parseRemote(url)).toBeNull();
   }
+});
+
+it("gives each form of one repository the same path, on any host", () => {
+  for (const url of [
+    "https://forge.example.invalid/group/sub/product",
+    "https://user@Forge.example.invalid:8443/group/sub/Product.git/",
+    "ssh://git@forge.example.invalid:2222/group/sub/product.git",
+    "git@forge.example.invalid:group/sub/product.git",
+  ]) {
+    expect(repositoryPath(url), url).toBe("forge.example.invalid/group/sub/product");
+  }
+  expect(repositoryPath("/srv/git/product.git")).toBeNull();
 });
 
 it("reads the configured remote URL and refuses a missing or unrecognized one", () => {
