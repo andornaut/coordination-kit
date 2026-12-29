@@ -190,7 +190,8 @@ async function create(request: Request, ctx: Root) {
         };
   if (!model) {
     throw new Error(
-      "the server has no default model: sign in to a provider and choose a model in its Session defaults",
+      "the server has no default model: choose one in its Session defaults, after you sign in to a " +
+        "provider or install the plugin of a local one",
     );
   }
   const choice =

@@ -96,7 +96,7 @@ workspace, only step 4 is left.
 1. Choose the server. `default` is the one that plain `pi-roam` starts. For a separate server, set
    [`harnesses.pi-roam.server`](../reference/configuration.md#launch) to another name.
 2. Start it with `pi-roam start --pi SERVER`, open the page it prints, sign in to a
-   model provider there, and choose a model in the server's Session defaults or in
+   model provider there or install the plugin of a local one, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
 3. Install the plugin once for all workspaces from the latest release tag. Find the tag with
