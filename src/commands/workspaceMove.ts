@@ -390,7 +390,10 @@ async function checkIdle(context: MoveContext): Promise<void> {
   if (busy.length > 0) {
     throw new ReasonedStoreError(
       "session-running",
-      reasonLine(`stop first with session stop --all: ${busy.join(", ")}`),
+      reasonLine(
+        "stop first with session stop --all, and --now for one with a pending question, " +
+          `which goes along: ${busy.join(", ")}`,
+      ),
     );
   }
   await withStore(context, (store) => refusePendingMove(layout, store), { existingOnly: true });

@@ -649,7 +649,7 @@ it("refuses without a change", async () => {
 
   const to = join(base, "new");
   await runningClient(layout, "shop-review");
-  await refused(to, "session-running: stop first with session stop --all: shop/review");
+  await refused(to, "which goes along: shop/review");
 });
 
 it("refuses while the delivery runner may run", async () => {

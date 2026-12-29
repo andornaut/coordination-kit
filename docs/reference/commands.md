@@ -456,7 +456,7 @@ coordination-kit workspace move PATH
 Moves the workspace to PATH: `coordination-kit.json`, the whole [state](configuration.md#state) with the older history, and
 the kits that `package.json` names. PATH is the checkout of a project of the workspace, an empty folder, which may have a
 repository and a `.gitignore`, or one that the command creates. An empty or new one gets `git init` and becomes no
-project. Stop every session first with `session stop --all`, and run it from a plain shell.
+project. Stop every session first with `session stop --all`, and run it from a plain shell. A session with a pending question stops only with `--now`; the question goes along.
 
 - The old folder stays where it is. When it was a project, it is one like the others now. By default it was the
   coordinator, so the move writes it to `coordinator`: `project remove` refuses it until the key names another project.
