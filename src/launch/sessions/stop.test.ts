@@ -145,6 +145,7 @@ test("stop --now interrupts a turn at once", async (t) => {
 test("the status of a turn and of a command of the user is seen, and text about one is not", () => {
   for (const [harness, text] of [
     ["codex", "• Working (1m 02s • esc to interrupt) · 1 background terminal"],
+    ["codex", "◦ Working (4s • esc to interrupt)"],
     ["vibe", " ⠸ Generating… (3s Esc to interrupt)"],
     ["vibe", "⠋⠁ Running command… (4s Esc/Ctrl+C to interrupt)     ⌕"],
     ["vibe", "⠰⠄ Running command…\n(4s Ctrl+C to interrupt)"],
@@ -158,6 +159,7 @@ test("the status of a turn and of a command of the user is seen, and text about 
     ["vibe", "Press Ctrl+C again to quit"],
     ["vibe", "ctrl+c to quit · Ctrl+C to interrupt a command"],
     ["vibe", "Printed text: (4s Esc/Ctrl+C to interrupt) just before the end"],
+    ["vibe", "⏷ Ran printf (4s Esc/Ctrl+C to interrupt)\n└ Text: (4s Esc/Ctrl+C to interrupt)"],
     ["vibe", "The footer\n(4s Esc/Ctrl+C to interrupt) means that it works"],
     ["pi", "Running... (escape to cancel)"],
   ] as const) {

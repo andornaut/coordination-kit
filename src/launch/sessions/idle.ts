@@ -34,7 +34,7 @@ const BUSY = "The session is busy";
 export const showsTurn = (harness: string, text: string): boolean =>
   (harness === "pi"
     ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
-    : /^\s*[^\w\s(]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/imu
+    : /^\s*[•◦\u2800-\u28FF]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/imu
   ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
