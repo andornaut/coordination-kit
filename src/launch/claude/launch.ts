@@ -229,8 +229,9 @@ export function moveProblem(subject: string, cwd: string, env: Env): Problem | n
 }
 
 /**
- * What the `/clear` hook of the Claude session launched with CONVERSATION runs of the kit. Claude writes
- * the new conversation's ID to its stdin, and the parent of its shell is the Claude process.
+ * What the hook for `/clear` and `/resume` of the Claude session launched with CONVERSATION runs of the kit.
+ * Claude writes the source and the conversation's ID to its stdin, and the parent of its shell is the Claude
+ * process.
  */
 export const clearedCommand = (conversation: string): string =>
   `wake next --harness claude --conversation ${conversation} --client "$PPID"`;
@@ -238,9 +239,9 @@ export const clearedCommand = (conversation: string): string =>
 /**
  * Write the settings file of a Claude session: what a launch outside its working directory needs,
  * a hook that shows the startup INSTRUCTIONS again after `/clear` and runs CLEARED, the command that
- * moves the session to the new conversation, and without Remote Control the value
- * that keeps the user's `remoteControlAtStartup` from turning it on. It is private, because hook
- * commands are the user's. Each launch replaces it.
+ * moves the session to the new conversation, one that runs CLEARED after `/resume`, which moves it back
+ * to an earlier one, and without Remote Control the value that keeps the user's `remoteControlAtStartup`
+ * from turning it on. It is private, because hook commands are the user's. Each launch replaces it.
  */
 export function writeLaunchSettings<
   S extends Pick<Session, "conversation" | "cwd" | "harness" | "launchCwd" | "remoteControl">,
@@ -266,7 +267,8 @@ export function writeLaunchSettings<
   if (session.remoteControl !== true) {
     settings.remoteControlAtStartup = false;
   }
-  settings.hooks = { SessionStart: [...(settings.hooks?.SessionStart ?? []), show] };
+  const reopen = { matcher: "resume", hooks: [{ type: "command", command: move }] };
+  settings.hooks = { SessionStart: [...(settings.hooks?.SessionStart ?? []), show, reopen] };
   writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);
   return { ...session, settingsFile: path };
 }

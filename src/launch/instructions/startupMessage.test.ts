@@ -80,9 +80,10 @@ test("after a change of the instructions, /clear in a running Claude session sti
   await run(instruct, "--name", "ada");
   const file = join(root, `.coordination-kit/launch/session-frontends/${id(1)}.settings.json`);
   const { hooks } = JSON.parse(readFileSync(file, "utf8")) as {
-    hooks: { SessionStart: { hooks: { command: string }[] }[] };
+    hooks: { SessionStart: { matcher: string; hooks: { command: string }[] }[] };
   };
-  const { command: show } = hooks.SessionStart.at(-1)!.hooks[0]!;
+  const { command: show } = hooks.SessionStart.find(({ matcher }) => matcher === "clear")!
+    .hooks[0]!;
   const shown = execFileSync("sh", ["-c", show], { encoding: "utf8" });
   assert.match(shown, /Your work items: ada:ada-0001\./);
 });

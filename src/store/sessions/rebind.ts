@@ -183,8 +183,9 @@ const REBIND_ATTEMPTS = 5;
  * to TO. `from` lists the conversations the same Pi process left by `/new` since it started,
  * resumed or forked, oldest first, so a quick second `/new` finds the session also before the first
  * one's client moved it. The session is the one with the latest of them, and its connection file, when
- * there is one, must name the same Pi process generation. A TO that a session has or left
- * needs nothing, so a late client never moves a session back.
+ * there is one, must name the same Pi process generation. A TO that a session has needs nothing. Nor does
+ * one that a session left, so a late client never moves a session back, unless `from` has that session's
+ * conversation, as after a `/resume` of TO.
  */
 export async function storeFrontendRebind(
   context: StoreServiceContext,
@@ -199,10 +200,14 @@ export async function storeFrontendRebind(
   for (let attempt = 1; ; attempt++) {
     const registered = registry(context);
     const pi = registered.sessions.filter(({ harness }) => harness === "pi");
-    if (pi.some((each) => each.conversation === to || (each.clearedFrom ?? []).includes(to))) {
+    const index = from.findLastIndex((id) => pi.some((each) => each.conversation === id));
+    const left = pi.find(({ clearedFrom }) => clearedFrom?.includes(to) === true);
+    if (
+      pi.some((each) => each.conversation === to) ||
+      (left !== undefined && left.conversation !== from[index])
+    ) {
       return null;
     }
-    const index = from.findLastIndex((id) => pi.some((each) => each.conversation === id));
     if (index < 0) {
       throw new StoreError("rebind-source-mismatch");
     }
@@ -225,7 +230,7 @@ export async function storeFrontendRebind(
             { address, conversation: to },
             {
               harness: "pi",
-              key: `rebind:${to}`,
+              key: left === undefined ? `rebind:${to}` : `rebind:${to}:${registered.revision}`,
               replaced: conversation,
               session: name,
               version: request.version,

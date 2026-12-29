@@ -152,14 +152,25 @@ function parse(args: string[]): Request {
   };
 }
 
-/** The conversation that a `/clear` started, by the input of a SessionStart hook, else null. */
-function clearedTo(value: unknown): string | null {
+/** The conversation that a `/clear` started or a `/resume` opened, by the input of a SessionStart hook, else null. */
+function hookTarget(value: unknown): { readonly resumed: boolean; readonly to: string } | null {
   return isRecord(value) &&
     value.hook_event_name === "SessionStart" &&
-    value.source === "clear" &&
+    (value.source === "clear" || value.source === "resume") &&
     typeof value.session_id === "string"
-    ? conversationId("session_id", value.session_id)
+    ? {
+        resumed: value.source === "resume",
+        to: conversationId("session_id", value.session_id),
+      }
     : null;
+}
+
+/** Whether the connection of the session NAME is of the connector that the live Claude process PID started. */
+function servesClaude(layout: Layout, name: string, pid: number): boolean {
+  const connection = readConnection(layout, name);
+  const client = typeof connection === "string" ? null : connection.client;
+  const process = client === null ? null : processIdentity(client.pid);
+  return process !== null && process.startTime === client?.startTime && process.parent === pid;
 }
 
 function readInput(value: unknown): Input {
@@ -380,9 +391,15 @@ export const wakeNextWith =
     try {
       const request = parse(args);
       const value: unknown = JSON.parse((ports.input ?? (() => readFileSync(0, "utf8")))());
-      const to = request.harness === "claude" ? clearedTo(value) : null;
-      if (to !== null) {
-        moveClearedSession(storeContext(io, root), { from: request.launch, to });
+      const target = request.harness === "claude" ? hookTarget(value) : null;
+      if (target !== null) {
+        const context = storeContext(io, root);
+        const own = (name: string) => servesClaude(context.layout, name, request.client);
+        moveClearedSession(
+          context,
+          { from: request.launch, to: target.to },
+          target.resumed ? own : undefined,
+        );
         return EXIT_OK;
       }
       const input = readInput(value);
@@ -405,8 +422,12 @@ export const wakeNextWith =
           const { from, launch: to } = request;
           const move = () =>
             storeFrontendRebind(storeContext(io, root), { from, frontend, to, version: VERSION });
+          // One that a session left had its instructions.
           const registered = () =>
-            sessionWithConversation(readRegistry(loadLayout(root)), "pi", to) !== undefined;
+            readRegistry(loadLayout(root)).sessions.some(
+              ({ clearedFrom, conversation, harness }) =>
+                harness === "pi" && (conversation === to || clearedFrom?.includes(to) === true),
+            );
           await followCleared(launchPorts(io, root), root, to, registered, move);
         } catch (error) {
           // Without the move the session stays on its earlier conversation, and this client waits for

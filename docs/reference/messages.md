@@ -341,7 +341,8 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   session start and closes it at its end. After `/new` it passes every conversation the Pi process left by `/new`, so the
   role session moves to the new conversation also when two `/new` follow each other at once, and gets its startup
   instructions there. A
-  fork, a resume and a new Pi process start no move: the forked conversation is no session until it
+  `/resume` of a conversation that the process left by `/new` moves the session back to it, without instructions. A
+  fork, any other resume and a new Pi process start no move: the forked conversation is no session until it
   joins. The extension sets `COORDINATION_KIT_PI_SESSION_ID`, the current conversation, for every program that Pi or a
   subagent in its process starts. Load it with `--extension`, as `session start` does: a subagent loads the extensions of Pi's
   settings too, and this one would then name the subagent.

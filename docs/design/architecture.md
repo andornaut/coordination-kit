@@ -122,7 +122,8 @@ stopped and started again.
 
 After `/clear` a Claude frontend keeps its launch ID in its command line, which the registry has in
 `clearedFrom`. The launch settings of every Claude session hold a `SessionStart` hook for `clear`, which prints
-the session's startup instructions into the new conversation and, in the background, moves the session to it. After
+the session's startup instructions into the new conversation and, in the background, moves the session to it. One for
+`resume` moves it back when the user reopens a conversation that it left. After
 `/new`, the Pi extension moves the session and gives the new one the name of the earlier one. Vibe passes the
 environment of its launch to its shell also after `/clear`, so the session keeps the ID there while it runs. Vibe
 notes the new conversation as `cleared_into` in the saved `meta.json` of the earlier one, and the next launch follows

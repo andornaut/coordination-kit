@@ -237,7 +237,7 @@ test("the launch settings file is private, replaced on change and never a follow
   assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
   project(sessionStart({ hooks: [command("x")] }));
   writeLaunchSettings(layout, session, "/state/it's.md", CLEARED, env);
-  const [own, shown, ...rest] = passed(JSON.parse(readFileSync(settingsFile, "utf8")));
+  const [own, shown, reopened, ...rest] = passed(JSON.parse(readFileSync(settingsFile, "utf8")));
   assert.equal(own!.matcher, "startup|resume");
   assert.deepEqual(shown, {
     matcher: "clear",
@@ -247,6 +247,10 @@ test("the launch settings file is private, replaced on change and never a follow
         command: String.raw`{ ${CLEARED} <&3 >/dev/null 2>&1 & } 3<&0; cat '/state/it'\''s.md'`,
       },
     ],
+  });
+  assert.deepEqual(reopened, {
+    matcher: "resume",
+    hooks: [{ type: "command", command: `{ ${CLEARED} <&3 >/dev/null 2>&1 & } 3<&0` }],
   });
   assert.deepEqual(rest, []);
   const atStartup = () =>

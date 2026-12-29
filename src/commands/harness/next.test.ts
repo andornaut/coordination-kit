@@ -40,6 +40,7 @@ import { shellWords } from "../../launch/testing/workspace.ts";
 import { sessionNamed } from "../../registry/sessions.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { registerSessions } from "../../registry/testRegistry.ts";
+import { registry } from "../../store/context.ts";
 import { sendMessage } from "../../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../../store/sessions/identity.ts";
 import { storeFrontendRebind } from "../../store/sessions/rebind.ts";
@@ -121,7 +122,43 @@ function queue(layout: Layout, to = SESSION, session = SESSION): number {
   return writeWakeFile(TEST_CLOCK, layout, { count: 1, session });
 }
 
-describe("the /clear hook of a Claude session", () => {
+describe("the hook of a Claude session for /clear and /resume", () => {
+  it("moves the session back to a conversation that it left, only in its own Claude", async () => {
+    const { layout } = claudeFixture();
+    const env = { HOME: layout.root };
+    const hook = async (source: string, to: string, pid = process.ppid) => {
+      const input = { hook_event_name: "SessionStart", session_id: to, source };
+      const [, , ...args] = shellWords(clearedCommand(RECIPIENT));
+      await wakeNextWith({ input: () => JSON.stringify(input) })(
+        io(env),
+        layout.root,
+        args.map((word) => (word === '"$PPID"' ? String(pid) : word)),
+      );
+      const { clearedFrom, conversation } = sessionNamed(readRegistry(layout), SESSION)!;
+      return [conversation, clearedFrom];
+    };
+    const { seqs } = client(layout, RECIPIENT, { env });
+    // As at a start, which resumes the session's own conversation.
+    expect(await hook("resume", RECIPIENT)).toEqual([RECIPIENT, undefined]);
+    const cleared = [NEXT, [RECIPIENT]];
+    expect(await hook("clear", NEXT)).toEqual(cleared);
+    // No connection shows yet in which Claude the session runs.
+    expect(await hook("resume", RECIPIENT)).toEqual(cleared);
+    await seqs("open");
+    expect(await hook("resume", RECIPIENT, process.pid)).toEqual(cleared);
+    expect(await hook("resume", LATER)).toEqual(cleared);
+    expect(await hook("resume", RECIPIENT)).toEqual([RECIPIENT, [NEXT]]);
+    const seq = queue(layout);
+    expect(await seqs()).toEqual([seq]);
+
+    // A command of the conversation that it left, which its transcript shows as the later one, moves nothing.
+    writeTranscript(join(layout.root, ".claude/projects/project"), NEXT, [RECIPIENT]);
+    const later = { ...env, CLAUDE_CODE_SESSION_ID: NEXT };
+    const found = registry({ clock: TEST_CLOCK, env: later, layout });
+    expect(sessionNamed(found, SESSION)!.conversation).toBe(RECIPIENT);
+    expect(await hook("clear", LATER)).toEqual([LATER, [NEXT, RECIPIENT]]);
+  });
+
   it("moves the session at once, also after a second /clear, and never back", async () => {
     const { layout } = claudeFixture();
     const hook = async (to: string, fields = {}) => {
@@ -524,6 +561,22 @@ describe("wake next for Pi", () => {
     layout = await served();
     await Promise.all([renew(layout, SECOND, [FIRST]), renew(layout, THIRD, [FIRST, SECOND])]);
     expect(moved(layout)).toEqual(chain);
+  });
+
+  it("moves the session back after a /resume of a conversation that it left, without instructions", async () => {
+    const layout = await served();
+    for (let round = 0; round < 2; round++) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await renew(layout, SECOND, [FIRST])).toEqual([]);
+      expect(moved(layout)).toEqual({ clearedFrom: [FIRST], conversation: SECOND });
+      // eslint-disable-next-line no-await-in-loop
+      expect(await renew(layout, FIRST, [SECOND])).toEqual([]);
+      expect(moved(layout)).toEqual({ clearedFrom: [SECOND], conversation: FIRST });
+    }
+    withStore(layout, (store) => {
+      expect(store.index.rows("sessions").map(({ conversation }) => conversation)).toEqual([FIRST]);
+      expect(store.index.rows("messages")).toHaveLength(1);
+    });
   });
 
   it("moves a session no client found yet, as after a join just before /new", async () => {

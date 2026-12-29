@@ -73,7 +73,12 @@ export function registry(
       conversation === undefined || !CONVERSATION_ID_PATTERN.test(conversation)
         ? undefined
         : clearedClaudeSession(current, claudeProjectsDir(context.env), conversation, false);
-    if (found === undefined || found.chain.length === 0) {
+    // After a /resume of an earlier conversation, a background agent of the later one can still run commands.
+    if (
+      found === undefined ||
+      found.chain.length === 0 ||
+      found.session.clearedFrom?.includes(conversation!) === true
+    ) {
       return current;
     }
     const { chain, session } = found;
@@ -92,20 +97,25 @@ export function registry(
 
 /**
  * Move the Claude session that was launched with the conversation `from` to `to`, which a `/clear` in it
- * started. Nothing changes when no session has or had `from`, or one has or had `to`.
+ * started. Nothing changes when no session has or had `from`, or one has or had `to`. With REOPENED, `to`
+ * is what a `/resume` opened instead: a session goes back only to a conversation that it left, and only
+ * when REOPENED says that the `/resume` was in that session.
  */
 export function moveClearedSession(
   context: Pick<StoreServiceContext, "clock" | "layout">,
   { from, to }: { readonly from: string; readonly to: string },
+  reopened?: (name: string) => boolean,
 ): void {
   for (let attempt = 0; ; attempt++) {
     const current = readValid(context.layout);
     const session = clearedClaudeSession(current, null, from, true)?.session;
+    const has = ({ clearedFrom, conversation }: SessionRecord) =>
+      conversation === to || clearedFrom?.includes(to) === true;
     if (
       session === undefined ||
-      current.sessions.some(
-        (each) => each.conversation === to || each.clearedFrom?.includes(to) === true,
-      )
+      (reopened === undefined
+        ? current.sessions.some(has)
+        : session.conversation === to || !has(session) || !reopened(session.name))
     ) {
       return;
     }

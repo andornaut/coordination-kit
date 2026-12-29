@@ -366,6 +366,13 @@ IDs, oldest first, to the session's [clear chain](registry.md#clear-chain) and c
 changed revision is retried once, then `registry-conflict`. When the command is `session join`, the
 output adds `cleared` with the old ID.
 
+A `/resume` of a conversation in the session's clear chain moves the session back to it. Only the hook does that, in the
+Claude process that started the connector of the session's [connection](messages.md#connection-file): a command
+of a conversation that the session left, as from a background agent, moves nothing. The conversation had its startup
+instructions, so it gets none. A `/resume` of any other conversation moves nothing, and `status` does not show it: the
+commands of that window are refused with `caller-unbound` until `/resume` of the session's own conversation or
+[`session restart`](commands.md#session-restart).
+
 ### Codex reset rebind
 
 When a Codex session goes from thread `OLD_UUID` to `NEW_UUID`, `session observe` records a `session.started` event with

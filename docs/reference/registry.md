@@ -43,6 +43,8 @@ Only these write the registry:
   adds another session, as `session start` does. It replaces the record of a stopped session on the same harness, keeping its name and place.
 - A `/clear` in a Claude session that `session start` launched moves the session to the new conversation at once,
   and appends the old ID to `clearedFrom`; see [rebind after /clear](store.md#rebind-after-clear).
+- A `/resume` in such a session, or in a Pi session, of a conversation in its `clearedFrom` moves the session back to
+  that one, and the conversation that it left takes its place in `clearedFrom`.
 - The first command of a Claude conversation whose transcript proves its `/clear` from a session's
   conversation, directly or through several `/clear`s, moves that session to it and appends the old IDs
   to `clearedFrom`.

@@ -2,7 +2,8 @@
 // connects the session to the wake service and sends each wake to the session as a user message, which
 // steers a running turn. The session's end closes the connection. After `/new` it names the
 // conversations this Pi process left by `/new`, so the role session moves to the new one, and gives
-// that one the model and effort that the kit has configured and the name of the earlier one.
+// that one the model and effort that the kit has configured and the name of the earlier one. After a
+// `/resume` of one of them the session moves back.
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -151,7 +152,10 @@ export default function coordinationKit(pi: Pi): void {
     // Every program that Pi starts gets it, also the shell of a Vibe that runs Pi's model and the commands of
     // subagents. Pi's own PI_SESSION_ID reaches only bash commands, and in a subagent it is the subagent's.
     process.env.COORDINATION_KIT_PI_SESSION_ID = id;
-    const from = event.reason === "new" ? state.lineage.filter((each) => each !== id) : [];
+    const fresh = event.reason === "new";
+    // A `/resume` of a conversation that this process left by `/new` brings the session back to it.
+    const back = event.reason === "resume" && state.lineage.includes(id);
+    const from = fresh || back ? state.lineage.filter((each) => each !== id) : [];
     if (event.reason !== "reload" || state.lineage.at(-1) !== id) {
       state.lineage = [...from, id].slice(-LINEAGE_DEPTH);
     }
@@ -168,7 +172,7 @@ export default function coordinationKit(pi: Pi): void {
       String(process.pid),
       ...from.flatMap((each) => ["--from", each]),
     ];
-    if (from.length > 0) {
+    if (fresh && from.length > 0) {
       if (state.name !== undefined && pi.getSessionName() === undefined) {
         pi.setSessionName(state.name);
       }

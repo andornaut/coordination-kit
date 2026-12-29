@@ -1271,13 +1271,14 @@ cleared from it. `PID` is the process that holds the connection. A noncanonical 
 [held wakes](messages.md#held-wakes).
 
 `--from`, for `pi` only, lists the conversations the same Pi process left by `/new` since it started, resumed or forked,
-oldest first. When no session has `ID` or left it, the session with the latest of them moves to `ID` and appends the
-conversations it left to `clearedFrom`. Its connection file, when it has one, must name the same Pi process, else
+oldest first, also after a `/resume` of one of them. When no session has `ID` or left it, or `ID` is one that the session
+with the latest of them left, that session moves to `ID` and appends the conversations it left to `clearedFrom`. Its connection file, when it has one, must name the same Pi process, else
 `rebind-frontend-mismatch`; none of them registered is `rebind-source-mismatch`. Either goes to stderr, and the
-connection waits for a join of `ID`. A session that moved gets its startup instructions, once.
+connection waits for a join of `ID`. A session that moved to a new conversation gets its startup instructions, once.
 
-The `/clear` hook of a Claude session that `session start` launched runs it with the hook's own input and the launch ID
-as `ID`. It then moves the session to the new conversation and prints nothing.
+The hook for `/clear` and `/resume` of a Claude session that `session start` launched runs it with the hook's own input
+and the launch ID as `ID`. It then moves the session to the new conversation, or
+[back to an earlier one](store.md#rebind-after-clear), and prints nothing.
 
 The Pi extension also runs it itself after `/new`, with the `event` `model`. It then prints only the `model` and `effort`
 that a new Pi session gets.

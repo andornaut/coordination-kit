@@ -210,13 +210,29 @@ describe("Pi extension", () => {
     ]);
     expect(renewed.set).toEqual([]);
 
+    // A /resume of the conversation before /new brings the session back, without the instructions again.
     renewed.shutdown();
+    const back = new Pi(ws, FIRST);
+    sessions.push(back);
+    back.start("resume");
+    await vi.waitFor(
+      () =>
+        expect(session(ws, address)).toMatchObject({
+          clearedFrom: [SECOND],
+          conversation: FIRST,
+          frontend: { ...proof, conversation: FIRST },
+        }),
+      WAIT,
+    );
+    expect(back.sent).toEqual([]);
+
+    back.shutdown();
     const fork = new Pi(ws, FORK);
     sessions.push(fork);
     fork.start("fork");
     expect(named()).toBe(FORK);
     await vi.waitFor(
-      () => expect(session(ws, address)).toMatchObject({ conversation: SECOND, frontend: null }),
+      () => expect(session(ws, address)).toMatchObject({ conversation: FIRST, frontend: null }),
       WAIT,
     );
   });
