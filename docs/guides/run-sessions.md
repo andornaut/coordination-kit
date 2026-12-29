@@ -24,8 +24,8 @@
 | Put a session under its group in the Claude or Codex app               | `coordination-kit session regroup ADDRESS --harness H`                                 |
 | Finish the start of a session that did not reach its working directory | `coordination-kit session start ADDRESS --harness H`                                   |
 
-`session stop`, `restart` and `regroup` wait up to 10 minutes for each session to be idle, so they interrupt no turn and
-lose no question. Answer what a session asks, or add `--now` to `stop` or `restart`.
+`session stop`, `restart` and, for Claude and Codex, `regroup` wait up to 10 minutes for each session to be idle, so they
+interrupt no turn and lose no question. Answer what a session asks, or add `--now` to `stop` or `restart`.
 
 A [one-off task](../reference/commands.md#one-off-tasks) runs beside the role's own sessions at an address such as
 `PROJECT/task-3`. The session sends its result to who started it, closes the task and ends. Its conversation stays in the

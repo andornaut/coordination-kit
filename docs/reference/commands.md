@@ -918,7 +918,7 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 [Launch design](../design/architecture.md#launch) has the reasons.
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
-act on each as soon as it is. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
+act on each as soon as it is. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
 or has a [pending question](#questions). Only Claude and Pi show a draft. An open dialog of Pi keeps its session busy too, and one of Vibe is not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
 with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
