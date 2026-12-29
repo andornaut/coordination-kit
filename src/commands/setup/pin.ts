@@ -103,23 +103,23 @@ function namedPackages(root: string): Json {
   };
 }
 
+/** Whether the package.json at `root` names Delivery Kit, or its node_modules has it. */
+const hasDeliveryKit = (root: string): boolean =>
+  namedPackages(root)["@andornaut/delivery-kit"] !== undefined ||
+  existsSync(join(root, "node_modules/@andornaut/delivery-kit"));
+
 /**
  * Whether the package.json at `root` names the kit although the root uses the user's command. Delivery Kit
  * calls that copy, which hands over to the command.
  */
-export function unusedPin(root: string): boolean {
-  if (!usesCommand(root)) {
-    return false;
-  }
-  const named = namedPackages(root);
-  return named[PACKAGE] !== undefined && named["@andornaut/delivery-kit"] === undefined;
-}
+export const unusedPin = (root: string): boolean =>
+  usesCommand(root) && namedPackages(root)[PACKAGE] !== undefined && !hasDeliveryKit(root);
 
-/** Whether the root uses the user's command and lacks the copy that the Delivery Kit in its package.json calls. */
+/** Whether the root uses the user's command and lacks the CLI of the copy that its Delivery Kit calls. */
 export const lacksCopy = (root: string): boolean =>
   usesCommand(root) &&
-  namedPackages(root)["@andornaut/delivery-kit"] !== undefined &&
-  installedCopy(root) === undefined;
+  hasDeliveryKit(root) &&
+  !existsSync(join(root, "node_modules", PACKAGE, "dist/cli.js"));
 
 /** The archive of the release `version`. */
 export const releaseArchive = (version: string): string =>

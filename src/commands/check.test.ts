@@ -460,9 +460,15 @@ it("reports that Delivery Kit lacks the copy of the kit in a workspace with the 
   const [found] = await missing();
   expect(found!.message).toMatch(/run npm install --save-dev --ignore-scripts https:\S+\.tgz$/u);
   expect(found!.message).toContain(`/coordination-kit-${VERSION}.tgz`);
+  // An installed one counts without its entry in package.json, and metadata alone is no copy.
+  rmSync(join(root, "package.json"));
+  expect(await missing()).toEqual([]);
+  mkdirSync(join(root, "node_modules/@andornaut/delivery-kit"), { recursive: true });
   const copy = join(root, "node_modules/@andornaut/coordination-kit");
-  mkdirSync(copy, { recursive: true });
+  mkdirSync(join(copy, "dist"), { recursive: true });
   writeFileSync(join(copy, "package.json"), "{}");
+  expect(await missing()).toHaveLength(1);
+  writeFileSync(join(copy, "dist/cli.js"), "");
   expect(await missing()).toEqual([]);
 });
 
