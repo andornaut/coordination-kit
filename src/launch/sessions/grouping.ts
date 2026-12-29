@@ -217,8 +217,8 @@ export function detachedCli(ports: SessionContext["ports"], root: string): strin
 
 /**
  * Have the tmux server run the command ARGS, so that it outlives the caller's turn, and return the
- * file that gets its output. Without a tmux server, as when every session is in Pi Roam, a detached
- * shell runs it.
+ * file that gets its output. Without a tmux server or tmux, as when every session is in Pi Roam, a
+ * detached shell runs it.
  */
 function runDetached(
   ports: SessionContext["ports"],
@@ -251,7 +251,7 @@ function runDetached(
     // tmux expands formats in the command.
     ports.tmux(["run-shell", "-b", command.replaceAll("#", "##")]);
   } catch (error) {
-    if (!missingTmuxServer(error)) {
+    if (!missingTmuxServer(error) && (error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw error;
     }
     const options = { detached: true, stdio: "ignore" } as const;

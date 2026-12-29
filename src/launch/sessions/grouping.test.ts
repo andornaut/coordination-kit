@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import { observeStatus } from "../status.ts";
 import { virtualClock } from "../testing/clock.ts";
@@ -31,6 +31,8 @@ import { CHANNELS_DIALOG, FakeClaude, QUESTION_DIALOG } from "../testing/fakeCla
 import { installKit } from "../testing/installedKit.ts";
 import { writeSettings } from "../testing/settings.ts";
 import type { Pane, Ports, ProcessInfo } from "../types.ts";
+import type { SessionContext } from "./context.ts";
+import { runDetachedFor } from "./grouping.ts";
 import { runInstruct } from "./instruct.ts";
 import { marker } from "./plan.ts";
 import { runRegroup } from "./regroup.ts";
@@ -1029,4 +1031,21 @@ test("a start that cannot schedule the regroup of a busy session reports why", a
   assert.equal(report.sessions[0].regroup.action, "failed");
   assert.equal(report.detachedOutput, undefined);
   assert.equal(tmuxCalls.filter(([name]) => name === "run-shell").length, 0);
+});
+
+test("a detached stop runs without tmux, as where every session is in Pi Roam", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "session-detached-"));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
+  const entry = join(root, "cli.js");
+  writeFileSync(entry, "console.log(process.argv.slice(4).join(' '));");
+  const tmux = () => {
+    throw Object.assign(new Error("tmux is not installed"), { code: "ENOENT" });
+  };
+  const sessions = { one: { address: "one", harness: "pi-roam" } };
+  const context = { ports: { entry, tmux }, sessionList: { root, sessions } };
+  const output = runDetachedFor(context as unknown as SessionContext, "stop", "one");
+  await vi.waitFor(
+    () => assert.equal(readFileSync(output, "utf8"), "session stop one --harness pi-roam\n"),
+    { timeout: 5000 },
+  );
 });
