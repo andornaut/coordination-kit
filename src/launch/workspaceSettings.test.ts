@@ -16,7 +16,6 @@ test("the settings of a root are those of its launch key", (t) => {
   writeSettings(root, {
     delivery: { notify: ["ada"] },
     harnesses: { claude: { remoteControl: true } },
-    tmuxSessionSuffix: "games",
   });
   assert.deepEqual(readWorkspaceSettings(root), {
     claude: { remoteControl: true },
@@ -27,7 +26,7 @@ test("the settings of a root are those of its launch key", (t) => {
     sources: { mode: null, remoteControl: "coordination-kit.json" },
     pi: {},
     "pi-roam": { server: "default" },
-    tmuxSessionSuffix: "games",
+    tmuxSessionSuffix: null,
     autoUpdate: true,
     trustedParents: [],
     vibe: {},
@@ -43,12 +42,11 @@ test("a root without the launch key has the default of every setting", (t) => {
   assert.deepEqual(readWorkspaceSettings(root), defaults);
 });
 
-test("only a workspace of several projects has a tmux session suffix by default", () => {
+test("only a workspace of several projects has a tmux session suffix", () => {
   const several = { ada: { path: "." }, bob: { path: "bob" } };
-  const suffix = (root: string, projects: object = several, launch: object = {}) =>
-    workspaceSettings(root, validateConfig({ launch, projects, schema: 4 })).tmuxSessionSuffix;
+  const suffix = (root: string, projects: object = several) =>
+    workspaceSettings(root, validateConfig({ projects, schema: 4 })).tmuxSessionSuffix;
   assert.equal(suffix("/srv/games", project.projects), null);
-  assert.equal(suffix("/srv/games", project.projects, { tmuxSessionSuffix: "set" }), "set");
   // The name of the root as tmux accepts it.
   assert.equal(suffix("/srv/my.project"), "my-project");
   assert.equal(suffix("/srv/.project"), "workspace");

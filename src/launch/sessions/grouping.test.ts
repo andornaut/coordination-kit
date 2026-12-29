@@ -56,7 +56,6 @@ function workspace(t: TestContext, names = ["project"], directory = "workspace")
   mkdirSync(root);
   installKit(root);
   writeSettings(root, {
-    tmuxSessionSuffix: "fixture",
     harnesses: { claude: { remoteControl: true } },
   });
   const cwd = (name: string) => join(dir, name);
@@ -101,7 +100,7 @@ function workspace(t: TestContext, names = ["project"], directory = "workspace")
     const claude = new FakeClaude(
       {
         pane: `%${names.indexOf(name)}`,
-        tmuxSession: "claude-fixture",
+        tmuxSession: "claude",
         window: name,
         name,
         harness: "claude",
@@ -614,7 +613,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   extra.panes = [
     {
       pane: "%7",
-      tmuxSession: "codex-fixture",
+      tmuxSession: "codex",
       window: "codex",
       name: "codex",
       harness: "codex",
@@ -623,7 +622,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     },
     {
       pane: "%8",
-      tmuxSession: "vibe-fixture",
+      tmuxSession: "vibe",
       window: "vibe",
       name: "vibe",
       harness: "vibe",
@@ -985,7 +984,7 @@ test("a Codex frontend that waits at a prompt is blocked with that reason everyw
   };
   const pane: Pane = {
     pane: "%7",
-    tmuxSession: "codex-fixture",
+    tmuxSession: "codex",
     window: "codex",
     name: "codex",
     harness: "codex",

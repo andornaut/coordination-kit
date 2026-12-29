@@ -145,7 +145,7 @@ test("status names a Claude session without Remote Control, which a restart appl
   const { root, run } = workspace(t, roles);
   await run(start, "--harness", "claude");
   const harnesses = { claude: { remoteControl: true } };
-  writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses });
+  writeSettings(root, { harnesses });
   const { report } = await run(readStatus, "--name", "ada-tech-2");
   assert.deepEqual(report.problems, [
     {
@@ -178,7 +178,7 @@ test("status names how to open what waits for the user", async (t) => {
   assert.deepEqual(await open(), []);
   frontend("ada-tech-2").dialog = "Do you trust the files in this folder?";
   assert.deepEqual(await open(), [
-    "tmux attach -t claude-fixture (inside tmux: tmux switch-client -t claude-fixture)",
+    "tmux attach -t claude (inside tmux: tmux switch-client -t claude)",
   ]);
 });
 

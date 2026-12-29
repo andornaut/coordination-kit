@@ -35,9 +35,6 @@ const ART_ENV = { CLAUDE_CODE_SESSION_ID: IDS.art };
 function setup() {
   const fixture = kitFixture();
   const { base, root } = fixture;
-  const path = join(root, "coordination-kit.json");
-  const config = JSON.parse(readFileSync(path, "utf8")) as object;
-  writeFileSync(path, JSON.stringify({ ...config, launch: { tmuxSessionSuffix: "fixture" } }));
   const layout = loadLayout(root);
   const entry = join(base, "cli.js");
   writeFileSync(entry, "");

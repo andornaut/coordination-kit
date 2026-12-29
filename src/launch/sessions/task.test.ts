@@ -80,7 +80,7 @@ test("tasks run beside the role's session of the harness, each at an address of 
     } else {
       assert.deepEqual(
         frontends.map(({ pane }) => [pane.window, pane.tmuxSession]),
-        titles.map((title) => [title, `${harness}-fixture`]),
+        titles.map((title) => [title, harness]),
       );
     }
     if (harness === "claude" || harness === "pi") {

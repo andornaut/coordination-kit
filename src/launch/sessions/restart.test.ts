@@ -184,7 +184,7 @@ test("restart with a selection that matches no session starts and stops nothing"
 test("restart stops nothing when its start would refuse a notify address", async (t) => {
   const { frontend, root, run } = world(t);
   await run(start);
-  writeSettings(root, { tmuxSessionSuffix: "fixture", delivery: { notify: ["nobody"] } });
+  writeSettings(root, { delivery: { notify: ["nobody"] } });
   await assert.rejects(run(restart, "--name", "ada"), /no role or project nobody/);
   assert.ok(frontend("ada").running);
 });

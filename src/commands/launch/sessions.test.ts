@@ -19,7 +19,7 @@ const ADDRESS = `${GAME}/tech`;
  * The fixture's roles, whose Pi Roam server, tmux and processes are simulated, with LAUNCH
  * settings.
  */
-function setup(launch: object | null = { tmuxSessionSuffix: "fixture" }) {
+function setup(launch: object | null = {}) {
   const { base, layout, root } = storeFixture();
   const path = join(root, "coordination-kit.json");
   const config = JSON.parse(readFileSync(path, "utf8")) as object;

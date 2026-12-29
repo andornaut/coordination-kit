@@ -23,6 +23,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { workspaceOf } from "../core/configuration/workspaceLink.ts";
 import { scratchDirectory, TEST_CLOCK, writeFixtureJson } from "../core/testFixtures.ts";
 import { fakePiRoam } from "../launch/testing/piRoam.ts";
+import { readWorkspaceSettings } from "../launch/workspaceSettings.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
@@ -210,6 +211,14 @@ it("names each step of a move", async () => {
   const steps: string[] = [];
   await move(old, join(base, "new"), { wrote: (step) => steps.push(step) });
   expect(steps).toEqual(STEPS);
+});
+
+it("names the tmux sessions after the new folder", async () => {
+  const { base, old } = await workspace();
+  const to = join(base, "new");
+  expect(readWorkspaceSettings(old).tmuxSessionSuffix).toBe("old");
+  await move(old, to);
+  expect(readWorkspaceSettings(to).tmuxSessionSuffix).toBe("new");
 });
 
 /** Move the workspace at `old` to `to`, and end the process after the step `stopped`. */

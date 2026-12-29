@@ -35,7 +35,6 @@ it("gives each absent launch key its default", () => {
       vibe: { model: "devstral" },
     },
     mode: "bypass",
-    tmuxSessionSuffix: "games",
   };
   expect(read(all)).toEqual(all);
   const file = "coordination-kit.json";
@@ -79,8 +78,6 @@ it.each([
   [null, "/launch: must be an object"],
   [{ schema: 7 }, "/launch/schema: unknown key"],
   [{ mode: "full-auto" }, "/launch/mode: must be one of auto, bypass"],
-  [{ tmuxSessionSuffix: "my.project" }, "/launch/tmuxSessionSuffix: must match"],
-  [{ tmuxSessionSuffix: 4 }, "/launch/tmuxSessionSuffix: must be a non-empty string"],
   [{ harnesses: { gemini: {} } }, "/launch/harnesses/gemini: unknown key"],
   [{ harnesses: { codex: { model: "" } } }, "/launch/harnesses/codex/model: must be a non-empty"],
   [

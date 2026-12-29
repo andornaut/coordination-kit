@@ -219,7 +219,6 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 | Key                              | Default           | Meaning                                                                                                            |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`.                             |
-| `tmuxSessionSuffix`              | See below         | The tmux sessions `claude-SUFFIX`, `codex-SUFFIX`, `vibe-SUFFIX` and `pi-SUFFIX`.                                  |
 | `harnesses.HARNESS.model`        | The harness's own | The [model](#model-and-effort) of the sessions that `session start` creates on that harness.                       |
 | `harnesses.HARNESS.effort`       | The harness's own | The reasoning [effort](#model-and-effort): `low`, `medium`, `high`, `xhigh` or `max`.                              |
 | `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`. `false` also overrides Claude's own `remoteControlAtStartup`. |
@@ -227,12 +226,12 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 | `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.                                 |
 | `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                                             |
 
-- `tmuxSessionSuffix` has letters, digits, hyphens and underscores, and starts with a letter or digit. By default a
-  workspace of one project has no suffix, so its tmux sessions are `claude`, `codex`, `vibe` and `pi`, which other such
-  workspaces share. With several projects it is the root's directory name, in which every other character becomes a
-  hyphen; when that gives no valid name, the suffix is `workspace`.
-- `session start` and `session restart` move the window of a session that is in another tmux session, as after a change of
-  the suffix or a move of the project, to the workspace's own. Until then `status` shows it where it is.
+- The tmux sessions of a workspace of one project are `claude`, `codex`, `vibe` and `pi`. With several projects they get
+  the root's directory name as a suffix, such as `claude-NAME`, in which every character but letters, digits, hyphens and
+  underscores becomes a hyphen; when that gives no valid name, the suffix is `workspace`. Workspaces with the same names
+  share the tmux sessions, and each command touches only the windows of its own workspace.
+- `session start` and `session restart` move the window of a session that is in another tmux session, as after a move of
+  the workspace or a project, to the workspace's own. Until then `status` shows it where it is.
 - One Pi Roam server can serve several workspaces. Its name has lower-case letters, digits, `-` and `_`.
 - Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 
@@ -332,7 +331,7 @@ workspace or project can supply it.
 `launch` holds defaults for the `mode` and `harnesses` of [`launch`](#launch), with the same keys and values. Each value
 that a workspace's `coordination-kit.json` sets wins over the default here, so a workspace with
 `"remoteControl": false` runs without Remote Control, and one that sets only a model keeps the other defaults.
-`tmuxSessionSuffix` and `delivery` describe one workspace and are refused here. These defaults do not reach other
+`delivery` describes one workspace and is refused here. These defaults do not reach other
 machines or people that use the same workspace.
 
 `review` holds defaults for the [review](#review) of the projects that turn it on.

@@ -53,7 +53,7 @@ test("start creates the first session of each role, and repeating it changes not
     ]);
     assert.deepEqual(
       first.report.sessions.map(({ tmuxSession }: any) => tmuxSession),
-      [`${harness}-fixture`, `${harness}-fixture`],
+      [harness, harness],
     );
     const launched = frontends.map(({ pane, process }) => [pane.window, process.cwd]);
     assert.deepEqual(launched, [
@@ -1256,11 +1256,9 @@ test("sessions renamed while they were stopped start in their panes, under their
 test("workspaces that share a tmux session leave each other's windows alone", async (t) => {
   for (const harness of ["claude", "codex"] as const) {
     // A workspace of one project has no suffix.
-    const { frontend, frontends, launches, run, signals, tmuxCalls } = workspace(
-      t,
-      (dir) => [role("ada", { cwd: dir }, { harness, conversation: id(1) })],
-      { tmuxSessionSuffix: undefined },
-    );
+    const { frontend, frontends, launches, run, signals, tmuxCalls } = workspace(t, (dir) => [
+      role("ada", { cwd: dir }, { harness, conversation: id(1) }),
+    ]);
     // Another root's running and ended session of the same name, and windows of the user.
     const theirs = (pane: string, conversation: string, fields: Partial<Pane>) => {
       const process = {
@@ -1332,11 +1330,9 @@ test("workspaces that share a tmux session leave each other's windows alone", as
 });
 
 test("start moves a session to the tmux session that a second project gives the workspace", async (t) => {
-  const { launches, root, run } = workspace(
-    t,
-    (dir) => [role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) })],
-    { tmuxSessionSuffix: undefined },
-  );
+  const { frontend, launches, root, run } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+  ]);
   assert.equal((await run(start)).code, 0);
   const projects = { ada: { path: "." }, bob: { path: "bob" } };
   writeFileSync(join(root, "coordination-kit.json"), JSON.stringify({ projects, schema: 4 }));
@@ -1347,11 +1343,13 @@ test("start moves a session to the tmux session that a second project gives the 
   assert.deepEqual([kept.code, kept.report.sessions[0].action], [0, "kept"]);
   assert.equal(kept.report.sessions[0].tmuxSession, `claude-${basename(root)}`);
   assert.equal(launches().length, 1);
-  writeFileSync(
-    join(root, "coordination-kit.json"),
-    JSON.stringify({ launch: { tmuxSessionSuffix: "set" }, projects, schema: 4 }),
-  );
-  assert.equal((await run(restart, "--all")).report.sessions[0].tmuxSession, "claude-set");
+  // After a move of the workspace, a window with a shell can still be open in the old tmux session.
+  const { pane } = frontend("ada");
+  frontend("ada").exit();
+  Object.assign(pane, { dead: false, shell: true, tmuxSession: "claude-old" });
+  const started = await run(start);
+  assert.deepEqual([started.code, started.report.sessions[0].action], [0, "started"]);
+  assert.equal(frontend("ada").pane.tmuxSession, `claude-${basename(root)}`);
   assert.equal(launches().at(-1)![0], "respawn-pane");
 });
 

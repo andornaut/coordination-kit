@@ -70,7 +70,6 @@ it("refuses a file that is not valid, with its path and the cause", () => {
     ]),
     [{ launch: { mode: "x" } }, "/launch/mode: must be one of auto, bypass"],
     [{ launch: { delivery: {} } }, `/launch/delivery: ${workspaceOnly}`],
-    [{ launch: { tmuxSessionSuffix: "a" } }, `/launch/tmuxSessionSuffix: ${workspaceOnly}`],
   ] as [unknown, string][]) {
     write(value);
     expect(readUserConfig).toThrow(`${file}: ${cause}`);

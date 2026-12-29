@@ -1,5 +1,5 @@
 // One-off tasks from the command line to the store, with tmux and the harnesses simulated.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { expect, it } from "vitest";
@@ -23,9 +23,6 @@ const ART_ENV = { CODEX_THREAD_ID: ART };
 /** The store fixture, whose Pi Roam server, tmux and processes are simulated. */
 function setup() {
   const { base, layout, root } = storeFixture();
-  const path = join(root, "coordination-kit.json");
-  const config = JSON.parse(readFileSync(path, "utf8")) as object;
-  writeFileSync(path, JSON.stringify({ ...config, launch: { tmuxSessionSuffix: "fixture" } }));
   for (const project of Object.values(layout.config.projects)) {
     mkdirSync(resolve(root, project.path), { recursive: true });
   }

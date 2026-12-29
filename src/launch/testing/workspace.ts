@@ -152,7 +152,7 @@ export function workspace(
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "launch-")));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeSettings(root, { tmuxSessionSuffix: "fixture", ...settings });
+  writeSettings(root, settings);
   installKit(root);
   const sent: Message[] = [];
   const state: FixtureState = {

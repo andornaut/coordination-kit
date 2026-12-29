@@ -70,7 +70,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   mkdirSync(join(cwd, ".claude"), { recursive: true });
   installKit(root);
   const configure = (remoteControl: boolean) =>
-    writeSettings(root, { tmuxSessionSuffix: "fixture", harnesses: { claude: { remoteControl } } });
+    writeSettings(root, { harnesses: { claude: { remoteControl } } });
   configure(false);
   const state: FixtureState = {
     root,
@@ -122,7 +122,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
   };
   const pane: Pane = {
     pane: "%1",
-    tmuxSession: "claude-fixture",
+    tmuxSession: "claude",
     window: "project",
     name: "project",
     harness: "claude",

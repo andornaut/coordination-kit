@@ -87,7 +87,7 @@ test("title event hook is pane-local, fixed to the stable CLI path and preserves
 function codexPane(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "observe-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeSettings(root, { tmuxSessionSuffix: "fixture" });
+  writeSettings(root);
   const entry = role(
     "kit",
     { cwd: join(root, "kit") },
@@ -109,7 +109,7 @@ function codexPane(t: TestContext) {
   const processes = [frontend];
   const pane: Pane = {
     pane: "%7",
-    tmuxSession: "codex-fixture",
+    tmuxSession: "codex",
     window: "kit",
     name: "kit",
     harness: "codex",
@@ -334,7 +334,7 @@ test("a reset rebinds the session once, also after a failure, and sends the inst
 test("a reset gets the configured model and effort, and a refusal costs no role", async (t) => {
   const { events, fail, observe, pane, root } = codexPane(t);
   const harnesses = { codex: { effort: "high", model: "gpt" } };
-  writeSettings(root, { harnesses, tmuxSessionSuffix: "fixture" });
+  writeSettings(root, { harnesses });
   await observe();
   assert.deepEqual(events, [`grouped ${oldId}`], "the first conversation keeps its own");
   pane.title = title(clearId);

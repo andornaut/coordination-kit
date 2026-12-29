@@ -107,7 +107,7 @@ of its own. The old folder stays and becomes an ordinary project when it was one
    its `delivery-kit.json` says. Pending deployments, CI watches and unsent notices are then not taken up again.
 
 6. In the new folder, run `check` and `session start`. The names of the tmux sessions follow the new folder, such as
-   `claude-NEW`, unless [`tmuxSessionSuffix`](../reference/configuration.md#launch) is set.
+   `claude-NEW`, and a window that is still open under an old name moves there.
 
 The Pi Roam project of the workspace moves along when the server runs with a plugin as new as the kit. Otherwise a warning
 says what to change on the server's page.

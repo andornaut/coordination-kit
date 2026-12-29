@@ -29,7 +29,6 @@ export interface LaunchValues {
     readonly [Name in keyof LaunchConfig["harnesses"]]?: Partial<LaunchConfig["harnesses"][Name]>;
   };
   readonly mode?: LaunchConfig["mode"];
-  readonly tmuxSessionSuffix?: string;
 }
 
 /** The settings in effect, with the default of each value that no file sets. */
@@ -45,12 +44,8 @@ interface LaunchConfig {
   readonly mode: "auto" | "bypass";
   /** The file that sets the value, or null for the kit's default. */
   readonly sources: { readonly mode: string | null; readonly remoteControl: string | null };
-  /** Absent, the root's directory name gives it. */
-  readonly tmuxSessionSuffix?: string;
 }
 
-/** A tmux session name: no `.` or `:`, which tmux targets use. */
-export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 const SERVER_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 
 /**
@@ -105,9 +100,6 @@ function checkHarness(
   return settings;
 }
 
-/** The keys of `launch` that describe one workspace, which the user's defaults cannot have. */
-const WORKSPACE_KEYS = ["delivery", "tmuxSessionSuffix"];
-
 /** Validate the `launch` of OWNER and return the values it sets, which hold only without an issue. */
 export function checkLaunch(
   issues: Issues,
@@ -115,18 +107,13 @@ export function checkLaunch(
   owner: "user" | "workspace" = "workspace",
 ): LaunchValues {
   const at = "/launch";
-  const launch = section(issues, at, ["harnesses", "mode", ...WORKSPACE_KEYS], value);
-  if (owner === "user") {
-    for (const key of WORKSPACE_KEYS.filter((name) => name in launch)) {
-      issues.add(`${at}/${key}`, "describes one workspace; set it in coordination-kit.json");
-    }
+  const launch = section(issues, at, ["delivery", "harnesses", "mode"], value);
+  if (owner === "user" && "delivery" in launch) {
+    issues.add(`${at}/delivery`, "describes one workspace; set it in coordination-kit.json");
   }
-  const { mode, tmuxSessionSuffix } = launch;
+  const { mode } = launch;
   if (mode !== undefined) {
     checkEnum(issues, `${at}/mode`, ["auto", "bypass"], mode);
-  }
-  if (tmuxSessionSuffix !== undefined) {
-    checkString(issues, `${at}/tmuxSessionSuffix`, TMUX_NAME, tmuxSessionSuffix);
   }
 
   const names = ["claude", "codex", "pi", "pi-roam", "vibe"];
@@ -192,6 +179,5 @@ export function launchSettings(
       mode: sourceOf(({ mode }) => mode !== undefined),
       remoteControl: sourceOf(({ harnesses }) => harnesses?.claude?.remoteControl !== undefined),
     },
-    ...(own.tmuxSessionSuffix === undefined ? {} : { tmuxSessionSuffix: own.tmuxSessionSuffix }),
   };
 }

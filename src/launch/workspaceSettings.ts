@@ -1,15 +1,18 @@
 import { basename } from "node:path";
 
-import { launchSettings, TMUX_NAME } from "../core/configuration/launch.ts";
+import { launchSettings } from "../core/configuration/launch.ts";
 import { loadLayout, type WorkspaceConfig } from "../core/configuration/layout.ts";
 import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
+/** A tmux session name: no `.` or `:`, which tmux targets use. */
+const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+
 /**
- * The suffix of the tmux sessions of ROOT by default: none for a workspace of one project, else the
+ * The suffix of the tmux sessions of ROOT: none for a workspace of one project, else the
  * root's name as tmux accepts it.
  */
-function defaultSuffix(root: string, projects: object): string | null {
+function tmuxSuffix(root: string, projects: object): string | null {
   if (Object.keys(projects).length === 1) {
     return null;
   }
@@ -26,14 +29,14 @@ export function workspaceSettings(
   { launch, projects }: Pick<WorkspaceConfig, "launch" | "projects">,
 ): WorkspaceSettings {
   const user = readUserConfig();
-  const { delivery, harnesses, mode, sources, tmuxSessionSuffix } = launchSettings(launch, user);
+  const { delivery, harnesses, mode, sources } = launchSettings(launch, user);
   return {
     ...harnesses,
     deliveryManaged: delivery.managed,
     deliveryNotify: [...delivery.notify],
     mode,
     sources,
-    tmuxSessionSuffix: tmuxSessionSuffix ?? defaultSuffix(root, projects),
+    tmuxSessionSuffix: tmuxSuffix(root, projects),
     autoUpdate: user.autoUpdate,
     trustedParents: user.trustedParents,
   };
