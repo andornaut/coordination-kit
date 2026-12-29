@@ -61,9 +61,9 @@ function checkPackage(
   if (existsSync(join(pkg, "docs", "work"))) {
     throw new Error("package must not contain docs/work");
   }
-  const version = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], {
-    encoding: "utf8",
-  });
+  // Not in `root`: as a workspace it hands the command to its own copy of the kit.
+  const outside = { cwd: scratch, encoding: "utf8" } as const;
+  const version = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], outside);
   if (version.status !== 0 || version.stdout.trim() !== manifest.version) {
     throw new Error("package CLI version differs from package.json");
   }
@@ -74,7 +74,7 @@ function checkPackage(
     const extension = spawnSync(
       process.execPath,
       [join(pkg, "dist/cli.js"), "harness", "extension", harness],
-      { encoding: "utf8" },
+      outside,
     );
     const path = extension.stdout.trim();
     if (extension.status !== 0 || dirname(dirname(path)) !== pkg || !existsSync(path)) {

@@ -38,8 +38,10 @@ describe("dist/cli.js", () => {
     const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       version: string;
     };
-    expect(execFileSync(cli, ["--version"], { encoding: "utf8" })).toBe(`${version}\n`);
-    const run = spawnSync(cli, ["check", "--bogus"], { encoding: "utf8" });
+    // Not in this checkout: as a workspace it hands the command to its own copy of the kit.
+    const outside = { cwd: tmpdir(), encoding: "utf8" } as const;
+    expect(execFileSync(cli, ["--version"], outside)).toBe(`${version}\n`);
+    const run = spawnSync(cli, ["check", "--bogus"], outside);
     expect([run.status, run.stderr]).toEqual([
       2,
       "coordination-kit: unknown option --bogus\nHint: run coordination-kit check --help\n",

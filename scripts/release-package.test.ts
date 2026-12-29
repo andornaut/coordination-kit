@@ -67,9 +67,11 @@ describe("actual release package", () => {
     expect(existsSync(join(pkg, "docs", "design", "simplification.md"))).toBe(false);
     expect(readFileSync(join(pkg, "SOURCE_COMMIT"), "utf8")).toBe(fixtureCommit);
     execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });
-    expect(
-      execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], { encoding: "utf8" }),
-    ).toBe(`${test.version}\n`);
+    // Not in this checkout: as a workspace it hands the command to its own copy of the kit.
+    const outside = { cwd: extracted, encoding: "utf8" } as const;
+    expect(execFileSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], outside)).toBe(
+      `${test.version}\n`,
+    );
     const { coordinationKitInterface } = JSON.parse(
       readFileSync(join(pkg, "package.json"), "utf8"),
     ) as { coordinationKitInterface: number };
@@ -78,9 +80,7 @@ describe("actual release package", () => {
         execFileSync(
           process.execPath,
           [join(pkg, "dist/cli.js"), "--version", "--format", "json"],
-          {
-            encoding: "utf8",
-          },
+          outside,
         ),
       ),
     ).toMatchObject({ interface: coordinationKitInterface });

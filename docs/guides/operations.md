@@ -95,7 +95,7 @@ of its own. The old folder stays and becomes an ordinary project when it was one
 1. From a plain shell, run `coordination-kit session stop --all`. Exit any session that it reports as running.
    A session with a pending question counts as busy: answer it first, or add `--now`, which keeps the question.
    Stop a delivery runner that is not `managed` with `delivery-kit runner stop`.
-2. To move into the checkout of Coordination Kit, set [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) first.
+2. To move into the checkout of Coordination Kit, follow [its own guide](kit-checkout.md).
 3. Run `coordination-kit workspace move PATH`. When it stops part way, run it again.
 4. Commit what it prints, in the repositories of both folders, and add the lines that it names to `.gitignore`.
 5. Delivery Kit takes its own state along. Do what its warnings say: a runner that systemd or launchd runs needs its
