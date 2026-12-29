@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { controlSocket } from "../testing/controlSocket.ts";
-import { createThread, interruptTurn, readBusy, readTrust, setThreadModel } from "./thread.ts";
+import {
+  archiveThread,
+  createThread,
+  interruptTurn,
+  readBusy,
+  readTrust,
+  setThreadModel,
+} from "./thread.ts";
 import { CodexUnreachable, type Transport } from "./threadName.ts";
 
 const socket = "/run/codex/control.sock";
@@ -68,6 +75,22 @@ test("a thread takes the model and effort that are given for its later turns", a
     effort: "high",
   });
   await assert.rejects(refused, /unknown model/);
+});
+
+test("a conversation is archived, and one that is archived or gone already is no failure", async () => {
+  const archive = async (reply: object | string) => {
+    const fixture = server({
+      "thread/archive": (params) => {
+        assert.deepEqual(params, { threadId });
+        return reply;
+      },
+    });
+    await archiveThread(() => fixture.transport, 1000, socket, threadId);
+    assert.deepEqual(methods(fixture), ["thread/archive"]);
+  };
+  await archive({});
+  await archive(`no rollout found for thread id ${threadId}`);
+  await assert.rejects(archive("the disk is full"), /thread\/archive failed: the disk is full/);
 });
 
 test("trust is read for exactly the directory, and recorded only when granted", async () => {

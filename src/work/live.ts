@@ -427,7 +427,8 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
       "not a worker of another one, so also bring the change to the default branch.",
     "",
     "This session and its address end once it is idle and the item is closed, dropped with " +
-      `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. The conversation stays. ` +
+      `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. ` +
+      "The conversation stays, in Codex in the archive. " +
       "Nobody waits for a message with the result: it belongs in the work file.",
     "",
   ].join("\n");

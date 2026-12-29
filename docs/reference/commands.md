@@ -1026,7 +1026,7 @@ The task is a message from the caller, whose ID the session has as `task` in the
 result to the sender, or to the role when the operator started it, and then to close the message. One that stops earlier
 sends the reason and leaves the message open. `msg close` of it, by
 anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle, however long
-that takes. That stop also removes the session and its address, and the conversation stays in its harness. A task that
+that takes. That stop also removes the session and its address. The conversation stays in its harness, in Codex and Pi Roam in the archive. A task that
 is not closed stays: idleness does not end it, and after a stop or a crash the next start resumes it. `session restart`
 never removes it. To end a task early, any session of the workspace, or the operator, can run `session stop` and then
 [`session remove`](#session-remove) with its address.
@@ -1086,7 +1086,7 @@ coordination-kit session stop --all [--now]
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
 turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
 [one-off session](#one-off-tasks) is removed once its task is closed or its item is no longer its own, also when it had
-stopped already.
+stopped already. Its conversation is then archived in Codex, where you can unarchive and resume it.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
@@ -1191,6 +1191,7 @@ fix as `subject`:
 | `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. |
 | `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                         |
 | `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                       |
+| `codex-thread-not-archived`                        | A warning: a finished [one-off session](#one-off-tasks) of Codex was removed, but its conversation was not archived. The message has the command that does it.                                      |
 | `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                     |
 | `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                   |
 | `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                           |

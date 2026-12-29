@@ -64,6 +64,8 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   removed?: true;
   /** Why it was not removed. */
   removeReason?: string;
+  /** Why the Codex conversation of a removed session was not archived, and what to do. */
+  archiveReason?: string;
   /** Why a Codex turn can still run in the app server. */
   turnReason?: string;
 }
@@ -407,8 +409,8 @@ async function removeAllFinished(
     try {
       const removed =
         // eslint-disable-next-line no-await-in-loop -- each removal writes the registry
-        result.state === "stopped" && (await removeFinished(context, result.name));
-      results.push(removed ? { ...result, removed } : result);
+        result.state === "stopped" ? await removeFinished(context, result.name) : null;
+      results.push(removed ? { ...result, ...removed, removed: true } : result);
     } catch (error) {
       results.push({ ...result, removeReason: errorMessage(error) });
     }
@@ -447,6 +449,14 @@ const removeProblems = (sessions: StopResult[]): Problem[] =>
             sessionLabel(session),
           ),
         ],
+  );
+
+/** A warning for each of SESSIONS whose Codex conversation was not archived with its removal. */
+const archiveWarnings = (sessions: StopResult[]): Problem[] =>
+  sessions.flatMap((session) =>
+    session.archiveReason === undefined
+      ? []
+      : [problem("codex-thread-not-archived", session.archiveReason, sessionLabel(session))],
   );
 
 /** Stop the managed runner of ROOT, which waits for the deliveries that run. */
@@ -695,6 +705,7 @@ async function endSelected(
     ...report,
     ...(leads.length ? { leads } : {}),
     problems: [...report.problems, ...problems],
+    warnings: archiveWarnings(stopped),
   });
 }
 

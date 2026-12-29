@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import type { ModelConfig } from "../../core/configuration/launch.ts";
+import { errorMessage } from "../../core/errors.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 import { processFailure } from "../delivery/kitProcess.ts";
 import type { Env } from "../types.ts";
@@ -111,6 +112,28 @@ export function setThreadModel(
   });
 }
 
+/**
+ * Archive conversation THREAD-ID, which the user can undo. Codex refuses one that is archived
+ * already and one that is gone with the same words, and neither has anything left to archive.
+ */
+export function archiveThread(
+  open: Open,
+  timeoutMs: number,
+  socket: string,
+  threadId: string,
+): Promise<void> {
+  return withCodexControl(open, timeoutMs, socket, true, async (client, server) => {
+    requireQualified(server);
+    try {
+      await client.call("thread/archive", { threadId });
+    } catch (error) {
+      if (!errorMessage(error).startsWith("thread/archive failed: no rollout found ")) {
+        throw error;
+      }
+    }
+  });
+}
+
 const isRunning = (thread: Record<string, unknown>) =>
   !isIdle(thread) && isRecord(thread.status) && thread.status.type !== "notLoaded";
 
@@ -209,6 +232,9 @@ export const codexThreadModel = (
   threadId: string,
   choice: ModelConfig,
 ): Promise<void> => setThreadModel(codexProxy, 15000, socket, threadId, choice);
+
+export const codexThreadArchive = (socket: string, threadId: string): Promise<void> =>
+  archiveThread(codexProxy, 10000, socket, threadId);
 
 export const codexTrust = (socket: string, directory: string, grant: boolean): Promise<boolean> =>
   readTrust(codexProxy, 10000, socket, directory, grant);

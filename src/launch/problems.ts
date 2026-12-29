@@ -40,6 +40,7 @@ export type ProblemCode =
   | "directory-not-trusted"
   | "instructions-not-sent"
   | "codex-thread-name-failed"
+  | "codex-thread-not-archived"
   | "codex-pane-hook-failed"
   | "wakes-not-resumed";
 

@@ -274,6 +274,7 @@ export function workspace(
   };
 
   const { piRoam, roam } = fakePiRoam();
+  const archived: string[] = [];
 
   const ports: Ports = {
     env: { HOME: join(root, "home") },
@@ -297,11 +298,14 @@ export function workspace(
     codexTrust: async () => true,
     codexThreadStart: async () => id(900 + ++created),
     codexThreadName: async () => "unchanged",
+    codexThreadArchive: async (_socket, thread) => void archived.push(thread),
     codexThreadGrouping: async () => "unchanged",
     codexThreadGroup: async (_socket, { root: directory }) => ({ directory, idle: true }),
     codexInterrupt: async () => false,
   };
   return {
+    /** The Codex conversations that were archived. */
+    archived,
     ck,
     /** The frontend of the session NAME, by the marker of its pane. */
     frontend: (name: string) =>

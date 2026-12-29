@@ -134,7 +134,7 @@ test("the task says where the result goes and how it ends", async (t) => {
 });
 
 test("a stop keeps the session of an open task, and removes that of a closed one", async (t) => {
-  const { addresses, bodies, ck, files, frontend, run, state, task } = await world(t);
+  const { addresses, archived, bodies, ck, files, frontend, run, state, task } = await world(t);
   await task("ada");
   const args = ["ada/task-1", "--harness", "codex"];
   const kept = await run(stop, ...args);
@@ -155,6 +155,7 @@ test("a stop keeps the session of an open task, and removes that of a closed one
   assert.equal((await run(restart, ...args)).code, 0);
   assert.ok(addresses().includes("ada/task-1"));
   assert.equal(frontend("ada-task-1").pane.window, "ada-task-1");
+  assert.deepEqual(archived, []);
 
   const { code, report } = await run(stop, ...args);
   assert.deepEqual([code, report.sessions[0].removed], [0, true]);
@@ -166,6 +167,34 @@ test("a stop keeps the session of an open task, and removes that of a closed one
     ["ada-task-1", "ada/task-1", conversation],
   );
   assert.ok(frontend("ada").running, "the session of the role goes on");
+  assert.equal((await run(stop, "ada")).code, 0);
+  assert.deepEqual(archived, [conversation], "only the conversation of the finished task");
+});
+
+test("a conversation that cannot be archived is a warning, and its session is removed", async (t) => {
+  const { addresses, bodies, ports, run, state, task } = await world(t);
+  await task("ada");
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
+  state.closed = new Set([bodies[0]!.id]);
+  ports.codexThreadArchive = async () => {
+    throw new Error("codex app-server proxy exited 1");
+  };
+  const { code, report } = await run(stop, "ada/task-1");
+  assert.deepEqual([code, report.problems, report.sessions[0].removed], [0, [], true]);
+  assert.deepEqual(addresses(), ["ada", "game/art"]);
+  assert.deepEqual(codes({ problems: report.warnings }), ["codex-thread-not-archived"]);
+  assert.match(
+    report.warnings[0].message,
+    new RegExp(`exited 1\\. Run codex archive ${conversation}$`),
+  );
+});
+
+test("only Codex archives the conversation of a finished task", async (t) => {
+  const { addresses, archived, bodies, run, state, task } = await world(t, "claude");
+  await task("ada");
+  state.closed = new Set([bodies[0]!.id]);
+  assert.equal((await run(stop, "ada/task-1")).report.sessions[0].removed, true);
+  assert.deepEqual([addresses(), archived], [["ada", "game/art"], []]);
 });
 
 test("a stop removes the session of a closed task that had crashed", async (t) => {
@@ -407,16 +436,18 @@ test("a start that creates no session says how to repeat it with the item", asyn
 });
 
 test("a stop removes the session once its item is no longer its own", async (t) => {
-  const { addresses, frontend, run, state, work } = await itemWorld(t);
+  const { addresses, archived, frontend, run, state, work } = await itemWorld(t);
   await work();
+  const { conversation } = state.roles.at(-1)!.sessions[0]!;
   const args = ["ada/ada-0012", "--harness", "codex"];
   assert.equal((await run(stop, ...args)).report.sessions[0].removed, undefined);
   assert.ok(addresses().includes("ada/ada-0012"));
   assert.equal((await run(start, ...args)).code, 0);
   assert.ok(frontend("ada-0012").running);
+  assert.deepEqual(archived, []);
   state.work = {};
   assert.equal((await run(stop, ...args)).report.sessions[0].removed, true);
-  assert.deepEqual(addresses(), ["ada", "game/art"]);
+  assert.deepEqual([addresses(), archived], [["ada", "game/art"], [conversation]]);
 });
 
 /** The item world whose commands run as the stop that is scheduled for ada-0012 after it lost its item. */

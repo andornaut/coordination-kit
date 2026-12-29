@@ -14,6 +14,7 @@ import {
   type LockHandle,
   LockMissing,
 } from "../../core/files/lock.ts";
+import { codexThreadArchive } from "../codex/thread.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports } from "../types.ts";
@@ -72,7 +73,7 @@ export function taskBody(
     answerable
       ? "1. Send the result to the sender of this message."
       : `1. Send the result with \`${send}\`.`,
-    `2. Run \`${close}\`. That ends this session and its address. The conversation stays.`,
+    `2. Run \`${close}\`. That ends this session and its address. The conversation stays, in Codex in the archive.`,
     "Do not close the message while anything of the task is outstanding, such as an answer from the user.",
     "If you stop before the task is done, send the reason the same way and leave the message open.",
     "",
@@ -118,20 +119,37 @@ export async function isFinished(
 }
 
 /**
- * Remove the stopped session NAME, and with it its address, when its work is finished. Returns whether
- * it did.
+ * Remove the stopped session NAME, and with it its address, when its work is finished, and archive its
+ * conversation in Codex. Returns null when it stays, else `archiveReason` when the conversation could not
+ * be archived.
  */
-export async function removeFinished(context: SessionContext, name: string): Promise<boolean> {
+export async function removeFinished(
+  context: SessionContext,
+  name: string,
+): Promise<{ archiveReason?: string } | null> {
   const { ports, sessionList, stateDir } = context;
   const entry = sessionEntry(sessionList, name);
   if (!(await isFinished(context, entry))) {
-    return false;
+    return null;
   }
   await ports.coordination.removeStopped(entry);
   for (const file of [taskFile(stateDir, name), endFile(stateDir, name)]) {
     rmSync(file, { force: true });
   }
-  return true;
+  const { conversation, harness } = entry;
+  if (harness === "codex") {
+    try {
+      const archive = ports.codexThreadArchive ?? codexThreadArchive;
+      await archive(sessionList.codexControlSocket, conversation);
+    } catch (error) {
+      return {
+        archiveReason:
+          `removed, but its conversation ${conversation} was not archived: ${errorMessage(error)}. ` +
+          `Run codex archive ${conversation}`,
+      };
+    }
+  }
+  return {};
 }
 
 /**

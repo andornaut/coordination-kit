@@ -350,6 +350,8 @@ export interface SystemPorts {
   ) => Promise<"unchanged" | "set" | "deferred">;
   /** Set the model and effort of the later turns of a Codex thread. */
   codexThreadModel?: (socket: string, threadId: string, choice: ModelConfig) => Promise<void>;
+  /** Archive a Codex conversation; see archiveThread. */
+  codexThreadArchive?: (socket: string, threadId: string) => Promise<void>;
   /** Read where a Codex thread is, and whether it is idle or not loaded, without a change. */
   codexThreadGroup?: (
     socket: string,
