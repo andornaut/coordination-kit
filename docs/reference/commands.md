@@ -470,7 +470,8 @@ project. Stop every session first with `session stop --all`, and run it from a p
   `retired-*` folders. Locks are made again. The next `session start` writes the launch files again with the new paths.
 - The old state goes to `OLD/.coordination-kit/retired-TIME/` with the old configuration. `--workspace` with that folder and
   `msg history` reads it. Delete it when you no longer want it.
-- `.delivery-kit/` and other tools' folders stay.
+- `.delivery-kit/` and other tools' folders stay, so Delivery Kit starts at PATH without its records: a paused project can
+  deliver again. See [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder).
 
 It commits nothing, and prints what to commit and which lines `.gitignore` at PATH lacks. Until they are there, the
 `.git/info/exclude` of that clone has them.
