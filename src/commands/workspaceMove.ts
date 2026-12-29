@@ -133,8 +133,13 @@ const isPlan = (value: unknown): value is Plan =>
   isRecord(value.head) &&
   Array.isArray(value.copies);
 
+/** The plan of the move away from `root`, if one is pending. That of another user is refused before it is read. */
 function planOf(root: string): Plan | undefined {
   const file = workspaceMoveFile(layoutPaths(root));
+  const foreign = foreignPath(root, STATE_DIR_NAME, relative(root, file));
+  if (foreign !== null) {
+    throw blocked(`another user owns ${foreign}`);
+  }
   const plan = readJsonIfExists(file);
   if (plan !== undefined && !isPlan(plan)) {
     throw blocked(`${file} is not the plan of a move`);
@@ -161,9 +166,7 @@ function arrivingFrom(root: string): string | null {
  * only when the new root names `folder` in return.
  */
 export function movedTo(folder: string): string | null {
-  const old = layoutPaths(folder);
-  const plan = relative(folder, workspaceMoveFile(old));
-  if (exists(old.configFile) || foreignPath(folder, STATE_DIR_NAME, plan) !== null) {
+  if (exists(layoutPaths(folder).configFile)) {
     return null;
   }
   try {
