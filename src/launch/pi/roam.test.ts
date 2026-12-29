@@ -242,7 +242,10 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   roam.sessions.clear();
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 1);
-  assert.match(report.problems[0].message, /Pi Roam has no session .* session remove ada/);
+  assert.match(
+    report.problems[0].message,
+    /Pi Roam server default has no session .* another server, .*pi-roam\.server\. .* session remove ada/,
+  );
   assert.equal(roam.sessions.size, 0);
 });
 

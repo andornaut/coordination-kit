@@ -242,8 +242,9 @@ export function observePiRoam(
           ...session,
           state: "blocked",
           reason:
-            `Pi Roam has no session ${session.conversation}. ` +
-            `Run session remove ${sessionArgs(session)}, then session start to create another session`,
+            `Pi Roam server ${settings["pi-roam"].server} has no session ${session.conversation}. If the session is ` +
+            "on another server, name that one in launch.harnesses.pi-roam.server. If it was deleted, run " +
+            `session remove ${sessionArgs(session)}, then session start to create another session`,
         };
       default:
         return {
