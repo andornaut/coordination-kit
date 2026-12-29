@@ -162,8 +162,8 @@ function deliveryLine(
   }
   if (reason === SESSION_NOT_RUNNING) {
     return session === null
-      ? `waits, because no session of ${to} runs; the next one that starts sees it`
-      : `waits, because ${recipient} does not run; it sees it once it starts`;
+      ? `waits, because no session of ${to} runs or has connected yet; the next one that does sees it`
+      : `waits, because ${recipient} does not run or has not connected yet; it sees it once it does`;
   }
   if (fyi) {
     return `for information only; ${recipient} sees it when it next reads its messages`;

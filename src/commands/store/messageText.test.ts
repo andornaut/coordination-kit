@@ -23,6 +23,10 @@ it("a send says that the wake service woke nobody, and the next step", () => {
   expect(sent("wake-service-incompatible")).toContain("does not fit this version of the kit");
   expect(sent("manual-list-required")).not.toContain("service");
   expect(sent(null)).not.toContain("service");
+  // A Pi Roam session that started without a wake service has never connected, and runs.
+  expect(sent("session-not-running")).toContain(
+    "runs or has connected yet; the next one that does",
+  );
 });
 
 it("a send whose own wake was refused does not report the wake of another message", () => {
