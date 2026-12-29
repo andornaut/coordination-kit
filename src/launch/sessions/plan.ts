@@ -7,7 +7,7 @@ import type { Harness } from "../../registry/schema.ts";
 import { codexTitle, codexTitleMatches } from "../codex/title.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { CHANNEL_SERVER } from "../panes/prompt.ts";
-import { restartCommand, startCommand } from "../problems.ts";
+import { joinCommand, restartCommand, startCommand } from "../problems.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type {
   Pane,
@@ -368,15 +368,15 @@ function sessionMatcher(entry: SessionEntry) {
   const own = (candidate: string | null | undefined): boolean =>
     typeof candidate === "string" && lineage.has(candidate);
   const managed = (pane: Pane): boolean => managedPane(pane, name, harness, lineage);
-  // Pi blanks its command line, so Coordination Kit proves the frontend of its current conversation.
+  // Pi blanks its command line, so Coordination Kit proves the frontend of its current conversation. The
+  // proof names the process, so it identifies a pane of the user's too, as a command line does.
   const needsProof = harness === "pi";
   const proof = needsProof && entry.frontend?.conversation === conversation ? entry.frontend : null;
   const proves = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
     proof?.pid === frontend.pid &&
     proof?.startTime === frontend.startTime;
-  const proven = (pane: Pane, frontend: ProcessInfo): boolean =>
-    managed(pane) && proves(frontend) && proof?.cwd === cwd;
+  const proven = (frontend: ProcessInfo): boolean => proves(frontend) && proof?.cwd === cwd;
   const ownFrontend = (frontend: ProcessInfo): boolean =>
     frontend.harness === harness &&
     (own(frontend.conversation) || (proof !== null && proves(frontend)));
@@ -407,9 +407,9 @@ function verifiedIn(
   return (
     ownFrontend(frontend) &&
     frontend.cwd === directory &&
-    (!needsProof || proven(pane, frontend)) &&
+    (!needsProof || proven(frontend)) &&
     (harness !== "codex" || codexTitled()) &&
-    (!pane.conversation || own(pane.conversation) || proven(pane, frontend)) &&
+    (!pane.conversation || own(pane.conversation)) &&
     (!pane.name || pane.name === name) &&
     (!pane.harness || pane.harness === harness)
   );
@@ -489,6 +489,13 @@ function sessionOutcome(
       return blocked(
         "Its pane shows another conversation than the session's, as after /new in a new worktree. " +
           `To return to the session's own, run ${restartCommand(entry)}. The other one stays in Codex`,
+      );
+    }
+    const [frontend] = pane.frontends;
+    if (harness === "pi" && pane.frontends.length === 1 && frontend!.cwd !== cwd && owners.length) {
+      return blocked(
+        `The session runs in ${frontend!.cwd}, not in its working directory ${cwd}, where Pi would not ` +
+          `find its conversation. Exit it, start Pi in ${cwd} and run ${joinCommand(entry)} there`,
       );
     }
     return blocked(

@@ -460,9 +460,26 @@ test("a Pi session is identified only by the proof of its process", () => {
   assert.equal(observePi(null).owner?.pid, 42);
   const unmarked = { ...pane, name: "", conversation: "", marker: "" };
   assert.equal(observePi(null, [{ pane: unmarked, process }]).owner, undefined);
-  // The proven process outside its pane is not started a second time.
-  const elsewhere = { ...pane, pane: "%9", tmuxSession: "unrelated", window: "x", name: "" };
-  assert.equal(observePi(proof, [{ pane: elsewhere, process }]).state, "blocked");
+  // A Pi that the user opened in a pane of their own and joined, as a Claude is that they resumed there.
+  const own = { ...unmarked, pane: "%9", tmuxSession: "unrelated", window: "x", harness: "" };
+  const joined = observePi(proof, [{ pane: own, process }]);
+  assert.deepEqual(
+    [joined.state, joined.pane, joined.tmuxSession, joined.missingMarkers],
+    ["live", "%9", "unrelated", true],
+  );
+  assert.equal(observePi(null, [{ pane: own, process }]).state, "missing");
+  // The pane of another session stays that one's, and a process in no pane has none.
+  const foreign = { ...own, name: "bob", harness: "pi", conversation: id(2) };
+  assert.equal(observePi(proof, [{ pane: foreign, process }]).state, "blocked");
+  const moved = { ...process, cwd: "/other" };
+  const elsewhere = observePi({ ...proof, cwd: "/other" }, [
+    { pane: { ...own, frontends: [moved] }, process: moved },
+  ]);
+  assert.equal(elsewhere.state, "blocked");
+  assert.match(
+    elsewhere.reason!,
+    /runs in \/other, not in .* \/fixture\/ada, .* start Pi in \/fixture\/ada and run session join ada there$/,
+  );
 });
 
 test("a Codex pane that shows another conversation names the restart that returns to its own", () => {

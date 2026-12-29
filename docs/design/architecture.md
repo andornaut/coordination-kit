@@ -113,7 +113,8 @@ Control title, the Codex thread name, and the Pi and Pi Roam session name. Sessi
 harness's tmux session or Pi Roam server. `session start` corrects the window, Codex and Pi Roam titles of running
 sessions too. Claude and Pi take theirs only at a launch, and Vibe has only the window.
 
-Pi overwrites its command line, so the kit's extension records the conversation, process and directory. After
+Pi overwrites its command line, so the kit's extension records the conversation, process and directory. That names the
+session's frontend in a pane without markers too, as in a Pi that the user opened and that joined. After
 `/fork` or `/clone` the pane runs a conversation that has no address, and the session is blocked until it is
 stopped and started again.
 

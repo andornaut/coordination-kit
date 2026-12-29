@@ -85,6 +85,9 @@ export const problemCodeOf = (error: unknown): ProblemCode | undefined =>
 export const restartCommand = (session: SessionIdentity): string =>
   `session restart ${sessionArgs(session)}`;
 
+/** The command that a conversation runs to become the session at the address of SESSION. */
+export const joinCommand = ({ address }: SessionIdentity): string => `session join ${address}`;
+
 /** The command that starts SESSION, or goes on with its start. */
 export const startCommand = (session: SessionIdentity): string =>
   `session start ${sessionArgs(session)}`;
