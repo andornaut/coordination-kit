@@ -210,21 +210,44 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
   return null;
 }
 
+/** The most characters of Vibe's own words in a reason. */
+const SAID_LENGTH = 200;
+
+/**
+ * Why Vibe says in TEXT that it could not open its conversation, or null. It says so right below its
+ * banner, where a conversation has the first message of the user, after `>`.
+ */
+function vibeFailure(text: string): string | null {
+  const [, shown = ""] = /Type \/help for more information\s*\n([\s\S]*)/u.exec(text) ?? [];
+  const said = /^\s*Failed to initialize: ([\s\S]*?)(?:\n\s*\n|\n─{4}|$)/u.exec(shown)?.[1];
+  const line = said?.replaceAll(/\s+/gu, " ").trim();
+  return line === undefined || line.length <= SAID_LENGTH
+    ? (line ?? null)
+    : `${line.slice(0, SAID_LENGTH)}…`;
+}
+
 /**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live
  * Claude session that waits at a dialog is blocked by it, except at a question, which only the user
- * can answer. See promptReason for STARTING.
+ * can answer. So is a live Vibe session that could not open its conversation. See promptReason for STARTING.
  */
 export function namePrompt<
   S extends Pick<Session, "address" | "harness" | "pane" | "reason" | "state" | "waitsForAnswer">,
 >(tmux: Tmux, session: S, starting = false): S {
-  const live = session.state === "live" && session.harness === "claude";
+  const live = session.state === "live" && ["claude", "vibe"].includes(session.harness);
   if ((session.state !== "blocked" && !live) || !session.pane) {
     return session;
   }
   let kind: PaneKind;
   try {
     const text = tmux(["capture-pane", "-p", "-t", session.pane]);
+    if (live && session.harness === "vibe") {
+      const said = vibeFailure(text);
+      const next = `Correct that, for example with another --model, then run ${startCommand(session)}`;
+      return said === null
+        ? session
+        : { ...session, state: "blocked", reason: `Vibe did not start: ${said}. ${next}` };
+    }
     kind = classifyPane(text);
   } catch {
     return session;

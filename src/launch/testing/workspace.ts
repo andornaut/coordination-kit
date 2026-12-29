@@ -48,6 +48,8 @@ export class Frontend {
   closed = false;
   /** A turn runs. */
   busy = false;
+  /** What Vibe shows below its banner. */
+  said = "";
   /** A background job of Claude runs. */
   job = false;
   /** What the prompt holds. */
@@ -112,6 +114,11 @@ export class Frontend {
       const status = this.busy ? "• Working (1s • esc to interrupt)" : "";
       const text = this.draft || "\u001b[2mAsk Codex to do anything\u001b[0m";
       return this.dialog ?? ["Welcome", status, rule, `› ${text}`, rule, "  ~/ada"].join("\n");
+    }
+    if (this.process.harness === "vibe") {
+      const rule = "─".repeat(WIDTH);
+      const banner = "   ⠸⠤⠤⠤⠭⠦⠵⠬⠆  Type /help for more information";
+      return this.dialog ?? [banner, "", this.said, "", rule, ">", rule, "~/ada"].join("\n");
     }
     const job = this.job ? "  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage" : "";
     const footer = this.busy ? "  esc to interrupt" : job || "  ? for shortcuts";

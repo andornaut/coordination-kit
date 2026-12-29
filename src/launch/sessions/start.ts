@@ -4,6 +4,7 @@
 // --work it creates one session and gives it a one-off task or a work item.
 import { randomUUID } from "node:crypto";
 
+import { vibeExists } from "../../adapters/vibe/session.ts";
 import {
   isOneOff,
   oneOffBase,
@@ -65,6 +66,7 @@ import type {
   StartResult,
   WorkspaceSettings,
 } from "../types.ts";
+import { failedVibe, settleVibe } from "../vibe/start.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 import { archivedWarnings, startableSessions } from "./archived.ts";
@@ -81,7 +83,7 @@ import { blockedProblems, type LifecycleReport, lifecycleReport } from "./lifecy
 import { observeSessions } from "./observation.ts";
 import { isStopped, unappliedSetting } from "./plan.ts";
 import { pruneConversations } from "./prune.ts";
-import { endArchived } from "./stop.ts";
+import { endArchived, stopSessions } from "./stop.ts";
 import { pruneTasks, sendTask } from "./task.ts";
 import { terminalQuestion, Trust } from "./trust.ts";
 import { updateHarnesses } from "./update.ts";
@@ -127,11 +129,16 @@ async function startSession(
     if (harness === "pi") {
       await settlePi(context, name, trust, true);
     }
+    if (harness === "vibe" && failedVibe(context, name)) {
+      // Nothing runs in it, and a launch opens the conversation again.
+      await stopSessions(context, [name], true);
+    }
     session = await launchPlanned(context, {
       create,
       fresh: create || fresh,
       name,
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
+      ...(harness === "vibe" ? { settle: () => settleVibe(context, name) } : {}),
     });
   } catch (error) {
     const problemCode = problemCodeOf(error);
@@ -676,8 +683,8 @@ export async function settleWakes(
 
 /**
  * SETTINGS with the model and effort that REQUEST chooses for the sessions it creates. Refuses a
- * choice when roles, FILLED, already have a session of the harness, which keeps its own. The repeated start of a
- * work item is no refusal: it goes on with its session.
+ * choice when roles, FILLED, already have a session of the harness, which keeps its own, unless it never
+ * opened. The repeated start of a work item is no refusal: it goes on with its session.
  */
 function createdSettings(
   settings: WorkspaceSettings,
@@ -730,7 +737,16 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
       sessionEntry(sessionList, name),
     );
   const existing = select(before);
-  const created = createdSettings(settings, request, filled);
+  const context = sessionContext(ports, settings, before);
+  // A Vibe session that never opened its conversation has no model to keep.
+  const unopened = existing.filter(
+    ({ conversation, harness, name }) =>
+      harness === "vibe" &&
+      vibeExists(ports.env ?? process.env, conversation) === false &&
+      (context.observe(name)?.state !== "live" || failedVibe(context, name)),
+  );
+  const kept = filled.filter((address) => !unopened.some((entry) => entry.address === address));
+  const created = createdSettings(settings, request, kept);
   if (!selectedSessions(before, request).length && !lacking.length) {
     throw new Error(
       "The selected roles have no session. Create one in each with --harness HARNESS",

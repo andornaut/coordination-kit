@@ -623,9 +623,11 @@ export async function launchPlanned(
       "The session could not be verified after launch");
   const startupMessage = !work
     ? undefined
-    : moving
-      ? notSent("The session was not ready in its working directory")
-      : await sendInstructions(context, name, work, context.launchReason);
+    : observed?.state === "blocked"
+      ? notSent(reason)
+      : moving
+        ? notSent("The session was not ready in its working directory")
+        : await sendInstructions(context, name, work, context.launchReason);
   if (live && planned.harness !== "vibe") {
     await wakeWaiting(context, planned, launched, startupMessage);
   }

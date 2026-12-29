@@ -402,6 +402,50 @@ test("a start resumes the conversation that a /clear in a stopped Vibe session s
   assert.deepEqual(launched().slice(1), [[id(2), id(2)]]);
 });
 
+const FAILED_VIBE = [
+  " Failed to initialize: session/start failed: [invalid_params] Unknown model: no-such. Available:",
+  "one, two",
+].join("\n");
+
+test("a Vibe that cannot open its conversation is blocked, and a start with another model opens it", async (t) => {
+  const { clock, frontend, launches, onLaunch, run, sent, state } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }),
+  ]);
+  const vibe = ["ada", "--harness", "vibe"];
+  onLaunch((launched) => {
+    if (launches().length === 1) {
+      launched.said = "⠋  Initializing…";
+      clock.at(clock.now() + 2000, () => (launched.said = FAILED_VIBE));
+    }
+  });
+  const reason =
+    "Vibe did not start: session/start failed: [invalid_params] Unknown model: no-such. Available: one, two. " +
+    "Correct that, for example with another --model, then run session start ada --harness vibe";
+  const failed = await run(start, ...vibe);
+  assert.equal(failed.code, 1);
+  assert.deepEqual(
+    [failed.report.sessions[0].state, failed.report.sessions[0].reason],
+    ["blocked", reason],
+  );
+  assert.equal(sent.length, 0);
+  const status = (await run(readStatus, "ada")).report.sessions[0];
+  assert.deepEqual([status.state, status.reason], ["blocked", reason]);
+
+  // Vibe saved nothing of the conversation.
+  state.failures = { ada: "conversation-missing" };
+  const withModel = (model: string) =>
+    command((ports, asked) => runStart(ports, { ...asked, choice: { model } }));
+  const again = await run(withModel("one"), ...vibe);
+  assert.equal(again.code, 0, JSON.stringify(again.report.problems));
+  assert.match(launches().at(-1)!.at(-1)!, / vibe --session-id \S+ .*--model one /);
+  assert.equal(sent.length, 1);
+  // It runs now, so it keeps its model.
+  await assert.rejects(run(withModel("two"), ...vibe), /--model and --effort are for new sessions/);
+  // A message that quotes the failure follows the prompt sign.
+  frontend("ada").said = `> Failed to initialize: no\n${FAILED_VIBE}`;
+  assert.equal((await run(readStatus, "ada")).report.sessions[0].state, "live");
+});
+
 for (const harness of ["codex", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {

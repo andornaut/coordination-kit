@@ -982,6 +982,11 @@ Without `--lead` no lead changes.
 `--model` and `--effort` choose the [model and effort](configuration.md#model-and-effort) of the sessions that this start
 creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
 on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
+A Vibe session that never opened its conversation, as with an unknown model, has none to keep and takes the new one.
+
+A start waits up to 10 seconds until Vibe opened its conversation, which takes about 2. When Vibe says instead that it
+could not, the start and `status` report the session as `blocked` with what Vibe says. Correct that and run the start
+again: it ends that Vibe and opens the conversation.
 
 `--task`, or `--task-file` with `-` for standard input, starts a [one-off task](#one-off-tasks). `--work`
 starts a [one-off session for a work item](#one-off-sessions-for-work-items).
