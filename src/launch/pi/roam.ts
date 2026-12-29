@@ -250,8 +250,9 @@ export function piRoamRuns(ports: Ports, root: string, name: string): boolean | 
 }
 
 /**
- * Restore the archived SESSION, or keep the live one, and give it its title. IS-NEW is whether
- * `start` just created it.
+ * Restore the archived SESSION, or keep the live one, and give it its title. The server moves one whose
+ * folder is outside the workspace, as after a rename of the workspace's folder, because it would get no wakes.
+ * IS-NEW is whether `start` just created it.
  */
 export function launchPiRoam(
   ports: SystemPorts,
@@ -259,9 +260,12 @@ export function launchPiRoam(
   session: Session,
   isNew: boolean,
 ): Session {
-  const { conversation, state, title } = session;
+  const { conversation, cwd, state, title } = session;
   if (state === "dead") {
     piRoam(ports, settings, { op: "restore", session: conversation });
+  }
+  if (!isNew) {
+    piRoam(ports, settings, { op: "move", session: conversation, folder: cwd });
   }
   if (state === "dead" || session.missingMarkers) {
     piRoam(ports, settings, { op: "name", session: conversation, name: title });

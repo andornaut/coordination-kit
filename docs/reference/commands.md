@@ -952,7 +952,8 @@ first, or is blocked while it is busy: [`session restart`](#session-restart) wai
 
 A Pi Roam session that the user archives there is stopped too, and `session start ADDRESS --harness pi-roam` restores
 it. `session stop` also archives a Pi Roam session. The kit records which of the two it was, so a start of
-all sessions restores only those that it stopped itself. An archive of a session that the kit has not started since 0.45.0 counts
+all sessions restores only those that it stopped itself. A start also moves a session whose folder is outside the
+workspace, as after a rename of the workspace's folder, to the role's folder from its next turn. An archive of a session that the kit has not started since 0.45.0 counts
 as its own stop.
 
 `session start` without `ADDRESS` and `session restart --all` leave out the sessions that the user archived, each with the

@@ -50,6 +50,16 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   assert.deepEqual([frontends.length, sent.length, roam.sessions.size], [0, 1, 1]);
 });
 
+test("start brings back a session whose workspace folder was renamed", async (t) => {
+  const { roam, root, run } = world(t);
+  await run(start, ...ROAM);
+  await run(stop, ...ROAM);
+  const [session] = roam.sessions.values();
+  session!.folder = "/earlier/ada";
+  assert.equal((await run(start, ...ROAM)).code, 0);
+  assert.deepEqual(session, { name: "ada", folder: join(root, "ada"), state: "idle" });
+});
+
 test("the server does not inherit the identity of the session that starts it", (t) => {
   const bin = mkdtempSync(join(tmpdir(), "pi-roam-server-"));
   t.onTestFinished(() => rmSync(bin, { recursive: true }));
