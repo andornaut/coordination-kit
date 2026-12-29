@@ -29,7 +29,10 @@ export function installedCopy(root: string): InstalledCopy | undefined {
   };
 }
 
-/** The file of the user's `coordination-kit` command on the search path `path`, or undefined without one. */
+/**
+ * The file of the user's `coordination-kit` command on `path`, or undefined without one. The entry point has
+ * already put the folders of `searchPath` and the usual ones on the PATH of this process.
+ */
 export const userCommand = (path = ""): string | undefined =>
   kitCommandFile(path.split(":")) ?? undefined;
 
