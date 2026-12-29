@@ -257,7 +257,6 @@ test("a pane or frontend that is not as a launch made it stays unverified", asyn
     [frontend, { unreadable: "EACCES" }, { unreadable: undefined }],
     [frontend, { remoteRequested: false }, { remoteRequested: true }],
     [frontend, { threadTitleConfigured: undefined }, { threadTitleConfigured: true }],
-    [frontend, { mode: "bypass" }, { mode: "auto" }],
   ] as [object, object, object][]) {
     Object.assign(subject, change);
     // eslint-disable-next-line no-await-in-loop
@@ -269,6 +268,14 @@ test("a pane or frontend that is not as a launch made it stays unverified", asyn
     assert.equal(seen.short, oldId.slice(-12));
   }
   assert.equal(seen.transitions, 0);
+});
+
+test("a reset is recorded also when the settings have another mode than the launch had", async (t) => {
+  const { frontend, observe, pane } = codexPane(t);
+  frontend.mode = "bypass";
+  pane.title = title(clearId);
+  const { conversation, state } = await observe();
+  assert.deepEqual([state, conversation], ["rebound", clearId]);
 });
 
 test("the end of a session outside the kit is recorded, unless another process runs it", async (t) => {

@@ -42,7 +42,7 @@ interface Observation {
   ended: boolean;
 }
 
-function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Observation | null {
+function observe(ports: Ports, paneId: string): Observation | null {
   const sessionList = ports.coordination.sessionList();
   const all = readProcesses(ports, sessionList);
   const panes = (ports.panes ?? inspectPanes)(all);
@@ -59,6 +59,8 @@ function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Obs
   }
   const [frontend] = pane.frontends;
   const owners = all.filter((item) => item.harness === "codex" && own(item.conversation));
+  // Not its permission mode: the settings can have changed since the launch, and the hook reads them with the
+  // environment of the tmux server.
   const valid =
     !pane.dead &&
     pane.frontends.length === 1 &&
@@ -69,8 +71,7 @@ function observe(ports: Ports, settings: WorkspaceSettings, paneId: string): Obs
     frontend.cwd === entry.cwd &&
     !frontend.unreadable &&
     frontend.remoteRequested === true &&
-    frontend.threadTitleConfigured === true &&
-    frontend.mode === settings.mode;
+    frontend.threadTitleConfigured === true;
   return {
     sessionList,
     entry,
@@ -289,13 +290,9 @@ export async function runObserve(
 ): Promise<PaneReport> {
   const tmux = ports.tmux ?? runTmux;
   const hook = { cli: laterCli(root, ports), root };
-  let settings: WorkspaceSettings | undefined;
   let managed = false;
   const hide = () => {
-    if (
-      ownedCodexPaneHook(tmux, paneId, hook) ||
-      (managed && settings && observe(ports, settings, paneId))
-    ) {
+    if (ownedCodexPaneHook(tmux, paneId, hook) || (managed && observe(ports, paneId))) {
       setCodexThreadShort(tmux, paneId, null);
     }
   };
@@ -308,9 +305,8 @@ export async function runObserve(
     return finish("unverified");
   };
   try {
-    settings = readWorkspaceSettings(root);
-    const selectedSettings = settings;
-    const look = () => observe(ports, selectedSettings, paneId);
+    const settings = readWorkspaceSettings(root);
+    const look = () => observe(ports, paneId);
     const { stateDir } = workspaceLayout({ root });
     return await withWorkspaceLifecycle(
       { stateDir },
@@ -338,7 +334,7 @@ export async function runObserve(
           }
           id = candidate;
         }
-        const verified = await repairThread(ports, tmux, selectedSettings, look, original, id);
+        const verified = await repairThread(ports, tmux, settings, look, original, id);
         if (!verified) {
           return unverified();
         }
@@ -349,7 +345,7 @@ export async function runObserve(
         const { group, startupMessage } = await groupThread(
           ports,
           root,
-          selectedSettings,
+          settings,
           stateDir,
           look,
           original,
