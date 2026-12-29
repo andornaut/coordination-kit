@@ -487,9 +487,14 @@ interface Ending<S> {
   returned?: (context: SessionContext, name: string) => Promise<boolean>;
   /**
    * Finish the command once each of the sessions NAMES has its result. OWN is whether the caller's
-   * session, which is not among them, follows.
+   * session, which is not among them, follows. See `together` for HELD.
    */
-  finish: (names: string[], own: boolean) => Promise<Finished>;
+  finish: (names: string[], own: boolean, held: boolean) => Promise<Finished>;
+  /**
+   * With --all, end no session before all are idle. When one stays busy, HELD is true, each goes on and the
+   * wakes are as before.
+   */
+  together?: boolean;
 }
 
 /**
@@ -502,7 +507,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
   context: SessionContext,
   verb: "restart" | "stop",
   request: StopRequest,
-  { act, finish, returned }: Ending<S>,
+  { act, finish, returned, together = false }: Ending<S>,
 ): Promise<LifecycleReport<SessionIdentity & { state?: string }>> {
   const { ports, sessionList, settings } = context;
   const { root } = sessionList;
@@ -516,6 +521,7 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
     // Nothing changes when the rest of the command could not run.
     detachedCli(ports, root);
   }
+  const wakesWerePaused = ports.coordination.wakesPaused();
   if (request.all) {
     // No wake begins a turn while the command waits.
     await withWorkspaceLifecycle(context, () => ports.coordination.setWakesPaused(true));
@@ -530,6 +536,8 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
     reason,
   });
   const others = names.filter((name) => !own.includes(name));
+  const waitsForAll = together && request.all && !request.now;
+  let ended = false;
   const results: (S | StopResult)[] = await actWhenIdle(ports, settings, others, {
     ...(request.now
       ? {}
@@ -542,17 +550,29 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
                 busyReason(now, target(session), { jobs: returned === undefined }),
         }),
     patient: returned !== undefined,
-    act,
+    together: waitsForAll,
+    act: (current, idle) => {
+      ended = true;
+      return act(current, idle);
+    },
     leave: (name, reason, busy) =>
       blocked(
         name,
         busy ? `${reason}. It keeps running. Use --now to ${verb} it without waiting` : reason,
       ),
   });
-  const finished = await finish(others, own.length > 0);
+  const held = waitsForAll && !ended && results.some((result) => result.state === "blocked");
+  if (held && !wakesWerePaused) {
+    await withWorkspaceLifecycle(context, () => ports.coordination.setWakesPaused(false));
+  }
+  const finished = await finish(others, own.length > 0, held);
   const sessions = byName<SessionIdentity & { name: string; state?: string }>(results);
   let { detachedOutput } = finished;
   for (const name of own) {
+    if (held) {
+      sessions.set(name, blocked(name, "Another session stayed busy"));
+      continue;
+    }
     try {
       detachedOutput = runDetachedFor(context, verb, name, request.now ? ["--now"] : []);
       sessions.set(name, { ...labelOf(name), state: "scheduled" });
@@ -696,15 +716,17 @@ async function endSelected(
       stopped.push(...results);
       return byName(results);
     },
-    finish: async () => ({
+    together: true,
+    finish: async (_names, _own, held) => ({
       // After the sessions, because it waits for the deliveries that run.
-      runner: stopsRunner(request, settings)
-        ? await withWorkspaceLifecycle(
-            context,
-            async () => stopRunnerOf(ports, request.root),
-            actWaitSeconds(ports),
-          ).catch(blockedRunner)
-        : null,
+      runner:
+        stopsRunner(request, settings) && !held
+          ? await withWorkspaceLifecycle(
+              context,
+              async () => stopRunnerOf(ports, request.root),
+              actWaitSeconds(ports),
+            ).catch(blockedRunner)
+          : null,
       wakes: request.all ? { paused: ports.coordination.wakesPaused() } : null,
       problems: [...turnProblems(stopped), ...removeProblems(stopped)],
     }),

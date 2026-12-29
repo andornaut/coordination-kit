@@ -988,7 +988,7 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 [Launch design](../design/architecture.md#launch) has the reasons.
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
-act on each as soon as it is. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn or a command that the user typed after `!`, shows a dialog, holds a draft, is in copy mode
+act on each as soon as it is, except that `stop --all` ends all or none. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn or a command that the user typed after `!`, shows a dialog, holds a draft, is in copy mode
 or has a [pending question](#questions). Claude is also busy while it runs a background job, such as a shell, a monitor or a subagent, except to `regroup` and at the end of a [one-off session](#one-off-tasks), since only its exit stops the job. Only Claude, Codex and Pi show a draft, and one in another frontend of the same Codex conversation cannot be seen. An open dialog of Codex or Pi keeps its session busy too, and one of Vibe is not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
 with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
@@ -1169,8 +1169,9 @@ stopped already. Its conversation is then archived in Codex, where you can unarc
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
-`--all` pauses wakes before it waits, and at the end stops a managed runner once every project is idle, also when a
-session stayed busy. The wakes stay paused, also when you interrupt the command, until the next `session start`.
+`--all` pauses wakes and ends no session before all are idle. When one stays busy, every session and a managed runner go on,
+and the wakes are as before. Otherwise it then stops a managed runner once every project is idle. The wakes stay paused, also
+when you interrupt the command, until the next `session start`.
 
 | Field         | Value                                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------------------- |

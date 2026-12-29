@@ -267,7 +267,7 @@ Each Claude frontend gets its [connector](../reference/messages.md#claude-connec
 session that has yet to move. So the configuration passes `--hold-in` with the root and the group directory, and
 wakes wait while the session is in one of them.
 
-`session stop --all` pauses wakes, and a `session start` that verifies every selected session resumes them. One
+`session stop --all` pauses wakes, unless a busy session keeps it from ending any, and a `session start` that verifies every selected session resumes them. One
 that leaves a session or the runner blocked keeps the pause and reports `wakes-not-resumed`.
 
 ## Reasons and gaps

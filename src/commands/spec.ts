@@ -237,7 +237,7 @@ export const SPECS = {
     summary:
       "end sessions, keeping their conversations, and remove one-off ones whose task or work item is finished; " +
       "waits up to 10 minutes for each to be idle and leaves one that stays busy running; " +
-      "--now does not wait and interrupts a turn; --all also pauses wakes first and stops a " +
+      "--now does not wait and interrupts a turn; --all ends all or none, pauses wakes and stops a " +
       "managed delivery runner; a session that stops itself is stopped by a process of its own; " +
       "needs ADDRESS, --harness or --all",
     values: { harness: HARNESS_NAMES },

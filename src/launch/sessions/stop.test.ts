@@ -460,6 +460,45 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
   assert.match(unverified.report.runner.reason, /no receipt of a stopped runner/);
 });
 
+test("stop --all ends no session before all are idle", async (t) => {
+  const { began, clock, frontend, frontends, run } = await running(t);
+  frontend("ada-2").busy = true;
+  let atTen: boolean[] = [];
+  clock.at(began + 10000, () => (atTen = frontends.map((found) => found.running)));
+  clock.at(began + 20000, () => (frontend("ada-2").busy = false));
+  assert.equal((await run(stop, "--all")).code, 0);
+  assert.ok(atTen.length > 0 && atTen.every(Boolean));
+  assert.ok(frontends.every((found) => !found.running));
+});
+
+test("stop --all changes nothing when a session stays busy", async (t) => {
+  const { frontend, frontends, ports, run, state } = await running(t, {
+    delivery: { managed: true },
+  });
+  frontend("ada-2").busy = true;
+  ports.dk = () => assert.fail("the runner goes on");
+  const notices: string[] = [];
+  ports.notice = (line) => notices.push(line);
+  const { code, report } = await run(stop, "--all");
+  assert.equal(code, 1);
+  assert.ok(frontends.every((found) => found.running && found.received.length === 0));
+  assert.deepEqual([state.paused, report.wakes, report.runner], [false, { paused: false }, null]);
+  assert.deepEqual(notices, ["waiting for ada (claude): The session is busy"]);
+  const other = "Another session stayed busy";
+  assert.deepEqual(
+    report.sessions.map(({ reason }: any) => reason),
+    [
+      other,
+      "Still busy after 10 minutes: The session is busy. It keeps running. " +
+        "Use --now to stop it without waiting",
+      other,
+    ],
+  );
+  state.paused = true;
+  await run(stop, "--all");
+  assert.equal(state.paused, true, "an earlier pause stays");
+});
+
 test("stop changes nothing when the wake pause fails", async (t) => {
   const { frontends, ports, run } = await running(t);
   ports.coordination.setWakesPaused = async () => {

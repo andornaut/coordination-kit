@@ -1,5 +1,6 @@
 // The one rule by which `session stop`, `session restart` and `session regroup` wait for sessions:
-// each is acted on as soon as it is idle, and one that stays busy is left alone.
+// each is acted on as soon as it is idle, and one that stays busy is left alone. `session stop --all` acts on
+// none until all are idle.
 import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { idleObstacle, viewPane } from "../claude/pane.ts";
@@ -151,6 +152,8 @@ interface Steps<T> {
   look?: (context: SessionContext, session: Session) => Promise<string | null>;
   /** Wait for as long as a session is busy or cannot be read, and not only for IDLE_WAIT_MS. */
   patient?: boolean;
+  /** Act on none until all can be acted on, and leave all alone when one stays busy or cannot be read. */
+  together?: boolean;
   /**
    * Act on the sessions NAMES, which can be acted on, and return what became of each. One without a
    * result is busy again.
@@ -191,6 +194,7 @@ export const actWaitSeconds = ({ env = process.env }: Ports): number =>
  * Act on each of the sessions NAMES as soon as it is idle, and return the results in the order of
  * NAMES. The lifecycle lock is held only while STEPS act, on every session that is idle at that
  * moment, and each is looked at again under the lock. So a command that waits blocks no other one.
+ * With `together` it waits for all of them first.
  */
 export async function actWhenIdle<T>(
   ports: Ports,
@@ -199,7 +203,8 @@ export async function actWhenIdle<T>(
   steps: Steps<T>,
 ): Promise<T[]> {
   const results = new Map<string, T>();
-  const reasons = new Map<string, string>();
+  /** Why each session is busy, or null for an idle one. */
+  const reasons = new Map<string, string | null>();
   const noticed = new Set<string>();
   // The clear of a conversation or a new session changes the list while the command waits.
   const fresh = () => sessionContext(ports, settings, ports.coordination.sessionList());
@@ -216,12 +221,13 @@ export async function actWhenIdle<T>(
     }
     const looks = await lookAt(steps, context, known);
     for (const [name, look] of looks) {
-      if (look instanceof Error && steps.patient !== true) {
+      if (look instanceof Error && steps.patient !== true && steps.together !== true) {
         results.set(name, steps.leave(name, look.message, true));
       }
-      reasons.set(name, typeof look === "string" ? look : BUSY);
+      reasons.set(name, look === null ? null : typeof look === "string" ? look : look.message);
     }
-    return known.filter((name) => looks.get(name) === null);
+    const idle = known.filter((name) => looks.get(name) === null);
+    return steps.together === true && idle.length < known.length ? [] : idle;
   };
   const actOn = async (idle: string[]): Promise<void> => {
     try {
@@ -254,14 +260,22 @@ export async function actWhenIdle<T>(
     }
     if (waited >= IDLE_WAIT_MS && steps.patient !== true) {
       for (const name of pending()) {
-        const reason = `Still busy after 10 minutes: ${reasons.get(name) ?? BUSY}`;
-        results.set(name, steps.leave(name, reason, true));
+        const reason = reasons.get(name) ?? null;
+        results.set(
+          name,
+          reason === null && steps.together === true
+            ? steps.leave(name, "Another session stayed busy", false)
+            : steps.leave(name, `Still busy after 10 minutes: ${reason ?? BUSY}`, true),
+        );
       }
       break;
     }
     if (pending().length) {
       if (waited >= NOTICE_MS) {
-        for (const name of pending().filter((other) => !noticed.has(other))) {
+        for (const name of pending().filter(
+          (other) =>
+            !noticed.has(other) && !(steps.together === true && reasons.get(other) === null),
+        )) {
           noticed.add(name);
           const label = sessionLabel(sessionEntry(context.sessionList, name));
           ports.notice?.(`waiting for ${label}: ${reasons.get(name) ?? BUSY}`);
