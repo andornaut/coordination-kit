@@ -50,6 +50,32 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   assert.deepEqual([frontends.length, sent.length, roam.sessions.size], [0, 1, 1]);
 });
 
+test("a start sends its messages once the server connects the session, or after 10 s", async (t) => {
+  const { ck, clock, run, state } = world(t);
+  const member = () => state.roles[0]!.sessions[0]!;
+  const { joinSession } = ck;
+  ck.joinSession = async (session) => {
+    const isNew = state.roles[0]!.sessions.length === 0;
+    const joined = await joinSession(session);
+    if (isNew) {
+      const { frontend } = member();
+      member().frontend = null;
+      clock.at(5000, () => (member().frontend = frontend));
+    }
+    return joined;
+  };
+  const sentAt: number[] = [];
+  state.send = () => void sentAt.push(clock.now());
+  await run(start, ...ROAM);
+  assert.deepEqual(sentAt, [5000]);
+
+  await run(stop, ...ROAM);
+  member().frontend = null;
+  const again = clock.now();
+  const { report } = await run(start, ...ROAM);
+  assert.deepEqual([report.sessions[0].state, clock.now() - again], ["live", 10_000]);
+});
+
 test("start brings back a session whose workspace folder was renamed", async (t) => {
   const { roam, root, run } = world(t);
   await run(start, ...ROAM);

@@ -54,9 +54,12 @@ describe("text output", () => {
         `\\nDelivery: for information only; ${TECH_ADDRESS} sees it when it next reads its messages\\n$`,
       ),
     );
+    expect(await coordinator("msg", "show", id)).toContain(
+      "\nWake: refused (session-not-running)\n",
+    );
     await tech("msg", "list");
     expect(await coordinator("msg", "show", id)).toContain(
-      `\nState: taken by ${TECH_ADDRESS} (claude)\n`,
+      `\nState: taken by ${TECH_ADDRESS} (claude)\nBody:\n`,
     );
     await tech("msg", "close", id);
     const history = await tech("msg", "history", TECH_ADDRESS);

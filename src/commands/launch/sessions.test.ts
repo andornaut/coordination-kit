@@ -5,6 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
+import { virtualClock } from "../../launch/testing/clock.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
 import { sessionsAt } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -29,7 +30,10 @@ function setup(launch: object | null = {}) {
   }
   const { piRoam, roam } = fakePiRoam();
   const tmux: string[][] = [];
+  const { now, sleep } = virtualClock();
   const commands = sessionCommands({
+    now,
+    sleep,
     codexThreadGroup: () => Promise.resolve({ directory: root, idle: true }),
     panes: () => [],
     piRoam,

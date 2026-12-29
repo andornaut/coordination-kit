@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
+import { virtualClock } from "../../launch/testing/clock.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ART, GAME, storeFixture, TECH, withStore } from "../../store/testStore.ts";
@@ -31,11 +32,14 @@ function setup() {
   const { piRoam, roam } = fakePiRoam();
   const scheduled: string[] = [];
   const faults: { tmux?: string } = {};
+  const { now, sleep } = virtualClock();
   const system = {
+    now,
     panes: () => [],
     piRoam,
     piRoamStart: () => undefined,
     processes: () => [],
+    sleep,
     tmux: (args: string[]) => {
       if (args[0] === "run-shell") {
         if (faults.tmux !== undefined) {

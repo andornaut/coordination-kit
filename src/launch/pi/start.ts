@@ -17,6 +17,8 @@ const BODY =
 const POLL_MS = 250;
 /** Pi loads its extensions and connects its MCP servers before it reports the session. */
 const START_MS = 30_000;
+/** The Pi Roam server looks for new sessions every 5 seconds (POLL_MS in relay.ts). */
+const CONNECT_MS = 10_000;
 
 /**
  * Whether TEXT ends with Pi's question whether to trust exactly DIRECTORY, as Pi 1.11.0 shows it,
@@ -94,4 +96,18 @@ export async function settlePi(
     // eslint-disable-next-line no-await-in-loop
     await ports.sleep(POLL_MS);
   }
+}
+
+/** Wait until the server connects the Pi Roam session NAME to the wake service, so that its messages wake it. */
+export async function settlePiRoam(
+  context: SessionContext,
+  name: string,
+): Promise<Session | undefined> {
+  const { current, ports } = context;
+  const deadline = ports.now() + CONNECT_MS;
+  while (current(name)?.sessions[name]?.frontend === null && ports.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    await ports.sleep(POLL_MS);
+  }
+  return observeCurrent(context, name);
 }

@@ -221,12 +221,15 @@ export function showText(
 ): string {
   const lines = messageLines(message, null, find).slice(1);
   const { outcome, reason } = wake;
+  // Without evidence of a wake there is nothing to report, nor of a failed one that no longer matters.
+  const past = message.state !== "sent" && (outcome === "refused" || outcome === "failed");
   lines.splice(
     lines.indexOf("Body:"),
     0,
     `State: ${deliveryLine(message, outcome, reason, find)}`,
-    // Without evidence of a wake there is nothing to report.
-    ...(outcome === "unknown" ? [] : [`Wake: ${outcome}${reason === null ? "" : ` (${reason})`}`]),
+    ...(outcome === "unknown" || past
+      ? []
+      : [`Wake: ${outcome}${reason === null ? "" : ` (${reason})`}`]),
   );
   return textOf(lines);
 }

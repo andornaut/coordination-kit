@@ -9,6 +9,7 @@ import { wakeFilePath } from "../../adapters/shared/wakeFile.ts";
 import { OPERATOR } from "../../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
+import { virtualClock } from "../../launch/testing/clock.ts";
 import { fakePiRoam } from "../../launch/testing/piRoam.ts";
 import { readRegistry } from "../../registry/store.ts";
 import * as wakes from "../../store/messages/service.ts";
@@ -45,11 +46,14 @@ function setup() {
   chmodSync(join(bin, "tmux"), 0o755);
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
   const { piRoam, roam } = fakePiRoam();
+  const { now, sleep } = virtualClock();
   const system = {
+    now,
     panes: () => [],
     piRoam,
     piRoamStart: () => undefined,
     processes: () => [],
+    sleep,
     updateHarness: async () => undefined,
   };
   const commands = {

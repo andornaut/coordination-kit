@@ -42,7 +42,7 @@ import {
 } from "../delivery/deliveryRunner.ts";
 import { type MessageReason, sessionsChanged } from "../instructions/startupMessage.ts";
 import { piRoam, setRoamDefaults, startPiRoam } from "../pi/roam.ts";
-import { settlePi } from "../pi/start.ts";
+import { settlePi, settlePiRoam } from "../pi/start.ts";
 import { type Problem, problem, type ProblemCode, problemCodeOf } from "../problems.ts";
 import { Refusal } from "../refusal.ts";
 import type { Report } from "../report.ts";
@@ -139,6 +139,7 @@ async function startSession(
       fresh: create || fresh,
       name,
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
+      ...(harness === "pi-roam" ? { settle: () => settlePiRoam(context, name) } : {}),
       ...(harness === "vibe" ? { settle: () => settleVibe(context, name) } : {}),
     });
   } catch (error) {

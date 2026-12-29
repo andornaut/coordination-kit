@@ -231,6 +231,10 @@ export function coordinationKit(state: FixtureState): FixtureCoordination {
           index++;
         }
         member = session(nameOf(base, index), { harness, conversation });
+        if (harness === "pi-roam") {
+          // The server connects it to the wake service.
+          member.frontend = { conversation, cwd: state.root, pid: 1, startTime: "1" };
+        }
         sessions.push(member);
         state.revision++;
       }

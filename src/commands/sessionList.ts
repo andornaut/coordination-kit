@@ -31,7 +31,7 @@ interface ListedSession {
   readonly clearedFrom: readonly string[];
   /** Proven Codex reset predecessors, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The running frontend process of a Pi session; null for other harnesses. */
+  /** The process that connects a Pi or Pi Roam session; null for other harnesses. */
   readonly frontend: Frontend | null;
 }
 
@@ -144,7 +144,7 @@ export function sessionList(
         codexResetFrom: session.codexResetFrom ?? [],
         conversation: session.conversation,
         frontend:
-          session.harness === "pi"
+          session.harness === "pi" || session.harness === "pi-roam"
             ? liveFrontend(layout, session.name, session.conversation)
             : null,
         harness: session.harness,

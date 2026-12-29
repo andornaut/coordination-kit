@@ -54,7 +54,10 @@ export interface SessionEntry {
   readonly clearedFrom: readonly string[];
   /** The Codex conversations this one was reset from, oldest first. */
   readonly codexResetFrom: readonly string[];
-  /** The proof of a running Pi session, whose command line does not prove it. */
+  /**
+   * The proof of a running Pi session, whose command line does not prove it, or the server that connects a
+   * Pi Roam session.
+   */
   readonly frontend: FrontendProof | null;
 }
 

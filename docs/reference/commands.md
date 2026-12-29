@@ -960,7 +960,8 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
 - `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
   the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Pi session the Pi process that its connection
-  recorded for its current conversation; else null. The kit uses it to find a session's terminal. A project's `branch` is its checkout's
+  recorded for its current conversation, for a Pi Roam session the server that connected it; else null. The kit uses it to find
+  a session's terminal and to see that a session is connected. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
 
 ### session lead
@@ -1096,7 +1097,8 @@ refused with `trust-unused`. Vibe and Pi Roam ask nothing.
 
 Each launched Claude pane is watched for up to 60 seconds. The kit confirms Claude's development-channels
 warning when it names exactly the `coordination-kit` server; any other prompt blocks the session until the
-user answers it. A Pi session must prove itself within 30 seconds.
+user answers it. A Pi session must prove itself within 30 seconds. A Pi Roam session gets its messages once its
+server connected it to the [wake service](service.md), for which the start waits up to 10 seconds.
 
 ### One-off tasks
 
@@ -1540,7 +1542,8 @@ coordination-kit msg show ID
 An unknown ID is `message-unknown`. Prints one message with its body and its latest `wake` (`outcome`,
 `reason`, and `wake`, its ID) for any caller, a plain shell included, and records nothing.
 The text shows the message as `msg list` does, with a `To` line, a `State` line that says who has it or how
-its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried.
+its recipient gets it, and a `Wake` line with the latest outcome and reason once a wake was tried. A
+message that was taken or closed has no `Wake` line for a refused or failed wake.
 
 ### msg close
 
