@@ -33,7 +33,7 @@ In the project's primary checkout, not a linked worktree:
 
    ```sh
    npm install --save-dev --ignore-scripts \
-     https://github.com/andornaut/coordination-kit/releases/download/v0.51.1/coordination-kit-0.51.1.tgz
+     https://github.com/andornaut/coordination-kit/releases/download/v0.51.2/coordination-kit-0.51.2.tgz
    ```
 
    To verify it first, see [verify a release](#verify-a-release).
@@ -66,7 +66,7 @@ To type `coordination-kit` in any project, install the release globally as well:
 
 ```sh
 npm install --global --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v0.51.1/coordination-kit-0.51.1.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v0.51.2/coordination-kit-0.51.2.tgz
 ```
 
 It runs [the version that the workspace pins](../reference/commands.md#root). The guides write
@@ -137,9 +137,9 @@ Then run the last three lines of the installation again.
 ### Verify a release
 
 ```sh
-release=https://github.com/andornaut/coordination-kit/releases/download/v0.51.1
+release=https://github.com/andornaut/coordination-kit/releases/download/v0.51.2
 cd "$(mktemp -d)"
-curl -fsSLO "$release/coordination-kit-0.51.1.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
+curl -fsSLO "$release/coordination-kit-0.51.2.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
 ```
 
