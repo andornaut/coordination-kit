@@ -242,15 +242,21 @@ describe("pinned entry", () => {
       stderr: `coordination-kit: the workspace uses the coordination-kit command, and npm installed none on PATH: run ${upgrade}`,
     });
 
-    const older = 'console.log("older command");\nprocess.exitCode = 0;\n';
-    const cli = install(join(ws.root, "global"), '{"type":"module","version":"0.1.0"}', older);
+    const own = 'console.log("the command");\nprocess.exitCode = 0;\n';
+    const cli = install(join(ws.root, "global"), '{"type":"module","version":"0.49.3"}', own);
     rmSync(join(bin, "coordination-kit"));
     symlinkSync(cli, join(bin, "coordination-kit"));
-    expect(await run(root, env, ["status"])).toMatchObject({ code: 0, stdout: "older command\n" });
-    expect(await run(root, env, ["init"])).toMatchObject({
-      code: 1,
-      stderr: `coordination-kit: the workspace uses the coordination-kit command, whose version 0.1.0 is older than ${version}: run ${upgrade}`,
-    });
+    for (const [word, needed] of [
+      ["status", "0.50.0"],
+      ["init", version],
+    ] as const) {
+      expect(await run(root, env, [word])).toMatchObject({
+        code: 1,
+        stderr: `coordination-kit: the workspace uses the coordination-kit command, whose version 0.49.3 is older than ${needed}: run ${upgrade}`,
+      });
+    }
+    install(join(ws.root, "global"), '{"type":"module","version":"0.50.0"}', own);
+    expect(await run(root, env, ["status"])).toMatchObject({ code: 0, stdout: "the command\n" });
 
     cpSync(dirname(CLI), dirname(cli), { recursive: true });
     writeFileSync(

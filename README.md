@@ -22,7 +22,7 @@ Or do it by hand, in the project's primary checkout:
 
 ```sh
 npm install --save-dev --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v0.49.3/coordination-kit-0.49.3.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v0.50.0/coordination-kit-0.50.0.tgz
 printf '\n/.*-kit/\n/node_modules/\n' >> .gitignore
 npx --no-install coordination-kit init
 npx --no-install coordination-kit session start --harness claude

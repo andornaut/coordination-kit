@@ -455,9 +455,13 @@ function pinnedCopy(root: string): Copy | undefined {
   }
 }
 
+/** The first version that knows the setting `kit`. An older one reports the configuration as invalid. */
+const COMMAND_SINCE = "0.50.0";
+
 /**
- * The copy of the user's `coordination-kit` command, for a workspace that uses it. Its absence and a call of
- * `init` by a newer copy, which cannot upgrade it, throw an error that says how to install it.
+ * The copy of the user's `coordination-kit` command, for a workspace that uses it. Its absence, one that does
+ * not know such a workspace, and a call of `init` by a newer copy, which cannot upgrade it, throw an error that
+ * says how to install it.
  */
 function commandCopy(path: string | undefined, isInit: boolean): Copy {
   const install = `npm install --global --ignore-scripts ${releaseArchive(VERSION)}`;
@@ -471,10 +475,11 @@ function commandCopy(path: string | undefined, isInit: boolean): Copy {
   const metadata = readJsonIfExists(join(dirname(cli), "../package.json"));
   const version =
     isRecord(metadata) && typeof metadata.version === "string" ? metadata.version : null;
-  if (isInit && olderVersion(version ?? "", VERSION)) {
+  const needed = isInit ? VERSION : COMMAND_SINCE;
+  if (olderVersion(version ?? "", needed)) {
     throw new Error(
       `the workspace uses the coordination-kit command, whose version ${version} is older than ` +
-        `${VERSION}: run ${install}`,
+        `${needed}: run ${install}`,
     );
   }
   return { cli, version };
