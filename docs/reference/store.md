@@ -262,7 +262,7 @@ payloads.
 Each failed wake counts toward its recipient's streak since it last read its messages, and so does each
 refused wake except those expected to wait: `recipient-question-pending`, `workspace-wake-paused`,
 `session-not-running` and `manual-list-required`. When the streak reaches 3, the watchdog stores one message to the
-[report recipient](configuration.md#wake-failure-reports), the default role of the project at `.`. It
+[report recipient](configuration.md#wake-failure-reports), the default role of the [coordinator](configuration.md#coordinator). It
 names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `address`, `wake` and `message` with
 `event-kind:wake-failure-report`. The message ID derives from the role and its last read, so

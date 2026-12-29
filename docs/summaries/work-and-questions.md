@@ -20,7 +20,7 @@ at `.`.
 - `check` in a linked worktree of a project's checkout reads the work files of that worktree. The configuration, the
   instructions and the remote still come from the workspace and the primary checkout (ck-0238).
 - Work records are keyed by project ID and work ID. The owner role's sessions and the operator may write, except that
-  only the session that has an item, or the operator, may drop it; a session of the project at `.` may also assign with `work take --harness`
+  only the session that has an item, or the operator, may drop it; a session of the coordinator may also assign with `work take --harness`
   ([`work take`](../reference/commands.md#work-take)). The owner is the front-matter `role`, else the
   default role (ck-0251).
 - `work take` reads the work file from the local default branch (ck-0199). It starts a `proposed` or

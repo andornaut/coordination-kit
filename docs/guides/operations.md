@@ -35,8 +35,8 @@ So after a turn that failed, for example on a usage limit, the next message wake
 or a refused wake for any reason other than `recipient-question-pending`, `session-not-running`,
 `workspace-wake-paused` or `manual-list-required`, counts toward a streak since the recipient last read
 its messages. At three, the watchdog sends one
-[wake failure report](../reference/store.md#wake-failure-reports) to the default role of the project at
-`.`. [Wakes](../reference/store.md#wakes) lists every guard and outcome.
+[wake failure report](../reference/store.md#wake-failure-reports) to the default role of the
+[coordinator](../reference/configuration.md#coordinator). [Wakes](../reference/store.md#wakes) lists every guard and outcome.
 
 ## Pause wakes
 

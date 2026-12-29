@@ -4,7 +4,7 @@
 // role remains, that role becomes the only one of the project, addressed as PROJECT, through the
 // rename that `role add` applies the other way: its sessions keep their names and may run. A
 // `role.removed` event names that role first, so a rerun finishes an interrupted removal. Store
-// history and instructions files stay. The operator or a session of the project at `.` may remove.
+// history and instructions files stay. The operator or a session of the coordinator may remove.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 

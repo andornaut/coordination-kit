@@ -428,3 +428,17 @@ it("checks the launch settings with every project, and a missing project directo
   writeFileSync(join(root, "coordination-kit.json"), config());
   expect(await found()).toEqual(["project-unavailable"]);
 });
+
+it("warns of a workspace that no project administers", async () => {
+  const config = (coordinator?: string) =>
+    JSON.stringify({ coordinator, projects: { beta: { path: "projects/beta" } }, schema: 4 });
+  const root = fixture({ "coordination-kit.json": config() });
+  const warnings = async (...args: string[]) =>
+    ((await check(root, ...args)).json as { warnings: { code: string }[] }).warnings.map(
+      ({ code }) => code,
+    );
+  expect(await warnings()).toContain("coordinator-missing");
+  expect(await warnings("beta")).not.toContain("coordinator-missing");
+  writeFileSync(join(root, "coordination-kit.json"), config("beta"));
+  expect(await warnings()).not.toContain("coordinator-missing");
+});

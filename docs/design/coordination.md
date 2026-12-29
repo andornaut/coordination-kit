@@ -1,7 +1,7 @@
 # Coordination
 
 Coordination Kit records projects and roles, session identity, messages and work. The [model](architecture.md#model) defines the terms. The default
-role of the project at `.` receives the store's
+role of the [coordinator](../reference/configuration.md#coordinator) receives the store's
 [reports](../reference/configuration.md#wake-failure-reports).
 
 Identity comes from the calling conversation, proven by its harness and resolved through the

@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import { makeFixture, writeFixtureJson } from "../testFixtures.ts";
 import {
+  coordinatorProject,
   loadLayout,
   projectAddresses,
   roleAddresses,
-  rootProject,
   singleProject,
   singleProjectSettings,
 } from "./layout.ts";
@@ -107,9 +107,9 @@ describe("layout", () => {
     });
   });
 
-  it("finds the root project by its normalized path", () => {
+  it("finds the coordinator at the root by its normalized path", () => {
     const at = (paths: Record<string, string>) =>
-      rootProject({
+      coordinatorProject({
         config: {
           projects: Object.fromEntries(
             Object.entries(paths).map(([id, path]) => [

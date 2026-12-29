@@ -2,7 +2,7 @@
 // and what could not be read. What the launch layer and Delivery Kit show comes in as data.
 import { resolveTargetList, roleOf, splitAddress } from "../core/address.ts";
 import type { Problem } from "../core/cli/io.ts";
-import { type Layout, roleAddresses, rootProject } from "../core/configuration/layout.ts";
+import { coordinatorProject, type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import { workspaceWakePaused } from "../core/configuration/workspaceWake.ts";
 import type { GitRunner } from "../core/git.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
@@ -72,7 +72,7 @@ export function selectedRoles(layout: Layout, addresses: readonly string[]): str
 
 /**
  * Whether a role that a record names is in the scope of `roles`. A role that is no longer
- * configured belongs to the root project, if there is one, which is in scope with all its roles.
+ * configured belongs to the coordinator, if there is one, which is in scope with all its roles.
  */
 function scopeOf(layout: Layout, roles: readonly string[]): (address: string) => boolean {
   const projects = Object.entries(layout.config.projects).map(([id, entry]) => ({
@@ -83,7 +83,7 @@ function scopeOf(layout: Layout, roles: readonly string[]): (address: string) =>
     project.roles.every((address) => roles.includes(address)),
   );
   return (address) => {
-    const id = projectOfRole(projects, roleOf(address))?.id ?? rootProject(layout);
+    const id = projectOfRole(projects, roleOf(address))?.id ?? coordinatorProject(layout);
     const project = projects.find((entry) => entry.id === id);
     return (
       all ||

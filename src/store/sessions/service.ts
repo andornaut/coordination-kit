@@ -346,7 +346,7 @@ async function startSession(
 /**
  * `session join ADDRESS --harness HARNESS --conversation ID`: join another session to the role, or
  * resume its membership, and record its session start, as its own `session join` would. Only the
- * operator or a session of the project at `.` may.
+ * operator or a session of the coordinator may.
  */
 export async function storeRecordJoin(
   context: StoreServiceContext,
@@ -432,7 +432,7 @@ export async function storeStoppedRemove(
 /**
  * `session remove [ADDRESS]`: remove the calling session, or the one of a role; see `oneSession`. A
  * session may name itself or a one-off one; naming another needs the operator or a session
- * of the project at `.`. The store records the removal, which closes the messages sent to that session
+ * of the coordinator. The store records the removal, which closes the messages sent to that session
  * alone, returns what it had taken and passes its pending questions to the lead; a running session of
  * the role is woken for the returned messages.
  */
@@ -457,7 +457,7 @@ export async function storeSessionRemove(
           request.harness,
         );
   const { name } = record;
-  // Removing another session needs the operator or a session of the project at `.`, unless it is a
+  // Removing another session needs the operator or a session of the coordinator, unless it is a
   // one-off session, which any session can start and so end. It must have stopped.
   const other = isOperator(actor) || (actor as SessionActor).session !== name;
   if (other && !isOneOff(record.address)) {

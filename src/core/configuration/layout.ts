@@ -103,12 +103,15 @@ function atRoot(path: string): boolean {
 }
 
 /**
- * The project whose path resolves to the root, such as `.` or `./`, or null when none or several
- * do.
+ * The project whose sessions administer the workspace: the configured `coordinator`, else the one
+ * whose path resolves to the root, such as `.` or `./`. Null when none or several do.
  */
-export function rootProject(layout: {
-  readonly config: Pick<WorkspaceConfig, "projects">;
+export function coordinatorProject(layout: {
+  readonly config: Pick<WorkspaceConfig, "coordinator" | "projects">;
 }): string | null {
+  if (layout.config.coordinator !== undefined) {
+    return layout.config.coordinator;
+  }
   const projects = Object.entries(layout.config.projects).filter(([, project]) =>
     atRoot(project.path),
   );

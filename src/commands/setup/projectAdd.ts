@@ -1,6 +1,6 @@
 // `project add PATH...`: add the project of each checkout to this root. It writes the files of the
 // new projects first and coordination-kit.json last, so a rerun finishes an interrupted add. The
-// operator or a session of the project at `.` may add. With `--move` it brings over the projects
+// operator or a session of the coordinator may add. With `--move` it brings over the projects
 // that another workspace has; see move.ts.
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";

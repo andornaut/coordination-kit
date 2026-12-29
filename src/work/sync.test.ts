@@ -199,7 +199,7 @@ describe("journal validation", () => {
     expect(check(started, entry("work.evidence", { sha: "a".repeat(40), stage: "merged" }))).toBe(
       "work-journal-invalid: the journal: sk-0001: work.evidence: not a shared kind",
     );
-    // The project at `.` may start another role's item.
+    // The coordinator may start another role's item.
     expect(check({ ...started, crew: "other-role" })).toBeNull();
   });
 

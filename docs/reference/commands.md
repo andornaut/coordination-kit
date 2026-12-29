@@ -245,7 +245,7 @@ follows one exit status rule:
 
 With `--format json` a refusal is one JSON line, `{"error": CODE}`, the last on stderr; it adds
 `reason`, the text's message without the workspace, when there is one, as in
-`{"error":"root-project-protected","reason":"the project at the root cannot be removed"}`. The reason names what was refused or says what the
+`{"error":"owner-unresolved","reason":"the role in the work file is not a role of the item's project"}`. The reason names what was refused or says what the
 caller can do. `project remove`
 adds `project` and `blockers`, and `msg close` of several messages adds the `id` of the one that failed, unless `reason` is that ID.
 Usage errors and exit 1 failures are text in both formats. A usage error names the option or
@@ -424,7 +424,8 @@ checkout the project's files were read from, null when the checkout cannot be re
 `subject` of a project's problem is its ID, and its `path` is relative to that project. The work-file rules and their
 codes are in [work files](work-files.md#check). A project checkout that cannot be read is
 `project-unavailable`. `warnings` names each [size limit of the summaries](work-files.md#summaries) that
-is close, and each checkout without a Git remote as `remote-missing`; a warning does not change `ok`
+is close, each checkout without a Git remote as `remote-missing`, and without `PROJECT` a workspace without a
+[coordinator](configuration.md#coordinator) as `coordinator-missing`; a warning does not change `ok`
 or the exit status.
 
 The [workspace link](configuration.md#one-workspace-per-project) of a project's checkout outside the root's must name this
@@ -455,7 +456,7 @@ coordination-kit project add --move --from PATH
 Adds the repository at each PATH, the top of a primary Git checkout, to the workspace. The options are those of
 [`init`](#init) and take a single PATH. It adds the project to `coordination-kit.json` and creates in its checkout
 what `init` creates in the root's, with the [workspace link](configuration.md#one-workspace-per-project) to the workspace.
-Only the operator or a session of the project at `.` may run it. It works while sessions run, and commits nothing.
+Only the operator or a session of the [coordinator](configuration.md#coordinator) may run it. It works while sessions run, and commits nothing.
 
 One that is here already changes nothing, and options that differ from its settings are
 `init-config-conflict`. The JSON is
@@ -486,16 +487,16 @@ Afterwards commit both configurations, and run `session start` for the projects.
 finishes when repeated. `moved` in the JSON is `{schema, from, workspace, projects, sessions, messages, questions, work,
 copied, unavailable, history, config, removedConfig, next, resumed}`.
 
-| Refusal                 | Meaning                                                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `session-running`       | A session of the projects runs, or that cannot be told.                                                              |
-| `move-blocked`          | A project cannot leave alone, as when it shares a checkout with one that stays or `launch.delivery.notify` names it. |
-| `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.          |
-| `move-same-workspace`   | The projects are in this workspace already.                                                                          |
-| `name-taken`            | A project here has the ID or short name, or a third workspace has the ID.                                            |
-| `session-name-taken`    | A session here has the [key](#sessions) of one.                                                                      |
-| `item-taken`            | This store has a message, question or work item with the ID.                                                         |
-| `instructions-conflict` | Another instructions file is where one would be copied.                                                              |
+| Refusal                 | Meaning                                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `session-running`       | A session of the projects runs, or that cannot be told.                                                                                |
+| `move-blocked`          | A project cannot leave alone, as when it shares a checkout with one that stays, or `coordinator` or `launch.delivery.notify` names it. |
+| `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.                            |
+| `move-same-workspace`   | The projects are in this workspace already.                                                                                            |
+| `name-taken`            | A project here has the ID or short name, or a third workspace has the ID.                                                              |
+| `session-name-taken`    | A session here has the [key](#sessions) of one.                                                                                        |
+| `item-taken`            | This store has a message, question or work item with the ID.                                                                           |
+| `instructions-conflict` | Another instructions file is where one would be copied.                                                                                |
 
 ### project remove
 
@@ -521,10 +522,11 @@ instructions files and the project's checkout are unchanged. The project may be 
 root or another: its history then reads again. A project removed from the configuration by hand while
 the registry keeps its sessions has those sessions removed.
 
-- Only the operator or a session of the project at `.` may do this; another session is refused with
+- Only the operator or a session of the [coordinator](configuration.md#coordinator) may do this; another session is refused with
   `caller-unauthorized`. `PROJECT/ROLE` is a usage error.
 - Refusals (exit 3): `project-unknown`, `PROJECT` is not configured and the registry has no session of
-  it; `root-project-protected`, `PROJECT` is the project at `.`.
+  it; `coordinator-protected`, `PROJECT` is the coordinator: set
+  `coordinator` to another project first.
 - `remove-blocked` (exit 3) names everything that keeps the project. `reason` says why and lists
   each blocker as `KIND ID`. The text adds a line `KIND ID: SETTLE` for each, and the JSON adds `project` and `blockers`, each `{id, kind, settle}`
   where `settle` says how to clear it:
@@ -810,7 +812,7 @@ the rules, for a session that `session start` joined or whose context was compac
   membership: its first command records the new conversation, and when that command is `session join`
   the JSON adds `cleared: {from}`.
 - With `--harness` and `--conversation`, a caller joins another session, also before it starts, and the join
-  counts as its start, also for a member. Only the operator or a session of the project at `.` may;
+  counts as its start, also for a member. Only the operator or a session of the [coordinator](configuration.md#coordinator) may;
   another caller is `caller-unauthorized`. Another harness name is a usage error. The output has no `instructions`.
 - The registry stores no directory for a session: it works in its project's directory in the primary
   checkout ([working directories](configuration.md#working-directories)), whatever directory it joins
@@ -839,7 +841,7 @@ the messages it had taken return to `sent` and wake a running session of the rol
 session, and its pending questions pass to the lead. The JSON is
 `{schema: 2, session, address, harness, lead}`, where `lead` is the role's lead afterwards or null. A session
 may name itself or a [one-off session](#one-off-tasks); naming another needs the operator or a session of the
-project at `.` (`caller-unauthorized`), and another session known to run, not only assumed to, is
+[coordinator](configuration.md#coordinator) (`caller-unauthorized`), and another session known to run, not only assumed to, is
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
 
@@ -1763,7 +1765,7 @@ taken over, and the session that has an item may give it away with `--harness`. 
 it in every case. The session that had it moves to `previous`, and the next `session join` of that session lists the item under `lost`.
 
 `--harness HARNESS` assigns the item to the session of the owner role on that harness, for the operator, a
-session of that role or one of the project at `.` (`caller-unauthorized`). A session given an item by
+session of that role or one of the [coordinator](configuration.md#coordinator) (`caller-unauthorized`). A session given an item by
 another caller gets one message about it, which `notice` names as `{id, recipient, session}`. A role
 without such a session is `session-missing`. A session of another role that takes the item is `owner-mismatch`, and so is a [one-off session](#one-off-sessions-for-work-items)
 that takes any item but its own. The operator needs `--harness` only when the role has several sessions (`harness-required`).

@@ -236,6 +236,9 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
     next.projects = Object.fromEntries(
       Object.entries(projects).map(([id, entry]) => [id === from ? to : id, entry]),
     );
+    if (raw.coordinator === from) {
+      next.coordinator = to;
+    }
   } else {
     const { project, role } = splitAddress(from);
     const newRole = splitAddress(to).role;

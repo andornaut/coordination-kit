@@ -56,6 +56,8 @@ export interface ProjectEntry extends ProjectRoles {
 export interface WorkspaceConfig {
   readonly schema: 4;
   readonly projects: Readonly<Record<string, ProjectEntry>>;
+  /** The project that administers the workspace; `coordinatorProject` gives the one that applies. */
+  readonly coordinator?: string;
   /** The directory, relative to the root, holding instructions for each project without its own. */
   readonly instructionsRoot?: string;
   /** What the file sets of how the root starts sessions; `launchSettings` gives what applies. */
@@ -225,7 +227,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   void configFile;
   const issues = new Issues();
   const shape = {
-    optional: ["instructionsRoot", "launch"],
+    optional: ["coordinator", "instructionsRoot", "launch"],
     required: ["schema", "projects"],
   };
   const projects: Record<string, ProjectEntry> = {};
@@ -245,6 +247,13 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
           projects[id] = project;
         }
       }
+      const { coordinator } = config;
+      if (
+        coordinator !== undefined &&
+        !(typeof coordinator === "string" && Object.hasOwn(config.projects, coordinator))
+      ) {
+        issues.add("/coordinator", "must be the ID of a configured project");
+      }
     }
     checkShorts(issues, projects);
     if (config.instructionsRoot !== undefined) {
@@ -256,6 +265,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   const config = value as Json;
   return {
     projects,
+    ...(config.coordinator === undefined ? {} : { coordinator: config.coordinator as string }),
     ...(config.instructionsRoot === undefined
       ? {}
       : { instructionsRoot: config.instructionsRoot as string }),

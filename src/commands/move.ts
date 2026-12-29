@@ -151,6 +151,9 @@ function checkSeparable(git: GitRunner, { layout, root }: Side, projects: readon
   if (staying.length === 0) {
     return;
   }
+  if (config.coordinator !== undefined && projects.includes(config.coordinator)) {
+    throw blocked(`coordinator in ${layout.configFile} names ${config.coordinator}`);
+  }
   const notified = config.launch.delivery?.notify?.find((address) =>
     projects.includes(parseAddress(address).project),
   );
@@ -555,7 +558,7 @@ export async function moveProjects(
   if (sourceRoot === targetRoot) {
     throw new StoreError("move-same-workspace");
   }
-  // As `project add`: the operator or a session of the receiving root's project.
+  // As `project add`: the operator or a session of the receiving workspace's coordinator.
   const actor = callerIn(writtenRegistry(target), context.env);
   rootCaller(target, actor);
   return withStore(from, (store) =>

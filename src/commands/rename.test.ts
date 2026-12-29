@@ -121,6 +121,15 @@ describe("project rename and role rename", () => {
     });
   });
 
+  it("renames the configured coordinator with its project", async () => {
+    const { configFile, operator } = setup();
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    writeFileSync(configFile, JSON.stringify({ ...config, coordinator: OLD }));
+    const renamed = await operator(...rename(OLD, NEW));
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+    expect(JSON.parse(readFileSync(configFile, "utf8")).coordinator).toBe(NEW);
+  });
+
   it("renames a role of a project and maps its role-scoped history", async () => {
     const { append, base, layout, operator, read, root, tech } = setup();
     const work = join(base, GAME, "docs", "work");

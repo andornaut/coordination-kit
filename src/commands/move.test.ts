@@ -400,6 +400,11 @@ describe("moving projects refusals", () => {
     ],
     [
       "move-blocked",
+      "coordinator in",
+      ({ old }) => edit(old, (raw) => Object.assign(raw, { coordinator: GAME })),
+    ],
+    [
+      "move-blocked",
       "shares the checkout",
       ({ old }) => edit(old, ({ projects }) => (projects.twin = { path: `../${GAME}` })),
     ],
@@ -427,7 +432,7 @@ describe("moving projects refusals", () => {
     expect(await refusal(move(old, hub, ["game-coordinator"]))).toMatchObject({
       error: "move-blocked",
     });
-    // A session of the receiving root's project may move, as it may add; one that it does not know
+    // A session of the receiving workspace's coordinator may move, as it may add; one that it does not know
     // may not.
     const as = (conversation: string) => ({ env: { CLAUDE_CODE_SESSION_ID: conversation } });
     expect(await refusal(move(old, hub, ["art-kit"], as(COORDINATOR)))).toMatchObject({

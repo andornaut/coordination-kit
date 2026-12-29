@@ -5,7 +5,7 @@
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
 import { conversationIn } from "../../adapters/shared/caller.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
-import { type Layout, rootProject } from "../../core/configuration/layout.ts";
+import { coordinatorProject, type Layout } from "../../core/configuration/layout.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { sessionWithConversation } from "../../registry/sessions.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
@@ -179,14 +179,14 @@ export function authorizeCaller(
 }
 
 /**
- * Refuse a caller that may not act on another session: only the operator or a session of the
- * project at `.` may. Any other caller is refused with `caller-unauthorized`.
+ * Refuse a caller that may not administer the workspace: only the operator or a session of the
+ * coordinator may. Any other caller is refused with `caller-unauthorized`.
  */
 export function rootCaller(layout: Layout, actor: Actor): void {
-  const root = rootProject(layout);
+  const coordinator = coordinatorProject(layout);
   authorizeCaller(
     actor,
-    (address) => root !== null && parseAddress(address).project === root,
-    root,
+    (address) => coordinator !== null && parseAddress(address).project === coordinator,
+    coordinator,
   );
 }

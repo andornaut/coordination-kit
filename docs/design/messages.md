@@ -20,7 +20,7 @@ its messages rather than receiving a payload.
   becomes the outstanding one. So a session whose turn failed, for example on a usage limit, is woken again. A refused or failed wake leaves nothing outstanding, so the next send tries again.
 - **Guards before transport.** Registry state, pending questions and a workspace wake pause
   withhold a wake, so a waiting session is not interrupted. Repeated failed or refused wakes
-  that the recipient's own state does not explain alert the default role of the project at `.` at
+  that the recipient's own state does not explain alert the default role of the coordinator at
   most once between the recipient's message reads, so a stuck session is noticed without a separate
   monitor or a configured recipient.
 - **Declared senders.** A tool without a session, such as a delivery runner, names its sender

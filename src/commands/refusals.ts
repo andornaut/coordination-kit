@@ -6,6 +6,8 @@ export const REASONS: Readonly<Record<string, string>> = {
   "body-too-large": "the body is over 1 MiB",
   "caller-ambiguous": "the environment has the session variables of two harnesses; unset one",
   "config-conflict": "coordination-kit.json changed during the command; run it again",
+  "coordinator-protected":
+    "the project administers the workspace; set coordinator in coordination-kit.json to another first",
   "empty-body": "the body is empty",
   "forge-cli-unavailable": "install gh, the GitHub CLI, or put it on PATH",
   "id-conflict": "the ID already names a question with other content",
@@ -34,7 +36,6 @@ export const REASONS: Readonly<Record<string, string>> = {
     "the folder has a registry in .coordination-kit but no coordination-kit.json; " +
     "restore coordination-kit.json, or move .coordination-kit away to start anew",
   "remote-missing": "add a Git remote to the project's checkout",
-  "root-project-protected": "the project at the root cannot be removed",
   "sender-invalid": "the coordination-kit addresses are reserved; give --from another address",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",

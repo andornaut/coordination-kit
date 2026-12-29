@@ -199,6 +199,11 @@ describe("wake recovery", () => {
       projects["game-coordinator"] = { ...projects["game-coordinator"], path: "./" };
     });
     expect(workspaceCoordinator(slashed)).toBe("game-coordinator");
+    // The configured coordinator receives them instead of the project at the root.
+    const { config } = restoreRootProject();
+    expect(workspaceCoordinator({ ...layout, config: { ...config, coordinator: GAME } })).toBe(
+      TECH_ADDRESS,
+    );
     // A root project the registry does not bind receives nothing.
     const unregistered = configure(root, (projects) => {
       withoutRootProject(projects);

@@ -14,7 +14,15 @@ import * as durable from "../core/files/durable.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
-import { ART, GAME, GAMEPLAY, storeFixture, TECH, withStore } from "../store/testStore.ts";
+import {
+  ART,
+  COORDINATOR,
+  GAME,
+  GAMEPLAY,
+  storeFixture,
+  TECH,
+  withStore,
+} from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
 import { cliAt, refusalLine } from "../testCli.ts";
 import { ADDRESSES, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
@@ -204,12 +212,12 @@ describe("project remove", () => {
     );
   });
 
-  it("refuses the project at the root, other sessions and PROJECT/ROLE", async () => {
+  it("refuses the coordinator, other sessions and PROJECT/ROLE", async () => {
     const { root } = storeFixture();
     const operator = cli(root);
     expect(await operator("project", "remove", "game-coordinator")).toMatchObject({
       code: EXIT_REFUSED,
-      err: refusalLine("root-project-protected"),
+      err: refusalLine("coordinator-protected"),
     });
     expect(await operator("project", "remove", "nope")).toMatchObject({
       code: EXIT_REFUSED,
@@ -220,6 +228,25 @@ describe("project remove", () => {
       code: EXIT_REFUSED,
       err: '{"error":"caller-unauthorized","reason":"run as the operator or a session of game-coordinator"}\n',
     });
+  });
+
+  it("lets the configured coordinator administer, and protects it instead of the project at the root", async () => {
+    const { root } = claudeFixture();
+    const { configFile } = loadLayout(root);
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    writeFileSync(configFile, JSON.stringify({ ...config, coordinator: GAME }));
+    expect(await cli(root, COORDINATOR)("project", "remove", "art-kit")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: `{"error":"caller-unauthorized","reason":"run as the operator or a session of ${GAME}"}\n`,
+    });
+    const tech = cli(root, TECH);
+    expect(await tech("project", "remove", GAME)).toMatchObject({
+      code: EXIT_REFUSED,
+      err: refusalLine("coordinator-protected"),
+    });
+    const removed = await tech("project", "remove", "game-coordinator");
+    expect(removed.code, removed.err).toBe(EXIT_OK);
+    expect(loadLayout(root).config.projects).not.toHaveProperty("game-coordinator");
   });
 });
 

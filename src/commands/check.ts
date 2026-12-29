@@ -27,7 +27,12 @@ import {
   projectInstructionsPath,
   roleInstructionsPath,
 } from "../core/configuration/instructions.ts";
-import { CONFIG_FILE_NAME, type Layout, roleAddresses } from "../core/configuration/layout.ts";
+import {
+  CONFIG_FILE_NAME,
+  coordinatorProject,
+  type Layout,
+  roleAddresses,
+} from "../core/configuration/layout.ts";
 import {
   linkedWorkspace,
   linkFile,
@@ -321,6 +326,20 @@ const recordWarnings = (): Problem[] =>
     subject: path,
   }));
 
+/** A workspace that no project administers. */
+const coordinatorWarnings = (layout: Layout): Problem[] =>
+  coordinatorProject(layout) === null
+    ? [
+        {
+          code: "coordinator-missing",
+          message:
+            "only the operator administers the workspace, and nobody gets the reports of failed wakes: " +
+            "set coordinator to the ID of a project",
+          subject: CONFIG_FILE_NAME,
+        },
+      ]
+    : [];
+
 export const check: Handler = storeVerb(
   "check",
   {},
@@ -350,7 +369,7 @@ export const check: Handler = storeVerb(
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
       problems.push(...lostState(layout), ...sessions.problems);
-      warnings.push(...sessions.warnings, ...recordWarnings());
+      warnings.push(...coordinatorWarnings(layout), ...sessions.warnings, ...recordWarnings());
     }
     const ok = problems.length === 0;
     return { ok, problems, projects: checked.map(({ report }) => report), schema: 2, warnings };

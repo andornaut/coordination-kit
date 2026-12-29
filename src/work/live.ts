@@ -309,7 +309,7 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
 
 /**
  * The session a take assigns the item to: the caller. For the operator, and with `harness` also for
- * a session of the project at `.` or of the owner role, a session at `address`, by default the owner
+ * a session of the coordinator or of the owner role, a session at `address`, by default the owner
  * role; see `oneSession`.
  */
 function taker(

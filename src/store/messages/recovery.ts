@@ -1,7 +1,7 @@
-// Event-driven wake recovery: a report to the workspace coordinator, the default role of the
-// project at `.`, when a role's wakes keep failing. The report ID derives from the role and pull
+// Event-driven wake recovery: a report to the default role of the coordinator project
+// when a role's wakes keep failing. The report ID derives from the role and pull
 // epoch, so a repeat stores nothing new. The sender is the reserved `coordination-kit/watchdog`.
-import { type Layout, rootProject } from "../../core/configuration/layout.ts";
+import { coordinatorProject, type Layout } from "../../core/configuration/layout.ts";
 import { leadAt } from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
@@ -15,12 +15,12 @@ const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
 
 /**
- * The role that receives wake failure reports: the default role of the project at `.` (its only
- * role, or its `defaultRole`). Null when no single project is at `.` or that role has no session; a
+ * The role that receives wake failure reports: the default role of the coordinator project (its only
+ * role, or its `defaultRole`). Null without a coordinator or when that role has no session; a
  * registry that cannot be read propagates.
  */
 export function workspaceCoordinator(layout: Layout): string | null {
-  const project = rootProject(layout);
+  const project = coordinatorProject(layout);
   if (project === null) {
     return null;
   }

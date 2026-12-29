@@ -5,7 +5,7 @@
 // configured project. It prints the questions and messages the project leaves open with the command
 // that settles each. The link of its checkout goes with the last project there. Store history
 // stays; work files, instructions and the rest of the checkout are unchanged. The operator or a
-// session of the project at `.` may remove. `role remove` shares the checks and the removal of
+// session of the coordinator may remove. `role remove` shares the checks and the removal of
 // sessions.
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
@@ -13,7 +13,11 @@ import { resolve } from "node:path";
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress, sessionArgs, sessionLabel } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
-import { projectAddresses, rootProject, validateConfig } from "../core/configuration/layout.ts";
+import {
+  coordinatorProject,
+  projectAddresses,
+  validateConfig,
+} from "../core/configuration/layout.ts";
 import { lastLink } from "../core/configuration/workspaceLink.ts";
 import type { LockHandle } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
@@ -201,8 +205,8 @@ export async function removeProject(
   const registry = writtenRegistry(layout);
   const sessions = (registry?.sessions ?? []).filter(({ address }) => projectKey(project, address));
   const configured = Object.hasOwn(layout.config.projects, project);
-  if (configured && rootProject(layout) === project) {
-    throw new StoreError("root-project-protected");
+  if (configured && coordinatorProject(layout) === project) {
+    throw new StoreError("coordinator-protected");
   }
   // A project removed from the configuration by hand still loses the sessions the registry holds.
   if (!configured && sessions.length === 0) {

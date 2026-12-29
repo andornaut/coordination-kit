@@ -28,12 +28,13 @@ workspace with one project and one with many use the same file, schema 4.
 }
 ```
 
-| Key                | Required | Value                                                                                                         |
-| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------- |
-| `schema`           | Yes      | `4`.                                                                                                          |
-| `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                          |
-| `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions). |
-| `launch`           | No       | How sessions run in tmux or on a Pi Roam server, and the delivery runner; see [launch](#launch).              |
+| Key                | Required | Value                                                                                                          |
+| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `schema`           | Yes      | `4`.                                                                                                           |
+| `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                           |
+| `coordinator`      | No       | The ID of the project that administers the workspace, default the one at `.`; see [coordinator](#coordinator). |
+| `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions).  |
+| `launch`           | No       | How sessions run in tmux or on a Pi Roam server, and the delivery runner; see [launch](#launch).               |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
 its JSON pointer.
@@ -68,8 +69,7 @@ A project has its own work files. Its key in `projects` is the project ID, which
 [model](../design/architecture.md#model) shows how projects, roles and sessions relate.
 
 - `path` (required): the project's directory relative to the root, inside some Git checkout. Several
-  projects may share a checkout. The project at `"."` holds the workspace. It receives
-  [wake failure reports](#wake-failure-reports).
+  projects may share a checkout. The project at `"."` is the root's own, which a workspace need not have.
 - `name`: display name of at most 32 letters, digits, spaces, `.`, `_` and `-`, starting with a
   letter or digit. Defaults to the project ID. `session list` reports it.
 - `short`: a slug of at most eight characters, which starts the session titles of a project with several
@@ -107,6 +107,21 @@ are reserved: no project may declare, bind or send as them. A plain shell writes
 [operator](commands.md#identity), the watchdog sends the store's own reports, and `workspace` is the
 stored sender of a [message from another workspace](messages.md#messages-to-another-workspace).
 A project with the ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
+
+### Coordinator
+
+The coordinator is the project whose sessions, like the operator, administer the workspace: they add and remove projects,
+remove roles, join and remove sessions of other roles and assign the work of every project. Its default role gets the
+[wake failure reports](#wake-failure-reports), and [status](commands.md#status) shows with it what waits for roles that are gone.
+
+`coordinator` names it. Without the key it is the project at `"."`. With neither, or with several projects at `"."`, only
+the operator administers the workspace, and [check](commands.md#check) warns with `coordinator-missing`.
+
+A workspace's folder need not be a project: set `coordinator` to another project, then remove the one at `"."` with
+[project remove](commands.md#project-remove).
+[project rename](commands.md#project-rename-and-role-rename) changes the key with the ID. `project remove` refuses the
+coordinator, and so does a [move](commands.md#projects-of-another-workspace) that takes the project that `coordinator` names
+and leaves others.
 
 ### Review
 
@@ -341,8 +356,8 @@ Messages, wakes and work commands other than `work review` do not read the file.
 ## Wake failure reports
 
 [Wake failure reports](store.md#wake-failure-reports) from `coordination-kit/watchdog` go to the
-default role of the project at `.`: its only role, or its `defaultRole`. Nothing configures the recipient.
-Without exactly one project at `.`, or when the registry does not bind that role, no report is sent.
+default role of the [coordinator](#coordinator): its only role, or its `defaultRole`. Without a coordinator, or when that
+role has no session, no report is sent.
 
 ## CI
 
