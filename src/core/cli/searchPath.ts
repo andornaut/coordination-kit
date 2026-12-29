@@ -1,23 +1,14 @@
 // Where commands are looked for. A program that the system starts, such as a Pi Roam server under systemd or
 // launchd, has a PATH without the folders that a login shell adds, and there the harnesses are.
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { readUserConfig } from "../configuration/userConfig.ts";
+import { homeFolder } from "../home.ts";
 
 /** The folders that the user configured. The commands that use the configuration report an invalid one. */
 function configured(): readonly string[] {
   try {
     return readUserConfig().searchPath;
-  } catch {
-    return [];
-  }
-}
-
-/** The user's own folder of commands. An account without a home folder, as in some containers, has none. */
-function own(): readonly string[] {
-  try {
-    return [join(homedir(), ".local", "bin")];
   } catch {
     return [];
   }
@@ -29,7 +20,7 @@ function own(): readonly string[] {
  */
 export function searchPath(path = ""): string {
   const usual = [
-    ...own(),
+    join(homeFolder(), ".local", "bin"),
     dirname(process.execPath),
     ...(process.platform === "darwin" ? ["/opt/homebrew/bin"] : []),
     "/usr/local/bin",

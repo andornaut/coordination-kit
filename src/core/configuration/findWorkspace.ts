@@ -10,10 +10,10 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
+import { homeFolder } from "../home.ts";
 import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
 import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "./layout.ts";
@@ -34,7 +34,7 @@ export class ProjectAmbiguous extends Error {
 
 /** The kit's folder in the user's state directory. */
 export const userStateDirectory = (): string =>
-  join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "coordination-kit");
+  join(process.env.XDG_STATE_HOME || join(homeFolder(), ".local", "state"), "coordination-kit");
 
 const recordsDirectory = (): string => join(userStateDirectory(), "workspaces");
 

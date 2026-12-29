@@ -2,10 +2,10 @@
 // directory, folders of commands, and defaults for the `launch` and `review` settings. No command writes it, and no
 // workspace or project supplies it.
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { errorMessage } from "../errors.ts";
+import { homeFolder } from "../home.ts";
 import {
   checkArray,
   checkBoolean,
@@ -87,7 +87,7 @@ function checkParents(issues: Issues, value: unknown): string[] {
   if (!checkArray(issues, at, {}, value)) {
     return [];
   }
-  const home = realPathOrNull(homedir()) ?? resolve(homedir());
+  const home = realPathOrNull(homeFolder()) ?? resolve(homeFolder());
   return value.flatMap((parent, index) => {
     const own = `${at}/${index}`;
     if (!checkString(issues, own, null, parent)) {
@@ -177,7 +177,8 @@ function parse(path: string, text: string): UserConfig {
 export function readUserConfig(): UserConfig {
   const configured = process.env.XDG_CONFIG_HOME;
   // The XDG specification ignores a relative path.
-  const directory = configured && isAbsolute(configured) ? configured : join(homedir(), ".config");
+  const directory =
+    configured && isAbsolute(configured) ? configured : join(homeFolder(), ".config");
   const path = join(directory, "coordination-kit", "config.json");
   try {
     return parse(path, ownText(path) ?? "{}");
