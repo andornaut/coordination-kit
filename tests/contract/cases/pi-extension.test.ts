@@ -46,6 +46,7 @@ import type { Workspace } from "../lib/workspace.ts";
 const FIRST = "01900000-0000-7000-8000-0000000000a1";
 const SECOND = "01900000-0000-7000-8000-0000000000a2";
 const FORK = "01900000-0000-7000-8000-0000000000a3";
+const CHILD = "01900000-0000-7000-8000-0000000000ff";
 const WAIT = { interval: 50, timeout: 20_000 };
 
 type Handler = (...args: unknown[]) => void;
@@ -142,9 +143,10 @@ describe("Pi extension", () => {
     cli(ws, ["session", "join", address, "--harness", "pi", "--conversation", FIRST]);
     const first = new Pi(ws, FIRST);
     sessions.push(first);
-    vi.stubEnv("PI_SESSION_ID", undefined);
+    vi.stubEnv("COORDINATION_KIT_PI_SESSION_ID", undefined);
     first.start("startup");
-    expect(process.env.PI_SESSION_ID).toBe(FIRST);
+    const named = () => process.env.COORDINATION_KIT_PI_SESSION_ID;
+    expect(named()).toBe(FIRST);
     const proof = {
       conversation: FIRST,
       // The Pi process's own directory, which the launch sets to the checkout.
@@ -161,8 +163,8 @@ describe("Pi extension", () => {
     const wake = { options: { deliverAs: "steer" }, text };
     cli(ws, ["msg", "send", "--to", address, "--body", "one"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake]), WAIT);
-    // Pi's bash tool commands carry PI_SESSION_ID.
-    cli(ws, ["msg", "list"], { PI_SESSION_ID: FIRST });
+    // The bash tool of a subagent gives its command the ID of the subagent.
+    cli(ws, ["msg", "list"], { COORDINATION_KIT_PI_SESSION_ID: named()!, PI_SESSION_ID: CHILD });
     cli(ws, ["msg", "send", "--to", address, "--body", "two"]);
     await vi.waitFor(() => expect(first.sent).toEqual([wake, wake]), WAIT);
 
@@ -170,7 +172,7 @@ describe("Pi extension", () => {
     const renewed = new Pi(ws, SECOND);
     sessions.push(renewed);
     renewed.start("new");
-    expect(process.env.PI_SESSION_ID).toBe(SECOND);
+    expect(named()).toBe(SECOND);
     await vi.waitFor(
       () =>
         expect(session(ws, address)).toMatchObject({
@@ -195,6 +197,7 @@ describe("Pi extension", () => {
     const fork = new Pi(ws, FORK);
     sessions.push(fork);
     fork.start("fork");
+    expect(named()).toBe(FORK);
     await vi.waitFor(
       () => expect(session(ws, address)).toMatchObject({ conversation: SECOND, frontend: null }),
       WAIT,

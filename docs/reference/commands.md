@@ -128,8 +128,8 @@ that was called runs itself, because it [upgrades](#upgrade) the root, and the [
 ### Identity
 
 The caller is the calling session in the [registry](registry.md): the session whose harness and
-conversation are `CLAUDE_CODE_SESSION_ID` on Claude, `CODEX_THREAD_ID` on Codex, `PI_SESSION_ID`
-on Pi, `PI_ROAM_SESSION_ID` on Pi Roam or `COORDINATION_KIT_VIBE_SESSION_ID` on Vibe. It acts for its address. A Claude subagent shares its parent's session ID. A Codex child thread acts as its nearest
+conversation are `CLAUDE_CODE_SESSION_ID` on Claude, `CODEX_THREAD_ID` on Codex, `COORDINATION_KIT_PI_SESSION_ID`
+or else `PI_SESSION_ID` on Pi, `PI_ROAM_SESSION_ID` on Pi Roam or `COORDINATION_KIT_VIBE_SESSION_ID` on Vibe. It acts for its address. A Claude subagent shares its parent's session ID, and so does one of Pi with the kit's extension. A Codex child thread acts as its nearest
 spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` (default
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
@@ -146,8 +146,9 @@ identity `coordination-kit/operator`. No command but `msg send`, with `--from`, 
   `msg send` accepts both, as a [session without a role](messages.md#sessions-without-a-role).
 - Read-only commands need no identity.
 
-Pi gives each command of its bash tool `PI_SESSION_ID`, and the kit's extension gives it to every other program
-that Pi starts. The kit's plugin gives `PI_ROAM_SESSION_ID` to every program that a Pi Roam session or a
+The kit's extension gives `COORDINATION_KIT_PI_SESSION_ID`, the current conversation, to every program that a Pi session or
+a subagent in its process starts. Without the extension Pi gives only the commands of its bash tool an ID, `PI_SESSION_ID`, which in a
+subagent is the subagent's own. The kit's plugin gives `PI_ROAM_SESSION_ID` to every program that a Pi Roam session or a
 subagent of it starts.
 
 Vibe sets only `VIBE_SESSION=1` in its shell, which names no session, and passes on its own environment. There the
@@ -323,7 +324,7 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   least four digits. Their front matter, between `---` lines, has the line `status: VALUE`, and `done` is the
   value of finished work.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
-  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_PI_SESSION_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
   `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.
 
 New fields, commands, options and refusal codes do not change the number.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { ART, COORDINATOR, storeFixture, TECH, TECH_CODEX } from "../testStore.ts";
 import {
@@ -54,6 +55,18 @@ describe("identifyCaller", () => {
 describe("sessionOf for Pi", () => {
   const PI = "01900000-0000-7000-8000-0000000000c1";
 
+  it("counts the session that the kit's extension names before Pi's own variable", () => {
+    // In a subagent, PI_SESSION_ID is that of the subagent.
+    const child = { PI_SESSION_ID: "child" };
+    expect(sessionOf({ ...child, COORDINATION_KIT_PI_SESSION_ID: PI })).toEqual({
+      conversation: PI,
+      harness: "pi",
+    });
+    expect(withoutCaller({ ...child, COORDINATION_KIT_PI_SESSION_ID: PI, HOME: "/" })).toEqual({
+      HOME: "/",
+    });
+  });
+
   it("reads PI_SESSION_ID for pi and PI_ROAM_SESSION_ID for pi-roam, and refuses both", () => {
     expect(sessionOf({ PI_SESSION_ID: PI })).toEqual({ conversation: PI, harness: "pi" });
     expect(sessionOf({ PI_ROAM_SESSION_ID: PI })).toEqual({ conversation: PI, harness: "pi-roam" });
@@ -65,7 +78,11 @@ describe("sessionOf for Pi", () => {
 
 describe("sessionOf in Vibe's shell", () => {
   const VIBE = { COORDINATION_KIT_VIBE_SESSION_ID: "vibe", VIBE_SESSION: "1" };
-  const MODEL_OF = { PI_ROAM_SESSION_ID: "roam", PI_SESSION_ID: "pi", VIBE_SESSION: "1" };
+  const MODEL_OF = {
+    COORDINATION_KIT_PI_SESSION_ID: "pi",
+    PI_ROAM_SESSION_ID: "roam",
+    VIBE_SESSION: "1",
+  };
 
   it.each([
     ["the Vibe that the kit started", { ...MODEL_OF, ...VIBE }, "vibe"],

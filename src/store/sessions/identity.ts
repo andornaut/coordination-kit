@@ -1,9 +1,9 @@
 // The writer fence: a caller is the registered session whose harness and conversation ID are the
-// calling session's, acting for its role, or the operator when no session variable is set. A Claude
-// subagent shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
+// calling session's, acting for its role, or the operator when no session variable is set. A Claude or Pi
+// subagent has its parent's session ID; a Codex child thread acts as the nearest spawn ancestor
 // its rollout proves registered on Codex.
 import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
-import { CONVERSATION_VARIABLES } from "../../adapters/shared/caller.ts";
+import { conversationIn } from "../../adapters/shared/caller.ts";
 import { OPERATOR, parseAddress, WATCHDOG } from "../../core/address.ts";
 import { type Layout, rootProject } from "../../core/configuration/layout.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
@@ -61,7 +61,7 @@ function vibeUnknown(): StoreError {
 export function sessionOf(env: NodeJS.ProcessEnv): CallingSession | null {
   const found = (harnesses: readonly Harness[]) =>
     harnesses.flatMap((harness): CallingSession[] => {
-      const conversation = env[CONVERSATION_VARIABLES[harness]];
+      const conversation = conversationIn(env, harness);
       return conversation ? [{ conversation, harness }] : [];
     });
   let sessions = found(["claude", "codex", "vibe", "pi-roam", "pi"]);

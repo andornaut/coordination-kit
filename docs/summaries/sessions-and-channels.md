@@ -49,5 +49,5 @@ announces wakes, and `status` diagnoses sessions. A session's wake file is
 
 ## Limits
 
-- The kit cannot tell a Claude subagent from its parent, because both have the same session ID
+- The kit cannot tell a Claude or Pi subagent from its parent, because both have the same session ID
   (ck-0251).
