@@ -352,10 +352,13 @@ async function archive(request: Request, ctx: Root) {
   if (await working()) {
     // A turn that only its worker's end cuts off would go on after a restore.
     let failed: Error | undefined;
-    // A worker that hangs never answers it.
-    (await ctx.get(SessionControl, { session })).stop({}, ctx).catch((error: Error) => {
-      failed = error;
-    });
+    // A worker that hangs answers neither.
+    ctx
+      .get(SessionControl, { session })
+      .then((control) => control.stop({}, ctx))
+      .catch((error: Error) => {
+        failed = error;
+      });
     for (const end = Date.now() + STOP_MS; await working();) {
       if (failed) {
         throw failed;
