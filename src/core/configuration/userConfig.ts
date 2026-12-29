@@ -1,9 +1,10 @@
 // The user's own configuration file on this machine: the folders below which the user trusts every
 // directory, folders of commands, and defaults for the `launch` and `review` settings. No command writes it, and no
 // workspace or project supplies it.
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 
+import { ownText, userConfigFile } from "../../../extensions/pi-roam/root.ts";
 import { errorMessage } from "../errors.ts";
 import { homeFolder } from "../home.ts";
 import {
@@ -47,37 +48,6 @@ function realPathOrNull(path: string): string | null {
     return realpathSync(path);
   } catch {
     return null;
-  }
-}
-
-/** The text of the file at PATH, or null when it is absent. Throws unless only the user writes it. */
-function ownText(path: string): string | null {
-  let fd;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "ENOENT") {
-      return null;
-    }
-    throw new Error(code === "ELOOP" ? "not a regular file" : `cannot read (${code})`, {
-      cause: error,
-    });
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) {
-      throw new Error("not a regular file");
-    }
-    if (stat.uid !== process.getuid?.()) {
-      throw new Error("not owned by the user");
-    }
-    if ((stat.mode & 0o022) !== 0) {
-      throw new Error("writable by group or others");
-    }
-    return readFileSync(fd, "utf8");
-  } finally {
-    closeSync(fd);
   }
 }
 
@@ -170,16 +140,9 @@ function parse(path: string, text: string): UserConfig {
   return config;
 }
 
-/**
- * The configuration in $XDG_CONFIG_HOME, else ~/.config, with nothing set when the file is absent;
- * else UserConfigInvalid.
- */
+/** The configuration of the user, with nothing set when the file is absent; else UserConfigInvalid. */
 export function readUserConfig(): UserConfig {
-  const configured = process.env.XDG_CONFIG_HOME;
-  // The XDG specification ignores a relative path.
-  const directory =
-    configured && isAbsolute(configured) ? configured : join(homeFolder(), ".config");
-  const path = join(directory, "coordination-kit", "config.json");
+  const path = userConfigFile(homeFolder());
   try {
     return parse(path, ownText(path) ?? "{}");
   } catch (error) {

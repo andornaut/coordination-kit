@@ -1,8 +1,25 @@
 // The Coordination Kit root of a folder, and the CLI that serves a root. It imports nothing of Pi
 // Roam, so a test can load it.
-import { existsSync, lstatSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+
+/** How the user installs or upgrades the `coordination-kit` command. */
+export const INSTALL_COMMAND =
+  "take the newest version from https://github.com/andornaut/coordination-kit/releases/latest and run " +
+  "npm install --global --ignore-scripts " +
+  "https://github.com/andornaut/coordination-kit/releases/download/vVERSION/coordination-kit-VERSION.tgz";
 
 /** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
 function lstatIfExists(path: string): Stats | null {
@@ -106,12 +123,69 @@ export function registrySignature(root: string): string {
   return `${ino} ${size} ${ctimeMs}`;
 }
 
+/** The user's configuration file: in $XDG_CONFIG_HOME, else in ~/.config of the home folder HOME. */
+export function userConfigFile(home: string): string {
+  const configured = process.env.XDG_CONFIG_HOME;
+  // The XDG specification ignores a relative path.
+  const directory = configured && isAbsolute(configured) ? configured : join(home, ".config");
+  return join(directory, "coordination-kit", "config.json");
+}
+
+/** The text of the file at PATH, or null when it is absent. Throws unless only the user writes it. */
+export function ownText(path: string): string | null {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") {
+      return null;
+    }
+    throw new Error(code === "ELOOP" ? "not a regular file" : `cannot read (${code})`, {
+      cause: error,
+    });
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new Error("not a regular file");
+    }
+    if (stat.uid !== process.getuid?.()) {
+      throw new Error("not owned by the user");
+    }
+    if ((stat.mode & 0o022) !== 0) {
+      throw new Error("writable by group or others");
+    }
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The `searchPath` of the user's configuration, or no folders when it cannot be used. */
+function configuredFolders(home: string): string[] {
+  try {
+    const { searchPath } = JSON.parse(ownText(userConfigFile(home)) ?? "{}") as {
+      searchPath?: unknown;
+    };
+    const usable =
+      Array.isArray(searchPath) &&
+      searchPath.every(
+        (folder) => typeof folder === "string" && isAbsolute(folder) && !folder.includes(":"),
+      );
+    return usable ? (searchPath as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * The folders of PATH and the usual ones of installed commands: that of the user with the home folder HOME,
- * that of the running Node, whose npm installs there, and Homebrew's.
+ * The folders that the user configured, those of PATH, and the usual ones of installed commands: that of
+ * the user with the home folder HOME, that of the running Node, whose npm installs there, and Homebrew's.
  */
 export function commandFolders(path: string, home: string): string[] {
   return [
+    ...configuredFolders(home),
     ...path.split(":").filter(Boolean),
     join(home, ".local", "bin"),
     dirname(process.execPath),
@@ -151,7 +225,7 @@ export function rootCli(root: string): string {
     const command = kitCommandFile(commandFolders(process.env.PATH ?? "", homedir()));
     if (command === null) {
       throw new Error(
-        `${root} uses the coordination-kit command, which is not on PATH: install a release with npm install --global`,
+        `${root} uses the coordination-kit command, which npm installed nowhere on PATH: ${INSTALL_COMMAND}`,
       );
     }
     return command;

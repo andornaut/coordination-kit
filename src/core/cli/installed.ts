@@ -1,7 +1,7 @@
 // The copy of the kit that a root pins in its `node_modules`, or the command that it uses instead.
 import { join } from "node:path";
 
-import { kitCommandFile, usesCommand } from "../../../extensions/pi-roam/root.ts";
+import { INSTALL_COMMAND, kitCommandFile, usesCommand } from "../../../extensions/pi-roam/root.ts";
 import { readJsonIfExists } from "../files/durable.ts";
 import { isRecord } from "../validate.ts";
 import { VERSION } from "./version.ts";
@@ -36,7 +36,5 @@ export const userCommand = (path = ""): string | undefined =>
 /** What else can be wrong with a file of `root` that this kit cannot read, when no pin fits the two. */
 export const outdatedCommand = (root: string): readonly string[] =>
   usesCommand(root)
-    ? [
-        `or the coordination-kit command, ${VERSION}, is too old for it: upgrade it with npm install --global`,
-      ]
+    ? [`or the coordination-kit command, ${VERSION}, is too old for it: ${INSTALL_COMMAND}`]
     : [];

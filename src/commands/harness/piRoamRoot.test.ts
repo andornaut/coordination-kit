@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import { hasSession, rootCli, workspaceRoot } from "../../../extensions/pi-roam/root.ts";
 import { writeLink } from "../../core/configuration/workspaceLink.ts";
-import { scratchDirectory } from "../../core/testFixtures.ts";
+import { scratchDirectory, writeUserConfig } from "../../core/testFixtures.ts";
 import { git } from "../../work/testLive.ts";
 
 it("finds same and different real roots, with null only for confirmed absence", () => {
@@ -141,7 +141,21 @@ it("takes the command that npm installed for the user in a workspace that uses i
   vi.stubEnv("PATH", `${npx}:.:${bin}`);
   // npx puts the copy of a project on PATH.
   symlinkSync(join(pinned, "cli.js"), join(npx!, "coordination-kit"));
+  // The first command found ends the search, so one of this machine plays no part.
+  writeFileSync(join(bin!, "coordination-kit"), "");
   expect(() => rootCli(root)).toThrow(/npm install --global/u);
+  rmSync(join(bin!, "coordination-kit"));
   symlinkSync(join(dist!, "cli.js"), join(bin!, "coordination-kit"));
   expect(rootCli(root)).toBe(join(bin!, "coordination-kit"));
+
+  // The folders of the user's configuration come first, as for the kit.
+  const configured = join(base, "configured");
+  mkdirSync(configured);
+  symlinkSync(join(dist!, "cli.js"), join(configured, "coordination-kit"));
+  const file = writeUserConfig({ searchPath: [configured] });
+  expect(rootCli(root)).toBe(join(configured, "coordination-kit"));
+  for (const unusable of ["{", '{"searchPath":["configured"]}']) {
+    writeFileSync(file, unusable);
+    expect(rootCli(root)).toBe(join(bin!, "coordination-kit"));
+  }
 });

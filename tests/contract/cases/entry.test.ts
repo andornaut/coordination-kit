@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -234,6 +235,8 @@ describe("pinned entry", () => {
       "npm install --global --ignore-scripts " +
       `https://github.com/andornaut/coordination-kit/releases/download/v${version}/coordination-kit-${version}.tgz\n`;
 
+    // The first command found ends the search, so one of this machine plays no part.
+    writeFileSync(join(bin, "coordination-kit"), "");
     expect(await run(root, env, ["status"])).toMatchObject({
       code: 1,
       stderr: `coordination-kit: the workspace uses the coordination-kit command, and npm installed none on PATH: run ${upgrade}`,
@@ -241,6 +244,7 @@ describe("pinned entry", () => {
 
     const older = 'console.log("older command");\nprocess.exitCode = 0;\n';
     const cli = install(join(ws.root, "global"), '{"type":"module","version":"0.1.0"}', older);
+    rmSync(join(bin, "coordination-kit"));
     symlinkSync(cli, join(bin, "coordination-kit"));
     expect(await run(root, env, ["status"])).toMatchObject({ code: 0, stdout: "older command\n" });
     expect(await run(root, env, ["init"])).toMatchObject({

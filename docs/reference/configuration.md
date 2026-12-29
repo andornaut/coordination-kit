@@ -54,7 +54,8 @@ With `"kit": "pinned"`, or without the key, a workspace runs the copy in the roo
   a file of the package, which npm replaces in place.
 - Without the command, every command in the workspace exits 1 and prints the `npm install --global` line for the
   version that was called, and so does the `init` of a release that is newer than the command. When the command cannot read the
-  configuration or the registry, the refusal adds that the command can be too old.
+  configuration or the registry, the refusal adds that the command can be too old, where the newest release is and how to
+  install it.
 - `package.json` should not name the kit: `init` installs nothing, and [check](commands.md#check) warns with `kit-unused`.
   With Delivery Kit it has to, because Delivery Kit calls the copy in `node_modules`, which hands over to the command.
   That copy has to be of a release that knows this key.
