@@ -100,7 +100,7 @@ A project belongs to [one workspace](../reference/configuration.md#one-workspace
 3. Commit the configuration of both workspaces.
 4. Run `coordination-kit session start PROJECT`.
 
-Sessions, open messages, pending questions and started work come along. The older history stays readable in the old
+Sessions, open messages, pending questions and started, blocked or reviewed work come along. The older history stays readable in the old
 workspace; see [projects of another workspace](../reference/commands.md#projects-of-another-workspace).
 
 ## Move the workspace to another folder

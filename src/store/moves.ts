@@ -147,18 +147,21 @@ export function openMovedItems(
     copy(opened, { payload: { ...opened.payload, session: row.session ?? null } });
   }
 
+  // An item can be blocked or reviewed before its first take, which starts it.
   const work = store.index
     .rows("work")
     .filter(
-      ({ finished_at, repository, started_at }) =>
-        projects.includes(repository as string) && started_at !== null && finished_at === null,
+      ({ block, finished_at, repository, review, started_at }) =>
+        projects.includes(repository as string) &&
+        finished_at === null &&
+        (started_at !== null || block !== null || review !== null),
     );
   for (const row of work) {
     const events = store
       .events({ kinds: WORK_KINDS })
       .filter(({ payload }) => payload.repository === row.repository && payload.id === row.id);
     const kinds = [
-      "work.started",
+      ...(row.started_at === null ? [] : ["work.started"]),
       ...(sessions.some(({ name }) => name === row.assignee) ? ["work.taken"] : []),
       ...(row.review === null ? [] : ["work.reviewed"]),
       ...(row.block === null ? [] : ["work.blocked"]),

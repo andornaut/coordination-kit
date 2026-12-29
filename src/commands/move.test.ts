@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { OPERATOR } from "../core/address.ts";
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -19,7 +20,13 @@ import { registerSessions, type SessionInput } from "../registry/testRegistry.ts
 import { moveFile } from "../store/moves.ts";
 import { COORDINATOR, GAME, GAMEPLAY, TECH, withStore } from "../store/testStore.ts";
 import { type ReasonedStoreError, StoreError } from "../store/types.ts";
-import { takeWork } from "../store/work-records/work.ts";
+import {
+  blockWork,
+  readWorkRecord,
+  reviewWork,
+  takeWork,
+  unblockWork,
+} from "../store/work-records/work.ts";
 import { type CliRun, runCli } from "../testCli.ts";
 import { moveProjects } from "./move.ts";
 
@@ -171,6 +178,39 @@ async function expectMoved(old: string, hub: string, ids: Awaited<ReturnType<typ
 }
 
 describe("moving projects", () => {
+  it("takes along the block and the review of an item that nobody took", async () => {
+    const { hub, old } = workspaces();
+    const actor = { address: OPERATOR, conversation: null };
+    const sha = "a".repeat(40);
+    const review = {
+      base: sha,
+      findings: [],
+      harness: "pi",
+      head: sha,
+      paths: [],
+      verdict: "pass",
+    } as const;
+    const ref = (id: string) => ({ id, repository: GAME });
+    withStore(loadLayout(old), (store) => {
+      const block = (id: string) =>
+        blockWork(store, actor, { owner: null, reason: "Wait.", ref: ref(id) });
+      block("adw-0001");
+      block("adw-0002");
+      unblockWork(store, actor, { ref: ref("adw-0002") });
+      reviewWork(store, actor, { ref: ref("adw-0003"), review });
+    });
+    expect((await move(old, hub, [GAME])).work).toEqual([`${GAME}:adw-0001`, `${GAME}:adw-0003`]);
+    withStore(loadLayout(hub), (store) => {
+      expect(readWorkRecord(store, ref("adw-0001"))).toMatchObject({
+        block: { owner: null, reason: "Wait." },
+        startedAt: null,
+        state: "blocked",
+      });
+      expect(readWorkRecord(store, ref("adw-0002"))).toBeNull();
+      expect(store.index.get("work", [GAME, "adw-0003"])!.review).toContain(sha);
+    });
+  });
+
   it("moves a project with its settings, sessions and open items, and keeps its history", async () => {
     const { game, hub, old } = workspaces();
     const ids = await openItems(old);
