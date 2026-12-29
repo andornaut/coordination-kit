@@ -29,7 +29,7 @@ export const CHANNELS_DIALOG = [
   " ❯ 1. I am using this for local development",
   "   2. Exit",
   "",
-  " Enter to confirm · Esc to cancel",
+  " enter to confirm · esc to cancel",
 ].join("\n");
 
 let registrations = 0;

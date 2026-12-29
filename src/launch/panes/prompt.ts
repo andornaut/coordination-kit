@@ -9,7 +9,7 @@ export const PROMPT = "❯\u00a0";
 /** How Claude's question about the development channels of the kit ends, with the first option highlighted. */
 const CHANNELS_END =
   `Channels: server:${CHANNEL_SERVER} ❯ 1. I am using this for local development 2. Exit ` +
-  "Enter to confirm · Esc to cancel";
+  "enter to confirm · esc to cancel";
 
 /** Claude's question whether to trust a directory, as Claude 2.1.358 shows it. */
 interface TrustDialog {
