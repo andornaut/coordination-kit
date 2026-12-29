@@ -89,7 +89,8 @@ const SOCKET_PATH_LIMIT = process.platform === "darwin" ? 103 : 107;
  */
 export function socketTarget(path: string): string {
   try {
-    return realpathSync(path);
+    // The other form stops at the first link to a socket that leads to another link.
+    return realpathSync.native(path);
   } catch {
     return path;
   }

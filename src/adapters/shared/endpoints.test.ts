@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -25,14 +26,18 @@ describe("Codex endpoint selection", () => {
     });
   });
 
-  it("gives the managed path for another one that leads to the same socket", () => {
+  it("gives the managed path for another one that leads to the same socket", async () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "ck-endpoints-")));
     onTestFinished(() => rmSync(home, { recursive: true }));
     const managed = join(home, ".codex/app-server-control/app-server-control.sock");
     mkdirSync(dirname(managed), { recursive: true });
-    for (const name of ["target", "other"]) {
-      writeFileSync(join(home, name), "");
-    }
+    writeFileSync(join(home, "other"), "");
+    // Node's own realpathSync follows only one of two links to a socket.
+    const server = createServer();
+    await new Promise<void>((resolve) => {
+      server.listen(join(home, "target"), resolve);
+    });
+    onTestFinished(() => void server.close());
     symlinkSync(join(home, "target"), managed);
     symlinkSync(managed, join(home, "link"));
     const selected = (name: string) =>
