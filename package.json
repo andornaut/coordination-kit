@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/coordination-kit",
-  "version": "0.49.1",
+  "version": "0.49.2",
   "coordinationKitInterface": 6,
   "chord": {
     "plugins": [
