@@ -14,6 +14,9 @@
 //   {"op":"defaults","project","folder"}        sets the optional "model" and "thinking" in the
 //                                               Session defaults of the project PROJECT, whose folder
 //                                               is in the workspace of FOLDER
+//   {"op":"project","project","folder","from"}  {"moved"}: whether a project had the folder FROM, which a
+//                                               workspace left for FOLDER. It gets that folder and the
+//                                               name PROJECT; refused when several have it
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
@@ -50,7 +53,7 @@ import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
-import { setDefaults } from "./defaults.ts";
+import { moveProject, setDefaults } from "./defaults.ts";
 import { coordinationKitPlugin } from "./plugin.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
@@ -244,6 +247,16 @@ async function defaults(request: Request, ctx: Root) {
   return {};
 }
 
+async function project(request: Request, ctx: Root) {
+  const wanted = {
+    folder: text(request, "folder"),
+    from: text(request, "from"),
+    name: text(request, "project"),
+  };
+  const ids = (await projects(ctx)).map(({ workspace }) => workspace);
+  return { moved: await moveProject(ids, wanted, ctx) };
+}
+
 async function list(request: Request, ctx: Root) {
   const { sessions } = request;
   if (!Array.isArray(sessions) || !sessions.every((id) => typeof id === "string")) {
@@ -401,6 +414,7 @@ const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<obj
   ["list", list],
   ["move", move],
   ["name", rename],
+  ["project", project],
   ["restore", restore],
 ]);
 

@@ -182,7 +182,7 @@ export function workspaceMoveText(result: WorkspaceMoveOutput): string {
           `  delivery-kit workspace move ${workspace} --workspace ${from}`,
         ]
       : []),
-    ...warnings.map(({ message }) => `Warning of Delivery Kit: ${message}`),
+    ...warnings.map(({ message }) => `Warning: ${message}`),
     ...(ignore.length === 0 ? [] : [`Add ${ignore.join(" and ")} to ${workspace}/.gitignore`]),
     ...nextSteps([...commit, `the removal of ${removedConfig}`], next),
   ]);

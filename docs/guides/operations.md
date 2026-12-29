@@ -109,6 +109,9 @@ of its own. The old folder stays and becomes an ordinary project when it was one
 6. In the new folder, run `check` and `session start`. The names of the tmux sessions follow the new folder, such as
    `claude-NEW`, unless [`tmuxSessionSuffix`](../reference/configuration.md#launch) is set.
 
+The Pi Roam project of the workspace moves along when the server runs with a plugin as new as the kit. Otherwise a warning
+says what to change on the server's page.
+
 To remove the old folder from the workspace, set `coordinator` to another project and run `project remove`.
 
 ## Rename the workspace root

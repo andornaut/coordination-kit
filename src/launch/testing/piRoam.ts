@@ -8,7 +8,7 @@ export function fakePiRoam() {
   const roam = {
     asked: [] as RoamRequest[],
     failure: undefined as string | undefined,
-    /** The error of each request for Session defaults. */
+    /** The error of each request for Session defaults or a project. */
     refusal: undefined as string | undefined,
     sessions: new Map<string, { name: string; folder: string; state: string }>(),
   };
@@ -28,7 +28,7 @@ export function fakePiRoam() {
       roam.sessions.set(session, { name: request.name, folder: request.folder, state: "idle" });
       return ok({ session });
     }
-    if (request.op === "defaults") {
+    if (request.op === "defaults" || request.op === "project") {
       return roam.refusal === undefined ? ok({}) : { ok: false, error: roam.refusal };
     }
     const session = roam.sessions.get(request.session);

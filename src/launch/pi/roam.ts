@@ -29,6 +29,8 @@ const replaceCommands = (server: string): string =>
   `pi-roam plugin remove SOURCE --pi ${server} and then ${installCommand(server)}`;
 /** Allow time for the server to stop an active turn before archiving (STOP_MS in socket.ts). */
 const REQUEST_MS = 30_000;
+/** A move of the workspace waits no longer than this. */
+const MOVE_MS = 5_000;
 
 /** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */
 const ASK = `
@@ -123,11 +125,12 @@ export function piRoam(
   ports: SystemPorts,
   settings: Pick<SessionSettings, "pi-roam">,
   request: RoamRequest,
+  ms?: number,
 ): Record<string, unknown> {
   const { server } = settings["pi-roam"];
   let reply: unknown;
   try {
-    reply = (ports.piRoam ?? askPiRoam)(server, request);
+    reply = (ports.piRoam ?? askPiRoam)(server, request, ms);
   } catch (error) {
     if (error instanceof MissingPiRoam || error instanceof LongSocketPath) {
       throw error;
@@ -291,12 +294,37 @@ export function launchPiRoam(
   return { ...session, action: launched ? "started" : "kept" };
 }
 
-/** The workspace's one Pi Roam project, named after the root's own project or else the root. */
-export function roamProject({ roles, root }: SessionList): string {
-  return (
-    Object.values(roles).find(({ cwd }) => cwd === root)?.project ??
-    basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-")
-  );
+/** The workspace's one Pi Roam project, named after OWN, the project at ROOT, or else ROOT. */
+const projectName = (root: string, own: string | undefined): string =>
+  own ?? basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
+
+export const roamProject = ({ roles, root }: SessionList): string =>
+  projectName(root, Object.values(roles).find(({ cwd }) => cwd === root)?.project);
+
+/**
+ * Let the workspace's Pi Roam project follow the workspace from FROM to ROOT, where its project OWN is, and
+ * return a warning when that failed. LAUNCH is what the workspace sets.
+ */
+export function movePiRoamProject(
+  ports: SystemPorts,
+  launch: LaunchValues,
+  { from, own, root }: { from: string; own: string | undefined; root: string },
+): Problem[] {
+  const project = projectName(root, own);
+  try {
+    const settings = launchSettings(launch, readUserConfig()).harnesses;
+    piRoam(ports, settings, { op: "project", project, folder: root, from }, MOVE_MS);
+    return [];
+  } catch (error) {
+    return [
+      problem(
+        "pi-roam-project-not-moved",
+        `The Pi Roam project with the folder ${from} was not changed: ${errorMessage(error)}. ` +
+          `On the server's page, give it the name ${project} and in its Session defaults the folder ${root}`,
+        project,
+      ),
+    ];
+  }
 }
 
 /**

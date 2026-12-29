@@ -22,6 +22,7 @@ import { workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { workspaceOf } from "../core/configuration/workspaceLink.ts";
 import { scratchDirectory, TEST_CLOCK, writeFixtureJson } from "../core/testFixtures.ts";
+import { fakePiRoam } from "../launch/testing/piRoam.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store } from "../store/db.ts";
@@ -690,6 +691,33 @@ it("leaves the state of a Delivery Kit that does not know the command, and says 
   const text = workspaceMoveText(moved);
   expect(text).toContain(`stays in ${old}/.delivery-kit`);
   expect(text).toContain(`delivery-kit workspace move ${to} --workspace ${old}`);
+});
+
+/** The workspace of `workspace()` with a stopped Pi Roam session. */
+async function roaming() {
+  const { base, kit, old } = await workspace();
+  registerSessions(loadLayout(old), [{ address: "ops", conversation: OPS, harness: "pi-roam" }]);
+  const { piRoam, roam } = fakePiRoam();
+  return { kit, old, ports: { ...PORTS, launch: { piRoam } }, roam, to: join(base, "new") };
+}
+
+it("lets the Pi Roam project follow, again after an interruption", async () => {
+  const { kit, old, ports, roam } = await roaming();
+  await interrupted(old, kit, "configuration", ports);
+  expect(roam.asked).toEqual([]);
+  expect(await move(old, kit, { ports })).toMatchObject({ resumed: true, warnings: [] });
+  expect(roam.asked).toEqual([{ folder: kit, from: old, op: "project", project: "kit" }]);
+});
+
+it("moves when the Pi Roam project cannot follow, and says what to change", async () => {
+  const { old, ports, roam, to } = await roaming();
+  roam.refusal = "unknown op project";
+  const moved = await move(old, to, { ports });
+  expect(moved.warnings).toMatchObject([{ code: "pi-roam-project-not-moved" }]);
+  const text = workspaceMoveText(moved);
+  expect(text).toContain("unknown op project");
+  expect(text).toContain(`give it the name new and in its Session defaults the folder ${to}`);
+  expect(existsSync(join(old, "coordination-kit.json"))).toBe(false);
 });
 
 it("copies no state to a folder whose .gitignore takes it back into Git", async () => {

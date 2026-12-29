@@ -320,6 +320,8 @@ export type RoamRequest =
     }
   /** FOLDER is that of the project. */
   | { op: "defaults"; project: string; folder: string; model?: string; thinking?: string }
+  /** A workspace moved from FROM to FOLDER. */
+  | { op: "project"; project: string; folder: string; from: string }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "move"; session: string; folder: string }
@@ -383,7 +385,7 @@ export interface SystemPorts {
   /** Update a harness; see updateHarness. */
   updateHarness?: (harness: Harness, env: Env) => Promise<void>;
   /** Ask a Pi Roam server; see askPiRoam. */
-  piRoam?: (server: string, request: RoamRequest) => unknown;
+  piRoam?: (server: string, request: RoamRequest, ms?: number) => unknown;
   /** Start a Pi Roam server unless it runs; see startPiRoam. */
   piRoamStart?: (server: string, env: Env) => void;
   /** Send a signal to a process. */

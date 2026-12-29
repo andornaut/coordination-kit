@@ -477,6 +477,9 @@ project. Stop every session first with `session stop --all`, and run it from a p
   `move-pending`: settle the reason and repeat the command. An installed Delivery Kit without that command leaves
   `.delivery-kit/` in the old folder, and the result says what to do; see
   [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder). Other tools' folders stay.
+- When the workspace has a Pi Roam session, its Pi Roam project gets the new name and folder, and keeps its sessions and
+  model. The server is not started for it. When that fails, the workspace still moves, and the warning
+  `pi-roam-project-not-moved` says what to change on the server's page.
 
 It commits nothing, and prints what to commit and which lines `.gitignore` at PATH lacks. Until they are there, the
 `.git/info/exclude` of that clone has them.
@@ -493,7 +496,7 @@ The JSON is `{schema, from,
 workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, deliveryState, warnings, commit, next,
 resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null. `delivery`
 says whether the workspace manages the delivery runner. `deliveryState` is `moved` or `stayed`, or null without state of
-Delivery Kit, and `warnings` has its warnings, `[{code, message, path?}]`.
+Delivery Kit, and `warnings` has its warnings and that of Pi Roam, `[{code, message, path?, subject?}]`.
 
 | Refusal                            | Meaning                                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -1284,6 +1287,7 @@ fix as `subject`:
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
 | `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
+| `pi-roam-project-not-moved`                        | A warning of [`workspace move`](#workspace-move): the Pi Roam project of the workspace has its old name and folder.                                                                                 |
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
 | `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
 | `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |

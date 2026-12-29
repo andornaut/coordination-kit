@@ -57,7 +57,9 @@ import {
   type LaunchProblem,
   LaunchRefusal,
   moveDelivery,
+  movePiRoamProject,
   recordEarlierRoot,
+  type SystemPorts,
   whileReplaceable,
 } from "../launch/index.ts";
 import { writtenRegistry } from "../registry/store.ts";
@@ -129,7 +131,7 @@ export interface WorkspaceMoveOutput {
   readonly delivery: boolean;
   /** Where the state of Delivery Kit is now: at the new folder, still at the old one, or null without any. */
   readonly deliveryState: "moved" | "stayed" | null;
-  /** The warnings of Delivery Kit about the move. */
+  /** The warnings of Delivery Kit about the move, and what did not follow it in Pi Roam. */
   readonly warnings: readonly LaunchProblem[];
   /** The changed files that Git tracks, without the removed configuration. */
   readonly commit: readonly string[];
@@ -509,13 +511,18 @@ function finishDelivery(env: NodeJS.ProcessEnv, from: string, to: string): Deliv
   );
 }
 
+interface Finish {
+  readonly launch: SystemPorts;
+  readonly resumed: boolean;
+  readonly wrote: (step: string) => void;
+}
+
 /** The steps after the switch, each of which a rerun may find done. */
 function finish(
   context: MoveContext,
   from: string,
   plan: Plan,
-  resumed: boolean,
-  wrote: (step: string) => void,
+  { launch, resumed, wrote }: Finish,
 ): WorkspaceMoveOutput {
   const old = layoutPaths(from);
   const { copies, kit, to } = plan;
@@ -573,6 +580,15 @@ function finish(
     fsyncDirectory(from);
   }
   wrote("old configuration");
+  const projectAt = (folder: string) =>
+    Object.keys(config.projects).find((id) => realPath(to, config.projects[id]!.path) === folder);
+  // Its plugin refuses while the old root is a workspace.
+  const inPiRoam = writtenRegistry(layoutPaths(to))?.sessions.some(
+    ({ harness }) => harness === "pi-roam",
+  );
+  const roamWarnings = inPiRoam
+    ? movePiRoamProject(launch, config.launch, { from, own: projectAt(to), root: to })
+    : [];
   // Not earlier: until here two known workspaces have the same projects. A command at `to`, as Delivery Kit
   // runs one, can have recorded it already.
   rememberWorkspace(to);
@@ -580,9 +596,6 @@ function finish(
   rmSync(arrivalFile(to), { force: true });
 
   const entry = lastingEntry(to, context.entry);
-  const project = Object.keys(config.projects).filter(
-    (id) => realPath(to, config.projects[id]!.path) === from,
-  );
   return {
     commit: [
       configFile,
@@ -606,13 +619,13 @@ function finish(
     ]),
     kit,
     next: [command(entry, to, "check"), command(entry, to, "session start")],
-    project: project[0] ?? null,
+    project: projectAt(from) ?? null,
     removedConfig: old.configFile,
     resumed,
     retired,
     schema: 1,
     unavailable: unavailable.map((each) => each.project),
-    warnings: delivery?.warnings ?? [],
+    warnings: [...(delivery?.warnings ?? []), ...roamWarnings],
     workspace: to,
   };
 }
@@ -674,7 +687,7 @@ export async function moveWorkspace(
     const old = layoutPaths(from);
     const complete = () => {
       checkCopy(from, pending);
-      return finish(context, from, pending, true, wrote);
+      return finish(context, from, pending, { launch: ports.launch, resumed: true, wrote });
     };
     const unchanged = () =>
       exists(old.configFile)
@@ -743,7 +756,7 @@ export async function moveWorkspace(
             };
             writeJsonDurable(workspaceMoveFile(layout), plan);
             wrote("switch");
-            return finish(context, from, plan, false, wrote);
+            return finish(context, from, plan, { launch: ports.launch, resumed: false, wrote });
           }),
         ),
       ),

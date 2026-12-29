@@ -1,13 +1,78 @@
-// The model and thinking level in the Session defaults of a project, which the sessions that are made
-// on the page start with.
-import { ThingsList, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+// The Session defaults of a project: its folder, and the model and thinking level that the sessions
+// that are made on the page start with.
+import { ThingsList, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import type { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 
-import { workspaceRoot } from "./root.ts";
+import { isRoot, workspaceRoot } from "./root.ts";
+
+type Root = Parameters<typeof nearestDefaults>[1];
+
+const thisMachine = async (ctx: Root) =>
+  (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
+
+/** The Session defaults that PROJECT was made with, never those that it takes from above. */
+async function ownDefaults(project: WorkspaceId, ctx: Root) {
+  const { list } = await ctx.get(ThingsList, {
+    from: "here",
+    kind: SessionDefaultsKind.name,
+    workspace: project,
+  });
+  // A list has rows only while it is followed.
+  const followed = await list.watch(ctx);
+  const own = followed.value.rows.find(({ fixed }) => fixed);
+  await followed.stop();
+  return (
+    own && ctx.get(SessionDefaultsKind.contract, { thing: own.thing, workspace: project } as never)
+  );
+}
+
+/**
+ * Give the one of PROJECTS whose own folder is exactly FROM, which a workspace left, the folder FOLDER and
+ * the name NAME. Return whether one had it.
+ */
+export async function moveProject(
+  projects: readonly WorkspaceId[],
+  { folder, from, name }: { folder: string; from: string; name: string },
+  ctx: Root,
+): Promise<boolean> {
+  if (isRoot(from)) {
+    throw new Error(`${from} is a workspace`);
+  }
+  const machine = await thisMachine(ctx);
+  const found = [];
+  for (const workspace of projects) {
+    const own = await ownDefaults(workspace, ctx);
+    const location = own?.defaults?.value.location;
+    if (
+      own &&
+      location?.kind === "folder" &&
+      location.location.machine === machine &&
+      location.location.folder === from
+    ) {
+      found.push({ own, workspace });
+    }
+  }
+  const [one, other] = found;
+  if (!one) {
+    return false;
+  }
+  if (other) {
+    throw new Error(`several projects have the folder ${from}`);
+  }
+  const named = withTicks(await ctx.get(Workspace, { workspace: one.workspace }), "rename");
+  const held = withTicks(one.own, "edit");
+  if (!named || !held) {
+    throw new Error(`the project with the folder ${from} cannot be changed`);
+  }
+  // The folder last: until then a repeat finds the project again.
+  await named.setName({ name }, ctx);
+  await held.setFields({ location: { kind: "folder", location: { folder, machine } } }, ctx);
+  return true;
+}
 
 /**
  * Set MODEL and THINKING, as far as they are given, in the Session defaults that PROJECT was made
@@ -21,30 +86,19 @@ export async function setDefaults(
     model,
     thinking,
   }: { model?: Pick<ModelChoice, "model" | "provider">; thinking?: ModelChoice["thinking"] },
-  ctx: Parameters<typeof nearestDefaults>[1],
+  ctx: Root,
 ): Promise<void> {
-  const { list } = await ctx.get(ThingsList, {
-    from: "here",
-    kind: SessionDefaultsKind.name,
-    workspace: project,
-  });
-  // A list has rows only while it is followed.
-  const followed = await list.watch(ctx);
-  const own = followed.value.rows.find(({ fixed }) => fixed);
-  await followed.stop();
+  const own = await ownDefaults(project, ctx);
   if (!own) {
     throw new Error("the project has no Session defaults of its own");
   }
-  const held = withTicks(
-    await ctx.get(SessionDefaultsKind.contract, { thing: own.thing, workspace: project } as never),
-    "edit",
-  );
+  const held = withTicks(own, "edit");
   if (!held) {
     throw new Error("the Session defaults of the project cannot be changed");
   }
   const { location, model: now } = held.defaults.value;
   const root = location?.kind === "folder" ? workspaceRoot(location.location.folder) : null;
-  const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+  const machine = await thisMachine(ctx);
   if (
     root === null ||
     root !== workspaceRoot(folder) ||
