@@ -1,7 +1,7 @@
 // The Coordination Kit root of a folder, and the CLI that serves a root. It imports nothing of Pi
 // Roam, so a test can load it.
 import { existsSync, lstatSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
 function lstatIfExists(path: string): Stats | null {
@@ -34,12 +34,33 @@ export function isRoot(folder: string): boolean {
 }
 
 /**
+ * The primary checkout of the linked Git worktree at FOLDER, or null when it is none. The Git directory of
+ * a linked one names the common one in `commondir`.
+ */
+function primaryCheckout(folder: string): string | null {
+  try {
+    const [, named] = /^gitdir: (.+)$/mu.exec(readFileSync(join(folder, ".git"), "utf8")) ?? [];
+    if (named === undefined) {
+      return null;
+    }
+    const directory = resolve(folder, named);
+    const common = resolve(directory, readFileSync(join(directory, "commondir"), "utf8").trim());
+    return basename(common) === ".git" ? dirname(common) : null;
+  } catch {
+    // A folder, as in a primary checkout, or nothing.
+    return null;
+  }
+}
+
+/**
  * The real path of the root that FOLDER belongs to, or null only for confirmed absence: the nearest
- * folder at or above it that holds a coordination-kit.json, or a workspace link to one. Lookup
+ * folder at or above it that holds a coordination-kit.json, or a workspace link to one. A linked Git
+ * worktree belongs to the root of its primary checkout, whose configuration it has a copy of. Lookup
  * failures throw.
  */
 export function workspaceRoot(folder: string): string | null {
   for (let at = resolve(folder); ; at = dirname(at)) {
+    at = primaryCheckout(at) ?? at;
     if (isRoot(at)) {
       return realpathSync(at);
     }

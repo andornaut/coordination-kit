@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { hasSession, rootCli, workspaceRoot } from "../../../extensions/pi-roam/root.ts";
 import { writeLink } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
+import { git } from "../../work/testLive.ts";
 
 it("finds same and different real roots, with null only for confirmed absence", () => {
   const base = scratchDirectory("coordination-kit-pi-roam-root-");
@@ -25,6 +26,28 @@ it("finds same and different real roots, with null only for confirmed absence", 
   expect(workspaceRoot(project!)).toBeNull();
   rmSync(two!, { recursive: true });
   expect(workspaceRoot(project!)).toBeNull();
+});
+
+it("finds the root of the primary checkout from a linked worktree", () => {
+  const base = scratchDirectory("coordination-kit-pi-roam-worktree-");
+  const [root, project, elsewhere] = ["root", "project", "elsewhere"].map((name) =>
+    join(base, name),
+  );
+  const own = join(root!, ".worktrees", "sk-0001");
+  for (const checkout of [root!, project!]) {
+    mkdirSync(checkout);
+    writeFileSync(join(checkout, "coordination-kit.json"), "{}\n");
+    git(checkout, "init", "-q");
+    git(checkout, "add", ".");
+    git(checkout, "commit", "-q", "-m", "Start");
+  }
+  git(root!, "worktree", "add", "-q", own);
+  expect(workspaceRoot(own)).toBe(root);
+  // The project belongs to ROOT now, and only its primary checkout has the link.
+  rmSync(join(project!, "coordination-kit.json"));
+  writeLink(project!, root!);
+  git(project!, "worktree", "add", "-q", elsewhere!);
+  expect(workspaceRoot(elsewhere!)).toBe(root);
 });
 
 it("propagates malformed workspace links", () => {
