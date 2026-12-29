@@ -105,6 +105,14 @@ export const SPECS = {
       "validate work files, role instructions and remotes of every project, or of the projects named; " +
       "without a name also the launch settings, and Delivery Kit when delivery is configured",
   },
+  "workspace move": {
+    forms: [["PATH"]],
+    options: {},
+    summary:
+      "move this workspace with its whole store, configuration and kit to PATH, the checkout of one of its " +
+      "projects or a new or empty folder, while no session of it runs; the old folder stays as a project " +
+      "when it was one; run it again to finish an interrupted move",
+  },
   "project add": {
     forms: [
       ["PATH...", "project?", "name?", "short?", "role?"],

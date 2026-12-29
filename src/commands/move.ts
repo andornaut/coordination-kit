@@ -116,7 +116,7 @@ export interface MoveOutput {
 }
 
 /** `path` in `root`, resolved to its real path when it exists. */
-function realPath(root: string, path: string): string {
+export function realPath(root: string, path: string): string {
   const absolute = resolve(root, path);
   return existsSync(absolute) ? realpathSync(absolute) : absolute;
 }
@@ -142,7 +142,8 @@ function withBothLocked<T>(
   );
 }
 
-const blocked = (reason: string) => new ReasonedStoreError("move-blocked", reasonLine(reason));
+export const blocked = (reason: string) =>
+  new ReasonedStoreError("move-blocked", reasonLine(reason));
 
 /** Refuse a project that something of its workspace, which keeps other projects, depends on. */
 function checkSeparable(git: GitRunner, { layout, root }: Side, projects: readonly string[]): void {
@@ -502,13 +503,14 @@ function movedProjects(
 }
 
 /**
- * The interrupted move into the workspace of `context` that brings a project of one of `checkouts`.
+ * The interrupted move into the workspace of `context` that brings a project of one of `checkouts`, or
+ * any without them.
  * Its checkouts may already name this workspace, whose store names the ones that projects came
  * from.
  */
 export async function interruptedMove(
   context: StoreServiceContext,
-  checkouts: readonly string[],
+  checkouts?: readonly string[],
 ): Promise<{ readonly projects: readonly string[]; readonly source: Layout } | undefined> {
   const roots = await withStore(context, (store) => arrivalRoots(store), { existingOnly: true });
   for (const root of roots.filter((path) => existsSync(join(path, CONFIG_FILE_NAME)))) {
@@ -519,7 +521,12 @@ export async function interruptedMove(
       (store) => pendingMove(source, store),
       { existingOnly: true },
     );
-    const projects = plan === undefined ? [] : projectsAt(plan.to, plan.entries, checkouts);
+    const projects =
+      plan === undefined
+        ? []
+        : checkouts === undefined
+          ? plan.projects
+          : projectsAt(plan.to, plan.entries, checkouts);
     if (plan?.to === realpathSync(context.layout.root) && projects.length > 0) {
       return { projects, source };
     }

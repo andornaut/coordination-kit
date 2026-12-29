@@ -12,6 +12,7 @@ import type { RoleRemoveOutput } from "./roleRemove.ts";
 import type { SessionList } from "./sessionList.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 import { fileLine, nextSteps } from "./setup/initText.ts";
+import type { WorkspaceMoveOutput } from "./workspaceMove.ts";
 
 /** What `session join` prints. */
 export interface SessionJoinOutput extends JoinOutput {
@@ -153,6 +154,29 @@ export function moveText(result: MoveOutput, find: SessionLookup): string {
       ...copied,
       ...(removedConfig === null ? [] : [`the removal of ${removedConfig}`]),
     ]),
+  ]);
+}
+
+export function workspaceMoveText(result: WorkspaceMoveOutput): string {
+  const { commit, coordinator, copied, delivery, from, ignore, kit } = result;
+  const { next, project, removedConfig, resumed, retired, unavailable, workspace } = result;
+  return textOf([
+    `${resumed ? "Finished moving" : "Moved"} the workspace from ${from} to ${workspace}`,
+    ...(kit === null ? [] : [`Installed coordination-kit ${kit}`]),
+    ...copied.map((path) => `Copied ${path}`),
+    ...unavailable.map((id) => `No link for ${id}: its checkout cannot be read`),
+    ...(project === null ? [] : [`${from} is the project ${project} of the workspace now`]),
+    ...(project === null || project !== coordinator
+      ? []
+      : [
+          `${project} stays the coordinator: project remove refuses it until coordinator names another project`,
+        ]),
+    `The old state is in ${retired}: delete it when you no longer want it`,
+    ...(delivery
+      ? [`Delivery Kit keeps its own state in ${from}: bring it over before you start sessions`]
+      : []),
+    ...(ignore.length === 0 ? [] : [`Add ${ignore.join(" and ")} to ${workspace}/.gitignore`]),
+    ...nextSteps([...commit, `the removal of ${removedConfig}`], next),
   ]);
 }
 

@@ -36,6 +36,9 @@ interface PinPlan {
   readonly from: string | null;
 }
 
+/** What package.json is to say of each package. */
+type Packages = Readonly<Record<string, unknown>>;
+
 /** The version that a package.json entry names: the archive of a release, or an exact version. */
 const namedVersion = (spec: unknown): string | null =>
   /(?:^|\/v)(\d+\.\d+\.\d+)(?:$|\/[^/]+\.tgz$)/.exec(String(spec))?.[1] ?? null;
@@ -105,8 +108,8 @@ function namedPackages(root: string): Json {
 
 /** Whether the package.json at `root` names Delivery Kit, or its node_modules has it. */
 const hasDeliveryKit = (root: string): boolean =>
-  namedPackages(root)["@andornaut/delivery-kit"] !== undefined ||
-  existsSync(join(root, "node_modules/@andornaut/delivery-kit"));
+  namedPackages(root)[DELIVERY_KIT] !== undefined ||
+  existsSync(join(root, "node_modules", DELIVERY_KIT));
 
 /**
  * Whether the package.json at `root` names the kit although the root uses the user's command. Delivery Kit
@@ -120,6 +123,11 @@ export function lacksCopy(root: string): boolean {
   const cli = join(root, "node_modules", PACKAGE, "dist/cli.js");
   return usesCommand(root) && hasDeliveryKit(root) && (!existsSync(cli) || predatesCommand(cli));
 }
+
+const DELIVERY_KIT = "@andornaut/delivery-kit";
+
+/** Whether `root` is the checkout of the kit itself, into which npm cannot install the kit. */
+export const isKitCheckout = (root: string): boolean => readPackage(root).name === PACKAGE;
 
 /** The archive of the release `version`. */
 export const releaseArchive = (version: string): string =>
@@ -182,18 +190,20 @@ export function npmInstall(root: string, env: NodeJS.ProcessEnv): void {
   }
 }
 
-/** The package.json `text` that names `archive` where it named the kit before. */
-function withArchive(text: string, archive: string): string {
+/** The package.json `text` that names `packages`, each where it named it before. */
+function withPackages(text: string, packages: Packages): string {
   const metadata = JSON.parse(text) as Json;
-  const { dependencies } = metadata;
-  const field =
-    isRecord(dependencies) && dependencies[PACKAGE] !== undefined
-      ? "dependencies"
-      : "devDependencies";
-  const entries = Object.entries({ ...(metadata[field] as Json), [PACKAGE]: archive });
-  metadata[field] = Object.fromEntries(
-    entries.toSorted(([left], [right]) => (left < right ? -1 : 1)),
-  );
+  for (const [name, spec] of Object.entries(packages)) {
+    const { dependencies } = metadata;
+    const field =
+      isRecord(dependencies) && dependencies[name] !== undefined
+        ? "dependencies"
+        : "devDependencies";
+    const entries = Object.entries({ ...(metadata[field] as Json), [name]: spec });
+    metadata[field] = Object.fromEntries(
+      entries.toSorted(([left], [right]) => (left < right ? -1 : 1)),
+    );
+  }
   const indent = /^[ \t]+(?=")/mu.exec(text)?.[0] ?? 2;
   return `${JSON.stringify(metadata, null, indent)}\n`;
 }
@@ -225,19 +235,19 @@ function restorePackage(path: string, before: PackageState): void {
 }
 
 /**
- * Install `plan` with `install`, and return the changed files. A failure restores their bytes,
- * modes and ownership, or reports that restoration failed.
+ * Name `packages` in package.json, run `install`, and return the changed files. A failure restores their
+ * bytes, modes and ownership, or reports that restoration failed.
  */
-function applyPin(root: string, { archive }: PinPlan, install: () => void): File[] {
+function applyPin(root: string, packages: Packages, install: () => void): File[] {
   const paths = ["package.json", "package-lock.json"].map((name) => join(root, name));
   const before = paths.map(packageState);
   try {
-    if (archive !== null) {
+    if (Object.keys(packages).length > 0) {
       const current = before[0]!;
       if (current.content === undefined) {
         throw new Error("package.json disappeared before installation");
       }
-      writeDurable(paths[0]!, withArchive(current.content.toString(), archive), {
+      writeDurable(paths[0]!, withPackages(current.content.toString(), packages), {
         mode: current.mode!,
         owner: { gid: current.gid!, uid: current.uid! },
       });
@@ -318,7 +328,7 @@ export function pinning(
   }
   return () => {
     const install = () =>
-      applyPin(repo, plan, () => {
+      applyPin(repo, plan.archive === null ? {} : { [PACKAGE]: plan.archive }, () => {
         ports.install(repo, env);
         // Without node_modules, only the install shows which Delivery Kit package.json names.
         assertDeliveryKit(repo, ports.version);
@@ -326,5 +336,44 @@ export function pinning(
     const replaces = installedCopy(repo) !== undefined && existsSync(join(repo, CONFIG_FILE_NAME));
     const files = replaces ? whileReplaceable({ env, ...ports.launch }, repo, install) : install();
     return { files, from: plan.from, to: installedCopy(repo)?.version ?? ports.version };
+  };
+}
+
+/**
+ * Plan at `to` the kits that the package.json at `from` names, with the same archives, for a workspace that
+ * moves there; null when it names none or the workspace uses the user's command. The result installs them
+ * and returns the version.
+ */
+export function pinningOf(
+  { env }: Pick<Io, "env">,
+  from: string,
+  to: string,
+  ports: InitPorts,
+): (() => string) | null {
+  const named = namedPackages(from);
+  if (usesCommand(from) || named[PACKAGE] === undefined) {
+    return null;
+  }
+  const packages = Object.fromEntries(
+    [PACKAGE, DELIVERY_KIT].flatMap((name) =>
+      named[name] === undefined ? [] : [[name, named[name]]],
+    ),
+  );
+  const file = join(to, "package.json");
+  // Both refuse what `applyPin` could not change.
+  namedPackages(to);
+  packageState(join(to, "package-lock.json"));
+  return () => {
+    if (packageState(file).content === undefined) {
+      writeDurable(file, '{\n  "private": true\n}\n', { mode: 0o644 });
+    }
+    applyPin(to, packages, () => {
+      ports.install(to, env);
+      assertDeliveryKit(to, ports.version);
+      if (installedCopy(to) === undefined) {
+        throw new Error("npm install added no Coordination Kit");
+      }
+    });
+    return installedCopy(to)!.version ?? ports.version;
   };
 }

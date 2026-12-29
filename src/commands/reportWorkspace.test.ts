@@ -20,6 +20,7 @@ const ELSEWHERE: Readonly<Partial<Record<Command, string>>> = {
   "wake next": "none: it has a format of its own",
   "work review": "src/work/review.test.ts",
   "work sync": "src/commands/workJournal.test.ts",
+  "workspace move": "src/commands/workspaceMove.test.ts",
 };
 
 /** The ID of no message. */
@@ -222,6 +223,7 @@ describe("text", () => {
       [["session", "observe", "--pane", "%7"]],
       [["work", "review", "sample-kit:sk-0001"]],
       [["work", "sync", "sample-kit"]],
+      [["workspace", "move", "EXTRA"]],
     ];
     for (const one of [...RUNS, ...others]) {
       // eslint-disable-next-line no-await-in-loop

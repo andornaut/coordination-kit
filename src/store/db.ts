@@ -30,8 +30,25 @@ import {
 } from "./types.ts";
 export const MEMORY = ":memory:";
 
-export function storePath(layout: Layout): string {
-  return join(layout.varDir, "coordination");
+export function storePath({ varDir }: Pick<Layout, "varDir">): string {
+  return join(varDir, "coordination");
+}
+
+/**
+ * The plan of a move of the workspace to another folder, from the moment that the other folder has the
+ * store until the configuration here is gone.
+ */
+export const workspaceMoveFile = ({ varDir }: Pick<Layout, "varDir">): string =>
+  join(varDir, "workspace-move.json");
+
+/** Refuse to write in a store that a move of the workspace has copied already. */
+function refuseMoved(layout: Layout): void {
+  if (lstatSync(workspaceMoveFile(layout), { throwIfNoEntry: false }) !== undefined) {
+    throw new ReasonedStoreError(
+      "move-pending",
+      reasonLine(`finish it first in ${layout.root}: run the same workspace move again`),
+    );
+  }
 }
 
 interface AppendResult {
@@ -127,6 +144,7 @@ export class Store {
 
   /** Open the layout's store for writing. Creating it requires Git to ignore the journal. */
   static forLayout(context: StoreContext, layout: Layout): Store {
+    refuseMoved(layout);
     requireIgnoredState(context, layout);
     return Store.open(context.clock, storePath(layout));
   }

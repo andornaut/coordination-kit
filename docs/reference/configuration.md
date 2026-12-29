@@ -422,6 +422,8 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `launch/`                                                    | Ignored | Startup instructions, launch files and the output of detached commands.              |
 | `project-move.json`                                          | Ignored | The plan of a [project move](commands.md#projects-of-another-workspace) in progress. |
 | `moved/`                                                     | Ignored | The configuration of a workspace whose projects all moved, to read its history.      |
+| `workspace-move.json`, `arriving/`                           | Ignored | The plan and the copy of a [workspace move](commands.md#workspace-move) in progress. |
+| `retired-*/`                                                 | Ignored | The state and configuration of a workspace that moved to another folder.             |
 | `artifacts/`                                                 | Ignored | Evidence files work may cite; Coordination Kit neither writes nor reads them.        |
 
 ```text

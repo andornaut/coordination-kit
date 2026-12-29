@@ -58,6 +58,7 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
+import { workspaceMove } from "./commands/workspaceMove.ts";
 import { PACKAGE, userCommand } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { currentWorkspace, initRoot } from "./core/cli/root.ts";
@@ -134,7 +135,7 @@ const USAGE = [
   "noun, such as session start or project add, acts on something in it.",
   "",
   "Topics:",
-  "  Workspace           init, status, check",
+  "  Workspace           init, status, check, workspace",
   "  Structure           project, role",
   "  Sessions            session, wake",
   "  Coordination        msg, question, instructions",
@@ -214,6 +215,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work sync": workSync,
   "work take": workTake,
   "work unblock": workUnblock,
+  "workspace move": workspaceMove,
 };
 /**
  * Remove `--NAME VALUE` or `--NAME=VALUE` anywhere before the terminator and return VALUE. Each

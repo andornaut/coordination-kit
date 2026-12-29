@@ -1,0 +1,412 @@
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+
+import { expect, it, vi } from "vitest";
+
+import { runningClient } from "../adapters/claude/testFixture.ts";
+import { EXIT_OK } from "../core/cli/io.ts";
+import { workspaceRoots } from "../core/configuration/findWorkspace.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { workspaceOf } from "../core/configuration/workspaceLink.ts";
+import { scratchDirectory, TEST_CLOCK, writeFixtureJson } from "../core/testFixtures.ts";
+import { readRegistry } from "../registry/store.ts";
+import { registerSessions } from "../registry/testRegistry.ts";
+import { type ReasonedStoreError, StoreError } from "../store/types.ts";
+import { type CliRun, runCli } from "../testCli.ts";
+import { moveProjects } from "./move.ts";
+import type { InitPorts } from "./setup/pin.ts";
+import { moveWorkspace } from "./workspaceMove.ts";
+
+const [OPS, BUILD, REVIEW] = ["1", "2", "3"].map(
+  (digit) => `00000000-0000-4000-8000-00000000000${digit}`,
+) as [string, string, string];
+const ENV = { HOME: "/nonexistent/fixture", PATH: process.env.PATH };
+const KIT = "@andornaut/coordination-kit";
+const ARCHIVE = "https://example.invalid/v9.8.7/coordination-kit-9.8.7.tgz";
+
+/** Commands from `cwd`, which finds its workspace itself. */
+const at =
+  (cwd: string, conversation?: string) =>
+  (...argv: string[]) =>
+    runCli(cwd, { ...ENV, CLAUDE_CODE_SESSION_ID: conversation }, ["--format=json", ...argv]);
+
+async function ok(run: Promise<CliRun>): Promise<Record<string, unknown>> {
+  const { code, err, json } = await run;
+  expect(code, err).toBe(EXIT_OK);
+  return json!;
+}
+
+function repository(path: string): void {
+  mkdirSync(path, { recursive: true });
+  execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: path });
+  writeFileSync(join(path, ".gitignore"), "/.coordination-kit/\n/node_modules/\n");
+}
+
+function write(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+/** The workspace `old`, which is the project ops, with the projects shop and kit. */
+async function workspace() {
+  const base = realpathSync(scratchDirectory("ck-workspace-move-"));
+  const [old, shop, kit] = ["old", "shop", "kit"].map((name) => join(base, name)) as [
+    string,
+    string,
+    string,
+  ];
+  [old, shop, kit].forEach(repository);
+  writeFixtureJson(join(old, "coordination-kit.json"), {
+    launch: { mode: "bypass" },
+    projects: {
+      kit: { instructionsRoot: "../kit/docs/roles", path: "../kit" },
+      ops: { path: "." },
+      shop: { defaultRole: "build", path: "../shop", roles: ["build", "review"] },
+    },
+    schema: 4,
+  });
+  write(join(old, "docs/roles/build.md"), "# Build\n");
+  write(join(old, "docs/roles/review.md"), "# Review\n");
+  await ok(at(old)("init"));
+  registerSessions(loadLayout(old), [
+    { address: "ops", conversation: OPS },
+    { address: "shop/build", conversation: BUILD },
+    { address: "shop/review", conversation: REVIEW },
+  ]);
+  const send = async (from: string, to: string, body: string) =>
+    ((await ok(at(old, from)("msg", "send", "--to", to, "--body", body))).message as { id: string })
+      .id;
+  const closed = await send(OPS, "shop/build", "Old history.");
+  await ok(at(old, BUILD)("msg", "list"));
+  await ok(at(old, BUILD)("msg", "close", closed));
+  const unread = await send(OPS, "shop/build", "Unread.");
+  await ok(
+    at(old, BUILD)("question", "open", "--title", "Ship?", "--option", "Yes", "--option", "No"),
+  );
+  const act = join(old, ".coordination-kit/launch/session-frontends", `${BUILD}.act.json`);
+  write(act, '"stopped"\n');
+  utimesSync(act, 1_700_000_000, 1_700_000_000);
+  return { base, closed, kit, old, shop, unread };
+}
+
+const PORTS: InitPorts = {
+  install: () => expect.unreachable("no install"),
+  launch: {},
+  version: "9.8.7",
+};
+const move = (
+  root: string,
+  to: string,
+  { ports = PORTS, wrote }: { ports?: InitPorts; wrote?: (step: string) => void } = {},
+) =>
+  moveWorkspace(
+    { clock: TEST_CLOCK, cwd: root, env: ENV, layout: loadLayout(root) },
+    to,
+    ports,
+    wrote,
+  );
+
+const refusal = async (run: Promise<unknown>) => {
+  const error = await run.then(
+    () => expect.unreachable("not refused"),
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(StoreError);
+  const { code, reason } = error as ReasonedStoreError;
+  return `${code}: ${reason}`;
+};
+
+/** The text of every file below `folder`, without those of Git and locks. */
+const files = (folder: string): Record<string, string> =>
+  Object.fromEntries(
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && !entry.name.endsWith(".lock"))
+      .map((entry) => join(entry.parentPath, entry.name))
+      .filter((path) => !path.includes("/.git/"))
+      .sort()
+      .map((path) => [path, readFileSync(path, "utf8")]),
+  );
+
+/** Everything that the workspace of `workspace()` has, wherever it is. */
+async function expectWhole(
+  root: string,
+  { closed, kit, old, shop, unread }: Awaited<ReturnType<typeof workspace>>,
+) {
+  const layout = loadLayout(root);
+  expect(readRegistry(layout).sessions.map(({ conversation }) => conversation)).toEqual([
+    OPS,
+    BUILD,
+    REVIEW,
+  ]);
+  await ok(at(root)("store", "verify"));
+  expect(JSON.stringify(await ok(at(root)("msg", "history")))).toContain(closed);
+  expect(JSON.stringify(await ok(at(root)("msg", "show", closed)))).toContain("Old history.");
+  // The checkouts lead there, and the sessions have the same roles and rights.
+  for (const checkout of [old, shop, kit]) {
+    expect(workspaceOf(checkout)).toBe(root);
+  }
+  expect(JSON.stringify(await ok(at(shop, BUILD)("msg", "list", "--peek")))).toContain(unread);
+  expect((await ok(at(old, OPS)("question", "list"))).questions).toHaveLength(1);
+  expect((await at(shop, BUILD)("project", "remove", "kit")).err).toContain("caller-unauthorized");
+  const act = join(root, ".coordination-kit/launch/session-frontends", `${BUILD}.act.json`);
+  expect(statSync(act).mtimeMs).toBe(1_700_000_000_000);
+  expect(existsSync(join(root, ".coordination-kit/arriving"))).toBe(false);
+  expect(existsSync(join(root, ".coordination-kit/workspace-move.json"))).toBe(false);
+}
+
+const STEPS = [
+  "folder",
+  "kit",
+  "copy",
+  "switch",
+  "state",
+  "configuration",
+  "links",
+  "old state",
+] as const;
+
+it("names each step of a move", async () => {
+  const { base, old } = await workspace();
+  const steps: string[] = [];
+  await move(old, join(base, "new"), { wrote: (step) => steps.push(step) });
+  expect(steps).toEqual(STEPS);
+});
+
+it.each(STEPS)("finishes a move that stopped after the step %s", async (stopped) => {
+  const fixture = await workspace();
+  const { base, old, shop, unread } = fixture;
+  const to = join(base, "new");
+  const wrote = (step: string) => {
+    if (step === stopped) {
+      throw new Error("interrupted");
+    }
+  };
+  await expect(move(old, to, { wrote })).rejects.toThrow("interrupted");
+  const sent = await at(old)("msg", "send", "--to", "ops", "--body", "Between.");
+  const switched = STEPS.indexOf(stopped) >= STEPS.indexOf("switch");
+  if (switched) {
+    expect(sent.err).toContain("move-pending");
+    expect(await refusal(move(old, join(base, "other")))).toBe(
+      `move-pending: finish it first: workspace move ${to}`,
+    );
+  } else {
+    // The old workspace works as before, and what it gets goes along.
+    expect(sent.code, sent.err).toBe(EXIT_OK);
+    expect(JSON.stringify(await ok(at(shop, BUILD)("msg", "list", "--peek")))).toContain(unread);
+  }
+  expect((await move(old, to)).resumed).toBe(switched);
+  await expectWhole(to, fixture);
+  const inbox = JSON.stringify(await ok(at(old, OPS)("msg", "list", "--peek")));
+  expect(inbox.includes("Between.")).toBe(!switched);
+  expect(existsSync(join(old, "coordination-kit.json"))).toBe(false);
+});
+
+it("moves to a new folder and back, and keeps each old state readable", async () => {
+  const fixture = await workspace();
+  const { base, kit, old } = fixture;
+  const to = join(base, "deep/new");
+  const there = await move(old, to);
+  expect(there).toMatchObject({
+    commit: ["coordination-kit.json", "docs/roles/build.md", "docs/roles/review.md"].map((name) =>
+      join(to, name),
+    ),
+    coordinator: "ops",
+    ignore: ["/.coordination-kit/"],
+    project: "ops",
+  });
+  await expectWhole(to, fixture);
+  expect(JSON.parse(readFileSync(join(to, "coordination-kit.json"), "utf8"))).toEqual({
+    coordinator: "ops",
+    launch: { mode: "bypass" },
+    projects: {
+      kit: { instructionsRoot: "../../kit/docs/roles", path: "../../kit" },
+      ops: { path: "../../old" },
+      shop: { defaultRole: "build", path: "../../shop", roles: ["build", "review"] },
+    },
+    schema: 4,
+  });
+  // Git ignores the store although the kit writes no .gitignore.
+  expect(execFileSync("git", ["status", "--porcelain"], { cwd: to, encoding: "utf8" })).toBe(
+    "?? coordination-kit.json\n?? docs/\n",
+  );
+  expect(existsSync(join(to, ".gitignore"))).toBe(false);
+  expect(readdirSync(join(old, ".coordination-kit")).sort()).toEqual([
+    there.retired.split("/").at(-1),
+    "workspace.json",
+  ]);
+  const retired = await ok(at(base)("--workspace", there.retired, "msg", "history"));
+  expect(JSON.stringify(retired)).toContain(fixture.closed);
+  expect(workspaceRoots()).toContain(to);
+  expect(workspaceRoots()).not.toContain(old);
+  expect((await at(to)("project", "remove", "ops")).err).toContain("coordinator-protected");
+
+  await ok(at(kit)("msg", "send", "--to", "ops", "--body", "Sent there."));
+  await move(to, old);
+  await expectWhole(old, fixture);
+  expect(JSON.stringify(await ok(at(old, OPS)("msg", "list", "--peek")))).toContain("Sent there.");
+  expect(loadLayout(old).config.projects).toMatchObject({
+    kit: { path: "../kit" },
+    ops: { path: "." },
+  });
+});
+
+it("moves to a project and installs the kits that the old folder pins", async () => {
+  const fixture = await workspace();
+  const { kit, old, shop } = fixture;
+  const pins = { "@andornaut/delivery-kit": "9.0.0", [KIT]: ARCHIVE };
+  writeFixtureJson(join(old, "package.json"), { devDependencies: { other: "1.0.0", ...pins } });
+  writeFixtureJson(join(shop, "package.json"), { dependencies: { left: "1.0.0" }, name: "shop" });
+  const install = vi.fn((root: string) => {
+    const copy = join(root, "node_modules", KIT);
+    mkdirSync(copy, { recursive: true });
+    writeFixtureJson(join(copy, "package.json"), { name: KIT, version: "9.8.7" });
+  });
+  const moved = await move(old, shop, { ports: { ...PORTS, install } });
+  expect(install.mock.calls.map(([root]) => root)).toEqual([shop]);
+  expect(moved).toMatchObject({ ignore: [], kit: "9.8.7" });
+  expect(moved.commit).toContain(join(shop, "package-lock.json"));
+  expect(JSON.parse(readFileSync(join(shop, "package.json"), "utf8"))).toEqual({
+    dependencies: { left: "1.0.0" },
+    devDependencies: pins,
+    name: "shop",
+  });
+  expect(existsSync(join(shop, ".coordination-kit/workspace.json"))).toBe(false);
+  expect(loadLayout(shop).config.projects).toMatchObject({ shop: { path: "." } });
+  // The project at the new folder does not administer the workspace.
+  expect((await at(shop, BUILD)("project", "remove", "kit")).err).toContain("caller-unauthorized");
+  await ok(at(old, OPS)("project", "remove", "kit"));
+  expect(workspaceOf(kit)).toBe(null);
+});
+
+it("leaves the old workspace as it was when the kit cannot be installed", async () => {
+  const { base, old } = await workspace();
+  writeFixtureJson(join(old, "package.json"), { devDependencies: { [KIT]: ARCHIVE } });
+  const before = files(old);
+  const install = () => {
+    throw new Error("no network");
+  };
+  const to = join(base, "new");
+  await expect(move(old, to, { ports: { ...PORTS, install } })).rejects.toThrow("no network");
+  expect(files(old)).toEqual(before);
+  await ok(at(old)("msg", "send", "--to", "ops", "--body", "Still here."));
+});
+
+it("refuses without a change", async () => {
+  const { base, kit, old, shop } = await workspace();
+  const [other, full, stranger] = ["other", "full", "stranger"].map((name) => join(base, name)) as [
+    string,
+    string,
+    string,
+  ];
+  [other, full, stranger].forEach(repository);
+  await ok(at(other)("init"));
+  await ok(at(other)("project", "add", stranger));
+  write(join(full, "README.md"), "Full.\n");
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+      { cwd: shop, stdio: "ignore" },
+    );
+  git("commit", "--allow-empty", "-m", "Start");
+  git("worktree", "add", join(base, "linked"));
+  const layout = loadLayout(old);
+
+  const refused = async (to: string, expected: string) => {
+    const before = files(base);
+    expect(await refusal(move(old, to))).toContain(expected);
+    expect(files(base)).toEqual(before);
+  };
+  await refused(old, `move-blocked: the workspace is in ${old} already`);
+  await refused(other, `project-root-conflict: ${other} is a workspace`);
+  await refused(stranger, `is a project of the workspace ${other}`);
+  await refused(join(full, "README.md"), "is no folder");
+  await refused(full, "has files and is no project of the workspace");
+  await refused(join(shop, "inside"), `is inside the repository ${shop}`);
+  await refused(join(base, "linked"), "checkout-not-primary");
+
+  write(join(shop, "docs/roles/build.md"), "# Another\n");
+  await refused(shop, "instructions-conflict");
+  write(join(kit, ".coordination-kit/launch/x.json"), "{}\n");
+  await refused(kit, "path-conflict");
+
+  writeFixtureJson(join(kit, "package.json"), { name: KIT });
+  await refused(kit, 'set "kit": "path" in');
+
+  const to = join(base, "new");
+  await runningClient(layout, "shop-review");
+  await refused(to, "session-running: stop first with session stop --all: shop/review");
+});
+
+it("refuses while the delivery runner may run", async () => {
+  const { base, old } = await workspace();
+  const file = join(old, "coordination-kit.json");
+  const config = JSON.parse(readFileSync(file, "utf8")) as object;
+  writeFixtureJson(file, { ...config, launch: { delivery: { managed: true } } });
+  const before = files(base);
+  const launch = { dk: () => ({ status: 0, stdout: "{}" }) };
+  await expect(move(old, join(base, "new"), { ports: { ...PORTS, launch } })).rejects.toMatchObject(
+    { code: "runner-unknown" },
+  );
+  expect(files(base)).toEqual(before);
+});
+
+it("refuses while projects are still arriving from another workspace", async () => {
+  const { base, old } = await workspace();
+  const [other, extra] = ["other", "extra"].map((name) => join(base, name)) as [string, string];
+  [other, extra].forEach(repository);
+  await ok(at(other)("init"));
+  await ok(at(other)("project", "add", extra));
+  const context = { clock: TEST_CLOCK, env: ENV, layout: loadLayout(old) };
+  await expect(
+    moveProjects(context, loadLayout(other), ["extra"], (step) => {
+      if (step === "target journal") {
+        throw new Error("interrupted");
+      }
+    }),
+  ).rejects.toThrow("interrupted");
+  expect(await refusal(move(old, join(base, "new")))).toContain(
+    `move-pending: finish it first in ${old}: project add ${extra} --move`,
+  );
+  expect(existsSync(join(base, "new"))).toBe(false);
+});
+
+it("tells what moved, what to commit and what to run", async () => {
+  const { base, old } = await workspace();
+  const to = join(base, "new");
+  const { code, err, out } = await runCli(old, ENV, ["workspace", "move", "../new"]);
+  expect(code, err).toBe(EXIT_OK);
+  const retired = readdirSync(join(old, ".coordination-kit")).find((name) =>
+    name.startsWith("retired-"),
+  );
+  expect(out).toBe(
+    [
+      `Moved the workspace from ${old} to ${to}`,
+      `Copied ${to}/docs/roles/build.md`,
+      `Copied ${to}/docs/roles/review.md`,
+      `${old} is the project ops of the workspace now`,
+      "ops stays the coordinator: project remove refuses it until coordinator names another project",
+      `The old state is in ${old}/.coordination-kit/${retired}: delete it when you no longer want it`,
+      `Add /.coordination-kit/ to ${to}/.gitignore`,
+      `Next: commit ${to}/coordination-kit.json, ${to}/docs/roles/build.md, ${to}/docs/roles/review.md ` +
+        `and the removal of ${old}/coordination-kit.json, then run:`,
+      `    coordination-kit --workspace ${to} check`,
+      `    coordination-kit --workspace ${to} session start`,
+      "",
+    ].join("\n"),
+  );
+  // The report of the way back names the workspace where it is now.
+  const back = await ok(at(to)("workspace", "move", old));
+  expect(Object.keys(back).slice(0, 2)).toEqual(["schema", "workspace"]);
+  expect(back).toMatchObject({ from: to, workspace: old });
+});

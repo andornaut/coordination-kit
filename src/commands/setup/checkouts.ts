@@ -100,9 +100,14 @@ const WORKTREES = ".worktrees/";
  * repository's exclude file `localExclude`: the folder of the worker worktrees, unless Git already
  * ignores it. A checkout other than the root also gets its link to the workspace, in a state folder
  * that Git is to ignore. The plan carries the owner read now so the writer can refuse a different
- * owner later.
+ * owner later. `own` names further folders of the root for the exclude file.
  */
-export function checkoutPlan(git: GitRunner, folder: string, root: string) {
+export function checkoutPlan(
+  git: GitRunner,
+  folder: string,
+  root: string,
+  own: readonly string[] = [],
+) {
   const owner = folder === root ? null : workspaceOf(folder);
   const linked = folder === root ? null : linkedWorkspace(folder);
   const link =
@@ -112,7 +117,7 @@ export function checkoutPlan(git: GitRunner, folder: string, root: string) {
           action: linked === null ? "create" : linked === root ? "preserve" : "update",
           path: linkFile(folder),
         };
-  const excluded = [WORKTREES, ...(link === null ? [] : [`${STATE_DIR_NAME}/`])]
+  const excluded = [WORKTREES, ...(link === null ? own : [`${STATE_DIR_NAME}/`])]
     .filter((name) => !isIgnored(git, folder, name))
     .map((name) => `/${name}`);
   const localExclude =

@@ -18,6 +18,7 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [`init`](#init)                                                                                         | Sets up a workspace, refreshes its files or upgrades it            |
 | [`check`](#check)                                                                                       | Validates the configuration, the work files and what sessions need |
+| [`workspace move`](#workspace-move)                                                                     | Moves the workspace to another folder                              |
 | [`status`](#status)                                                                                     | Reports questions, messages, sessions, work and the runner         |
 | `help`                                                                                                  | Prints the help of a command or topic                              |
 | [`project add`](#project-add), [`remove`](#project-remove), [`rename`](#project-rename-and-role-rename) | Change the projects                                                |
@@ -445,6 +446,51 @@ HEAD ref is `branch-unresolved`; see
 [remote and default branch](configuration.md#remote-and-default-branch). Each message says how to
 fix it. See [work files](work-files.md) and
 [project documentation](../guides/project-documentation.md).
+
+### workspace move
+
+```text
+coordination-kit workspace move PATH
+```
+
+Moves the workspace to PATH: `coordination-kit.json`, the whole [state](configuration.md#state) with the older history, and
+the kits that `package.json` names. PATH is the checkout of a project of the workspace, an empty folder, which may have a
+repository and a `.gitignore`, or one that the command creates. An empty or new one gets `git init` and becomes no
+project. Stop every session first with `session stop --all`, and run it from a plain shell.
+
+- The old folder stays where it is. When it was a project, it is one like the others now. By default it was the
+  coordinator, so the move writes it to `coordinator`: `project remove` refuses it until the key names another project.
+- Paths in the configuration are rewritten. The instructions in a folder of the old root are copied to the same
+  place below PATH, except those in the own checkout of a project that sets `instructionsRoot`, which stay there. The
+  originals stay too, and nothing reads them.
+- `package.json` at PATH gets the entries for Coordination Kit and Delivery Kit of the old one, and npm installs them. With
+  [`"kit": "path"`](configuration.md#the-kit-that-runs) nothing is installed.
+  The old `package.json` stays as it is.
+- Everything in the old state folder moves, files that the kit does not know included, except `workspace.json` and the
+  `retired-*` folders. Locks are made again. The next `session start` writes the launch files again with the new paths.
+- The old state goes to `OLD/.coordination-kit/retired-TIME/` with the old configuration. `--workspace` with that folder and
+  `msg history` reads it. Delete it when you no longer want it.
+- `.delivery-kit/` and other tools' folders stay.
+
+It commits nothing, and prints what to commit and which lines `.gitignore` at PATH lacks. Until they are there, the
+`.git/info/exclude` of that clone has them.
+
+The old workspace works unchanged until PATH has a verified copy of the state. A move that stopped part way finishes
+when repeated. From that copy on, the old store refuses each write with `move-pending` until then. The JSON is `{schema, from,
+workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, commit, next,
+resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null.
+
+| Refusal                            | Meaning                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `session-running`                  | A session of the workspace runs, or that cannot be told.                                                                    |
+| `runner-running`, `runner-unknown` | The [managed delivery runner](../guides/delivery.md) runs, or that cannot be told.                                          |
+| `move-blocked`                     | PATH has files and is no project, is inside another repository, or is the checkout of the kit, which needs `"kit": "path"`. |
+| `project-root-conflict`            | PATH is a workspace, or a project of another one.                                                                           |
+| `checkout-not-primary`             | PATH is a linked worktree.                                                                                                  |
+| `state-not-ignored`                | PATH is a project whose `.gitignore` lacks a line, which the reason has.                                                    |
+| `path-conflict`                    | The state folder at PATH has an entry that the workspace brings.                                                            |
+| `instructions-conflict`            | Another instructions file is where one would be copied.                                                                     |
+| `move-pending`                     | This move, or a [move of projects](#projects-of-another-workspace), is unfinished; the reason has its command.              |
 
 ## Projects and roles
 

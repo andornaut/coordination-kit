@@ -87,7 +87,22 @@ A project belongs to [one workspace](../reference/configuration.md#one-workspace
 Sessions, open messages, pending questions and started work come along. The older history stays readable in the old
 workspace; see [projects of another workspace](../reference/commands.md#projects-of-another-workspace).
 
+## Move the workspace to another folder
+
+[`workspace move`](../reference/commands.md#workspace-move) moves the workspace, with its store, into a project, or into a folder
+of its own. The old folder stays and becomes an ordinary project when it was one.
+
+1. From a plain shell, run `coordination-kit session stop --all`. Exit any session that it reports as running.
+2. To move into the checkout of Coordination Kit, set [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) first.
+3. Run `coordination-kit workspace move PATH`. When it stops part way, run it again.
+4. Commit what it prints, in the repositories of both folders, and add the lines that it names to `.gitignore`.
+5. In the new folder, run `check` and `session start`.
+
+To remove the old folder from the workspace, set `coordinator` to another project and run `project remove`.
+
 ## Rename the workspace root
+
+This is for a root that is a project. The folder of a workspace that is none moves as above.
 
 Run every command from a plain shell outside the workspace's sessions.
 

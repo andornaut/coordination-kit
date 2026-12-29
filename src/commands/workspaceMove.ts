@@ -1,0 +1,472 @@
+// `workspace move PATH`: move this workspace with its whole store to another folder. The old workspace works
+// unchanged until the other folder has a verified copy of the state folder. A private plan file in the old
+// one then switches over: the old store takes no more events, and a rerun finishes the later steps, each of
+// which does nothing when it is already done. The old state folder is never deleted: it goes aside, with the
+// configuration last.
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+
+import { usesCommand } from "../../extensions/pi-roam/root.ts";
+import { sessionLabel } from "../core/address.ts";
+import { command } from "../core/cli/command.ts";
+import type { Handler } from "../core/cli/io.ts";
+import { VERSION } from "../core/cli/version.ts";
+import { rememberWorkspace, withProjectNames } from "../core/configuration/findWorkspace.ts";
+import {
+  projectInstructionsPath,
+  roleInstructionsPath,
+} from "../core/configuration/instructions.ts";
+import {
+  CONFIG_FILE_NAME,
+  coordinatorProject,
+  type Layout,
+  STATE_DIR_NAME,
+  validateConfig,
+} from "../core/configuration/layout.ts";
+import { linkFile, repositoryTop, workspaceOf } from "../core/configuration/workspaceLink.ts";
+import {
+  fsyncDirectory,
+  readJsonIfExists,
+  realpathIfExists,
+  writeDurable,
+  writeJsonDurable,
+} from "../core/files/durable.ts";
+import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
+import { whileReplaceable } from "../launch/index.ts";
+import { writtenRegistry } from "../registry/store.ts";
+import { type StoreServiceContext, withStore } from "../store/context.ts";
+import { READ_ONLY_CLOCK, Store, storePath, workspaceMoveFile } from "../store/db.ts";
+import { movePending, pendingMove, refusePendingMove } from "../store/moves.ts";
+import { callerIn, rootCaller } from "../store/sessions/identity.ts";
+import { reachable, sessionStates } from "../store/sessions/running.ts";
+import { ReasonedStoreError, reasonLine } from "../store/types.ts";
+import { configText, exists, withUnchangedConfig } from "./configEdit.ts";
+import { blocked, interruptedMove, realPath } from "./move.ts";
+import { workspaceMoveText } from "./sessionText.ts";
+import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./setup/checkouts.ts";
+import { type InitPorts, isKitCheckout, lastingEntry, npmInstall, pinningOf } from "./setup/pin.ts";
+import { assertIgnored, projectCheckout } from "./setup/scaffold.ts";
+import { storeVerb } from "./store/context.ts";
+
+type Raw = Record<string, unknown>;
+type MoveContext = StoreServiceContext & { readonly cwd: string };
+
+/** What the switch records in the old state folder, for the steps after it. */
+interface Plan {
+  readonly schema: 1;
+  readonly to: string;
+  /** The raw configuration for `to`. */
+  readonly config: Raw;
+  /** The instruction files to copy. */
+  readonly copies: readonly { readonly from: string; readonly to: string }[];
+  /** The version of the kit installed at `to`, or null when the workspace pins none. */
+  readonly kit: string | null;
+  /** The folder in the old state folder that keeps the old state. */
+  readonly retired: string;
+}
+
+export interface WorkspaceMoveOutput {
+  readonly schema: 1;
+  readonly from: string;
+  readonly workspace: string;
+  readonly config: string;
+  /** The project that administers the workspace, or null. */
+  readonly coordinator: string | null;
+  /** The project at the old folder, or null when it was none. */
+  readonly project: string | null;
+  /** The version of the kit installed at the new folder, or null. */
+  readonly kit: string | null;
+  readonly copied: readonly string[];
+  /** The projects whose checkout cannot be read, so that its link is unchanged. */
+  readonly unavailable: readonly string[];
+  /** The old configuration, which is gone from its place. */
+  readonly removedConfig: string;
+  /** The folder that keeps the old state and configuration. */
+  readonly retired: string;
+  /** The lines that the new folder's .gitignore lacks. */
+  readonly ignore: readonly string[];
+  /** Whether the workspace runs Delivery Kit, whose state stays. */
+  readonly delivery: boolean;
+  /** The changed files that Git tracks, without the removed configuration. */
+  readonly commit: readonly string[];
+  readonly next: readonly string[];
+  readonly resumed: boolean;
+}
+
+const stateDirectory = (root: string): string => join(root, STATE_DIR_NAME);
+/** The copy in progress. Until the switch it is worth nothing, and each run starts it again. */
+const arriving = (root: string): string => join(stateDirectory(root), "arriving");
+
+/**
+ * Whether the entry `name` of the state folder at `root` stays there: the link of a checkout to its
+ * workspace, what earlier moves left, and the files of a move itself. Everything else belongs to the
+ * workspace, files that the kit does not know included.
+ */
+const stays = (root: string, name: string): boolean =>
+  [linkFile(root), arriving(root), workspaceMoveFile({ varDir: stateDirectory(root) })]
+    .map((path) => basename(path))
+    .includes(name) || name.startsWith("retired-");
+
+/** The entries of the state folder at `root` that move. A lock is of its folder and is made again. */
+const movingEntries = (root: string): string[] =>
+  readdirSync(stateDirectory(root)).filter((name) => !stays(root, name) && !name.endsWith(".lock"));
+
+/** The real path of `path`, of which the last parts need not exist. */
+const realFolder = (path: string): string =>
+  realpathIfExists(path) ?? join(realFolder(dirname(path)), basename(path));
+
+const isInside = (path: string, folder: string): boolean =>
+  path === folder || path.startsWith(`${folder}/`);
+
+/**
+ * Refuse a folder `to` that cannot take the workspace at `from`: it is a project's checkout, or an empty
+ * folder that may have a repository. `installs` says whether it gets a node_modules.
+ */
+function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, installs: boolean) {
+  if (to === from) {
+    throw blocked(`the workspace is in ${to} already`);
+  }
+  if (exists(to) && !statSync(to).isDirectory()) {
+    throw blocked(`${to} is no folder`);
+  }
+  if (!usesCommand(from) && exists(to) && isKitCheckout(to)) {
+    throw blocked(
+      `${to} is the checkout of Coordination Kit, which cannot install itself: ` +
+        `set "kit": "path" in ${layout.configFile} first`,
+    );
+  }
+  if (exists(join(to, CONFIG_FILE_NAME))) {
+    throw new ReasonedStoreError("project-root-conflict", reasonLine(`${to} is a workspace`));
+  }
+  const { checkouts } = workspaceCheckouts(git, layout);
+  if (checkouts.some(({ folder }) => folder === to)) {
+    assertIgnored(git, to, installs);
+  } else {
+    const names = exists(to) ? readdirSync(to) : [];
+    if (names.includes(".git")) {
+      projectCheckout(git, to);
+      const owner = workspaceOf(to);
+      if (owner !== null && owner !== from) {
+        throw new ReasonedStoreError(
+          "project-root-conflict",
+          reasonLine(`${to} is a project of the workspace ${owner}`),
+        );
+      }
+    } else if (repositoryTop(to) !== null) {
+      throw blocked(`${to} is inside the repository ${repositoryTop(to)}`);
+    }
+    // An interrupted move leaves its copy.
+    if (!exists(arriving(to)) && names.some((name) => name !== ".git" && name !== ".gitignore")) {
+      throw blocked(`${to} has files and is no project of the workspace: run project add first`);
+    }
+  }
+  const taken = movingEntries(from).find((name) => exists(join(stateDirectory(to), name)));
+  if (taken !== undefined) {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      reasonLine(`move ${join(stateDirectory(to), taken)} away: the workspace brings its own`),
+    );
+  }
+}
+
+/**
+ * The configuration for `to`, and the instruction files that go along: those in a folder of the old root
+ * that is not the project's own. Any other instructions folder stays, and its path is rewritten.
+ */
+function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
+  const { config } = layout;
+  const copies = new Map<string, string>();
+  const rewritten = (path: string) => relative(to, path) || ".";
+  const goes = (folder: string) => isInside(folder, from) && !isInside(folder, to);
+  const projects = Object.entries(raw.projects as Record<string, Raw>).map(
+    ([id, entry]): [string, Raw] => {
+      const place = realPath(from, config.projects[id]!.path);
+      const next: Raw = { ...entry, path: rewritten(place) };
+      const files = [
+        projectInstructionsPath(from, config, id),
+        ...config.projects[id]!.roles.map((role) => roleInstructionsPath(from, config, role)),
+      ].filter((path) => path !== null);
+      const folder = dirname(files[0]!);
+      const own = entry.instructionsRoot !== undefined;
+      if (goes(folder) && !(own && isInside(folder, place))) {
+        files
+          .filter((path) => existsSync(path))
+          .forEach((path) => copies.set(path, join(to, relative(from, path))));
+      } else if (own) {
+        next.instructionsRoot = rewritten(folder);
+      }
+      return [id, next];
+    },
+  );
+  for (const [path, copy] of copies) {
+    if (existsSync(copy) && !readFileSync(copy).equals(readFileSync(path))) {
+      throw new ReasonedStoreError(
+        "instructions-conflict",
+        reasonLine(`${copy} differs from ${path}: make them the same first`),
+      );
+    }
+  }
+  const shared = config.instructionsRoot && resolve(from, config.instructionsRoot);
+  // Without the key, a project in the new folder would administer the workspace.
+  const coordinator = coordinatorProject(layout);
+  const next: Raw = {
+    ...raw,
+    ...(shared && !goes(shared) ? { instructionsRoot: rewritten(shared) } : {}),
+    projects: Object.fromEntries(projects),
+    ...(coordinator === null ? {} : { coordinator }),
+  };
+  validateConfig(next, layout.configFile);
+  return { config: next, copies: [...copies].map(([path, copy]) => ({ from: path, to: copy })) };
+}
+
+/** Refuse while a session of the workspace runs or may run, or a move of projects is interrupted. */
+async function checkIdle(context: MoveContext): Promise<void> {
+  const { env, layout } = context;
+  const registry = writtenRegistry(layout);
+  rootCaller(layout, callerIn(registry, env));
+  const sessions = registry?.sessions ?? [];
+  const states = await sessionStates(context, sessions);
+  const busy = sessions.filter(({ name }) => reachable(states.get(name)!)).map(sessionLabel);
+  if (busy.length > 0) {
+    throw new ReasonedStoreError(
+      "session-running",
+      reasonLine(`stop first with session stop --all: ${busy.join(", ")}`),
+    );
+  }
+  await withStore(context, (store) => refusePendingMove(layout, store), { existingOnly: true });
+  const arrival = await interruptedMove(context);
+  if (arrival !== undefined) {
+    const { source } = arrival;
+    await withStore(
+      { ...context, layout: source },
+      (store) => {
+        throw movePending(pendingMove(source, store)!);
+      },
+      { existingOnly: true },
+    );
+  }
+}
+
+/** Copy the state of `from` beside that of `to`, and verify the copy of `store`, which is locked. */
+function copyState(store: Store, from: string, to: string): void {
+  const copy = arriving(to);
+  rmSync(copy, { force: true, recursive: true });
+  mkdirSync(copy, { mode: 0o700 });
+  for (const name of movingEntries(from)) {
+    cpSync(join(stateDirectory(from), name), join(copy, name), {
+      // The time of some files says when a session was started or stopped.
+      preserveTimestamps: true,
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+  }
+  // Opening the copy checks its whole hash chain.
+  const copied = Store.open(READ_ONLY_CLOCK, storePath({ varDir: copy }));
+  const same = copied.head().hash === store.head().hash;
+  copied.close();
+  if (!same) {
+    throw new Error(`the copy of the store in ${copy} is incomplete: run the command again`);
+  }
+}
+
+/** The steps after the switch, each of which a rerun may find done. */
+function finish(
+  context: MoveContext,
+  from: string,
+  plan: Plan,
+  resumed: boolean,
+  wrote: (step: string) => void,
+): WorkspaceMoveOutput {
+  const { layout } = context;
+  const { copies, kit, to } = plan;
+  const git = systemGit(context.env);
+  const configFile = join(to, CONFIG_FILE_NAME);
+  if (exists(arriving(to))) {
+    for (const name of readdirSync(arriving(to))) {
+      renameSync(join(arriving(to), name), join(stateDirectory(to), name));
+    }
+    rmdirSync(arriving(to));
+  }
+  wrote("state");
+  for (const copy of copies.filter((file) => !existsSync(file.to))) {
+    mkdirSync(dirname(copy.to), { recursive: true });
+    copyFileSync(copy.from, copy.to);
+  }
+  // An earlier move away from `to` can have ended before it removed its plan.
+  rmSync(workspaceMoveFile({ varDir: stateDirectory(to) }), { force: true });
+  if (!exists(configFile)) {
+    writeDurable(configFile, configText(plan.config), { mode: 0o644 });
+  }
+  rmSync(linkFile(to), { force: true });
+  wrote("configuration");
+
+  const config = validateConfig(plan.config, configFile);
+  const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: to }, from);
+  checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to)));
+  wrote("links");
+
+  const retired = join(layout.varDir, plan.retired);
+  const state = stateDirectory(retired);
+  mkdirSync(state, { mode: 0o700, recursive: true });
+  // As in the archive of a workspace whose projects moved: its sessions are elsewhere now.
+  rmSync(layout.registryFile, { force: true });
+  for (const name of readdirSync(layout.varDir)) {
+    // A command that ran since the interruption can have made a folder again.
+    if (!stays(from, name) && !exists(join(state, name))) {
+      renameSync(join(layout.varDir, name), join(state, name));
+    }
+  }
+  wrote("old state");
+  renameSync(layout.configFile, join(retired, CONFIG_FILE_NAME));
+  fsyncDirectory(from);
+  rmSync(workspaceMoveFile(layout), { force: true });
+  // Not earlier: until here two known workspaces would have the same projects.
+  rememberWorkspace(to);
+
+  const entry = lastingEntry(to, context.entry);
+  const project = Object.keys(config.projects).filter(
+    (id) => realPath(to, config.projects[id]!.path) === from,
+  );
+  return {
+    commit: [
+      configFile,
+      ...(kit === null ? [] : ["package.json", "package-lock.json"].map((name) => join(to, name))),
+      ...copies.map((copy) => copy.to),
+    ],
+    config: configFile,
+    coordinator: coordinatorProject({ config }),
+    copied: copies.map((copy) => copy.to),
+    delivery: config.launch.delivery?.managed === true,
+    from,
+    ignore: missingLines(git, to, kit !== null),
+    kit,
+    next: [command(entry, to, "check"), command(entry, to, "session start")],
+    project: project[0] ?? null,
+    removedConfig: layout.configFile,
+    resumed,
+    retired,
+    schema: 1,
+    unavailable: unavailable.map((each) => each.project),
+    workspace: to,
+  };
+}
+
+const ignoredFolders = (installs: boolean) => [
+  `${STATE_DIR_NAME}/`,
+  ...(installs ? ["node_modules/"] : []),
+];
+
+/** The lines that .gitignore at `root` lacks, whether or not the clone's own exclude file has them. */
+const missingLines = (git: GitRunner, root: string, installs: boolean): string[] =>
+  ignoredFolders(installs)
+    .filter(
+      (name) =>
+        !isIgnored(git, root, name) ||
+        !git(root, ["check-ignore", "--verbose", "--", name]).startsWith(".gitignore:"),
+    )
+    .map((name) => `/${name}`);
+
+/**
+ * Move the workspace of `context` to the folder `path`. The same call finishes an interrupted move.
+ * `wrote` is a test hook, called with the name of each step.
+ */
+export async function moveWorkspace(
+  context: MoveContext,
+  path: string,
+  ports: InitPorts,
+  wrote: (step: string) => void = () => {},
+): Promise<WorkspaceMoveOutput> {
+  const { env, layout } = context;
+  const from = realpathSync(layout.root);
+  const to = realFolder(resolve(context.cwd, path));
+  const before = readFileSync(layout.configFile);
+  const pending = readJsonIfExists(workspaceMoveFile(layout)) as Plan | undefined;
+  if (pending !== undefined) {
+    rootCaller(layout, callerIn(writtenRegistry(layout), env));
+    if (pending.to !== to) {
+      throw new ReasonedStoreError(
+        "move-pending",
+        reasonLine(`finish it first: workspace move ${pending.to}`),
+      );
+    }
+    return withUnchangedConfig(layout, before, () => finish(context, from, pending, true, wrote));
+  }
+
+  const git = systemGit(env);
+  const raw = JSON.parse(before.toString("utf8")) as Raw;
+  const install = pinningOf({ env }, from, to, ports);
+  const planned = () => {
+    checkFolder(git, layout, from, to, install !== null);
+    return movedConfig(layout, raw, from, to);
+  };
+  const whileStopped = <T>(operation: () => T): T =>
+    whileReplaceable({ env, ...ports.launch }, from, operation);
+  await checkIdle(context);
+  whileStopped(planned);
+
+  // The old workspace works on while npm installs, so what can refuse is checked again after it.
+  const isProject = workspaceCheckouts(git, layout).checkouts.some(({ folder }) => folder === to);
+  mkdirSync(to, { recursive: true });
+  mkdirSync(stateDirectory(to), { mode: 0o700, recursive: true });
+  mkdirSync(arriving(to), { mode: 0o700, recursive: true });
+  if (!isProject) {
+    if (!exists(join(to, ".git"))) {
+      git(to, ["init", "--quiet"]);
+    }
+    applyCheckout(checkoutPlan(git, to, to, ignoredFolders(install !== null)));
+  }
+  wrote("folder");
+  const kit = install?.() ?? null;
+  wrote("kit");
+
+  await checkIdle(context);
+  return withStore(context, (store) =>
+    whileStopped(() =>
+      store.transaction(() =>
+        withUnchangedConfig(layout, before, () =>
+          withProjectNames(() => {
+            const { config, copies } = planned();
+            copyState(store, from, to);
+            wrote("copy");
+            const stamp = context
+              .clock()
+              .toISOString()
+              .replace(/[-:]|\.\d+/gu, "");
+            const plan: Plan = { config, copies, kit, retired: `retired-${stamp}`, schema: 1, to };
+            writeJsonDurable(workspaceMoveFile(layout), plan);
+            wrote("switch");
+            return finish(context, from, plan, false, wrote);
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
+/** `workspace move PATH` with `ports`. */
+export const workspaceMoveWith = (ports: InitPorts): Handler =>
+  storeVerb(
+    "workspace move",
+    {},
+    (context, _values, [path]) => moveWorkspace(context, path!, ports),
+    workspaceMoveText,
+    ["PATH"],
+  );
+
+export const workspaceMove = workspaceMoveWith({
+  install: npmInstall,
+  launch: {},
+  version: VERSION,
+});
