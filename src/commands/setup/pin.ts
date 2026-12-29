@@ -2,7 +2,7 @@
 // names the kit and has no copy as new. It adds itself to no other project.
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 import { predatesCommand, usesCommand } from "../../../extensions/pi-roam/root.ts";
 import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
@@ -342,6 +342,12 @@ export function pinning(
   };
 }
 
+/** The package.json entry `spec` of the root `from` as `to` has it: the relative path of an archive changes. */
+const specAt = (spec: unknown, from: string, to: string): unknown => {
+  const path = /^file:(?![/~])(.+)$/u.exec(String(spec))?.[1];
+  return path === undefined ? spec : `file:${relative(to, resolve(from, path))}`;
+};
+
 /**
  * Plan at `to` the kits that the package.json at `from` names, with the same archives, for a workspace that
  * moves there; null when it names no kit, or one that the workspace does not use. The result installs them
@@ -365,7 +371,7 @@ export function pinningOf(
   }
   const packages = Object.fromEntries(
     [PACKAGE, DELIVERY_KIT].flatMap((name) =>
-      named[name] === undefined ? [] : [[name, named[name]]],
+      named[name] === undefined ? [] : [[name, specAt(named[name], from, to)]],
     ),
   );
   const file = join(to, "package.json");

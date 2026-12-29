@@ -526,6 +526,20 @@ it("names the copies of instructions whose folder is written through the parent 
   });
 });
 
+it("names a local archive of a kit by its path from the new folder", async () => {
+  const { base, old } = await workspace();
+  const to = join(base, "deep/er/new");
+  mkdirSync(join(base, "deep/er"), { recursive: true });
+  const absolute = "file:/archives/delivery-kit.tgz";
+  writeFixtureJson(join(old, "package.json"), {
+    devDependencies: { "@andornaut/delivery-kit": absolute, [KIT]: "file:../kit.tgz" },
+  });
+  await move(old, to, { ports: { ...PORTS, install: installKit } });
+  expect(JSON.parse(readFileSync(join(to, "package.json"), "utf8"))).toMatchObject({
+    devDependencies: { "@andornaut/delivery-kit": absolute, [KIT]: "file:../../../kit.tgz" },
+  });
+});
+
 it("moves to a project and installs the kits that the old folder pins", async () => {
   const fixture = await workspace();
   const { kit, old, shop } = fixture;

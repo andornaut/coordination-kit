@@ -465,7 +465,8 @@ project. Stop every session first with `session stop --all`, and run it from a p
 - Paths in the configuration are rewritten. The instructions in a folder of the old root are copied to the same
   place below PATH, and `instructionsRoot` names that place. Those in the own checkout of a project that sets
   `instructionsRoot` stay there. The originals stay too, and nothing reads them.
-- `package.json` at PATH gets the entries for Coordination Kit and Delivery Kit of the old one, and npm installs them. With
+- `package.json` at PATH gets the entries for Coordination Kit and Delivery Kit of the old one, and npm installs them. The relative
+  path of a local archive (`file:`) is adapted. With
   [`"kit": "path"`](configuration.md#the-kit-that-runs) that happens only when the old one names Delivery Kit.
   The old `package.json` stays as it is.
 - Everything in the old state folder moves, files that the kit does not know included, except `workspace.json` and the
