@@ -146,7 +146,8 @@ exactly the named directories, or those below a trusted parent, by real path, wi
   trust of the thread's directory and the working directory with `config/read`, records a missing one with
   `config/value/write` after the user's yes, and reads it back.
 - **Claude** asks in its pane, at the launch and after a `/cd`. The kit answers only the dialogs that it knows
-  word for word, for the expected directory, and sends Enter only when the accepting option is highlighted. A
+  word for word, for the expected directory, also when a narrow pane wraps its path. A low pane cuts the path in the
+  middle and gives the number of hidden characters: both ends and the length must then match. The kit sends Enter only when the accepting option is highlighted. A
   dialog that says more, such as one that lists hooks and permissions, stays for the user. Claude's trust
   records are not read, so the question names every directory of the selected Claude sessions.
 

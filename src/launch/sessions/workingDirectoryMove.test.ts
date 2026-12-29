@@ -729,6 +729,71 @@ test("a live session whose conversation quotes a trust dialog is kept", async (t
   assert.equal(typed().length, before);
 });
 
+/** What Claude 2.1.358 shows for LONG in a pane that is too narrow or too low for it. */
+const LONG =
+  "/home/sampleusr/src/github.com/sampleusr/ck-live-trust-dialog-with-a-long-folder-name" +
+  "/project-with-a-long-name-0123456789";
+const LONG_PATHS = {
+  "trust, 80 columns": `
+ │ /home/sampleusr/src/github.com/sampleusr/ck-live-trust-dialog-with-a-long-fo
+ │ lder-name/project-with-a-long-name-0123456789`,
+  "trust, 40 columns": `
+ │ /home/sampleusr/src/github.com/sampl
+ │ eusr/ck-live-trust-dialog-with-a-lon
+ │ g-folder-name/project-with-a-long-na
+ │ me-0123456789`,
+  "trust, 80 columns and 13 rows": `
+ /home/sampleusr/src/github.co… [+63 chars] …t-with-a-long-name-0123456789`,
+  "move, 80 columns": `
+   /home/sampleusr/src/github.com/sampleusr/ck-live-trust-dialog-with-a-long-
+   folder-name/project-with-a-long-name-0123456789`,
+  "move, 50 columns": `
+   /home/sampleusr/src/github.com/sampleusr/ck-
+   live-trust-dialog-with-a-long-folder-name/pr
+   oject-with-a-long-name-0123456789`,
+};
+
+test.each(Object.entries(LONG_PATHS))(
+  "a trust dialog is answered for the whole path that it shows: %s",
+  (name, shown) => {
+    const dialog = trustDialog(name.startsWith("move") ? "move" : "trust", "PATH");
+    const text = dialog.replace(/\n *PATH/, () => shown);
+    assert.notEqual(text, dialog);
+    assert.equal(trustSelection(text, LONG), "no");
+    for (const other of [
+      LONG.replace("/home/s", "/home/t"),
+      LONG.replace("0123456789", "0123456780"),
+      LONG.replace("-folder", "-older"),
+      `${LONG}/sub`,
+      LONG.slice(0, -1),
+      LONG.slice(1),
+    ]) {
+      assert.equal(trustSelection(text, other), null, other);
+    }
+  },
+);
+
+test("a wrapped path can lose a space, and a cut one that shows little is not answered", () => {
+  const shows = (path: string, directory: string) =>
+    trustSelection(trustDialog("trust", "PATH").replace("PATH", path), directory);
+  assert.equal(shows("│ /srv/my\n │ project", "/srv/my project"), "no");
+  assert.equal(shows("│ /srv/my\n │ project", "/srv/myproject"), "no");
+  assert.equal(shows("│ /srv/my project", "/srv/myproject"), null);
+  assert.equal(shows("/srv/my\n project", "/srv/my project"), null);
+  assert.equal(
+    shows("/srv/ada-abc… [+4 chars] …-0123456789a", "/srv/ada-abcWXYZ-0123456789a"),
+    "no",
+  );
+  assert.equal(
+    shows("/srv/ada-ab… [+5 chars] …-0123456789a", "/srv/ada-abcWXYZ-0123456789a"),
+    null,
+  );
+  assert.equal(
+    shows("/srv/ada-abc… [+5 chars] …0123456789a", "/srv/ada-abcWXYZ-0123456789a"),
+    null,
+  );
+});
+
 test("only the captured dialogs for exactly one directory can be answered", () => {
   for (const name of ["trust", "move"] as const) {
     const text = trustDialog(name, "/w/ada");
@@ -736,7 +801,7 @@ test("only the captured dialogs for exactly one directory can be answered", () =
     assert.equal(trustSelection(trustDialog(name, "/w/ada", true), "/w/ada"), "yes");
     for (const changed of [
       trustDialog(name, "/w/ada-2"),
-      trustDialog(name, "/w\n /ada"),
+      trustDialog(name, "/w\n /adb"),
       text.replace("Learn more", "Learn more\n This folder configures hooks that run commands"),
       text.replace("  Yes", "❯ Yes"),
       text.replace("❯ No", "  No"),

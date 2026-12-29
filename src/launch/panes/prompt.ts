@@ -1,5 +1,3 @@
-import { homedir } from "node:os";
-
 import type { SessionIdentity } from "../../core/address.ts";
 import { startCommand } from "../problems.ts";
 import type { Session, Tmux } from "../types.ts";
@@ -10,9 +8,11 @@ export const CHANNEL_SERVER = "coordination-kit";
 export const PROMPT = "❯\u00a0";
 const OPTION = "1. I am using this for local development";
 
-/** Claude's question whether to trust a directory, as Claude 2.1.354 shows it. */
+/** Claude's question whether to trust a directory, as Claude 2.1.358 shows it. */
 interface TrustDialog {
   title: string;
+  /** What each line of a wrapped path starts with. */
+  bar: string;
   /** The text without and, where Claude says so, with the line that the directory adds skills. */
   bodies: string[];
   no: string;
@@ -20,6 +20,7 @@ interface TrustDialog {
 }
 const LAUNCH_DIALOG: TrustDialog = {
   title: "Trust this folder?",
+  bar: "│ ",
   bodies: ["Files here can run code without asking. Learn more"],
   no: "No, exit",
   yes: "Yes, I trust this folder",
@@ -27,6 +28,7 @@ const LAUNCH_DIALOG: TrustDialog = {
 /** The question after a `/cd`. */
 const MOVE_DIALOG: TrustDialog = {
   title: "Moving to a new directory:",
+  bar: "",
   bodies: ["", "⚠ This directory adds skills or plugins "].map(
     (skills) =>
       "This session hasn't worked here before. Is this a directory you created or one you trust? " +
@@ -137,20 +139,59 @@ export function classifyPane(text: string): PaneKind {
   return "none";
 }
 
+/** The fewest characters that a path cut in its middle has to show on each side. */
+const CUT_SHOWN = 12;
+
+/** Whether LINE is DIRECTORY, cut as in `/srv/work/pro… [+31 chars] …/a-long-name`, by its exact length. */
+function isCutPath(line: string, directory: string): boolean {
+  const [, head = "", hidden, tail = ""] = /^(.+)… \[\+(\d+) chars\] …(.+)$/u.exec(line) ?? [];
+  return (
+    Math.min(head.length, tail.length) >= CUT_SHOWN &&
+    head.length + Number(hidden) + tail.length === directory.length &&
+    directory.startsWith(head) &&
+    directory.endsWith(tail)
+  );
+}
+
+/**
+ * The LINES after the path DIRECTORY that they start with, or null when they start with another. A path that is
+ * wider than the pane is wrapped in full, each line after BAR. In a pane with too few lines for that,
+ * Claude cuts the path of the launch dialog in its middle.
+ */
+function afterPath(lines: string[], directory: string, bar: string): string[] | null {
+  const [first = ""] = lines;
+  if (first === directory || (bar !== "" && isCutPath(first, directory))) {
+    return lines.slice(1);
+  }
+  let left = directory;
+  for (const [index, line] of lines.entries()) {
+    const part = line.startsWith(bar) ? line.slice(bar.length).trim() : "";
+    if (part === "" || !left.startsWith(part)) {
+      return null;
+    }
+    // The space at which a line wraps does not show.
+    left = left.slice(part.length).trimStart();
+    if (left === "") {
+      return lines.slice(index + 1);
+    }
+  }
+  return null;
+}
+
 /**
  * The option that Claude's trust dialog for exactly DIRECTORY highlights, or null when TEXT does
  * not end with that dialog. A dialog that also lists what the directory's settings run, or that
- * trusts more, differs. So does one whose path is wrapped or cut short.
+ * trusts more, differs. So does one whose path differs in anything that it shows.
  */
 export function trustSelection(text: string, directory: string): "no" | "yes" | null {
   const lines = text
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  for (const { bodies, no, title, yes } of [LAUNCH_DIALOG, MOVE_DIALOG]) {
+  for (const { bar, bodies, no, title, yes } of [LAUNCH_DIALOG, MOVE_DIALOG]) {
     const start = lines.lastIndexOf(title);
-    const [path = "", ...rest] = start < 0 ? [] : lines.slice(start + 1);
-    if (path.replace(/^~(?=\/)/, homedir()) === directory) {
+    const rest = start < 0 ? null : afterPath(lines.slice(start + 1), directory, bar);
+    if (rest !== null) {
       // Claude wraps the body to the width of the pane.
       const shown = rest.join(" ");
       const footer = "enter to confirm · esc to cancel";
