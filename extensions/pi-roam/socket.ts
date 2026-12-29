@@ -26,7 +26,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, rename as renameFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 import {
   type Context,
@@ -466,8 +466,9 @@ export function serveSocket(host: Parameters<typeof contribute>[0]): void {
       // file, the same inode, is removed.
       let own: { readonly dev: number; readonly ino: number } | undefined;
       try {
-        // Listen on a temporary name and move it into place, so the path always has a socket.
-        const temporary = `${path}.${randomBytes(6).toString("hex")}`;
+        // Listen on a temporary name and move it into place, so the path always has a socket. The name is
+        // the shorter one, because the system limits the length of the path that a server listens on.
+        const temporary = join(dirname(path), `.ck-${randomBytes(6).toString("hex")}`);
         await new Promise<void>((done, fail) => {
           server.once("error", fail);
           server.listen(temporary, done);
