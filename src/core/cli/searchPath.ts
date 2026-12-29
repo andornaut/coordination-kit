@@ -14,13 +14,22 @@ function configured(): readonly string[] {
   }
 }
 
+/** The user's own folder of commands. An account without a home folder, as in some containers, has none. */
+function own(): readonly string[] {
+  try {
+    return [join(homedir(), ".local", "bin")];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The folders that the user configured, those of PATH, and the usual ones of installed commands: the user's,
  * that of the running Node, whose npm installs there, and Homebrew's.
  */
 export function searchPath(path = ""): string {
   const usual = [
-    join(homedir(), ".local", "bin"),
+    ...own(),
     dirname(process.execPath),
     ...(process.platform === "darwin" ? ["/opt/homebrew/bin"] : []),
     "/usr/local/bin",
