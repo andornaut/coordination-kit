@@ -588,6 +588,8 @@ export async function moveWorkspace(
       git(to, ["init", "--quiet"]);
     }
     applyCheckout(checkoutPlan(git, to, to, ignoredFolders(install !== null)));
+    // A .gitignore there can take the exclude file back.
+    assertIgnored(git, to, install !== null);
   }
   wrote("folder");
   const kit = install?.() ?? null;
@@ -602,10 +604,7 @@ export async function moveWorkspace(
             const { config, copies } = planned();
             copyState(store, from, to);
             wrote("copy");
-            const stamp = context
-              .clock()
-              .toISOString()
-              .replace(/[-:]|\.\d+/gu, "");
+            const stamp = context.clock().toISOString().replace(/[-:.]/gu, "");
             const plan: Plan = {
               config,
               copies,

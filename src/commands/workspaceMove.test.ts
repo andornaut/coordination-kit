@@ -502,6 +502,16 @@ it("leaves the old workspace as it was when the kit cannot be installed", async 
   expect((await move(old, to, { ports: { ...PORTS, install: installed } })).kit).toBe("9.8.7");
 });
 
+it("copies no state to a folder whose .gitignore takes it back into Git", async () => {
+  const { base, old } = await workspace();
+  const before = files(old);
+  const to = join(base, "new");
+  write(join(to, ".gitignore"), "!/.coordination-kit/\n");
+  expect(await refusal(move(old, to))).toContain("state-not-ignored");
+  expect(files(old)).toEqual(before);
+  expect(existsSync(join(to, ".coordination-kit/arriving/coordination"))).toBe(false);
+});
+
 it("refuses without a change", async () => {
   const { base, kit, old, shop } = await workspace();
   const [other, full, stranger] = ["other", "full", "stranger"].map((name) => join(base, name)) as [
