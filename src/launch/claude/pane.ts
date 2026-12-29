@@ -70,13 +70,16 @@ const showsTurn = (lines: string[]): boolean =>
 
 /**
  * Whether the footer counts background work, as in `⏵⏵ auto mode on · 2 shells · ← 1 agent`, where the
- * agents are other sessions, or Claude waits for its subagents, which only the status above the prompt counts.
+ * agents are other sessions, or a subagent runs. The footer then ends with `↓ to manage`, which a narrow pane
+ * cuts, and a list follows, which a low pane lacks. A word such as `stopped` precedes the time of one that
+ * ended. The status above the prompt also tells of it, until the next turn.
  */
 function showsJob(lines: string[]): boolean {
-  const footer = /^\s*[⏵⏸]+ .* · \d+ (?:shell|monitor|background task)s?\b/u;
+  const footer = /^\s*[⏵⏸]+ .* · (?:\d+ (?:shell|monitor|background task)s?\b|↓ to manage)/u;
+  const subagent = /^(?:❯| ) [●◯] .*(?<!· |\d[dhm] |\d)\d+[dhms](?: \d+[hms])* · [↑↓] \d/u;
   const waits = /^\S Waiting for \d+ background agents? /u;
   return (
-    belowPrompt(lines).some((line) => footer.test(line)) ||
+    belowPrompt(lines).some((line) => footer.test(line) || subagent.test(line)) ||
     abovePrompt(lines).some((line) => waits.test(line))
   );
 }
