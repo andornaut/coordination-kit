@@ -72,6 +72,17 @@ test("Delivery Kit is needed and called only when delivery is configured", (t) =
   ]);
 });
 
+test("Delivery Kit needs a copy of the kit in a workspace that uses the user's command", (t) => {
+  const { root, run } = workspace(t);
+  const managed = { delivery: { managed: true } };
+  writeFileSync(join(root, "coordination-kit.json"), JSON.stringify({ kit: "path" }));
+  installKit(root, "delivery-kit");
+  assert.deepEqual(codes(run(managed)), ["kit-missing"]);
+  assert.deepEqual(codes(run()), []);
+  installKit(root, "coordination-kit");
+  assert.deepEqual(codes(run(managed)), []);
+});
+
 test("the problems of Delivery Kit keep their code and path, and its failure is one", (t) => {
   const { delivery, ports, root, run } = workspace(t);
   installKit(root, "delivery-kit");

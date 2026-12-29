@@ -3,6 +3,8 @@
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
+import { usesCommand } from "../../extensions/pi-roam/root.ts";
+import { installedCopy } from "../core/cli/installed.ts";
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
@@ -45,7 +47,7 @@ const tmuxWarnings = (env: Env, harnesses: string[]): Problem[] =>
 
 /**
  * The problems and warnings of session launch and configured delivery: what the Claude sessions need,
- * the notify addresses, Delivery Kit's version and its own `check`.
+ * the notify addresses, Delivery Kit's version, the copy of this kit that it calls, and its own `check`.
  */
 export function checkSessions(
   ports: Pick<SystemPorts, "dk" | "env">,
@@ -71,6 +73,12 @@ export function checkSessions(
   }
   if (kit !== null) {
     return { problems: [...problems, kit], warnings };
+  }
+  if (usesCommand(root) && installedCopy(root) === undefined) {
+    const message =
+      "Delivery Kit calls the copy in the root's node_modules, and there is none: " +
+      "install the release there too, with npm install --save-dev";
+    problems.push(problem("kit-missing", message, "coordination-kit"));
   }
   const delivery = deliveryCheck(ports, root);
   if ("error" in delivery) {
