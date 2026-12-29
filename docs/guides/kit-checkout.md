@@ -31,11 +31,16 @@ address, conversation and lead.
    ```
 
 2. Run `coordination-kit init` there. `check` warns with `kit-unused` until step 7.
-3. Run the next two commands from a plain shell, because the first ends the sessions of the workspace and the second
-   refuses the session of an agent of another workspace. An agent of another workspace can open such a shell in tmux when
-   the user asks it to.
+3. Open a plain shell: one outside the sessions of the workspace, without the
+   [variables that identify a session](../reference/commands.md#interface). A new tmux window can inherit them, when an agent's shell started the
+   tmux server. `workspace move` refuses such a shell, also that of an agent of another workspace. An agent of another
+   workspace can open a plain shell in tmux when the user asks it to.
+
+   Run the move once while the sessions still run. It changes nothing then. `session-running` means that the shell is
+   right, and `caller-unbound` that it is not. Then stop the sessions and run it again:
 
    ```sh
+   coordination-kit --workspace OLD workspace move KIT_CHECKOUT   # refused with session-running
    coordination-kit --workspace OLD session stop --all
    coordination-kit --workspace OLD workspace move KIT_CHECKOUT
    ```
