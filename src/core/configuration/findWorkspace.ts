@@ -11,12 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { holdLock, LockBusy, type LockHandle } from "../files/lock.ts";
 import { sha256Hex } from "../ids.ts";
 import { isRecord } from "../validate.ts";
-import { CONFIG_FILE_NAME } from "./layout.ts";
+import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "./layout.ts";
 import { foreignPart } from "./owner.ts";
 
 /** A project that several workspaces have, so that its name alone does not say which is meant. */
@@ -54,10 +54,17 @@ function isLinkedWorktree(root: string): boolean {
   }
 }
 
+/**
+ * Whether the configuration at `root` is a copy that makes no workspace: that of a linked worktree, or
+ * the one that a move of every project left in the state directory, which keeps the history readable.
+ */
+const isCopy = (root: string): boolean =>
+  basename(dirname(root)) === STATE_DIR_NAME || isLinkedWorktree(root);
+
 /** Record the workspace at `folder`. A state directory that cannot be written is no error. */
 export function rememberWorkspace(folder: string): void {
   try {
-    if (!existsSync(join(folder, CONFIG_FILE_NAME)) || isLinkedWorktree(folder)) {
+    if (!existsSync(join(folder, CONFIG_FILE_NAME)) || isCopy(folder)) {
       return;
     }
     const root = realpathSync(folder);
@@ -150,9 +157,7 @@ export const unreadableRecords = (): readonly string[] => readRecords().unreadab
 /** The recorded workspaces that still have a configuration with projects, or an unreadable one. */
 export function workspaceRoots(): string[] {
   const roots = readRecords()
-    .folders.filter(
-      (root) => isAbsolute(root) && projectsAt(root)?.length !== 0 && !isLinkedWorktree(root),
-    )
+    .folders.filter((root) => isAbsolute(root) && projectsAt(root)?.length !== 0 && !isCopy(root))
     .map(realRoot);
   return [...new Set(roots)].sort();
 }

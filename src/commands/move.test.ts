@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
-import { rememberWorkspace } from "../core/configuration/findWorkspace.ts";
+import { rememberWorkspace, workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import {
   coordinatorConfig,
@@ -245,6 +245,9 @@ describe("moving projects", () => {
     expect(events.length).toBeGreaterThan(4);
     expect((await ok(archive("msg", "show", ids.taken))).message).toMatchObject({ body: "Taken." });
     await ok(archive("store", "verify"));
+    // Reading it does not make a second workspace with the moved projects.
+    expect(workspaceRoots()).toContain(hub);
+    expect(workspaceRoots()).not.toContain(join(old, ".coordination-kit", "moved"));
     const { problems } = (await at(hub)("check")).json as { problems: { code: string }[] };
     expect(problems.map(({ code }) => code)).not.toContain("project-root-conflict");
   });
