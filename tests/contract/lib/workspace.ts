@@ -157,7 +157,8 @@ export class Workspace {
   }
 
   cleanup(): void {
-    rmSync(this.root, { recursive: true, force: true });
+    // A process that the test ended can still write its last file there.
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
