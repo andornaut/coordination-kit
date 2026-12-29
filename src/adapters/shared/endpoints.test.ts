@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { resolveCodexControlSocket } from "./endpoints.ts";
 
@@ -19,6 +23,24 @@ describe("Codex endpoint selection", () => {
       path: "/explicit/control.sock",
       source: "environment",
     });
+  });
+
+  it("gives the managed path for another one that leads to the same socket", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "ck-endpoints-")));
+    onTestFinished(() => rmSync(home, { recursive: true }));
+    const managed = join(home, ".codex/app-server-control/app-server-control.sock");
+    mkdirSync(dirname(managed), { recursive: true });
+    for (const name of ["target", "other"]) {
+      writeFileSync(join(home, name), "");
+    }
+    symlinkSync(join(home, "target"), managed);
+    symlinkSync(managed, join(home, "link"));
+    const selected = (name: string) =>
+      resolveCodexControlSocket({ env: { CODEX_CONTROL_SOCKET: join(home, name), HOME: home } });
+    for (const name of ["target", "link"]) {
+      expect(selected(name)).toEqual({ path: managed, source: "environment" });
+    }
+    expect(selected("other").path).toBe(join(home, "other"));
   });
 
   it.each(["relative.sock", "/explicit\0socket", ""])(

@@ -908,7 +908,7 @@ Wakes, `session list` and `status` use `$CODEX_CONTROL_SOCKET` when it is set, e
 not a nonempty absolute path, or an unset or relative `HOME` without it, never falls back to the default. It affects only Codex:
 `session start --harness codex` refuses with `codex-control-socket-invalid`, a start of several harnesses reports
 its Codex sessions as blocked, and `status` reports `codex-socket-unavailable`, each with the reason. When the path is a link, as Codex makes for a path that is too long
-for a socket, the kit connects to its target. A target of more than 107 bytes (103 on macOS) cannot be
+for a socket, the kit connects to its target. A `CODEX_CONTROL_SOCKET` that leads to the same socket as the default path counts as the default path, because Codex takes another spelling for a remote server. A target of more than 107 bytes (103 on macOS) cannot be
 connected to, which `status` and `session start` give as the reason.
 
 ## Run sessions

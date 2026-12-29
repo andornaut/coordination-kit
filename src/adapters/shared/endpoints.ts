@@ -41,19 +41,28 @@ function endpoint(
   return { path, source };
 }
 
-/** Select a path without reading it. Explicit invalid configuration never falls back. */
+/**
+ * Select the path. Explicit invalid configuration never falls back. A configured path that leads to the
+ * same socket as the managed one gives the managed one: Codex takes any other spelling for a remote
+ * server, and then refuses the options of the permission mode.
+ */
 export function resolveCodexControlSocket({
   env,
 }: {
   readonly env: NodeJS.ProcessEnv;
 }): CodexControlSocketEndpoint {
+  const managed = absolutePath(env.HOME)
+    ? join(env.HOME, ".codex/app-server-control/app-server-control.sock")
+    : undefined;
   if (Object.hasOwn(env, "CODEX_CONTROL_SOCKET")) {
-    return endpoint("environment", env.CODEX_CONTROL_SOCKET);
+    const { path, source } = endpoint("environment", env.CODEX_CONTROL_SOCKET);
+    const same = managed !== undefined && socketTarget(managed) === socketTarget(path);
+    return { path: same ? managed : path, source };
   }
-  if (!absolutePath(env.HOME)) {
+  if (managed === undefined) {
     throw new ControlSocketPathError("managed", !env.HOME);
   }
-  return endpoint("managed", join(env.HOME, ".codex/app-server-control/app-server-control.sock"));
+  return endpoint("managed", managed);
 }
 
 /** The path of the Codex control socket, or why no setting gives one. */
