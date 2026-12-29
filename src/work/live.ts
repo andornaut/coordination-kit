@@ -428,7 +428,7 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
     "",
     "This session and its address end once it is idle and the item is closed, dropped with " +
       `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. ` +
-      "The conversation stays, in Codex in the archive. " +
+      "The conversation stays, in Codex and Pi Roam in the archive. " +
       "Nobody waits for a message with the result: it belongs in the work file.",
     "",
   ].join("\n");
