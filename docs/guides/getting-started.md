@@ -10,6 +10,9 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
   [the kit's plugin](run-sessions.md#set-up-pi-roam).
 - Optionally `gh`, signed in, for the CI wait of `work close`.
 
+The kit looks for these commands on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
+on macOS `/opt/homebrew/bin`. A program that the system starts, such as a Pi Roam server, often has a shorter `PATH`.
+
 ## Let an agent set it up
 
 Open an agent in the project and tell it:

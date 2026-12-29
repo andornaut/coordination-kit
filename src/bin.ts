@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { type Handover, main, pinnedCli } from "./cli.ts";
 import { EXIT_INVALID } from "./core/cli/io.ts";
+import { searchPath } from "./core/cli/searchPath.ts";
 import { errorMessage } from "./core/errors.ts";
 
 /** Where the first copy leaves its result for the next. The environment would pass it to child processes. */
@@ -14,6 +15,7 @@ const received = handovers[HANDOVER];
 const handedBack = ({ pinned: by, root }: Handover): string =>
   `${by} is an older copy, which handed the command on to ${entry}: upgrade Coordination Kit in ${root}`;
 
+process.env.PATH = searchPath(process.env);
 const entry = fileURLToPath(import.meta.url);
 const argv = process.argv.slice(2);
 // A package failure must not fall through to the calling copy.
