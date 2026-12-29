@@ -6,7 +6,10 @@ import type { Session, Tmux } from "../types.ts";
 export const CHANNEL_SERVER = "coordination-kit";
 /** How the line of Claude's prompt starts. */
 export const PROMPT = "❯\u00a0";
-const OPTION = "1. I am using this for local development";
+/** How Claude's question about the development channels of the kit ends, with the first option highlighted. */
+const CHANNELS_END =
+  `Channels: server:${CHANNEL_SERVER} ❯ 1. I am using this for local development 2. Exit ` +
+  "Enter to confirm · Esc to cancel";
 
 /** Claude's question whether to trust a directory, as Claude 2.1.358 shows it. */
 interface TrustDialog {
@@ -113,14 +116,12 @@ export function classifyPane(text: string): PaneKind {
   if (asksQuestion(lines)) {
     return "question";
   }
+  // Claude wraps each line to the width of the pane, and a low pane shows only the end.
+  if (lines.filter(Boolean).join(" ").endsWith(CHANNELS_END)) {
+    return "channels";
+  }
   if (lines.some((line) => line.includes("Loading development channels"))) {
-    const highlighted = lines.some((line) => line === `❯ ${OPTION}`);
-    const channels = lines.filter((line) => line.startsWith("Channels:"));
-    const exactChannel =
-      channels.length === 1 && channels[0] === `Channels: server:${CHANNEL_SERVER}`;
-    const pointers = lines.filter((line) => line.includes("❯")).length;
-    const draft = lines.some((line) => /^[│|]?\s*>\s*\S/.test(line));
-    return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
+    return "other-prompt";
   }
   if (
     /trust (?:this folder|the files|project folder\?)|Do you trust/i.test(below.join("\n")) ||

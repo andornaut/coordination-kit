@@ -9,6 +9,15 @@ test("only the exact highlighted channel dialog is confirmable", () => {
   const exit = CHANNELS_DIALOG.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.");
   for (const [text, kind] of [
     [CHANNELS_DIALOG, "channels"],
+    // In a narrow and low pane.
+    [
+      CHANNELS_DIALOG.replace("local development\n", "local\n   development\n")
+        .split("\n")
+        .slice(3)
+        .join("\n"),
+      "channels",
+    ],
+    [CHANNELS_DIALOG.replace("server:c", "server:other server:c"), "other-prompt"],
     // Enter would exit Claude.
     [exit, "other-prompt"],
     [CHANNELS_DIALOG.replace("server:coordination-kit", "server:other"), "other-prompt"],
