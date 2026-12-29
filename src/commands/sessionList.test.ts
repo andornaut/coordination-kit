@@ -88,22 +88,15 @@ describe("session list", () => {
     });
   });
 
-  it("refuses an invalid Codex control socket setting with a code and reason", async () => {
-    const { root } = fixture();
-    expect(
-      await runWith({ CODEX_CONTROL_SOCKET: "relative.sock" }, sessionListCommand, root),
-    ).toEqual({
-      code: 3,
-      err:
-        '{"error":"codex-control-socket-invalid","reason":"CODEX_CONTROL_SOCKET must be a ' +
-        'nonempty absolute path without NUL bytes"}\n',
-      json: null,
-    });
-    expect(await runWith({ HOME: "relative" }, sessionListCommand, root)).toMatchObject({
-      code: 3,
-      err: expect.stringContaining('"error":"codex-control-socket-invalid"'),
-    });
-  });
+  it.each([{ CODEX_CONTROL_SOCKET: "relative.sock" }, { HOME: "relative" }, {}])(
+    "lists the sessions without a control socket path when the environment %j gives none",
+    async (env) => {
+      const { root } = fixture();
+      const { code, err, json } = await runWith(env, sessionListCommand, root);
+      expect({ code, err }).toEqual({ code: 0, err: "" });
+      expect(json).toMatchObject({ codexControlSocket: null, workspace: root });
+    },
+  );
 
   it("prints every project and configured role with its sessions and absolute paths", async () => {
     const { base, root } = fixture();

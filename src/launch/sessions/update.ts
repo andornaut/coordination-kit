@@ -12,6 +12,7 @@ import type { Harness } from "../../registry/schema.ts";
 import { codexBusy } from "../codex/thread.ts";
 import type { SessionList } from "../coordination.ts";
 import { type Problem, problem } from "../problems.ts";
+import { codexSocket } from "../sessionList.ts";
 import type { Env, Ports, WorkspaceSettings } from "../types.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { withWorkspaceLifecycle } from "./workspaceLifecycle.ts";
@@ -86,7 +87,6 @@ export async function updateHarnesses(
     return [];
   }
   await withWorkspaceLifecycle(workspaceLayout(sessionList), async () => undefined);
-  const { codexControlSocket } = sessionList;
   const update = async (harness: Harness): Promise<Problem[]> => {
     let lock: LockHandle | undefined;
     try {
@@ -94,7 +94,7 @@ export async function updateHarnesses(
         ports.notice?.(`waiting for another command that updates ${harness}`),
       );
       // The update restarts the app server, which would end the turns in it.
-      if (harness === "codex" && (await (ports.codexBusy ?? codexBusy)(codexControlSocket))) {
+      if (harness === "codex" && (await (ports.codexBusy ?? codexBusy)(codexSocket(sessionList)))) {
         return [];
       }
       // A download can take minutes, and an installer that is interrupted can leave a broken harness.

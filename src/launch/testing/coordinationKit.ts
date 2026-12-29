@@ -14,6 +14,7 @@ import type {
   CoordinationStore,
   FrontendProof,
   RoleEntry,
+  SessionList,
   StoredMessage,
   Work,
 } from "../coordination.ts";
@@ -72,7 +73,7 @@ export interface FixtureState {
   root: string;
   revision: number;
   roles: FixtureRole[];
-  codexControlSocket?: string;
+  codexControlSocket?: SessionList["codexControlSocket"];
   /** Each project's instructions file by project ID; a project without an entry has none. */
   projectInstructions?: Record<string, string | null>;
   paused?: boolean;

@@ -1,5 +1,5 @@
 // Look up sessions and roles in a session list, and decide what a session check allows.
-import { unansweredSocket } from "../adapters/shared/endpoints.ts";
+import { type ControlSocket, unansweredSocket } from "../adapters/shared/endpoints.ts";
 import { isOneOff, sessionArgs, unknownAddress, unknownSession } from "../core/address.ts";
 import type {
   RoleEntry,
@@ -24,6 +24,16 @@ export function sameSession(before: SessionList, after: SessionList, name: strin
   };
   const planned = facts(before);
   return planned !== undefined && planned === facts(after);
+}
+
+/** The path of the Codex control socket, or a refusal. */
+export function codexSocket({
+  codexControlSocket: socket,
+}: Pick<SessionList, "codexControlSocket">): string {
+  if (typeof socket !== "string") {
+    throw new Refusal("codex-control-socket-invalid", socket.reason);
+  }
+  return socket;
 }
 
 /** The entry of the session NAME, or a refusal. */
@@ -116,14 +126,14 @@ export function workOf({ sessions }: SessionCheckReport, name: string): Work {
 
 /**
  * How a session launches by its ENTRY of the session check: whether to create its conversation, or
- * why it cannot launch. FRESH is whether `start` chose the conversation just now, and SOCKET the path
- * of the Codex control socket.
+ * why it cannot launch. FRESH is whether `start` chose the conversation just now, and SOCKET the
+ * Codex control socket.
  */
 export function launchDecision(
   entry: SessionCheckEntry | undefined,
   { address, conversation, harness }: SessionEntry,
   fresh: boolean,
-  socket: string,
+  socket: ControlSocket,
 ): { create: boolean } | { reason: string } {
   if (entry?.conversation !== conversation || entry.harness !== harness) {
     return { reason: "The session check does not list the session" };

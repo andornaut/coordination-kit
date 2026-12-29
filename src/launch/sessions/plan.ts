@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { ControlSocket } from "../../adapters/shared/endpoints.ts";
 import { optionValue } from "../../adapters/shared/process.ts";
 import { vibeConversation } from "../../adapters/vibe/session.ts";
 import { sessionLabel } from "../../core/address.ts";
@@ -8,7 +9,7 @@ import { codexTitle, codexTitleMatches } from "../codex/title.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
 import { CHANNEL_SERVER } from "../panes/prompt.ts";
 import { joinCommand, restartCommand, startCommand } from "../problems.ts";
-import { sessionEntry } from "../sessionList.ts";
+import { codexSocket, sessionEntry } from "../sessionList.ts";
 import type {
   Pane,
   PermissionMode,
@@ -93,7 +94,7 @@ const modelArgs = ({ effort, harness, model }: LaunchTarget): string[] => [
 
 // The harnesses start without --add-dir: an added directory in another repository raises a Claude
 // directory-trust prompt, and Codex resume rejects the flag.
-export function launchArgs(session: LaunchTarget, socket: string): string[] {
+export function launchArgs(session: LaunchTarget, socket: ControlSocket): string[] {
   if (session.harness === "codex") {
     // identity expects `resume` right after the global options, so the mode option follows it.
     return [
@@ -106,7 +107,7 @@ export function launchArgs(session: LaunchTarget, socket: string): string[] {
       "resume",
       ...MODE_ARGS.codex[session.mode],
       "--remote",
-      `unix://${socket}`,
+      `unix://${codexSocket({ codexControlSocket: socket })}`,
       // Until its first turn, a resume gives a thread the model and effort of the user's defaults.
       ...(session.model === undefined ? [] : ["--model", session.model]),
       ...(session.effort === undefined
@@ -265,7 +266,7 @@ function requestedMode(bypass: boolean, auto: boolean): PermissionMode | null {
  * The frontend that the command line ARGV runs, or null. Only the exact options that open a
  * conversation identify it.
  */
-export function identity(socket: string, argv: string[]): FrontendIdentity | null {
+export function identity(socket: ControlSocket, argv: string[]): FrontendIdentity | null {
   const binary = argv[0]?.split("/").at(-1);
   if (binary === "claude") {
     const index =
@@ -320,7 +321,11 @@ export function identity(socket: string, argv: string[]): FrontendIdentity | nul
           argv.includes(CODEX_TITLE_CONFIG)
             ? { threadTitleConfigured: true as const }
             : {}),
-          remoteRequested: optionValue(argv, "--remote") === `unix://${socket}`,
+          // Without a path to compare, any remote counts, so that no restart is advised.
+          remoteRequested:
+            typeof socket === "string"
+              ? optionValue(argv, "--remote") === `unix://${socket}`
+              : argv.includes("--remote"),
           mode: requestedMode(
             argv.includes("--dangerously-bypass-approvals-and-sandbox"),
             argv.includes("--approve-for-me"),

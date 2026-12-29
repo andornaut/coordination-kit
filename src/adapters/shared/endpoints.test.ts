@@ -30,9 +30,14 @@ describe("Codex endpoint selection", () => {
     },
   );
 
-  it("refuses managed discovery when the home is missing", () => {
-    expect(() => resolveCodexControlSocket({ env: {} })).toThrowError(
+  it.each([
+    [{}, /^HOME is not set, and the default path of the Codex control socket is in it$/],
+    [{ HOME: "" }, /^HOME is not set, /],
+    [
+      { HOME: "relative" },
       /^HOME must be an absolute path to locate the managed Codex control socket$/,
-    );
+    ],
+  ])("refuses managed discovery with the environment %j", (env, reason) => {
+    expect(() => resolveCodexControlSocket({ env })).toThrowError(reason);
   });
 });

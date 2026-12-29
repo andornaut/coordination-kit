@@ -1077,6 +1077,35 @@ test("a Codex start needs the app server first, and one that does not start crea
   assert.equal(frontends.length, 1);
 });
 
+test("only a Codex session needs the path of the control socket", async (t) => {
+  const { launches, ports, run, state } = workspace(t, (dir) => [
+    role("ada", { cwd: dir }, { harness: "claude", conversation: id(1) }),
+    role("eve", { cwd: dir }, { conversation: id(2) }),
+    role("ops", { cwd: dir }),
+  ]);
+  const reason = "HOME is not set";
+  state.codexControlSocket = { reason };
+  ports.codexServerStart = () => assert.fail("the app server started");
+  assert.equal((await run(start, "ops", "--harness", "pi")).code, 0);
+  assert.doesNotMatch(launches()[0]!.at(-1)!, /CODEX_CONTROL_SOCKET=/);
+  await assert.rejects(run(start, "ops", ...CODEX), {
+    code: "codex-control-socket-invalid",
+    message: reason,
+  });
+  const { code, report } = await run(start);
+  assert.equal(code, 1);
+  assert.deepEqual(
+    report.sessions.map((session: any) => [session.address, session.state, session.reason]),
+    [
+      ["ada", "live", undefined],
+      ["eve", "blocked", reason],
+      ["ops", "live", undefined],
+    ],
+  );
+  assert.equal(launches().length, 2);
+  assert.doesNotMatch(launches()[1]!.at(-1)!, /CODEX_CONTROL_SOCKET=/);
+});
+
 test("sessions renamed while they were stopped start in their panes, under their new names", async (t) => {
   const { frontend, frontends, launches, ports, run, state } = workspace(t, (dir) => [
     role("ada", { cwd: dir }, { conversation: id(1) }),

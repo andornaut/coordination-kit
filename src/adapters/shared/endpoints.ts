@@ -8,17 +8,19 @@ interface CodexControlSocketEndpoint {
 }
 
 /**
- * A configured Codex control socket path that is not a nonempty absolute path. `source` names the
- * setting: `CODEX_CONTROL_SOCKET`, or `HOME` for the managed path.
+ * No usable setting gives the Codex control socket path. `source` names the setting:
+ * `CODEX_CONTROL_SOCKET`, or `HOME` for the managed path, which can also be UNSET.
  */
 export class ControlSocketPathError extends Error {
   readonly source: CodexControlSocketEndpoint["source"];
 
-  constructor(source: CodexControlSocketEndpoint["source"]) {
+  constructor(source: CodexControlSocketEndpoint["source"], unset = false) {
     super(
       source === "environment"
         ? "CODEX_CONTROL_SOCKET must be a nonempty absolute path without NUL bytes"
-        : "HOME must be an absolute path to locate the managed Codex control socket",
+        : unset
+          ? "HOME is not set, and the default path of the Codex control socket is in it"
+          : "HOME must be an absolute path to locate the managed Codex control socket",
     );
     this.name = "ControlSocketPathError";
     this.source = source;
@@ -49,9 +51,24 @@ export function resolveCodexControlSocket({
     return endpoint("environment", env.CODEX_CONTROL_SOCKET);
   }
   if (!absolutePath(env.HOME)) {
-    throw new ControlSocketPathError("managed");
+    throw new ControlSocketPathError("managed", !env.HOME);
   }
   return endpoint("managed", join(env.HOME, ".codex/app-server-control/app-server-control.sock"));
+}
+
+/** The path of the Codex control socket, or why no setting gives one. */
+export type ControlSocket = string | { readonly reason: string };
+
+/** The Codex control socket by the settings of ENV. Only what involves Codex needs its path. */
+export function codexControlSocket(env: NodeJS.ProcessEnv): ControlSocket {
+  try {
+    return resolveCodexControlSocket({ env }).path;
+  } catch (error) {
+    if (error instanceof ControlSocketPathError) {
+      return { reason: error.message };
+    }
+    throw error;
+  }
 }
 
 /** The most bytes that the platform takes as the path of a socket. */
@@ -69,9 +86,12 @@ export function socketTarget(path: string): string {
   }
 }
 
-/** Why the control socket PATH, which did not answer, does not. */
-export function unansweredSocket(path: string): string {
-  const target = socketTarget(path);
+/** Why the Codex control socket SOCKET, which did not answer, does not. */
+export function unansweredSocket(socket: ControlSocket): string {
+  if (typeof socket !== "string") {
+    return socket.reason;
+  }
+  const target = socketTarget(socket);
   const bytes = Buffer.byteLength(target);
   return bytes > SOCKET_PATH_LIMIT
     ? `the Codex control socket path ${target} has ${bytes} bytes, more than the ` +

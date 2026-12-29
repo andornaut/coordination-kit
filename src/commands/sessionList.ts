@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { liveFrontend } from "../adapters/shared/connection.ts";
-import { ControlSocketPathError, resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { codexControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Frontend } from "../adapters/shared/process.ts";
 import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
@@ -14,7 +14,6 @@ import { workingDirectory } from "../registry/roleDirectory.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { isLead, sessionBase, sessionsAt, withOneOffs } from "../registry/sessions.ts";
 import { readRegistry } from "../registry/store.ts";
-import { ReasonedStoreError } from "../store/types.ts";
 import { listProjects, projectCheckout } from "../work/projects.ts";
 import { HARNESS_OPTIONS, harnessName, text } from "./args.ts";
 import { sessionListText } from "./sessionText.ts";
@@ -64,7 +63,8 @@ export interface SessionList {
   readonly revision: number;
   readonly workspace: string;
   readonly stateDir: string;
-  readonly codexControlSocket: string;
+  /** Null when no setting gives it. */
+  readonly codexControlSocket: string | null;
   readonly projects: readonly {
     readonly project: string;
     /** The project checkout's default branch, derived as the `work` verbs derive it. */
@@ -79,18 +79,6 @@ export interface SessionList {
     readonly instructions: string | null;
   }[];
   readonly roles: readonly RoleEntry[];
-}
-
-/** The Codex control socket path; an invalid setting refuses `codex-control-socket-invalid`. */
-function controlSocket(env: NodeJS.ProcessEnv): string {
-  try {
-    return resolveCodexControlSocket({ env }).path;
-  } catch (error) {
-    if (error instanceof ControlSocketPathError) {
-      throw new ReasonedStoreError("codex-control-socket-invalid", error.message);
-    }
-    throw error;
-  }
 }
 
 /**
@@ -169,9 +157,10 @@ export function sessionList(
             sessions: role.sessions.filter((session) => session.harness === harness),
           }))
           .filter(({ sessions }) => sessions.length > 0);
+  const socket = codexControlSocket(env);
   const listed = new Set(roles.map(({ project }) => project));
   return {
-    codexControlSocket: controlSocket(env),
+    codexControlSocket: typeof socket === "string" ? socket : null,
     projects: Object.keys(projects)
       .filter((project) => (addresses.length === 0 && harness === undefined) || listed.has(project))
       .sort()

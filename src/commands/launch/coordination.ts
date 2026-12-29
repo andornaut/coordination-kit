@@ -2,6 +2,7 @@
 // loads the layout and the registry anew, and all but `sendAsCaller`, `itemAddress` and `giveItem` act
 // as the operator, whichever session runs the command.
 import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { codexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -33,7 +34,7 @@ import { itemLosers, itemStarts } from "./itemStart.ts";
 export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionList {
   // Launch consumes roles, sessions and instructions, not branch, so it needs no Git read.
   const all = { addresses: [], harness: undefined, resolveBranches: false };
-  const { codexControlSocket, projects, revision, roles, workspace } = sessionList(
+  const { projects, revision, roles, workspace } = sessionList(
     layout,
     readRegistry(layout),
     env,
@@ -52,7 +53,7 @@ export function launchSessions(layout: Layout, env: NodeJS.ProcessEnv): SessionL
     }),
   );
   return {
-    codexControlSocket,
+    codexControlSocket: codexControlSocket(env),
     projects: Object.fromEntries(
       projects.map(({ instructions, project }) => [project, { instructions }]),
     ),

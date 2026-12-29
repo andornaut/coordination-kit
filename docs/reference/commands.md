@@ -874,8 +874,8 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
 - A project's `instructions` are its [project instructions](configuration.md#instructions), which apply
   to every role of the project; a role's are its own, null for the role of a project without `roles`.
   Each is null when the file is missing.
-- `codexControlSocket` is the control socket path, with which `session start` starts the first Codex session;
-  an invalid [socket setting](#codex-control-socket) refuses `codex-control-socket-invalid`.
+- `codexControlSocket` is the control socket path, with which `session start` starts the first Codex session,
+  or null when no valid [socket setting](#codex-control-socket) gives one.
   `stateDir` is reported before the state folder exists, and a root without a registry reads as
   revision 0 with no sessions.
 - `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
@@ -905,9 +905,9 @@ again.
 
 Wakes, `session list` and `status` use `$CODEX_CONTROL_SOCKET` when it is set, else
 `$HOME/.codex/app-server-control/app-server-control.sock`. A set `CODEX_CONTROL_SOCKET` that is
-not a nonempty absolute path, or a relative `HOME` without it, never falls back to the default:
-`session list` refuses with `codex-control-socket-invalid` when it would report the socket, and
-`status` reports `codex-socket-unavailable`. When the path is a link, as Codex makes for a path that is too long
+not a nonempty absolute path, or an unset or relative `HOME` without it, never falls back to the default. It affects only Codex:
+`session start --harness codex` refuses with `codex-control-socket-invalid`, a start of several harnesses reports
+its Codex sessions as blocked, and `status` reports `codex-socket-unavailable`, each with the reason. When the path is a link, as Codex makes for a path that is too long
 for a socket, the kit connects to its target. A target of more than 107 bytes (103 on macOS) cannot be
 connected to, which `status` and `session start` give as the reason.
 

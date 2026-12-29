@@ -3,11 +3,7 @@
 // that does not run is not a problem.
 import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { readConnection } from "../adapters/shared/connection.ts";
-import {
-  ControlSocketPathError,
-  resolveCodexControlSocket,
-  unansweredSocket,
-} from "../adapters/shared/endpoints.ts";
+import { codexControlSocket, unansweredSocket } from "../adapters/shared/endpoints.ts";
 import { connectionPath } from "../adapters/shared/wakeFile.ts";
 import { vibeExists } from "../adapters/vibe/session.ts";
 import { sessionArgs, sessionLabel } from "../core/address.ts";
@@ -76,18 +72,6 @@ async function conversationExists(
   return harness === "vibe" ? vibeExists(env, conversation) : null;
 }
 
-/** The Codex control socket's path, or a description of the setting when it is invalid. */
-function socketPath(env: NodeJS.ProcessEnv): string {
-  try {
-    return resolveCodexControlSocket({ env }).path;
-  } catch (error) {
-    if (error instanceof ControlSocketPathError) {
-      return `the ${error.source} Codex control socket path`;
-    }
-    throw error;
-  }
-}
-
 interface CheckedSession {
   readonly record: SessionRecord;
   /** The harness has the conversation; null when unknown. */
@@ -122,11 +106,11 @@ export async function sessionChecks(
   const checked: CheckedSession[] = [];
   try {
     if (client === null) {
-      const path = socketPath(env);
+      const socket = codexControlSocket(env);
       problems.push({
         code: "codex-socket-unavailable",
-        message: unansweredSocket(path),
-        subject: path,
+        message: unansweredSocket(socket),
+        subject: typeof socket === "string" ? socket : "the Codex control socket",
       });
     }
     const running = await sessionStates(context, sessions, client ?? null);

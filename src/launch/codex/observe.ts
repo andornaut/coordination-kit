@@ -6,6 +6,7 @@ import type { SessionEntry, SessionList } from "../coordination.ts";
 import { configuredModel, sendClearedInstructions } from "../instructions/cleared.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { runTmux } from "../panes/tmux.ts";
+import { codexSocket } from "../sessionList.ts";
 import { codexGroup } from "../sessions/grouping.ts";
 import { markPane } from "../sessions/launch.ts";
 import { inspectPanes, readProcesses } from "../sessions/observation.ts";
@@ -111,7 +112,7 @@ async function setConfiguredModel(
     return undefined;
   }
   try {
-    const socket = sessionList.codexControlSocket;
+    const socket = codexSocket(sessionList);
     await (ports.codexThreadModel ?? codexThreadModel)(socket, id, choice);
     return undefined;
   } catch (error) {
@@ -213,7 +214,7 @@ async function groupThread(
   let startupMessage;
   try {
     const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
-      verified.sessionList.codexControlSocket,
+      codexSocket(verified.sessionList),
       { threadId: id, cwd: verified.entry.cwd, root },
       verifyBinding,
     );
@@ -245,7 +246,7 @@ async function repairThread(
     return null;
   }
   const nameStatus = await (ports.codexThreadName ?? codexThreadName)(
-    current.sessionList.codexControlSocket,
+    codexSocket(current.sessionList),
     id,
     original.entry.title,
     true,

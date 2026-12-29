@@ -1,6 +1,7 @@
 // What the launch layer needs of the roles, messages and work of one root. The commands supply it,
 // so that this layer imports no store. Every call reads anew, and all but `sendAsCaller`,
 // `itemAddress` and `giveItem` act as the operator.
+import type { ControlSocket } from "../adapters/shared/endpoints.ts";
 import type { Harness } from "../registry/schema.ts";
 
 /** The work item that `session start --work` gives to a one-off session of its own. */
@@ -62,7 +63,7 @@ export interface SessionList {
   readonly revision: number;
   /** Where Claude sessions launch and Codex conversations are saved, which their apps group by. */
   readonly root: string;
-  readonly codexControlSocket: string;
+  readonly codexControlSocket: ControlSocket;
   /** The absolute path of each project's instructions, null when the file is missing. */
   readonly projects: Readonly<Record<string, { readonly instructions: string | null }>>;
   readonly roles: Readonly<Record<string, RoleEntry>>;

@@ -45,6 +45,7 @@ import { type Problem, problem, type ProblemCode, problemCodeOf } from "../probl
 import { Refusal } from "../refusal.ts";
 import type { Report } from "../report.ts";
 import {
+  codexSocket,
   launchDecision,
   namedRoles,
   roleEntry,
@@ -176,7 +177,7 @@ async function addSession(
     const { base } = roleEntry(sessionList, address);
     await trustCodex(ports, sessionList, address, trust);
     conversation = await (ports.codexThreadStart ?? startCodexThread)(
-      sessionList.codexControlSocket,
+      codexSocket(sessionList),
       sessionList.root,
       base,
       settings.codex,
@@ -478,8 +479,15 @@ function trustDirectories(sessionList: SessionList, address: string, harness: Ha
 }
 
 /** Start the server that the sessions of HARNESS run in, unless it runs. */
-function startServer(ports: Ports, settings: SessionSettings, harness: Harness, env: Env): void {
+function startServer(
+  ports: Ports,
+  settings: SessionSettings,
+  sessionList: SessionList,
+  harness: Harness,
+  env: Env,
+): void {
   if (harness === "codex") {
+    codexSocket(sessionList);
     (ports.codexServerStart ?? startCodexServer)(env);
   }
   if (harness === "pi-roam") {
@@ -517,7 +525,7 @@ async function serveHarnesses(
     const trust = new Trust(ask, ports, askedOf(harness), harness, directories, trustedParents);
     trusts.set(harness, trust);
     try {
-      startServer(ports, settings, harness, env);
+      startServer(ports, settings, before, harness, env);
     } catch (error) {
       if (request.harness !== undefined) {
         throw error;

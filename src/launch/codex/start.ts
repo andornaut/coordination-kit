@@ -2,7 +2,7 @@
 // thread.
 import { errorMessage } from "../../core/errors.ts";
 import type { SessionList } from "../coordination.ts";
-import { roleEntry } from "../sessionList.ts";
+import { codexSocket, roleEntry } from "../sessionList.ts";
 import type { SessionContext } from "../sessions/context.ts";
 import type { Trust } from "../sessions/trust.ts";
 import type { Ports, Session, StartResult } from "../types.ts";
@@ -21,9 +21,10 @@ export const codexDirectories = (sessionList: SessionList, address: string): str
 /** Those of DIRECTORIES that Codex does not trust, or cannot say so of. */
 export async function untrustedByCodex(
   ports: Ports,
-  { codexControlSocket: socket }: SessionList,
+  sessionList: SessionList,
   directories: string[],
 ): Promise<string[]> {
+  const socket = codexSocket(sessionList);
   const read = ports.codexTrust ?? codexTrust;
   const trusted = await Promise.all(
     directories.map((directory) => read(socket, directory, false).catch(() => false)),
@@ -41,7 +42,7 @@ export async function trustCodex(
   address: string,
   trust: Trust,
 ): Promise<void> {
-  const { codexControlSocket: socket } = sessionList;
+  const socket = codexSocket(sessionList);
   const call = ports.codexTrust ?? codexTrust;
   const untrusted: string[] = [];
   for (const directory of codexDirectories(sessionList, address)) {
@@ -77,7 +78,7 @@ export async function nameCodexSession(
   }
   try {
     const nameThread = ports.codexThreadName ?? codexThreadName;
-    return { nameStatus: await nameThread(sessionList.codexControlSocket, conversation, title) };
+    return { nameStatus: await nameThread(codexSocket(sessionList), conversation, title) };
   } catch (error) {
     return { nameStatus: "failed", nameReason: errorMessage(error) };
   }

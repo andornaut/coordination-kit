@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ARCHIVE_RECORD, writeRecords } from "../adapters/claude/testFixture.ts";
 import { connectControl } from "../adapters/codex/rpc.ts";
@@ -140,6 +140,16 @@ const ENTRY = import.meta.filename;
 const IDLE: SystemPorts = { panes: () => [], processes: () => [] };
 /** No Codex control socket, wherever the tests run. */
 const ENV = { CODEX_CONTROL_SOCKET: "/nonexistent/control.sock", PATH: process.env.PATH };
+
+/** Give the user a configuration that cannot be read, so that the launch layer fails. */
+function breakUserConfig(): void {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "status-config-")));
+  roots.push(home);
+  mkdirSync(join(home, "coordination-kit"));
+  writeFileSync(join(home, "coordination-kit", "config.json"), "{");
+  vi.stubEnv("XDG_CONFIG_HOME", home);
+  onTestFinished(() => void vi.unstubAllEnvs());
+}
 
 /** Run the command with `system` in place of the machine. */
 async function run(root: string, args: string[] = [], system = IDLE, format?: "text", env = {}) {
@@ -284,8 +294,8 @@ describe("status", () => {
   });
 
   it("knows neither the runner nor what is live when the launch layer fails", async () => {
-    const invalid = { CODEX_CONTROL_SOCKET: "relative.sock" };
-    const { code, out } = await run(fixture, [TECH_ADDRESS], IDLE, undefined, invalid);
+    breakUserConfig();
+    const { code, out } = await run(fixture, [TECH_ADDRESS]);
     const status = JSON.parse(out) as Status;
     expect([code, codes(status)]).toEqual([EXIT_INVALID, ["session-panes-unavailable"]]);
     expect(status).toMatchObject({
@@ -302,8 +312,8 @@ describe("status", () => {
     registerSessions(loadLayout(root), [
       { address, conversation: "00000000-0000-4000-8000-0000000000fa" },
     ]);
-    const invalid = { CODEX_CONTROL_SOCKET: "relative.sock" };
-    const { out } = await run(root, [TECH_ADDRESS], IDLE, undefined, invalid);
+    breakUserConfig();
+    const { out } = await run(root, [TECH_ADDRESS]);
     expect((JSON.parse(out) as Status).sessions).toMatchObject([
       { address: TECH_ADDRESS, lead: true },
       { address, lead: false },

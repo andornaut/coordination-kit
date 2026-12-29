@@ -12,7 +12,7 @@ import { applyClaude, inspectClaude } from "../claude/grouping.ts";
 import { codexThreadGroup, codexThreadGrouping } from "../codex/grouping.ts";
 import { missingTmuxServer } from "../panes/tmux.ts";
 import { type Problem, problem } from "../problems.ts";
-import { sessionEntry } from "../sessionList.ts";
+import { codexSocket, sessionEntry } from "../sessionList.ts";
 import type { Group, LastRegroup, ProcessInfo, Regrouped, Session } from "../types.ts";
 import { laterCli, workspaceLayout } from "../workspace.ts";
 import type { SessionContext } from "./context.ts";
@@ -40,8 +40,8 @@ const claude: HarnessGrouping = {
 
 /** The control socket and target of a Codex session. */
 export function codexTarget({ sessionList }: SessionContext, { conversation, cwd }: Session) {
-  const { codexControlSocket: socket, root } = sessionList;
-  return { socket, target: { threadId: conversation, cwd, root } };
+  const { root } = sessionList;
+  return { socket: codexSocket(sessionList), target: { threadId: conversation, cwd, root } };
 }
 
 /** Why a thread in any state but `idle` and `systemError` keeps its directory. */
@@ -60,7 +60,6 @@ export const codexGroup = (
     : { state: "verified", directory: root };
 
 async function applyCodex(context: SessionContext, session: Session): Promise<Regrouped> {
-  const { socket, target } = codexTarget(context, session);
   const verifyBinding = async () => {
     const current = context.observe(session.name);
     if (
@@ -74,6 +73,7 @@ async function applyCodex(context: SessionContext, session: Session): Promise<Re
     }
   };
   try {
+    const { socket, target } = codexTarget(context, session);
     const group = context.ports.codexThreadGrouping ?? codexThreadGrouping;
     const status = await group(socket, target, verifyBinding);
     return {
@@ -90,8 +90,8 @@ async function applyCodex(context: SessionContext, session: Session): Promise<Re
 
 const codex: HarnessGrouping = {
   async inspect(context, session) {
-    const { socket, target } = codexTarget(context, session);
     try {
+      const { socket, target } = codexTarget(context, session);
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
       const { directory } = await read(socket, target);
       return directory === target.root

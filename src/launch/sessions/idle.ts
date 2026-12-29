@@ -76,8 +76,8 @@ async function threadReason(
   session: Session,
   loaded: boolean,
 ): Promise<string | null | undefined> {
-  const { socket, target } = codexTarget(context, session);
   try {
+    const { socket, target } = codexTarget(context, session);
     const read = context.ports.codexThreadGroup ?? codexThreadGroup;
     const { idle, unloaded = false } = await read(socket, target);
     return idle || (unloaded && !loaded) ? null : CODEX_NOT_IDLE;

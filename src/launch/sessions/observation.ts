@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
+import type { ControlSocket } from "../../adapters/shared/endpoints.ts";
 import { macDirectories, macProcesses } from "../../adapters/shared/macProcess.ts";
 import { macName, processIdentity } from "../../adapters/shared/process.ts";
 import type { SessionList } from "../coordination.ts";
@@ -38,7 +39,7 @@ function processField<T>(path: string, read: () => T): T | null | undefined {
 const harnessOf = (name: string): string | null =>
   name === "vibe-rs" ? "vibe" : ["claude", "codex", "pi"].includes(name) ? name : null;
 
-export function processes(proc: string, socket: string): ProcessInfo[] {
+export function processes(proc: string, socket: ControlSocket): ProcessInfo[] {
   const all: ProcessInfo[] = [];
   for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
     const path = `${proc}/${pid}`;
@@ -80,7 +81,7 @@ export function processes(proc: string, socket: string): ProcessInfo[] {
 }
 
 /** As processes, from the table of macOS. */
-function processesOfMac(socket: string): ProcessInfo[] {
+function processesOfMac(socket: ControlSocket): ProcessInfo[] {
   const table = macProcesses().map((found) => ({ ...found, harness: harnessOf(macName(found)) }));
   const frontends = table.filter(({ exited, harness }) => harness !== null && !exited);
   const directories = macDirectories(frontends.map(({ pid }) => pid));

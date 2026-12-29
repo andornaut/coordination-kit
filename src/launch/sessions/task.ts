@@ -16,7 +16,7 @@ import {
 } from "../../core/files/lock.ts";
 import { codexThreadArchive } from "../codex/thread.ts";
 import type { SessionEntry, SessionList } from "../coordination.ts";
-import { sessionEntry } from "../sessionList.ts";
+import { codexSocket, sessionEntry } from "../sessionList.ts";
 import type { Ports } from "../types.ts";
 import { kitCommand, workspaceLayout } from "../workspace.ts";
 import { requestContext, type SessionContext } from "./context.ts";
@@ -140,7 +140,7 @@ export async function removeFinished(
   if (harness === "codex") {
     try {
       const archive = ports.codexThreadArchive ?? codexThreadArchive;
-      await archive(sessionList.codexControlSocket, conversation);
+      await archive(codexSocket(sessionList), conversation);
     } catch (error) {
       return {
         archiveReason:

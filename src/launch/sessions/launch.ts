@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { CALLER_VARIABLES, CONVERSATION_VARIABLES } from "../../adapters/shared/caller.ts";
+import type { ControlSocket } from "../../adapters/shared/endpoints.ts";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, type SessionIdentity, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
@@ -169,13 +170,14 @@ function prepareCodexPaneHook(
 }
 
 /** The shell command that a pane runs for SESSION. */
-function launchCommand(session: Session, socket: string, root: string): string {
+function launchCommand(session: Session, socket: ControlSocket, root: string): string {
+  const control = typeof socket === "string" ? [`CODEX_CONTROL_SOCKET=${socket}`] : [];
   const launchEnv = [
     // The tmux server can have the environment of the session that started it.
     ...CALLER_VARIABLES.flatMap((name) => ["-u", name]),
     ...{
-      claude: [`CODEX_CONTROL_SOCKET=${socket}`],
-      codex: [`CODEX_CONTROL_SOCKET=${socket}`],
+      claude: control,
+      codex: control,
       vibe: [
         `COORDINATION_KIT_WORKSPACE=${root}`,
         `${CONVERSATION_VARIABLES.vibe}=${session.conversation}`,
@@ -254,7 +256,7 @@ function openWindow(session: Session, tmux: Tmux, command: string): string {
 
 export function launchSession(
   planned: Session,
-  socket: string,
+  socket: ControlSocket,
   tmux: Tmux,
   hook: PaneHook,
 ): Session {

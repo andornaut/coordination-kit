@@ -20,7 +20,7 @@ import { viewEditor } from "../pi/editor.ts";
 import { piRoam } from "../pi/roam.ts";
 import { type Problem, problem, restartCommand } from "../problems.ts";
 import type { Report } from "../report.ts";
-import { roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
+import { codexSocket, roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
 import { isArchived, startableSessions } from "./archived.ts";
 import { requestContext, type SessionContext } from "./context.ts";
@@ -308,7 +308,7 @@ class Stopper {
     const { ports, sessionList } = this.#context;
     try {
       const interrupt = ports.codexInterrupt ?? interruptCodexTurn;
-      return (await interrupt(sessionList.codexControlSocket, conversation))
+      return (await interrupt(codexSocket(sessionList), conversation))
         ? { ...stopped, interrupted: true }
         : stopped;
     } catch (error) {
