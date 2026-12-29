@@ -8,8 +8,9 @@ import type { Frontend } from "../adapters/shared/process.ts";
 import { resolveTargetList, splitAddress } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { projectInstructions, roleInstructions } from "../core/configuration/instructions.ts";
-import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
+import { type Layout, layoutPaths, roleAddresses } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
+import { earlierRootsOf } from "../launch/index.ts";
 import { workingDirectory } from "../registry/roleDirectory.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { isLead, sessionBase, sessionsAt, withOneOffs } from "../registry/sessions.ts";
@@ -18,6 +19,7 @@ import { listProjects, projectCheckout } from "../work/projects.ts";
 import { HARNESS_OPTIONS, harnessName, text } from "./args.ts";
 import { sessionListText } from "./sessionText.ts";
 import { storeVerb } from "./store/context.ts";
+import { arrivingFrom } from "./workspaceMove.ts";
 
 interface ListedSession {
   readonly name: string;
@@ -60,6 +62,11 @@ export interface RoleEntry {
 
 export interface SessionList {
   readonly schema: 3;
+  /**
+   * The folders that the workspace moved away from. One that is a workspace again is left out, but not
+   * while the move from there is unfinished.
+   */
+  readonly earlierRoots: readonly string[];
   readonly revision: number;
   readonly workspace: string;
   readonly stateDir: string;
@@ -161,6 +168,9 @@ export function sessionList(
   const listed = new Set(roles.map(({ project }) => project));
   return {
     codexControlSocket: typeof socket === "string" ? socket : null,
+    earlierRoots: earlierRootsOf(root).filter(
+      (left) => !existsSync(layoutPaths(left).configFile) || arrivingFrom(root) === left,
+    ),
     projects: Object.keys(projects)
       .filter((project) => (addresses.length === 0 && harness === undefined) || listed.has(project))
       .sort()

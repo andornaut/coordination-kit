@@ -51,7 +51,10 @@ it("prints every field that interface 6 covers", async () => {
     interface: manifest.coordinationKitInterface,
   });
   expect(manifest.coordinationKitInterface).toBe(6);
-  await covers(["session", "list"], ["workspace", "projects[].project", "projects[].path"]);
+  await covers(
+    ["session", "list"],
+    ["workspace", "earlierRoots", "projects[].project", "projects[].path"],
+  );
 
   // The sender is no project of the workspace, and PROJECT reaches the default role.
   writeFileSync(join(ws.coordinator, "body.md"), "Start.\n");

@@ -46,6 +46,10 @@ export function earlierRoots(stateDir: string): string[] {
   return Array.isArray(roots) ? roots.filter((root) => typeof root === "string") : [];
 }
 
+/** The folders that the workspace at ROOT moved away from. */
+export const earlierRootsOf = (root: string): string[] =>
+  earlierRoots(workspaceLayout({ root }).stateDir);
+
 /**
  * Record that the workspace, now at ROOT, was at EARLIER, where Codex keeps its conversations until
  * their next start.

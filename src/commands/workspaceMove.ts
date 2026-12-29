@@ -41,6 +41,7 @@ import {
 } from "../core/configuration/layout.ts";
 import { foreignPart, foreignPath } from "../core/configuration/owner.ts";
 import { linkFile, repositoryTop, workspaceOf } from "../core/configuration/workspaceLink.ts";
+import { errorMessage } from "../core/errors.ts";
 import {
   fsyncDirectory,
   isTempOf,
@@ -51,7 +52,14 @@ import {
 } from "../core/files/durable.ts";
 import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
 import { isRecord } from "../core/validate.ts";
-import { recordEarlierRoot, whileReplaceable } from "../launch/index.ts";
+import {
+  type DeliveryMove,
+  type LaunchProblem,
+  LaunchRefusal,
+  moveDelivery,
+  recordEarlierRoot,
+  whileReplaceable,
+} from "../launch/index.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import { READ_ONLY_CLOCK, Store, storePath, workspaceMoveFile } from "../store/db.ts";
@@ -63,7 +71,14 @@ import { configText, exists, withUnchangedConfig } from "./configEdit.ts";
 import { blocked, interruptedMove, realPath } from "./move.ts";
 import { workspaceMoveText } from "./sessionText.ts";
 import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./setup/checkouts.ts";
-import { type InitPorts, isKitCheckout, lastingEntry, npmInstall, pinningOf } from "./setup/pin.ts";
+import {
+  type InitPorts,
+  isKitCheckout,
+  lastingEntry,
+  namesDeliveryKit,
+  npmInstall,
+  pinningOf,
+} from "./setup/pin.ts";
 import { assertIgnored, projectCheckout } from "./setup/scaffold.ts";
 import { storeVerb } from "./store/context.ts";
 
@@ -78,6 +93,8 @@ interface Plan {
   readonly config: Raw;
   /** The instruction files to copy. */
   readonly copies: readonly { readonly from: string; readonly to: string }[];
+  /** Whether Delivery Kit moves its own state. */
+  readonly delivery: boolean;
   /** The version of the kit installed at `to`, or null when the workspace pins none. */
   readonly kit: string | null;
   /** The folder in the old state folder that keeps the old state. */
@@ -108,8 +125,12 @@ export interface WorkspaceMoveOutput {
   readonly retired: string;
   /** The lines that the new folder's .gitignore lacks. */
   readonly ignore: readonly string[];
-  /** Whether the workspace runs Delivery Kit, whose state stays. */
+  /** Whether the workspace manages the delivery runner. */
   readonly delivery: boolean;
+  /** Where the state of Delivery Kit is now: at the new folder, still at the old one, or null without any. */
+  readonly deliveryState: "moved" | "stayed" | null;
+  /** The warnings of Delivery Kit about the move. */
+  readonly warnings: readonly LaunchProblem[];
   /** The changed files that Git tracks, without the removed configuration. */
   readonly commit: readonly string[];
   readonly next: readonly string[];
@@ -119,6 +140,8 @@ export interface WorkspaceMoveOutput {
 const stateDirectory = (root: string): string => join(root, STATE_DIR_NAME);
 /** The copy in progress. Until the switch it is worth nothing, and each run starts it again. */
 const arriving = (root: string): string => join(stateDirectory(root), "arriving");
+/** The state folder of Delivery Kit in a workspace root. */
+const DELIVERY_STATE = ".delivery-kit";
 /** What names the old root in the new folder, from the first change until the last. */
 const arrivalFile = (root: string): string => join(stateDirectory(root), "workspace-arriving.json");
 
@@ -151,7 +174,7 @@ function planOf(root: string): Plan | undefined {
  * The old root of the workspace that a move is bringing to `root`, or null. The file of a move whose very last
  * step was interrupted counts as none: once `root` has its configuration, only a plan makes a move pending.
  */
-function arrivingFrom(root: string): string | null {
+export function arrivingFrom(root: string): string | null {
   const arrival = readJsonIfExists(arrivalFile(root)) as { readonly from: string } | undefined;
   const pending =
     arrival !== undefined &&
@@ -179,7 +202,10 @@ export function movedTo(folder: string): string | null {
   }
 }
 
-/** Refuse `store prune` until the move to `root` ends, because a rerun looks for the event that the store had. */
+/**
+ * Refuse until the move to `root` ends. A rerun looks for the event that the store had, which `store prune`
+ * could remove, and needs stopped sessions and no state of a delivery runner that started there.
+ */
 export function refuseArriving(root: string): void {
   if (arrivingFrom(realpathSync(root)) !== null) {
     throw new ReasonedStoreError(
@@ -463,6 +489,26 @@ function checkCopy(from: string, { head, registry, to }: Plan): void {
   }
 }
 
+/** Have the Delivery Kit installed at `to` move its state there. A failure leaves the move pending. */
+function finishDelivery(env: NodeJS.ProcessEnv, from: string, to: string): DeliveryMove {
+  let cause: string;
+  try {
+    const moved = moveDelivery(env, { at: to, from, to }, false);
+    if (moved !== null) {
+      return moved;
+    }
+    cause = `the one installed in ${to} lacks the command workspace move`;
+  } catch (error) {
+    cause = `${errorMessage(error)}${error instanceof LaunchRefusal ? ` (${error.code})` : ""}`;
+  }
+  throw new ReasonedStoreError(
+    "move-pending",
+    reasonLine(
+      `settle why Delivery Kit did not move its state, then repeat workspace move ${to}: ${cause}`,
+    ),
+  );
+}
+
 /** The steps after the switch, each of which a rerun may find done. */
 function finish(
   context: MoveContext,
@@ -501,8 +547,14 @@ function finish(
   // The projects can have changed there since the plan.
   const { config } = loadLayout(to);
   const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: to }, from);
-  checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to)));
+  const delivers = namesDeliveryKit(to);
+  // The second is there while Delivery Kit copies from another filesystem.
+  const kitFolders = delivers ? [`${DELIVERY_STATE}/`, ".arriving-delivery-kit/"] : [];
+  checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to, kitFolders)));
   wrote("links");
+  // Its command asks this kit about the workspace at `to`, which waits for none of the locks held here.
+  const delivery = plan.delivery ? finishDelivery(context.env, from, to) : null;
+  wrote("delivery");
 
   const retired = join(old.varDir, plan.retired);
   const state = stateDirectory(retired);
@@ -521,7 +573,8 @@ function finish(
     fsyncDirectory(from);
   }
   wrote("old configuration");
-  // Not earlier: until here two known workspaces would have the same projects.
+  // Not earlier: until here two known workspaces have the same projects. A command at `to`, as Delivery Kit
+  // runs one, can have recorded it already.
   rememberWorkspace(to);
   rmSync(workspaceMoveFile(old), { force: true });
   rmSync(arrivalFile(to), { force: true });
@@ -540,8 +593,17 @@ function finish(
     coordinator: coordinatorProject({ config }),
     copied: copies.map((copy) => copy.to),
     delivery: config.launch.delivery?.managed === true,
+    deliveryState: exists(join(from, DELIVERY_STATE))
+      ? "stayed"
+      : delivery?.moved === true ||
+          (resumed && delivery !== null && exists(join(to, DELIVERY_STATE)))
+        ? "moved"
+        : null,
     from,
-    ignore: missingLines(git, to, kit !== null),
+    ignore: missingLines(git, to, [
+      ...ignoredFolders(kit !== null),
+      ...(delivers ? [`${DELIVERY_STATE}/`] : []),
+    ]),
     kit,
     next: [command(entry, to, "check"), command(entry, to, "session start")],
     project: project[0] ?? null,
@@ -550,6 +612,7 @@ function finish(
     retired,
     schema: 1,
     unavailable: unavailable.map((each) => each.project),
+    warnings: delivery?.warnings ?? [],
     workspace: to,
   };
 }
@@ -559,9 +622,9 @@ const ignoredFolders = (installs: boolean) => [
   ...(installs ? ["node_modules/"] : []),
 ];
 
-/** The lines that .gitignore at `root` lacks, whether or not the clone's own exclude file has them. */
-const missingLines = (git: GitRunner, root: string, installs: boolean): string[] =>
-  ignoredFolders(installs)
+/** The lines for `folders` that .gitignore at `root` lacks, whether or not the exclude file has them. */
+const missingLines = (git: GitRunner, root: string, folders: readonly string[]): string[] =>
+  folders
     .filter(
       (name) =>
         !isIgnored(git, root, name) ||
@@ -635,6 +698,8 @@ export async function moveWorkspace(
     whileReplaceable({ env, ...ports.launch }, from, operation);
   await checkIdle(context);
   whileStopped(planned);
+  const delivery =
+    namesDeliveryKit(from) && moveDelivery(env, { at: from, from, to }, true) !== null;
 
   // The old workspace works on while npm installs, so what can refuse is checked again after it.
   const isProject = workspaceCheckouts(git, layout).checkouts.some(({ folder }) => folder === to);
@@ -668,6 +733,7 @@ export async function moveWorkspace(
             const plan: Plan = {
               config,
               copies,
+              delivery,
               head: store.head(),
               kit,
               registry: exists(layout.registryFile),

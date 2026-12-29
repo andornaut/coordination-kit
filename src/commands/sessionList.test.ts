@@ -105,6 +105,7 @@ describe("session list", () => {
     expect(Object.keys(result.json)).toEqual([
       "schema",
       "codexControlSocket",
+      "earlierRoots",
       "projects",
       "revision",
       "roles",

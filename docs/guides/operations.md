@@ -98,11 +98,14 @@ of its own. The old folder stays and becomes an ordinary project when it was one
 2. To move into the checkout of Coordination Kit, set [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) first.
 3. Run `coordination-kit workspace move PATH`. When it stops part way, run it again.
 4. Commit what it prints, in the repositories of both folders, and add the lines that it names to `.gitignore`.
-5. With Delivery Kit, whose state stays in the old folder: before its runner starts in the new one, run
-   `delivery-kit delivery pause PROJECT --reason TEXT` there for each project that was paused. Without its record a project
-   delivers as `enabled` in its `delivery-kit.json` says, which is `true` by default. Pending deployments, CI watches and
-   unsent notices are not taken up again, so let them finish before the move. A runner that you start yourself needs its
-   `--notify` addresses again, and one that systemd or launchd runs needs its service set up for the new path.
+5. Delivery Kit takes its own state along. Do what its warnings say: a runner that systemd or launchd runs needs its
+   service set up for the new path. A runner that you start yourself needs its `--notify` addresses again.
+
+   When the result says that the state stayed, the installed Delivery Kit is too old. Before its runner starts in the new
+   folder, upgrade both kits there and run `delivery-kit workspace move NEW --workspace OLD`. Or run
+   `delivery-kit delivery pause PROJECT --reason TEXT` there for each project that was paused, which otherwise delivers as
+   its `delivery-kit.json` says. Pending deployments, CI watches and unsent notices are then not taken up again.
+
 6. In the new folder, run `check` and `session start`. The names of the tmux sessions follow the new folder, such as
    `claude-NEW`, unless [`tmuxSessionSuffix`](../reference/configuration.md#launch) is set.
 

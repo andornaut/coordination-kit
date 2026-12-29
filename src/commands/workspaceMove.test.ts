@@ -28,6 +28,7 @@ import { Store } from "../store/db.ts";
 import { type ReasonedStoreError, StoreError } from "../store/types.ts";
 import { type CliRun, runCli } from "../testCli.ts";
 import { moveProjects } from "./move.ts";
+import { workspaceMoveText } from "./sessionText.ts";
 import type { InitPorts } from "./setup/pin.ts";
 import { moveWorkspace } from "./workspaceMove.ts";
 
@@ -198,6 +199,7 @@ const STEPS = [
   "state",
   "configuration",
   "links",
+  "delivery",
   "old state",
   "old configuration",
 ] as const;
@@ -471,6 +473,8 @@ it("moves to a new folder and back, and keeps each old state readable", async ()
   await ok(at(kit)("msg", "send", "--to", "ops", "--body", "Sent there."));
   await move(to, old);
   await expectWhole(old, fixture);
+  // The old root is a workspace again.
+  expect((await ok(at(old)("session", "list"))).earlierRoots).toEqual([to]);
   expect(JSON.stringify(await ok(at(old, OPS)("msg", "list", "--peek")))).toContain("Sent there.");
   expect(loadLayout(old).config.projects).toMatchObject({
     kit: { path: "../kit" },
@@ -521,7 +525,7 @@ it("moves to a project and installs the kits that the old folder pins", async ()
   const install = vi.fn(installKit);
   const moved = await move(old, shop, { ports: { ...PORTS, install } });
   expect(install.mock.calls.map(([root]) => root)).toEqual([shop]);
-  expect(moved).toMatchObject({ ignore: [], kit: "9.8.7" });
+  expect(moved).toMatchObject({ ignore: ["/.delivery-kit/"], kit: "9.8.7" });
   expect(moved.commit).toContain(join(shop, "package-lock.json"));
   expect(JSON.parse(readFileSync(join(shop, "package.json"), "utf8"))).toEqual({
     dependencies: { left: "1.0.0" },
@@ -583,6 +587,109 @@ it("leaves the old workspace as it was when the kit cannot be installed", async 
   expect(await refusal(move(old, to))).toContain("has files and is no project of the workspace");
   rmSync(join(to, "notes.md"));
   expect((await move(old, to, { ports: { ...PORTS, install: installKit } })).kit).toBe("9.8.7");
+});
+
+/** The CLI of a Delivery Kit that knows `workspace move`, without its question to this kit. */
+const DELIVERY = `
+const { existsSync, renameSync } = require("node:fs");
+const [to, , from, dryRun] = process.argv.slice(6);
+const [state, target] = [from, to].map((root) => root + "/.delivery-kit");
+const moved = existsSync(state);
+if (moved && existsSync(target)) {
+  console.error(JSON.stringify({ error: "state-conflict", reason: target + " has other contents" }));
+  process.exit(3);
+}
+if (moved && dryRun === undefined) renameSync(state, target);
+const warnings = [{ code: "service-old-path", message: "Disable the old service." }];
+console.log(JSON.stringify({ schema: 1, from, workspace: to, moved, dryRun: dryRun !== undefined, warnings }));
+`;
+const OLDER = 'console.error("unknown command workspace");\nprocess.exitCode = 2;\n';
+
+/** The workspace of `workspace()` with a paused project in the Delivery Kit whose CLI is `cli`. */
+async function delivering(cli = DELIVERY) {
+  const fixture = await workspace();
+  const { base, old } = fixture;
+  const name = "@andornaut/delivery-kit";
+  writeFixtureJson(join(old, "package.json"), {
+    devDependencies: { [KIT]: ARCHIVE, [name]: "0.37.1" },
+  });
+  const install = (root: string) => {
+    installKit(root);
+    const copy = join(root, "node_modules", name);
+    write(join(copy, "cli.js"), cli);
+    writeFixtureJson(join(copy, "package.json"), {
+      bin: { "delivery-kit": "cli.js" },
+      name,
+      version: "0.37.1",
+    });
+  };
+  install(old);
+  write(join(old, ".delivery-kit/paused.json"), "{}\n");
+  const ports = { ...PORTS, install };
+  return { ...fixture, ports, to: join(base, "new") };
+}
+const paused = (root: string) => existsSync(join(root, ".delivery-kit/paused.json"));
+
+it.each(["links", "delivery"] as const)(
+  "takes the state of Delivery Kit along when the move stopped after the step %s",
+  async (stopped) => {
+    const { old, ports, to } = await delivering();
+    await interrupted(old, to, stopped, ports);
+    expect([paused(old), paused(to)]).toEqual([stopped === "links", stopped !== "links"]);
+    expect(await move(old, to, { ports })).toMatchObject({
+      deliveryState: "moved",
+      ignore: ["/.coordination-kit/", "/node_modules/", "/.delivery-kit/"],
+      resumed: true,
+      warnings: [{ code: "service-old-path", message: "Disable the old service." }],
+    });
+    expect([paused(old), paused(to)]).toEqual([false, true]);
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: to, encoding: "utf8" })).toBe(
+      "?? coordination-kit.json\n?? docs/\n?? package.json\n",
+    );
+  },
+);
+
+it("refuses before the first change what Delivery Kit refuses", async () => {
+  const { base, old, ports, shop } = await delivering();
+  write(join(shop, ".delivery-kit/other.json"), "{}\n");
+  const before = files(base);
+  await expect(move(old, shop, { ports })).rejects.toMatchObject({
+    code: "state-conflict",
+    message: `${shop}/.delivery-kit has other contents`,
+  });
+  expect(files(base)).toEqual(before);
+});
+
+it("stays unfinished until Delivery Kit has moved its state", async () => {
+  const { old, ports, to } = await delivering();
+  const conflict = join(to, ".delivery-kit/other.json");
+  const failed = move(old, to, {
+    ports,
+    wrote: (step) => {
+      if (step === "links") {
+        write(conflict, "{}\n");
+      }
+    },
+  });
+  const reason = await refusal(failed);
+  expect(reason).toContain(`then repeat workspace move ${to}: `);
+  expect(reason).toMatch(/^move-pending: .* \(state-conflict\)$/u);
+  expect(existsSync(join(old, "coordination-kit.json"))).toBe(true);
+  // Its runner would make other state there.
+  expect((await at(to)("session", "start")).err).toContain("move-pending");
+  rmSync(dirname(conflict), { recursive: true });
+  expect((await move(old, to, { ports })).deliveryState).toBe("moved");
+  expect(paused(to)).toBe(true);
+});
+
+it("leaves the state of a Delivery Kit that does not know the command, and says so", async () => {
+  const { old, ports, to } = await delivering(OLDER);
+  const moved = await move(old, to, { ports });
+  expect(moved).toMatchObject({ deliveryState: "stayed", warnings: [] });
+  expect(paused(old)).toBe(true);
+  const text = workspaceMoveText(moved);
+  expect(text).toContain(`stays in ${old}/.delivery-kit`);
+  expect(text).toContain(`delivery-kit workspace move ${to} --workspace ${old}`);
 });
 
 it("copies no state to a folder whose .gitignore takes it back into Git", async () => {

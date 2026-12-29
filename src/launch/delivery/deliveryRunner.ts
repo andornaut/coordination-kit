@@ -7,6 +7,7 @@ import { errorMessage } from "../../core/errors.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
 import type { RoleEntry, SessionList } from "../coordination.ts";
 import { normaliseProblems, type Problem, problem } from "../problems.ts";
+import { Refusal } from "../refusal.ts";
 import type { DkPort, Env, ProcessResult, SystemPorts, WorkspaceSettings } from "../types.ts";
 import { deliveryCli, installedCli } from "./installedKits.ts";
 import { kitRefusal, processFailure, runKit, runKitAsync } from "./kitProcess.ts";
@@ -85,6 +86,7 @@ const rootFlag = "--workspace";
  */
 const dkCommand = {
   check: (root: string) => ["check", rootFlag, root],
+  move: (from: string, to: string) => ["workspace", "move", to, rootFlag, from],
   start: (root: string, notify: string[]) => [
     "runner",
     "start",
@@ -98,7 +100,7 @@ const dkCommand = {
 
 /** The command words of Delivery Kit ARGS, such as `check` or `runner stop`. */
 const commandName = (args: string[]) =>
-  (args[0] === "runner" ? args.slice(0, 2) : args.slice(0, 1)).join(" ");
+  args.slice(0, args[0] === "runner" || args[0] === "workspace" ? 2 : 1).join(" ");
 
 /**
  * A `delivery-kit check` report with every problem and warning: the root's, then each project's
@@ -212,7 +214,7 @@ function startReceiptPid(receipt: unknown): number | null {
 
 // Delivery Kit's refusal exit. `runner start` refuses with runner-active when a root runner
 // holds the root's lock.
-const startRefused = 3;
+const refusedExit = 3;
 
 /**
  * Run `delivery-kit runner start` and return the PID of its exact startup receipt. Throws when
@@ -221,7 +223,7 @@ const startRefused = 3;
 function startRunner(ports: { dk: DkPort }, root: string, notify: string[], env: Env): number {
   const args = dkCommand.start(root, notify);
   const result = ports.dk(args, env);
-  if (!result.error && result.status === startRefused) {
+  if (!result.error && result.status === refusedExit) {
     const refused = kitRefusal(result);
     const detail = refused?.reason ?? processFailure(result);
     throw new Error(
@@ -267,6 +269,42 @@ function currentRunnerPid(status: RunnerStatus): number | null {
 export function workspaceDk(root: string, timeout = 300000): DkPort {
   return (args, env) =>
     runKit(installedCli(root, deliveryCli), ["--format", "json", ...args], env, timeout);
+}
+
+/** What `workspace move` of Delivery Kit reports. */
+export interface DeliveryMove {
+  /** Whether this call moved the state of Delivery Kit, or would without `dryRun`. */
+  readonly moved: boolean;
+  readonly warnings: readonly Problem[];
+}
+
+/**
+ * Have the Delivery Kit installed at the workspace root AT move its state from FROM to TO. Returns null when
+ * none is installed there or it does not know the command. Its refusal is thrown with its own code.
+ */
+export function moveDelivery(
+  base: Env,
+  { at, from, to }: { readonly at: string; readonly from: string; readonly to: string },
+  dryRun: boolean,
+): DeliveryMove | null {
+  if (!("cli" in installedCli(at, deliveryCli))) {
+    return null;
+  }
+  const args = [...dkCommand.move(from, to), ...(dryRun ? ["--dry-run"] : [])];
+  const result = workspaceDk(at)(args, runnerEnv(base));
+  if (result.status === 2) {
+    return null;
+  }
+  const refused = result.status === refusedExit ? kitRefusal(result) : null;
+  if (refused !== null) {
+    throw new Refusal(refused.error, refused.reason ?? "Delivery Kit gave no reason");
+  }
+  const report = parseDkResult(args, result);
+  const warnings = isRecord(report) ? normaliseProblems(report.warnings) : null;
+  if (!isRecord(report) || typeof report.moved !== "boolean" || warnings === null) {
+    throw new Error("delivery-kit workspace move printed an unexpected report");
+  }
+  return { moved: report.moved, warnings };
 }
 
 /** The problems of the runner and the projects in the report that a failed RESULT printed. */

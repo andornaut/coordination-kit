@@ -42,6 +42,7 @@ import type { SessionLookup } from "../sessionLookup.ts";
 import { leadText } from "../sessionText.ts";
 import { storeContext } from "../store/context.ts";
 import { workRef } from "../workContext.ts";
+import { refuseArriving } from "../workspaceMove.ts";
 import { launchPorts } from "./coordination.ts";
 import { endingItems } from "./itemEnd.ts";
 import {
@@ -193,8 +194,9 @@ export function sessionCommands(system: SystemPorts = {}) {
       ["[ADDRESS...]"],
       ({ ok }) => (ok ? undefined : "problems"),
     );
-  /** Refuse to start sessions whose addresses name roles of two workspaces. */
+  /** Refuse to start sessions whose addresses name roles of two workspaces, or before a move there ends. */
   const refuseShared = (root: string, addresses: readonly string[]) => {
+    refuseArriving(root);
     const { projects } = loadLayout(root).config;
     const named = addresses.map((address) => address.split("/")[0]!);
     refuseTakenProjects(

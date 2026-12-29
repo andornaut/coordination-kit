@@ -106,10 +106,13 @@ function namedPackages(root: string): Json {
   };
 }
 
+/** Whether the package.json at `root` names Delivery Kit. */
+export const namesDeliveryKit = (root: string): boolean =>
+  namedPackages(root)[DELIVERY_KIT] !== undefined;
+
 /** Whether the package.json at `root` names Delivery Kit, or its node_modules has it. */
 const hasDeliveryKit = (root: string): boolean =>
-  namedPackages(root)[DELIVERY_KIT] !== undefined ||
-  existsSync(join(root, "node_modules", DELIVERY_KIT));
+  namesDeliveryKit(root) || existsSync(join(root, "node_modules", DELIVERY_KIT));
 
 /**
  * Whether the package.json at `root` names the kit although the root uses the user's command. Delivery Kit

@@ -158,8 +158,9 @@ export function moveText(result: MoveOutput, find: SessionLookup): string {
 }
 
 export function workspaceMoveText(result: WorkspaceMoveOutput): string {
-  const { commit, coordinator, copied, delivery, from, ignore, kit } = result;
-  const { next, project, removedConfig, resumed, retired, unavailable, workspace } = result;
+  const { commit, coordinator, copied, deliveryState, from, ignore, kit } = result;
+  const { next, project, removedConfig, resumed, retired, unavailable, warnings, workspace } =
+    result;
   return textOf([
     `${resumed ? "Finished moving" : "Moved"} the workspace from ${from} to ${workspace}`,
     ...(kit === null ? [] : [`Installed coordination-kit ${kit}`]),
@@ -172,9 +173,16 @@ export function workspaceMoveText(result: WorkspaceMoveOutput): string {
           `${project} stays the coordinator: project remove refuses it until coordinator names another project`,
         ]),
     `The old state is in ${retired}: delete it when you no longer want it`,
-    ...(delivery
-      ? [`Delivery Kit keeps its own state in ${from}: bring it over before you start sessions`]
+    ...(deliveryState === "moved" ? ["Delivery Kit moved its state"] : []),
+    ...(deliveryState === "stayed"
+      ? [
+          `Delivery Kit did not move its state, which stays in ${from}/.delivery-kit:`,
+          "  a paused project can deliver again, and pending deployments and notices are not taken up.",
+          "  Before you start sessions, pause those projects again, or upgrade both kits and run",
+          `  delivery-kit workspace move ${workspace} --workspace ${from}`,
+        ]
       : []),
+    ...warnings.map(({ message }) => `Warning of Delivery Kit: ${message}`),
     ...(ignore.length === 0 ? [] : [`Add ${ignore.join(" and ")} to ${workspace}/.gitignore`]),
     ...nextSteps([...commit, `the removal of ${removedConfig}`], next),
   ]);

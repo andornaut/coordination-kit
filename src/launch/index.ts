@@ -2,12 +2,14 @@
 export { checkSessions } from "./check.ts";
 export { runObserve } from "./codex/observe.ts";
 export type { Coordination, ItemStart, SessionEntry, SessionList } from "./coordination.ts";
+export { type DeliveryMove, moveDelivery } from "./delivery/deliveryRunner.ts";
 export { deliveryKitProblem } from "./delivery/installedKits.ts";
 export { configuredModel, followCleared } from "./instructions/cleared.ts";
 export { piRoamRuns, placePiRoam } from "./pi/roam.ts";
+export type { Problem as LaunchProblem } from "./problems.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
 export { causeText, type Report as LaunchReport } from "./report.ts";
-export { recordEarlierRoot } from "./sessions/grouping.ts";
+export { earlierRootsOf, recordEarlierRoot } from "./sessions/grouping.ts";
 export { runInstruct } from "./sessions/instruct.ts";
 export { runRegroup } from "./sessions/regroup.ts";
 export { runRestart } from "./sessions/restart.ts";

@@ -313,6 +313,8 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   `{"schema", "error", "reason", "workspace"}` for one without. Of each report Delivery Kit reads `workspace`,
   `projects[].project`, `projects[].path` and `roles[].address`. The refusal `workspace-required` has
   `workspaces`, a list of folders.
+- `session list` also prints `earlierRoots`, new after 0.50.0: the folders that the workspace moved away from.
+  `delivery-kit workspace move` takes state only from one of them.
 - [`msg send --from SENDER --to ADDRESS --key KEY --body-file FILE --format json [--fyi]`](#msg-send) prints
   `duplicate`. The same key from the same sender is stored once; a key may hold letters, digits, `.`, `_`,
   `:` and `-` ([message keys](messages.md#message-keys)). `SENDER` may be a name such as `delivery-kit` that
@@ -470,8 +472,11 @@ project. Stop every session first with `session stop --all`, and run it from a p
   `retired-*` folders. Locks are made again. The next `session start` writes the launch files again with the new paths.
 - The old state goes to `OLD/.coordination-kit/retired-TIME/` with the old configuration. `--workspace` with that folder and
   `msg history` reads it. Delete it when you no longer want it.
-- `.delivery-kit/` and other tools' folders stay, so Delivery Kit starts at PATH without its records: a paused project can
-  deliver again. See [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder).
+- When `package.json` names Delivery Kit, its own `workspace move` takes `.delivery-kit/` along. It is asked before the first
+  change, and what it refuses then refuses the move with its code. When it fails later, the move stays unfinished with
+  `move-pending`: settle the reason and repeat the command. An installed Delivery Kit without that command leaves
+  `.delivery-kit/` in the old folder, and the result says what to do; see
+  [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder). Other tools' folders stay.
 
 It commits nothing, and prints what to commit and which lines `.gitignore` at PATH lacks. Until they are there, the
 `.git/info/exclude` of that clone has them.
@@ -480,12 +485,15 @@ The old workspace works unchanged until PATH has a verified copy of the state. A
 when repeated, from the old root or the checkout of any project. From that copy on, the old store refuses each write with
 `move-pending` until then.
 
-A repeat needs stopped sessions too. It touches the old state only when PATH still has the whole store and the registry,
+A repeat needs stopped sessions too, so `session start` and `session restart` at PATH are refused with `move-pending`
+until the move ends. It touches the old state only when PATH still has the whole store and the registry,
 else it is refused with `move-blocked`: copy `coordination/` and `registry.json` there again from the old state folder.
 
 The JSON is `{schema, from,
-workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, commit, next,
-resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null.
+workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, deliveryState, warnings, commit, next,
+resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null. `delivery`
+says whether the workspace manages the delivery runner. `deliveryState` is `moved` or `stayed`, or null without state of
+Delivery Kit, and `warnings` has its warnings, `[{code, message, path?}]`.
 
 | Refusal                            | Meaning                                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -915,7 +923,7 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
 ([kit state](configuration.md#kit-state)).
 
 ```text
-{schema: 3, workspace, revision, stateDir, codexControlSocket,
+{schema: 3, workspace, earlierRoots, revision, stateDir, codexControlSocket,
  projects:  [{project, path, branch, short, name, instructions}],
  roles: [{address, project, short, role, default, base, cwd, codexNativeCwd, claudeLaunchCwd,
           instructions,
@@ -923,6 +931,8 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
                       frontend}]}]}
 ```
 
+- `earlierRoots` lists the folders that the workspace [moved away from](#workspace-move). One that is a workspace again is
+  left out, except the old folder of a move that is unfinished.
 - `role` is null for a project's only role. `base` is the title of its sessions. `sessions` has
   the lead first; it is empty for a role without sessions.
 - `short` and `name` are the project's configured
