@@ -49,9 +49,9 @@ With `"kit": "pinned"`, or without the key, a workspace runs the copy in the roo
 - The kit looks for the command in [`searchPath`](#user-configuration), on `PATH` and in the usual folders of
   [commands](../guides/getting-started.md#prerequisites), and skips `node_modules/.bin`. It takes the first one, which has to be
   a link to the package, as npm makes it. Any other copy that is called hands over to it.
-- What the kit writes for later names the command: instructions, printed commands and wakes as `coordination-kit`, and hooks
-  by the path of its link. So the shells of agents need the command on their `PATH`. The connector of a Claude session is
-  a file of the package, which npm replaces in place.
+- What the kit writes for later, such as instructions, printed commands, wakes and hooks, names the command by the path of
+  its link, so the shells of agents do not need it on their `PATH`. The connector of a Claude session is a file of the
+  package, which npm replaces in place.
 - Without the command, every command in the workspace exits 1 and prints the `npm install --global` line for the
   version that was called, and so does the `init` of a release that is newer than the command. When the command cannot read the
   configuration or the registry, the refusal adds that the command can be too old, where the newest release is and how to

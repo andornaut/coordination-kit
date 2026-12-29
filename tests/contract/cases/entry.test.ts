@@ -263,7 +263,7 @@ describe("pinned entry", () => {
     const command = join(bin, "coordination-kit");
     const initialized = await run(root, env, ["init"], command);
     expect(initialized.code, initialized.stderr).toBe(0);
-    expect(initialized.stdout).toContain(` coordination-kit --workspace ${root} check\n`);
+    expect(initialized.stdout).toContain(` ${command} --workspace ${root} check\n`);
     expect(readFileSync(join(root, "package.json"), "utf8")).toBe(manifest);
   });
 

@@ -128,7 +128,7 @@ test("without an installed copy the connector is that of the CLI that runs now",
   );
 });
 
-test("a workspace that uses the user's command names it, and a process its file on the search path", (t) => {
+test("a workspace that uses the user's command names it by the path of its link", (t) => {
   const { root, ...layout } = emptyWorkspace(t);
   // The copy in the workspace is not used.
   installKit(root);
@@ -139,10 +139,7 @@ test("a workspace that uses the user's command names it, and a process its file 
   vi.stubEnv("PATH", root);
   t.onTestFinished(() => void vi.unstubAllEnvs());
   const ports = { entry: "/older/dist/cli.js" };
-  assert.equal(
-    kitCommand(root, ports, "msg list"),
-    `coordination-kit --workspace ${root} msg list`,
-  );
+  assert.equal(kitCommand(root, ports, "msg list"), `${command} --workspace ${root} msg list`);
   assert.equal(laterCli(root, ports), command);
   assert.equal(
     hookCommand(root, ports, "msg list"),
