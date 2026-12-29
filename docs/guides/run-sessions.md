@@ -67,7 +67,8 @@ Codex can refuse to resume a conversation that its server still has loaded, with
 task list, or when its session ended soon after `/new`. Wait 90 seconds, then run `session start` once: an earlier try
 starts the wait again.
 
-In Codex, `/new` can ask where to run and start the conversation in a new worktree. That one is not the session's:
+In Codex, `/new` can ask where to run and start the conversation in a new worktree, and `/resume` can open an earlier
+conversation. Such a one is not the session's:
 `status` says that the pane shows another conversation. `coordination-kit session restart ADDRESS --harness codex`
 returns the pane to the session's own. The other conversation stays in Codex.
 

@@ -5,6 +5,9 @@ import { isRecord } from "../../core/validate.ts";
 import { isRootRecipient, readRecipient } from "./queue.ts";
 import type { RpcClient } from "./rpc.ts";
 
+/** How long after its start a thread that has a turn can still be the one of a reset. */
+const RESET_SECONDS = 10 * 60;
+
 export async function verifyResetThread(
   client: RpcClient,
   input: {
@@ -12,6 +15,8 @@ export async function verifyResetThread(
     readonly thread: string;
     readonly cwd: string;
     readonly root: string;
+    /** The time, in milliseconds. */
+    readonly now: number;
   },
 ): Promise<string | null> {
   const predecessor = await readRecipient(client, input.from);
@@ -31,6 +36,16 @@ export async function verifyResetThread(
   }
   if (thread.name !== null) {
     return "thread is not unnamed";
+  }
+  // `/resume` shows an older thread, which has turns, in the same way as a reset shows its new one.
+  const { createdAt, preview } = thread;
+  if (
+    typeof createdAt === "number" &&
+    typeof preview === "string" &&
+    preview !== "" &&
+    input.now / 1000 - createdAt > RESET_SECONDS
+  ) {
+    return "thread is an earlier conversation, not one that a reset just started";
   }
   if (
     (thread.cwd !== input.cwd && thread.cwd !== input.root) ||

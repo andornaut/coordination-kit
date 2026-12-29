@@ -245,6 +245,8 @@ describe("the rebind of a Codex reset", () => {
     { id: NEXT },
     { archived: true },
     { projectId: "wrong" },
+    // An earlier conversation that /resume opened.
+    { createdAt: TEST_CLOCK().getTime() / 1000 - 3600, preview: "Earlier work" },
   ])("refuses unverified native thread %j", async (change) => {
     const { layout, native, read, rebind } = setup();
     const before = readRegistry(layout);
@@ -255,6 +257,15 @@ describe("the rebind of a Codex reset", () => {
     });
     expect(readRegistry(layout)).toEqual(before);
     expect(read((store) => store.events())).toEqual([]);
+  });
+
+  it.each([
+    { createdAt: TEST_CLOCK().getTime() / 1000 - 60, preview: "Typed at once" },
+    { createdAt: TEST_CLOCK().getTime() / 1000 - 3600, preview: "" },
+  ])("rebinds to a new or unused thread %j", async (change) => {
+    const { native, rebind } = setup();
+    native(change);
+    expect((await rebind()).code).toBe(0);
   });
 
   it.each([null, PROJECT])(

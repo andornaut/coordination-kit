@@ -80,7 +80,13 @@ async function requireResetThread(
     const cwd = realpathSync(workingDirectory(root, context.layout.config, address));
     const client = await connectCodex(context, 15_000);
     try {
-      reason = await verifyResetThread(client, { cwd, from, root, thread: to });
+      reason = await verifyResetThread(client, {
+        cwd,
+        from,
+        now: context.clock().getTime(),
+        root,
+        thread: to,
+      });
     } finally {
       client.close();
     }
