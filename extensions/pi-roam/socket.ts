@@ -351,10 +351,19 @@ async function archive(request: Request, ctx: Root) {
     (await things.factsOf({ rows: [session] }, ctx))[0]?.attention === "working";
   if (await working()) {
     // A turn that only its worker's end cuts off would go on after a restore.
-    await (await ctx.get(SessionControl, { session })).stop({}, ctx);
+    let failed: Error | undefined;
+    // A worker that hangs never answers it.
+    (await ctx.get(SessionControl, { session })).stop({}, ctx).catch((error: Error) => {
+      failed = error;
+    });
     for (const end = Date.now() + STOP_MS; await working();) {
+      if (failed) {
+        throw failed;
+      }
       if (Date.now() > end) {
-        throw new Error(`session ${session} still works after a stop`);
+        throw new Error(
+          `session ${session} still works ${STOP_MS / 1000} seconds after a stop; its worker may hang`,
+        );
       }
       await sleep(100, ctx);
     }
