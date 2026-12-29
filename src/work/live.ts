@@ -255,12 +255,18 @@ async function placement(
   self: string | null = null,
 ) {
   const holder = record?.assignee ?? null;
+  // The session can have a newer conversation than the one that took the item.
+  const now =
+    holder !== null && record?.finishedAt === null
+      ? sessionNamed(at.registry, holder.session)
+      : undefined;
   return {
     assignee:
       holder === null
         ? null
         : {
             ...holder,
+            conversation: now?.conversation ?? holder.conversation,
             running:
               holder.session === self ||
               shownRunning(await sessionRunning(context, at.registry, holder.session)),

@@ -12,6 +12,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.
 import { loadLayout } from "../core/configuration/layout.ts";
 import { GitError, type GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
 import { Store, storePath } from "../store/db.ts";
 import { cancelQuestion, openQuestion } from "../store/decisions/questions.ts";
@@ -402,6 +403,38 @@ describe("work verbs on work-file items", () => {
       "work.blocked",
       "work.unblocked",
     ]);
+  });
+
+  it("shows the present conversation of the session that has an open item", async () => {
+    const fixture = kitFixture();
+    const layout = loadLayout(fixture.root);
+    const change = (mutate: Parameters<typeof updateRegistry>[3]) =>
+      updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, mutate);
+    const operator = live(fixture);
+    const item = itemOf(operator, KIT, "sk-0001");
+    const shown = async () => (await workShow(operator, item)).assignee?.conversation;
+    await workTake(live(fixture, IDS.kit), item);
+
+    const later = IDS.kit.replace(/a1$/u, "b1");
+    change((draft) => {
+      draft.sessions.find(({ name }) => name === KIT)!.conversation = later;
+    });
+    expect(await shown()).toBe(later);
+    expect(await workTake(live(fixture, later), item)).toMatchObject({
+      assignee: { conversation: later, running: true, session: KIT },
+      duplicate: true,
+    });
+    expect((await workHistoryOf(operator, item)).events.at(-1)).toMatchObject({
+      kind: "work.taken",
+      payload: { conversation: IDS.kit },
+    });
+
+    // The recorded one stays once the item is finished.
+    commit(fixture.kit, "Finish sk-0001", {
+      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    });
+    await workClose(operator, item, NO_CI);
+    expect(await shown()).toBe(IDS.kit);
   });
 
   it("closes a done item on its released commit once its CI passes", async () => {
