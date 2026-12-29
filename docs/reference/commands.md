@@ -2130,7 +2130,8 @@ that set its present `status` was made. Until [summary close](#summary-close) de
 files, every `summary start` resumes with the same ones. To drop a file from the run, remove its ID
 from `covers`; delete the index when no ID is left.
 
-- `--before` takes a date or a timestamp with a timezone and selects what closed before it.
+- `--before` takes a date or a timestamp with a timezone and selects what closed before it. A file
+  whose closing Git does not show, `closedAt` null, is selected only by `--limit`.
 - `--limit` takes a count, such as `50`, of the files that closed first.
 - One run takes at most 80 KB of work files, or one larger file, so an agent can read them all. After
   `summary close`, run the `summary start` that it prints for the rest; one commit can hold all runs.

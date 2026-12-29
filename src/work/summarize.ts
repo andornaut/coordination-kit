@@ -96,6 +96,8 @@ function closingTimes(
       "--no-textconv",
       "--no-color",
       "--dst-prefix=b/",
+      // Leaves out the folder, whose name Git may quote or end with a tab.
+      `--relative=${workDirectory(project)}/`,
       "-G^status:",
       defaultBranchRef(project),
       "--",
@@ -289,7 +291,7 @@ export async function startSummary(
   const matching =
     "count" in selection
       ? docs.slice(0, selection.count)
-      : docs.filter(({ closedAt }) => (closedAt ?? "") < selection.before);
+      : docs.filter(({ closedAt }) => closedAt !== null && closedAt < selection.before);
   const size = ({ id }: ClosedDoc) => Buffer.byteLength(files.get(id)!);
   let used = 0;
   const cut = matching.findIndex((doc) => (used += size(doc)) > MAX_RUN_BYTES);

@@ -127,6 +127,28 @@ async function start(fixture: Fixture, ...args: string[]) {
 }
 
 describe("summary start and close", () => {
+  it("finds when an item closed in a folder whose name Git decorates", async () => {
+    const fixture = liveFixture();
+    const folder = 'apps/Internal "Tools" é';
+    const file = `${folder}/${DOC("sk-0001")}`;
+    commit(fixture.kit, "Add", { [file]: workFile("sk-0001", "First", "approved") });
+    commit(fixture.kit, "Close", { [file]: workFile("sk-0001", "First", "done") });
+    const config = join(fixture.root, "coordination-kit.json");
+    const text = readFileSync(config, "utf8");
+    writeFileSync(config, text.replace(`"../${KIT}"`, JSON.stringify(`../${KIT}/${folder}`)));
+    expect(await run(fixture, "start", KIT, "--before", "2000-01-01")).toMatchObject({
+      code: EXIT_OK,
+      json: { docs: [], firstClosedAt: expect.any(String), remaining: 1 },
+    });
+  });
+
+  it("selects no file by date when Git does not show when it closed", async () => {
+    const fixture = liveFixture({ kit: { "sk-0001": workFile("sk-0001", "First", "done") } });
+    git(fixture.kit, "config", "log.showRoot", "false");
+    expect(ids((await start(fixture, "--before", "2100-01-01")).json)).toEqual([]);
+    expect(ids((await start(fixture, "--limit", "1")).json)).toEqual(["sk-0001"]);
+  });
+
   it("selects closed work files in closing order by count or date", async () => {
     const fixture = closedFixture();
     const one = await start(fixture, "--limit", "1");
