@@ -388,6 +388,22 @@ describe("summary start and close", () => {
     expect((await text(fixture, "close")).out).toContain("nothing was deleted");
   });
 
+  it("keeps the repository URLs in a fork that has the original as a second remote", async () => {
+    const guide = ["me", "team"]
+      .map(
+        (owner) => `[${owner}](https://example.invalid/${owner}/x/blob/main/${DOC("sk-0003")})\n`,
+      )
+      .join("");
+    const fixture = closedFixture({ "docs/guide.md": `${guide}[own](work/sk-0003.md)\n` });
+    git(fixture.kit, "remote", "add", "origin", "git@example.invalid:me/x.git");
+    git(fixture.kit, "remote", "add", "upstream", "https://example.invalid/team/x.git");
+    summarized(fixture, "sk-0003");
+    expect((await run(fixture, "close")).json).toMatchObject({ deleted: ["sk-0003"] });
+    expect(readFileSync(join(fixture.kit, "docs/guide.md"), "utf8")).toBe(
+      `${guide}[own](summaries/rules.md)\n`,
+    );
+  });
+
   it("writes the index and replaces the links to deleted files", async () => {
     const web = "https://example.invalid/team/x/blob/main/docs";
     const other = `[other](${web.replace("/x/", "/x-tools/")}/work/sk-0003.md)`;
@@ -398,7 +414,7 @@ describe("summary start and close", () => {
         `[then](${web.replace("main", "2d6053a")}/work/sk-0003.md), ${other}.\n\n` +
         "[cited]: work/sk-0003.md\n[uncited]: work/sk-0001.md\n",
     });
-    git(fixture.kit, "remote", "add", "fork", "git@example.invalid:team/x.git");
+    git(fixture.kit, "remote", "add", "origin", "git@example.invalid:team/x.git");
     await run(fixture, "start", "--limit", "2");
     const file = join(fixture.kit, "docs/summaries/rules.md");
     writeFileSync(file, summary("- A rule ([sk-0003](../work/sk-0003.md)).\n"));

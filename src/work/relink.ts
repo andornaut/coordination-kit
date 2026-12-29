@@ -5,6 +5,7 @@ import { basename, dirname, join, posix } from "node:path";
 import type { GitRunner } from "../core/git.ts";
 import { WORK_ID_SOURCE } from "../core/ids.ts";
 import { repositoryPath } from "./forgeRemote.ts";
+import type { Project } from "./projects.ts";
 
 const INLINE = /\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"\n]*")?\)/gu;
 const REFERENCE = /^(\s{0,3}\[[^\]]+\]:\s*)<?([^\s>]+)>?/gmu;
@@ -23,33 +24,27 @@ interface Relinked {
   readonly text: string;
 }
 
-/** The repositories of the remotes of the checkout `top`. */
-function remoteRepositories(git: GitRunner, top: string): string[] {
-  return [...git(top, ["remote", "-v"]).matchAll(/\t(.+) \((?:fetch|push)\)/gu)].flatMap(
-    ([, url]) => repositoryPath(url!) ?? [],
-  );
-}
-
 /**
  * Each Markdown file under `top` that links to a file in `gone`, repository path to work ID, by
  * path or repository URL, with those links replaced: by the summary in `homes` that cites the ID,
  * else by the text of the link and the ID, or in a link definition by `index`, the index of the
  * summaries. A link text that is only the ID gains the title of the summary. A file in `homes`
- * itself names the ID without a link. A URL of another repository than the remotes, or of another
- * revision than `branch`, stays: the file still exists there.
+ * itself names the ID without a link. A URL stays that is not of the repository of `remote`, null
+ * without one or with several, or is of another revision than `branch`: the file still exists there.
  */
 export function relink(
   git: GitRunner,
-  branch: string,
+  { branch, remote }: Pick<Project, "branch" | "remote">,
   gone: ReadonlyMap<string, string>,
   homes: ReadonlyMap<string, Home>,
   index: string,
   top: string,
 ): Relinked[] {
   const summaries = new Set([...homes.values()].map((home) => home.path));
-  const repositories = remoteRepositories(git, top);
+  const repository =
+    remote === null ? null : repositoryPath(git(top, ["remote", "get-url", remote]).trim());
   const isOwn = (url: string) =>
-    repositories.some((repository) => repositoryPath(url)?.startsWith(`${repository}/`));
+    repository !== null && repositoryPath(url)?.startsWith(`${repository}/`) === true;
   const listing = git(top, [
     "ls-files",
     "-z",

@@ -436,7 +436,7 @@ export async function closeSummary(
   const deleting = new Map(present.map((id) => [workFilePath(project, id), id]));
   const index = posix.join(project.within, SUMMARY_DIR, SUMMARY_INDEX);
   const relinked =
-    present.length === 0 ? [] : relink(context.git, project.branch, deleting, homes, index, top);
+    present.length === 0 ? [] : relink(context.git, project, deleting, homes, index, top);
   for (const { path, text } of relinked) {
     writeFileSync(join(top, path), text);
   }
