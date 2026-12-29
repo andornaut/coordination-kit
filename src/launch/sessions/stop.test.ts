@@ -142,11 +142,25 @@ test("stop --now interrupts a turn at once", async (t) => {
   assert.ok(clock.now() - began < 3000);
 });
 
-test("a Codex conversation that quotes the status of a turn shows none", () => {
-  assert.ok(showsTurn("codex", "• Working (1m 02s • esc to interrupt) · 1 background terminal"));
-  assert.ok(
-    !showsTurn("codex", "• Press esc to interrupt it\n  while it shows (esc to interrupt)"),
-  );
+test("the status of a turn and of a command of the user is seen, and text about one is not", () => {
+  for (const [harness, text] of [
+    ["codex", "• Working (1m 02s • esc to interrupt) · 1 background terminal"],
+    ["vibe", " ⠸ Generating… (3s Esc to interrupt)"],
+    ["vibe", "⠋⠁ Running command… (4s Esc/Ctrl+C to interrupt)     ⌕"],
+    ["vibe", "⠰⠄ Running command…\n(4s Ctrl+C to interrupt)"],
+    ["pi", "── ⠸ Working ─────"],
+    ["pi", " $ ./slow.sh\n\n ⠋ Running... (escape to cancel)"],
+  ] as const) {
+    assert.ok(showsTurn(harness, text), text);
+  }
+  for (const [harness, text] of [
+    ["codex", "• Press esc to interrupt it\n  while it shows (esc to interrupt)"],
+    ["vibe", "Press Ctrl+C again to quit"],
+    ["vibe", "ctrl+c to quit · Ctrl+C to interrupt a command"],
+    ["pi", "Running... (escape to cancel)"],
+  ] as const) {
+    assert.ok(!showsTurn(harness, text), text);
+  }
 });
 
 test("a draft, a dialog and a question keep a session running, unless --now ends it", async (t) => {

@@ -25,13 +25,15 @@ const ACT_WAIT_SECONDS = 60;
 
 const BUSY = "The session is busy";
 
-/** Whether the pane TEXT of a session of HARNESS, other than Claude, shows a running turn. */
+/**
+ * Whether the pane TEXT of a session of HARNESS, other than Claude, shows a running turn or a command that
+ * the user runs with `!`: `(4s • esc to interrupt)` in Codex, `(4s Esc/Ctrl+C to interrupt)` in Vibe, and in
+ * Pi its editor's rule for a turn and `⠋ Running... (escape to cancel)` for a command.
+ */
 export const showsTurn = (harness: string, text: string): boolean =>
   (harness === "pi"
-    ? /^─+ \S Working ─/m
-    : harness === "codex"
-      ? /^\S .*\(\d[^()]*\besc to interrupt\)/m
-      : /\besc to interrupt\b/i
+    ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
+    : /\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/iu
   ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
