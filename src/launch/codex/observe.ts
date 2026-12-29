@@ -7,7 +7,7 @@ import { configuredModel, sendClearedInstructions } from "../instructions/cleare
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { runTmux } from "../panes/tmux.ts";
 import { codexSocket } from "../sessionList.ts";
-import { codexGroup } from "../sessions/grouping.ts";
+import { codexGroup, earlierRoots } from "../sessions/grouping.ts";
 import { markPane } from "../sessions/launch.ts";
 import { inspectPanes, readProcesses } from "../sessions/observation.ts";
 import { conversationsOf, managedPane, marker } from "../sessions/plan.ts";
@@ -216,7 +216,7 @@ async function groupThread(
   try {
     const status = await (ports.codexThreadGrouping ?? codexThreadGrouping)(
       codexSocket(verified.sessionList),
-      { threadId: id, cwd: verified.entry.cwd, root },
+      { threadId: id, cwd: verified.entry.cwd, root, earlierRoots: earlierRoots(stateDir) },
       verifyBinding,
     );
     group = codexGroup(status, root);

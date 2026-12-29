@@ -22,6 +22,8 @@ export interface CodexTarget {
   threadId: string;
   cwd: string;
   root: string;
+  /** The folders that the workspace moved away from, which can still exist. */
+  earlierRoots: readonly string[];
 }
 
 export interface Layout {

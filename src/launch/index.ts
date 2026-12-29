@@ -7,6 +7,7 @@ export { configuredModel, followCleared } from "./instructions/cleared.ts";
 export { piRoamRuns, placePiRoam } from "./pi/roam.ts";
 export { Refusal as LaunchRefusal } from "./refusal.ts";
 export { causeText, type Report as LaunchReport } from "./report.ts";
+export { recordEarlierRoot } from "./sessions/grouping.ts";
 export { runInstruct } from "./sessions/instruct.ts";
 export { runRegroup } from "./sessions/regroup.ts";
 export { runRestart } from "./sessions/restart.ts";

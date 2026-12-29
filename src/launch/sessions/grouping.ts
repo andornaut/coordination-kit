@@ -38,10 +38,34 @@ const claude: HarnessGrouping = {
   apply: applyClaude,
 };
 
+const earlierRootsFile = (stateDir: string): string => resolve(stateDir, "earlier-roots.json");
+
+/** The folders that the workspace moved away from. */
+export function earlierRoots(stateDir: string): string[] {
+  const roots = readPrivateJson(earlierRootsFile(stateDir));
+  return Array.isArray(roots) ? roots.filter((root) => typeof root === "string") : [];
+}
+
+/**
+ * Record that the workspace, now at ROOT, was at EARLIER, where Codex keeps its conversations until
+ * their next start.
+ */
+export function recordEarlierRoot(root: string, earlier: string): void {
+  const { stateDir } = workspaceLayout({ root });
+  const roots = new Set([...earlierRoots(stateDir), earlier]);
+  writePrivate(earlierRootsFile(stateDir), `${JSON.stringify([...roots])}\n`);
+}
+
 /** The control socket and target of a Codex session. */
-export function codexTarget({ sessionList }: SessionContext, { conversation, cwd }: Session) {
+export function codexTarget(
+  { sessionList, stateDir }: SessionContext,
+  { conversation, cwd }: Session,
+) {
   const { root } = sessionList;
-  return { socket: codexSocket(sessionList), target: { threadId: conversation, cwd, root } };
+  return {
+    socket: codexSocket(sessionList),
+    target: { threadId: conversation, cwd, root, earlierRoots: earlierRoots(stateDir) },
+  };
 }
 
 /** Why a thread in any state but `idle` and `systemError` keeps its directory. */

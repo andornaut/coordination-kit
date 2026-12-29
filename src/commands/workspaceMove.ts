@@ -44,7 +44,7 @@ import {
   writeJsonDurable,
 } from "../core/files/durable.ts";
 import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
-import { whileReplaceable } from "../launch/index.ts";
+import { recordEarlierRoot, whileReplaceable } from "../launch/index.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import { READ_ONLY_CLOCK, Store, storePath, workspaceMoveFile } from "../store/db.ts";
@@ -299,6 +299,7 @@ function finish(
     }
     rmdirSync(arriving(to));
   }
+  recordEarlierRoot(to, from);
   wrote("state");
   for (const copy of copies.filter((file) => !existsSync(file.to))) {
     mkdirSync(dirname(copy.to), { recursive: true });

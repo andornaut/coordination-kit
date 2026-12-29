@@ -13,13 +13,17 @@ type Call = (method: string, params: Record<string, unknown>) => Promise<unknown
 /**
  * Whether DIRECTORY, which a thread records, belongs to TARGET. One that records the
  * working directory stays there until it is moved to the root. After a rename of the workspace root
- * the recorded path no longer exists, or is a link to the new one.
+ * the recorded path no longer exists, or is a link to the new one. After `workspace move` it can
+ * still exist, as one of the earlier roots.
  */
-function belongs(directory: unknown, { cwd, root }: CodexTarget): directory is string {
+function belongs(
+  directory: unknown,
+  { cwd, earlierRoots, root }: CodexTarget,
+): directory is string {
   if (typeof directory !== "string" || !isAbsolute(directory)) {
     return false;
   }
-  const own = [cwd, root];
+  const own = [cwd, root, ...earlierRoots];
   if (own.includes(directory)) {
     return true;
   }

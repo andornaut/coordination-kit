@@ -225,6 +225,8 @@ it("moves to a new folder and back, and keeps each old state readable", async ()
     project: "ops",
   });
   await expectWhole(to, fixture);
+  const earlier = join(to, ".coordination-kit/launch/earlier-roots.json");
+  expect(JSON.parse(readFileSync(earlier, "utf8"))).toEqual([old]);
   expect(JSON.parse(readFileSync(join(to, "coordination-kit.json"), "utf8"))).toEqual({
     coordinator: "ops",
     launch: { mode: "bypass" },
