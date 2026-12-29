@@ -1,0 +1,28 @@
+{
+  "schema": 4,
+  "kit": "path",
+  "coordinator": "coordination-kit",
+  "projects": {
+    "coordination-kit": {
+      "short": "coord",
+      "path": ".",
+      "review": {
+        "harness": "codex"
+      }
+    },
+    "delivery-kit": {
+      "short": "delivery",
+      "path": "../delivery-kit"
+    },
+    "agents-workspace": {
+      "short": "agents",
+      "path": "../agents-workspace"
+    },
+    "faramir": {
+      "path": "../faramir"
+    }
+  },
+  "launch": {
+    "tmuxSessionSuffix": "agents"
+  }
+}
