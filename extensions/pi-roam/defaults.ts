@@ -4,7 +4,7 @@ import { ThingsList, withTicks, Workspace, type WorkspaceId } from "@earendil-wo
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import type { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 
 import { isRoot, workspaceRoot } from "./root.ts";
@@ -28,6 +28,27 @@ async function ownDefaults(project: WorkspaceId, ctx: Root) {
   return (
     own && ctx.get(SessionDefaultsKind.contract, { thing: own.thing, workspace: project } as never)
   );
+}
+
+/** The one of PROJECTS below PI that has NAME and whose folder is in the same workspace as FOLDER. */
+export async function findProject(
+  projects: readonly {
+    readonly name: string;
+    readonly parent: string | null;
+    readonly workspace: WorkspaceId;
+  }[],
+  { folder, name, pi }: { folder: string; name: string; pi: WorkspaceId },
+  ctx: Root,
+) {
+  const wanted = workspaceRoot(folder);
+  for (const { workspace } of projects.filter((row) => row.name === name && row.parent === pi)) {
+    const { location, model } = await nearestDefaults(workspace, ctx);
+    const root = location?.kind === "folder" ? workspaceRoot(location.location.folder) : null;
+    if (root !== null && root === wanted) {
+      return { model, workspace };
+    }
+  }
+  return undefined;
 }
 
 /**

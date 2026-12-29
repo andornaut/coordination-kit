@@ -12,6 +12,11 @@ type MoveProject = (
   wanted: { folder: string; from: string; name: string },
   ctx: unknown,
 ) => Promise<boolean>;
+type FindProject = (
+  projects: readonly { name: string; parent: string; workspace: string }[],
+  wanted: { folder: string; name: string; pi: string },
+  ctx: unknown,
+) => Promise<{ workspace: string } | undefined>;
 type SetDefaults = (
   project: string,
   folder: string,
@@ -24,11 +29,16 @@ export const ThingsList = "things";
 export const Workspace = "workspace";
 export const ThisDevice = { name: "device" };
 export const OneThing = "machine";
+export const nearestDefaults = async (workspace, ctx) => ctx.near(workspace);
 export const SessionDefaultsKind = { contract: "defaults", name: "defaults" };
 export const withTicks = (held, tick) => (held.ticks.includes(tick) ? held : undefined);
 `)}`;
 
-function loadDefaults(): { moveProject: MoveProject; setDefaults: SetDefaults } {
+function loadDefaults(): {
+  findProject: FindProject;
+  moveProject: MoveProject;
+  setDefaults: SetDefaults;
+} {
   const hooks = registerHooks({
     resolve: (specifier, context, nextResolve) =>
       specifier.startsWith("@earendil-works/pi-roam/")
@@ -43,18 +53,43 @@ function loadDefaults(): { moveProject: MoveProject; setDefaults: SetDefaults } 
   }
 }
 
-const { moveProject, setDefaults } = loadDefaults();
+const { findProject, moveProject, setDefaults } = loadDefaults();
 const NOW = { model: "one", provider: "acme", thinking: "low" };
 let base: string;
 
 beforeAll(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "pi-roam-defaults-")));
+  mkdirSync(join(base, "plain"));
   for (const name of ["mine", "other"]) {
     mkdirSync(join(base, name));
     writeFileSync(join(base, name, "coordination-kit.json"), "{}");
   }
 });
 afterAll(() => rmSync(base, { recursive: true }));
+
+it("finds the project of the workspace, not others of the same name", async () => {
+  const folders: Record<string, string> = {
+    another: "other",
+    gone: "gone",
+    plain: "plain",
+    under: "mine/below",
+  };
+  const near = async (id: string) => ({
+    location: { kind: "folder", location: { folder: join(base, folders[id]!) } },
+    model: null,
+  });
+  const find = async (folder: string, ...ids: string[]) =>
+    (
+      await findProject(
+        ids.map((workspace) => ({ name: "hub", parent: "pi", workspace })),
+        { folder: join(base, folder), name: "hub", pi: "pi" },
+        { near },
+      )
+    )?.workspace;
+  expect(await find("mine", "plain", "gone", "another", "under")).toBe("under");
+  expect(await find("mine", "plain", "gone", "another")).toBeUndefined();
+  expect(await find("plain", "plain")).toBeUndefined();
+});
 
 /** Ask for CHANGE in a project with the default MODEL whose folder is that of the workspace HOME. */
 async function change(

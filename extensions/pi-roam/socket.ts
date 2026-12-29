@@ -55,7 +55,7 @@ import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
-import { moveProject, setDefaults } from "./defaults.ts";
+import { findProject, moveProject, setDefaults } from "./defaults.ts";
 import { coordinationKitPlugin } from "./plugin.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
@@ -155,20 +155,6 @@ const projects = async (ctx: Root) =>
     workspace: row as WorkspaceId,
   }));
 
-/** The project NAME below PI, unless its folder is in another workspace than FOLDER. */
-async function findProject(name: string, folder: string, pi: WorkspaceId, ctx: Root) {
-  for (const row of await projects(ctx)) {
-    if (row.name === name && row.parent === pi) {
-      const { location, model } = await nearestDefaults(row.workspace, ctx);
-      const root = location?.kind === "folder" ? workspaceRoot(location.location.folder) : null;
-      if (root === null || root === workspaceRoot(folder)) {
-        return { model, workspace: row.workspace };
-      }
-    }
-  }
-  return undefined;
-}
-
 async function create(request: Request, ctx: Root) {
   const folder = text(request, "folder");
   const name = text(request, "name");
@@ -182,7 +168,11 @@ async function create(request: Request, ctx: Root) {
   const things = await ctx.get(Things, {});
   const pi = await things.pi({}, ctx);
   const by = { kind: "person", person: await things.owner({}, ctx) } as const;
-  const found = await findProject(project, projectFolder, pi, ctx);
+  const found = await findProject(
+    await projects(ctx),
+    { folder: projectFolder, name: project, pi },
+    ctx,
+  );
   // A project keeps the default model of the time when it was made, which can be none. A session
   // without a model takes its inputs and never answers.
   const preset = found?.model ?? (await nearestDefaults(pi, ctx)).model;
@@ -233,7 +223,7 @@ async function defaults(request: Request, ctx: Root) {
   const folder = text(request, "folder");
   const project = text(request, "project");
   const pi = await (await ctx.get(Things, {})).pi({}, ctx);
-  const found = await findProject(project, folder, pi, ctx);
+  const found = await findProject(await projects(ctx), { folder, name: project, pi }, ctx);
   if (!found) {
     throw new Error(`the server has no project ${project} for this workspace`);
   }
