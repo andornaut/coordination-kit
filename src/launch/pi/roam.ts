@@ -45,6 +45,19 @@ export class MissingPiRoam extends Error {
   }
 }
 
+/** The most bytes in the path of a Unix socket, which the system limits. */
+const SOCKET_BYTES = process.platform === "darwin" ? 103 : 107;
+
+/** The path of the server's socket is too long, so nothing can connect to it. */
+class LongSocketPath extends Error {
+  constructor(name: string, socket: string) {
+    super(
+      `Pi Roam server ${name} cannot be reached: the path of its socket has ${Buffer.byteLength(socket)} ` +
+        `bytes and the system allows ${SOCKET_BYTES}: ${socket}. Use a shorter server name or data folder`,
+    );
+  }
+}
+
 const sockets = new Map<string, string>();
 
 /**
@@ -72,6 +85,9 @@ export function askPiRoam(name: string, request: RoamRequest, ms = REQUEST_MS): 
       throw new Error("pi-roam paths printed no data folder");
     }
     socket = join(data, "coordination-kit.sock");
+    if (Buffer.byteLength(socket) > SOCKET_BYTES) {
+      throw new LongSocketPath(name, socket);
+    }
     sockets.set(name, socket);
   }
   const reply = spawnSync(process.execPath, ["-e", ASK, socket, JSON.stringify(request)], options);
@@ -113,7 +129,7 @@ export function piRoam(
   try {
     reply = (ports.piRoam ?? askPiRoam)(server, request);
   } catch (error) {
-    if (error instanceof MissingPiRoam) {
+    if (error instanceof MissingPiRoam || error instanceof LongSocketPath) {
       throw error;
     }
     throw new Error(

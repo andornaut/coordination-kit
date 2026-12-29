@@ -16,7 +16,7 @@ import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
 import { fakePiRoam } from "../testing/piRoam.ts";
 import { codes, workspace } from "../testing/workspace.ts";
-import { askPiRoam, MissingPiRoam, placePiRoam, startPiRoam } from "./roam.ts";
+import { askPiRoam, MissingPiRoam, piRoam, placePiRoam, startPiRoam } from "./roam.ts";
 
 const readStatus = command(observeStatus);
 const start = command(runStart);
@@ -290,6 +290,12 @@ test("a pi-roam command that is missing, fails or names no data folder says whic
   }
   prints(`echo '{"data":"${bin}"}'`);
   assert.throws(ask("down"), /^Error: its socket does not answer: ENOENT$/);
+  prints(`echo '{"data":"/${"d".repeat(90)}"}'`);
+  const settings = { "pi-roam": { server: "deep" } } as Parameters<typeof piRoam>[1];
+  assert.throws(
+    () => piRoam({} as Parameters<typeof piRoam>[0], settings, { op: "list", sessions: [] }),
+    /^Error: Pi Roam server deep cannot be reached: .* has 113 bytes .* shorter server name or data folder$/,
+  );
 });
 
 test("a joined session gets its project's folder and defaults, or a warning that names them", () => {

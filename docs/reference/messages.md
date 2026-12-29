@@ -383,7 +383,8 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   The installation lasts over server restarts and `pi-roam plugin off` and `on`. Each workspace runs its own pinned
   kit; update that kit separately.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
-  `<server data folder>/coordination-kit.sock`, mode `0600`. A connection sends one JSON line and gets one back,
+  `<server data folder>/coordination-kit.sock`, mode `0600`. The system allows its path at most 107 bytes, on macOS 103.
+  A connection sends one JSON line and gets one back,
   `{"ok": true, ...}` or `{"ok": false, "error"}`. The requests are `create` (`project`, `folder`, `name`, optional
   `projectFolder`, `model` and `thinking`; gives `session`), `defaults` (`project`, `folder`, optional `model` and
   `thinking`; sets them in the Session defaults of the workspace's Pi Roam project), `list` (`sessions`; gives each
