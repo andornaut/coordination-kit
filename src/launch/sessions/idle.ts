@@ -2,10 +2,11 @@
 // each is acted on as soon as it is idle, and one that stays busy is left alone.
 import { sessionLabel } from "../../core/address.ts";
 import { errorMessage } from "../../core/errors.ts";
-import { COPY_MODE, idleObstacle, readScreen, viewPane } from "../claude/pane.ts";
+import { idleObstacle, viewPane } from "../claude/pane.ts";
 import { codexThreadGroup } from "../codex/grouping.ts";
+import { editorObstacle, viewEditor } from "../panes/editor.ts";
 import { classifyPane, PROMPT_REASONS } from "../panes/prompt.ts";
-import { editorObstacle, viewEditor } from "../pi/editor.ts";
+import { COPY_MODE, readScreen } from "../panes/screen.ts";
 import { sessionEntry } from "../sessionList.ts";
 import type { Ports, Session, WorkspaceSettings } from "../types.ts";
 import { type SessionContext, sessionContext } from "./context.ts";
@@ -49,19 +50,19 @@ function paneReason({ ports }: SessionContext, { harness, state }: Session, pane
     if (harness === "claude") {
       return idleObstacle(viewPane(ports.tmux, pane));
     }
-    if (harness === "pi") {
-      const editor = viewEditor(ports.tmux, pane);
-      return showsTurn(harness, editor.text) ? BUSY : editorObstacle(editor);
+    // A verified session can quote a dialog.
+    const prompt = (text: string) => (state === "live" ? null : promptShown(text));
+    if (harness === "codex" || harness === "pi") {
+      const editor = viewEditor(ports.tmux, harness, pane);
+      return showsTurn(harness, editor.text)
+        ? BUSY
+        : (prompt(editor.text) ?? editorObstacle(editor, harness));
     }
     const { copyMode, text } = readScreen(ports.tmux, pane);
     if (copyMode) {
       return COPY_MODE;
     }
-    if (showsTurn(harness, text)) {
-      return BUSY;
-    }
-    // A verified session can quote a dialog.
-    return state === "live" ? null : promptShown(text);
+    return showsTurn(harness, text) ? BUSY : prompt(text);
   } catch (error) {
     return `The pane cannot be read: ${errorMessage(error)}`;
   }

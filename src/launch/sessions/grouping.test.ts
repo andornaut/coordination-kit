@@ -632,7 +632,7 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
     args[0] === "capture-pane"
       ? ""
       : args.some((arg) => arg.startsWith("#{pane_in_mode}"))
-        ? "0\n"
+        ? "0 1 8\n────────\n› \n────────"
         : tmux!(args);
   const status = (await run(readStatus, "--name", "codex", "--name", "vibe")).report;
   assert.equal(status.sessions[0].group.state, "unverified");

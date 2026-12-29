@@ -11,9 +11,9 @@ const more = (direction: string) => `${"─".repeat(24)} ${direction} 9 more ${"
 const FOOTER = ["~/ada (main)", "0.0%/200k (auto)", "a status line"];
 
 /** What the editor holds on a screen of LINES with the cursor in the row CURSOR. */
-function draftIn(lines: string[], cursor: number, mode = "0") {
-  const view = viewEditor(() => [`${mode} ${cursor} ${WIDTH}`, ...lines].join("\n"), "%1");
-  return { draft: view.draft, obstacle: editorObstacle(view) };
+function draftIn(lines: string[], cursor: number, mode = "0", harness: "codex" | "pi" = "pi") {
+  const view = viewEditor(() => [`${mode} ${cursor} ${WIDTH}`, ...lines].join("\n"), harness, "%1");
+  return { draft: view.draft, obstacle: editorObstacle(view, harness) };
 }
 
 test("the editor is between the rules around the cursor, whatever is around it", () => {
@@ -62,4 +62,43 @@ test("a pane without an editor is busy, and so is one with a draft or in copy mo
     assert.equal(draft, null);
     assert.match(obstacle!, /shows no Pi editor/);
   }
+});
+
+/** Codex 0.180.0 in a pane of `capture-pane -e`, with CONTENT in its editor. */
+const codex = (...content: string[]) => {
+  const rule = `\u001b[38;2;128;128;128m${RULE}`;
+  const before = ["\u001b[2m• \u001b[0mA reply", "› a quoted prompt", ""];
+  const lines = [...before, rule, ...content, `\u001b[0m${rule}`, "\u001b[39m  ~/ada · main"];
+  return draftIn(lines, before.length + 1, "0", "codex");
+};
+const START = "\u001b[1m\u001b[39m›\u001b[0m ";
+
+test("Codex's editor holds a draft when it shows text that is not dim, or hides lines", () => {
+  for (const content of [
+    [`${START}\u001b[2mAsk Codex to do anything\u001b[0m`],
+    [START.trimEnd()],
+    [`${START}   `, ""],
+  ]) {
+    assert.deepEqual(codex(...content), { draft: false, obstacle: null }, content.join("|"));
+  }
+  for (const content of [
+    [`${START}an unsent draft`],
+    [START, "  second line"],
+    [`${START}[Pasted Content 6292 chars]`],
+    [`${START}[Image #1]`],
+    // The shell mode, in which the prompt is another character.
+    ["\u001b[1m!\u001b[0m "],
+    // Only empty lines of a longer draft show.
+    [`${START}${" ".repeat(50)}\u001b[2m↑`, "\u001b[0m"],
+  ]) {
+    const { draft, obstacle } = codex(...content);
+    assert.equal(draft, true, content.join("|"));
+    assert.equal(obstacle, "Codex's editor holds a draft, which this command does not clear");
+  }
+});
+
+test("a dialog of Codex shows no editor", () => {
+  const { draft, obstacle } = draftIn(["› 3. GPT-6.2 Sol (current)", "", ""], 2, "0", "codex");
+  assert.equal(draft, null);
+  assert.match(obstacle!, /shows no Codex editor/);
 });

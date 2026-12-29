@@ -14,9 +14,9 @@ import {
   stopManagedRunner,
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
+import { viewEditor } from "../panes/editor.ts";
 import { namePrompt } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
-import { viewEditor } from "../pi/editor.ts";
 import { piRoam } from "../pi/roam.ts";
 import { type Problem, problem, restartCommand } from "../problems.ts";
 import type { Report } from "../report.ts";
@@ -56,7 +56,7 @@ export interface StopResult extends Pick<Session, "address" | "harness" | "name"
   endedBy?: "exit" | "sigterm" | "sigkill" | "archive";
   /** `--now` interrupted a turn. */
   interrupted?: true;
-  /** With `--now`, the prompt of Claude or Pi held text that was not submitted. */
+  /** With `--now`, the prompt of Claude, Codex or Pi held text that was not submitted. */
   draftLost?: true;
   reason?: string | undefined;
   /** The pane that the session left was closed, and with it its window unless that has other panes. */
@@ -87,9 +87,9 @@ function show({ ports }: SessionContext, { harness, pane }: Session): Shown {
       const { busy, obstacle, typed } = viewPane(ports.tmux, pane);
       return { busy, draft: Boolean(typed), dialog: obstacle !== null };
     }
-    if (harness === "pi") {
-      const { draft, text } = viewEditor(ports.tmux, pane);
-      return { busy: showsTurn(harness, text), draft: draft === true, dialog: false };
+    if (harness === "codex" || harness === "pi") {
+      const { draft, text } = viewEditor(ports.tmux, harness, pane);
+      return { busy: showsTurn(harness, text), draft: draft === true, dialog: draft === null };
     }
     const text = ports.tmux(["capture-pane", "-p", "-t", pane]);
     return { busy: showsTurn(harness, text), draft: false, dialog: false };

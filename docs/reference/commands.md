@@ -919,7 +919,7 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
 act on each as soon as it is. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
-or has a [pending question](#questions). Only Claude and Pi show a draft. An open dialog of Pi keeps its session busy too, and one of Vibe is not recognized. One
+or has a [pending question](#questions). Only Claude, Codex and Pi show a draft, and one in another frontend of the same Codex conversation cannot be seen. An open dialog of Codex or Pi keeps its session busy too, and one of Vibe is not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
 with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
 format only.
@@ -1096,15 +1096,15 @@ goes on, where you started the session yourself, stays.
 `--all` pauses wakes before it waits, and at the end stops a managed runner once every project is idle, also when a
 session stayed busy. The wakes stay paused, also when you interrupt the command, until the next `session start`.
 
-| Field         | Value                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                                         |
-| `action`      | `already-stopped` when the session did not run                                                               |
-| `endedBy`     | The step that ended the session: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam                    |
-| `interrupted` | `true` when `--now` interrupted a turn                                                                       |
-| `draftLost`   | `true` when `--now` ended Claude or Pi with text at its prompt, or in a dialog of Pi, that was not submitted |
-| `paneClosed`  | `true` when the pane that the session left was closed                                                        |
-| `removed`     | `true` when the session was removed, because its one-off task or work item is finished                       |
+| Field         | Value                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `state`       | `stopped`, `scheduled`, or `blocked` with a `reason`                                                                |
+| `action`      | `already-stopped` when the session did not run                                                                      |
+| `endedBy`     | The step that ended the session: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam                           |
+| `interrupted` | `true` when `--now` interrupted a turn                                                                              |
+| `draftLost`   | `true` when `--now` ended Claude, Codex or Pi with text at its prompt, or in a dialog of Pi, that was not submitted |
+| `paneClosed`  | `true` when the pane that the session left was closed                                                               |
+| `removed`     | `true` when the session was removed, because its one-off task or work item is finished                              |
 
 A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without

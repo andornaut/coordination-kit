@@ -347,42 +347,49 @@ test("stop waits for Pi's turn and ends Pi with a signal, not with keys", async 
   assert.deepEqual([frontend("ada").received, signals.length], [["SIGTERM"], 1]);
 });
 
-test("a draft in Pi's editor keeps the session, and --now reports that it was lost", async (t) => {
-  const { frontend, run, signals } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
-  assert.equal((await run(start, "--harness", "pi")).code, 0);
-  for (const verb of [stop, restart]) {
-    frontend("ada").draft = "SECRET";
-    // eslint-disable-next-line no-await-in-loop
-    const kept = await run(verb, "ada");
-    assert.equal(kept.code, 1);
-    assert.match(kept.report.problems[0].message, /holds a draft.*keeps running.*--now/);
-    assert.deepEqual([frontend("ada").running, signals.length], [true, 0]);
-    assert.doesNotMatch(JSON.stringify(kept.report), /SECRET/);
-  }
-  const { code, report } = await run(stop, "ada", "--now");
-  assert.deepEqual([code, report.sessions[0].draftLost], [0, true]);
-});
-
-test("a draft that begins between the look at Pi and its end keeps the session", async (t) => {
-  const { clock, frontend, ports, run, signals } = workspace(t, (dir) => [
-    role("ada", { cwd: dir }),
-  ]);
-  assert.equal((await run(start, "--harness", "pi")).code, 0);
-  const { tmux } = ports;
-  let reads = 0;
-  ports.tmux = (args) => {
-    // The first two readings are those of the wait, the second under the lock.
-    if (args.includes("capture-pane") && ++reads === 3) {
+for (const harness of ["codex", "pi"]) {
+  test(`a draft in the editor of ${harness} keeps the session, and --now reports that it was lost`, async (t) => {
+    const { frontend, run, signals } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+    assert.equal((await run(start, "--harness", harness)).code, 0);
+    for (const verb of [stop, restart]) {
       frontend("ada").draft = "SECRET";
-      clock.at(clock.now() + 5000, () => (frontend("ada").draft = ""));
+      // eslint-disable-next-line no-await-in-loop
+      const kept = await run(verb, "ada");
+      assert.equal(kept.code, 1);
+      assert.match(kept.report.problems[0].message, /holds a draft.*keeps running.*--now/);
+      assert.deepEqual([frontend("ada").running, signals.length], [true, 0]);
+      assert.doesNotMatch(JSON.stringify(kept.report), /SECRET/);
     }
-    return tmux!(args);
-  };
-  const began = clock.now();
-  const { code, report } = await run(stop, "ada");
-  assert.deepEqual([code, report.sessions[0].draftLost, signals.length], [0, undefined, 1]);
-  assert.ok(clock.now() - began >= 5000);
-});
+    const { code, report } = await run(stop, "ada", "--now");
+    assert.deepEqual([code, report.sessions[0].draftLost], [0, true]);
+  });
+}
+
+for (const harness of ["codex", "pi"]) {
+  test(`a draft that begins between the look at ${harness} and its end keeps the session`, async (t) => {
+    const { clock, frontend, ports, run, signals } = workspace(t, (dir) => [
+      role("ada", { cwd: dir }),
+    ]);
+    assert.equal((await run(start, "--harness", harness)).code, 0);
+    const { tmux } = ports;
+    let reads = 0;
+    ports.tmux = (args) => {
+      // The first two readings are those of the wait, the second under the lock.
+      if (args.includes("capture-pane") && ++reads === 3) {
+        frontend("ada").draft = "SECRET";
+        clock.at(clock.now() + 5000, () => (frontend("ada").draft = ""));
+      }
+      return tmux!(args);
+    };
+    const began = clock.now();
+    const { code, report } = await run(stop, "ada");
+    assert.deepEqual(
+      [code, report.sessions[0].draftLost, signals.length],
+      [0, undefined, harness === "pi" ? 1 : 0],
+    );
+    assert.ok(clock.now() - began >= 5000);
+  });
+}
 
 test("stop waits while the pane of a harness other than Claude is in copy mode", async (t) => {
   const { clock, ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);

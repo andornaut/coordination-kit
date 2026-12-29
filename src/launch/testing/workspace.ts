@@ -35,7 +35,7 @@ const MARKERS: Record<string, string> = {
   "@session-marker": "marker",
 };
 
-/** The width of each pane, and the row of its cursor, in Pi's editor. */
+/** The width of each pane, and the row of its cursor, in the editor of Codex or Pi. */
 const WIDTH = 40;
 const CURSOR = 3;
 
@@ -104,6 +104,12 @@ export class Frontend {
       const rule = "─".repeat(WIDTH);
       const top = this.busy ? `── ⠸ Working ${"─".repeat(WIDTH - 13)}` : rule;
       return this.dialog ?? ["Welcome", "", top, this.draft, rule, "~/ada"].join("\n");
+    }
+    if (this.process.harness === "codex") {
+      const rule = "─".repeat(WIDTH);
+      const status = this.busy ? "• Working (1s • esc to interrupt)" : "";
+      const text = this.draft || "\u001b[2mAsk Codex to do anything\u001b[0m";
+      return this.dialog ?? ["Welcome", status, rule, `› ${text}`, rule, "  ~/ada"].join("\n");
     }
     const footer = this.busy ? "  esc to interrupt" : "  ? for shortcuts";
     return this.dialog ?? ["Welcome", "────", `❯\u00a0${this.draft}`, "────", footer].join("\n");
