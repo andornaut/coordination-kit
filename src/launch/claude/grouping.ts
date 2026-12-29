@@ -336,7 +336,8 @@ async function reconnect(
       throw new StepFailed(`The session is not in ${via}`);
     }
     const known = new Set(before.map((shown) => (shown.state === "active" ? shown.id : undefined)));
-    await pane.submit("/remote-control", ready, { idle: true });
+    // Without the name, Claude can title the new registration after the machine.
+    await pane.submit(`/remote-control ${session.title}`, ready, { idle: true });
     const created = await pane.until(CONNECT_TIMEOUT_MS, () => {
       const shown = registrations(pane.history()).at(-1);
       return shown?.state === "active" && !known.has(shown.id) ? shown.id : null;

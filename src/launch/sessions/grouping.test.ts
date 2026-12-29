@@ -192,7 +192,7 @@ const sequence = (root: string, title: string, cwd: string) => [
   "Enter",
   `/rename ${title}`,
   `/cd ${groupDir(root)}`,
-  "/remote-control",
+  `/remote-control ${title}`,
   `/cd ${cwd}`,
 ];
 
@@ -226,7 +226,7 @@ test("start reconnects a resumed conversation without a record, and later trusts
     "Up",
     "Up",
     "Enter",
-    "/remote-control",
+    "/remote-control project",
     `/cd ${cwd("project")}`,
   ]);
   assert.notEqual(registration, "session_01Old");
@@ -249,7 +249,7 @@ test("start reconnects a session that works in the root there, without a move", 
   const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { createdIn, registration, submitted } = claudes.project!;
-  assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control"]);
+  assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control project"]);
   assert.equal(createdIn[registration!], root);
   assert.equal(sent.length, 1);
 });
@@ -418,7 +418,7 @@ test("a failed step stops the sequence, and the session returns to its working d
     const project = live("project");
     if (ignored === "RECONNECT") {
       project.after = (command) =>
-        command.startsWith("/rename") && project.ignored.add("/remote-control");
+        command.startsWith("/rename") && project.ignored.add("/remote-control project");
     } else {
       project.ignored.add(
         ignored.replace("ROOT", groupDir(root)).replace("PROJECT", cwd("project")),
@@ -478,7 +478,7 @@ test("a wrapped registration URL is read whole", async (t) => {
   const { live, recordFile, run } = workspace(t);
   const project = live("project");
   project.after = (command) => {
-    if (command === "/remote-control" && project.registration) {
+    if (command.startsWith("/remote-control") && project.registration) {
       project.lines = project.lines.flatMap((line) =>
         line.includes("session_")
           ? [line.slice(0, 60), line.slice(60, 100), line.slice(100)]
@@ -789,7 +789,14 @@ test("no menu key reaches the prompt when a message closes the menu", async (t) 
 });
 
 test("regroup finishes for a session that an interrupted command left outside its working directory", async (t) => {
-  const reconnect = ["/remote-control", "Up", "Up", "Enter", "/rename project", "/remote-control"];
+  const reconnect = [
+    "/remote-control",
+    "Up",
+    "Up",
+    "Enter",
+    "/rename project",
+    "/remote-control project",
+  ];
   for (const [where, prepare, before] of [
     ["root", () => {}, reconnect],
     ["group", () => {}, reconnect],
@@ -799,7 +806,7 @@ test("regroup finishes for a session that an interrupted command left outside it
         project.registration = null;
         project.lines.push("  ⎿  Remote Control disconnected.");
       },
-      ["/rename project", "/remote-control"],
+      ["/rename project", "/remote-control project"],
     ],
     ["root", (_, record) => record(), []],
     ["group", (_, record) => record(), []],
@@ -852,7 +859,7 @@ test("start reconnects a session where an interrupted regroup left it", async (t
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
   assert.deepEqual(project.submitted, [
-    ...["/remote-control", "Up", "Up", "Enter", "/remote-control"],
+    ...["/remote-control", "Up", "Up", "Enter", "/remote-control project"],
     `/cd ${cwd("project")}`,
   ]);
   assert.equal(sent.length, 1);
