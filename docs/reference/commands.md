@@ -1829,8 +1829,9 @@ Without a change on that branch before `done`, there is nothing to review (`revi
 its review passed: a part that landed before `done` is not in the diff. A part that must land earlier is an item of its own.
 
 The reviewer has no shell, no web search, no session identity and an empty folder, so it cannot write to the checkout. It gets the
-diff, the scope, the findings of the previous review and its [prompt](configuration.md#review). The kit marks the
-diff as material with a random mark, and takes the report only from the structured output of the harness.
+diff, the scope, the work file on the branch when it differs, the findings of the previous review and its
+[prompt](configuration.md#review). In the branch's work file only decisions that name the user or an answered question
+count, so a decision made during the work needs no commit of its own on the default branch. The kit marks the diff as material with a random mark, and takes the report only from the structured output of the harness.
 
 Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
 `{schema, project, id, base, head, verdict, findings, next}`, with `verdict` `pass` or `changes-required`, and each

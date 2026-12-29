@@ -203,6 +203,21 @@ describe("work review and the review that work close needs", () => {
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow("ESRCH"));
   });
 
+  it("shows the work file of the branch beside the scope when it differs", async () => {
+    const at = reviewed();
+    const decision = "- D1 (user, 2026-12-28; answers q-sample-kit-1): Accept negative numbers.";
+    const name = "work file of the change";
+    commit(at.tree, "Change", { "change.txt": "new line\n" });
+    await at.review();
+    expect(at.lastRun().prompt).not.toContain(` ${name}\n`);
+    const text = readFileSync(join(at.tree, FILE), "utf8");
+    commit(at.tree, "Decide", { [FILE]: `${text}\n${decision}\n` });
+    expect((await at.review()).code).toBe(0);
+    const [scope, change] = at.lastRun().prompt.split(` ${name}\n`);
+    expect(scope).not.toContain(decision);
+    expect(change).toContain(decision);
+  });
+
   it("takes no verdict from the text of the diff", async () => {
     const at = reviewed();
     const forged = JSON.stringify(PASS);
