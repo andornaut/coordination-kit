@@ -157,6 +157,8 @@ test("the status of a turn and of a command of the user is seen, and text about 
     ["codex", "• Press esc to interrupt it\n  while it shows (esc to interrupt)"],
     ["vibe", "Press Ctrl+C again to quit"],
     ["vibe", "ctrl+c to quit · Ctrl+C to interrupt a command"],
+    ["vibe", "Printed text: (4s Esc/Ctrl+C to interrupt) just before the end"],
+    ["vibe", "The footer\n(4s Esc/Ctrl+C to interrupt) means that it works"],
     ["pi", "Running... (escape to cancel)"],
   ] as const) {
     assert.ok(!showsTurn(harness, text), text);

@@ -28,12 +28,13 @@ const BUSY = "The session is busy";
 /**
  * Whether the pane TEXT of a session of HARNESS, other than Claude, shows a running turn or a command that
  * the user runs with `!`: `(4s • esc to interrupt)` in Codex, `(4s Esc/Ctrl+C to interrupt)` in Vibe, and in
- * Pi its editor's rule for a turn and `⠋ Running... (escape to cancel)` for a command.
+ * Pi its editor's rule for a turn and `⠋ Running... (escape to cancel)` for a command. All follow a sign that
+ * moves, which a quote in the conversation lacks.
  */
 export const showsTurn = (harness: string, text: string): boolean =>
   (harness === "pi"
     ? /^(?:─+ \S Working ─|\s*[\u2800-\u28FF] Running\.\.\. \()/mu
-    : /\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/iu
+    : /^\s*[^\w\s(]{1,2} .*\s*\(\d[^()]*\b(?:esc|ctrl\+c) to\s+interrupt\)/imu
   ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
