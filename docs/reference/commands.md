@@ -1812,14 +1812,17 @@ The file is
 role; a name that is no role of the project is `project-owner-unconfigured`.
 An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
-[summaries](#summaries) on the default branch cover is `work-exists`. An invalid index of those
+[summaries](#summaries) on the default branch cover is `work-exists`, as is an ID that another project in the same checkout has.
+An invalid index of those
 summaries is `summary-index-invalid`.
 The JSON is `{schema, project, id, path, status, next, sync}`, where `next` is `work take PROJECT:WORK_ID`, to
 run once the file is committed.
 
 `WORK` is `[PROJECT:]PREFIX-NNNN`. Without it, or as `PROJECT:` alone, the item gets the next free ID, which the
 output names: the number after the project's highest, with that item's prefix. It counts the work files on the default branch, in the
-checkout and in the caller's worktree, the items in the store and those the summaries cover. The first item of
+checkout and in the caller's worktree, the items in the store and those the summaries cover, and
+skips an ID that another project in the same checkout has, because the
+branch and worktree of an item have its ID alone. The first item of
 a project takes its prefix from the project's [`short`](configuration.md#projects-and-roles) name, without dashes,
 underscores and leading digits, and uses `work` when nothing remains.
 

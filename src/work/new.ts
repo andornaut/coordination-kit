@@ -49,10 +49,10 @@ function publicText(hostname: string, option: string, value: string): void {
 }
 
 /**
- * The number after the highest of the project's `known` IDs, with that ID's prefix. The first item
- * takes its prefix from the project's short name.
+ * The number after the highest of the project's `known` IDs, with that ID's prefix, that is not one
+ * of `others`. The first item takes its prefix from the project's short name.
  */
-function nextId(short: string, known: Iterable<string>): string {
+function nextId(short: string, known: Iterable<string>, others: ReadonlySet<string>): string {
   let highest = { number: 0, prefix: short.replaceAll(/^[^a-z]+|[^a-z0-9]/g, "") || "work" };
   for (const id of known) {
     const [prefix, digits] = id.split("-");
@@ -60,14 +60,20 @@ function nextId(short: string, known: Iterable<string>): string {
       highest = { number: Number(digits), prefix: prefix! };
     }
   }
-  return `${highest.prefix}-${String(highest.number + 1).padStart(4, "0")}`;
+  let id: string;
+  do {
+    highest.number += 1;
+    id = `${highest.prefix}-${String(highest.number).padStart(4, "0")}`;
+  } while (others.has(id));
+  return id;
 }
 
 /**
  * `work new`: write `docs/work/<id>.md` under the project's path without committing it. Without an
  * `id`, it takes the next free one. An ID with
  * a work file on the default branch or in the worktree is `work-file-exists`; one the store records
- * as work or the summaries on that branch cover is `work-exists`. Text that `check` rejects, such
+ * as work, the summaries on that branch cover or another project of the checkout has is
+ * `work-exists`. Text that `check` rejects, such
  * as a UUID or `hostname`, is `text-not-public`.
  */
 export async function workNew(
@@ -100,28 +106,35 @@ export async function workNew(
   const records = await withStore(context, (store) => [...readWorkRecords(store).values()], {
     existingOnly: true,
   });
-  const recorded = (records ?? [])
-    .filter(({ repository }) => repository === project.id)
-    .map((record) => record.id);
-  if (given !== undefined && recorded.includes(given)) {
+  const recorded = ({ id }: Project) =>
+    (records ?? []).filter(({ repository }) => repository === id).map((record) => record.id);
+  if (given !== undefined && recorded(project).includes(given)) {
     throw new ReasonedStoreError("work-exists", "the store records work with this ID");
   }
   const checkout = projectCheckout(project);
+  const top = worktreeFor(callerWorktree(context), checkout);
+  const projectDir = join(top, project.within);
   // A new repository has no commit, so no work files on its default branch.
-  const committed =
-    refTip(context.git, checkout, defaultBranchRef(project)) === undefined
-      ? []
-      : committedWorkFiles(context.git, project).keys();
-  const projectDir = join(worktreeFor(callerWorktree(context), checkout), project.within);
-  const local = [projectDir, join(checkout, project.within)].flatMap((root) => readWorkFiles(root));
-  const id =
-    given ??
-    nextId(context.layout.config.projects[project.id]!.short, [
-      ...committed,
-      ...local.map(({ stem }) => stem),
-      ...covered,
-      ...recorded,
-    ]);
+  const hasCommit = refTip(context.git, checkout, defaultBranchRef(project)) !== undefined;
+  const known = (of: Project) => [
+    ...(hasCommit ? committedWorkFiles(context.git, of).keys() : []),
+    ...[top, checkout]
+      .flatMap((root) => readWorkFiles(join(root, of.within)))
+      .map(({ stem }) => stem),
+    ...(committedCovers(context.git, of) ?? []),
+    ...recorded(of),
+  ];
+  const own = known(project);
+  // The branch and the worktree of an item have its ID alone, so no two projects of a checkout share one.
+  const others = new Set(
+    context.projects
+      .filter((other) => other.id !== project.id && other.checkout === checkout)
+      .flatMap(known),
+  );
+  if (given !== undefined && others.has(given)) {
+    throw new ReasonedStoreError("work-exists", "another project of the checkout has this ID");
+  }
+  const id = given ?? nextId(context.layout.config.projects[project.id]!.short, own, others);
   const status = input.approved === undefined ? "proposed" : "approved";
   const content = workFile(project, { ...input, id, status });
   let directory = projectDir;

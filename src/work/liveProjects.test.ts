@@ -106,6 +106,25 @@ describe("projects sharing one checkout", () => {
     ]);
   });
 
+  it("gives a new item no ID that another project of the checkout has", async () => {
+    const fixture = monorepo();
+    const create = async (project: string, id = "") => {
+      const io = liveIo(fixture, fixture.root);
+      const args = ["work", "new", `${project}:${id}`, "--title", "New", "--scope", "Do it."];
+      const code = await main(io, ["--format=json", ...args]);
+      const { err, out } = io.output();
+      return code === EXIT_OK ? (JSON.parse(out) as { id: string }).id : err;
+    };
+    // Beta's next ID would be be-0002, which alpha has.
+    commit(fixture.root, "Add be-0002", {
+      "projects/alpha/docs/work/be-0002.md": workFile("be-0002", "Alpha item", "done"),
+    });
+    expect(await create("beta", "be-0002")).toContain('"error":"work-exists"');
+    expect(await create("beta")).toBe("be-0003");
+    // Only a taken ID matters: the prefix and the number stay the project's own.
+    expect(await create("game-coordinator")).toBe("coord-0001");
+  });
+
   it("numbers a question's decision line from its project's work file, not the checkout root's", async () => {
     const fixture = monorepo();
     const layout = loadLayout(fixture.root);
