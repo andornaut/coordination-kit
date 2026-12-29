@@ -147,7 +147,6 @@ export function refuseArriving(root: string): void {
 
 /** Whether the state folder at `root` has nothing but what a move left that was just starting. */
 const isUnusedState = (root: string): boolean =>
-  statSync(stateDirectory(root)).isDirectory() &&
   readdirSync(stateDirectory(root)).every((name) => isTempOf(arrivalFile(root), name));
 
 /**
@@ -181,6 +180,13 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
   }
   if (exists(to) && !statSync(to).isDirectory()) {
     throw blocked(`${to} is no folder`);
+  }
+  const state = stateDirectory(to);
+  if (exists(state) && !lstatSync(state).isDirectory()) {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      reasonLine(`move ${state} away: it is a link or a file, and the state needs a folder`),
+    );
   }
   if ((installs || !usesCommand(from)) && exists(to) && isKitCheckout(to)) {
     throw blocked(
@@ -425,6 +431,7 @@ function finish(
   recordEarlierRoot(to, from);
   wrote("state");
   for (const copy of copies.filter((file) => !existsSync(file.to) && existsSync(file.from))) {
+    checkCreatable(to, copy.to);
     mkdirSync(dirname(copy.to), { recursive: true });
     writeDurable(copy.to, readFileSync(copy.from), { mode: 0o644 });
   }
@@ -436,7 +443,8 @@ function finish(
   rmSync(linkFile(to), { force: true });
   wrote("configuration");
 
-  const config = validateConfig(plan.config, configFile);
+  // The projects can have changed there since the plan.
+  const { config } = loadLayout(to);
   const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: to }, from);
   checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to)));
   wrote("links");

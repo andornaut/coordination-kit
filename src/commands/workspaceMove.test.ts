@@ -318,6 +318,28 @@ it("finishes after the new workspace was used, but not pruned, and keeps the old
   expect(readFileSync(join(retired, ".coordination-kit/registry.old.json"), "utf8")).toBe(registry);
 });
 
+it("does not write an instruction file through a link that was made meanwhile", async () => {
+  const { base, old } = await workspace();
+  const [to, outside] = [join(base, "new"), join(base, "outside")];
+  await interrupted(old, to, "switch");
+  mkdirSync(outside);
+  symlinkSync(outside, join(to, "docs"));
+  expect(await refusal(move(old, to))).toContain(`path-conflict: move ${join(to, "docs")} away`);
+  expect(readdirSync(outside)).toEqual([]);
+  rmSync(join(to, "docs"));
+  expect((await move(old, to)).resumed).toBe(true);
+});
+
+it("links only the projects that the new workspace still has", async () => {
+  const { base, kit, old } = await workspace();
+  const to = join(base, "new");
+  await interrupted(old, to, "links");
+  await ok(at(to)("project", "remove", "kit"));
+  await move(old, to);
+  expect(workspaceOf(kit)).toBeNull();
+  expect(existsSync(join(kit, ".coordination-kit/workspace.json"))).toBe(false);
+});
+
 it("starts in a folder whose state folder is still empty", async () => {
   const fixture = await workspace();
   const to = join(fixture.base, "new");
@@ -515,6 +537,11 @@ it("refuses without a change", async () => {
   rmSync(join(shop, "docs/roles"));
   symlinkSync(join(full, ".git"), join(shop, "docs/roles"));
   await refused(shop, `path-conflict: move ${join(shop, "docs/roles")} away`);
+  const linked = join(base, "elsewhere");
+  mkdirSync(linked);
+  mkdirSync(join(base, "outside"));
+  symlinkSync(join(base, "outside"), join(linked, ".coordination-kit"));
+  await refused(linked, `path-conflict: move ${join(linked, ".coordination-kit")} away`);
   const unused = join(base, "unused");
   mkdirSync(join(unused, ".coordination-kit/arriving"), { recursive: true });
   await refused(unused, "has files and is no project of the workspace");
