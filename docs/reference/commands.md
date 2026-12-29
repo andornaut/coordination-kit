@@ -461,8 +461,8 @@ project. Stop every session first with `session stop --all`, and run it from a p
 - The old folder stays where it is. When it was a project, it is one like the others now. By default it was the
   coordinator, so the move writes it to `coordinator`: `project remove` refuses it until the key names another project.
 - Paths in the configuration are rewritten. The instructions in a folder of the old root are copied to the same
-  place below PATH, except those in the own checkout of a project that sets `instructionsRoot`, which stay there. The
-  originals stay too, and nothing reads them.
+  place below PATH, and `instructionsRoot` names that place. Those in the own checkout of a project that sets
+  `instructionsRoot` stay there. The originals stay too, and nothing reads them.
 - `package.json` at PATH gets the entries for Coordination Kit and Delivery Kit of the old one, and npm installs them. With
   [`"kit": "path"`](configuration.md#the-kit-that-runs) that happens only when the old one names Delivery Kit.
   The old `package.json` stays as it is.

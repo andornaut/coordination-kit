@@ -121,6 +121,10 @@ const PORTS: InitPorts = {
   launch: {},
   version: "9.8.7",
 };
+function installKit(root: string): void {
+  write(join(root, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
+  write(join(root, "node_modules", KIT, "dist/cli.js"), "");
+}
 const move = (
   root: string,
   to: string,
@@ -257,8 +261,7 @@ it("finishes from an old root that is no project, whose configuration is gone", 
 
   // The plan chooses the CLI that runs only while the new folder names this one.
   const cli = join(to, "node_modules", KIT, "dist/cli.js");
-  write(cli, "");
-  write(join(to, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
+  installKit(to);
   const entry = join(base, "calling.js");
   write(entry, "");
   const chosen = () => pinnedCli({ cwd: old, entry, env: ENV }, ["workspace", "move", to]);
@@ -454,17 +457,47 @@ it("moves to a new folder and back, and keeps each old state readable", async ()
   });
 });
 
+it("counts the file that names the old root as none once the move is complete", async () => {
+  const { base, old } = await workspace();
+  const to = join(base, "new");
+  await move(old, to);
+  const marker = join(to, ".coordination-kit/workspace-arriving.json");
+  writeFixtureJson(marker, { from: old, schema: 1 });
+  const again = join(old, "coordination-kit.json");
+  writeFixtureJson(again, { projects: {}, schema: 4 });
+  await ok(at(to)("store", "prune"));
+  rmSync(again);
+
+  await move(to, old);
+  expect(existsSync(marker)).toBe(false);
+});
+
+it("names the copies of instructions whose folder is written through the parent of the root", async () => {
+  const { base, old } = await workspace();
+  const file = join(old, "coordination-kit.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  config.instructionsRoot = "../old/docs/shared";
+  config.projects.shop.instructionsRoot = "../old/docs/roles";
+  writeFixtureJson(file, config);
+  write(join(old, "docs/shared/ops.md"), "# Ops\n");
+  const to = join(base, "deep/new");
+  const { copied } = await move(old, to);
+  expect([...copied].sort()).toEqual(
+    ["roles/build.md", "roles/review.md", "shared/ops.md"].map((name) => join(to, "docs", name)),
+  );
+  expect(loadLayout(to).config).toMatchObject({
+    instructionsRoot: "docs/shared",
+    projects: { shop: { instructionsRoot: "docs/roles" } },
+  });
+});
+
 it("moves to a project and installs the kits that the old folder pins", async () => {
   const fixture = await workspace();
   const { kit, old, shop } = fixture;
   const pins = { "@andornaut/delivery-kit": "9.0.0", [KIT]: ARCHIVE };
   writeFixtureJson(join(old, "package.json"), { devDependencies: { other: "1.0.0", ...pins } });
   writeFixtureJson(join(shop, "package.json"), { dependencies: { left: "1.0.0" }, name: "shop" });
-  const install = vi.fn((root: string) => {
-    const copy = join(root, "node_modules", KIT);
-    mkdirSync(copy, { recursive: true });
-    writeFixtureJson(join(copy, "package.json"), { name: KIT, version: "9.8.7" });
-  });
+  const install = vi.fn(installKit);
   const moved = await move(old, shop, { ports: { ...PORTS, install } });
   expect(install.mock.calls.map(([root]) => root)).toEqual([shop]);
   expect(moved).toMatchObject({ ignore: [], kit: "9.8.7" });
@@ -493,10 +526,8 @@ it("installs the kits of a workspace that uses the user's command only for Deliv
 
   const pins = { ...delivery, [KIT]: ARCHIVE };
   writeFixtureJson(join(old, "package.json"), { devDependencies: pins });
-  const install = (root: string) =>
-    write(join(root, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
   const to = join(base, "new");
-  const moved = await move(old, to, { ports: { ...PORTS, install } });
+  const moved = await move(old, to, { ports: { ...PORTS, install: installKit } });
   expect(moved.kit).toBe("9.8.7");
   expect(JSON.parse(readFileSync(join(to, "package.json"), "utf8"))).toMatchObject({
     devDependencies: pins,
@@ -516,6 +547,13 @@ it("leaves the old workspace as it was when the kit cannot be installed", async 
   };
   const to = join(base, "new");
   await expect(move(old, to, { ports: { ...PORTS, install } })).rejects.toThrow("no network");
+  const withoutCli = (root: string) => {
+    installKit(root);
+    rmSync(join(root, "node_modules", KIT, "dist/cli.js"));
+  };
+  await expect(move(old, to, { ports: { ...PORTS, install: withoutCli } })).rejects.toThrow(
+    "npm install added no Coordination Kit",
+  );
   expect(files(old)).toEqual(before);
   await ok(at(old)("msg", "send", "--to", "ops", "--body", "Still here."));
 
@@ -523,9 +561,7 @@ it("leaves the old workspace as it was when the kit cannot be installed", async 
   write(join(to, "notes.md"), "Mine.\n");
   expect(await refusal(move(old, to))).toContain("has files and is no project of the workspace");
   rmSync(join(to, "notes.md"));
-  const installed = (root: string) =>
-    write(join(root, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
-  expect((await move(old, to, { ports: { ...PORTS, install: installed } })).kit).toBe("9.8.7");
+  expect((await move(old, to, { ports: { ...PORTS, install: installKit } })).kit).toBe("9.8.7");
 });
 
 it("copies no state to a folder whose .gitignore takes it back into Git", async () => {

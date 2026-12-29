@@ -144,13 +144,14 @@ function planOf(root: string): Plan | undefined {
 
 /**
  * The old root of the workspace that a move is bringing to `root`, or null. The file of a move whose very last
- * step was interrupted counts as none.
+ * step was interrupted counts as none: once `root` has its configuration, only a plan makes a move pending.
  */
 function arrivingFrom(root: string): string | null {
   const arrival = readJsonIfExists(arrivalFile(root)) as { readonly from: string } | undefined;
   const pending =
     arrival !== undefined &&
-    (exists(layoutPaths(arrival.from).configFile) || planOf(arrival.from) !== undefined);
+    (planOf(arrival.from)?.to === root ||
+      (exists(layoutPaths(arrival.from).configFile) && !exists(layoutPaths(root).configFile)));
   return pending ? arrival.from : null;
 }
 
@@ -331,6 +332,7 @@ function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
   const copies = new Map<string, string>();
   const rewritten = (path: string) => relative(to, path) || ".";
   const goes = (folder: string) => isInside(folder, from) && !isInside(folder, to);
+  const arrived = (path: string) => (goes(path) ? join(to, relative(from, path)) : path);
   const projects = Object.entries(raw.projects as Record<string, Raw>).map(
     ([id, entry]): [string, Raw] => {
       const place = realPath(from, config.projects[id]!.path);
@@ -341,12 +343,12 @@ function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
       ].filter((path) => path !== null);
       const folder = dirname(files[0]!);
       const own = entry.instructionsRoot !== undefined;
-      if (goes(folder) && !(own && isInside(folder, place))) {
-        files
-          .filter((path) => existsSync(path))
-          .forEach((path) => copies.set(path, join(to, relative(from, path))));
-      } else if (own) {
-        next.instructionsRoot = rewritten(folder);
+      const stayed = own && isInside(folder, place);
+      if (goes(folder) && !stayed) {
+        files.filter((path) => existsSync(path)).forEach((path) => copies.set(path, arrived(path)));
+      }
+      if (own) {
+        next.instructionsRoot = rewritten(stayed ? folder : arrived(folder));
       }
       return [id, next];
     },
@@ -366,7 +368,7 @@ function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
   const coordinator = coordinatorProject(layout);
   const next: Raw = {
     ...raw,
-    ...(shared && !goes(shared) ? { instructionsRoot: rewritten(shared) } : {}),
+    ...(shared ? { instructionsRoot: rewritten(arrived(shared)) } : {}),
     projects: Object.fromEntries(projects),
     ...(coordinator === null ? {} : { coordinator }),
   };
@@ -477,6 +479,8 @@ function finish(
   }
   // An earlier move away from `to` can have ended before it removed its plan.
   rmSync(workspaceMoveFile(layoutPaths(to)), { force: true });
+  // The same goes for an earlier move to `from` and the file that names its old root.
+  rmSync(arrivalFile(from), { force: true });
   if (!exists(configFile)) {
     writeDurable(configFile, configText(plan.config), { mode: 0o644 });
   }

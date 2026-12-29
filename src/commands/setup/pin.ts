@@ -376,7 +376,7 @@ export function pinningOf(
     applyPin(to, packages, () => {
       ports.install(to, env);
       assertDeliveryKit(to, ports.version);
-      if (installedCopy(to) === undefined) {
+      if (!existsSync(installedCopy(to)?.cli ?? "")) {
         throw new Error("npm install added no Coordination Kit");
       }
     });
