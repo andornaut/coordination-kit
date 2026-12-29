@@ -149,6 +149,7 @@ test("a draft, a dialog and a question keep a session running, unless --now ends
       ({ frontend }) => (frontend("ada").dialog = "❯ 1. Yes\n  2. No"),
       /unrecognized prompt/,
     ],
+    ["ada", ({ frontend }) => (frontend("ada").job = true), /runs a background job/],
     [
       "ada-3",
       ({ state }) => (state.store = { pendingQuestions: [{ address: "ada", session: "ada-3" }] }),

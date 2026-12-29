@@ -538,7 +538,8 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
             // A read that fails does not end the wait: `act` reads again.
             (await returned?.(now, session.name).catch(() => false))
               ? null
-              : busyReason(now, target(session)),
+              : // A job that a finished session left, such as a server, would keep it for good.
+                busyReason(now, target(session), { jobs: returned === undefined }),
         }),
     patient: returned !== undefined,
     act,

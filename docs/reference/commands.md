@@ -919,7 +919,7 @@ describes. Sessions that you start yourself and that run [`session join`](#sessi
 
 `session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
 act on each as soon as it is. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn, shows a dialog, holds a draft, is in copy mode
-or has a [pending question](#questions). Only Claude, Codex and Pi show a draft, and one in another frontend of the same Codex conversation cannot be seen. An open dialog of Codex or Pi keeps its session busy too, and one of Vibe is not recognized. One
+or has a [pending question](#questions). Claude is also busy while it runs a background job, such as a shell, a monitor or a subagent, except to `regroup` and at the end of a [one-off session](#one-off-tasks), since only its exit stops the job. Only Claude, Codex and Pi show a draft, and one in another frontend of the same Codex conversation cannot be seen. An open dialog of Codex or Pi keeps its session busy too, and one of Vibe is not recognized. One
 that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
 with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
 format only.

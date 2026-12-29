@@ -546,8 +546,8 @@ test("the caller's own session is regrouped by a detached process once it is idl
   );
   const last = async () => (await run(readStatus, "--name", "project")).report.sessions[0].regroup;
   assert.equal((await last()).action, "scheduled");
-  // The detached process waits for the turn to end.
-  clock.at(clock.now() + 90000, () => (project.footer = "  ? for shortcuts"));
+  // The detached process waits for the turn to end, but not for a background job, which goes on.
+  clock.at(clock.now() + 90000, () => (project.footer = "  ⏵⏵ auto mode on · 1 shell"));
   ports.pid = 1;
   const detached = await run(regroup, "project");
   assert.equal(detached.code, 0, JSON.stringify(detached.report.problems));

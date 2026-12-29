@@ -48,6 +48,8 @@ export class Frontend {
   closed = false;
   /** A turn runs. */
   busy = false;
+  /** A background job of Claude runs. */
+  job = false;
   /** What the prompt holds. */
   draft = "";
   /** Shown instead of the prompt. */
@@ -111,7 +113,8 @@ export class Frontend {
       const text = this.draft || "\u001b[2mAsk Codex to do anything\u001b[0m";
       return this.dialog ?? ["Welcome", status, rule, `› ${text}`, rule, "  ~/ada"].join("\n");
     }
-    const footer = this.busy ? "  esc to interrupt" : "  ? for shortcuts";
+    const job = this.job ? "  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage" : "";
+    const footer = this.busy ? "  esc to interrupt" : job || "  ? for shortcuts";
     return this.dialog ?? ["Welcome", "────", `❯\u00a0${this.draft}`, "────", footer].join("\n");
   }
 }

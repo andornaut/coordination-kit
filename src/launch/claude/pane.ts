@@ -46,6 +46,8 @@ interface PaneView {
   typed: string | null;
   /** Claude is working on a turn. */
   busy: boolean;
+  /** Something that Claude started in the background runs, which ends with Claude. */
+  job: boolean;
 }
 
 const promptIndex = (lines: string[]): number =>
@@ -59,11 +61,30 @@ function showsTurn(lines: string[]): boolean {
     .some((line, index) => index !== Math.min(prompt, 6) && /\besc to interrupt\b/.test(line));
 }
 
+/**
+ * Whether the footer counts background work, as in `⏵⏵ auto mode on · 2 shells · ← 1 agent`, where the
+ * agents are other sessions, or Claude waits for its subagents, which only the status above the prompt counts.
+ */
+function showsJob(lines: string[]): boolean {
+  const prompt = promptIndex(lines);
+  const footer = /^\s*[⏵⏸]+ .* · \d+ (?:shell|monitor|background task)s?\b/u;
+  const waits = /^\S Waiting for \d+ background agents? /u;
+  return (
+    lines.slice(prompt + 1).some((line) => footer.test(line)) ||
+    lines.slice(Math.max(0, prompt - 6), Math.max(0, prompt)).some((line) => waits.test(line))
+  );
+}
+
+const JOB = "Claude runs a background job";
 const DRAFT = "The prompt holds a draft, which this command does not clear";
 
-/** Why VIEW does not show an idle session with an empty prompt, or null when it does. */
-export const idleObstacle = (view: PaneView): string | null =>
-  view.obstacle ?? (view.busy ? "The session is busy" : view.typed ? DRAFT : null);
+/**
+ * Why VIEW does not show an idle session with an empty prompt, or null when it does. JOBS is whether a
+ * background job counts.
+ */
+export const idleObstacle = (view: PaneView, jobs: boolean): string | null =>
+  view.obstacle ??
+  (view.busy ? "The session is busy" : view.typed ? DRAFT : jobs && view.job ? JOB : null);
 
 /** Read a Claude pane. */
 export function viewPane(tmux: Tmux, pane: string): PaneView {
@@ -80,7 +101,7 @@ export function viewPane(tmux: Tmux, pane: string): PaneView {
   } else if (typed === null) {
     obstacle = "The pane shows no Claude prompt";
   }
-  return { lines, obstacle, typed, busy: showsTurn(lines) };
+  return { lines, obstacle, typed, busy: showsTurn(lines), job: showsJob(lines) };
 }
 
 /** A step that did not reach its expected screen state. The message says why. */

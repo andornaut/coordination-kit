@@ -44,11 +44,16 @@ export function dialogReason({ ports }: SessionContext, { pane }: Session): stri
   }
 }
 
-/** Why the pane shows that SESSION is busy, or null. */
-function paneReason({ ports }: SessionContext, { harness, state }: Session, pane: string) {
+/** Why the pane shows that SESSION is busy, or null. See busyReason for JOBS. */
+function paneReason(
+  { ports }: SessionContext,
+  { harness, state }: Session,
+  pane: string,
+  jobs: boolean,
+) {
   try {
     if (harness === "claude") {
-      return idleObstacle(viewPane(ports.tmux, pane));
+      return idleObstacle(viewPane(ports.tmux, pane), jobs);
     }
     // A verified session can quote a dialog.
     const prompt = (text: string) => (state === "live" ? null : promptShown(text));
@@ -98,12 +103,13 @@ function hasQuestion({ ports }: SessionContext, name: string): boolean {
 
 /**
  * Why SESSION is busy, or null when it can be acted on: it is idle, does not run or cannot be
- * identified. Throws when that cannot be known. See threadReason for LOADED.
+ * identified. Throws when that cannot be known. JOBS is whether a background job of Claude counts, which
+ * the end of Claude stops. See threadReason for LOADED.
  */
 export async function busyReason(
   context: SessionContext,
   session: Session,
-  loaded = false,
+  { jobs = true, loaded = false } = {},
 ): Promise<string | null> {
   const { harness, name, pane } = session;
   const thread = () =>
@@ -115,7 +121,7 @@ export async function busyReason(
   if (harness === "pi-roam" ? session.state !== "live" : session.frontendPid === undefined) {
     return null;
   }
-  const shown = pane ? paneReason(context, session, pane) : null;
+  const shown = pane ? paneReason(context, session, pane, jobs) : null;
   if (shown !== null || session.busy) {
     return shown ?? BUSY;
   }

@@ -451,8 +451,8 @@ test("a stop removes the session once its item is no longer its own", async (t) 
 });
 
 /** The item world whose commands run as the stop that is scheduled for ada-0012 after it lost its item. */
-async function scheduledWorld(t: TestContext) {
-  const found = await itemWorld(t);
+async function scheduledWorld(t: TestContext, harness?: Harness) {
+  const found = await itemWorld(t, harness);
   const { ports, root, state, tmuxCalls, work } = found;
   await work();
   const held = state.work!;
@@ -487,6 +487,14 @@ test("a scheduled stop waits for as long as the finished session is busy", async
     "it is not scheduled again",
   );
   assert.deepEqual(addresses(), ["ada", "game/art"]);
+});
+
+test("a job that a finished Claude session left does not keep it", async (t) => {
+  const { clock, frontend, run } = await scheduledWorld(t, "claude");
+  frontend("ada-0012").job = true;
+  const began = clock.now();
+  assert.equal((await run(stop, "ada/ada-0012")).report.sessions[0].removed, true);
+  assert.ok(clock.now() - began < HOUR / 60);
 });
 
 test("a scheduled stop outlasts reads that fail", async (t) => {

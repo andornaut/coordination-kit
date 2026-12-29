@@ -90,8 +90,8 @@ async function waitReason(context: SessionContext, session: Session): Promise<st
   if (session.state !== "live" && !isStranded(session)) {
     return dialogReason(context, session);
   }
-  // Codex moves only a conversation that its app server has loaded.
-  const reason = await busyReason(context, session, true);
+  // Codex moves only a conversation that its app server has loaded. A move ends no background job.
+  const reason = await busyReason(context, session, { jobs: false, loaded: true });
   return reason !== null && "done" in (await toCorrect(context, session)) ? null : reason;
 }
 
