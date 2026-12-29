@@ -122,7 +122,8 @@ role of the project.
 Use [`role remove`](commands.md#role-remove) to reduce a project to one role. Removing `roles` by hand does not
 update the registry: with the project's sessions stopped, change each session's `address` in
 `.coordination-kit/registry.json` from `PROJECT/ROLE` to `PROJECT`. Until then every command that reads the
-registry refuses with `registry-role-unconfigured`.
+registry refuses with `registry-role-unconfigured`. It also does after a
+[rename that another clone made](../guides/operations.md#a-rename-that-another-clone-made).
 
 Project IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,

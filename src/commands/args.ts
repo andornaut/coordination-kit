@@ -428,9 +428,13 @@ function domainRefusal(error: unknown): Refusal | undefined {
     return { code: "registry-invalid", reason: fileIssues(error) };
   }
   if (error instanceof RegistryRoleUnconfigured) {
-    return REASON.test(error.key)
-      ? { code: "registry-role-unconfigured", reason: error.key }
-      : { code: "registry-role-unconfigured" };
+    return {
+      code: "registry-role-unconfigured",
+      reason: reasonLine(
+        `a session has the address ${error.key}, which is not in coordination-kit.json; ` +
+          "if another clone renamed it, run the same rename here: docs/guides/operations.md",
+      ),
+    };
   }
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };

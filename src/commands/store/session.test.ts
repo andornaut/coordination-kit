@@ -298,7 +298,9 @@ describe("session join", () => {
       roles: ["coordinator", "review"],
     };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
-    const refusal = `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`;
+    const refusal = expect.stringMatching(
+      `"error":"registry-role-unconfigured","reason":"a session has the address ${KIT}, .* same rename here`,
+    );
     expect(await kit("session", "join", `${KIT}/coordinator`)).toMatchObject({
       code: EXIT_REFUSED,
       err: refusal,

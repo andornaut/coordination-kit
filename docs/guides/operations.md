@@ -75,6 +75,22 @@ rename also updates the work files whose `role` names the former role.
 4. Update scripts, instructions and other configuration that name the former address: it no longer addresses anything.
 5. Run `session start`.
 
+### A rename that another clone made
+
+Another clone of the workspace has its own registry and history, which do not follow the renamed configuration that it
+pulls: its commands refuse with `registry-role-unconfigured`. Messages and questions are kept.
+
+1. Stop the sessions of the renamed project or role before you pull. After the pull, `session stop` works again while
+   the configuration from before is back: `git restore --source ORIG_HEAD coordination-kit.json`.
+2. When the pull has one rename, run the same command. It finishes the rename here and reports it as `Finished`.
+3. When it has several, list the commits with
+   `git log --reverse --oneline ORIG_HEAD..HEAD -- coordination-kit.json`. For each one with a rename, in this order, run
+   `git restore --source COMMIT coordination-kit.json` and then its rename.
+4. Run `git restore coordination-kit.json`. There is nothing to commit.
+5. Run `session start`.
+
+`ORIG_HEAD` is the commit from before the pull until the next merge, rebase or reset; later, give that commit instead.
+
 ## Move a project to another workspace
 
 A project belongs to [one workspace](../reference/configuration.md#one-workspace-per-project). In the workspace that it goes to:
