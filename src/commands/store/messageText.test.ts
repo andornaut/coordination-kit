@@ -4,12 +4,12 @@ import { sendText } from "./messageText.ts";
 
 type Sent = Parameters<typeof sendText>[0];
 
-const sent = (reason: string | null) =>
+const sent = (reason: string | null, status = "refused") =>
   sendText(
     {
       duplicate: false,
       message: { id: "m-1", item: null, session: null, sender: null, to: "ada" },
-      wake: { evidence: { outcome: "refused", reason, wake: null }, status: "refused" },
+      wake: { evidence: { outcome: "refused", reason, wake: null }, status },
     } as unknown as Sent,
     () => undefined,
   );
@@ -21,4 +21,10 @@ it("a send says that the wake service woke nobody, and the next step", () => {
   expect(sent("wake-service-incompatible")).toContain("does not fit this version of the kit");
   expect(sent("manual-list-required")).not.toContain("service");
   expect(sent(null)).not.toContain("service");
+});
+
+it("a send whose own wake was refused does not report the wake of another message", () => {
+  const seenLater = "Delivery: ada sees it when it next reads its messages";
+  expect(sent("manual-list-required", "coalesced")).toContain(seenLater);
+  expect(sent("manual-list-required", "accepted")).toContain(seenLater);
 });

@@ -192,9 +192,11 @@ export function sendText(
 ): string {
   const { id, item } = message;
   const recipient = `${recipientOf(message, find)}${item === null ? "" : `, for ${item}`}`;
+  // The status can be the wake of another message to the same address.
+  const outcome = wake.evidence.outcome === "refused" ? "refused" : wake.status;
   return textOf([
     `${duplicate ? "Already sent" : "Sent"} message ${id} to ${recipient}`,
-    `Delivery: ${deliveryLine(message, wake.status, wake.evidence.reason, find)}`,
+    `Delivery: ${deliveryLine(message, outcome, wake.evidence.reason, find)}`,
     ...serviceLines(wake.evidence),
     ...(unknown(message)
       ? [
