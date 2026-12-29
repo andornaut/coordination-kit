@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { piMoved } from "../../adapters/pi/session.ts";
 import { CALLER_VARIABLES, CONVERSATION_VARIABLES } from "../../adapters/shared/caller.ts";
 import type { ControlSocket } from "../../adapters/shared/endpoints.ts";
 import { recordAct } from "../../adapters/shared/kitAct.ts";
@@ -29,6 +30,7 @@ import {
   startCommand,
 } from "../problems.ts";
 import type { Layout, Session, Sleep, StartupMessage, SystemPorts, Tmux } from "../types.ts";
+import { nameLostFolder } from "../vibe/start.ts";
 import { kitCommand, laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
 import { groupingFor } from "./grouping.ts";
@@ -571,6 +573,10 @@ export async function launchPlanned(
   if (planned.state !== "live" || (served && create)) {
     // Before the join, because a launch without it cannot be verified.
     const extension = planned.harness === "pi" ? ports.coordination.piExtension() : undefined;
+    const forkFrom =
+      planned.harness === "pi" && !create
+        ? piMoved(ports.env ?? process.env, planned.conversation, planned.cwd)
+        : null;
     // Also before the join, so that a configuration that cannot be written leaves the role as it
     // was.
     const configured = served
@@ -581,6 +587,7 @@ export async function launchPlanned(
           ...(fresh && model !== undefined ? { model } : {}),
           ...(asksEffort ? { effort } : {}),
           ...(extension ? { extension } : {}),
+          ...(forkFrom === null ? {} : { forkFrom }),
         });
     work = await ports.coordination.joinSession(planned);
     if (create) {
@@ -606,10 +613,11 @@ export async function launchPlanned(
   const launched = result.action === "started";
   const moving = launched && (target.launchCwd !== undefined || target.remoteControl === true);
   const observe = () => observeCurrent(context, name);
-  const observed =
+  const settled =
     launched && !moving
       ? await (settle?.() ?? observeStartup(result, observe, ports.sleep))
       : observe();
+  const observed = settled && nameLostFolder(ports, settled);
   const live = observed?.state === "live";
   const grouped =
     live && observed.pane === result.pane && observed.harness === "codex"

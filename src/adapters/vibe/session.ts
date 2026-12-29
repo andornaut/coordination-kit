@@ -1,7 +1,7 @@
 // What Vibe shows of a conversation: the command line of its interface, which names the one that it
 // opened, and the `meta.json` that it keeps for each saved one. Vibe has no command that prints
 // either.
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
@@ -42,16 +42,28 @@ export function vibeExists(env: NodeJS.ProcessEnv, conversation: string): boolea
   }
 }
 
-/** The conversation that a `/clear` of `conversation` started, by its file in `saved`, or null. */
-function clearedInto(saved: string, conversation: string): string | null {
+/** What Vibe keeps about `conversation` in `saved`; empty when it has not saved it. */
+function savedMeta(saved: string, conversation: string): Record<string, unknown> {
   try {
     const meta: unknown = JSON.parse(readFileSync(join(saved, conversation, "meta.json"), "utf8"));
-    const next = isRecord(meta) ? meta.cleared_into : null;
-    return typeof next === "string" && CONVERSATION_ID_PATTERN.test(next) ? next : null;
+    return isRecord(meta) ? meta : {};
   } catch {
-    // Vibe has not saved it.
-    return null;
+    return {};
   }
+}
+
+/** The folder that Vibe runs the commands of `conversation` in, when it no longer exists, else null. */
+export function vibeLostFolder(env: NodeJS.ProcessEnv, conversation: string): string | null {
+  const saved = savedDir(env);
+  const environment = saved === null ? null : savedMeta(saved, conversation).environment;
+  const folder = isRecord(environment) ? environment.working_directory : null;
+  return typeof folder === "string" && isAbsolute(folder) && !existsSync(folder) ? folder : null;
+}
+
+/** The conversation that a `/clear` of `conversation` started, by its file in `saved`, or null. */
+function clearedInto(saved: string, conversation: string): string | null {
+  const next = savedMeta(saved, conversation).cleared_into;
+  return typeof next === "string" && CONVERSATION_ID_PATTERN.test(next) ? next : null;
 }
 
 /**

@@ -1,9 +1,11 @@
 // Vibe's start. A Vibe that cannot open its conversation, as with an unknown model, goes on running with
 // an empty prompt that does nothing, and only its screen tells.
+import { vibeLostFolder } from "../../adapters/vibe/session.ts";
 import { namePrompt } from "../panes/prompt.ts";
+import { restartCommand } from "../problems.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
 import { isStopped } from "../sessions/plan.ts";
-import type { Session } from "../types.ts";
+import type { Session, SystemPorts } from "../types.ts";
 
 const POLL_MS = 250;
 /** Vibe opens its conversation in about 2 seconds. A later failure shows in `status`. */
@@ -39,4 +41,26 @@ export async function settleVibe(
 export function failedVibe({ observe, ports }: SessionContext, name: string): boolean {
   const session = observe(name);
   return session?.state === "live" && namePrompt(ports.tmux, session).state === "blocked";
+}
+
+/**
+ * SESSION, blocked when it is a live Vibe session whose folder was renamed or removed: Vibe goes on with
+ * the conversation, but every command of its shell fails. Vibe ignores a `/cd` to the folder that it was
+ * started in, so the user has to go through another one. It also drops the permission mode, which a restart sets.
+ */
+export function nameLostFolder(ports: Pick<SystemPorts, "env">, session: Session): Session {
+  const { conversation, cwd, harness, state } = session;
+  const lost =
+    harness === "vibe" && state === "live"
+      ? vibeLostFolder(ports.env ?? process.env, conversation)
+      : null;
+  return lost === null
+    ? session
+    : {
+        ...session,
+        state: "blocked",
+        reason:
+          `Vibe still works in ${lost}, which does not exist, so its commands fail. In its pane, run ` +
+          `/cd .. and then /cd ${cwd}, then run ${restartCommand(session)}`,
+      };
 }

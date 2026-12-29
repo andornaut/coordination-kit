@@ -173,6 +173,8 @@ export interface Session {
   channelConfig?: string;
   /** Coordination Kit's extension for a Pi session. */
   extension?: string;
+  /** The file of a Pi conversation that Pi has for another directory only, from which it goes on. */
+  forkFrom?: string;
   /** Whether a turn runs in a Pi Roam session, or kept a launched Codex session from its group. */
   busy?: boolean;
   /** Claude only: the `--settings` file of the launch. */

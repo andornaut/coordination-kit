@@ -24,6 +24,7 @@ import { inspectPanes, observeSessions, readProcesses } from "./sessions/observa
 import { OUTSIDE_PANE, reportedSession } from "./sessions/plan.ts";
 import { lifecycleBusy } from "./sessions/workspaceLifecycle.ts";
 import type { Pane, Ports, ProcessInfo, Request, Session, SystemPorts } from "./types.ts";
+import { nameLostFolder } from "./vibe/start.ts";
 
 const STATUS_MS = 5000;
 
@@ -89,7 +90,8 @@ async function inspectSessions(
   const observed = observeSessions(sessionList, settings, readers, names);
   const sessions = await Promise.all(
     observed.map(async (found): Promise<Session> => {
-      const session = failure === undefined ? namePrompt(ports.tmux, found) : found;
+      const session =
+        failure === undefined ? nameLostFolder(ports, namePrompt(ports.tmux, found)) : found;
       const regroup = readLastRegroup(stateDir, session.conversation);
       return {
         ...session,

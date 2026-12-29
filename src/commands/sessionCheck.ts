@@ -68,7 +68,7 @@ async function conversationExists(
   if (harness === "codex") {
     return client === null ? null : codexExists(client, conversation);
   }
-  // Pi keeps a session's file only after its first turn, in a place Coordination Kit does not read.
+  // Pi keeps a session's file only after its first turn, so a missing one says nothing.
   return harness === "vibe" ? vibeExists(env, conversation) : null;
 }
 

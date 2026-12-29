@@ -133,9 +133,11 @@ export function launchArgs(session: LaunchTarget, socket: ControlSocket): string
     if (session.extension === undefined) {
       throw new Error(`${sessionLabel(session)}: Pi needs Coordination Kit's extension`);
     }
-    // The option reopens the conversation in the working directory, or creates it.
+    // `--session-id` reopens the conversation in the working directory, or creates it. With `--fork`
+    // it copies the conversation there under the same ID.
     return [
       "pi",
+      ...(session.forkFrom === undefined ? [] : ["--fork", session.forkFrom]),
       ...["--session-id", session.conversation, "--name", session.title],
       ...["--extension", session.extension],
       ...modelArgs(session),

@@ -6,7 +6,13 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { vibeClears, vibeConversation, vibeExists, vibeRunning } from "./session.ts";
+import {
+  vibeClears,
+  vibeConversation,
+  vibeExists,
+  vibeLostFolder,
+  vibeRunning,
+} from "./session.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-0000000000${n}`;
 
@@ -61,6 +67,15 @@ describe("Vibe conversations", () => {
       expect(vibeExists(env, id(11))).toBeNull();
     } finally {
       chmodSync(folder, 0o700);
+    }
+  });
+
+  it("names the folder that Vibe works in only when it no longer exists", () => {
+    const works = (folder: unknown) =>
+      home({ [id(11)]: JSON.stringify({ environment: { working_directory: folder } }) });
+    expect(vibeLostFolder(works("/none/one"), id(11))).toBe("/none/one");
+    for (const env of [works(tmpdir()), works(null), home({ [id(11)]: "{}" }), home({}), {}]) {
+      expect(vibeLostFolder(env, id(11))).toBeNull();
     }
   });
 

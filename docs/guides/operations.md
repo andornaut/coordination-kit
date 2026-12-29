@@ -92,7 +92,7 @@ workspace; see [projects of another workspace](../reference/commands.md#projects
 Run every command from a plain shell outside the workspace's sessions.
 
 1. When a project is at the root, run `/cd` with another trusted directory in its idle Claude session. It is the only
-   session whose conversation depends on the root's path.
+   session that you have to move before the rename.
 2. Run `coordination-kit session stop --all --workspace OLD_ROOT`. It reports the root's session as blocked and leaves it
    open. Exit any other session that it reports.
 3. Rename the directory.
@@ -102,7 +102,11 @@ Run every command from a plain shell outside the workspace's sessions.
 6. Update absolute paths to the old root in configuration, instructions and shell files.
 7. Run `git worktree repair` in the root, and in each project inside it, with the paths of its linked worktrees.
 8. In the new root, run `coordination-kit init`, which updates the links of the projects, and then
-   `session start` and `status`.
+   `session start` and `status`. A Pi session goes on in a copy of its conversation, and Pi keeps the old file.
+9. A Vibe session whose folder was renamed is reported as blocked, because Vibe still works in the old one. In its
+   pane, run `/cd ..` and then `/cd` with its new folder. Then run `session restart` with its address.
+
+Pi and Vibe need the same `session start` and `/cd` when only the checkout of a project was renamed.
 
 ## Upgrade
 

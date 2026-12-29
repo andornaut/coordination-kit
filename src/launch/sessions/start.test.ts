@@ -446,6 +446,55 @@ test("a Vibe that cannot open its conversation is blocked, and a start with anot
   assert.equal((await run(readStatus, "ada")).report.sessions[0].state, "live");
 });
 
+test("a start after a rename of the folder copies the conversation of Pi, once", async (t) => {
+  const { launches, root, run } = workspace(t, (cwd) => [
+    role("ada", { cwd }, { harness: "pi", conversation: id(1) }),
+  ]);
+  const save = (folder: string, cwd: string) => {
+    const directory = join(root, "home", ".pi", "agent", "sessions", folder);
+    mkdirSync(directory, { recursive: true });
+    const file = join(directory, `2026-12-29T00-00-00-000Z_${id(1)}.jsonl`);
+    writeFileSync(file, `${JSON.stringify({ type: "session", id: id(1), cwd })}\n`);
+    return file;
+  };
+  const old = save("--old--", "/none/old");
+  const args = ["ada", "--harness", "pi"];
+  assert.equal((await run(start, ...args)).code, 0);
+  const command = launches().at(-1)!.at(-1)!;
+  assert.ok(command.includes(` pi --fork ${old} --session-id ${id(1)} `), command);
+  const time = Date.now() / 1000 + 60;
+  utimesSync(save("--new--", root), time, time);
+  assert.equal((await run(restart, ...args)).code, 0);
+  assert.match(launches().at(-1)!.at(-1)!, / pi --session-id /);
+});
+
+test("a Vibe session whose folder was renamed is blocked until the user moves it", async (t) => {
+  const { launches, root, run, sent } = workspace(t, (cwd) => [
+    role("ada", { cwd }, { harness: "vibe", conversation: id(1) }),
+  ]);
+  const saved = join(root, "home", ".vibe", "logs", "session", "unified", id(1));
+  mkdirSync(saved, { recursive: true });
+  const works = (folder: string) =>
+    writeFileSync(
+      join(saved, "meta.json"),
+      JSON.stringify({ environment: { working_directory: folder } }),
+    );
+  works("/none/old");
+  const args = ["ada", "--harness", "vibe"];
+  const reason =
+    "Vibe still works in /none/old, which does not exist, so its commands fail. In its pane, run " +
+    `/cd .. and then /cd ${root}, then run session restart ada --harness vibe`;
+  for (const command of [start, start, readStatus]) {
+    // eslint-disable-next-line no-await-in-loop
+    const [session] = (await run(command, ...args)).report.sessions;
+    assert.deepEqual([session.state, session.reason], ["blocked", reason]);
+  }
+  assert.equal(sent.length, 0);
+  works(root);
+  assert.equal((await run(start, ...args)).code, 0);
+  assert.deepEqual([launches().length, sent.length], [1, 1]);
+});
+
 for (const harness of ["codex", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {
