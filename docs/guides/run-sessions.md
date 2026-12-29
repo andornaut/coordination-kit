@@ -34,7 +34,7 @@ harness's app, in Codex and Pi Roam in the archive. To end one early, stop it an
 the item is closed, dropped or given to another session.
 
 Each harness except Pi Roam has a tmux session with one window for each of its sessions: `claude` in a workspace of one
-project, else `claude-` and the [suffix](../reference/configuration.md#launch) of the workspace. Several workspaces of one
+project, else `claude-` and [the name of the workspace](../reference/configuration.md#the-name-of-the-workspace). Several workspaces of one
 project share it, also with windows of your own, and the kit changes only the windows of its own workspace's sessions.
 `session start` prints how to open it. Pi Roam sessions are on the page of its server.
 
@@ -134,7 +134,8 @@ A session that you create on the page joins with [`session join`](getting-starte
 which also sets its location to the project's folder. Without that location it gets no wakes: when it was changed
 since, set it on the page or join again.
 
-The page shows the sessions of each workspace in one Pi Roam project, named after the workspace. Two workspaces with
+The page shows the sessions of each workspace in one Pi Roam project, with
+[the name of the workspace](../reference/configuration.md#the-name-of-the-workspace). Two workspaces with
 an equal name get two Pi Roam projects with that name, each in its own folder. A session stays in the Pi Roam project
 that has it, so move one that is elsewhere on the page.
 

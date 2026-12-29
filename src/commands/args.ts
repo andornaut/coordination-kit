@@ -20,7 +20,7 @@ import {
   type Rendered,
 } from "../core/cli/io.ts";
 import { WorkspaceForeign } from "../core/cli/root.ts";
-import { workspaceName } from "../core/cli/text.ts";
+import { workspaceTitle } from "../core/cli/text.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
@@ -283,7 +283,7 @@ export function verbFamily<C>(
           parsed.positionals,
         );
         const parts = positionals.some((name) => PARTS.test(name)) ? parsed.positionals : [];
-        const about = [...new Set(parts)].join(", ") || workspaceName(io);
+        const about = [...new Set(parts)].join(", ") || workspaceTitle(io);
         const values = parsed.values as Values;
         print(io, result, (value) => render(value, sessionLookup(root), { about, values }));
         const after = outcome?.(result);
@@ -479,7 +479,7 @@ export function classify(error: unknown): Failure {
  */
 export function located(io: Io, message: string, code = ""): string {
   const { nowhere, workspace } = io;
-  const name = workspaceName(io);
+  const name = workspaceTitle(io);
   if (name === "") {
     return message;
   }

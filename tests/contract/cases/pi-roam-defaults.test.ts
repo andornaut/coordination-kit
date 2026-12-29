@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 type MoveProject = (
-  projects: readonly string[],
+  projects: readonly { name: string; workspace: string }[],
   wanted: { folder: string; from: string; name: string },
   ctx: unknown,
 ) => Promise<boolean>;
@@ -118,12 +118,13 @@ interface Place {
   machine?: string;
 }
 
-/** Move the one of PROJECTS, by ID, that has the folder FROM. */
-async function follow(projects: Record<string, Place>, from = "/left") {
+/** Let the one of PROJECTS, by name, that has the folder FROM follow a workspace to FOLDER. */
+async function follow(projects: Record<string, Place>, { folder = "/new", from = "/left" } = {}) {
   const written: unknown[] = [];
   const get = async (contract: string, { workspace = "" }: { workspace?: string }) => {
-    const { fixed = true, folder, machine = "here" } = projects[workspace] ?? { folder: "" };
-    const location = { kind: "folder", location: { folder, machine } };
+    const place = projects[workspace] ?? { folder: "" };
+    const { fixed = true, machine = "here" } = place;
+    const location = { kind: "folder", location: { folder: place.folder, machine } };
     const followed = { stop: async () => undefined, value: { rows: [{ fixed, thing: "own" }] } };
     const write = async (fields: object) => void written.push([workspace, fields]);
     const answers: Record<string, unknown> = {
@@ -138,40 +139,50 @@ async function follow(projects: Record<string, Place>, from = "/left") {
     };
     return answers[contract];
   };
-  const wanted = { folder: "/new", from, name: "new" };
-  const moved = await moveProject(Object.keys(projects), wanted, { get }).catch(
+  const rows = Object.keys(projects).map((name) => ({ name, workspace: name }));
+  const found = await moveProject(rows, { folder, from, name: "new" }, { get }).catch(
     (error: Error) => error.message,
   );
-  return { moved, written };
+  return { found, written };
 }
 
-it("gives the project of a moved workspace its name and folder, and keeps the rest", async () => {
-  const location = { kind: "folder", location: { folder: "/new", machine: "here" } };
-  expect(await follow({ one: { folder: "/left" }, two: { folder: "/left/below" } })).toEqual({
-    moved: true,
-    written: [
-      ["one", { name: "new" }],
-      ["one", { location }],
-    ],
-  });
+/** What gives the project ID the name and FOLDER, and nothing else. */
+const changed = (id: string, folder: string) => ({
+  found: true,
+  written: [
+    [id, { name: "new" }],
+    [id, { location: { kind: "folder", location: { folder, machine: "here" } } }],
+  ],
+});
+
+it("gives the project of a workspace its new folder and name, and keeps the rest", async () => {
+  expect(await follow({ one: { folder: "/left" }, two: { folder: "/left/below" } })).toEqual(
+    changed("one", "/new"),
+  );
+  // After a rename the folder is the same, and is a workspace.
+  const mine = join(base, "mine");
+  expect(await follow({ one: { folder: mine } }, { folder: mine, from: mine })).toEqual(
+    changed("one", mine),
+  );
 });
 
 it.each([
-  ["it is done already", { one: { folder: "/new" } }],
-  ["its defaults are inherited", { one: { fixed: false, folder: "/left" } }],
-  ["it is on another machine", { one: { folder: "/left", machine: "there" } }],
-])("changes no project when %s", async (_name, projects) => {
-  expect(await follow(projects)).toEqual({ moved: false, written: [] });
+  ["it is done already", { new: { folder: "/new" } }, true],
+  ["another name has the folder", { one: { folder: "/new" } }, false],
+  ["its defaults are inherited", { one: { fixed: false, folder: "/left" } }, false],
+  ["it is on another machine", { one: { folder: "/left", machine: "there" } }, false],
+])("changes no project when %s", async (_name, projects, found) => {
+  expect(await follow(projects)).toEqual({ found, written: [] });
 });
 
-it("refuses several projects with the folder, and one that is a workspace", async () => {
+it("refuses several projects with the folder, and a folder that is still a workspace", async () => {
   expect(await follow({ one: { folder: "/left" }, two: { folder: "/left" } })).toEqual({
-    moved: "several projects have the folder /left",
+    found: "several projects have the folder /left",
     written: [],
   });
   const mine = join(base, "mine");
-  expect(await follow({ one: { folder: mine } }, mine)).toEqual({
-    moved: `${mine} is a workspace`,
+  expect(await follow({ one: { folder: mine } }, { from: mine })).toEqual({
+    found: `${mine} is a workspace`,
     written: [],
   });
 });

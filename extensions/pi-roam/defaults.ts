@@ -31,34 +31,33 @@ async function ownDefaults(project: WorkspaceId, ctx: Root) {
 }
 
 /**
- * Give the one of PROJECTS whose own folder is exactly FROM, which a workspace left, the folder FOLDER and
- * the name NAME. Return whether one had it.
+ * Give the one of PROJECTS whose own folder is exactly FROM the folder FOLDER and the name NAME, after a move
+ * or rename of the workspace. Return whether a project has them now, also when one had them before.
  */
 export async function moveProject(
-  projects: readonly WorkspaceId[],
+  projects: readonly { readonly name: string; readonly workspace: WorkspaceId }[],
   { folder, from, name }: { folder: string; from: string; name: string },
   ctx: Root,
 ): Promise<boolean> {
-  if (isRoot(from)) {
+  if (from !== folder && isRoot(from)) {
     throw new Error(`${from} is a workspace`);
   }
   const machine = await thisMachine(ctx);
   const found = [];
-  for (const workspace of projects) {
-    const own = await ownDefaults(workspace, ctx);
+  let isDone = false;
+  for (const project of projects) {
+    const own = await ownDefaults(project.workspace, ctx);
     const location = own?.defaults?.value.location;
-    if (
-      own &&
-      location?.kind === "folder" &&
-      location.location.machine === machine &&
-      location.location.folder === from
-    ) {
-      found.push({ own, workspace });
+    if (own && location?.kind === "folder" && location.location.machine === machine) {
+      if (location.location.folder === from) {
+        found.push({ own, workspace: project.workspace });
+      }
+      isDone ||= location.location.folder === folder && project.name === name;
     }
   }
   const [one, other] = found;
   if (!one) {
-    return false;
+    return isDone;
   }
   if (other) {
     throw new Error(`several projects have the folder ${from}`);

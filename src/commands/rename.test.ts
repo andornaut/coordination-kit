@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,8 @@ import { connectionPath, sessionWakeFiles, wakeFilePath } from "../adapters/shar
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as lock from "../core/files/lock.ts";
+import { TEST_CLOCK } from "../core/testFixtures.ts";
+import { fakePiRoam } from "../launch/testing/piRoam.ts";
 import * as registryStore from "../registry/store.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
@@ -16,6 +18,7 @@ import { Store } from "../store/db.ts";
 import { COORDINATOR, GAME, storeFixture, TECH, withStore } from "../store/testStore.ts";
 import type { Actor } from "../store/types.ts";
 import { cliAt } from "../testCli.ts";
+import { renameProject } from "./rename.ts";
 
 const OLD = "game-coordinator";
 const NEW = "games-workspace";
@@ -128,6 +131,44 @@ describe("project rename and role rename", () => {
     const renamed = await operator(...rename(OLD, NEW));
     expect(renamed.code, renamed.err).toBe(EXIT_OK);
     expect(JSON.parse(readFileSync(configFile, "utf8")).coordinator).toBe(NEW);
+  });
+
+  it.each([
+    ["makes a generated short name anew", "game", { from: "game", to: "games" }, "games"],
+    ["keeps a short name that the user chose", "mine", null, "mine"],
+  ])("%s", async (_name, former, short, now) => {
+    const { configFile, operator } = setup();
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    config.projects[OLD].short = former;
+    writeFileSync(configFile, JSON.stringify(config));
+    const { err, json } = await operator(...rename(OLD, NEW));
+    expect(json, err).toMatchObject({ short });
+    expect(JSON.parse(readFileSync(configFile, "utf8")).projects[NEW].short).toBe(now);
+  });
+
+  it("names the workspace anew with the project at its root", async () => {
+    const { layout, operator, root } = setup();
+    registerSessions(layout, [{ address: OLD, conversation: COORDINATOR, harness: "pi-roam" }]);
+    expect((await operator(...rename("art-kit", "arts"))).json).toMatchObject({
+      next: [],
+      warnings: [],
+    });
+    const { piRoam, roam } = fakePiRoam();
+    const context = { clock: TEST_CLOCK, env: { HOME: "/nonexistent" }, layout: loadLayout(root) };
+    const renamed = await renameProject(context, OLD, NEW, { piRoam });
+    expect(renamed).toMatchObject({
+      next: [expect.stringMatching(/ session start$/u)],
+      warnings: [],
+    });
+    const folder = realpathSync(root);
+    expect(roam.asked).toEqual([{ folder, from: folder, op: "project", project: NEW }]);
+    // A repeat asks again.
+    roam.found = false;
+    const again = { ...context, layout: loadLayout(root) };
+    expect(await renameProject(again, OLD, NEW, { piRoam })).toMatchObject({
+      resumed: true,
+      warnings: [{ code: "pi-roam-project-not-changed" }],
+    });
   });
 
   it("renames a role of a project and maps its role-scoped history", async () => {

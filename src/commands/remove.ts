@@ -12,6 +12,7 @@ import { resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
 import { parseAddress, sessionArgs, sessionLabel } from "../core/address.ts";
+import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
 import {
   coordinatorProject,
@@ -39,6 +40,7 @@ import { listProjects } from "../work/projects.ts";
 import { Usage } from "./args.ts";
 import { exists, withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { removeText } from "./sessionText.ts";
+import { lastingEntry } from "./setup/pin.ts";
 import { storeVerb } from "./store/context.ts";
 
 /** One thing of the project or role, and the command that settles it. */
@@ -189,6 +191,8 @@ export interface RemoveOutput {
   readonly removed: readonly string[];
   /** The questions and messages the project leaves open, and the command that settles each. */
   readonly open: readonly Entry[];
+  /** The command that moves the windows when the names of the tmux sessions changed. */
+  readonly next: readonly string[];
 }
 
 /** Apply `project remove PROJECT` under the registry lock. */
@@ -234,8 +238,15 @@ export async function removeProject(
     }
     return done;
   });
+  // Without a second project the tmux sessions lose the name of the workspace.
+  const isLast = configured && Object.keys(layout.config.projects).length === 2;
+  const root = realpathSync(layout.root);
   return {
     config: resolve(layout.configFile),
+    next:
+      isLast && (written.registry?.sessions.length ?? 0) > 0
+        ? [command(lastingEntry(root, context.entry), root, "session start")]
+        : [],
     open,
     project,
     registry: written.registry === undefined ? null : { revision: written.registry.revision },

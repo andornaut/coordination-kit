@@ -460,7 +460,21 @@ function applyMove(
     from: plan.from,
     history: command(context.entry, history, "msg history"),
     messages: ids("messages"),
-    next: [command(context.entry, plan.to, `session start ${projects.join(" ")}`)],
+    next: [
+      // One project more or less than one changes the names of the tmux sessions, and a plain start moves
+      // the windows.
+      command(
+        context.entry,
+        plan.to,
+        Object.keys(config.projects).length - projects.length === 1
+          ? "session start"
+          : `session start ${projects.join(" ")}`,
+      ),
+      ...(Object.keys(withoutProjects(source.raw, projects).projects as object).length === 1 &&
+      (writtenRegistry(source.layout)?.sessions.length ?? 0) > 0
+        ? [command(context.entry, plan.from, "session start")]
+        : []),
+    ],
     projects: projects.map((project) => ({
       path: resolve(plan.to, config.projects[project]!.path),
       project,

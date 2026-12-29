@@ -103,16 +103,19 @@ export function sessionListText(
 }
 
 export function renameText(result: RenameOutput): string {
-  const { commit, from, instructions, kind, resumed, to, workFiles } = result;
+  const { commit, from, instructions, kind, next, resumed, short, to, warnings, workFiles } =
+    result;
   return textOf([
     `${resumed ? "Finished renaming" : "Renamed"} ${kind} ${from} to ${to}`,
+    ...(short === null ? [] : [`The short name ${short.from} is now ${short.to}`]),
     ...workFiles.map((path) => `Updated ${path}`),
     ...(instructions === null
       ? []
       : [
           `${instructions.action === "copy" ? "Copied" : "Moved"} ${instructions.from} to ${instructions.to}`,
         ]),
-    ...nextSteps(commit),
+    ...warnings.map(({ message }) => `Warning: ${message}`),
+    ...nextSteps(commit, next),
   ]);
 }
 
@@ -208,6 +211,6 @@ export function roleRemoveText(result: RoleRemoveOutput): string {
   ]);
 }
 
-export function removeText({ config, open, project }: RemoveOutput): string {
-  return textOf([`Removed project ${project}`, ...openLines(open), `Next: commit ${config}`]);
+export function removeText({ config, next, open, project }: RemoveOutput): string {
+  return textOf([`Removed project ${project}`, ...openLines(open), ...nextSteps([config], next)]);
 }

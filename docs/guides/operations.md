@@ -106,8 +106,9 @@ of its own. The old folder stays and becomes an ordinary project when it was one
    `delivery-kit delivery pause PROJECT --reason TEXT` there for each project that was paused, which otherwise delivers as
    its `delivery-kit.json` says. Pending deployments, CI watches and unsent notices are then not taken up again.
 
-6. In the new folder, run `check` and `session start`. The names of the tmux sessions follow the new folder, such as
-   `claude-NEW`, and a window that is still open under an old name moves there.
+6. In the new folder, run `check` and `session start`. With several projects the tmux sessions follow
+   [the name of the workspace](../reference/configuration.md#the-name-of-the-workspace), such as `claude-NEW`, and a window
+   that is still open under an old name moves there. With one project they stay `claude`, `codex`, `vibe` and `pi`.
 
 The Pi Roam project of the workspace moves along when the server runs with a plugin as new as the kit. Otherwise a warning
 says what to change on the server's page.
@@ -131,7 +132,8 @@ Run every command from a plain shell outside the workspace's sessions.
 6. Update absolute paths to the old root in configuration, instructions and shell files.
 7. Run `git worktree repair` in the root, and in each project inside it, with the paths of its linked worktrees.
 8. In the new root, run `coordination-kit init`, which updates the links of the projects, and then
-   `session start` and `status`. A Pi session goes on in a copy of its conversation, and Pi keeps the old file.
+   `session start` and `status`. On the page of the Pi Roam server, give the project of the workspace the
+   new folder in its Session defaults. A Pi session goes on in a copy of its conversation, and Pi keeps the old file.
 9. A Vibe session whose folder was renamed is reported as blocked, because Vibe still works in the old one. In its
    pane, run `/cd ..` and then `/cd` with its new folder. Then run `session restart` with its address.
 

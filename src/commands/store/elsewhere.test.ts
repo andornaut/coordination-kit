@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -121,6 +121,17 @@ describe("msg send to another workspace", () => {
     );
   });
 
+  it("finds the sender by its address after its workspace moved", async () => {
+    const { here, there } = workspaces();
+    await cliAt(here.root, here.base, claude(TECH))(...sent("--to", "depot"));
+    const moved = `${realpathSync(here.root)}-moved`;
+    renameSync(here.root, moved);
+    known(there.root, moved);
+    expect(await textAt(there.root, there.root, claude(DESK))("msg", "list")).toContain(
+      `\nReply: msg send --to ${TECH_ADDRESS} --body TEXT\n`,
+    );
+  });
+
   it("sends with --workspace as the role that the session has in its own workspace", async () => {
     const { hereRoot, outside, there } = workspaces();
     for (const cwd of [hereRoot, outside]) {
@@ -159,7 +170,7 @@ describe("msg send to another workspace", () => {
     expect((await shell(...sent("--to", "depot/none"))).err).toContain("recipient-unknown");
     // The text names the workspace of the address, not that of the sender.
     expect((await runCli(here.root, { HOME }, sent("--to", "depot/none"))).err).toMatch(
-      new RegExp(`^coordination-kit: ${basename(there.root)}: .*\\(recipient-unknown\\)\\n$`, "u"),
+      /^coordination-kit: depot: .*\(recipient-unknown\)\n$/u,
     );
 
     const twin = workspace(parent, "twin");

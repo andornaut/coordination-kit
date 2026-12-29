@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { test, type TestContext, vi } from "vitest";
 
@@ -40,7 +40,7 @@ test("start creates a Pi Roam session without tmux, and keeps it", async (t) => 
   assert.equal(state.roles[0]!.sessions[0]!.conversation, conversation);
   assert.deepEqual(roam.asked[0], {
     op: "create",
-    project: basename(root),
+    project: "example",
     projectFolder: root,
     folder: join(root, "ada"),
     name: "ada",
@@ -86,10 +86,10 @@ test("the sessions of every project share the workspace's project", async (t) =>
       asked.op === "create" ? [[asked.name, asked.project, asked.projectFolder, asked.folder]] : [],
     ),
     [
-      ["ada", "hub", root, join(root, "ada")],
-      ["bob-art", "hub", root, bob],
-      ["bob-tech", "hub", root, bob],
-      ["hub", "hub", root, root],
+      ["ada", "example", root, join(root, "ada")],
+      ["bob-art", "example", root, bob],
+      ["bob-tech", "example", root, bob],
+      ["hub", "example", root, root],
     ],
   );
 });
@@ -100,7 +100,7 @@ test("each start sets the configured model and effort in the project's Session d
   const sent = () => roam.asked.filter(({ op }) => op === "defaults");
   const expected = {
     op: "defaults",
-    project: basename(root),
+    project: "example",
     folder: root,
     model: "faux-1",
     thinking: "high",
@@ -142,7 +142,7 @@ test("a restart sets the Session defaults once, a detached one by itself", async
     assert.equal(code, 0, JSON.stringify(report.problems));
     return { report, sent: roam.asked.filter(({ op }) => op === "defaults") };
   };
-  const expected = { op: "defaults", project: basename(root), folder: root, model: "faux-1" };
+  const expected = { op: "defaults", project: "example", folder: root, model: "faux-1" };
   assert.deepEqual((await restarted(...ROAM)).sent, [expected]);
 
   // The session that runs the command: a detached command restarts it and sets the defaults.
@@ -157,7 +157,7 @@ test("a restart sets the Session defaults once, a detached one by itself", async
   const detached = await restarted("bob/art", ...ROAM);
   assert.deepEqual(detached.sent, [expected]);
   // The text goes to stderr, which the output file of the detached command holds.
-  const warned = `warning: default: Session defaults of ${basename(root)} not set: `;
+  const warned = `warning: default: Session defaults of example not set: `;
   assert.ok(causeText(detached.report, "hub").err!.startsWith(warned));
 });
 

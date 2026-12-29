@@ -45,6 +45,28 @@ export function shortName(id: string, taken: ReadonlySet<string>, ids: readonly 
   return short;
 }
 
+/**
+ * The short name in the raw configuration of a project of `projects` that is renamed `from` `to`: made anew
+ * when it is the one that `from` gives, beside the other projects or alone as in `init`, else as it is.
+ * Undefined when it is the ID.
+ */
+export function renamedShort(
+  projects: Readonly<Record<string, { readonly short?: string }>>,
+  from: string,
+  to: string,
+): string | undefined {
+  const others = Object.entries(projects).filter(([id]) => id !== from);
+  const ids = others.map(([id]) => id);
+  const taken = new Set(others.flatMap(([id, { short }]) => [id, short ?? id]));
+  const { short } = projects[from]!;
+  const generated = [shortName(from, taken, ids), shortName(from, new Set(), [])];
+  if (!generated.includes(short ?? from)) {
+    return short;
+  }
+  const next = shortName(to, taken, ids);
+  return next === to ? undefined : next;
+}
+
 /** The project ID that the name of `directory` gives. */
 export const directoryId = (directory: string): string =>
   basename(directory)

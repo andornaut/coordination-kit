@@ -43,10 +43,11 @@ test("a root without the launch key has the default of every setting", (t) => {
 });
 
 test("only a workspace of several projects has a tmux session suffix", () => {
-  const several = { ada: { path: "." }, bob: { path: "bob" } };
+  const several = { ada: { path: "ada" }, bob: { path: "bob" } };
   const suffix = (root: string, projects: object = several) =>
     workspaceSettings(root, validateConfig({ projects, schema: 4 })).tmuxSessionSuffix;
   assert.equal(suffix("/srv/games", project.projects), null);
+  assert.equal(suffix("/srv/games", { ...several, hub: { path: "." } }), "hub");
   // The name of the root as tmux accepts it.
   assert.equal(suffix("/srv/my.project"), "my-project");
   assert.equal(suffix("/srv/.project"), "workspace");

@@ -213,10 +213,10 @@ it("names each step of a move", async () => {
   expect(steps).toEqual(STEPS);
 });
 
-it("names the tmux sessions after the new folder", async () => {
+it("names the tmux sessions after the new root", async () => {
   const { base, old } = await workspace();
   const to = join(base, "new");
-  expect(readWorkspaceSettings(old).tmuxSessionSuffix).toBe("old");
+  expect(readWorkspaceSettings(old).tmuxSessionSuffix).toBe("ops");
   await move(old, to);
   expect(readWorkspaceSettings(to).tmuxSessionSuffix).toBe("new");
 });
@@ -720,11 +720,11 @@ it("lets the Pi Roam project follow, again after an interruption", async () => {
 
 it("moves when the Pi Roam project cannot follow, and says what to change", async () => {
   const { old, ports, roam, to } = await roaming();
-  roam.refusal = "unknown op project";
+  roam.found = false;
   const moved = await move(old, to, { ports });
-  expect(moved.warnings).toMatchObject([{ code: "pi-roam-project-not-moved" }]);
+  expect(moved.warnings).toMatchObject([{ code: "pi-roam-project-not-changed" }]);
   const text = workspaceMoveText(moved);
-  expect(text).toContain("unknown op project");
+  expect(text).toContain("the server has none");
   expect(text).toContain(`give it the name new and in its Session defaults the folder ${to}`);
   expect(existsSync(join(old, "coordination-kit.json"))).toBe(false);
 });

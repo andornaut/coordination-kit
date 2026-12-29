@@ -4,7 +4,7 @@ Lets Pi Roam sessions take part in Coordination Kit roles. Every program that a 
 `PI_ROAM_SESSION_ID`, the session's ID, so `coordination-kit` commands act as that session. The server part delivers
 each Coordination Kit wake of a session that joined a role to the session as an input. A Unix socket in the server's
 data folder, which only its user can open, lets Coordination Kit create, list, name, move, archive and restore sessions,
-and set the model and effort in the Session defaults of a workspace's project. The plugin runs the CLI pinned in each
+and set the model and effort in the Session defaults of a workspace's project, its folder and its name. The plugin runs the CLI pinned in each
 workspace's `node_modules`, or the user's `coordination-kit` command with `"kit": "path"`, found through `searchPath`, `PATH`
 and the usual folders, and refuses a root without that kit. Install it from
 `git:github.com/andornaut/coordination-kit@vX.Y.Z` by following

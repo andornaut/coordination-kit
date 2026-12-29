@@ -10,6 +10,8 @@ export function fakePiRoam() {
     failure: undefined as string | undefined,
     /** The error of each request for Session defaults or a project. */
     refusal: undefined as string | undefined,
+    /** Whether the server has the project of the workspace. */
+    found: true,
     sessions: new Map<string, { name: string; folder: string; state: string }>(),
   };
   const piRoam = (_server: string, request: RoamRequest): unknown => {
@@ -29,7 +31,9 @@ export function fakePiRoam() {
       return ok({ session });
     }
     if (request.op === "defaults" || request.op === "project") {
-      return roam.refusal === undefined ? ok({}) : { ok: false, error: roam.refusal };
+      return roam.refusal === undefined
+        ? ok({ found: roam.found })
+        : { ok: false, error: roam.refusal };
     }
     const session = roam.sessions.get(request.session);
     if (!session) {

@@ -20,6 +20,7 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import { WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { scratchDirectory } from "../../core/testFixtures.ts";
 import type { Json } from "../../core/validate.ts";
+import { registerSessions } from "../../registry/testRegistry.ts";
 import { runCli } from "../../testCli.ts";
 import { planProjects } from "./projects.ts";
 
@@ -159,4 +160,32 @@ it("has the configured coordinator administer a workspace whose folder is no pro
       from: "coordination-kit/watchdog",
     },
   ]);
+});
+
+it("names a plain session start when the tmux sessions get or lose the workspace's name", async () => {
+  const base = realpathSync(scratchDirectory("ck-tmux-names-"));
+  const root = join(base, "hub");
+  for (const name of ["hub", "ada", "bob"]) {
+    repository(join(base, name));
+  }
+  writeFileSync(
+    join(root, "coordination-kit.json"),
+    JSON.stringify({ projects: { hub: { path: "." } }, schema: 4 }),
+  );
+  registerSessions(loadLayout(root), [
+    { address: "hub", conversation: "00000000-0000-4000-8000-000000000001", harness: "pi" },
+  ]);
+  const plain = async (...argv: string[]) => {
+    const { code, err, json } = await runCli(
+      root,
+      { HOME: "/nonexistent", PATH: process.env.PATH },
+      ["--format=json", "project", ...argv],
+    );
+    expect(code, err).toBe(EXIT_OK);
+    return (json!.next as string[]).some((command) => command.endsWith(" session start"));
+  };
+  expect(await plain("add", "../ada")).toBe(true);
+  expect(await plain("add", "../bob")).toBe(false);
+  expect(await plain("remove", "bob")).toBe(false);
+  expect(await plain("remove", "ada")).toBe(true);
 });

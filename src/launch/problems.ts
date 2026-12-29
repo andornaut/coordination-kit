@@ -21,7 +21,7 @@ export type ProblemCode =
   | "pi-roam-unavailable"
   | "harness-not-updated"
   | "pi-roam-defaults-not-set"
-  | "pi-roam-project-not-moved"
+  | "pi-roam-project-not-changed"
   | "delivery-unavailable"
   | "session-archived"
   | "session-blocked"

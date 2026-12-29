@@ -149,7 +149,7 @@ it("exits 1 while another sync holds the lock and reads a cursor with a retired 
     lock.release();
     expect(busy).toMatchObject({
       code: 1,
-      err: "coordination-kit: first: work-sync-busy: another work sync holds the lock\n",
+      err: "coordination-kit: sample: work-sync-busy: another work sync holds the lock\n",
       out: "",
     });
     // Work recorded during a sync is as transient.

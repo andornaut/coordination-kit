@@ -124,6 +124,7 @@ describe("project remove", () => {
       project: SAMPLE,
       config: join(root, "coordination-kit.json"),
       roles: [ADDRESSES.art, ADDRESSES.tech],
+      next: [],
       open: [],
       registry: { revision: 2 },
       removed: [connectionPath(layout, TECH_SESSION), wake, wake.replace(/\.json$/u, ".lock")],

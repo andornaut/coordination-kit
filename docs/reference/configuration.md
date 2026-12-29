@@ -136,6 +136,12 @@ are reserved: no project may declare, bind or send as them. A plain shell writes
 stored sender of a [message from another workspace](messages.md#messages-to-another-workspace).
 A project with the ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
+### The name of the workspace
+
+A workspace has one name in text, in tmux and in Pi Roam: the ID of the project at the root. Without one it is the name of
+the root's folder, in which every character but ASCII letters, digits, hyphens and underscores becomes a hyphen; when it
+then starts with neither a letter nor a digit, it is `workspace`.
+
 ### Coordinator
 
 The coordinator is the project whose sessions, like the operator, administer the workspace: they add and remove projects,
@@ -227,11 +233,10 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 | `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                                             |
 
 - The tmux sessions of a workspace of one project are `claude`, `codex`, `vibe` and `pi`. With several projects they get
-  the root's directory name as a suffix, such as `claude-NAME`, in which every character but letters, digits, hyphens and
-  underscores becomes a hyphen; when that gives no valid name, the suffix is `workspace`. Workspaces with the same names
-  share the tmux sessions, and each command touches only the windows of its own workspace.
+  [the name of the workspace](#the-name-of-the-workspace), such as `claude-NAME`. Workspaces with the same names share the
+  tmux sessions, and each command touches only the windows of its own workspace.
 - `session start` and `session restart` move the window of a session that is in another tmux session, as after a move of
-  the workspace or a project, to the workspace's own. Until then `status` shows it where it is.
+  the workspace or a change of its name, to the workspace's own. Until then `status` shows it where it is.
 - One Pi Roam server can serve several workspaces. Its name has lower-case letters, digits, `-` and `_`.
 - Set Codex Remote Control on the Codex app-server daemon, which serves every Codex session of the machine.
 

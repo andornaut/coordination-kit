@@ -155,6 +155,10 @@ function addProjects(
     }),
   );
   const names = ids.join(" ");
+  // The second project changes the names of the tmux sessions, and a plain start moves the windows.
+  const isSecond =
+    Object.keys(layout.config.projects).length === 1 &&
+    (writtenRegistry(layout)?.sessions.length ?? 0) > 0;
   return {
     ...report,
     commit: [report.config, ...commit],
@@ -163,6 +167,7 @@ function addProjects(
     moved: null,
     next: [
       command(entry, root, "check"),
+      ...(isSecond ? [command(entry, root, "session start")] : []),
       command(entry, root, `session start ${names} --harness HARNESS`),
     ],
   };

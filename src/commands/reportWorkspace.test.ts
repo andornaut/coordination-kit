@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { EXIT_OK, EXIT_REFUSED, type Io } from "../core/cli/io.ts";
-import { titled, workspaceName } from "../core/cli/text.ts";
+import { titled, workspaceTitle } from "../core/cli/text.ts";
 import { runCli } from "../testCli.ts";
 import { commit, git, IDS, kitFixture } from "../work/testLive.ts";
 import { located } from "./args.ts";
@@ -262,9 +262,9 @@ describe("text", () => {
     }
   });
 
-  it("escapes the name of a folder on one line", () => {
+  it("names a folder without its special characters", () => {
     const workspace = "/w/a\nb\u001b[2K";
-    expect(titled("Status", workspaceName({ workspace }), "of")).toBe("Status of a b\\x1b[2K");
-    expect(located({ workspace } as Io, "no")).toBe("a b\\x1b[2K: no");
+    expect(titled("Status", workspaceTitle({ workspace }), "of")).toBe("Status of a-b--2K");
+    expect(located({ workspace } as Io, "no")).toBe("a-b--2K: no");
   });
 });

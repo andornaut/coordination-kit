@@ -40,8 +40,8 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
   workspace prefix, because the Claude app groups sessions by workspace already (wk-0015).
 - A session keeps its key through a restart
   (wk-0028).
-- The suffix of the tmux sessions is derived from the root's directory name, and no setting changes it
-  ([launch](../reference/configuration.md#launch)). A workspace of one project has none (ck-0291).
+- The suffix of the tmux sessions is the name of the workspace, and no setting changes it
+  ([name](../reference/configuration.md#the-name-of-the-workspace)). A workspace of one project has none (ck-0291).
 
 ### Identity
 

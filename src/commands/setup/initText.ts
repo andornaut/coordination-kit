@@ -2,7 +2,7 @@
 import { dirname, join } from "node:path";
 
 import type { Rendered } from "../../core/cli/io.ts";
-import { problemLine, textOf, withCauses, workspaceName } from "../../core/cli/text.ts";
+import { problemLine, textOf, withCauses, workspaceTitle } from "../../core/cli/text.ts";
 import { checkoutFiles } from "./checkouts.ts";
 
 export interface File {
@@ -66,7 +66,7 @@ export const joinLines = (join: string): string[] => [
 
 /** The first line of `init`, by the configuration in the folder of the workspace. */
 const workspaceLine = (configFile: string): string =>
-  `Workspace ${workspaceName({ workspace: dirname(configFile) })}`;
+  `Workspace ${workspaceTitle({ workspace: dirname(configFile) })}`;
 
 /** `init` of a single-project root. */
 export function initText({

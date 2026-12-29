@@ -1,7 +1,7 @@
 // The configuration and ignored state paths of a Coordination Kit root. A single-project root and a
 // workspace of many projects share one layout.
 import { lstatSync } from "node:fs";
-import { dirname, normalize, resolve } from "node:path";
+import { basename, dirname, normalize, resolve } from "node:path";
 
 import { outdatedCommand } from "../cli/installed.ts";
 import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
@@ -125,6 +125,30 @@ export function coordinatorProject(layout: {
     atRoot(project.path),
   );
   return projects.length === 1 ? projects[0]![0] : null;
+}
+
+/** The project at the root, whichever project administers the workspace. */
+export const rootProject = (projects: WorkspaceConfig["projects"]): string | undefined =>
+  Object.keys(projects).find((id) => atRoot(projects[id]!.path));
+
+/**
+ * The name of the workspace at `root` in text, in tmux and in Pi Roam: the ID of the project there, else
+ * the name of the folder, with a hyphen for each character that a tmux session name cannot have.
+ */
+export function workspaceName(root: string, projects: WorkspaceConfig["projects"]): string {
+  const folder = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
+  return rootProject(projects) ?? (/^[A-Za-z0-9]/.test(folder) ? folder : "workspace");
+}
+
+/** The name of the workspace at `root`, by its folder when its configuration cannot be read. */
+export function workspaceNameAt(root: string): string {
+  let projects = {};
+  try {
+    ({ projects } = readConfig(resolve(root, CONFIG_FILE_NAME)));
+  } catch {
+    // The command itself reports the configuration.
+  }
+  return workspaceName(root, projects);
 }
 
 /** The project of a single-project root: the only configured project, at the root. */

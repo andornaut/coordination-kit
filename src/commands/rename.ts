@@ -2,7 +2,15 @@
 // gains or loses a name. A rename updates coordination-kit.json, the registry and the instructions
 // file. Role renames also update work files. Only sessions whose base changes must stop.
 // The journal maps former names to current names when reading store history.
-import { copyFileSync, existsSync, lstatSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { sessionWakeFiles } from "../adapters/shared/wakeFile.ts";
@@ -13,6 +21,7 @@ import {
   splitAddress,
   unknownAddress,
 } from "../core/address.ts";
+import { command } from "../core/cli/command.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { withProjectNames } from "../core/configuration/findWorkspace.ts";
 import {
@@ -22,11 +31,13 @@ import {
 import {
   type Layout,
   loadLayout,
+  rootProject,
   validateConfig,
   type WorkspaceConfig,
 } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import type { LockHandle } from "../core/files/lock.ts";
+import type { LaunchProblem, SystemPorts } from "../launch/index.ts";
 import type { Registry } from "../registry/schema.ts";
 import { sessionBase } from "../registry/sessions.ts";
 import { renameRegistry, writtenRegistry } from "../registry/store.ts";
@@ -56,7 +67,10 @@ import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
 import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { refuseTakenProjects } from "./namedWorkspace.ts";
+import { followInPiRoam } from "./piRoamProject.ts";
 import { renameText } from "./sessionText.ts";
+import { lastingEntry } from "./setup/pin.ts";
+import { renamedShort } from "./setup/projects.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Plan extends RenameStep {
@@ -171,7 +185,7 @@ function sessionMoves(
   if (step.keepSessions === true) {
     return [];
   }
-  // A rename keeps the project's `short`, which a role's base uses in a project with several roles.
+  // In a project with several roles the base has the `short`, and the sessions keep their keys.
   const entry =
     config.projects[step.kind === "project" && !step.resumed ? step.from : step.project];
   const project = (key: string) => parseAddress(key).project;
@@ -233,8 +247,16 @@ function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<s
   const projects = raw.projects as Record<string, unknown>;
   const next: Record<string, unknown> = { ...raw };
   if (kind === "project") {
+    const entries = projects as Record<string, { short?: string }>;
+    const renamed = { ...entries[from] };
+    const short = renamedShort(entries, from, to);
+    if (short === undefined) {
+      delete renamed.short;
+    } else {
+      renamed.short = short;
+    }
     next.projects = Object.fromEntries(
-      Object.entries(projects).map(([id, entry]) => [id === from ? to : id, entry]),
+      Object.entries(projects).map(([id, other]) => (id === from ? [to, renamed] : [id, other])),
     );
     if (raw.coordinator === from) {
       next.coordinator = to;
@@ -353,6 +375,8 @@ export interface RenameOutput {
   readonly from: string;
   readonly to: string;
   readonly roles: readonly { readonly from: string; readonly to: string }[];
+  /** The short name of the project when it was made anew, else null. */
+  readonly short: { readonly from: string; readonly to: string } | null;
   /** The sessions renamed with their role's base. */
   readonly sessions: readonly SessionMove[];
   readonly config: string;
@@ -363,6 +387,9 @@ export interface RenameOutput {
   readonly instructions: InstructionsMove | null;
   /** The changed files that Git tracks. */
   readonly commit: readonly string[];
+  readonly next: readonly string[];
+  /** What did not follow the new name in Pi Roam. */
+  readonly warnings: readonly LaunchProblem[];
   readonly resumed: boolean;
 }
 
@@ -452,6 +479,11 @@ export async function renameNames(
         change.applied?.();
         removeWakeFiles(layout, sessions);
         const workFiles = edits.map(({ path }) => path);
+        const shortOf = ({ projects }: WorkspaceConfig, id: string) => projects[id]!.short;
+        const short =
+          step.kind === "project" && !step.resumed
+            ? { from: shortOf(layout.config, from), to: shortOf(config, to) }
+            : null;
         const configPath = resolve(layout.configFile);
         return {
           commit: [configPath, ...workFiles, ...instructionPaths(instructions)],
@@ -459,12 +491,19 @@ export async function renameNames(
           from,
           instructions,
           kind: step.kind,
+          next: [],
           registry: written === undefined ? null : { revision: written.revision },
           resumed: step.resumed,
           roles: step.roles,
           schema: 2 as const,
           sessions,
+          // A short name that is the ID is none of its own.
+          short:
+            short === null || short.from === short.to || (short.from === from && short.to === to)
+              ? null
+              : short,
           to,
+          warnings: [],
           workFiles,
         };
       };
@@ -488,6 +527,33 @@ function renameIdentity(context: StoreServiceContext, from: string, to: string) 
   });
 }
 
+/**
+ * Rename a project. The one at the root names the workspace, so its Pi Roam project gets the name too, and a
+ * plain `session start` moves the windows to the tmux sessions with it.
+ */
+export async function renameProject(
+  context: StoreServiceContext,
+  from: string,
+  to: string,
+  ports: SystemPorts = {},
+): Promise<RenameOutput> {
+  const output = await renameIdentity(context, from, to);
+  const layout = loadLayout(context.layout.root);
+  const { projects } = layout.config;
+  if (rootProject(projects) !== to) {
+    return output;
+  }
+  const root = realpathSync(layout.root);
+  return {
+    ...output,
+    next:
+      Object.keys(projects).length > 1 && (writtenRegistry(layout)?.sessions.length ?? 0) > 0
+        ? [command(lastingEntry(root, context.entry), root, "session start")]
+        : [],
+    warnings: followInPiRoam(ports, layout, root),
+  };
+}
+
 export const projectRename: Handler = storeVerb(
   "project rename",
   {},
@@ -497,7 +563,7 @@ export const projectRename: Handler = storeVerb(
         "project rename takes project IDs; rename a role with role rename PROJECT/OLD PROJECT/NEW",
       );
     }
-    return renameIdentity(context, from!, to!);
+    return renameProject(context, from!, to!);
   },
   renameText,
   ["PROJECT", "NEW"],

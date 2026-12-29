@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import { test } from "vitest";
 
@@ -1341,7 +1341,7 @@ test("start moves a session to the tmux session that a second project gives the 
   assert.deepEqual([status.sessions[0].state, status.sessions[0].tmuxSession], ["live", "claude"]);
   const kept = await run(start);
   assert.deepEqual([kept.code, kept.report.sessions[0].action], [0, "kept"]);
-  assert.equal(kept.report.sessions[0].tmuxSession, `claude-${basename(root)}`);
+  assert.equal(kept.report.sessions[0].tmuxSession, "claude-ada");
   assert.equal(launches().length, 1);
   // After a move of the workspace, a window with a shell can still be open in the old tmux session.
   const { pane } = frontend("ada");
@@ -1349,7 +1349,7 @@ test("start moves a session to the tmux session that a second project gives the 
   Object.assign(pane, { dead: false, shell: true, tmuxSession: "claude-old" });
   const started = await run(start);
   assert.deepEqual([started.code, started.report.sessions[0].action], [0, "started"]);
-  assert.equal(frontend("ada").pane.tmuxSession, `claude-${basename(root)}`);
+  assert.equal(frontend("ada").pane.tmuxSession, "claude-ada");
   assert.equal(launches().at(-1)![0], "respawn-pane");
 });
 

@@ -320,7 +320,7 @@ export type RoamRequest =
     }
   /** FOLDER is that of the project. */
   | { op: "defaults"; project: string; folder: string; model?: string; thinking?: string }
-  /** A workspace moved from FROM to FOLDER. */
+  /** The workspace moved from FROM to FOLDER, or its name changed in FOLDER. */
   | { op: "project"; project: string; folder: string; from: string }
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }

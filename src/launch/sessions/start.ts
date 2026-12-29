@@ -13,6 +13,7 @@ import {
   sessionLabel,
   splitAddress,
 } from "../../core/address.ts";
+import { workspaceNameAt } from "../../core/configuration/layout.ts";
 import { errorMessage } from "../../core/errors.ts";
 import type { Json } from "../../core/validate.ts";
 import type { Harness } from "../../registry/schema.ts";
@@ -40,7 +41,7 @@ import {
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
 import { type MessageReason, sessionsChanged } from "../instructions/startupMessage.ts";
-import { piRoam, roamProject, setRoamDefaults, startPiRoam } from "../pi/roam.ts";
+import { piRoam, setRoamDefaults, startPiRoam } from "../pi/roam.ts";
 import { settlePi } from "../pi/start.ts";
 import { type Problem, problem, type ProblemCode, problemCodeOf } from "../problems.ts";
 import { Refusal } from "../refusal.ts";
@@ -198,7 +199,7 @@ async function addSession(
     const { effort, model } = settings["pi-roam"];
     const { session } = ask({
       op: "create",
-      project: roamProject(sessionList),
+      project: workspaceNameAt(sessionList.root),
       projectFolder: sessionList.root,
       folder: entry.cwd,
       name: entry.base,

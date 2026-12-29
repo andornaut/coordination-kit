@@ -2,8 +2,7 @@
 // body or a reason, prints through `oneLine` or `indented`, so it cannot imitate the output's
 // lines.
 
-import { basename } from "node:path";
-
+import { workspaceNameAt } from "../configuration/layout.ts";
 import type { Io, Rendered } from "./io.ts";
 
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
@@ -74,9 +73,9 @@ export function counted(count: number, noun: string): string {
   return `${count === 0 ? "No" : count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** The workspace of a command as its text names it, by its folder on one line; "" below a line that names it. */
-export const workspaceName = ({ headed, workspace }: Pick<Io, "headed" | "workspace">): string =>
-  headed === true || workspace === undefined ? "" : oneLine(basename(workspace) || workspace);
+/** The workspace of a command as its text names it; "" below a line that names it. */
+export const workspaceTitle = ({ headed, workspace }: Pick<Io, "headed" | "workspace">): string =>
+  headed === true || workspace === undefined ? "" : workspaceNameAt(workspace);
 
 /** The first line of a text: `title`, and the workspace or the parts of it that it is about. */
 export const titled = (title: string, about: string, word: "in" | "of" = "in"): string =>

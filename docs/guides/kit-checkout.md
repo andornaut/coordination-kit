@@ -49,7 +49,7 @@ address, conversation and lead.
    harness.
 5. Commit `coordination-kit.json` in the checkout and its removal in the old root. The checkout is public when its
    repository is, and so are then the names and paths of the projects.
-6. The tmux sessions are named after the new folder, and the Pi Roam project after the kit's project.
+6. The Pi Roam project is named after the kit's project now, and so are the tmux sessions, unless it is the only one.
 7. In the old root, run `npm uninstall @andornaut/coordination-kit`. It is a project like the others now. To take it
    out, run `coordination-kit project remove` with its ID.
 

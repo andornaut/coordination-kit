@@ -210,7 +210,7 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 ### Output and exit status
 
 Commands print short plain text: what happened, the item, address or message it concerns, and a `Next:`
-line when a command follows. Text about a whole workspace names it in the first line, by the name of its folder, as in
+line when a command follows. Text about a whole workspace names it in the first line, by [its name](configuration.md#the-name-of-the-workspace), as in
 `4 roles in WORKSPACE` or `No pending questions in WORKSPACE`; below a line `Workspace PATH` it does not name it again. Text about a
 part names the part: a role by its address, a work item as `PROJECT:WORK_ID`, and a message or question with the address that it is
 for. A refusal and a failure start with the workspace that was searched, unless the message has its path. When none has what the
@@ -479,7 +479,7 @@ project. Stop every session first with `session stop --all`, and run it from a p
   [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder). Other tools' folders stay.
 - When the workspace has a Pi Roam session, its Pi Roam project gets the new name and folder, and keeps its sessions and
   model. The server is not started for it. When that fails, the workspace still moves, and the warning
-  `pi-roam-project-not-moved` says what to change on the server's page.
+  `pi-roam-project-not-changed` says what to change on the server's page.
 
 It commits nothing, and prints what to commit and which lines `.gitignore` at PATH lacks. Until they are there, the
 `.git/info/exclude` of that clone has them.
@@ -529,7 +529,8 @@ Only the operator or a session of the [coordinator](configuration.md#coordinator
 One that is here already changes nothing, and options that differ from its settings are
 `init-config-conflict`. The JSON is
 `{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next, join}`, where `files` lists
-what it did with each file, `commit` the files to commit, `next` the commands to run, `join` the one of an
+what it did with each file, `commit` the files to commit, `next` the commands to run, among them a plain `session start`
+with the second project, which moves the windows to the [new tmux sessions](configuration.md#launch), `join` the one of an
 agent that you opened yourself, and `moved` is null without `--move`.
 
 - `project-root-conflict`: the project is in another workspace. Add `--move` to bring it over.
@@ -632,7 +633,8 @@ the registry keeps its sessions has those sessions removed.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
-The JSON is `{schema, project, roles, config, registry: {revision} | null, removed, open}`, where `removed`
+The JSON is `{schema, project, roles, config, registry: {revision} | null, removed, open, next}`, where `next` is a plain `session start` when one
+project is left, which moves the windows to the tmux sessions [without a suffix](configuration.md#launch), and `removed`
 lists the files removed and `open` what the project leaves open in the store, each `{id, kind,
 settle}`, for the operator to settle afterwards:
 
@@ -703,7 +705,11 @@ coordination-kit role rename PROJECT/OLD PROJECT/NEW
 
 Renames a project, or one role of a project, everywhere in one step:
 
-- `coordination-kit.json`: the project key, or the role in `roles` and `defaultRole`.
+- `coordination-kit.json`: the project key, or the role in `roles` and `defaultRole`. A `short` that the kit made from
+  the former ID is made anew, and one that you chose stays.
+- For the project at the root, the [name of the workspace](configuration.md#the-name-of-the-workspace): its Pi Roam project
+  is renamed, or the warning `pi-roam-project-not-changed` says what to change on the server's page. With several projects
+  `next` is a plain `session start`, which moves the windows to the new tmux sessions.
 - The registry: each session's address, and the [key](#sessions) of each session whose role's base changes. The
   wake files, connection files and wake locks of those sessions are removed, and their outstanding wakes settled,
   so the next message wakes each under its new key. Their titles change at the next `session start`.
@@ -737,8 +743,8 @@ never configured again.
 The configuration is written first and the journal last. When the command stops in between, run
 it again: with `NEW` configured and `OLD` not, it finishes the registry, the work files, the
 instructions and the journal record and reports `resumed: true`. The JSON is `{schema, kind, from, to, roles: [{from, to}],
-sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH],
-instructions: {action: move | copy, from, to} | null, commit, resumed}`.
+short: {from, to} | null, sessions: [{from, to}], config, registry: {revision} | null, workFiles: [PATH],
+instructions: {action: move | copy, from, to} | null, commit, next, warnings, resumed}`.
 
 ## Status
 
@@ -1287,7 +1293,7 @@ fix as `subject`:
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
 | `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
-| `pi-roam-project-not-moved`                        | A warning of [`workspace move`](#workspace-move): the Pi Roam project of the workspace has its old name and folder.                                                                                 |
+| `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                          |
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
 | `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
 | `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |
@@ -1513,7 +1519,7 @@ exact body. `Item` is the item the message was sent to and `Links` its links. A 
 registered session of this root reads `From: ADDRESS (HARNESS)`, followed
 by `Reply: msg send --to ADDRESS --harness HARNESS --body TEXT`. A message from a session of another workspace
 reads `From: ADDRESS (HARNESS) in PATH`, followed by the same reply, or by `Reply, with --workspace PATH: ...` when the address
-does not find that workspace. The reply to a session that is gone, or that the message does not record, goes to the role. One
+does not find that workspace, also where it moved to. The reply to a session that is gone, or that the message does not record, goes to the role. One
 from a [session without a role](messages.md#sessions-without-a-role) has no reply.
 
 A message for information only is closed by the read, also when the output is then lost.

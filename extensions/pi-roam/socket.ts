@@ -14,9 +14,11 @@
 //   {"op":"defaults","project","folder"}        sets the optional "model" and "thinking" in the
 //                                               Session defaults of the project PROJECT, whose folder
 //                                               is in the workspace of FOLDER
-//   {"op":"project","project","folder","from"}  {"moved"}: whether a project had the folder FROM, which a
-//                                               workspace left for FOLDER. It gets that folder and the
-//                                               name PROJECT; refused when several have it
+//   {"op":"project","project","folder","from"}  {"found"}: gives the project whose folder is FROM the
+//                                               folder FOLDER and the name PROJECT, after a move of a
+//                                               workspace, or with FROM as FOLDER after a rename. "found"
+//                                               is whether a project has them now; refused when several
+//                                               have the folder FROM
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
 //   {"op":"name","session","name"}
@@ -253,8 +255,7 @@ async function project(request: Request, ctx: Root) {
     from: text(request, "from"),
     name: text(request, "project"),
   };
-  const ids = (await projects(ctx)).map(({ workspace }) => workspace);
-  return { moved: await moveProject(ids, wanted, ctx) };
+  return { found: await moveProject(await projects(ctx), wanted, ctx) };
 }
 
 async function list(request: Request, ctx: Root) {

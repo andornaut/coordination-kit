@@ -1,12 +1,13 @@
 // The sessions of Pi Roam: workers of a background server, without a terminal. Coordination Kit's
 // plugin serves a private socket in the server's data folder, one JSON line for each connection.
 import { spawnSync } from "node:child_process";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
+import { workspaceNameAt } from "../../core/configuration/layout.ts";
 import { readUserConfig } from "../../core/configuration/userConfig.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
@@ -29,7 +30,7 @@ const replaceCommands = (server: string): string =>
   `pi-roam plugin remove SOURCE --pi ${server} and then ${installCommand(server)}`;
 /** Allow time for the server to stop an active turn before archiving (STOP_MS in socket.ts). */
 const REQUEST_MS = 30_000;
-/** A move of the workspace waits no longer than this. */
+/** A move or rename of the workspace waits no longer than this. */
 const MOVE_MS = 5_000;
 
 /** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */
@@ -294,34 +295,30 @@ export function launchPiRoam(
   return { ...session, action: launched ? "started" : "kept" };
 }
 
-/** The workspace's one Pi Roam project, named after OWN, the project at ROOT, or else ROOT. */
-const projectName = (root: string, own: string | undefined): string =>
-  own ?? basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
-
-export const roamProject = ({ roles, root }: SessionList): string =>
-  projectName(root, Object.values(roles).find(({ cwd }) => cwd === root)?.project);
-
 /**
- * Let the workspace's Pi Roam project follow the workspace from FROM to ROOT, where its project OWN is, and
- * return a warning when that failed. LAUNCH is what the workspace sets.
+ * Give the workspace's Pi Roam project the folder ROOT and the NAME of the workspace, and return a warning
+ * when that failed. It has the folder FROM, which is ROOT when only the name changes. LAUNCH is what the
+ * workspace sets.
  */
 export function movePiRoamProject(
   ports: SystemPorts,
   launch: LaunchValues,
-  { from, own, root }: { from: string; own: string | undefined; root: string },
+  { from, name, root }: { from: string; name: string; root: string },
 ): Problem[] {
-  const project = projectName(root, own);
   try {
     const settings = launchSettings(launch, readUserConfig()).harnesses;
-    piRoam(ports, settings, { op: "project", project, folder: root, from }, MOVE_MS);
+    const request = { op: "project", project: name, folder: root, from } as const;
+    if (piRoam(ports, settings, request, MOVE_MS).found !== true) {
+      throw new Error("the server has none");
+    }
     return [];
   } catch (error) {
     return [
       problem(
-        "pi-roam-project-not-moved",
+        "pi-roam-project-not-changed",
         `The Pi Roam project with the folder ${from} was not changed: ${errorMessage(error)}. ` +
-          `On the server's page, give it the name ${project} and in its Session defaults the folder ${root}`,
-        project,
+          `On the server's page, give it the name ${name} and in its Session defaults the folder ${root}`,
+        name,
       ),
     ];
   }
@@ -342,7 +339,7 @@ export function setRoamDefaults(
   if (!isServed || (effort === undefined && model === undefined)) {
     return [];
   }
-  const project = roamProject(sessionList);
+  const project = workspaceNameAt(sessionList.root);
   try {
     piRoam(ports, settings, {
       op: "defaults",

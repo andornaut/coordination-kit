@@ -1,4 +1,7 @@
 // The text forms of the `msg` verbs.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import {
   ELSEWHERE,
   isOneOff,
@@ -11,6 +14,7 @@ import {
 import { shellWord } from "../../core/cli/command.ts";
 import { counted, indented, textOf, titled } from "../../core/cli/text.ts";
 import { workspaceWith } from "../../core/configuration/findWorkspace.ts";
+import { CONFIG_FILE_NAME } from "../../core/configuration/layout.ts";
 import type {
   CloseOutput,
   MessageListOutput,
@@ -37,10 +41,11 @@ function sender({ from, fromRoot, fromSession }: Sender, find: SessionLookup): s
 const recipientOf = ({ session, to }: Pick<MessageView, "session" | "to">, find: SessionLookup) =>
   session === null ? to : shownSession(find, session);
 
-/** Whether an address of `project` finds the workspace at `root` by itself. */
+/** Whether an address of `project` finds the workspace that was at `root` by itself, also after it moved. */
 function reaches(root: string, project: string): boolean {
   try {
-    return workspaceWith(project) === root;
+    const found = workspaceWith(project);
+    return found === root || (found !== null && !existsSync(join(root, CONFIG_FILE_NAME)));
   } catch {
     return false;
   }

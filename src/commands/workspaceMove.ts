@@ -57,7 +57,6 @@ import {
   type LaunchProblem,
   LaunchRefusal,
   moveDelivery,
-  movePiRoamProject,
   recordEarlierRoot,
   type SystemPorts,
   whileReplaceable,
@@ -71,6 +70,7 @@ import { reachable, sessionStates } from "../store/sessions/running.ts";
 import { type JournalHead, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { configText, exists, withUnchangedConfig } from "./configEdit.ts";
 import { blocked, interruptedMove, realPath } from "./move.ts";
+import { followInPiRoam } from "./piRoamProject.ts";
 import { workspaceMoveText } from "./sessionText.ts";
 import { applyCheckout, checkoutPlan, workspaceCheckouts } from "./setup/checkouts.ts";
 import {
@@ -552,7 +552,8 @@ function finish(
   wrote("configuration");
 
   // The projects can have changed there since the plan.
-  const { config } = loadLayout(to);
+  const moved = loadLayout(to);
+  const { config } = moved;
   const { checkouts, unavailable } = workspaceCheckouts(git, { config, root: to }, from);
   const delivers = namesDeliveryKit(to);
   // The second is there while Delivery Kit copies from another filesystem.
@@ -580,15 +581,8 @@ function finish(
     fsyncDirectory(from);
   }
   wrote("old configuration");
-  const projectAt = (folder: string) =>
-    Object.keys(config.projects).find((id) => realPath(to, config.projects[id]!.path) === folder);
-  // Its plugin refuses while the old root is a workspace.
-  const inPiRoam = writtenRegistry(layoutPaths(to))?.sessions.some(
-    ({ harness }) => harness === "pi-roam",
-  );
-  const roamWarnings = inPiRoam
-    ? movePiRoamProject(launch, config.launch, { from, own: projectAt(to), root: to })
-    : [];
+  // The plugin refuses while the old root is a workspace.
+  const roamWarnings = followInPiRoam(launch, moved, from);
   // Not earlier: until here two known workspaces have the same projects. A command at `to`, as Delivery Kit
   // runs one, can have recorded it already.
   rememberWorkspace(to);
@@ -596,6 +590,9 @@ function finish(
   rmSync(arrivalFile(to), { force: true });
 
   const entry = lastingEntry(to, context.entry);
+  const project = Object.keys(config.projects).filter(
+    (id) => realPath(to, config.projects[id]!.path) === from,
+  );
   return {
     commit: [
       configFile,
@@ -619,7 +616,7 @@ function finish(
     ]),
     kit,
     next: [command(entry, to, "check"), command(entry, to, "session start")],
-    project: projectAt(from) ?? null,
+    project: project[0] ?? null,
     removedConfig: old.configFile,
     resumed,
     retired,
