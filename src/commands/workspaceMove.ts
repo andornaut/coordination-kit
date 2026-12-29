@@ -4,6 +4,8 @@
 // which does nothing when it is already done. The old state folder is never deleted: it goes aside, with the
 // configuration last.
 import {
+  accessSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -32,12 +34,14 @@ import {
   CONFIG_FILE_NAME,
   coordinatorProject,
   type Layout,
+  layoutPaths,
   STATE_DIR_NAME,
   validateConfig,
 } from "../core/configuration/layout.ts";
 import { linkFile, repositoryTop, workspaceOf } from "../core/configuration/workspaceLink.ts";
 import {
   fsyncDirectory,
+  isTempOf,
   readJsonIfExists,
   realpathIfExists,
   writeDurable,
@@ -108,6 +112,28 @@ export interface WorkspaceMoveOutput {
 const stateDirectory = (root: string): string => join(root, STATE_DIR_NAME);
 /** The copy in progress. Until the switch it is worth nothing, and each run starts it again. */
 const arriving = (root: string): string => join(stateDirectory(root), "arriving");
+/** What names the old root in the new folder, from the first change until the last. */
+const arrivalFile = (root: string): string => join(stateDirectory(root), "workspace-arriving.json");
+
+const planOf = (root: string): Plan | undefined =>
+  readJsonIfExists(workspaceMoveFile(layoutPaths(root))) as Plan | undefined;
+
+/**
+ * The old root of the workspace that a move is bringing to `root`, or null. The file of a move whose very last
+ * step was interrupted counts as none.
+ */
+function arrivingFrom(root: string): string | null {
+  const arrival = readJsonIfExists(arrivalFile(root)) as { readonly from: string } | undefined;
+  const pending =
+    arrival !== undefined &&
+    (exists(layoutPaths(arrival.from).configFile) || planOf(arrival.from) !== undefined);
+  return pending ? arrival.from : null;
+}
+
+/** Whether the state folder at `root` has nothing but what a move left that was just starting. */
+const isUnusedState = (root: string): boolean =>
+  statSync(stateDirectory(root)).isDirectory() &&
+  readdirSync(stateDirectory(root)).every((name) => isTempOf(arrivalFile(root), name));
 
 /**
  * Whether the entry `name` of the state folder at `root` stays there: the link of a checkout to its
@@ -115,7 +141,7 @@ const arriving = (root: string): string => join(stateDirectory(root), "arriving"
  * workspace, files that the kit does not know included.
  */
 const stays = (root: string, name: string): boolean =>
-  [linkFile(root), arriving(root), workspaceMoveFile({ varDir: stateDirectory(root) })]
+  [linkFile(root), arriving(root), arrivalFile(root), workspaceMoveFile(layoutPaths(root))]
     .map((path) => basename(path))
     .includes(name) || name.startsWith("retired-");
 
@@ -141,14 +167,26 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
   if (exists(to) && !statSync(to).isDirectory()) {
     throw blocked(`${to} is no folder`);
   }
-  if (!usesCommand(from) && exists(to) && isKitCheckout(to)) {
+  if ((installs || !usesCommand(from)) && exists(to) && isKitCheckout(to)) {
     throw blocked(
-      `${to} is the checkout of Coordination Kit, which cannot install itself: ` +
-        `set "kit": "path" in ${layout.configFile} first`,
+      `${to} is the checkout of Coordination Kit, which cannot install itself: ${
+        usesCommand(from)
+          ? "Delivery Kit needs a copy there"
+          : `set "kit": "path" in ${layout.configFile} first`
+      }`,
     );
   }
   if (exists(join(to, CONFIG_FILE_NAME))) {
     throw new ReasonedStoreError("project-root-conflict", reasonLine(`${to} is a workspace`));
+  }
+  const arrival = arrivingFrom(to);
+  if (arrival !== null && arrival !== from) {
+    throw new ReasonedStoreError(
+      "project-root-conflict",
+      reasonLine(
+        `the workspace ${arrival} is moving there: finish that first, or delete ${arrivalFile(to)}`,
+      ),
+    );
   }
   const { checkouts } = workspaceCheckouts(git, layout);
   if (checkouts.some(({ folder }) => folder === to)) {
@@ -167,16 +205,49 @@ function checkFolder(git: GitRunner, layout: Layout, from: string, to: string, i
     } else if (repositoryTop(to) !== null) {
       throw blocked(`${to} is inside the repository ${repositoryTop(to)}`);
     }
-    // An interrupted move leaves its copy.
-    if (!exists(arriving(to)) && names.some((name) => name !== ".git" && name !== ".gitignore")) {
+    const isOther = (name: string) =>
+      ![".git", ".gitignore"].includes(name) && !(name === STATE_DIR_NAME && isUnusedState(to));
+    if (arrival === null && names.some(isOther)) {
       throw blocked(`${to} has files and is no project of the workspace: run project add first`);
     }
   }
-  const taken = movingEntries(from).find((name) => exists(join(stateDirectory(to), name)));
+  const taken = [
+    ...(arrival === null ? [basename(arriving(to))] : []),
+    ...movingEntries(from),
+  ].find((name) => exists(join(stateDirectory(to), name)));
   if (taken !== undefined) {
     throw new ReasonedStoreError(
       "path-conflict",
       reasonLine(`move ${join(stateDirectory(to), taken)} away: the workspace brings its own`),
+    );
+  }
+}
+
+/** Refuse a file `copy` in `to` that could not be written there, or whose folders could not be made. */
+function checkCreatable(to: string, copy: string): void {
+  let folder = dirname(to);
+  while (!exists(folder)) {
+    folder = dirname(folder);
+  }
+  for (const part of [basename(to), ...relative(to, copy).split("/")]) {
+    const path = join(folder, part);
+    if (!exists(path)) {
+      break;
+    }
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() !== true) {
+      throw new ReasonedStoreError(
+        "path-conflict",
+        reasonLine(`move ${path} away: the workspace brings ${copy}`),
+      );
+    }
+    folder = path;
+  }
+  try {
+    accessSync(folder, constants.W_OK | constants.X_OK);
+  } catch {
+    throw new ReasonedStoreError(
+      "path-conflict",
+      reasonLine(`make ${folder} writable: the workspace brings ${copy}`),
     );
   }
 }
@@ -211,7 +282,9 @@ function movedConfig(layout: Layout, raw: Raw, from: string, to: string) {
     },
   );
   for (const [path, copy] of copies) {
-    if (existsSync(copy) && !readFileSync(copy).equals(readFileSync(path))) {
+    if (!existsSync(copy)) {
+      checkCreatable(to, copy);
+    } else if (!statSync(copy).isFile() || !readFileSync(copy).equals(readFileSync(path))) {
       throw new ReasonedStoreError(
         "instructions-conflict",
         reasonLine(`${copy} differs from ${path}: make them the same first`),
@@ -289,7 +362,7 @@ function finish(
   resumed: boolean,
   wrote: (step: string) => void,
 ): WorkspaceMoveOutput {
-  const { layout } = context;
+  const old = layoutPaths(from);
   const { copies, kit, to } = plan;
   const git = systemGit(context.env);
   const configFile = join(to, CONFIG_FILE_NAME);
@@ -306,7 +379,7 @@ function finish(
     copyFileSync(copy.from, copy.to);
   }
   // An earlier move away from `to` can have ended before it removed its plan.
-  rmSync(workspaceMoveFile({ varDir: stateDirectory(to) }), { force: true });
+  rmSync(workspaceMoveFile(layoutPaths(to)), { force: true });
   if (!exists(configFile)) {
     writeDurable(configFile, configText(plan.config), { mode: 0o644 });
   }
@@ -318,23 +391,27 @@ function finish(
   checkouts.forEach(({ folder }) => applyCheckout(checkoutPlan(git, folder, to)));
   wrote("links");
 
-  const retired = join(layout.varDir, plan.retired);
+  const retired = join(old.varDir, plan.retired);
   const state = stateDirectory(retired);
   mkdirSync(state, { mode: 0o700, recursive: true });
   // As in the archive of a workspace whose projects moved: its sessions are elsewhere now.
-  rmSync(layout.registryFile, { force: true });
-  for (const name of readdirSync(layout.varDir)) {
+  rmSync(old.registryFile, { force: true });
+  for (const name of readdirSync(old.varDir)) {
     // A command that ran since the interruption can have made a folder again.
     if (!stays(from, name) && !exists(join(state, name))) {
-      renameSync(join(layout.varDir, name), join(state, name));
+      renameSync(join(old.varDir, name), join(state, name));
     }
   }
   wrote("old state");
-  renameSync(layout.configFile, join(retired, CONFIG_FILE_NAME));
-  fsyncDirectory(from);
-  rmSync(workspaceMoveFile(layout), { force: true });
+  if (exists(old.configFile)) {
+    renameSync(old.configFile, join(retired, CONFIG_FILE_NAME));
+    fsyncDirectory(from);
+  }
+  wrote("old configuration");
   // Not earlier: until here two known workspaces would have the same projects.
   rememberWorkspace(to);
+  rmSync(workspaceMoveFile(old), { force: true });
+  rmSync(arrivalFile(to), { force: true });
 
   const entry = lastingEntry(to, context.entry);
   const project = Object.keys(config.projects).filter(
@@ -355,7 +432,7 @@ function finish(
     kit,
     next: [command(entry, to, "check"), command(entry, to, "session start")],
     project: project[0] ?? null,
-    removedConfig: layout.configFile,
+    removedConfig: old.configFile,
     resumed,
     retired,
     schema: 1,
@@ -390,10 +467,12 @@ export async function moveWorkspace(
   wrote: (step: string) => void = () => {},
 ): Promise<WorkspaceMoveOutput> {
   const { env, layout } = context;
-  const from = realpathSync(layout.root);
+  const root = realpathSync(layout.root);
   const to = realFolder(resolve(context.cwd, path));
-  const before = readFileSync(layout.configFile);
-  const pending = readJsonIfExists(workspaceMoveFile(layout)) as Plan | undefined;
+  // A checkout whose link is changed already leads to the new folder, which names the old one.
+  const arrival = arrivingFrom(root);
+  const from = arrival !== null && planOf(arrival)?.to === root ? arrival : root;
+  const pending = planOf(from);
   if (pending !== undefined) {
     rootCaller(layout, callerIn(writtenRegistry(layout), env));
     if (pending.to !== to) {
@@ -402,9 +481,14 @@ export async function moveWorkspace(
         reasonLine(`finish it first: workspace move ${pending.to}`),
       );
     }
-    return withUnchangedConfig(layout, before, () => finish(context, from, pending, true, wrote));
+    const old = layoutPaths(from);
+    const complete = () => finish(context, from, pending, true, wrote);
+    return exists(old.configFile)
+      ? withUnchangedConfig(old, readFileSync(old.configFile), complete)
+      : complete();
   }
 
+  const before = readFileSync(layout.configFile);
   const git = systemGit(env);
   const raw = JSON.parse(before.toString("utf8")) as Raw;
   const install = pinningOf({ env }, from, to, ports);
@@ -421,6 +505,8 @@ export async function moveWorkspace(
   const isProject = workspaceCheckouts(git, layout).checkouts.some(({ folder }) => folder === to);
   mkdirSync(to, { recursive: true });
   mkdirSync(stateDirectory(to), { mode: 0o700, recursive: true });
+  writeJsonDurable(arrivalFile(to), { from, schema: 1 });
+  wrote("arrival");
   mkdirSync(arriving(to), { mode: 0o700, recursive: true });
   if (!isProject) {
     if (!exists(join(to, ".git"))) {

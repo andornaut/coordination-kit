@@ -341,7 +341,7 @@ export function pinning(
 
 /**
  * Plan at `to` the kits that the package.json at `from` names, with the same archives, for a workspace that
- * moves there; null when it names none or the workspace uses the user's command. The result installs them
+ * moves there; null when it names no kit, or one that the workspace does not use. The result installs them
  * and returns the version.
  */
 export function pinningOf(
@@ -351,7 +351,13 @@ export function pinningOf(
   ports: InitPorts,
 ): (() => string) | null {
   const named = namedPackages(from);
-  if (usesCommand(from) || named[PACKAGE] === undefined) {
+  if (named[PACKAGE] === undefined && named[DELIVERY_KIT] !== undefined) {
+    throw new ReasonedStoreError(
+      "kit-missing",
+      "package.json names Delivery Kit without Coordination Kit, whose copy it calls: add that first",
+    );
+  }
+  if (named[PACKAGE] === undefined || unusedPin(from)) {
     return null;
   }
   const packages = Object.fromEntries(

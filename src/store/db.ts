@@ -41,13 +41,16 @@ export function storePath({ varDir }: Pick<Layout, "varDir">): string {
 export const workspaceMoveFile = ({ varDir }: Pick<Layout, "varDir">): string =>
   join(varDir, "workspace-move.json");
 
-/** Refuse to write in a store that a move of the workspace has copied already. */
+/** Refuse to write in a store that a move of the workspace has copied already, or whose workspace has gone. */
 function refuseMoved(layout: Layout): void {
   if (lstatSync(workspaceMoveFile(layout), { throwIfNoEntry: false }) !== undefined) {
     throw new ReasonedStoreError(
       "move-pending",
       reasonLine(`finish it first in ${layout.root}: run the same workspace move again`),
     );
+  }
+  if (lstatSync(layout.configFile, { throwIfNoEntry: false }) === undefined) {
+    throw new StoreError("config-conflict");
   }
 }
 
@@ -146,7 +149,8 @@ export class Store {
   static forLayout(context: StoreContext, layout: Layout): Store {
     refuseMoved(layout);
     requireIgnoredState(context, layout);
-    return Store.open(context.clock, storePath(layout));
+    // A move can begin or end while this store is open.
+    return Store.open(context.clock, storePath(layout), { guard: () => refuseMoved(layout) });
   }
 
   /** Open the layout's store read-only, or null when it has none. */

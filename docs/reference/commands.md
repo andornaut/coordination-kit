@@ -464,7 +464,7 @@ project. Stop every session first with `session stop --all`, and run it from a p
   place below PATH, except those in the own checkout of a project that sets `instructionsRoot`, which stay there. The
   originals stay too, and nothing reads them.
 - `package.json` at PATH gets the entries for Coordination Kit and Delivery Kit of the old one, and npm installs them. With
-  [`"kit": "path"`](configuration.md#the-kit-that-runs) nothing is installed.
+  [`"kit": "path"`](configuration.md#the-kit-that-runs) that happens only when the old one names Delivery Kit.
   The old `package.json` stays as it is.
 - Everything in the old state folder moves, files that the kit does not know included, except `workspace.json` and the
   `retired-*` folders. Locks are made again. The next `session start` writes the launch files again with the new paths.
@@ -476,7 +476,7 @@ It commits nothing, and prints what to commit and which lines `.gitignore` at PA
 `.git/info/exclude` of that clone has them.
 
 The old workspace works unchanged until PATH has a verified copy of the state. A move that stopped part way finishes
-when repeated. From that copy on, the old store refuses each write with `move-pending` until then. The JSON is `{schema, from,
+when repeated, from the old root or the checkout of any project. From that copy on, the old store refuses each write with `move-pending` until then. The JSON is `{schema, from,
 workspace, config, coordinator, project, kit, copied, unavailable, removedConfig, retired, ignore, delivery, commit, next,
 resumed}`, where `project` is the one at the old folder and `kit` the version that npm installed, each or null.
 
@@ -485,10 +485,11 @@ resumed}`, where `project` is the one at the old folder and `kit` the version th
 | `session-running`                  | A session of the workspace runs, or that cannot be told.                                                                    |
 | `runner-running`, `runner-unknown` | The [managed delivery runner](../guides/delivery.md) runs, or that cannot be told.                                          |
 | `move-blocked`                     | PATH has files and is no project, is inside another repository, or is the checkout of the kit, which needs `"kit": "path"`. |
-| `project-root-conflict`            | PATH is a workspace, or a project of another one.                                                                           |
+| `project-root-conflict`            | PATH is a workspace, a project of another one, or where another one is moving.                                              |
 | `checkout-not-primary`             | PATH is a linked worktree.                                                                                                  |
 | `state-not-ignored`                | PATH is a project whose `.gitignore` lacks a line, which the reason has.                                                    |
-| `path-conflict`                    | The state folder at PATH has an entry that the workspace brings.                                                            |
+| `path-conflict`                    | The state folder at PATH has an entry that the workspace brings, or a copy of instructions cannot be written.               |
+| `kit-missing`                      | `package.json` names Delivery Kit without Coordination Kit, which it needs.                                                 |
 | `instructions-conflict`            | Another instructions file is where one would be copied.                                                                     |
 | `move-pending`                     | This move, or a [move of projects](#projects-of-another-workspace), is unfinished; the reason has its command.              |
 

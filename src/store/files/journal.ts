@@ -39,6 +39,8 @@ export interface FileJournal {
 export interface FileJournalOptions {
   /** Fail with journal-busy after waiting this many seconds for the lock. Defaults to 5. */
   readonly lockTimeoutSeconds?: number;
+  /** Called before each write, and again under its lock. A throw refuses the write. */
+  readonly guard?: () => void;
 }
 
 const BATCH_FILE = /^\d{16}\.json$/;
@@ -292,8 +294,10 @@ export function openFileJournal(root: string, options: FileJournalOptions = {}):
       });
     },
     withWriter<T>(run: (writer: JournalWriter) => T): T {
+      options.guard?.();
       mkdirSync(journal.root, { mode: 0o700, recursive: true });
       return journal.locked(false, () => {
+        options.guard?.();
         journal.recover();
         const directory = join(journal.current, "batches");
         const files = journal.files(directory);

@@ -3,7 +3,7 @@
 // once the file is as it was read.
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 
-import type { Layout } from "../core/configuration/layout.ts";
+import type { Layout, LayoutPaths } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { holdLock, type LockHandle } from "../core/files/lock.ts";
 import { StoreError } from "../store/types.ts";
@@ -16,7 +16,7 @@ export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false 
  * `config-conflict` when its bytes are no longer `before`.
  */
 export function withUnchangedConfig<T>(
-  layout: Layout,
+  layout: LayoutPaths,
   before: Buffer,
   edit: (raw: Record<string, unknown>, lock: LockHandle) => T,
 ): T {

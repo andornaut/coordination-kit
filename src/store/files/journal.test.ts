@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -187,4 +188,25 @@ it("bounds lock contention and permits a writer once the lock holder exits", asy
   const [first] = chain("first");
   journal.withWriter((writer) => writer.commit([first!]));
   expect(journal.events()).toEqual([first]);
+});
+
+it("asks its guard before a write makes anything, and again under the lock", () => {
+  const root = scratch();
+  const refuseAt = (call: number) => {
+    let calls = 0;
+    const guard = () => {
+      calls += 1;
+      if (calls === call) {
+        throw new Error("refused");
+      }
+    };
+    openFileJournal(root, { guard }).withWriter((writer) => writer.commit(chain("one")));
+  };
+  expect(() => refuseAt(1)).toThrow("refused");
+  expect(existsSync(root)).toBe(false);
+  // What the writer waited for can have moved the store.
+  expect(() => refuseAt(2)).toThrow("refused");
+  expect(existsSync(join(root, "journal"))).toBe(false);
+  refuseAt(3);
+  expect(openFileJournal(root).events()).toEqual(chain("one"));
 });

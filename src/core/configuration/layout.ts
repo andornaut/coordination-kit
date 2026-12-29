@@ -81,21 +81,27 @@ export class ConfigMissing extends JsonFileError {
   }
 }
 
-export function loadLayout(workspaceRoot: string): Layout {
+/** The paths of a layout, whether or not they exist. */
+export type LayoutPaths = Omit<Layout, "config">;
+
+export function layoutPaths(workspaceRoot: string): LayoutPaths {
   const root = resolve(workspaceRoot);
-  const configFile = resolve(root, CONFIG_FILE_NAME);
   const varDir = resolve(root, STATE_DIR_NAME);
-  if (lstatSync(configFile, { throwIfNoEntry: false }) === undefined) {
-    throw new ConfigMissing(configFile);
-  }
   return {
-    config: readConfig(configFile),
-    configFile,
+    configFile: resolve(root, CONFIG_FILE_NAME),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
     root,
     varDir,
   };
+}
+
+export function loadLayout(workspaceRoot: string): Layout {
+  const paths = layoutPaths(workspaceRoot);
+  if (lstatSync(paths.configFile, { throwIfNoEntry: false }) === undefined) {
+    throw new ConfigMissing(paths.configFile);
+  }
+  return { ...paths, config: readConfig(paths.configFile) };
 }
 
 /**
