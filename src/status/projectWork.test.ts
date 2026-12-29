@@ -133,6 +133,26 @@ describe("the work of a project", () => {
     expect(missing.ada).toMatchObject({ branches: null, live: null });
   });
 
+  it("separates the pushed commits that are not live from those that ship next", () => {
+    const { checkout, git, shas } = repository("Live", "Failed", "Docs", "Local");
+    git("tag", "v1", shas[0]!);
+    const pushed = (pushSha: string) => {
+      const delivery = delivered(shas[0]!);
+      const outcome = { ...delivery.outcome!, deployment: "skipped", pushSha };
+      const { notLive, shipsNext } = read(checkout, shas[3]!, [{ ...delivery, outcome }]).ada;
+      return { notLive, shipsNext };
+    };
+    // A skipped deployment does not make an earlier commit live.
+    expect(pushed(shas[2]!)).toEqual({ notLive: ["Docs", "Failed"], shipsNext: ["Local"] });
+    expect(pushed(shas[3]!).shipsNext).toEqual([]);
+    expect(pushed(shas[0]!)).toEqual({ notLive: [], shipsNext: ["Local", "Docs", "Failed"] });
+    // Without Delivery Kit everything after the tag ships next.
+    expect(read(checkout, shas[3]!).ada).toMatchObject({
+      notLive: [],
+      shipsNext: ["Local", "Docs", "Failed"],
+    });
+  });
+
   it("lists the branches with commits that main lacks or with their own worktree", () => {
     const { checkout, commit, git, shas } = repository("One");
     git("branch", "merged");

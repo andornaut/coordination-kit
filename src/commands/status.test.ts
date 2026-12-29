@@ -568,7 +568,7 @@ describe("status", () => {
           ],
           delivery: {
             ci: null,
-            deployment: null,
+            deployment: "skipped",
             mode: "scheduled",
             next: "2026-12-26T00:00:00Z",
             pushed: null,
@@ -585,6 +585,7 @@ describe("status", () => {
             { blocked: null, id: "sk-0004", milestone: null, session: null, title: null },
           ],
           live: { at: "2026-12-25T10:00:00Z", commit: "c".repeat(40), tag: "v1" },
+          notLive: ["Describe the map"],
           shipsNext: Array.from({ length: 12 }, (_, index) => `Change ${index}`),
         },
         {
@@ -593,6 +594,7 @@ describe("status", () => {
           delivery: null,
           items: null,
           live: null,
+          notLive: null,
           shipsNext: null,
         },
       ],
@@ -611,6 +613,8 @@ describe("status", () => {
       "Delivery runner: unknown",
       "Work:",
       `- ${KIT}: live v1, 2026-12-25T10:00:00Z`,
+      "    Pushed, not live: 1 commit, deployment skipped",
+      "      Describe the map",
       "    Ships next: 12 commits",
       ...Array.from({ length: 10 }, (_, index) => `      Change ${index}`),
       "      and 2 more",

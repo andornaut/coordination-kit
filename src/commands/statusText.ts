@@ -78,9 +78,14 @@ function liveText({ live }: ProjectWork): string {
 
 /** The work of a project, which says so when there is nothing or when it is unknown. */
 function workLines(work: ProjectWork, find: SessionLookup): string[] {
-  const { branches, delivery, items, project, shipsNext } = work;
+  const { branches, delivery, items, notLive, project, shipsNext } = work;
+  const skipped = delivery?.deployment === "skipped" && "deployment skipped";
   return [
     `- ${project}: ${liveText(work)}`,
+    ...(notLive === null || notLive.length === 0
+      ? []
+      : [`    Pushed, not live: ${words(counted(notLive.length, "commit"), skipped)}`]),
+    ...shown((notLive ?? []).map((subject) => `      ${oneLine(subject)}`)),
     ...(shipsNext === null
       ? []
       : [

@@ -52,8 +52,10 @@ export interface ProjectWork {
   readonly project: string;
   readonly live: Live | null;
   /**
-   * The subjects of the commits after the live one, newest first; null also when nothing is live.
+   * The subjects of the commits after the live one, newest first: those that Delivery Kit pushed and
+   * did not deploy, and those after them. Null also when nothing is live.
    */
+  readonly notLive: readonly string[] | null;
   readonly shipsNext: readonly string[] | null;
   /** Null when Delivery Kit does not deliver the project. */
   readonly delivery: {
@@ -129,19 +131,32 @@ function gitWork(
   main: string,
   delivery: ProjectDelivery | undefined,
   delivered: boolean,
-): Pick<ProjectWork, "branches" | "live" | "shipsNext"> {
+): Pick<ProjectWork, "branches" | "live" | "notLive" | "shipsNext"> {
   const branches = openBranches(git, checkout, main);
   if (!delivered) {
-    return { branches, live: null, shipsNext: null };
+    return { branches, live: null, notLive: null, shipsNext: null };
   }
   const deployed = delivery?.outcome?.lastDeployedSha ?? null;
   const live =
     deployed === null ? newestTag(git, checkout, main) : { at: null, commit: deployed, tag: null };
-  const next = ["log", "--format=%s", `${live.commit}..${main}`];
+  if (live.commit === null) {
+    return { branches, live, notLive: null, shipsNext: null };
+  }
+  const after = ["log", "--format=%H%x00%s", `${live.commit}..${main}`];
+  const commits = gitRows(git, checkout, after);
+  const pushSha = delivery?.outcome?.pushSha ?? null;
+  // The pushed commit can be missing in the checkout.
+  const pushed =
+    pushSha === null ? [] : ["log", "--format=%H", "--ignore-missing", main, `^${pushSha}`];
+  const unpushed = new Set(
+    (pushed.length === 0 ? commits : gitRows(git, checkout, pushed)).map(([sha]) => sha),
+  );
+  const subjects = (rows: string[][]) => rows.map(([, subject]) => subject!);
   return {
     branches,
     live,
-    shipsNext: live.commit === null ? null : gitRows(git, checkout, next).map(([line]) => line!),
+    notLive: subjects(commits.filter(([sha]) => !unpushed.has(sha))),
+    shipsNext: subjects(commits.filter(([sha]) => unpushed.has(sha))),
   };
 }
 
@@ -178,19 +193,19 @@ export function readProjectWork(
       .map((item) => statusItem(item, store.status !== "unavailable"));
     if (reason !== null || checkout === null) {
       unread.push({ project, reason: reason ?? "it has no checkout" });
-      return { ...known, branches: null, items: null, live: null, shipsNext: null };
+      return { ...known, branches: null, items: null, live: null, notLive: null, shipsNext: null };
     }
     if (main === null) {
       // A repository without a commit on its default branch has nothing yet.
       const live = deliveries === null ? null : { at: null, commit: null, tag: null };
-      return { ...known, branches: [], items: open, live, shipsNext: null };
+      return { ...known, branches: [], items: open, live, notLive: null, shipsNext: null };
     }
     try {
       const read = gitWork(git, checkout, main, found, deliveries !== null);
       return { ...known, ...read, items: open };
     } catch (error) {
       unread.push({ project, reason: errorText(error) });
-      return { ...known, branches: null, items: open, live: null, shipsNext: null };
+      return { ...known, branches: null, items: open, live: null, notLive: null, shipsNext: null };
     }
   });
   return { unread, work };
