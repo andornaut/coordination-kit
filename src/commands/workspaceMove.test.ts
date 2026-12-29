@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { runningClient } from "../adapters/claude/testFixture.ts";
+import { pinnedCli } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
 import { workspaceRoots } from "../core/configuration/findWorkspace.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -253,6 +254,31 @@ it("finishes from an old root that is no project, whose configuration is gone", 
   });
   await ok(at(old)("init"));
   await interrupted(old, to, "old configuration");
+
+  // The plan chooses the CLI that runs only while the new folder names this one.
+  const cli = join(to, "node_modules", KIT, "dist/cli.js");
+  write(cli, "");
+  write(join(to, "node_modules", KIT, "package.json"), '{"version":"9.8.7"}\n');
+  const entry = join(base, "calling.js");
+  write(entry, "");
+  const chosen = () => pinnedCli({ cwd: old, entry, env: ENV }, ["workspace", "move", to]);
+  expect(chosen()).toEqual({ pinned: cli, root: to });
+  const marker = join(to, ".coordination-kit/workspace-arriving.json");
+  const named = readFileSync(marker, "utf8");
+  for (const other of [undefined, { from: shop, schema: 1 }]) {
+    rmSync(marker);
+    if (other !== undefined) {
+      writeFixtureJson(marker, other);
+    }
+    expect(chosen()).toBeUndefined();
+    writeFileSync(marker, named);
+  }
+  const plan = join(old, ".coordination-kit/workspace-move.json");
+  const planned = readFileSync(plan, "utf8");
+  writeFixtureJson(plan, { to });
+  expect(chosen()).toBeUndefined();
+  writeFileSync(plan, planned);
+
   expect(await ok(at(old)("workspace", "move", to))).toMatchObject({
     resumed: true,
     workspace: to,

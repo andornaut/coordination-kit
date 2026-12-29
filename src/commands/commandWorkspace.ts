@@ -6,19 +6,18 @@ import { claudeProjectsDir } from "../adapters/claude/lineage.ts";
 import type { Place } from "../core/cli/root.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { hasProject, isUnreadable, workspaceRoots } from "../core/configuration/findWorkspace.ts";
-import { layoutPaths, loadLayout } from "../core/configuration/layout.ts";
-import { readJsonIfExists } from "../core/files/durable.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { readRegistry } from "../registry/store.ts";
 import { clearedClaudeSession } from "../store/context.ts";
-import { Store, workspaceMoveFile } from "../store/db.ts";
+import { Store } from "../store/db.ts";
 import { questionRow, RECORD_ID } from "../store/decisions/questions.ts";
 import { messageRow } from "../store/messages/messages.ts";
 import { callerUnbound, identifyCaller, sessionOf } from "../store/sessions/identity.ts";
 import { DetailedStoreError, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
-import { exists } from "./configEdit.ts";
 import { namedProject, projectNowhere, unreadableNote, workspaceNamed } from "./namedWorkspace.ts";
 import { type Command, SPECS } from "./spec.ts";
+import { movedTo } from "./workspaceMove.ts";
 
 /**
  * How a command that names no project finds its workspace. `current` needs the current one. `session` takes
@@ -203,13 +202,10 @@ export function workspaceFor(
   args: readonly string[],
 ): Found {
   const { folder, root: own, untrusted } = place;
-  const left = layoutPaths(folder);
-  if (command === "workspace move" && !exists(left.configFile)) {
-    // A move that stopped between its last steps: only its plan is left, and it finishes from the new root.
-    const plan = readJsonIfExists(workspaceMoveFile(left)) as { readonly to: string } | undefined;
-    if (plan !== undefined) {
-      return { root: plan.to };
-    }
+  const moved =
+    command === "workspace move" && place.foreign === undefined ? movedTo(folder) : null;
+  if (moved !== null) {
+    return { root: moved };
   }
   const rule = ruleOf(command);
   const outside = () => workspaceRequired(place);

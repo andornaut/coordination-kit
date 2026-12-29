@@ -18,7 +18,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { usesCommand } from "../../extensions/pi-roam/root.ts";
 import { sessionLabel } from "../core/address.ts";
@@ -39,6 +39,7 @@ import {
   STATE_DIR_NAME,
   validateConfig,
 } from "../core/configuration/layout.ts";
+import { foreignPart, foreignPath } from "../core/configuration/owner.ts";
 import { linkFile, repositoryTop, workspaceOf } from "../core/configuration/workspaceLink.ts";
 import {
   fsyncDirectory,
@@ -49,6 +50,7 @@ import {
   writeJsonDurable,
 } from "../core/files/durable.ts";
 import { type GitRunner, isIgnored, systemGit } from "../core/git.ts";
+import { isRecord } from "../core/validate.ts";
 import { recordEarlierRoot, whileReplaceable } from "../launch/index.ts";
 import { writtenRegistry } from "../registry/store.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
@@ -120,8 +122,25 @@ const arriving = (root: string): string => join(stateDirectory(root), "arriving"
 /** What names the old root in the new folder, from the first change until the last. */
 const arrivalFile = (root: string): string => join(stateDirectory(root), "workspace-arriving.json");
 
-const planOf = (root: string): Plan | undefined =>
-  readJsonIfExists(workspaceMoveFile(layoutPaths(root))) as Plan | undefined;
+const isPlan = (value: unknown): value is Plan =>
+  isRecord(value) &&
+  value.schema === 1 &&
+  typeof value.to === "string" &&
+  isAbsolute(value.to) &&
+  typeof value.retired === "string" &&
+  /^retired-\w+$/u.test(value.retired) &&
+  isRecord(value.config) &&
+  isRecord(value.head) &&
+  Array.isArray(value.copies);
+
+function planOf(root: string): Plan | undefined {
+  const file = workspaceMoveFile(layoutPaths(root));
+  const plan = readJsonIfExists(file);
+  if (plan !== undefined && !isPlan(plan)) {
+    throw blocked(`${file} is not the plan of a move`);
+  }
+  return plan;
+}
 
 /**
  * The old root of the workspace that a move is bringing to `root`, or null. The file of a move whose very last
@@ -133,6 +152,27 @@ function arrivingFrom(root: string): string | null {
     arrival !== undefined &&
     (exists(layoutPaths(arrival.from).configFile) || planOf(arrival.from) !== undefined);
   return pending ? arrival.from : null;
+}
+
+/**
+ * Where the workspace of `folder` went when a move stopped between its last steps, which left only its plan
+ * there, or null. The plan says which copy of the kit runs, so it counts as a configuration there would, and
+ * only when the new root names `folder` in return.
+ */
+export function movedTo(folder: string): string | null {
+  const old = layoutPaths(folder);
+  const plan = relative(folder, workspaceMoveFile(old));
+  if (exists(old.configFile) || foreignPath(folder, STATE_DIR_NAME, plan) !== null) {
+    return null;
+  }
+  try {
+    const to = planOf(folder)?.to;
+    return to !== undefined && foreignPart(to) === null && arrivingFrom(to) === realpathSync(folder)
+      ? to
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Refuse `store prune` until the move to `root` ends, because a rerun looks for the event that the store had. */
