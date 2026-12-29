@@ -17,8 +17,5 @@
     "faramir": {
       "path": "../faramir"
     }
-  },
-  "launch": {
-    "tmuxSessionSuffix": "agents"
   }
 }
