@@ -139,6 +139,12 @@ export function messageListText(
   return textOf(lines);
 }
 
+/** Why the wake service woke nobody, by the reason of the refused wake. */
+const SERVICE_FAILURES: Readonly<Record<string, string>> = {
+  "wake-service-incompatible": "The wake service does not fit this version of the kit",
+  "wake-service-unreachable": "No wake service answers",
+};
+
 /** Who has the message, or how its recipient gets it. */
 function deliveryLine(
   message: MessageView,
@@ -162,6 +168,9 @@ function deliveryLine(
   if (fyi) {
     return `for information only; ${recipient} sees it when it next reads its messages`;
   }
+  if (reason !== null && reason in SERVICE_FAILURES) {
+    return `the wake service was not reached at the send; ${recipient} is woken once the service runs`;
+  }
   switch (wake) {
     case "accepted":
       return `woke ${recipient}`;
@@ -171,12 +180,6 @@ function deliveryLine(
       return `${recipient} sees it when it next reads its messages`;
   }
 }
-
-/** Why the wake service woke nobody, by the reason of the refused wake. */
-const SERVICE_FAILURES: Readonly<Record<string, string>> = {
-  "wake-service-incompatible": "The wake service does not fit this version of the kit",
-  "wake-service-unreachable": "No wake service answers",
-};
 
 /** The line that says that the wake service woke nobody, and what to do; nothing otherwise. */
 function serviceLines({ reason }: MessageWakeView): string[] {

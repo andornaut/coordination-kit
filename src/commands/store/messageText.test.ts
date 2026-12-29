@@ -18,6 +18,8 @@ it("a send says that the wake service woke nobody, and the next step", () => {
   expect(sent("wake-service-unreachable")).toContain(
     "\nNo wake service answers, so nobody was woken. Next: service show, which says what to do\n",
   );
+  // The refusal stays recorded after the service announced the message.
+  expect(sent("wake-service-unreachable")).toContain("ada is woken once the service runs\n");
   expect(sent("wake-service-incompatible")).toContain("does not fit this version of the kit");
   expect(sent("manual-list-required")).not.toContain("service");
   expect(sent(null)).not.toContain("service");
