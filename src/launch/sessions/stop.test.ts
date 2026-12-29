@@ -11,6 +11,7 @@ import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, type Frontend, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
+import { showsTurn } from "./idle.ts";
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -139,6 +140,13 @@ test("stop --now interrupts a turn at once", async (t) => {
   assert.deepEqual([report.sessions[0].endedBy, report.sessions[0].interrupted], ["exit", true]);
   assert.ok(frontend("ada").received.includes("C-c"));
   assert.ok(clock.now() - began < 3000);
+});
+
+test("a Codex conversation that quotes the status of a turn shows none", () => {
+  assert.ok(showsTurn("codex", "• Working (1m 02s • esc to interrupt) · 1 background terminal"));
+  assert.ok(
+    !showsTurn("codex", "• Press esc to interrupt it\n  while it shows (esc to interrupt)"),
+  );
 });
 
 test("a draft, a dialog and a question keep a session running, unless --now ends it", async (t) => {

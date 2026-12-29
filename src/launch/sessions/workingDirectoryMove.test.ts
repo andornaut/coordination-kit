@@ -83,6 +83,8 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
     confirmed: false,
     now: 0,
     screen: "Welcome back",
+    /** Shown instead of the prompt. */
+    dialog: null as string | null,
     /** What the prompt holds, in capture-pane form. */
     prompt: "",
     copyMode: false,
@@ -108,7 +110,7 @@ function workspace(t: TestContext, { exits = false, moves = false } = {}) {
           world.listsSettings ? listed : "Learn more",
         )
       : world.confirmed
-        ? [world.screen, promptOf(world.prompt)].join("\n")
+        ? [world.screen, world.dialog ?? promptOf(world.prompt)].join("\n")
         : CHANNELS_DIALOG;
   };
   const process: ProcessInfo = {
@@ -432,10 +434,10 @@ test("a pane that is not ready is never typed in, and the reason names only the 
     [{ prompt: "\n  SECRET second line" }, /holds a draft/],
     [{ copyMode: true }, /in copy mode/],
     [
-      { screen: "Do you trust the files in this folder?" },
+      { dialog: "Do you trust the files in this folder?" },
       /Directory-trust prompt is waiting for the user\. Answer it in the pane, then run session start /,
     ],
-    [{ screen: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
+    [{ dialog: "❯ 1. Yes\n  2. No" }, /unrecognized prompt/],
   ] as [Partial<ReturnType<typeof workspace>["world"]>, RegExp][]) {
     const { cwd, run, sent, typed, world } = workspace(t, { moves: true });
     Object.assign(world, change);
@@ -706,7 +708,7 @@ test("a stranded session that is busy is not typed in", async (t) => {
   const before = typed().length;
   world.moves = true;
   world.submitted = 0;
-  world.screen = "✻ Working (esc to interrupt)";
+  world.screen = "✻ Working… (3s · thinking)";
   const busy = await run(start, "project");
   assert.match(
     busy.report.problems[0].message,

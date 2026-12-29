@@ -27,7 +27,12 @@ const BUSY = "The session is busy";
 
 /** Whether the pane TEXT of a session of HARNESS, other than Claude, shows a running turn. */
 export const showsTurn = (harness: string, text: string): boolean =>
-  (harness === "pi" ? /^─+ \S Working ─/m : /\besc to interrupt\b/i).test(text);
+  (harness === "pi"
+    ? /^─+ \S Working ─/m
+    : harness === "codex"
+      ? /^\S .*\(\d[^()]*\besc to interrupt\)/m
+      : /\besc to interrupt\b/i
+  ).test(text);
 
 /** Why the prompt that PANE shows keeps its session busy, or null without one. */
 function promptShown(text: string): string | null {

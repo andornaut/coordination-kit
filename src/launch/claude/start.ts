@@ -8,7 +8,6 @@ import {
   classifyPane,
   joinReasons,
   promptReason,
-  showsDialog,
   trustSelection,
   unfinishedReason,
 } from "../panes/prompt.ts";
@@ -131,7 +130,7 @@ export function unfinishedClaude(
   const stranded =
     session.frontendCwd !== cwd && (kind === "none" || trustSelection(text, cwd) !== null);
   const owed = owedInstructions(stateDir, conversation);
-  return launching || stranded || (owed && !showsDialog(text))
+  return launching || stranded || (owed && kind === "none")
     ? {
         state: "live",
         action: "continued",

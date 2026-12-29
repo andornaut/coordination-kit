@@ -53,25 +53,31 @@ interface PaneView {
 const promptIndex = (lines: string[]): number =>
   lines.findLastIndex((line) => line.startsWith(PROMPT));
 
-/** Whether the footer below the prompt, or the status just above it, says that a turn runs. */
-function showsTurn(lines: string[]): boolean {
+/** The lines just above the prompt, which are Claude's status or the end of the conversation. */
+const abovePrompt = (lines: string[]): string[] => {
   const prompt = promptIndex(lines);
-  return lines
-    .slice(Math.max(0, prompt - 6))
-    .some((line, index) => index !== Math.min(prompt, 6) && /\besc to interrupt\b/.test(line));
-}
+  return lines.slice(Math.max(0, prompt - 6), Math.max(0, prompt));
+};
+const belowPrompt = (lines: string[]): string[] => lines.slice(promptIndex(lines) + 1);
+
+/**
+ * Whether the footer below the prompt says that a turn runs, or the status above it, as in
+ * `● Metamorphosing… (0s · thinking)`, which also shows when the pane is too narrow for the footer.
+ */
+const showsTurn = (lines: string[]): boolean =>
+  belowPrompt(lines).some((line) => /\besc to interrupt\b/.test(line)) ||
+  abovePrompt(lines).some((line) => /^\S [^(]+… \(\d+[hms]\b/u.test(line));
 
 /**
  * Whether the footer counts background work, as in `⏵⏵ auto mode on · 2 shells · ← 1 agent`, where the
  * agents are other sessions, or Claude waits for its subagents, which only the status above the prompt counts.
  */
 function showsJob(lines: string[]): boolean {
-  const prompt = promptIndex(lines);
   const footer = /^\s*[⏵⏸]+ .* · \d+ (?:shell|monitor|background task)s?\b/u;
   const waits = /^\S Waiting for \d+ background agents? /u;
   return (
-    lines.slice(prompt + 1).some((line) => footer.test(line)) ||
-    lines.slice(Math.max(0, prompt - 6), Math.max(0, prompt)).some((line) => waits.test(line))
+    belowPrompt(lines).some((line) => footer.test(line)) ||
+    abovePrompt(lines).some((line) => waits.test(line))
   );
 }
 

@@ -103,10 +103,13 @@ function asksQuestion(lines: string[]): boolean {
 
 /**
  * What the captured TEXT of a pane shows. Only the exact development-channels dialog is `channels`,
- * which `start` confirms; a variant of it is `other-prompt`.
+ * which `start` confirms; a variant of it is `other-prompt`. A dialog of Claude takes the place of its prompt,
+ * so one above the prompt is a quote in the conversation. Submitted messages start with another space.
  */
 export function classifyPane(text: string): PaneKind {
-  const lines = text.split("\n").map((line) => line.trim());
+  const all = text.split("\n");
+  const below = all.slice(all.findLastIndex((line) => line.startsWith(PROMPT)) + 1);
+  const lines = below.map((line) => line.trim());
   if (asksQuestion(lines)) {
     return "question";
   }
@@ -120,7 +123,7 @@ export function classifyPane(text: string): PaneKind {
     return highlighted && exactChannel && pointers === 1 && !draft ? "channels" : "other-prompt";
   }
   if (
-    /trust (?:this folder|the files|project folder\?)|Do you trust/i.test(text) ||
+    /trust (?:this folder|the files|project folder\?)|Do you trust/i.test(below.join("\n")) ||
     (lines.includes(MOVE_DIALOG.title) && lines.some((line) => line.endsWith(MOVE_DIALOG.no)))
   ) {
     return "trust";
@@ -207,13 +210,6 @@ export function trustSelection(text: string, directory: string): "no" | "yes" | 
 }
 
 /**
- * Whether TEXT shows a dialog in place of Claude's prompt. A conversation above the prompt can
- * quote one.
- */
-export const showsDialog = (text: string): boolean =>
-  classifyPane(text) !== "none" && !text.split("\n").some((line) => line.startsWith(PROMPT));
-
-/**
  * SESSION with the prompt that its pane shows added to its reason, when it is blocked. A live
  * Claude session that waits at a dialog is blocked by it, except at a question, which only the user
  * can answer. See promptReason for STARTING.
@@ -228,7 +224,7 @@ export function namePrompt<
   let kind: PaneKind;
   try {
     const text = tmux(["capture-pane", "-p", "-t", session.pane]);
-    kind = live && !showsDialog(text) ? "none" : classifyPane(text);
+    kind = classifyPane(text);
   } catch {
     return session;
   }

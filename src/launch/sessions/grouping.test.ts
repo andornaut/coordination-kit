@@ -373,7 +373,7 @@ test("regroup gives sessions a new registration in the root, once", async (t) =>
 test("regroup skips a session that is not ready, types nothing and continues with the others", async (t) => {
   for (const [prepare, reason] of [
     [(claude) => (claude.footer = "  ⏵⏵ auto mode on · esc to interrupt"), /is busy/],
-    [(claude) => claude.lines.push("✻ Working… (esc to interrupt · 12s)", ""), /is busy/],
+    [(claude) => claude.lines.push("● Metamorphosing… (12s · thinking)", ""), /is busy/],
     [(claude) => (claude.prompt = "SECRET"), /holds a draft/],
     [(claude) => (claude.copyMode = true), /copy mode/],
     [(claude) => (claude.dialog = "❯ 1. Yes\n  2. No"), /unrecognized prompt/],
