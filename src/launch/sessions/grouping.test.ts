@@ -189,9 +189,9 @@ const sequence = (root: string, title: string, cwd: string) => [
   "Up",
   "Up",
   "Enter",
-  `/rename ${title}`,
   `/cd ${groupDir(root)}`,
-  `/remote-control ${title}`,
+  "/remote-control",
+  `/rename ${title}`,
   `/cd ${cwd}`,
 ];
 
@@ -225,7 +225,8 @@ test("start reconnects a resumed conversation without a record, and later trusts
     "Up",
     "Up",
     "Enter",
-    "/remote-control project",
+    "/remote-control",
+    "/rename project",
     `/cd ${cwd("project")}`,
   ]);
   assert.notEqual(registration, "session_01Old");
@@ -248,7 +249,14 @@ test("start reconnects a session that works in the root there, without a move", 
   const { code, report } = await run(startClaude, "project");
   assert.equal(code, 0, JSON.stringify(report.problems));
   const { createdIn, registration, submitted } = claudes.project!;
-  assert.deepEqual(submitted, ["/remote-control", "Up", "Up", "Enter", "/remote-control project"]);
+  assert.deepEqual(submitted, [
+    "/remote-control",
+    "Up",
+    "Up",
+    "Enter",
+    "/remote-control",
+    "/rename project",
+  ]);
   assert.equal(createdIn[registration!], root);
   assert.equal(sent.length, 1);
 });
@@ -408,16 +416,15 @@ test("a failed step stops the sequence, and the session returns to its working d
   for (const [ignored, reason, submitted, stays] of [
     ["/remote-control", /^Disconnect Remote Control: .*menu did not open/, 1],
     ["Up", /^Disconnect Remote Control: The selection .* did not move/, 3],
-    ["/rename project", /^Rename the session: Claude did not confirm the name/, 5],
-    ["/cd ROOT", /^Move to the group directory: .*did not change its directory/, 6],
-    ["RECONNECT", /^Reconnect Remote Control: Claude showed no new registration/, 8],
+    ["/cd ROOT", /^Move to the group directory: .*did not change its directory/, 5],
+    ["RECONNECT", /^Reconnect Remote Control: Claude showed no new registration/, 7],
     ["/cd PROJECT", /^Move to the working directory: .*did not change its directory/, 8, "ROOT"],
   ] as [string, RegExp, number, string?][]) {
     const { cwd, live, root, run } = workspace(t);
     const project = live("project");
     if (ignored === "RECONNECT") {
       project.after = (command) =>
-        command.startsWith("/rename") && project.ignored.add("/remote-control project");
+        command.startsWith("/cd") && project.ignored.add("/remote-control");
     } else {
       project.ignored.add(
         ignored.replace("ROOT", groupDir(root)).replace("PROJECT", cwd("project")),
@@ -444,6 +451,32 @@ test("a failed step stops the sequence, and the session returns to its working d
     assert.equal(project.createdIn[project.registration!], groupDir(root));
     assert.equal(project.process.cwd, cwd("project"));
   }
+});
+
+test("a failed rename is reported, and the new registration stays", async (t) => {
+  const { claudes, cwd, launch, live, root, run } = workspace(t, ["project", "second"]);
+  const project = live("project");
+  project.ignored.add("/rename project");
+  const failed = await run(regroup, "--name", "project");
+  assert.equal(failed.code, 1);
+  assert.deepEqual(codes(failed.report), ["regroup-failed"]);
+  const reason =
+    /^Rename the session: Claude did not confirm the name\. .* type \/rename project in the session/;
+  assert.match(failed.report.problems[0].message, reason);
+  assert.deepEqual(failed.report.sessions[0].group, { state: "verified", directory: root });
+  assert.deepEqual(project.submitted, sequence(root, "project", cwd("project")));
+  const again = (await run(regroup, "--name", "project")).report.sessions[0];
+  assert.equal(again.action, "unchanged");
+  // A start reports it too.
+  launch.register = (claude) => {
+    claude.register();
+    claude.ignored.add("/rename second");
+  };
+  const started = await run(startClaude, "second");
+  assert.equal(started.code, 1);
+  assert.deepEqual(codes(started.report), ["regroup-failed"]);
+  assert.equal(started.report.sessions[0].group.state, "verified");
+  assert.equal(claudes.second!.process.cwd, cwd("second"));
 });
 
 test("a reattached registration does not count as a new one", async (t) => {
@@ -477,7 +510,7 @@ test("a wrapped registration URL is read whole", async (t) => {
   const { live, recordFile, run } = workspace(t);
   const project = live("project");
   project.after = (command) => {
-    if (command.startsWith("/remote-control") && project.registration) {
+    if (command === "/remote-control" && project.registration) {
       project.lines = project.lines.flatMap((line) =>
         line.includes("session_")
           ? [line.slice(0, 60), line.slice(60, 100), line.slice(100)]
@@ -788,14 +821,7 @@ test("no menu key reaches the prompt when a message closes the menu", async (t) 
 });
 
 test("regroup finishes for a session that an interrupted command left outside its working directory", async (t) => {
-  const reconnect = [
-    "/remote-control",
-    "Up",
-    "Up",
-    "Enter",
-    "/rename project",
-    "/remote-control project",
-  ];
+  const reconnect = ["/remote-control", "Up", "Up", "Enter", "/remote-control", "/rename project"];
   for (const [where, prepare, before] of [
     ["root", () => {}, reconnect],
     ["group", () => {}, reconnect],
@@ -805,7 +831,7 @@ test("regroup finishes for a session that an interrupted command left outside it
         project.registration = null;
         project.lines.push("  ⎿  Remote Control disconnected.");
       },
-      ["/rename project", "/remote-control project"],
+      ["/remote-control", "/rename project"],
     ],
     ["root", (_, record) => record(), []],
     ["group", (_, record) => record(), []],
@@ -858,7 +884,7 @@ test("start reconnects a session where an interrupted regroup left it", async (t
   assert.equal(code, 0, JSON.stringify(report.problems));
   assert.deepEqual(report.sessions[0].group, { state: "verified", directory: root });
   assert.deepEqual(project.submitted, [
-    ...["/remote-control", "Up", "Up", "Enter", "/remote-control project"],
+    ...["/remote-control", "Up", "Up", "Enter", "/remote-control", "/rename project"],
     `/cd ${cwd("project")}`,
   ]);
   assert.equal(sent.length, 1);

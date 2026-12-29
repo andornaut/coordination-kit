@@ -217,9 +217,14 @@ async function reachWorkingDirectory(
   }
   const moved = { ...result };
   delete moved.reason;
+  const { action, group, reason } = established;
+  // A group that is not verified is a problem of its own.
+  if (action === "failed" && group.state === "verified") {
+    moved.regroup = { at: new Date(context.ports.now()).toISOString(), action, reason: reason! };
+  }
   return {
     ...moved,
-    group: established.group,
+    group,
     ...(established.busy ? { busy: true } : {}),
     state: "live",
     startupMessage: await instructMoved(

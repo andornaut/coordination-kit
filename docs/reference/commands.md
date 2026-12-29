@@ -1227,7 +1227,7 @@ without a launch or a stop, each once it is [idle](#run-sessions). It exits 1 wh
 | `regrouped` | The group was corrected and verified, or a session outside its working directory was moved there.    |
 | `unchanged` | The group is verified, or the session has none or does not run. Nothing was typed or written.        |
 | `skipped`   | The session was still busy after 10 minutes, or could not be verified. Nothing was typed or written. |
-| `failed`    | A step failed. `reason` names the step, the session's directory and how to finish.                   |
+| `failed`    | A step failed. `reason` names the step and how to finish.                                            |
 | `scheduled` | A detached `session regroup` finishes it once the session is idle.                                   |
 
 ### session instruct

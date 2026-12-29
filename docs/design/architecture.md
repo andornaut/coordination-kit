@@ -190,9 +190,9 @@ frontend's process ID and start time. A Claude group is `verified` when the live
 launch directory and the pane shows no other registration and no later disconnection. A session whose group
 cannot be verified still works, and is reported as `group-unverified`.
 
-`session regroup` works in the pane: it disconnects, renames, moves with `/cd`, reconnects
+`session regroup` works in the pane: it disconnects, moves with `/cd`, reconnects, renames
 and moves back. Each step waits a bounded time for the exact screen or directory and is never repeated, and a
-failed step stops the sequence. It moves to `.coordination-kit/launch/group`, a private directory in
+failed step stops the sequence, except the rename, which is reported. It moves to `.coordination-kit/launch/group`, a private directory in
 the repository of the root. `/cd` adds the instruction files of a directory to the conversation for good, and the one
 file there, `.claude/settings.json`, excludes the root's with `claudeMdExcludes`.
 

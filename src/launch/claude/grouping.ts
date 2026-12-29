@@ -309,8 +309,9 @@ function groupDirectoryReason(launchCwd: string): string | null {
 
 /**
  * Give the session a new registration, created in the directory VIA, and record it for the launch
- * directory, which is in the same repository. With a TITLE, rename the session and move it to VIA
- * first. The session stays there.
+ * directory, which is in the same repository. The session moves to VIA first and stays there. Then
+ * name it over the new connection, without which Claude can title it after the machine. Returns why
+ * that failed, or null: the registration is recorded, so nothing repeats it.
  */
 async function reconnect(
   context: SessionContext,
@@ -318,26 +319,21 @@ async function reconnect(
   session: Session,
   readyMs: number,
   via: string,
-  title?: string,
-): Promise<void> {
+): Promise<string | null> {
   const before = registrations(pane.history());
   let ready = readyMs;
   if (before.at(-1)?.state !== "disconnected") {
     await step("Disconnect Remote Control", () => disconnect(pane, ready));
     ready = IDLE_TIMEOUT_MS;
   }
-  if (title !== undefined) {
-    await step("Rename the session", () => rename(pane, title, ready));
-    ready = IDLE_TIMEOUT_MS;
-    await step("Move to the group directory", () => moveSession(pane, via, ready, true));
-  }
+  await step("Move to the group directory", () => moveSession(pane, via, ready, true));
   await step("Reconnect Remote Control", async () => {
     if (pane.directory() !== via) {
       throw new StepFailed(`The session is not in ${via}`);
     }
     const known = new Set(before.map((shown) => (shown.state === "active" ? shown.id : undefined)));
-    // Without the name, Claude can title the new registration after the machine.
-    await pane.submit(`/remote-control ${session.title}`, ready, { idle: true });
+    // Claude sends an argument to the session as a message.
+    await pane.submit("/remote-control", ready, { idle: true });
     const created = await pane.until(CONNECT_TIMEOUT_MS, () => {
       const shown = registrations(pane.history()).at(-1);
       return shown?.state === "active" && !known.has(shown.id) ? shown.id : null;
@@ -351,10 +347,20 @@ async function reconnect(
     }
     writeRecord(context, pane.session!, created, launchDirectory(session));
   });
+  const { title } = session;
+  try {
+    await step("Rename the session", () => rename(pane, title, IDLE_TIMEOUT_MS));
+    return null;
+  } catch (error) {
+    if (error instanceof FrontendExited) {
+      throw error;
+    }
+    return `${errorMessage(error)}. To finish, type /rename ${title} in the session once it is idle`;
+  }
 }
 
 export async function applyClaude(context: SessionContext, session: Session): Promise<Regrouped> {
-  const { cwd, name, title } = session;
+  const { cwd, name } = session;
   const directory = launchDirectory(session);
   const pane = openPane(context, session);
   const skipped = (reason: string): Regrouped => ({
@@ -363,6 +369,7 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     group: inspectClaude(context, session),
   });
   let returning = false;
+  let unnamed: string | null = null;
   try {
     const from = pane.directory();
     if (from === null) {
@@ -382,13 +389,15 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
       return skipped(unsupported);
     }
     if (reconnects) {
-      await reconnect(context, pane, session, 0, via, title);
+      unnamed = await reconnect(context, pane, session, 0, via);
       group = { state: "verified", directory };
     }
     returning = true;
     const readyMs = pane.touched ? IDLE_TIMEOUT_MS : 0;
     await step("Move to the working directory", () => moveSession(pane, cwd, readyMs, true));
-    return { action: "regrouped", group };
+    return unnamed === null
+      ? { action: "regrouped", group }
+      : { action: "failed", reason: unnamed, group };
   } catch (error) {
     if (!pane.touched && error instanceof StepFailed) {
       return skipped(error.message);
@@ -407,8 +416,9 @@ export async function applyClaude(context: SessionContext, session: Session): Pr
     } catch {
       // The first failure is the one to report, with the last known directory.
     }
+    const failed = [...(unnamed === null ? [] : [unnamed]), errorMessage(error)].join(". ");
     const reason =
-      `${errorMessage(error)}. The session is in ${at ?? "an unverified directory"}. ` +
+      `${failed}. The session is in ${at ?? "an unverified directory"}. ` +
       `To finish, run session regroup ${sessionArgs(session)} once it is idle`;
     const now = context.observe(name);
     return {
@@ -466,8 +476,10 @@ export async function establishClaude(
     }
     // An interrupted regroup leaves the session in the group directory.
     const via = pane.directory() ?? directory;
-    await reconnect(context, pane, session, READY_TIMEOUT_MS, via);
-    return { action: "regrouped", group: verified };
+    const unnamed = await reconnect(context, pane, session, READY_TIMEOUT_MS, via);
+    return unnamed === null
+      ? { action: "regrouped", group: verified }
+      : { action: "failed", reason: unnamed, group: verified };
   } catch (error) {
     if (error instanceof FrontendExited) {
       throw error;
