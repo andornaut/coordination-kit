@@ -129,6 +129,7 @@ test("the task says where the result goes and how it ends", async (t) => {
   assert.match(operator, / --workspace \S+ msg send --to game\/art --body TEXT`/);
   for (const body of [caller, operator]) {
     assert.ok(body.includes(` msg close ${message}\``));
+    assert.match(body, /If you stop before the task is done, send the reason the same way/);
   }
 });
 

@@ -74,6 +74,7 @@ export function taskBody(
       : `1. Send the result with \`${send}\`.`,
     `2. Run \`${close}\`. That ends this session and its address. The conversation stays.`,
     "Do not close the message while anything of the task is outstanding, such as an answer from the user.",
+    "If you stop before the task is done, send the reason the same way and leave the message open.",
     "",
   ].join("\n");
 }

@@ -1022,7 +1022,8 @@ In the harness's app and as its tmux window it is called like a session of the r
 `dashboard-task-3` and `game-art-task-4`.
 
 The task is a message from the caller, whose ID the session has as `task` in the report. It asks the session to send the
-result to the sender, or to the role when the operator started it, and then to close the message. `msg close` of it, by
+result to the sender, or to the role when the operator started it, and then to close the message. One that stops earlier
+sends the reason and leaves the message open. `msg close` of it, by
 anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle, however long
 that takes. That stop also removes the session and its address, and the conversation stays in its harness. A task that
 is not closed stays: idleness does not end it, and after a stop or a crash the next start resumes it. `session restart`
