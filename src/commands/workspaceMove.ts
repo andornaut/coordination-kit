@@ -300,7 +300,7 @@ function checkCreatable(to: string, copy: string): void {
   while (!exists(folder)) {
     folder = dirname(folder);
   }
-  for (const part of [basename(to), ...relative(to, copy).split("/")]) {
+  for (const part of relative(folder, copy).split("/")) {
     const path = join(folder, part);
     if (!exists(path)) {
       break;
@@ -581,6 +581,11 @@ export async function moveWorkspace(
       throw new ReasonedStoreError(
         "move-pending",
         reasonLine(`finish it first: workspace move ${pending.to}`),
+      );
+    }
+    if (foreignPart(to) !== null || arrivingFrom(to) !== from) {
+      throw blocked(
+        `${arrivalFile(to)} does not name ${from}, or another user owns the workspace there: restore that file`,
       );
     }
     // Sessions and the runner can have started since, at the root that had the configuration then.

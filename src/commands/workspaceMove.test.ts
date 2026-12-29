@@ -291,6 +291,27 @@ it("finishes from an old root that is no project, whose configuration is gone", 
   ]);
 });
 
+it("does not finish in a folder that does not name the old root, whose configuration is there", async () => {
+  const { base, old, shop } = await workspace();
+  const to = join(base, "new");
+  await interrupted(old, to, "switch");
+  const marker = join(to, ".coordination-kit/workspace-arriving.json");
+  const named = readFileSync(marker, "utf8");
+  writeFixtureJson(marker, { from: shop, schema: 1 });
+  const before = files(base);
+  expect(await refusal(move(old, to))).toContain(`${marker} does not name ${old}`);
+  expect(files(base)).toEqual(before);
+  writeFileSync(marker, named);
+  expect((await move(old, to)).resumed).toBe(true);
+});
+
+it("moves below a missing folder, whatever lies beside that one", async () => {
+  const { base, old } = await workspace();
+  write(join(base, "new"), "A file.\n");
+  const to = join(base, "deep/new");
+  expect((await move(old, to)).workspace).toBe(to);
+});
+
 it("does not finish while a session or the runner of the new workspace may run", async () => {
   const { base, old, shop } = await workspace();
   const to = join(base, "new");
