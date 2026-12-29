@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { usesCommand } from "../../../extensions/pi-roam/root.ts";
+import { predatesCommand, usesCommand } from "../../../extensions/pi-roam/root.ts";
 import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { isRelease, olderVersion } from "../../core/cli/version.ts";
@@ -115,11 +115,11 @@ const hasDeliveryKit = (root: string): boolean =>
 export const unusedPin = (root: string): boolean =>
   usesCommand(root) && namedPackages(root)[PACKAGE] !== undefined && !hasDeliveryKit(root);
 
-/** Whether the root uses the user's command and lacks the CLI of the copy that its Delivery Kit calls. */
-export const lacksCopy = (root: string): boolean =>
-  usesCommand(root) &&
-  hasDeliveryKit(root) &&
-  !existsSync(join(root, "node_modules", PACKAGE, "dist/cli.js"));
+/** Whether the root uses the user's command and its Delivery Kit has no copy to call that knows this setting. */
+export function lacksCopy(root: string): boolean {
+  const cli = join(root, "node_modules", PACKAGE, "dist/cli.js");
+  return usesCommand(root) && hasDeliveryKit(root) && (!existsSync(cli) || predatesCommand(cli));
+}
 
 /** The archive of the release `version`. */
 export const releaseArchive = (version: string): string =>

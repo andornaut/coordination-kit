@@ -219,6 +219,20 @@ export function kitCommandFile(folders: readonly string[]): string | null {
   return command !== undefined && realpathSync(command).endsWith("/dist/cli.js") ? command : null;
 }
 
+/**
+ * Whether the CLI file, or a link to it, belongs to a release before 0.50.0, the first one that knows the
+ * setting `kit`. An older one reports the configuration as invalid.
+ */
+export function predatesCommand(cli: string): boolean {
+  try {
+    const metadata = join(dirname(realpathSync(cli)), "..", "package.json");
+    const { version } = JSON.parse(readFileSync(metadata, "utf8")) as { version?: unknown };
+    return typeof version === "string" && /^0\.[0-4]?\d\./u.test(version);
+  } catch {
+    return false;
+  }
+}
+
 /** The CLI that ROOT uses: the user's command, or the one installed in ROOT. The git plugin bundles no CLI. */
 export function rootCli(root: string): string {
   if (usesCommand(root)) {
@@ -226,6 +240,11 @@ export function rootCli(root: string): string {
     if (command === null) {
       throw new Error(
         `${root} uses the coordination-kit command, which npm installed nowhere on PATH: ${INSTALL_COMMAND}`,
+      );
+    }
+    if (predatesCommand(command)) {
+      throw new Error(
+        `${root} uses the coordination-kit command, which is too old for it: ${INSTALL_COMMAND}`,
       );
     }
     return command;

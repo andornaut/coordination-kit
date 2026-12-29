@@ -246,13 +246,10 @@ describe("pinned entry", () => {
     const cli = install(join(ws.root, "global"), '{"type":"module","version":"0.49.3"}', own);
     rmSync(join(bin, "coordination-kit"));
     symlinkSync(cli, join(bin, "coordination-kit"));
-    for (const [word, needed] of [
-      ["status", "0.50.0"],
-      ["init", version],
-    ] as const) {
+    for (const word of ["status", "init"]) {
       expect(await run(root, env, [word])).toMatchObject({
         code: 1,
-        stderr: `coordination-kit: the workspace uses the coordination-kit command, whose version 0.49.3 is older than ${needed}: run ${upgrade}`,
+        stderr: `coordination-kit: the workspace uses the coordination-kit command, whose version 0.49.3 is older than ${version}: run ${upgrade}`,
       });
     }
     install(join(ws.root, "global"), '{"type":"module","version":"0.50.0"}', own);

@@ -470,6 +470,8 @@ it("reports that Delivery Kit lacks the copy of the kit in a workspace with the 
   expect(await missing()).toHaveLength(1);
   writeFileSync(join(copy, "dist/cli.js"), "");
   expect(await missing()).toEqual([]);
+  writeFileSync(join(copy, "package.json"), '{"version":"0.49.3"}');
+  expect(await missing()).toHaveLength(1);
 });
 
 it("warns of a pin that a workspace with the user's command leaves unused", async () => {

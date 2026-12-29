@@ -147,6 +147,11 @@ it("takes the command that npm installed for the user in a workspace that uses i
   rmSync(join(bin!, "coordination-kit"));
   symlinkSync(join(dist!, "cli.js"), join(bin!, "coordination-kit"));
   expect(rootCli(root)).toBe(join(bin!, "coordination-kit"));
+  const metadata = join(base, "lib/package.json");
+  writeFileSync(metadata, '{"version":"0.49.3"}');
+  expect(() => rootCli(root)).toThrow(/too old for it: .*npm install --global/u);
+  writeFileSync(metadata, '{"version":"0.50.0"}');
+  expect(rootCli(root)).toBe(join(bin!, "coordination-kit"));
 
   // The folders of the user's configuration come first, as for the kit.
   const configured = join(base, "configured");

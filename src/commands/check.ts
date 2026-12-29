@@ -363,7 +363,7 @@ const copyProblems = ({ root }: Layout): Problem[] =>
         {
           code: "kit-missing",
           message:
-            "Delivery Kit calls the copy in the root's node_modules, and there is none: run " +
+            "Delivery Kit calls the copy in the root's node_modules, and there is none of 0.50.0 or newer: run " +
             `npm install --save-dev --ignore-scripts ${releaseArchive(VERSION)}`,
           subject: "coordination-kit",
         },
