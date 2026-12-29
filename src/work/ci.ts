@@ -129,24 +129,24 @@ export function ciReader(
   };
 }
 
-/** The first commits after `sha` on the project's published default branch, oldest first. */
-function laterCommits(context: WorkContext, project: Project, sha: string): string[] {
-  let listed: string;
+/** The first commits with `sha` in them that the project's published default branch was at, oldest first. */
+export function laterCommits(context: WorkContext, project: Project, sha: string): string[] {
+  const range = `${sha}..refs/remotes/${projectRemote(project)}/${project.branch}`;
+  const list = (option: string) =>
+    context
+      .git(projectCheckout(project), ["rev-list", "--reverse", option, range])
+      .split("\n")
+      .filter((line) => line !== "");
   try {
-    listed = context.git(projectCheckout(project), [
-      "rev-list",
-      "--reverse",
-      "--ancestry-path",
-      `${sha}..refs/remotes/${projectRemote(project)}/${project.branch}`,
-    ]);
+    // Git lists nothing with both options at once when `sha` is not the last commit of a merged branch.
+    const containing = new Set(list("--ancestry-path"));
+    return list("--first-parent")
+      .filter((commit) => containing.has(commit))
+      .slice(0, CI_LATER_COMMITS);
   } catch (error) {
     // `work close` has read this branch already, so a failure here is Git's, not a missing branch.
     throw projectGitFailed(error);
   }
-  return listed
-    .split("\n")
-    .filter((line) => line !== "")
-    .slice(0, CI_LATER_COMMITS);
 }
 
 /**

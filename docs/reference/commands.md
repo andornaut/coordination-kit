@@ -1992,7 +1992,8 @@ a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.
 - A commit with a run in progress is waited for, also when another run was cancelled.
 - When the released commit did not pass, as when a push of several commits ran CI only on its last one, a
   newer push cancelled its runs or a run failed, the first of the next 20 commits on the remote's
-  default branch that passed or still runs decides. A Git failure listing those commits is the
+  default branch that passed or still runs decides. The commits of a branch that was merged into it do not count, only
+  the merge. A Git failure listing those commits is the
   transient `project-git-failed`.
 - When runs failed or were cancelled and no later commit decides, the item stays open until the runs are
   rerun or a later commit passes.

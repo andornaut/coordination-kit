@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
-import { GitError, type GitRunner } from "../core/git.ts";
+import { GitError, type GitRunner, systemGit } from "../core/git.ts";
+import { scratchDirectory } from "../core/testFixtures.ts";
 import {
   CI_NO_RUNS_SETTLE_SECONDS,
   CI_POLL_SECONDS,
   type CiClock,
   ciReader,
   defaultBranchCi,
+  laterCommits,
   waitForCi,
 } from "./ci.ts";
 import type { WorkContext } from "./context.ts";
 import type { Project } from "./projects.ts";
+import { commit, git } from "./testLive.ts";
 
 const sha = "a".repeat(40);
 
@@ -35,6 +38,46 @@ function fakeClock(): CiClock & { slept: number[] } {
 }
 
 describe("the later commits of a released commit", () => {
+  it("are those that were the default branch, not those of a topic branch merged into it", () => {
+    const repo = scratchDirectory("later-");
+    git(repo, "init", "-q", "-b", "main");
+    const at = (name: string) => commit(repo, name, { [name]: name });
+    const merge = (branch: string) => {
+      git(repo, "checkout", "-q", "main");
+      git(repo, "merge", "-q", "--no-ff", "-m", `Merge ${branch}`, branch);
+      return git(repo, "rev-parse", "HEAD");
+    };
+    at("start");
+    git(repo, "checkout", "-q", "-b", "item");
+    const merged = at("merged item");
+    at("more of its branch");
+    git(repo, "checkout", "-q", "main");
+    const linear = at("linear item");
+    const first = merge("item");
+    git(repo, "checkout", "-q", "-b", "topic");
+    at("topic");
+    git(repo, "checkout", "-q", "main");
+    const between = at("between");
+    const second = merge("topic");
+    git(repo, "update-ref", "refs/remotes/origin/main", "main");
+    const project = {
+      branch: "main",
+      checkout: repo,
+      reason: null,
+      remote: "origin",
+      remotes: ["origin"],
+    };
+    const later = (sha: string) =>
+      laterCommits(
+        { git: systemGit(process.env) } as unknown as WorkContext,
+        project as unknown as Project,
+        sha,
+      );
+    expect(later(linear)).toEqual([first, between, second]);
+    expect(later(merged)).toEqual([first, between, second]);
+    expect(later(first)).toEqual([between, second]);
+  });
+
   it("refuses with project-git-failed when Git cannot list them", async () => {
     const git: GitRunner = (_cwd, args) => {
       if (args[0] === "config") {
