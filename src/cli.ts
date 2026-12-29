@@ -2,8 +2,9 @@
 // path first.
 
 import { lstatSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
+import { usesCommand } from "../extensions/pi-roam/root.ts";
 import { fail, optionName, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { type Found, ruleOf, workspaceFor } from "./commands/commandWorkspace.ts";
@@ -20,6 +21,7 @@ import { roleRemove } from "./commands/roleRemove.ts";
 import { serviceRun, serviceShow, serviceUnit } from "./commands/service.ts";
 import { sessionListCommand } from "./commands/sessionList.ts";
 import { init } from "./commands/setup/init.ts";
+import { releaseArchive } from "./commands/setup/pin.ts";
 import { projectAdd } from "./commands/setup/projectAdd.ts";
 import {
   type Command,
@@ -56,7 +58,7 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
-import { PACKAGE } from "./core/cli/installed.ts";
+import { PACKAGE, userCommand } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { currentWorkspace, initRoot } from "./core/cli/root.ts";
 import { cliIdentity, INTERFACE, olderVersion, VERSION } from "./core/cli/version.ts";
@@ -396,7 +398,7 @@ function printVersion(io: Io, args: readonly string[], format: OutputFormat | un
  */
 const ROOTLESS = /^(?:service\b|instructions show setup$|completion\b)/u;
 
-/** The copy that a workspace pins, and that workspace. */
+/** The copy that a workspace pins or uses, and that workspace. */
 export interface Handover {
   /** The real path of its `dist/cli.js`. */
   readonly pinned: string;
@@ -405,12 +407,85 @@ export interface Handover {
   readonly nowhere?: boolean;
 }
 
+interface Copy {
+  /** The real path of its `dist/cli.js`. */
+  readonly cli: string;
+  /** Null when its package.json names none. */
+  readonly version: string | null;
+}
+
 /**
- * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
- * than `entry`, the one that runs. That copy is the version the project pins, so a kit on PATH
- * hands over to it, except for the `init` of a newer one, which upgrades the root. Undefined
- * without one, and for bad options or an unreadable root, which `main` reports. Broken package
- * metadata and a missing pinned CLI throw a fixed error for the entry point to report.
+ * The copy in the `node_modules` of `root`, or undefined without one. Broken package metadata and a missing
+ * CLI throw a fixed error.
+ */
+function pinnedCopy(root: string): Copy | undefined {
+  const directory = join(root, "node_modules", PACKAGE);
+  // Only an absent package directory may use the calling copy.
+  try {
+    if (lstatSync(directory, { throwIfNoEntry: false }) === undefined) {
+      return undefined;
+    }
+  } catch {
+    throw new Error("the pinned package is unreadable: reinstall the pinned package");
+  }
+  let metadata: unknown;
+  try {
+    metadata = readJsonIfExists(join(directory, "package.json"));
+  } catch {
+    throw new Error(
+      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
+    );
+  }
+  if (
+    metadata === undefined ||
+    !isRecord(metadata) ||
+    (metadata.version !== undefined && typeof metadata.version !== "string")
+  ) {
+    throw new Error(
+      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
+    );
+  }
+  const version = typeof metadata.version === "string" ? metadata.version : null;
+  try {
+    return { cli: realpathSync(join(directory, "dist/cli.js")), version };
+  } catch {
+    throw new Error(
+      "the pinned dist/cli.js is missing or unreadable: reinstall the pinned package",
+    );
+  }
+}
+
+/**
+ * The copy of the user's `coordination-kit` command, for a workspace that uses it. Its absence and a call of
+ * `init` by a newer copy, which cannot upgrade it, throw an error that says how to install it.
+ */
+function commandCopy(path: string | undefined, isInit: boolean): Copy {
+  const install = `npm install --global --ignore-scripts ${releaseArchive(VERSION)}`;
+  const command = userCommand(path);
+  if (command === undefined) {
+    throw new Error(
+      `the workspace uses the coordination-kit command, and npm installed none on PATH: run ${install}`,
+    );
+  }
+  const cli = realpathSync(command);
+  const metadata = readJsonIfExists(join(dirname(cli), "../package.json"));
+  const version =
+    isRecord(metadata) && typeof metadata.version === "string" ? metadata.version : null;
+  if (isInit && olderVersion(version ?? "", VERSION)) {
+    throw new Error(
+      `the workspace uses the coordination-kit command, whose version ${version} is older than ` +
+        `${VERSION}: run ${install}`,
+    );
+  }
+  return { cli, version };
+}
+
+/**
+ * The CLI that the root that `argv` names pins in its `node_modules`, or the user's command when it uses
+ * that, when it is another copy than `entry`, the one that runs. A pinned copy is the version of the
+ * project, so a kit on PATH hands over to it, except for the `init` of a newer one, which upgrades the
+ * root. Undefined without one, and for bad options or an unreadable root, which `main` reports. A copy that
+ * cannot run throws an error for the entry point to report.
  */
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
@@ -441,42 +516,13 @@ export function pinnedCli(
   } catch {
     return undefined;
   }
-  const directory = join(resolved, "node_modules", PACKAGE);
-  // Only an absent package directory may use the calling copy.
-  try {
-    if (lstatSync(directory, { throwIfNoEntry: false }) === undefined) {
-      return undefined;
-    }
-  } catch {
-    throw new Error("the pinned package is unreadable: reinstall the pinned package");
+  const isInit = args[0] === "init";
+  const copy = usesCommand(resolved) ? commandCopy(env.PATH, isInit) : pinnedCopy(resolved);
+  if (copy === undefined) {
+    return undefined;
   }
-  let metadata: unknown;
-  try {
-    metadata = readJsonIfExists(join(directory, "package.json"));
-  } catch {
-    throw new Error(
-      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
-    );
-  }
-  if (
-    metadata === undefined ||
-    !isRecord(metadata) ||
-    (metadata.version !== undefined && typeof metadata.version !== "string")
-  ) {
-    throw new Error(
-      "the pinned package.json is missing, broken or unreadable: reinstall the pinned package",
-    );
-  }
-  const version = typeof metadata.version === "string" ? metadata.version : null;
-  let pinned: string;
-  try {
-    pinned = realpathSync(join(directory, "dist/cli.js"));
-  } catch {
-    throw new Error(
-      "the pinned dist/cli.js is missing or unreadable: reinstall the pinned package",
-    );
-  }
-  const upgrades = args[0] === "init" && olderVersion(version ?? "", VERSION);
+  const { cli: pinned, version } = copy;
+  const upgrades = isInit && olderVersion(version ?? "", VERSION);
   let calling: string;
   try {
     calling = realpathSync(entry);

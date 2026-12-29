@@ -34,10 +34,36 @@ workspace with one project and one with many use the same file, schema 4.
 | `projects`         | Yes      | At least one project; see [projects and roles](#projects-and-roles).                                           |
 | `coordinator`      | No       | The ID of the project that administers the workspace, default the one at `.`; see [coordinator](#coordinator). |
 | `instructionsRoot` | No       | The directory holding project and role instructions, default `docs/roles`; see [instructions](#instructions).  |
+| `kit`              | No       | Which copy of the kit runs: `"pinned"`, the default, or `"path"`; see [the kit that runs](#the-kit-that-runs). |
 | `launch`           | No       | How sessions run in tmux or on a Pi Roam server, and the delivery runner; see [launch](#launch).               |
 
 Unknown keys, and keys whose names look like secrets, are refused. Each problem is reported with
 its JSON pointer.
+
+### The kit that runs
+
+With `"kit": "pinned"`, or without the key, a workspace runs the copy in the root's `node_modules`, whose version its
+`package.json` names. With `"kit": "path"` it runs the `coordination-kit` command that npm
+[installed for the user](../guides/getting-started.md#install-on-path), so the root needs no `package.json`.
+
+- The kit looks for the command in [`searchPath`](#user-configuration), on `PATH` and in the usual folders of
+  [commands](../guides/getting-started.md#prerequisites), and skips `node_modules/.bin`. It takes the first one, which has to be
+  a link to the package, as npm makes it. Any other copy that is called hands over to it.
+- What the kit writes for later names the command: instructions, printed commands and wakes as `coordination-kit`, and hooks
+  by the path of its link. So the shells of agents need the command on their `PATH`. The connector of a Claude session is
+  a file of the package, which npm replaces in place.
+- Without the command, every command in the workspace exits 1 and prints the `npm install --global` line for the
+  version that was called, and so does the `init` of a release that is newer than the command. When the command cannot read the
+  configuration or the registry, the refusal adds that the command can be too old.
+- `package.json` should not name the kit: `init` installs nothing, and [check](commands.md#check) warns with `kit-unused`.
+  With Delivery Kit it has to, because Delivery Kit calls the copy in `node_modules`, which hands over to the command.
+  That copy has to be of a release that knows this key.
+
+It costs the independence of the workspaces: one upgrade reaches every workspace with this setting at once. A global npm
+install belongs to one Node version, so after a change of Node install the kit again. CI needs an install of its own.
+
+After a change of the key run `init`, then `session restart --all`: a running session keeps the command that it was
+told.
 
 ### Remote and default branch
 
@@ -384,7 +410,7 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 
 | Location                                                     | Git     | Content                                                                              |
 | ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------ |
-| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | The configuration, and the kit pin for npm installs.                                 |
+| `coordination-kit.json`, `package.json`, `package-lock.json` | Tracked | The configuration, and the kit pin unless `kit` is `"path"`.                         |
 | `<project path>/docs/work/`                                  | Tracked | Work files and decision lines.                                                       |
 | `registry.json`, `registry.lock`                             | Ignored | Sessions.                                                                            |
 | `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                                         |

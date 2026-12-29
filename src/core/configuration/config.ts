@@ -227,7 +227,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   void configFile;
   const issues = new Issues();
   const shape = {
-    optional: ["coordinator", "instructionsRoot", "launch"],
+    optional: ["coordinator", "instructionsRoot", "kit", "launch"],
     required: ["schema", "projects"],
   };
   const projects: Record<string, ProjectEntry> = {};
@@ -258,6 +258,10 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     checkShorts(issues, projects);
     if (config.instructionsRoot !== undefined) {
       checkRelativePath(issues, "/instructionsRoot", config.instructionsRoot);
+    }
+    // Which copy runs is settled before the file is validated: `usesCommand` reads it.
+    if (config.kit !== undefined && config.kit !== "path" && config.kit !== "pinned") {
+      issues.add("/kit", 'must be "path" or "pinned"');
     }
     launch = checkLaunch(issues, config.launch);
   }

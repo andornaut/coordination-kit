@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -11,20 +12,21 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { test, type TestContext } from "vitest";
+import { test, type TestContext, vi } from "vitest";
 
 import type { Harness } from "../../registry/schema.ts";
 import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { id, workspace } from "../testing/workspace.ts";
 import type { Session } from "../types.ts";
+import { hookCommand, kitCommand, laterCli } from "../workspace.ts";
 import { connectorConfig, launchSession } from "./launch.ts";
 
 const HOOK = { cli: "/fixture/cli.js", root: "/fixture" };
 
 /** The layout of a workspace that holds nothing yet. */
 function emptyWorkspace(test: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "launch-session-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "launch-session-")));
   test.onTestFinished(() => rmSync(root, { recursive: true }));
   const coordinationDir = join(root, ".coordination-kit");
   return { root, coordinationDir, stateDir: join(root, ".coordination-kit/launch") };
@@ -123,6 +125,34 @@ test("without an installed copy the connector is that of the CLI that runs now",
   assert.equal(
     JSON.parse(readFileSync(String(channelConfig), "utf8")).mcpServers["coordination-kit"].args[0],
     join(layout.root, "connect.js"),
+  );
+});
+
+test("a workspace that uses the user's command names it, and a process its file on the search path", (t) => {
+  const { root, ...layout } = emptyWorkspace(t);
+  // The copy in the workspace is not used.
+  installKit(root);
+  const cli = installKit(join(root, "global"));
+  const command = join(root, "coordination-kit");
+  symlinkSync(cli, command);
+  writeFileSync(join(root, "coordination-kit.json"), '{"kit":"path"}');
+  vi.stubEnv("PATH", root);
+  t.onTestFinished(() => void vi.unstubAllEnvs());
+  const ports = { entry: "/older/dist/cli.js" };
+  assert.equal(
+    kitCommand(root, ports, "msg list"),
+    `coordination-kit --workspace ${root} msg list`,
+  );
+  assert.equal(laterCli(root, ports), command);
+  assert.equal(
+    hookCommand(root, ports, "msg list"),
+    `node ${command} --workspace ${root} msg list`,
+  );
+  const session = { harness: "claude" as Harness, conversation: "registered-conversation" };
+  const { channelConfig } = connectorConfig({ root, ...layout }, ports, true, session);
+  assert.equal(
+    JSON.parse(readFileSync(String(channelConfig), "utf8")).mcpServers["coordination-kit"].args[0],
+    join(dirname(cli), "connect.js"),
   );
 });
 

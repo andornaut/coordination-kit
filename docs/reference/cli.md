@@ -14,7 +14,7 @@ commands; this page states the rules they follow.
    at or above the working directory, else the workspace of the project, message, question or calling session that the
    command is about. A directory in a linked worktree means
    that repository's primary checkout. `init` alone refuses in a linked worktree, with `checkout-not-primary`. The copy
-   that the root pins in `node_modules` runs the command, also when another copy was called. The exceptions are the
+   that the root pins in `node_modules`, or the user's command with [`"kit": "path"`](configuration.md#the-kit-that-runs), runs the command, also when another copy was called. The exceptions are the
    `service` commands, which belong to no root, and the `init` of a newer copy, which upgrades the root.
 4. **Selectors** are positional and take several: `status [ADDRESS...]`, `check [PROJECT...]`. `PROJECT`
    alone means the project's default role where one role is needed and all its roles elsewhere. A

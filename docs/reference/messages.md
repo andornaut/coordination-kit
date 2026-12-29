@@ -75,7 +75,7 @@ that several workspaces have is `project-ambiguous`, also from inside one of the
   and problem. These permanent mappings do not include generic I/O failures, which pass through
   unchanged under [exit status](#exit-status). Nothing is stored.
 
-A Codex wake there names that root's installed `node_modules/@andornaut/coordination-kit` when it
+With [`"kit": "path"`](configuration.md#the-kit-that-runs) there, a Codex wake names `coordination-kit`. Otherwise it names that root's installed `node_modules/@andornaut/coordination-kit` when it
 has one, else the sender's own CLI.
 
 ### Sessions without a role
@@ -371,7 +371,8 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   seconds. After five failed tries the plugin reports it and ends that connection, and the next look
   after a delay opens it again: 30 seconds, doubling with each failure in a row up to 10 minutes.
   The new connection announces the wake again while its messages wait.
-- The plugin runs the CLI in the root's own `node_modules` and refuses a root without that pinned kit. It
+- The plugin runs [the kit of the root](configuration.md#the-kit-that-runs), the CLI in its own `node_modules` or the user's
+  command, and refuses a root without it. It
   runs nothing of a root whose `.coordination-kit/registry.json` has the ID of none of the server's unarchived sessions
   in that root, or lies behind a symbolic link. When `session list` of a root fails, the
   plugin reports it once, keeps the connections it has, and tries that root again after the same delays, while it serves
@@ -380,8 +381,8 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   `git:github.com/andornaut/coordination-kit@vX.Y.Z`. Pi Roam refuses a plugin name that two sources claim, so remove
   an earlier folder or other source before installing this one. Follow
   [Set up Pi Roam](../guides/run-sessions.md#set-up-pi-roam) to find the latest tag, install it and move to a new one.
-  The installation lasts over server restarts and `pi-roam plugin off` and `on`. Each workspace runs its own pinned
-  kit; update that kit separately.
+  The installation lasts over server restarts and `pi-roam plugin off` and `on`. Each workspace runs its own
+  kit or the user's command; update that separately.
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. The system allows its path at most 107 bytes, on macOS 103.
   A connection sends one JSON line and gets one back,

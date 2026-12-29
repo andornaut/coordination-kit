@@ -73,6 +73,10 @@ It runs [the version that the workspace pins](../reference/commands.md#root). Th
 `coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents get their exact
 command when they start or join.
 
+A workspace can also do without a copy of its own and run this one: set
+[`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) in its `coordination-kit.json`, which names the costs. For a new
+project, skip step 1 above, run `coordination-kit init`, add the key and run `init` again.
+
 ### Complete commands in bash
 
 With the release [on `PATH`](#install-on-path), add this line to `~/.bashrc`:

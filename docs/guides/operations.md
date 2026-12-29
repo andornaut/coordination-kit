@@ -127,6 +127,10 @@ Pi and Vibe need the same `session start` and `/cd` when only the checkout of a 
    Read the new format in that release's `docs/reference/configuration.md` and in its work file. Convert the
    configuration, commit it and run `init` again.
 
+   A workspace with [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) is upgraded, with all others like it, by
+   `npm install --global --ignore-scripts NEW_RELEASE_URL`. Do step 1 for each of them first, and the other steps in each,
+   with `coordination-kit init`.
+
 3. Run `check`.
 4. Run `session restart --all`, or `session start` after a stop. Wakes use the new release
    at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) when the kit was updated.

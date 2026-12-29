@@ -52,6 +52,7 @@ import { summarySizes, type SummaryWarning, summaryWarnings } from "../workfiles
 import type { Asked } from "./args.ts";
 import { lostState } from "./lostState.ts";
 import type { SessionLookup } from "./sessionLookup.ts";
+import { unusedPin } from "./setup/pin.ts";
 import { storeVerb } from "./store/context.ts";
 
 interface Finding {
@@ -340,6 +341,20 @@ const coordinatorWarnings = (layout: Layout): Problem[] =>
       ]
     : [];
 
+/** A pin in package.json that nothing runs. */
+const pinWarnings = ({ root }: Layout): Problem[] =>
+  unusedPin(root)
+    ? [
+        {
+          code: "kit-unused",
+          message:
+            "it names Coordination Kit, but the workspace uses the coordination-kit command: " +
+            "run npm uninstall @andornaut/coordination-kit",
+          subject: "package.json",
+        },
+      ]
+    : [];
+
 export const check: Handler = storeVerb(
   "check",
   {},
@@ -369,7 +384,12 @@ export const check: Handler = storeVerb(
     if (names.length === 0) {
       const sessions = sessionFindings(layout, env);
       problems.push(...lostState(layout), ...sessions.problems);
-      warnings.push(...coordinatorWarnings(layout), ...sessions.warnings, ...recordWarnings());
+      warnings.push(
+        ...coordinatorWarnings(layout),
+        ...pinWarnings(layout),
+        ...sessions.warnings,
+        ...recordWarnings(),
+      );
     }
     const ok = problems.length === 0;
     return { ok, problems, projects: checked.map(({ report }) => report), schema: 2, warnings };

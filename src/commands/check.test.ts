@@ -442,3 +442,21 @@ it("warns of a workspace that no project administers", async () => {
   writeFileSync(join(root, "coordination-kit.json"), config("beta"));
   expect(await warnings()).not.toContain("coordinator-missing");
 });
+
+it("warns of a pin that a workspace with the user's command leaves unused", async () => {
+  const pins = (...names: string[]) =>
+    JSON.stringify({ devDependencies: Object.fromEntries(names.map((name) => [name, "1.0.0"])) });
+  const config = (kit: string) =>
+    JSON.stringify({ kit, projects: { alpha: { path: "." } }, schema: 4 });
+  const [kit, delivery] = ["@andornaut/coordination-kit", "@andornaut/delivery-kit"];
+  const root = fixture({ "coordination-kit.json": config("path"), "package.json": pins(kit!) });
+  const warnings = async () =>
+    ((await check(root)).json as { warnings: { code: string }[] }).warnings.map(({ code }) => code);
+  expect(await warnings()).toContain("kit-unused");
+  // Delivery Kit calls the copy beside it.
+  writeFileSync(join(root, "package.json"), pins(kit!, delivery!));
+  expect(await warnings()).not.toContain("kit-unused");
+  writeFileSync(join(root, "package.json"), pins(kit!));
+  writeFileSync(join(root, "coordination-kit.json"), config("pinned"));
+  expect(await warnings()).not.toContain("kit-unused");
+});

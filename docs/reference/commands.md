@@ -118,7 +118,8 @@ longer exists is skipped, and so is an entry that cannot be read or whose worksp
 `project-ambiguous`: `project rename` in one of them repairs it, and until then `--workspace` names the workspace for every
 command but `msg send`.
 
-When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. Outside a
+When the root has Coordination Kit in its own `node_modules`, that copy runs the command, whichever copy was called. With
+[`"kit": "path"`](configuration.md#the-kit-that-runs) it is the user's `coordination-kit` command instead. Outside a
 workspace the copy that was called runs. The hand-over happens once: that copy uses the workspace that the first one found. An older
 pinned copy that looks again and hands the command on is an error that says to upgrade its workspace. A
 kit on `PATH` thus works at the version that each workspace pins, `--version` and help included. For `init` a newer copy
@@ -390,7 +391,8 @@ When the root's `package.json` names Coordination Kit, `init` of a newer release
 with npm and pins it. It changes no setting and no other package. Call the new release from its archive or a
 newer copy on `PATH`, because the installed copy is the old one; see
 [upgrade](../guides/operations.md#upgrade). It creates no `package.json`: without the entry nothing is
-installed. A failed install restores `package.json` and the lock file.
+installed. A failed install restores `package.json` and the lock file. A workspace with
+[`"kit": "path"`](configuration.md#the-kit-that-runs) is upgraded with `npm install --global`, and `init` installs nothing.
 
 `init` is refused with `kit-unsupported` when the release does not accept the installed Delivery Kit, or the one that its
 install brings: install both together, as the refusal says. An upgrade is refused with `runner-running` while the [managed delivery runner](../guides/delivery.md) runs,
@@ -425,7 +427,8 @@ checkout the project's files were read from, null when the checkout cannot be re
 codes are in [work files](work-files.md#check). A project checkout that cannot be read is
 `project-unavailable`. `warnings` names each [size limit of the summaries](work-files.md#summaries) that
 is close, each checkout without a Git remote as `remote-missing`, and without `PROJECT` a workspace without a
-[coordinator](configuration.md#coordinator) as `coordinator-missing`; a warning does not change `ok`
+[coordinator](configuration.md#coordinator) as `coordinator-missing` and a pin that
+[`"kit": "path"`](configuration.md#the-kit-that-runs) leaves unused as `kit-unused`; a warning does not change `ok`
 or the exit status.
 
 The [workspace link](configuration.md#one-workspace-per-project) of a project's checkout outside the root's must name this

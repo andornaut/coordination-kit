@@ -3,14 +3,16 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -209,6 +211,53 @@ describe("pinned entry", () => {
     );
     const handedOver = await run(newer, env, ["init"]);
     expect(handedOver).toMatchObject({ code: 3, stdout: "newer pinned init\n", stderr: "" });
+  });
+
+  it("runs the user's command in a workspace that uses it, whose upgrade is npm's", async () => {
+    const ws = workspace();
+    // The kit's own checkout: its name is no pin. Its package.json also names a pin that is not used.
+    const root = gitRoot(ws.root, "coordination-kit");
+    const manifest = JSON.stringify({
+      devDependencies: { "@andornaut/coordination-kit": "0.1.0" },
+      name: "@andornaut/coordination-kit",
+    });
+    writeFileSync(join(root, "package.json"), manifest);
+    install(root, '{"version":"0.1.0"}', 'console.log("pinned");\n');
+    writeFileSync(
+      join(root, "coordination-kit.json"),
+      JSON.stringify({ kit: "path", projects: { sample: { path: "." } }, schema: 4 }),
+    );
+    const bin = join(ws.root, "global/bin");
+    mkdirSync(bin, { recursive: true });
+    const env = { ...ws.baseEnv(), PATH: `${bin}:${process.env.PATH}` };
+    const upgrade =
+      "npm install --global --ignore-scripts " +
+      `https://github.com/andornaut/coordination-kit/releases/download/v${version}/coordination-kit-${version}.tgz\n`;
+
+    expect(await run(root, env, ["status"])).toMatchObject({
+      code: 1,
+      stderr: `coordination-kit: the workspace uses the coordination-kit command, and npm installed none on PATH: run ${upgrade}`,
+    });
+
+    const older = 'console.log("older command");\nprocess.exitCode = 0;\n';
+    const cli = install(join(ws.root, "global"), '{"type":"module","version":"0.1.0"}', older);
+    symlinkSync(cli, join(bin, "coordination-kit"));
+    expect(await run(root, env, ["status"])).toMatchObject({ code: 0, stdout: "older command\n" });
+    expect(await run(root, env, ["init"])).toMatchObject({
+      code: 1,
+      stderr: `coordination-kit: the workspace uses the coordination-kit command, whose version 0.1.0 is older than ${version}: run ${upgrade}`,
+    });
+
+    cpSync(dirname(CLI), dirname(cli), { recursive: true });
+    writeFileSync(
+      join(dirname(cli), "../package.json"),
+      JSON.stringify({ type: "module", version }),
+    );
+    const command = join(bin, "coordination-kit");
+    const initialized = await run(root, env, ["init"], command);
+    expect(initialized.code, initialized.stderr).toBe(0);
+    expect(initialized.stdout).toContain(` coordination-kit --workspace ${root} check\n`);
+    expect(readFileSync(join(root, "package.json"), "utf8")).toBe(manifest);
   });
 
   it("hands over once, with the workspace that it found, and not in the environment", async () => {

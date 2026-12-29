@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { roleOf } from "../core/address.ts";
+import { outdatedCommand } from "../core/cli/installed.ts";
 import type { Clock } from "../core/clock.ts";
 import { type Layout, roleAddresses } from "../core/configuration/layout.ts";
 import {
@@ -106,7 +107,7 @@ function validateConfigured(layout: Layout, value: unknown): Registry {
     return registry;
   } catch (error) {
     throw error instanceof ValidationError
-      ? new RegistryInvalid(layout.registryFile, error.issues)
+      ? new RegistryInvalid(layout.registryFile, [...error.issues, ...outdatedCommand(layout.root)])
       : error;
   }
 }

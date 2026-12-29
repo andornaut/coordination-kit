@@ -107,6 +107,16 @@ describe("layout", () => {
     });
   });
 
+  it("says that the user's command can be too old for a configuration that it refuses", () => {
+    const { root } = makeFixture();
+    const write = (kit: string) =>
+      writeFixtureJson(join(root, "coordination-kit.json"), { ...projectConfig, kit, later: 1 });
+    write("path");
+    expect(() => loadLayout(root)).toThrow(/upgrade it with npm install --global/u);
+    write("pinned");
+    expect(() => loadLayout(root)).not.toThrow(/npm install/u);
+  });
+
   it("finds the coordinator at the root by its normalized path", () => {
     const at = (paths: Record<string, string>) =>
       coordinatorProject({

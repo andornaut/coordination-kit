@@ -216,6 +216,7 @@ describe("validateConfig", () => {
       },
       "/projects/dg/short: must be unique across projects",
     ],
+    [{ ...GAMES, kit: "global" }, '/kit: must be "path" or "pinned"'],
     [{ ...GAMES, coordinator: "cats" }, "/coordinator: must be the ID of a configured project"],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);

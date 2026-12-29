@@ -65,7 +65,7 @@ describe("the instructions to use and to set up the kit", () => {
 
   it("installs the release of the running copy in setup", () => {
     const archive = `/releases/download/v${VERSION}/coordination-kit-${VERSION}.tgz`;
-    expect(SETUP_INSTRUCTIONS.split(archive)).toHaveLength(3);
+    expect(SETUP_INSTRUCTIONS.split(archive)).toHaveLength(4);
     expect(SETUP_INSTRUCTIONS).toContain(`version ${VERSION}.`);
   });
 });

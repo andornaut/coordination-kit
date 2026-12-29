@@ -1,7 +1,8 @@
 // The Coordination Kit root of a folder, and the CLI that serves a root. It imports nothing of Pi
 // Roam, so a test can load it.
 import { existsSync, lstatSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 /** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
 function lstatIfExists(path: string): Stats | null {
@@ -105,8 +106,56 @@ export function registrySignature(root: string): string {
   return `${ino} ${size} ${ctimeMs}`;
 }
 
-/** The CLI installed in ROOT, whose version the root's files have. The git plugin bundles no CLI. */
+/**
+ * The folders of PATH and the usual ones of installed commands: that of the user with the home folder HOME,
+ * that of the running Node, whose npm installs there, and Homebrew's.
+ */
+export function commandFolders(path: string, home: string): string[] {
+  return [
+    ...path.split(":").filter(Boolean),
+    join(home, ".local", "bin"),
+    dirname(process.execPath),
+    ...(process.platform === "darwin" ? ["/opt/homebrew/bin"] : []),
+    "/usr/local/bin",
+  ];
+}
+
+/** Whether the workspace at ROOT uses the `coordination-kit` command instead of a pinned copy. */
+export function usesCommand(root: string): boolean {
+  try {
+    const config = JSON.parse(readFileSync(join(root, "coordination-kit.json"), "utf8")) as {
+      kit?: unknown;
+    };
+    return config.kit === "path";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `coordination-kit` command that npm installed in the first of FOLDERS that has one, or null. It is
+ * a link to the CLI file, whose path stays when an upgrade moves the file. Those of a `node_modules`,
+ * which npx puts on PATH, belong to one project.
+ */
+export function kitCommandFile(folders: readonly string[]): string | null {
+  const command = folders
+    .filter((folder) => isAbsolute(folder) && !/\/node_modules\/\.bin\/?$/u.test(folder))
+    .map((folder) => join(folder, "coordination-kit"))
+    .find((path) => existsSync(path));
+  return command !== undefined && realpathSync(command).endsWith("/dist/cli.js") ? command : null;
+}
+
+/** The CLI that ROOT uses: the user's command, or the one installed in ROOT. The git plugin bundles no CLI. */
 export function rootCli(root: string): string {
+  if (usesCommand(root)) {
+    const command = kitCommandFile(commandFolders(process.env.PATH ?? "", homedir()));
+    if (command === null) {
+      throw new Error(
+        `${root} uses the coordination-kit command, which is not on PATH: install a release with npm install --global`,
+      );
+    }
+    return command;
+  }
   const own = join(root, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js");
   if (!existsSync(own)) {
     throw new Error(

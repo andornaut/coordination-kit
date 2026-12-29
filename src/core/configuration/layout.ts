@@ -1,8 +1,9 @@
 // The configuration and ignored state paths of a Coordination Kit root. A single-project root and a
 // workspace of many projects share one layout.
 import { lstatSync } from "node:fs";
-import { normalize, resolve } from "node:path";
+import { dirname, normalize, resolve } from "node:path";
 
+import { outdatedCommand } from "../cli/installed.ts";
 import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
 import { INVALID_JSON, ValidationError } from "../validate.ts";
 import {
@@ -65,7 +66,9 @@ export function readConfig(configFile: string): WorkspaceConfig {
   try {
     return validateConfig(value, configFile);
   } catch (error) {
-    throw error instanceof ValidationError ? new ConfigInvalid(configFile, error.issues) : error;
+    throw error instanceof ValidationError
+      ? new ConfigInvalid(configFile, [...error.issues, ...outdatedCommand(dirname(configFile))])
+      : error;
   }
 }
 

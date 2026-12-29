@@ -2,8 +2,9 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { command } from "../core/cli/command.ts";
-import { installedCopy } from "../core/cli/installed.ts";
+import { usesCommand } from "../../extensions/pi-roam/root.ts";
+import { command, shellWord } from "../core/cli/command.ts";
+import { installedCopy, userCommand } from "../core/cli/installed.ts";
 import { STATE_DIR_NAME } from "../core/configuration/layout.ts";
 import type { Layout, SystemPorts } from "./types.ts";
 
@@ -14,9 +15,9 @@ export function workspaceLayout({ root }: { readonly root: string }): Layout {
 
 type Entry = Pick<SystemPorts, "entry">;
 
-/** The copy installed at ROOT, whose path stays, else the one that runs now. */
+/** The command that ROOT uses, or the copy installed there, whose paths stay, else the one that runs now. */
 const lastingCli = (root: string, { entry }: Entry): string | undefined =>
-  installedCopy(root)?.cli ?? entry;
+  usesCommand(root) ? userCommand(process.env.PATH) : (installedCopy(root)?.cli ?? entry);
 
 /** The CLI file for a process that ROOT starts later, which must exist. */
 export function laterCli(root: string, ports: Entry): string {
@@ -26,6 +27,10 @@ export function laterCli(root: string, ports: Entry): string {
   }
   return cli;
 }
+
+/** The command ARGS for a hook, whose PATH can lack the `coordination-kit` command. */
+export const hookCommand = (root: string, ports: Entry, args: string): string =>
+  `node ${shellWord(laterCli(root, ports))} --workspace ${shellWord(root)} ${args}`;
 
 /** The full form of the command ARGS, to copy into any directory of this machine. */
 export const kitCommand = (root: string, ports: Entry, args: string): string =>

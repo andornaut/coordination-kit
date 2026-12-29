@@ -12,9 +12,9 @@ or launchd agent for it and [`service show`](commands.md#service-show) tells whe
 
 The service knows no workspace, session or message. A client connects, names a command and stays connected; the service
 runs the command when there may be something to announce and passes on what it prints. The command is
-[`wake next`](commands.md#wake-next) of the kit that the session's workspace pins, so:
+[`wake next`](commands.md#wake-next) of [the kit that the session's workspace runs](configuration.md#the-kit-that-runs), so:
 
-- a new release in a workspace applies at the next run, without a restart of the service or a session;
+- a new release in a workspace, or of the user's command, applies at the next run, without a restart of the service or a session;
 - one service serves workspaces with different releases of the kit;
 - a change to messages, sessions or stores does not touch the service.
 

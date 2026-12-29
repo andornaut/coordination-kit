@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { usesCommand } from "../../../extensions/pi-roam/root.ts";
 import { installedCopy, PACKAGE } from "../../core/cli/installed.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { isRelease, olderVersion } from "../../core/cli/version.ts";
@@ -93,6 +94,27 @@ function packageDependencies(field: string, value: unknown): Json {
   return value;
 }
 
+/** The packages that the package.json at `root` names, with what it says of each. */
+function namedPackages(root: string): Json {
+  const { dependencies, devDependencies } = readPackage(root);
+  return {
+    ...packageDependencies("devDependencies", devDependencies),
+    ...packageDependencies("dependencies", dependencies),
+  };
+}
+
+/**
+ * Whether the package.json at `root` names the kit although the root uses the user's command. Delivery Kit
+ * calls that copy, which hands over to the command.
+ */
+export function unusedPin(root: string): boolean {
+  if (!usesCommand(root)) {
+    return false;
+  }
+  const named = namedPackages(root);
+  return named[PACKAGE] !== undefined && named["@andornaut/delivery-kit"] === undefined;
+}
+
 /** The archive of the release `version`. */
 export const releaseArchive = (version: string): string =>
   `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +
@@ -100,25 +122,21 @@ export const releaseArchive = (version: string): string =>
 
 /**
  * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always
- * for the root's own copy, a CLI run from source and a root whose package.json does not name the
- * kit.
+ * for the root's own copy, a CLI run from source, a root whose package.json does not name the kit and one
+ * that uses the user's command.
  */
 function planPin(
   root: string,
   { entry, running }: { entry: string | undefined; running: string },
 ): PinPlan | null {
-  const { dependencies, devDependencies } = readPackage(root);
-  const named: Json = {
-    ...packageDependencies("devDependencies", devDependencies),
-    ...packageDependencies("dependencies", dependencies),
-  };
+  const named = namedPackages(root);
   const copy = installedCopy(root);
   const own =
     copy !== undefined &&
     entry !== undefined &&
     existsSync(copy.cli) &&
     realpathSync(copy.cli) === realpathSync(entry);
-  if (own || !isRelease(running) || named[PACKAGE] === undefined) {
+  if (own || !isRelease(running) || named[PACKAGE] === undefined || usesCommand(root)) {
     return null;
   }
   const archive = releaseArchive(running);

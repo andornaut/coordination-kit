@@ -1,5 +1,5 @@
 // Launch one session, or keep it when it is live, and send it its startup instructions.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { piMoved } from "../../adapters/pi/session.ts";
@@ -31,7 +31,7 @@ import {
 } from "../problems.ts";
 import type { Layout, Session, Sleep, StartupMessage, SystemPorts, Tmux } from "../types.ts";
 import { nameLostFolder } from "../vibe/start.ts";
-import { kitCommand, laterCli } from "../workspace.ts";
+import { hookCommand, laterCli } from "../workspace.ts";
 import { observeCurrent, type SessionContext } from "./context.ts";
 import { groupingFor } from "./grouping.ts";
 import { groupDirectory, isStopped, launchArgs, unappliedSetting } from "./plan.ts";
@@ -88,7 +88,7 @@ export function connectorConfig<S extends Pick<Session, "conversation" | "harnes
         [CHANNEL_SERVER]: {
           command: process.execPath,
           args: [
-            join(dirname(cli), "connect.js"),
+            join(dirname(realpathSync(cli)), "connect.js"),
             root,
             ...holds.flatMap((directory) => ["--hold-in", directory]),
           ],
@@ -602,7 +602,7 @@ export async function launchPlanned(
         { stateDir },
         configured,
         startupInstructions(context, planned, work).path,
-        kitCommand(root, ports, clearedCommand(planned.conversation)),
+        hookCommand(root, ports, clearedCommand(planned.conversation)),
         ports.env ?? process.env,
       );
     }

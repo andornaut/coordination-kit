@@ -1,7 +1,7 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { hasSession, rootCli, workspaceRoot } from "../../../extensions/pi-roam/root.ts";
 import { writeLink } from "../../core/configuration/workspaceLink.ts";
@@ -124,4 +124,24 @@ it("requires the CLI installed in the root", () => {
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, "cli.js"), "");
   expect(rootCli(root)).toBe(join(dist, "cli.js"));
+});
+
+it("takes the command that npm installed for the user in a workspace that uses it", () => {
+  const base = realpathSync(scratchDirectory("coordination-kit-pi-roam-command-"));
+  const root = join(base, "root");
+  const pinned = join(root, "node_modules", "@andornaut", "coordination-kit", "dist");
+  const [dist, bin, npx] = ["lib/dist", "bin", "project/node_modules/.bin"].map((name) =>
+    join(base, name),
+  );
+  for (const folder of [pinned, dist!, bin!, npx!]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "cli.js"), "");
+  }
+  writeFileSync(join(root, "coordination-kit.json"), '{"kit":"path"}');
+  vi.stubEnv("PATH", `${npx}:.:${bin}`);
+  // npx puts the copy of a project on PATH.
+  symlinkSync(join(pinned, "cli.js"), join(npx!, "coordination-kit"));
+  expect(() => rootCli(root)).toThrow(/npm install --global/u);
+  symlinkSync(join(dist!, "cli.js"), join(bin!, "coordination-kit"));
+  expect(rootCli(root)).toBe(join(bin!, "coordination-kit"));
 });
