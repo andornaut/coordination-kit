@@ -139,7 +139,8 @@ interface Planned {
  * once: `session` alone, else each session, the lead first. A stopped session's wake is refused,
  * so its messages wait. While the workspace pause holds every wake nothing is probed: each
  * session stands in as running, and the guard refuses it. A registry that cannot be read, or a
- * role without the session, gives one refused wake for the role's untaken messages.
+ * role without the session, gives one refused wake for the role's untaken messages, less those
+ * offered to a one-off session of the role.
  */
 async function plannedWakes(
   context: WakeContext,
@@ -158,13 +159,21 @@ async function plannedWakes(
   const others = probedAt(registry, address).filter((one) => one.address !== address);
   const names = members.map(({ name }) => name);
   const aimed = members.filter(({ name }) => session === undefined || name === session);
-  if (aimed.length === 0) {
-    const harness = leadAt(registry, address)?.harness ?? null;
-    return [{ chosen: { harness, reason: SESSION_NOT_RUNNING }, messages: untaken }];
-  }
   const running = workspaceWakePaused(context.layout)
     ? new Map<string, RunState>([...aimed, ...others].map(({ name }) => [name, true]))
     : await sessionStates(context, [...aimed, ...others]);
+  if (aimed.length === 0) {
+    const harness = leadAt(registry, address)?.harness ?? null;
+    const messages = () => {
+      const elsewhere = new Set(
+        others.flatMap((one) =>
+          offeredIds(store, one.address, one.name, { running, sessions: () => [one.name] }),
+        ),
+      );
+      return untaken().filter((id) => !elsewhere.has(id));
+    };
+    return [{ chosen: { harness, reason: SESSION_NOT_RUNNING }, messages }];
+  }
   const membersAt: Members = { running, sessions: () => names };
   const state = memberState(membersAt, names);
   return aimed.map((member) => ({

@@ -569,6 +569,28 @@ it("wakes the session that has the item for a message, and whoever gets the item
   expect(wakes()).toEqual([ADDRESS, KIT, KIT, KIT]);
 });
 
+it("refuses no wake for a message that the session of its item got, in a role without another", async () => {
+  const { cli, layout, start } = setup();
+  await start();
+  await runningClient(layout, ADDRESS.replace("/", "-"));
+  const operator = cli(OPERATOR_ENV);
+  await operator("session", "remove", KIT);
+  const send = async (to: string) =>
+    (await operator("msg", "send", "--to", to, "--body", "Leave out maps.")).json as {
+      message: { id: string };
+    };
+  const wakes = ({ message }: { message: { id: string } }) =>
+    withStore(layout, (store) =>
+      store.index
+        .rows("message_wakes")
+        .filter(({ message_id }) => message_id === message.id)
+        .map(({ wake_id }) => store.index.get("wakes", [wake_id as string])!.address),
+    );
+  expect(wakes(await send(ITEM))).toEqual([ADDRESS]);
+  // One for the role itself still says that nobody reads it.
+  expect(wakes(await send(KIT))).toEqual([KIT]);
+});
+
 it("names an ended session by its address in the history", async () => {
   const { base, cli, own, root, run, start } = setup();
   const { task } = (await start()).json.sessions[0];
