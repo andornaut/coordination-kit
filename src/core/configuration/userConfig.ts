@@ -1,5 +1,5 @@
 // The user's own configuration file on this machine: the folders below which the user trusts every
-// directory, and defaults for the `launch` and `review` settings. No command writes it, and no
+// directory, folders of commands, and defaults for the `launch` and `review` settings. No command writes it, and no
 // workspace or project supplies it.
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,6 +24,8 @@ export interface UserConfig {
   readonly launch: LaunchValues;
   /** Defaults for the `review` of the projects that set one. */
   readonly review?: ReviewSettings;
+  /** Folders in which commands are looked for before those of PATH. */
+  readonly searchPath: readonly string[];
   /** Real paths. A listed folder that does not exist is left out. */
   readonly trustedParents: readonly string[];
 }
@@ -104,6 +106,24 @@ function checkParents(issues: Issues, value: unknown): string[] {
   });
 }
 
+/** Validate the folders of commands and return them. */
+function checkSearchPath(issues: Issues, value: unknown): string[] {
+  const at = "/searchPath";
+  if (!checkArray(issues, at, {}, value)) {
+    return [];
+  }
+  return value.filter((folder, index): folder is string => {
+    const own = `${at}/${index}`;
+    if (!checkString(issues, own, null, folder)) {
+      return false;
+    }
+    if (!isAbsolute(folder) || folder.includes(":")) {
+      issues.add(own, "must be an absolute path without a colon");
+    }
+    return true;
+  });
+}
+
 function parse(path: string, text: string): UserConfig {
   let value: unknown;
   try {
@@ -113,12 +133,25 @@ function parse(path: string, text: string): UserConfig {
   }
   const issues = new Issues();
   const shape = {
-    optional: ["autoUpdate", "launch", "review", "schema", "trustedParents"],
+    optional: ["autoUpdate", "launch", "review", "schema", "searchPath", "trustedParents"],
     required: [],
   };
-  let config: UserConfig = { autoUpdate: true, launch: {}, path, trustedParents: [] };
+  let config: UserConfig = {
+    autoUpdate: true,
+    launch: {},
+    path,
+    searchPath: [],
+    trustedParents: [],
+  };
   if (checkObject(issues, "", shape, value)) {
-    const { autoUpdate = true, launch, review, schema = 1, trustedParents = [] } = value;
+    const {
+      autoUpdate = true,
+      launch,
+      review,
+      schema = 1,
+      searchPath = [],
+      trustedParents = [],
+    } = value;
     if (schema !== 1) {
       issues.add("/schema", "must be 1");
     }
@@ -127,6 +160,7 @@ function parse(path: string, text: string): UserConfig {
       launch: checkLaunch(issues, launch, "user"),
       path,
       ...(review === undefined ? {} : { review: checkReview(issues, "/review", review) }),
+      searchPath: checkSearchPath(issues, searchPath),
       trustedParents: checkParents(issues, trustedParents),
     };
   }

@@ -280,6 +280,7 @@ workspace or project can supply it.
 {
   "schema": 1,
   "autoUpdate": true,
+  "searchPath": ["/opt/agents/bin"],
   "trustedParents": ["/srv/projects"],
   "launch": { "mode": "bypass", "harnesses": { "claude": { "remoteControl": true } } }
 }
@@ -313,6 +314,11 @@ Only one update of a harness runs at a time for the user, in any workspace. Anot
 and after 5 minutes gives the same warning.
 
 Codex's own question about an update is always off in the kit's sessions, because it would block them.
+
+`searchPath` lists absolute folders in which the kit looks for the harnesses and its other commands, such as `tmux` and
+`gh`. It looks there first, then on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
+on macOS `/opt/homebrew/bin`. Set it only for a harness that is in none of these. The programs that the kit starts
+inherit the same `PATH`.
 
 `trustedParents` lists absolute folders. A directory strictly below one of them, by real path, counts as named with
 [`--trust`](commands.md#session-start) for every harness, in each `session start` and `session restart`. The folder

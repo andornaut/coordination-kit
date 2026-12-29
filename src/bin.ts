@@ -15,7 +15,7 @@ const received = handovers[HANDOVER];
 const handedBack = ({ pinned: by, root }: Handover): string =>
   `${by} is an older copy, which handed the command on to ${entry}: upgrade Coordination Kit in ${root}`;
 
-process.env.PATH = searchPath(process.env);
+process.env.PATH = searchPath(process.env.PATH);
 const entry = fileURLToPath(import.meta.url);
 const argv = process.argv.slice(2);
 // A package failure must not fall through to the calling copy.

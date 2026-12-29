@@ -11,7 +11,8 @@ grows the workspace. The [model](../design/architecture.md#model) defines the te
 - Optionally `gh`, signed in, for the CI wait of `work close`.
 
 The kit looks for these commands on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
-on macOS `/opt/homebrew/bin`. A program that the system starts, such as a Pi Roam server, often has a shorter `PATH`.
+on macOS `/opt/homebrew/bin`. A program that the system starts, such as a Pi Roam server, often has a shorter `PATH`. For
+any other folder set [`searchPath`](../reference/configuration.md#user-configuration).
 
 ## Let an agent set it up
 

@@ -29,6 +29,7 @@ it("reads the file in XDG_CONFIG_HOME, else in ~/.config, and an absent one sets
     autoUpdate: true,
     launch: {},
     path: file,
+    searchPath: [],
     trustedParents: [],
   });
   const [src, other] = [join(home, "src"), join(home, "other")];
@@ -61,6 +62,11 @@ it("refuses a file that is not valid, with its path and the cause", () => {
     ...["/", home, `${home}/`, join(home, ".."), join(home, "link")].map((path) => [
       { trustedParents: [path] },
       held,
+    ]),
+    [{ searchPath: "/opt" }, "/searchPath: must be an array"],
+    ...["bin", "~/bin", "/a:/b"].map((folder) => [
+      { searchPath: [folder] },
+      "/searchPath/0: must be an absolute path without a colon",
     ]),
     [{ launch: { mode: "x" } }, "/launch/mode: must be one of auto, bypass"],
     [{ launch: { delivery: {} } }, `/launch/delivery: ${workspaceOnly}`],
