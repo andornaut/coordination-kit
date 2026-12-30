@@ -4,16 +4,18 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit lets you manage coding agents from your terminal. Agents can message each other within a project
-or across projects.
+Coordination Kit lets you give coding agents work from your terminal and keep a record of what you asked for
+in Git. You can check their work later without searching through old conversations.
 
 ## When to use Coordination Kit
 
-- **Check what needs your attention.** See pending questions and blocked work without opening every session.
-- **Follow up on a change.** Message the agent that made it without having to explain the task again.
-- **Get a second opinion.** Ask another agent to review your last commit while the first keeps working.
+- **Why did the agent change this?** Commit the request first. Have the agent update the same work file alongside
+  the change so you can compare the diff with the scope you approved.
+- **What needs my attention?** See which agent took each item, what's blocked and which questions need an answer.
+- **Did I get what I asked for?** Search open and closed items by title, check the review history and inspect
+  the commit that finished the work.
 
-[Try all three in your terminal](docs/guides/use-cases.md).
+[Create a work item, request a review and check the result in Bash](docs/guides/use-cases.md).
 
 ## Get started
 

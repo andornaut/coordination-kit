@@ -99,9 +99,11 @@ passed. After a pass, have the agent land the fix with `status: done` in the wor
 
 ## Why did the agent change this? Was it requested?
 
-You notice a change to the CSV writer shared by several exports. Start with the commit that changed it:
+You notice a change to the CSV writer shared by several exports. Find the commit that changed it, then enter
+its short hash:
 
 ```bash
+git log --oneline -10
 read -r -p 'Commit to check: ' change && \
   git show --name-only "$change"
 ```
@@ -129,9 +131,11 @@ could satisfy the request. Reordering the columns would contradict it unless you
 
 ## Did I get what I asked for?
 
-If you remember the problem but not the ID, search by title. Unlike the default list, this includes closed items:
+`CK work list` shows open items. List finished work too, then search both lists by title if you remember the
+problem but not its ID:
 
 ```bash
+CK work list --state closed
 CK work list 'invoice exports'
 ```
 
