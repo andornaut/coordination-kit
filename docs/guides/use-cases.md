@@ -194,5 +194,5 @@ CK status
 ```
 
 Under `Work`, look for the commit subject under `Ships next` or `Pushed, not live`. The latter means the fix reached
-the remote but isn't part of the reported live version yet. To ship it, follow the
+the remote but isn't part of the reported live version yet. To find out why delivery is late, follow the
 [Delivery Kit walkthrough](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/use-cases.md).
