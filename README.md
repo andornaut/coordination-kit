@@ -4,16 +4,23 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit lets you give coding agents work from your terminal and keep a record of what you asked for
-in Git. You can check their work later without searching through old conversations.
+Coordination Kit gives coding agents a common process for tracking work across harnesses. You can run several
+agents at once, hand work from one to another and trace what happened to a request long after the sessions end.
+
+Agents normally run most commands directly. The Bash examples are optional. Use them from your terminal to
+check progress or direct the work yourself.
 
 ## When to use Coordination Kit
 
-- **Why did the agent change this?** Commit the request first. Have the agent update the same work file alongside
-  the change so you can compare the diff with the scope you approved.
 - **What needs my attention?** See which agent took each item, what's blocked and which questions need an answer.
+- **Did my message reach the agent?** You and your agents can send messages across harnesses. Unread messages
+  stay queued across session restarts. Track delivery and check who read or closed a message before you follow up.
+- **How do I make review routine?** Set a [project policy](docs/guides/getting-started.md#require-a-review) that
+  requires a passing review before an agent can close a work item as done.
 - **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
   through Codex for a second opinion on the same change.
+- **Why did the agent change this?** Commit the request in Git first. Have the agent update the same work file
+  alongside the change so you can compare the diff with the scope you approved.
 - **Did I get what I asked for?** Search open and closed items by title, check the review history and inspect
   the commit that finished the work.
 

@@ -1,5 +1,8 @@
 # Use cases
 
+Agents normally run most of these commands directly. You don't need to repeat their steps. Use the Bash
+examples to inspect an agent's work or request a review yourself.
+
 You want an agent to fix an invoice export. A comma in `Lee, Sam` shifts the total one column to the right.
 Record the request before the agent starts so you can later check both why it changed the code and whether the
 export works.
@@ -73,13 +76,17 @@ CK msg send --to "$project:$item" \
 ```
 
 The message goes to the assigned session while it runs. If another session takes over, the open message follows the
-item. Note the message ID and `Delivery` line, then find that ID in the history:
+item. Open messages survive session restarts.
+
+Note the message ID. If the `Delivery` line says `waits`, the message is already queued. If it says `woke`, that
+doesn't mean the agent read the message. To check, look for the ID in the history:
 
 ```bash
 CK msg history "$project"
 ```
 
-`took` means the agent read the message. `closed` means it marked the request handled.
+`took` means a session read the message. `closed` means the message was marked as handled. Neither tells you
+whether the agent tested the example. Look for the results in the completed work file.
 
 ## Have another agent review the fix
 
