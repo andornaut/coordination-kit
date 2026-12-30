@@ -14,6 +14,8 @@ Open interactive Bash outside any agent session at the root of a
 alias CK='npx --no-install coordination-kit'
 ```
 
+Replace uppercase placeholders with the values described in each example.
+
 ## Start a work item
 
 Use the default branch in the primary checkout. This example assumes a
@@ -30,18 +32,15 @@ CK work new --title 'Fix shifted columns in invoice exports' \
 Add a regression test. Commit the fix and completed work file together."
 ```
 
-Enter the full reference after `Wrote`, for example `shop:shop-0001`. Bash splits it into the project and item ID:
-
-```bash
-IFS=: read -r -p 'Project:work ID: ' project item
-```
+Use the full reference printed after `Wrote`, for example `shop:shop-0001`. `PROJECT` is the part before
+`:` and `WORK_ID` is the part after it.
 
 Check the scope before committing. The item becomes available once the file is on the default branch.
 
 ```bash
-git add -- "docs/work/$item.md" && \
-  git commit -m "Plan the invoice export fix ($item)" -- "docs/work/$item.md" && \
-  CK work take "$item" --harness claude
+git add -- "docs/work/WORK_ID.md" && \
+  git commit -m "Plan the invoice export fix (WORK_ID)" -- "docs/work/WORK_ID.md" && \
+  CK work take WORK_ID --harness claude
 ```
 
 From a plain shell, `CK work take` starts the item and notifies the existing Claude session.
@@ -60,7 +59,7 @@ look for `blocked` items and the latest commit on the fix branch.
 
 ```bash
 CK work list
-CK work show "$item"
+CK work show WORK_ID
 ```
 
 `CK work list` shows the project's open items. If the fix is `in-progress` but `blocked`, `CK work show` gives the
@@ -71,7 +70,7 @@ reason and names the session that has it. You can also see whether its worktree 
 You find a name that contains both a comma and quotes. Send the example to the open item:
 
 ```bash
-CK msg send --to "$project:$item" \
+CK msg send --to PROJECT:WORK_ID \
   --body 'Test with the name Lee, "Sam" and a total of 42.00. Check both fields after reading the CSV back.'
 ```
 
@@ -82,7 +81,7 @@ Note the message ID. If the `Delivery` line says `waits`, the message is already
 doesn't mean the agent read the message. To check, look for the ID in the history:
 
 ```bash
-CK msg history "$project"
+CK msg history PROJECT
 ```
 
 `took` means a session read the message. `closed` means the message was marked as handled. Neither tells you
@@ -94,44 +93,43 @@ The agent normally requests a review before merging. To request it yourself inst
 committed the change on the branch named after the item:
 
 ```bash
-CK work review "$item"
+CK work review WORK_ID
 ```
 
 A fresh Codex agent compares the committed change with the scope in the work file. For example, a fix might handle
 commas but lose the quotes around `Sam`. A `Changes required` report shows what the reviewer expected and what it
 found. Have Claude Code address the blocking findings on the same branch, commit and repeat the review.
 
-While the item is open, `CK work show "$item"` shows the findings if changes are required or the reviewed commit if it
+While the item is open, `CK work show WORK_ID` shows the findings if changes are required or the reviewed commit if it
 passed. After a pass, have the agent land the fix with `status: done` in the work file.
 [Closing the item](../reference/commands.md#work-close) checks that the review covers what landed.
 
 ## Why did the agent change this? Was it requested?
 
-You notice a change to the CSV writer shared by several exports. Find the commit that changed it, then enter
-its short hash:
+You notice a change to the CSV writer shared by several exports. Find the commit that changed it, then replace
+`COMMIT` with its short hash:
 
 ```bash
 git log --oneline -10
-read -r -p 'Commit to check: ' change && \
-  git show --name-only "$change"
+git show --name-only COMMIT
 ```
 
 Look for a file such as `docs/work/shop-0001.md`. You can trace this commit because you asked the agent to commit
 the work file with the code. Coordination Kit doesn't automatically link commits to items. If the file is missing,
 you can't tell from that alone whether the change was requested.
 
-Enter the ID from the filename (`shop-0001`) to see which session took the work and the verdicts from each review:
+Use the ID from the filename (`shop-0001`) as `WORK_ID` to see which session took the work and the verdicts
+from each review:
 
 ```bash
-read -r -p 'Work ID: ' item && \
-  CK work history "$item"
+CK work history WORK_ID
 ```
 
 Compare the original request with the patch:
 
 ```bash
-git log --reverse -p "$change" -- "docs/work/$item.md"
-git show "$change"
+git log --reverse -p COMMIT -- "docs/work/WORK_ID.md"
+git show COMMIT
 ```
 
 Read `approved` and `Scope` in the first commit, then any later decisions. Fixing how the shared writer quotes names
@@ -147,19 +145,17 @@ CK work list --state closed
 CK work list 'invoice exports'
 ```
 
-Enter just the ID after `:` on the matching line to check how the item ended:
+Use just the ID after `:` on the matching line as `WORK_ID` to check how the item ended:
 
 ```bash
-read -r -p 'Work ID: ' item && \
-  CK work show "$item"
+CK work show WORK_ID
 ```
 
-For an item closed as `done`, enter the commit after `released by commit`. Read `Verification` and `Outcome` as they
-were at that revision:
+For an item closed as `done`, replace `RELEASE` with the commit after `released by commit`. Read `Verification`
+and `Outcome` as they were at that revision:
 
 ```bash
-read -r -p 'Released commit: ' release && \
-  git show "$release:docs/work/$item.md"
+git show "RELEASE:docs/work/WORK_ID.md"
 ```
 
 A passing review and a `done` label don't show what the export produced. If the recorded results omit your example,
@@ -169,13 +165,12 @@ should occupy one cell, quotes included, and the total should still be 42 in the
 ## Get a second opinion on the last commit
 
 The invoice fix changed the shared CSV writer. While the fix is the latest commit, ask a model available to you
-in Codex but not in Claude Code to check the other exports. Enter the
+in Codex but not in Claude Code to check the other exports. Replace `MODEL` with the
 [model name](../reference/configuration.md#model-and-effort) you use in Codex:
 
 ```bash
-read -r -p 'Codex model: ' model && \
-  CK session start "$project" --harness codex --model "$model" \
-    --task 'Check the last commit for regressions in other CSV exports. Give steps to reproduce any you find. No edits or tests.'
+CK session start PROJECT --harness codex --model MODEL \
+  --task 'Check the last commit for regressions in other CSV exports. Give steps to reproduce any you find. No edits or tests.'
 ```
 
 The [one-off task](../reference/commands.md#one-off-tasks) runs in a separate Codex session without changing the
@@ -186,15 +181,14 @@ Note the new address ending in `/task-` and a number. The reviewer sends the res
 closes the task. The review session then ends when idle. You can still read the result from your terminal:
 
 ```bash
-CK msg history "$project"
+CK msg history PROJECT
 ```
 
 Look for the line where the reviewer's address comes **before** `sent`. If it has not appeared yet, check again
-later. Copy the ID between `sent` and `to`, then enter it at this prompt:
+later. Copy the ID between `sent` and `to` and replace `MESSAGE_ID` with it:
 
 ```bash
-read -r -p 'Review message ID: ' result && \
-  CK msg show "$result"
+CK msg show MESSAGE_ID
 ```
 
 The review appears under `Body`.
