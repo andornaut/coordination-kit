@@ -12,6 +12,8 @@ in Git. You can check their work later without searching through old conversatio
 - **Why did the agent change this?** Commit the request first. Have the agent update the same work file alongside
   the change so you can compare the diff with the scope you approved.
 - **What needs my attention?** See which agent took each item, what's blocked and which questions need an answer.
+- **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
+  through Codex for a second opinion on the same change.
 - **Did I get what I asked for?** Search open and closed items by title, check the review history and inspect
   the commit that finished the work.
 
