@@ -1,8 +1,18 @@
 # Delivery
 
-[Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on that checks, pushes and deploys the
-default branch of a project, on a schedule or on request. One runner serves the workspace. Without it, land and push work
-by the project's own procedure.
+With [Delivery Kit](https://github.com/andornaut/delivery-kit), agents merge finished work locally and leave pushes
+to the workspace runner. Without it, follow the project's own procedure for merging and pushing.
+
+## What ships together
+
+When a scheduled delivery starts, the runner takes the latest local commit on the branch the project delivers.
+If three fixes have merged since the last push, they can ship together. A fourth fix merged while the checks
+run waits for the next delivery. You can also request a delivery between scheduled runs.
+
+A successful push doesn't tell you whether a fix is live. Give your agent the project ID and commit from the
+work item. Ask it to [check that commit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#see-whether-a-commit-has-shipped)
+for the CI and deployment results of the push that included it. If the runner no longer has a record, the
+outcome may be unknown.
 
 ## Add it
 

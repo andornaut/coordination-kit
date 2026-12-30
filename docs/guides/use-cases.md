@@ -208,5 +208,8 @@ CK status
 ```
 
 Under `Work`, look for the commit subject under `Ships next` or `Pushed, not live`. The latter means the fix reached
-the remote but isn't part of the reported live version yet. To find out why delivery is late, follow the
+the remote but isn't part of the reported live version yet.
+
+The invoice fix may have shipped [with other changes](delivery.md#what-ships-together). Ask your agent to check
+CI and deployment for the push that included the fix, not just the latest push. To investigate a delay, follow the
 [Delivery Kit walkthrough](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/use-cases.md).

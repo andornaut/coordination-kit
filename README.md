@@ -4,17 +4,19 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit gives coding agents a common process for tracking work across harnesses. You can run several
-agents at once, hand work from one to another and trace what happened to a request long after the sessions end.
+Coordination Kit makes work across coding agents more predictable. Agents in different harnesses can work in
+parallel, exchange messages and follow the same review rules. You can trace a request from approval to the
+commit that fulfilled it, even after the sessions end.
 
-Agents normally run most commands directly. The Bash examples are optional. Use them from your terminal to
-check progress or direct the work yourself.
+Tell your agent what you want. It normally runs the commands for you. The Bash examples show how to check
+progress or direct the work yourself.
 
 ## When to use Coordination Kit
 
 - **What needs my attention?** See which agent took each item, what's blocked and which questions need an answer.
-- **Did my message reach the agent?** You and your agents can send messages across harnesses. Unread messages
-  stay queued across session restarts. Track delivery and check who read or closed a message before you follow up.
+- **Did my message reach the agent?** You and your agents share a durable [message bus](docs/reference/messages.md)
+  across harnesses. Messages can wait in a queue across session restarts. Check who read or closed a message
+  before you follow up.
 - **How do I make review routine?** Set a [project policy](docs/guides/getting-started.md#require-a-review) that
   requires a passing review before an agent can close a work item as done.
 - **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
@@ -58,9 +60,13 @@ Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-l
 
 ## Use it with Delivery Kit
 
-After review, [Delivery Kit](https://github.com/andornaut/delivery-kit#readme) can check, push and deploy changes
-from your default branch on request or on a schedule. With [delivery enabled](docs/guides/delivery.md),
-`coordination-kit status` shows open work, what's live and which commits will ship next.
+With [Delivery Kit](https://github.com/andornaut/delivery-kit#readme), agents merge reviewed changes locally
+instead of pushing each one. Think of a project's scheduled delivery as a **delivery bus**: commits ready at
+departure can travel together in one push. Later commits wait for the next delivery. Fewer pushes can reduce
+GitHub API use when monitoring CI and deployments.
+
+With [delivery enabled](docs/guides/delivery.md), `coordination-kit status` shows what's live and what's waiting.
+Ask your agent to check which push included a particular fix, whether CI passed and whether the fix went live.
 
 ## Work as a team
 
