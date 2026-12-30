@@ -13,9 +13,10 @@ alias CK='npx --no-install coordination-kit'
 
 ## Start a work item
 
-Use the default branch in the primary checkout. This example assumes [AI review](getting-started.md#require-a-review),
-a [running Claude Code session](getting-started.md#start-a-session) for the default role and the
-[wake service](getting-started.md#run-the-wake-service).
+Use the default branch in the primary checkout. This example assumes a
+[running Claude Code session](getting-started.md#start-a-session) for the default role and the
+[wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and the project uses
+[Codex for review](getting-started.md#require-a-review) (`"review": { "harness": "codex" }`).
 
 Adapt the scope to a fix you want the agent to make. Record your approval in the work file:
 
@@ -89,9 +90,9 @@ committed the change on the branch named after the item:
 CK work review "$item"
 ```
 
-A fresh Claude or Codex agent compares the committed change with the scope in the work file. For example, a fix
-might handle commas but lose the quotes around `Sam`. A `Changes required` report shows what the reviewer expected
-and what it found. Have the original agent address the blocking findings on the same branch, commit and repeat the review.
+A fresh Codex agent compares the committed change with the scope in the work file. For example, a fix might handle
+commas but lose the quotes around `Sam`. A `Changes required` report shows what the reviewer expected and what it
+found. Have Claude Code address the blocking findings on the same branch, commit and repeat the review.
 
 While the item is open, `CK work show "$item"` shows the findings if changes are required or the reviewed commit if it
 passed. After a pass, have the agent land the fix with `status: done` in the work file.
@@ -160,13 +161,19 @@ should occupy one cell, quotes included, and the total should still be 42 in the
 
 ## Get a second opinion on the last commit
 
-For a change without a work item, or a specific concern after the fix lands, ask a separate agent without interrupting
-the original session. This gives you a message, not a verdict for `CK work close`.
+The invoice fix changed the shared CSV writer. While the fix is the latest commit, ask a model available to you
+in Codex but not in Claude Code to check the other exports. Enter the
+[model name](../reference/configuration.md#model-and-effort) you use in Codex:
 
 ```bash
-CK session start "$project" --harness claude \
-  --task 'Review the last commit for regressions in other exports. Give steps to reproduce any you find. No edits or tests.'
+read -r -p 'Codex model: ' model && \
+  CK session start "$project" --harness codex --model "$model" \
+    --task 'Check the last commit for regressions in other CSV exports. Give steps to reproduce any you find. No edits or tests.'
 ```
+
+The [one-off task](../reference/commands.md#one-off-tasks) runs in a separate Codex session without changing the
+Claude Code session or the project's review settings. It works even without a work item and gives you a message,
+not a verdict for `CK work close`.
 
 Note the new address ending in `/task-` and a number. The reviewer sends the result to the project's default role and
 closes the task. The review session then ends when idle. You can still read the result from your terminal:
