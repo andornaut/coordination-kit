@@ -3,7 +3,7 @@
 | Guide                                             | Covers                                                                                 |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [Getting started](getting-started.md)             | Setting up a project, its first session and work item, then more roles and projects    |
-| [Use cases](use-cases.md)                         | Assigning work, tracking progress and tracing a change back to the request            |
+| [Use cases](use-cases.md)                         | Assigning work, tracking progress and tracing a change back to the request             |
 | [Running sessions](run-sessions.md)               | Starting, stopping and handing over sessions, the steps that need you, Vibe, Pi Roam   |
 | [Operations](operations.md)                       | Attention checks, wakes, renames, moves, upgrades, backups, removal, Git sync, pruning |
 | [The kit's checkout](kit-checkout.md)             | Using the checkout of Coordination Kit as the workspace                                |
