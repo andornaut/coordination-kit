@@ -4,15 +4,23 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit is a CLI for projects that coding agents work on. It runs Claude Code, Codex, Vibe and Pi
-sessions in tmux and Pi Roam sessions on a server, lets them send each other messages, and records the questions,
-decisions and work of the project in Git and a local store. It works for one project, and for several that are
-run together.
+Coordination Kit lets you manage coding agents from your terminal. Agents can message each other within a project
+or across projects.
+
+## When to use Coordination Kit
+
+- **Check what needs your attention.** See pending questions and blocked work without opening every session.
+- **Follow up on a change.** Message the agent that made it without having to explain the task again.
+- **Get a second opinion.** Ask another agent to review your last commit while the first keeps working.
+
+[Try all three in your terminal](docs/guides/use-cases.md).
 
 ## Get started
 
-You need Node 26.15.1 or later, Git, tmux, on Linux `flock`, and an agent harness. Open an agent in your project and
-tell it:
+You need Node 26.15.1 or later, Git, tmux, `flock` on Linux and an agent harness. Coordination Kit runs Claude Code,
+Codex, Vibe and Pi sessions in tmux and Pi Roam sessions on a server.
+
+Open an agent in your project and tell it:
 
 ```text
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit/SKILL.md and set up Coordination Kit for me.
@@ -34,25 +42,14 @@ and prints how to open it. For Claude, Pi and Pi Roam sessions to hear of new me
 
 Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
-Give the project roles, each with its own session and messages, or add another project:
+[Getting started](docs/guides/getting-started.md) explains each step and how to
+[add a role](docs/guides/getting-started.md#add-a-role) or [another project](docs/guides/getting-started.md#add-a-project).
 
-```sh
-npx --no-install coordination-kit role add my-project/review
-npx --no-install coordination-kit project add ../other-project
-npx --no-install coordination-kit session start --harness claude
-```
+## Use it with Delivery Kit
 
-Then the agents, or you, can write to each other and see what is going on:
-
-```sh
-npx --no-install coordination-kit msg send --to my-project/review --body "Please review the last commit."
-npx --no-install coordination-kit status
-```
-
-[Getting started](docs/guides/getting-started.md) explains each step.
-
-[Delivery Kit](https://github.com/andornaut/delivery-kit) is an optional add-on for scheduled, checked
-[delivery](docs/guides/delivery.md).
+After review, [Delivery Kit](https://github.com/andornaut/delivery-kit#readme) can check, push and deploy changes
+from your default branch on request or on a schedule. With [delivery enabled](docs/guides/delivery.md),
+`coordination-kit status` shows open work, what's live and which commits will ship next.
 
 ## Work as a team
 
