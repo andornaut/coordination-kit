@@ -11,8 +11,8 @@ run waits for the next delivery. You can also request a delivery between schedul
 
 A successful push doesn't tell you whether a fix is live. Give your agent the project ID and commit from the
 work item. Ask it to [check that commit](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/operations.md#see-whether-a-commit-has-shipped)
-for the CI and deployment results of the push that included it. If the runner no longer has a record, the
-outcome may be unknown.
+for the CI result of the push that included it. A later push can provide the first recorded deployment of the fix.
+If the runner no longer has a record, the outcome may be unknown.
 
 ## Add it
 
@@ -43,8 +43,11 @@ calls or names Delivery Kit.
 | `session restart --all`            | Does both                                                                                      |
 | Any other selection                | Leaves the runner alone                                                                        |
 
-`status` reports the runner and what is live, ships next and is scheduled for each project, whether the runner is managed or
-not. Start and stop an unmanaged runner with `delivery-kit runner start` and `delivery-kit runner stop`.
+`status` reports the runner, pending changes and scheduled deliveries for managed and unmanaged runners.
+The `live` version comes from the last recorded deployment or, without one, the newest tag on the default
+branch. It is not a check of the running service.
+
+Start and stop an unmanaged runner with `delivery-kit runner start` and `delivery-kit runner stop`.
 
 A release changes together with Delivery Kit when the installed one does not accept it; see
 [upgrade](operations.md#upgrade).

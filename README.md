@@ -65,8 +65,8 @@ instead of pushing each one. Think of a project's scheduled delivery as a **deli
 departure can travel together in one push. Later commits wait for the next delivery. Fewer pushes can reduce
 GitHub API use when monitoring CI and deployments.
 
-With [delivery enabled](docs/guides/delivery.md), `coordination-kit status` shows what's live and what's waiting.
-Ask your agent to check which push included a particular fix, whether CI passed and whether the fix went live.
+With [delivery enabled](docs/guides/delivery.md), `coordination-kit status` shows the reported version and pending changes.
+Ask your agent which push included a fix, whether CI passed and whether a deployment containing the fix was recorded.
 
 ## Work as a team
 

@@ -201,7 +201,7 @@ The review appears under `Body`.
 
 ## After the review
 
-Before retrying the export in production, check whether the fix is live. With [delivery configured](delivery.md), run:
+Check the reported version before retrying the export. With [delivery configured](delivery.md), run:
 
 ```bash
 CK status
@@ -211,5 +211,5 @@ Under `Work`, look for the commit subject under `Ships next` or `Pushed, not liv
 the remote but isn't part of the reported live version yet.
 
 The invoice fix may have shipped [with other changes](delivery.md#what-ships-together). Ask your agent to check
-CI and deployment for the push that included the fix, not just the latest push. To investigate a delay, follow the
+the CI result for that push and whether any recorded deployment includes the fix. To investigate a delay, follow the
 [Delivery Kit walkthrough](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/use-cases.md).
