@@ -8,8 +8,8 @@
       "path": ".",
       "review": {
         "required": true,
-        "harness": "claude",
-        "model": "opus"
+        "harness": "pi-roam",
+        "model": "anthropic/claude-opus-5-6"
       }
     },
     "delivery-kit": {
@@ -17,16 +17,16 @@
       "path": "../delivery-kit",
       "review": {
         "required": true,
-        "harness": "claude",
-        "model": "opus"
+        "harness": "pi-roam",
+        "model": "anthropic/claude-opus-5-6"
       }
     },
     "faramir": {
       "path": "../faramir",
       "review": {
         "required": true,
-        "harness": "claude",
-        "model": "opus"
+        "harness": "pi-roam",
+        "model": "anthropic/claude-opus-5-6"
       }
     }
   }
