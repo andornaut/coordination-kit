@@ -64,6 +64,26 @@ Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-l
 [Getting started](docs/guides/getting-started.md) explains each step and how to
 [add a role](docs/guides/getting-started.md#add-a-role) or [another project](docs/guides/getting-started.md#add-a-project).
 
+## Harness support
+
+Every harness below can start, stop and resume sessions, exchange messages and take work items. They differ in this:
+
+| Harness     | New messages wake it | One-off sessions | Runs `work review` | Limitations                                                         |
+| ----------- | -------------------- | ---------------- | ------------------ | ------------------------------------------------------------------- |
+| Claude Code | Yes                  | Yes              | Yes                | A finished one-off session stays in the app's list                  |
+| Codex       | Yes                  | Yes              | Yes                | The lead of an archived session passes on only at its next stop     |
+| Pi Roam     | Yes                  | Yes              | Yes                | Needs the [plugin](#use-it-with-pi-and-pi-roam); you update Pi Roam |
+| Pi          | Yes                  | Yes              | No                 | Always runs without permission prompts                              |
+| Vibe        | No                   | No               | No                 | Ask the agent to run `msg list`; start it with `session start`      |
+
+[Differences between the harnesses](docs/reference/commands.md#differences-between-the-harnesses) has the details
+and the reasons. Planned:
+
+- [Wakes and one-off sessions for Vibe](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0341.md)
+- [Support for Grok Build](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0338.md), formerly the
+  Cursor CLI. Its reviews will need an xAI API key or a model endpoint of your own, because Grok Build returns no
+  structured answers through a Cursor sign-in.
+
 ## Use it with Pi and Pi Roam
 
 Both add-ons notify agents of new messages even during a turn. They also let agents run kit commands under
