@@ -272,9 +272,12 @@ describe("Pi extension", () => {
   });
 });
 
-const MAX_REQUEST = 64 * 1024;
+const MAX_REQUEST = 4 * 1024 * 1024;
 
-type Converse = (connection: Socket, answer: (line: string) => Promise<object>) => void;
+type Converse = (
+  connection: Socket,
+  answer: (line: string, signal: AbortSignal) => Promise<object>,
+) => void;
 
 const PEER_NAMES = [
   "contribute",
@@ -283,11 +286,17 @@ const PEER_NAMES = [
   "sleep",
   "until",
   "untilAborted",
+  "withAbortSignal",
   "withTicks",
   "Workspace",
   "Project",
   "ThisDevice",
+  "ModelProvider",
   "SessionModels",
+  "clampThinkingLevel",
+  "loadProvider",
+  "normalizeContext",
+  "thingAs",
   "makeWorkspace",
   "OneThing",
   "ServerRuntime",
@@ -335,7 +344,6 @@ function loadConverse(): Converse {
 
 class Connection extends EventEmitter {
   readonly replies: string[] = [];
-  paused = false;
 
   setEncoding(): this {
     return this;
@@ -345,8 +353,7 @@ class Connection extends EventEmitter {
     return this;
   }
 
-  pause(): this {
-    this.paused = true;
+  resume(): this {
     return this;
   }
 
@@ -380,7 +387,6 @@ describe("Pi Roam socket requests", () => {
 
     expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
     expect(answer).not.toHaveBeenCalled();
-    expect(connection.paused).toBe(true);
   });
 
   it("accepts a newline at the exact boundary", async () => {
@@ -392,8 +398,20 @@ describe("Pi Roam socket requests", () => {
     connection.emit("data", `${line}\n`);
 
     expect(answer).toHaveBeenCalledTimes(1);
-    expect(answer).toHaveBeenCalledWith(line);
+    expect(answer).toHaveBeenCalledWith(line, expect.any(AbortSignal));
     expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST });
+  });
+
+  it("cancels the answer when the client ends the connection", () => {
+    const connection = new Connection();
+    const answer = vi.fn<Parameters<Converse>[1]>(() => new Promise<object>(() => {}));
+    converse(connection as unknown as Socket, answer);
+
+    connection.emit("data", "{}\n");
+    const [, signal] = answer.mock.calls[0]!;
+    expect(signal.aborted).toBe(false);
+    connection.emit("close");
+    expect(signal.aborted).toBe(true);
   });
 
   it("rejects an oversized unterminated request", async () => {
@@ -405,7 +423,6 @@ describe("Pi Roam socket requests", () => {
 
     expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
     expect(answer).not.toHaveBeenCalled();
-    expect(connection.paused).toBe(true);
   });
 });
 

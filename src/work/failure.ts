@@ -10,9 +10,9 @@ export function errorText(error: unknown): string {
 }
 
 /**
- * `text`, such as a failed process's stderr or a Git error, as a reason line with URL userinfo
- * removed.
+ * `text`, such as a failed process's stderr or a Git error, as a reason line of at most `max`
+ * characters with URL userinfo removed.
  */
-export function failureReason(text: string): string {
-  return reasonLine(text.replace(URL_USERINFO, "$1"));
+export function failureReason(text: string, max?: number): string {
+  return reasonLine(text.replace(URL_USERINFO, "$1"), max);
 }

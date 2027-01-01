@@ -67,9 +67,11 @@ function checkModel(issues: Issues, at: string, settings: Json): void {
   }
 }
 
+const REVIEWERS = ["claude", "codex", "pi-roam"] as const;
+
 /** The `review` of a project, or the defaults for it in the user's configuration. */
 export interface ReviewSettings extends ModelConfig {
-  readonly harness?: "claude" | "codex";
+  readonly harness?: (typeof REVIEWERS)[number];
   /** The file that replaces the kit's guidance on what to look for. */
   readonly prompt?: string;
 }
@@ -106,7 +108,7 @@ export function checkReview(
       ? checkRequirement(issues, at, keys, value)
       : section(issues, at, keys, value);
   if (review.harness !== undefined) {
-    checkEnum(issues, `${at}/harness`, ["claude", "codex"], review.harness);
+    checkEnum(issues, `${at}/harness`, REVIEWERS, review.harness);
   }
   if (review.prompt !== undefined) {
     checkRelativePath(issues, `${at}/prompt`, review.prompt);

@@ -300,7 +300,7 @@ function assertDeliveryKit(root: string, running: string): void {
   if (found !== null && found.code !== "kit-missing") {
     const cause =
       found.code === "kit-unsupported" ? found.message : "its package.json cannot be read";
-    // A refusal's reason has at most 260 characters, too few for the URLs.
+    // A refusal is one short line, which the URLs would not fit.
     throw new ReasonedStoreError(
       found.code,
       `the installed Delivery Kit does not go with Coordination Kit ${running}: ${cause}. Run ` +

@@ -1,9 +1,13 @@
-// The sessions of Pi Roam: workers of a background server, without a terminal. Coordination Kit's
-// plugin serves a private socket in the server's data folder, one JSON line for each connection.
+// The sessions of Pi Roam: workers of a background server, without a terminal.
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
 
-import workspacePackage from "../../../package.json" with { type: "json" };
+import {
+  roamAnswer,
+  roamCommand,
+  roamError,
+  roamResult,
+  roamSocket,
+} from "../../adapters/pi/roam.ts";
 import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
@@ -20,46 +24,10 @@ import type { Env, Ports, RoamRequest, Session, SessionSettings, SystemPorts } f
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
 const START_MS = 60_000;
-const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
-/** Installs the plugin on SERVER. Without a terminal Pi Roam installs only with --yes. */
-const installCommand = (server: string): string =>
-  `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`;
-/** Replaces the plugin of another version, over which Pi Roam does not install this one. */
-const replaceCommands = (server: string): string =>
-  `pi-roam plugin sources --pi ${server} to see its source, ` +
-  `pi-roam plugin remove SOURCE --pi ${server} and then ${installCommand(server)}`;
 /** Allow time for the server to stop an active turn before archiving (STOP_MS in socket.ts). */
 const REQUEST_MS = 30_000;
 /** A move or rename of the workspace waits no longer than this. */
 const MOVE_MS = 5_000;
-
-/** Print the reply to argv[2] from the socket argv[1], or fail with the socket's error code. */
-const ASK = `
-const connection = require("node:net").connect(process.argv[1]);
-connection.on("connect", () => connection.write(process.argv[2] + "\\n"));
-connection.on("error", ({ code }) => { console.error(code); process.exitCode = 1; });
-connection.pipe(process.stdout);
-`;
-
-/** The `pi-roam` command is missing, so nothing is known about its server. */
-export class MissingPiRoam extends Error {
-  constructor() {
-    super("The pi-roam command is not on the PATH of this process");
-  }
-}
-
-/** The most bytes in the path of a Unix socket, which the system limits. */
-const SOCKET_BYTES = process.platform === "darwin" ? 103 : 107;
-
-/** The path of the server's socket is too long, so nothing can connect to it. */
-class LongSocketPath extends Error {
-  constructor(name: string, socket: string) {
-    super(
-      `Pi Roam server ${name} cannot be reached: the path of its socket has ${Buffer.byteLength(socket)} ` +
-        `bytes and the system allows ${SOCKET_BYTES}: ${socket}. Use a shorter server name or data folder`,
-    );
-  }
-}
 
 const sockets = new Map<string, string>();
 
@@ -68,40 +36,10 @@ const sockets = new Map<string, string>();
  * Each child process has MS to answer.
  */
 export function askPiRoam(name: string, request: RoamRequest, ms = REQUEST_MS): unknown {
-  const options = { encoding: "utf8", timeout: ms } as const;
-  let socket = sockets.get(name);
-  if (socket === undefined) {
-    const paths = spawnSync("pi-roam", ["paths", "--pi", name, "--json"], options);
-    if ((paths.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
-      throw new MissingPiRoam();
-    }
-    if (paths.status !== 0) {
-      throw new Error(`pi-roam paths failed: ${processFailure(paths)}`);
-    }
-    let data: unknown;
-    try {
-      ({ data } = JSON.parse(paths.stdout) as { data?: unknown });
-    } catch {
-      // Reported below.
-    }
-    if (typeof data !== "string" || !data) {
-      throw new Error("pi-roam paths printed no data folder");
-    }
-    socket = join(data, "coordination-kit.sock");
-    if (Buffer.byteLength(socket) > SOCKET_BYTES) {
-      throw new LongSocketPath(name, socket);
-    }
-    sockets.set(name, socket);
-  }
-  const reply = spawnSync(process.execPath, ["-e", ASK, socket, JSON.stringify(request)], options);
-  if (reply.status !== 0) {
-    throw new Error(`its socket does not answer: ${processFailure(reply)}`);
-  }
-  try {
-    return JSON.parse(reply.stdout);
-  } catch {
-    throw new Error("its socket gave no JSON reply");
-  }
+  const socket = sockets.get(name) ?? roamSocket(name, process.env, ms);
+  sockets.set(name, socket);
+  const { args, file, input } = roamCommand(socket, request);
+  return roamAnswer(spawnSync(file, args, { encoding: "utf8", input, timeout: ms }));
 }
 
 /** Start the Pi Roam server NAME unless it runs. */
@@ -129,25 +67,11 @@ export function piRoam(
   ms?: number,
 ): Record<string, unknown> {
   const { server } = settings["pi-roam"];
-  let reply: unknown;
   try {
-    reply = (ports.piRoam ?? askPiRoam)(server, request, ms);
+    return roamResult(server, request.op, (ports.piRoam ?? askPiRoam)(server, request, ms));
   } catch (error) {
-    if (error instanceof MissingPiRoam || error instanceof LongSocketPath) {
-      throw error;
-    }
-    throw new Error(
-      `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
-        `If it lacks Coordination Kit's plugin, run ${installCommand(server)}. ` +
-        `If it has another version of it, run ${replaceCommands(server)}`,
-      { cause: error },
-    );
+    throw roamError(server, error);
   }
-  if (!isRecord(reply) || reply.ok !== true) {
-    const reason = isRecord(reply) ? String(reply.error) : "unexpected reply";
-    throw new Error(`Pi Roam server ${server} refused ${request.op}: ${reason}`);
-  }
-  return reply;
 }
 
 /**
@@ -366,15 +290,10 @@ export function setRoamDefaults(
     });
     return [];
   } catch (error) {
-    const reason = errorMessage(error);
-    const isOutdated = reason.endsWith("unknown op defaults");
-    const message = isOutdated
-      ? `the plugin of the Pi Roam server is older than this version. Run ${replaceCommands(server)}`
-      : reason;
     return [
       problem(
         "pi-roam-defaults-not-set",
-        `Session defaults of ${project} not set: ${message}`,
+        `Session defaults of ${project} not set: ${errorMessage(error)}`,
         server,
       ),
     ];

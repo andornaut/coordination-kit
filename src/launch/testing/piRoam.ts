@@ -1,4 +1,4 @@
-import { MissingPiRoam } from "../pi/roam.ts";
+import { MissingPiRoam } from "../../adapters/pi/roam.ts";
 import type { RoamRequest } from "../types.ts";
 
 /** A Pi Roam server, and what asks it. */

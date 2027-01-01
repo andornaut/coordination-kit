@@ -27,6 +27,10 @@
 //                                               when it is in another one that has the session
 //   {"op":"archive","session"}                  stops its turn first
 //   {"op":"restore","session"}
+//   {"op":"review","prompt","schema"}           {"report"}: one call of a model without a session, whose
+//                                               answer has the form of the JSON schema SCHEMA. "model"
+//                                               and "thinking" as in "create", with the default of the
+//                                               server. The end of the connection cancels it
 import { randomBytes } from "node:crypto";
 import { lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, rename as renameFile } from "node:fs/promises";
@@ -43,6 +47,7 @@ import {
   type ThingId,
   until,
   untilAborted,
+  withAbortSignal,
   withTicks,
   Workspace,
   type WorkspaceId,
@@ -50,16 +55,24 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import {
+  makeWorkspace,
+  OneThing,
+  ServerRuntime,
+  thingAs,
+  Things,
+} from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { findProject, moveProject, setDefaults } from "./defaults.ts";
 import { coordinationKitPlugin } from "./plugin.ts";
+import { reviewCall } from "./review.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
-const MAX_REQUEST = 64 * 1024;
+/** A review sends the whole diff. */
+const MAX_REQUEST = 4 * 1024 * 1024;
 const REQUEST_MS = 60_000;
 const STOP_MS = 10_000;
 
@@ -147,6 +160,31 @@ async function offeredModel(
   return match.choice;
 }
 
+/** The model and the level that REQUEST names, for what it leaves out those of PRESET, in WORKSPACE. */
+async function modelChoice(
+  request: Request,
+  preset: ModelChoice | null | undefined,
+  workspace: WorkspaceId,
+  ctx: Root,
+): Promise<ModelChoice> {
+  const model =
+    request.model === undefined
+      ? preset
+      : {
+          ...(await offeredModel(text(request, "model"), workspace, ctx)),
+          thinking: preset?.thinking ?? ("medium" as const),
+        };
+  if (!model) {
+    throw new Error(
+      "the server has no default model: choose one in its Session defaults, after you sign in to a " +
+        "provider or install the plugin of a local one",
+    );
+  }
+  return request.thinking === undefined
+    ? model
+    : { ...model, thinking: text(request, "thinking") as ModelChoice["thinking"] };
+}
+
 /** The live projects, wherever they are. */
 const projects = async (ctx: Root) =>
   (await liveRows(Projects, ctx)).map(({ name, parent, row }) => ({
@@ -176,23 +214,7 @@ async function create(request: Request, ctx: Root) {
   // A project keeps the default model of the time when it was made, which can be none. A session
   // without a model takes its inputs and never answers.
   const preset = found?.model ?? (await nearestDefaults(pi, ctx)).model;
-  const model =
-    request.model === undefined
-      ? preset
-      : {
-          ...(await offeredModel(text(request, "model"), found?.workspace ?? pi, ctx)),
-          thinking: preset?.thinking ?? ("medium" as const),
-        };
-  if (!model) {
-    throw new Error(
-      "the server has no default model: choose one in its Session defaults, after you sign in to a " +
-        "provider or install the plugin of a local one",
-    );
-  }
-  const choice =
-    request.thinking === undefined
-      ? model
-      : { ...model, thinking: text(request, "thinking") as ModelChoice["thinking"] };
+  const choice = await modelChoice(request, preset, found?.workspace ?? pi, ctx);
   const workspace =
     found?.workspace ??
     (
@@ -409,10 +431,15 @@ const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<obj
   ["restore", restore],
 ]);
 
-/** Answer the one request of CONNECTION with ANSWER. */
-export function converse(connection: Socket, answer: (line: string) => Promise<object>): void {
+/** Answer the one request of CONNECTION with ANSWER, whose signal is its end. */
+export function converse(
+  connection: Socket,
+  answer: (line: string, signal: AbortSignal) => Promise<object>,
+): void {
   let input = "";
   let answered = false;
+  const closed = new AbortController();
+  connection.on("close", () => closed.abort());
   connection.setEncoding("utf8");
   connection.setTimeout(REQUEST_MS, () => connection.destroy());
   connection.on("error", () => connection.destroy());
@@ -423,12 +450,14 @@ export function converse(connection: Socket, answer: (line: string) => Promise<o
       return;
     }
     answered = true;
-    // One request per connection: what follows its line is not read.
+    // One request per connection: what follows its line is dropped. It is still read, which shows the
+    // client's end. The client decides how long it waits.
     connection.removeAllListeners("data");
-    connection.pause();
+    connection.resume();
+    connection.setTimeout(0);
     (end < 0 || end > MAX_REQUEST
       ? Promise.reject(new Error("the request is too long"))
-      : answer(input.slice(0, end))
+      : answer(input.slice(0, end), closed.signal)
     )
       .catch((error: unknown) => ({
         error: error instanceof Error ? error.message : String(error),
@@ -443,12 +472,30 @@ export function converse(connection: Socket, answer: (line: string) => Promise<o
 export function serveSocket(host: Parameters<typeof contribute>[0]): void {
   contribute(host, coordinationKitPlugin.id("socket"), (self) => {
     const runtime = self.registry(ServerRuntime);
+    const asProvider = thingAs(self, ModelProvider);
     self.onLive(async (ctx: Context) => {
       const path = join(runtime.value.dataDir, "coordination-kit.sock");
       // One `create` at a time, so two for a new project make it once.
       let creating: Promise<unknown> = Promise.resolve();
-      const run = async (line: string): Promise<object> => {
+      const review = async (request: Request, context: Context) => {
+        const { schema } = request;
+        if (typeof schema !== "object" || schema === null) {
+          throw new Error("schema must be an object");
+        }
+        const prompt = text(request, "prompt");
+        const call = await runtime.value.host.root(async (server) => {
+          const pi = await (await server.get(Things, {})).pi({}, server);
+          const { model } = await nearestDefaults(pi, server);
+          return reviewCall(await modelChoice(request, model, pi, server), pi, asProvider, server);
+        }, context);
+        // The call is long, so it holds nothing of the server.
+        return { ok: true, report: await call(prompt, schema, context) };
+      };
+      const run = async (line: string, signal: AbortSignal): Promise<object> => {
         const request = JSON.parse(line) as Request;
+        if (request.op === "review") {
+          return review(request, withAbortSignal(signal, ctx));
+        }
         const operation = OPERATIONS.get(request.op);
         if (!operation) {
           throw new Error(`unknown op ${String(request.op)}`);

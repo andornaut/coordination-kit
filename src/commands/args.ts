@@ -27,6 +27,7 @@ import { CheckoutAmbiguous } from "../core/configuration/findWorkspace.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, ConfigMissing } from "../core/configuration/layout.ts";
 import { UserConfigInvalid } from "../core/configuration/userConfig.ts";
 import { errorMessage } from "../core/errors.ts";
+import { MAX_REASON } from "../core/limits.ts";
 import { CONVERSATION_ID_PATTERN, isRecord, type ValidationError } from "../core/validate.ts";
 import { LaunchRefusal } from "../launch/index.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
@@ -395,7 +396,7 @@ type Failure =
   | { readonly exit: typeof EXIT_INVALID; readonly message: string };
 
 /** A refusal's short reason: one line of printable ASCII. */
-const REASON = /^[\x20-\x7e]{1,260}$/u;
+const REASON = new RegExp(`^[\\x20-\\x7e]{1,${MAX_REASON}}$`, "u");
 
 interface Refusal {
   readonly code: string;

@@ -57,13 +57,13 @@ export class DetailedStoreError extends ReasonedStoreError {
   }
 }
 
-/** `text` as a refusal reason: one line of printable ASCII, at most 260 characters. */
-export function reasonLine(text: string): string {
+/** `text` as a refusal reason: one line of printable ASCII, at most `max` characters. */
+export function reasonLine(text: string, max = 260): string {
   const line = text
     .replace(/\s+/gu, " ")
     .replace(/[^\x20-\x7e]/gu, "?")
     .trim();
-  return line.length > 260 ? `${line.slice(0, 257)}...` : line;
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
 }
 
 export function ensure(condition: unknown, code: string): asserts condition {

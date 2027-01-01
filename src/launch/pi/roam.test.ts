@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test, type TestContext, vi } from "vitest";
 
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { MissingPiRoam } from "../../adapters/pi/roam.ts";
 import type { SessionList } from "../coordination.ts";
 import { causeText } from "../report.ts";
 import { runRestart } from "../sessions/restart.ts";
@@ -16,7 +17,7 @@ import { command } from "../testing/command.ts";
 import { role } from "../testing/coordinationKit.ts";
 import { fakePiRoam } from "../testing/piRoam.ts";
 import { codes, workspace } from "../testing/workspace.ts";
-import { askPiRoam, MissingPiRoam, piRoam, placePiRoam, startPiRoam } from "./roam.ts";
+import { askPiRoam, piRoam, placePiRoam, startPiRoam } from "./roam.ts";
 
 const readStatus = command(observeStatus);
 const start = command(runStart);

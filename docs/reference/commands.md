@@ -2036,12 +2036,12 @@ open yet. The JSON adds `pr`, as in [work show](#work-show).
 coordination-kit work review WORK
 ```
 
-A fresh Claude or Codex process checks the committed change against the scope in the [work file](#work).
-The project's [review settings](configuration.md#review) select the reviewer. The store records its verdict
+A fresh Claude or Codex process, or one model call of a Pi Roam server, checks the committed change
+against the scope in the [work file](#work). The project's [review settings](configuration.md#review) select the reviewer. The store records its verdict
 and findings. You can review any item, even when a [review](work-files.md#reviews) is optional.
 
 Run the command from any project worktree. A review can take several minutes. Ctrl-C or the 15-minute
-timeout stops the review and all processes it started.
+timeout stops the review and all processes it started. On Pi Roam it cancels the model call.
 
 The diff excludes the item's work file.
 
@@ -2063,7 +2063,8 @@ lacks approval, the command returns `work-plan-unapproved`.
   from the plan only needs a recorded decision.
 
 The reviewer gets the diff, previous findings and [prompt](configuration.md#review) in an empty directory
-with no shell, web search or session identity. It cannot write to the checkout. The kit delimits the
+with no shell, web search or session identity. It cannot write to the checkout. On Pi Roam it has no tool but
+the form of the report, gets no instructions or skills of the user and makes no session. The kit delimits the
 diff with a random marker and accepts only the harness's structured report.
 
 Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
@@ -2077,7 +2078,7 @@ These refusals record nothing:
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config-invalid`         | Neither the project nor the user names a `harness` for reviews.                                                                              |
 | `work-plan-unapproved`   | The item needs a plan, which is missing or not approved. `reason` names the next step.                                                       |
-| `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                                        |
+| `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause and, for Pi Roam, the commands that fix it.             |
 | `review-diff-empty`      | No change is committed, or only the work file.                                                                                               |
 | `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                                   |
 | `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed.                    |

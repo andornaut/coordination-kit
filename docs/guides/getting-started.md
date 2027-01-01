@@ -255,7 +255,8 @@ To require a plan for every item, add `"plan": { "required": true }` to the proj
 ### Require a review
 
 Choose a reviewer by adding `"review": { "harness": "claude" }` to the project in `coordination-kit.json`.
-Use `"codex"` in place of `"claude"` for Codex. Add `--review` to `work new` for one item, or set
+Use `"codex"` for Codex, or `"pi-roam"` for a model of your
+[Pi Roam server](run-sessions.md#set-up-pi-roam). Add `--review` to `work new` for one item, or set
 `"review": { "harness": "claude", "required": true }` for every item.
 
 After committing the change and before merging, the agent requests a [review](../reference/work-files.md#reviews).

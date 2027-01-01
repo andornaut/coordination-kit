@@ -1,9 +1,10 @@
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { writeUserConfig } from "../core/testFixtures.ts";
+import { scratchDirectory, writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
 import { workClose, workReview } from "./live.ts";
 import {
@@ -93,6 +94,35 @@ else console.log(JSON.stringify({ type: "result", subtype: "success", is_error: 
     says,
     tree,
   };
+}
+
+/**
+ * Stand in for the Pi Roam server `games` of AT: its command gives the data folder, where the kit's plugin
+ * answers each request with REPLY, or never. Returns the requests, and whether a client ended its connection.
+ */
+async function roamServer(at: ReturnType<typeof reviewed>, reply: object | null) {
+  const data = scratchDirectory("roam-");
+  const command = `#!/bin/sh\n[ "$*" = "paths --pi games --json" ] && echo '{"data":"${data}"}'\n`;
+  writeFileSync(join(at.base, "bin", "pi-roam"), command, { mode: 0o755 });
+  const seen = { closed: false, requests: [] as Record<string, unknown>[] };
+  const server = createServer((connection) => {
+    let input = "";
+    connection.on("close", () => (seen.closed = true));
+    connection.setEncoding("utf8").on("data", (chunk: string) => {
+      input += chunk;
+      if (input.endsWith("\n")) {
+        seen.requests.push(JSON.parse(input));
+        if (reply !== null) {
+          connection.end(`${JSON.stringify(reply)}\n`);
+        }
+      }
+    });
+  });
+  await new Promise<void>((done) => {
+    server.listen(join(data, "coordination-kit.sock"), done);
+  });
+  onTestFinished(() => void server.close());
+  return seen;
 }
 
 /** Rewrite the start of both branches so that no commit has the work file yet. */
@@ -826,6 +856,72 @@ describe("work review and the review that work close needs", () => {
       expect(/(?:--effort |model_reasoning_effort=)(\w+)/u.exec(line)?.[1]).toBe(effort);
     },
   );
+
+  describe("on Pi Roam", () => {
+    const roam = (reply: object | null) => {
+      const launch = { harnesses: { "pi-roam": { effort: "high", server: "games" } } };
+      const at = reviewed({ harness: "pi-roam", model: "anthropic/opus" }, launch);
+      commit(at.tree, "Change", { ...DONE, "change.txt": `${"new\n".repeat(40_000)}` });
+      return roamServer(at, reply).then((seen) => ({ at, seen }));
+    };
+
+    it("records the report that the server's model gives on the change", async () => {
+      const { at, seen } = await roam({ ok: true, report: CHANGES });
+      const { code, err, out } = await at.review();
+      expect([code, err]).toEqual([1, ""]);
+      expect(out).toContain("blank-input");
+      expect(seen.requests).toEqual([
+        {
+          model: "anthropic/opus",
+          op: "review",
+          prompt: expect.stringContaining("+new\n+new\n"),
+          schema: expect.objectContaining({ required: ["verdict", "findings"] }),
+          thinking: "high",
+        },
+      ]);
+    });
+
+    it.each([
+      [
+        "an older plugin",
+        "unknown op review",
+        /older than this version.* plugin install \S+ --yes /,
+      ],
+      ["an older plugin that takes no diff", "the request is too long", /older than this version/],
+      [
+        "a model that fails",
+        "the model gave no report: stop",
+        /games refused review: the model gave/,
+      ],
+    ])("says what to do about %s", async (_what, error, reason) => {
+      const { at } = await roam({ error, ok: false });
+      const failed = await at.review();
+      expect(failed).toMatchObject({ code: 3, out: "" });
+      expect(failed.err).toContain("(review-failed)");
+      expect(failed.err).toMatch(reason);
+    });
+
+    it("says how to start a server that does not answer, or to install its plugin", async () => {
+      const { at } = await roam(null);
+      writeFileSync(join(at.base, "bin", "pi-roam"), `#!/bin/sh\necho '{"data":"${at.base}"}'\n`);
+      expect((await at.review()).err).toMatch(
+        /games is unavailable: .* ENOENT\. Run pi-roam start --pi games\. .*plugin install \S+ --yes /,
+      );
+    });
+
+    it("ends the connection of a review that takes too long", async () => {
+      const { at, seen } = await roam(null);
+      const context = { ...live(at, IDS.kit, at.tree), env: at.env() };
+      const limits = { grace: 300, timeout: 1000 };
+      await expect(
+        workReview(context, itemOf(context, KIT, "sk-0001"), limits),
+      ).rejects.toMatchObject({
+        code: "review-failed",
+        reason: expect.stringContaining("pi-roam did not finish"),
+      });
+      await vi.waitFor(() => expect(seen).toMatchObject({ closed: true, requests: [{}] }));
+    });
+  });
 
   it("needs the project or the user to name a harness", async () => {
     const at = reviewed({});

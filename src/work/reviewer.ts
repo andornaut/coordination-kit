@@ -1,15 +1,20 @@
-// The reviewer process of `work review`: one fresh `claude` or `codex` run without shell or web, in an
-// empty scratch folder, that reads its prompt on standard input. Its report comes only from the
-// channel of the harness for structured output, never from text that it prints.
+// The reviewer of `work review`: one fresh `claude` or `codex` run without shell or web, in an empty
+// scratch folder, or one model call of a Pi Roam server. It reads its prompt on standard input. Its
+// report comes only from the channel of the harness for structured output, never from text that it prints.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { roamAnswer, roamCommand, roamError, roamResult, roamSocket } from "../adapters/pi/roam.ts";
 import { withoutCaller } from "../adapters/shared/caller.ts";
-import { launchSettings, type ReviewSettings } from "../core/configuration/launch.ts";
+import {
+  launchSettings,
+  type ModelConfig,
+  type ReviewSettings,
+} from "../core/configuration/launch.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, type Layout } from "../core/configuration/layout.ts";
 import type { UserConfig } from "../core/configuration/userConfig.ts";
-import { isWithin, MAX_TEXT } from "../core/limits.ts";
+import { isWithin, MAX_REASON, MAX_TEXT } from "../core/limits.ts";
 import { GRACE_MS, runWithin } from "../core/runWithin.ts";
 import { isRecord } from "../core/validate.ts";
 import { secretShape } from "../store/secrets.ts";
@@ -18,11 +23,16 @@ import type { Finding, WorkReview } from "../store/work-records/work.ts";
 import { errorText, failureReason } from "./failure.ts";
 
 const REVIEW_LIMITS = { grace: GRACE_MS, timeout: 15 * 60_000 };
+const SOCKET_MS = 30_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
 export const MAX_FINDINGS = 50;
 const FIELDS = ["id", "location", "condition", "expected", "actual"] as const;
 
-type ReviewConfig = Omit<ReviewSettings, "harness"> & Required<Pick<ReviewSettings, "harness">>;
+interface ReviewConfig extends ModelConfig {
+  readonly harness: NonNullable<ReviewSettings["harness"]>;
+  /** The Pi Roam server of the workspace. */
+  readonly server: string;
+}
 
 /**
  * The reviewer of PROJECT. A model or an effort of the user's `review` counts only for the harness
@@ -34,17 +44,19 @@ export function reviewerOf(user: UserConfig, { config }: Layout, project: string
   if (harness === undefined) {
     const at = `/projects/${project}/review`;
     throw new ConfigInvalid(CONFIG_FILE_NAME, [
-      `${at}: names no harness; set harness to claude or codex here, or in review of ${user.path}`,
+      `${at}: names no harness; set harness to claude, codex or pi-roam here, or in review of ${user.path}`,
     ]);
   }
   const shared: ReviewSettings = user.review?.harness === harness ? user.review : {};
-  const sessions = launchSettings(config.launch, user).harnesses[harness];
+  const { harnesses } = launchSettings(config.launch, user);
+  const sessions = harnesses[harness];
   const effort = own.effort ?? shared.effort ?? sessions.effort;
   const model = own.model ?? shared.model ?? sessions.model;
   return {
     harness,
     ...(effort === undefined ? {} : { effort }),
     ...(model === undefined ? {} : { model }),
+    server: harnesses["pi-roam"].server,
   };
 }
 
@@ -68,8 +80,8 @@ const SCHEMA = {
   type: "object",
 };
 
-function failed(reason: string): ReasonedStoreError {
-  return new ReasonedStoreError("review-failed", failureReason(`no review: ${reason}`));
+function failed(reason: string, max?: number): ReasonedStoreError {
+  return new ReasonedStoreError("review-failed", failureReason(`no review: ${reason}`, max));
 }
 
 function codexArguments({ effort, model }: ReviewConfig): string[] {
@@ -98,6 +110,32 @@ function claudeArguments({ effort, model }: ReviewConfig): string[] {
   ];
 }
 
+const tooLate = (harness: string, timeout: number): ReasonedStoreError =>
+  failed(`${harness} did not finish in ${timeout / 60_000} minutes`);
+
+/** What the model of the Pi Roam server answered. */
+async function roamReport(
+  env: NodeJS.ProcessEnv,
+  { effort, harness, model, server }: ReviewConfig,
+  prompt: string,
+  limits: typeof REVIEW_LIMITS,
+): Promise<unknown> {
+  const request = { model, op: "review", prompt, schema: SCHEMA, thinking: effort };
+  try {
+    const { args, file, input } = roamCommand(roamSocket(server, env, SOCKET_MS), request);
+    const ended = await runWithin(file, args, { env, input, keep: MAX_OUTPUT, ...limits });
+    if (ended.late) {
+      throw tooLate(harness, limits.timeout);
+    }
+    return roamResult(server, request.op, roamAnswer(ended)).report;
+  } catch (error) {
+    // The commands that fix it are longer than other reasons.
+    throw error instanceof ReasonedStoreError
+      ? error
+      : failed(roamError(server, error).message, MAX_REASON);
+  }
+}
+
 /** What the reviewer answered through its harness's structured output. */
 async function answer(
   env: NodeJS.ProcessEnv,
@@ -121,7 +159,7 @@ async function answer(
       throw failed(missing ? `install ${harness}, or put it on PATH` : errorText(error));
     });
     if (late) {
-      throw failed(`${harness} did not finish in ${limits.timeout / 60_000} minutes`);
+      throw tooLate(harness, limits.timeout);
     }
     if (status !== 0) {
       throw failed(`${harness} ended with ${status ?? signal}: ${stderr.trim()}`);
@@ -173,7 +211,8 @@ export async function runReviewer(
   prompt: string,
   limits = REVIEW_LIMITS,
 ): Promise<Pick<WorkReview, "verdict" | "findings">> {
-  const report = await answer(env, reviewer, prompt, limits);
+  const ask = reviewer.harness === "pi-roam" ? roamReport : answer;
+  const report = await ask(env, reviewer, prompt, limits);
   const invalid = failed(`the report of ${reviewer.harness} is invalid`);
   if (!isRecord(report) || !Array.isArray(report.findings)) {
     throw invalid;

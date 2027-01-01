@@ -129,7 +129,8 @@ default model, skip to step 4. Replace `SERVER` with the server name in each com
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
 3. Install the [plugin](../../extensions/pi-roam/README.md) once for all workspaces. It delivers the kit's notices to the
-   sessions of the server, lets them act for their roles and lets the kit create, name, move and archive sessions. Install it
+   sessions of the server, lets them act for their roles and lets the kit create, name, move and archive sessions.
+   Through it, a model of the server can also [review work](getting-started.md#require-a-review). Install it
    from the latest release tag. Find the tag with
    `gh release view -R andornaut/coordination-kit --json tagName`, or on the
    [releases page](https://github.com/andornaut/coordination-kit/releases). Replace `vX.Y.Z` in this

@@ -396,10 +396,12 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
   `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null for the last two), `name`
   (`session`, `name`), `move` (`session`, `folder`; from its next turn the session works in `folder`, unless its folder
   is in the same workspace; refused when its folder is in another workspace whose registry has the session), `archive`
-  (`session`; stops a running turn first), `restore` (`session`; can bring back an archived Pi Roam project with it) or
+  (`session`; stops a running turn first), `restore` (`session`; can bring back an archived Pi Roam project with it),
   `project` (`project`, `folder`, `from`; gives the Pi Roam project whose folder is `from` the folder `folder` and the
   name `project`, after a move or rename of the workspace, and answers `found`, whether a project has them now; refused
-  when several have the folder `from`, or when that is another folder and still a workspace).
+  when several have the folder `from`, or when that is another folder and still a workspace) or
+  `review` (`prompt`, `schema`, optional `model` and `thinking`; calls the model once, without a session, and gives its
+  `report` in the form of the JSON schema `schema`). The end of the connection cancels a `review`.
   `create` reuses the live Pi Roam project of that name below the Pi only when successful lookups of the project's
   folder and `projectFolder` produce matching, non-null real workspace roots, and the project keeps its folder. Null on
   either side never reuses a project. Different roots or confirmed absence follow the new-project path in
