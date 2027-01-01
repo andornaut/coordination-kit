@@ -84,6 +84,7 @@ import {
 
 export const WORK_NEW_OPTIONS = {
   approved: { type: "string" },
+  plan: { type: "boolean" },
   role: { type: "string" },
   scope: { type: "string" },
   title: { type: "string" },
@@ -219,6 +220,7 @@ export const workNew = work(
     const input = {
       ...(approved === undefined ? {} : { approved }),
       owner: ownerOf(item.project, text(values, "role")),
+      plan: values.plan === true,
       scope: required(values, "scope"),
       title: required(values, "title"),
     };
@@ -399,7 +401,7 @@ function shown(
   );
   return (item: Listed) => {
     const { assignee, blocked, closedAt, commit, id, milestone, owner, project } = item;
-    const { closed, started, startedBy, title } = item;
+    const { closed, plan, started, startedBy, title } = item;
     return {
       assignee:
         assignee === null ? null : { running: shownRunning(running(assignee)), session: assignee },
@@ -409,6 +411,7 @@ function shown(
       id,
       milestone,
       owner,
+      plan,
       project,
       started,
       startedBy,

@@ -14,17 +14,19 @@ import {
 } from "../core/cli/text.ts";
 import { authorText, recordedAuthor } from "../store/work-records/author.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
-import type {
-  workBlock,
-  workClose,
-  workDrop,
-  workHistoryOf,
-  workReview,
-  workShow,
-  workTake,
+import {
+  planSteps,
+  type workBlock,
+  type workClose,
+  type workDrop,
+  type workHistoryOf,
+  type workReview,
+  type workShow,
+  type workTake,
 } from "../work/live.ts";
 import type { workNew } from "../work/new.ts";
 import { REVIEW_NEEDS } from "../work/review.ts";
+import type { PlanState } from "../workfiles/files.ts";
 import type { Asked } from "./args.ts";
 import { type SessionLookup, shownSession } from "./sessionLookup.ts";
 
@@ -47,6 +49,14 @@ function finish(record: {
 }) {
   return `${record.finishedStatus}${record.commit === null ? "" : `, released by commit ${short(record.commit)}`}`;
 }
+
+/** What an item waits for before it is built, or null. */
+export const planFact = (plan: PlanState | null): string | null =>
+  plan === "missing"
+    ? "needs a plan"
+    : plan === "written"
+      ? "plan waits for the user's approval"
+      : null;
 
 type Item = { readonly project: string; readonly id: string };
 type Synced = { readonly sync: SyncNote | null };
@@ -155,15 +165,21 @@ export function takeText(
   result: Awaited<ReturnType<typeof workTake>> & Synced,
   find: SessionLookup,
 ): Rendered {
-  const { assignee, duplicate, next, notice, project, sync, warnings, workFile } = result;
+  const { assignee, duplicate, next, notice, plan, project, sync, warnings, workFile } = result;
   const taker = shownSession(find, assignee!.session);
+  const steps = planSteps(plan, name(result), workFile.path);
   return withCauses(
     [
       `${taker} ${duplicate ? "already has" : "has"} ${name(result)}`,
       ...(notice === undefined ? [] : [noticeLine(taker)]),
       ...worktreeLines(result),
       ...syncLines(sync),
-      ...nextLine(afterChange(next, workFile)),
+      ...(steps.length > 0
+        ? [
+            "It needs an approved plan before you build it:",
+            ...steps.map((step, index) => `${index + 1}. ${step}`),
+          ]
+        : nextLine(afterChange(next, workFile))),
     ],
     [
       ...warnings.map(({ code, message }) => problemLine("warning", name(result), message, code)),
@@ -261,7 +277,7 @@ export function showText(
   },
   find: SessionLookup,
 ): string {
-  const { assignee, owner, record, review, workFile } = result;
+  const { assignee, owner, plan, record, review, workFile } = result;
   const title = workFile?.title ?? null;
   const running = { false: ", which is stopped", null: ", which may be running", true: "" };
   return textOf([
@@ -278,6 +294,14 @@ export function showText(
           : record.state
     }`,
     ...(result[starter] === null ? [] : [`Started by: ${oneLine(result[starter])}`]),
+    ...(plan === null
+      ? []
+      : plan === "approved"
+        ? ["Plan: approved"]
+        : [
+            `Plan: ${plan === "missing" ? "missing" : "waits for the user's approval"}; ` +
+              `work take ${name(result)} prints the steps`,
+          ]),
     ...(review === undefined
       ? []
       : [
@@ -360,6 +384,7 @@ interface ListedItem extends Item {
   readonly blocked: boolean;
   readonly closedAt: string | null;
   readonly milestone: string;
+  readonly plan: PlanState | null;
   readonly title: string | null;
   readonly [starter]: string | null;
 }
@@ -404,11 +429,13 @@ export function listText(
   return textOf([
     `${titled(counted(result.items.length, noun), only ?? about)}${matching}`,
     ...result.items.map((item) => {
-      const { assignee, blocked, closedAt, milestone, title } = item;
+      const { assignee, blocked, closedAt, milestone, plan, title } = item;
+      const waits = planFact(plan);
       const facts = [
         milestone,
         ...(closedAt === null ? [] : [closedAt.slice(0, 10)]),
         ...(blocked ? ["blocked"] : []),
+        ...(waits === null ? [] : [waits]),
         ...(assignee === null
           ? []
           : [

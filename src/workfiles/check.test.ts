@@ -214,6 +214,35 @@ describe("checkWork", () => {
     ]);
   });
 
+  it.each([
+    ["required", "", null],
+    ["approved (user, 2026-12-31)", "## Plan\n\nReplace the parser.\n", null],
+    ["approved (user, 2026-12-31)", "", "the Plan section is empty"],
+    ["approved (user, 2026-12-31)", "## Plan\n\n<!-- To\ndo -->\n\n## X\n\nY\n", "is empty"],
+    ["approved (user, 2026-02-30)", "## Plan\n\nReplace it.\n", "plan must be required or"],
+    ["approved", "## Plan\n\nReplace it.\n", "plan must be required or"],
+    ["approved (, 2026-12-31)", "## Plan\n\nReplace it.\n", "plan must be required or"],
+    ["[required]", "", "plan must be required or"],
+  ])("checks plan: %s with the section %j", (plan, section, problem) => {
+    const root = copy();
+    edit(root, "docs/work/dk-0018.md", (text) =>
+      text
+        .replace("status: approved\n", `status: approved\nplan: ${plan}\n`)
+        .concat(`\n${section}`),
+    );
+    expect(checkWork(NO_HOST, root).findings).toEqual(
+      problem === null
+        ? []
+        : [
+            {
+              code: "field-invalid",
+              message: expect.stringContaining(problem),
+              path: "docs/work/dk-0018.md",
+            },
+          ],
+    );
+  });
+
   it("checks every supersedes target and refuses an empty list", () => {
     const root = copy();
     edit(root, "docs/work/dk-0009.md", (text) =>

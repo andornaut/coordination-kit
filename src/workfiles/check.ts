@@ -14,9 +14,11 @@ import {
   fieldIds,
   type FrontMatterValue,
   OPTIONAL_FIELDS,
+  planState,
   readWorkFiles,
   REQUIRED_FIELDS,
   STATUSES,
+  validPlan,
   WORK_DIR,
   type WorkFile,
 } from "./files.ts";
@@ -115,6 +117,14 @@ function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined):
   const approved = fields.approved;
   if (approved !== undefined && (typeof approved !== "string" || approved === "")) {
     findings.push({ code: "field-invalid", message: "approved must be a non-empty value", path });
+  }
+  const { plan } = fields;
+  if (plan !== undefined && !validPlan(plan)) {
+    const message = "plan must be required or approved (WHO, YYYY-MM-DD)";
+    findings.push({ code: "field-invalid", message, path });
+  } else if (plan !== "required" && planState({ fields, text: file.text }) === "missing") {
+    const message = "plan is approved, but the Plan section is empty";
+    findings.push({ code: "field-invalid", message, path });
   }
   const related = fields.related;
   if (related !== undefined && (typeof related === "string" || related.some((id) => id === ""))) {

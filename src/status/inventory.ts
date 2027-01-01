@@ -10,7 +10,7 @@ import type { WorkRecord } from "../store/work-records/work.ts";
 import { committedWorkFiles, parseMainWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
-import { fieldIds, type FrontMatterValue } from "../workfiles/files.ts";
+import { fieldIds, type FrontMatterValue, type PlanState, planState } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
@@ -56,6 +56,8 @@ export interface InventoryItem {
   readonly owner: string | null;
   readonly milestone: Milestone;
   readonly blocked: boolean;
+  /** The state of the plan that an open item needs; null when it needs none. */
+  readonly plan: PlanState | null;
   /** When the store recorded the item's close; null while open or closed only in its work file. */
   readonly closedAt: string | null;
   /** The released commit `work close` recorded; null otherwise. */
@@ -113,6 +115,7 @@ function inventoryItem(
     title: string | null;
     owner: string | null;
     status: string | null;
+    plan: PlanState | null;
     superseded: boolean;
   },
 ): InventoryItem {
@@ -126,6 +129,7 @@ function inventoryItem(
     id,
     milestone: state,
     owner: work.owner ?? record?.owner ?? null,
+    plan: closed ? null : work.plan,
     project,
     started: record?.startedAt != null,
     startedBy: record?.startedBy ?? null,
@@ -143,7 +147,7 @@ function projectItems(
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([stem, body]) => {
       const file = parseMainWorkFile(project, stem, body);
-      return { fields: file.fields, id: stem };
+      return { fields: file.fields, id: stem, plan: planState(file) };
     });
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it.
@@ -156,9 +160,10 @@ function projectItems(
       }
     }
   }
-  return works.map(({ fields, id }) =>
+  return works.map(({ fields, id, plan }) =>
     inventoryItem(project.id, id, storeWork.records.get(`${project.id}\n${id}`) ?? null, {
       owner: workOwner(project, fields),
+      plan,
       status: text(fields.status),
       superseded: supersededBy.has(id),
       title: text(fields.title),
@@ -170,6 +175,7 @@ function projectItems(
 function recordOnlyItem(record: WorkRecord, project: string = record.repository): InventoryItem {
   return inventoryItem(project, record.id, record, {
     owner: null,
+    plan: null,
     status: null,
     superseded: false,
     title: null,

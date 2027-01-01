@@ -14,6 +14,8 @@ interface WorkFileContent {
   readonly status: "proposed" | "approved";
   /** The approval reference, required for `approved`. */
   readonly approved?: string;
+  /** Whether the item needs an approved plan before it is built. */
+  readonly plan: boolean;
 }
 
 /**
@@ -31,6 +33,7 @@ export function workFile(project: Project, content: WorkFileContent): string {
     `title: ${scalar(content.title)}`,
     `status: ${content.status}`,
     ...(content.approved === undefined ? [] : [`approved: ${scalar(content.approved)}`]),
+    ...(content.plan ? ["plan: required"] : []),
     ...(project.roles.length > 1 ? [`role: ${splitAddress(content.owner).role!}`] : []),
     "---",
     "",
@@ -38,6 +41,14 @@ export function workFile(project: Project, content: WorkFileContent): string {
     "",
     content.scope,
     "",
+    ...(content.plan
+      ? [
+          "## Plan",
+          "",
+          "<!-- Describe the approach, what will change, the rejected alternatives and the risks. -->",
+          "",
+        ]
+      : []),
     "## Decisions",
     "",
     "None yet.",

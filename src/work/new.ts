@@ -29,6 +29,8 @@ interface NewWork {
   readonly owner: string;
   /** The approval reference, such as `user, 2026-12-18`; without it the file is `proposed`. */
   readonly approved?: string;
+  /** Whether the item needs an approved plan before it is built. */
+  readonly plan: boolean;
 }
 
 const PRIVATE_TEXT: Readonly<Record<PrivateText, string>> = {

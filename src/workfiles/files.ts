@@ -3,6 +3,8 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { validDate } from "./decisions.ts";
+
 export const WORK_DIR = join("docs", "work");
 /** The convention document in docs/work/, which is not a work item. */
 export const CONVENTION_FILE = "README.md";
@@ -10,7 +12,7 @@ export const CONVENTION_FILE = "README.md";
 export const STATUSES = ["proposed", "approved", "done", "cancelled", "superseded"] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status"] as const;
 /** `approved` is accepted on existing files and never required. */
-export const OPTIONAL_FIELDS = ["approved", "related", "supersedes", "role"] as const;
+export const OPTIONAL_FIELDS = ["approved", "plan", "related", "supersedes", "role"] as const;
 
 export type FrontMatterValue = string | readonly string[];
 
@@ -147,4 +149,51 @@ export const OPEN_STATUSES = ["proposed", "approved"] as const;
 export function field(file: WorkFile, key: string): string | undefined {
   const value = file.frontMatter?.fields[key];
   return typeof value === "string" ? value : undefined;
+}
+
+/** `approved (WHO, YYYY-MM-DD)`, the value of `plan` once somebody approved the plan. */
+const PLAN_APPROVED = /^approved \([^\s(),](?:[^(),]*[^\s(),])?, (\d{4}-\d{2}-\d{2})\)$/;
+
+function planApproved(value: FrontMatterValue): boolean {
+  const date = typeof value === "string" ? PLAN_APPROVED.exec(value)?.[1] : undefined;
+  return date !== undefined && validDate(date);
+}
+
+/** Whether VALUE is one of the two forms of `plan`: `required`, or approved by somebody. */
+export const validPlan = (value: FrontMatterValue): boolean =>
+  value === "required" || planApproved(value);
+
+/** Whether the Plan section has text. A comment, as `work new --plan` writes, is none. */
+function hasPlan(text: string): boolean {
+  let inSection = false;
+  const lines = text.split("\n").filter((line) => {
+    if (/^## /.test(line)) {
+      inSection = line.trimEnd() === "## Plan";
+      return false;
+    }
+    return inSection;
+  });
+  return (
+    lines
+      .join("\n")
+      .replaceAll(/<!--.*?-->/gsu, "")
+      .trim() !== ""
+  );
+}
+
+/** Where the plan of an item stands: not written, written and not approved, or approved. */
+export type PlanState = "missing" | "written" | "approved";
+
+/** The state of the plan that the field `plan` of a work file asks for; null without the field. */
+export function planState({
+  fields: { plan },
+  text,
+}: {
+  readonly fields: FrontMatter["fields"];
+  readonly text: string;
+}): PlanState | null {
+  if (plan === undefined) {
+    return null;
+  }
+  return hasPlan(text) ? (planApproved(plan) ? "approved" : "written") : "missing";
 }

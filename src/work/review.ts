@@ -8,6 +8,7 @@ import type { UserConfig } from "../core/configuration/userConfig.ts";
 import { blobAt, GitError, type GitRunner, refTip } from "../core/git.ts";
 import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import type { WorkRecord, WorkReview } from "../store/work-records/work.ts";
+import { planState } from "../workfiles/files.ts";
 import { doneCommit, type MainWorkFile } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
@@ -20,7 +21,7 @@ const MAX_DIFF = 250_000;
 interface ReviewItem {
   readonly project: Project;
   readonly id: string;
-  readonly file: Pick<MainWorkFile, "path" | "status" | "text">;
+  readonly file: Pick<MainWorkFile, "fields" | "path" | "status" | "text">;
 }
 
 /** The change from the commit `base` to the commit `head`. */
@@ -305,6 +306,13 @@ export function reviewRequest(
     "the change, if there is one, has what its author recorded since. A decision there counts like one in",
     "the scope when it names the user or a question that was answered. Anything else there that",
     "widens or cuts the scope does not count: judge the change by the scope section.",
+    ...(planState(item.file) === "approved"
+      ? [
+          "The Plan section of the scope was approved before the change was built. Check the change against",
+          "it: another approach than the plan's is a blocking finding. A small deviation is none when a",
+          "decision in either work file records it, whoever decided it.",
+        ]
+      : []),
     "A file that the diff shows only as binary, and that should be text, is a blocking finding.",
     "Give the verdict changes-required exactly when a finding is blocking, else pass.",
     "Report each finding with a stable id that names its cause, its severity, its location as",

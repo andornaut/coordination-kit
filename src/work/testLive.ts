@@ -77,6 +77,9 @@ interface WorkFileOptions {
   readonly related?: readonly string[];
   readonly decisions?: readonly string[];
   readonly approved?: string;
+  /** The field `plan`, and the text of a Plan section. */
+  readonly plan?: string;
+  readonly planText?: string;
 }
 
 function listField(value: string | readonly string[]): string {
@@ -95,6 +98,7 @@ export function workFile(
     `title: ${title}`,
     `status: ${status}`,
     `approved: ${options.approved ?? "user, 2026-11-01"}`,
+    ...(options.plan === undefined ? [] : [`plan: ${options.plan}`]),
     ...(options.role === undefined ? [] : [`role: ${options.role}`]),
     ...(options.related === undefined ? [] : [`related: [${options.related.join(", ")}]`]),
     ...(options.supersedes === undefined ? [] : [`supersedes: ${listField(options.supersedes)}`]),
@@ -104,6 +108,7 @@ export function workFile(
     "",
     "Fixture.",
     "",
+    ...(options.planText === undefined ? [] : ["## Plan", "", options.planText, ""]),
     "## Decisions",
     "",
     ...(options.decisions ?? ["None yet."]),

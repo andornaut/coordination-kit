@@ -18,6 +18,7 @@ const item: InventoryItem = {
   id: "ada-0002",
   milestone: "in-progress",
   owner: "ada",
+  plan: "written",
   started: true,
   startedBy: null,
   title: "Faster map",
@@ -100,6 +101,7 @@ describe("the work of a project", () => {
         blocked: true,
         id: "ada-0002",
         milestone: "in-progress",
+        plan: "written",
         session: "ada-tech",
         title: "Faster map",
       },
@@ -196,7 +198,14 @@ describe("the work of a project", () => {
     const { checkout, shas } = repository("One");
     const store = { reason: "journal-corrupt", status: "unavailable" } as const;
     expect(read(checkout, shas[0]!, [], { store }).ada.items).toEqual([
-      { blocked: null, id: "ada-0002", milestone: null, session: null, title: "Faster map" },
+      {
+        blocked: null,
+        id: "ada-0002",
+        milestone: null,
+        plan: "written",
+        session: null,
+        title: "Faster map",
+      },
     ]);
   });
 });

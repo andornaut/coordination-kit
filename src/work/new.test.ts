@@ -130,7 +130,18 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     expect(readFileSync(join(repo, "docs", "work", "sample-0002.md"), "utf8")).toContain(
       "status: approved\napproved: user, 2026-12-18\nrole: maintainer\n",
     );
+    const plain = readFileSync(path, "utf8");
+    expect(await run(repo, "work", "new", "sample-0009", ...scope, "--plan")).toMatchObject({
+      code: 0,
+    });
+    const planned = join(repo, "docs", "work", "sample-0009.md");
+    const [front, rest] = readFileSync(planned, "utf8").split(/## Plan\n\n<!-- .* -->\n\n/u);
+    expect(front).toMatch(/\nplan: required\nrole: reviewer\n---\n\n## Scope\n\nCheck\.\n\n$/u);
+    expect(`${front}${rest}`.replace("plan: required\n", "")).toBe(
+      plain.replace("sample-0001", "sample-0009"),
+    );
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
+    rmSync(planned);
     // The item exists once its work file is on the default branch.
     expect(await run(repo, "work", "take", "sample-0001")).toMatchObject({
       code: 3,

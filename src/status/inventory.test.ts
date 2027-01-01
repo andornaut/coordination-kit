@@ -144,6 +144,7 @@ describe("work inventory", () => {
       commit: released.record.commit,
       id: "sk-0011",
       milestone: "done",
+      plan: null,
       owner: KIT,
       started: false,
       startedBy: null,

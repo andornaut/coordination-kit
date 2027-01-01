@@ -37,7 +37,7 @@ const DECISION = new RegExp(
 /** A bullet that starts like a decision: `- D` and a digit. */
 const DECISION_SHAPED = /^- D\d/;
 
-function validDate(value: string): boolean {
+export function validDate(value: string): boolean {
   const time = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(value);
 }

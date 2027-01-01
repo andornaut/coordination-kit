@@ -220,6 +220,19 @@ included. To hand an item to another session of its role, use `work take ID --ha
 an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
 default branch and run `work close`.
 
+### Ask for a plan
+
+To approve how an item is done before the agent builds it, ask for a plan, or add `--plan` yourself:
+
+```sh
+coordination-kit work new --title "Replace the settings parser" \
+  --scope "Read the same settings with one parser." --plan
+```
+
+The agent that takes the item writes its [plan](../reference/work-files.md#plans) in the work file, commits it and asks you.
+`status` shows that the plan waits for you. Once you approve it, the agent records that and builds. The item does not close
+without the approval.
+
 ### Require a review
 
 Add `"review": { "harness": "claude" }` to a project in `coordination-kit.json`, or `codex`. Its finished items then

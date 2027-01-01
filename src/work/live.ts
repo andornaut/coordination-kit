@@ -49,7 +49,7 @@ import {
   workText,
   type WorkWrite,
 } from "../store/work-records/work.ts";
-import { OPEN_STATUSES } from "../workfiles/files.ts";
+import { OPEN_STATUSES, type PlanState, planState } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import {
   committedCovers,
@@ -228,6 +228,64 @@ const reviewItem = ({ file, project, ref }: Pick<Target, "file" | "project" | "r
   id: ref.id,
   project,
 });
+
+/** Where the plan that the item needs stands; null for an item that needs none, or is closed. */
+function planOf({ file }: Pick<Target, "file">, record: WorkRecord | null): PlanState | null {
+  return record?.finishedAt != null || file.status === "cancelled" || file.status === "superseded"
+    ? null
+    : planState(file);
+}
+
+/** Whether the item has to get its plan written or approved before it is built. */
+const planWaits = (at: Target, record: WorkRecord | null): boolean =>
+  !["approved", null].includes(planOf(at, record));
+
+/** The command that asks the user to approve the plan of `item`. */
+const planQuestion = (item: string): string =>
+  `question open --work ${item} --title 'Approve the plan of ${item}?'`;
+
+/**
+ * What the agent does before it builds `item`, whose plan is at `path`; nothing when no plan is needed or it
+ * is approved. `kit` turns a command of the kit into one that the agent can run as it stands.
+ */
+export function planSteps(
+  plan: PlanState | null,
+  item: string,
+  path: string,
+  kit: (args: string) => string = (args) => args,
+): string[] {
+  if (plan === null || plan === "approved") {
+    return [];
+  }
+  return [
+    ...(plan === "missing"
+      ? [
+          "Write the approach, what will change, the rejected alternatives and the risks in the Plan section " +
+            `of ${path}. Commit only that file, on the default branch.`,
+        ]
+      : []),
+    `${plan === "missing" ? "Run" : "Unless you asked already, run"} \`${kit(planQuestion(item))}\`. ` +
+      "Ask the user and wait for the answer. " +
+      "If they want changes, change the plan and ask again.",
+    `Once they approve it, set \`plan: approved (user, YYYY-MM-DD)\` in ${path}, commit that on the ` +
+      `default branch and run \`${kit(`work take ${item}`)}\` again, which prints the next command.`,
+  ];
+}
+
+/** Refuse an item whose plan is not approved on the default branch. */
+function requirePlan(at: Target, record: WorkRecord | null): void {
+  if (!planWaits(at, record)) {
+    return;
+  }
+  const first = planOf(at, record) === "missing" ? "write the plan, " : "";
+  throw new ReasonedStoreError(
+    "work-plan-unapproved",
+    reasonLine(
+      `${first}ask the user with question open --work ${itemName(at)} --title TEXT, then set ` +
+        `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${at.project.branch}`,
+    ),
+  );
+}
 
 /** The command after the work on an item: its review where the project needs one, else its close. */
 function afterWork(context: WorkContext, at: Target, record: WorkRecord): string {
@@ -421,16 +479,22 @@ export async function workStartAddress(
 /** The body of the message `id` that gives the item to its one-off session; `next` is its first command. */
 function startBody(context: WorkContext, at: Target, id: string, next: string): string {
   const kit = (args: string) => command(context.entry, context.layout.root, args);
-  return [
-    `You have the work item ${itemName(at)}, and this session was started for it. Its work file is ` +
-      `${at.file.path}.`,
-    "",
-    `1. Run \`${kit(`msg close ${id}`)}\` now. That does not end this session.`,
-    `2. Run \`${next.startsWith("work ") ? kit(next) : next}\`${
-      next.startsWith("work ") ? " once the work is done" : ""
-    }. The rules of your work name the steps that follow.`,
-    `3. Finish the item yourself, up to \`${kit(`work close ${itemName(at)}`)}\`: you are its main session, ` +
+  const item = itemName(at);
+  const plan = planSteps(planState(at.file), item, at.file.path, kit);
+  const build = `Run \`${next.startsWith("work ") ? kit(next) : next}\`${
+    next.startsWith("work ") ? " once the work is done" : ""
+  }. The rules of your work name the steps that follow.`;
+  const steps = [
+    `Run \`${kit(`msg close ${id}`)}\` now. That does not end this session.`,
+    ...(plan.length > 0 ? plan : [build]),
+    `Finish the item yourself, up to \`${kit(`work close ${item}`)}\`: you are its main session, ` +
       "not a worker of another one, so also bring the change to the default branch.",
+  ];
+  return [
+    `You have the work item ${item}, and this session was started for it. Its work file is ` +
+      `${at.file.path}.${plan.length > 0 ? " It needs an approved plan before you build it." : ""}`,
+    "",
+    ...steps.map((step, index) => `${index + 1}. ${step}`),
     "",
     "This session and its address end once it is idle and the item is closed, dropped with " +
       `\`${kit(`work drop ${itemName(at)}`)}\` or given to another session. ` +
@@ -440,8 +504,14 @@ function startBody(context: WorkContext, at: Target, id: string, next: string): 
   ].join("\n");
 }
 
-/** The command after a take: the item's worktree, or with one what follows the work. */
+/**
+ * The command after a take: the question about a plan that is not approved, the item's worktree, or with
+ * one what follows the work.
+ */
 function nextStep(context: WorkContext, at: Target, record: WorkRecord): string {
+  if (planWaits(at, record)) {
+    return planQuestion(itemName(at));
+  }
   const { id } = at.ref;
   const { branch, worktree } = itemWorktree(context.git, at.project, id);
   if (worktree !== null) {
@@ -476,7 +546,8 @@ export async function workTake(
   const next = nextStep(context, at, written.record);
   const result = await wakeWorkNotice(context, { ...output(at, written, next), ...notice });
   await wakeForItem(context, itemName(at));
-  return { ...result, ...placed, [pulledJournal]: pulled, warnings };
+  const plan = planOf(at, written.record);
+  return { ...result, ...placed, plan, [pulledJournal]: pulled, warnings };
 }
 
 /**
@@ -626,7 +697,7 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   return withWorkWrite(context, (store) => {
     const written = unblockWork(store, actor, { author, ref: at.ref });
     const next =
-      written.record.startedAt === null
+      written.record.startedAt === null || planWaits(at, written.record)
         ? `work take ${itemName(at)}`
         : afterWork(context, at, written.record);
     return output(at, written, next);
@@ -666,6 +737,7 @@ export async function workReview(
   if (record?.finishedAt != null) {
     throw new StoreError("work-finished");
   }
+  requirePlan(at, record);
   const { change, prompt } = reviewRequest(context, reviewItem(at), record, user);
   const report = await runReviewer(context.env, reviewer, prompt, limits);
   const review = { ...change, ...report, harness: reviewer.harness };
@@ -760,7 +832,7 @@ interface UnverifiedOutput extends Pick<
  * without a forge. In a project that sets `review` it also needs its review; see `requireReview`.
  * The finish records the released commit, and is refused when the work file has another status or `done` commit
  * after the wait, or the review no longer covers it.
- * A superseded item needs a successor
+ * A done item whose plan is not approved is `work-plan-unapproved`. A superseded item needs a successor
  * there; a cancelled one closes. The owner of its open parent gets a message. `next` removes the
  * item's worktree and branch, when they exist.
  */
@@ -797,7 +869,10 @@ export async function workClose(
     throw new StoreError("successor-missing");
   }
   const done = status === "done" ? doneCommit(context.git, at.project, at.file.path) : null;
-  const review = (store: Store) => requireReview(context, at, actor, unreviewed, store);
+  const review = (store: Store) => {
+    requirePlan(at, readWorkRecord(store, at.ref));
+    return requireReview(context, at, actor, unreviewed, store);
+  };
   const { commit, reason } = await withStore(context, review, { existingOnly: true });
   const released = commit ?? done;
   if (released !== null) {
@@ -820,8 +895,10 @@ export async function workClose(
   const author = authorAt(context, at);
   const closed = withWorkWrite(context, (store) => {
     // A review or a commit may have come in during the CI wait.
+    const file = readMainWorkFile(context.git, at.project, at.ref.id);
     if (
-      readMainWorkFile(context.git, at.project, at.ref.id)?.status !== status ||
+      file?.status !== status ||
+      planState(file) !== planState(at.file) ||
       (done !== null && doneCommit(context.git, at.project, at.file.path) !== done)
     ) {
       throw new ReasonedStoreError(
@@ -923,6 +1000,7 @@ export async function workShow(context: WorkContext, item: ItemRef) {
   return {
     ...shown,
     ...(await placement(context, placed, record)),
+    plan: at === undefined ? null : planOf(at, record),
     ...(review === undefined ? {} : { review }),
   };
 }

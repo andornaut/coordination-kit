@@ -111,6 +111,7 @@ describe("work review and the review that work close needs", () => {
     expect(prompt).toContain("+new line");
     expect(prompt).toContain("Fixture.");
     expect(prompt).toContain("# Work review");
+    expect(prompt).not.toContain("plan's");
     expect(prompt).toContain("at most\n50 findings, with at most 4000 characters in each field");
     expect(prompt).not.toContain("uncommitted.txt");
     expect((await at.run(at.kit, "work", "show", WORK)).out).toContain(
@@ -216,6 +217,26 @@ describe("work review and the review that work close needs", () => {
     const [scope, change] = at.lastRun().prompt.split(` ${name}\n`);
     expect(scope).not.toContain(decision);
     expect(change).toContain(decision);
+  });
+
+  it("needs the plan approved on the default branch, and has the reviewer check it", async () => {
+    const at = reviewed();
+    const planned = (plan: string) => ({
+      [FILE]: workFile("sk-0001", "Item", "approved", { plan, planText: "Replace the parser." }),
+    });
+    commit(at.tree, "Change and approve", {
+      ...planned("approved (user, 2026-12-31)"),
+      "change.txt": "new\n",
+    });
+    commit(at.kit, "Plan", planned("required"));
+    const refused = await at.review();
+    expect(refused.code).toBe(3);
+    expect(refused.err).toContain("work-plan-unapproved");
+    commit(at.kit, "Approve", planned("approved (user, 2026-12-31)"));
+    expect(await at.review()).toMatchObject({ code: 0, err: "" });
+    const { prompt } = at.lastRun();
+    expect(prompt).toContain("## Plan\n\nReplace the parser.\n");
+    expect(prompt).toContain("another approach than the plan's is a blocking finding");
   });
 
   it("takes no verdict from the text of the diff", async () => {
