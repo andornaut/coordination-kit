@@ -3,7 +3,7 @@
 import { vibeLostFolder } from "../../adapters/vibe/session.ts";
 import { sessionLabel } from "../../core/address.ts";
 import { probeService } from "../../service/probe.ts";
-import { namePrompt } from "../panes/prompt.ts";
+import { namePrompt, vibeAsksTrust } from "../panes/prompt.ts";
 import { type Problem, problem, restartCommand } from "../problems.ts";
 import { observeCurrent, type SessionContext } from "../sessions/context.ts";
 import { isStopped } from "../sessions/plan.ts";
@@ -60,18 +60,29 @@ export async function unconnectedProblems(
     : found.map((session) =>
         problem(
           "session-not-connected",
-          "no connection to the wake service, so messages do not wake it, and the user has to tell it to " +
-            "run msg list. When its window shows another conversation, go back to its own. Else run " +
-            `${restartCommand(session)}. If that does not help, the kit cannot wake the installed Vibe`,
+          "no connection to the wake service, so messages do not wake it. If its window shows another " +
+            `conversation, go back to its own. Else run ${restartCommand(session)}. If that does not ` +
+            "help, the kit cannot wake the installed Vibe: tell the session to run msg list",
           sessionLabel(session),
         ),
       );
 }
 
-/** Whether the Vibe session NAME runs and cannot work, as without the conversation that it could not open. */
-export function failedVibe({ observe, ports }: SessionContext, name: string): boolean {
+/**
+ * Whether the Vibe session NAME runs and only a new launch makes it work, as without the conversation that
+ * it could not open. Without TRUSTED, its question whether to trust the folder stays for the user.
+ */
+export function failedVibe(
+  { observe, ports }: SessionContext,
+  name: string,
+  trusted: boolean,
+): boolean {
   const session = observe(name);
-  return session?.state === "live" && namePrompt(ports.tmux, session).state === "blocked";
+  return (
+    session?.state === "live" &&
+    namePrompt(ports.tmux, session).state === "blocked" &&
+    (trusted || !vibeAsksTrust(ports.tmux(["capture-pane", "-p", "-t", String(session.pane)])))
+  );
 }
 
 /**

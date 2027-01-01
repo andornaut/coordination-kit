@@ -231,8 +231,11 @@ function vibeFailure(text: string): string | null {
 const VIBE_CLOSED = /^\W*App server closed unexpectedly\. Press Ctrl\+C to exit\.\s*$/mu;
 /** The title of both forms of Vibe's question whether to trust a folder, which takes the place of its prompt. */
 const VIBE_TRUST = /^\W*Trust (?:this folder|folder or repository)\?\W*$(?![\s\S]*^>)/mu;
-/** How the line of a Vibe turn starts that waits for the user's answer to a question or an approval. */
-const VIBE_WAITS = /^\s*[\u2800-\u28FF]{1,2} User input required…/mu;
+/** The keys in the last line of Vibe's box with a question or an approval. */
+const VIBE_WAITS = /^\W*↑↓\/jk navigate +Enter select +Esc (?:cancel|reject)\W*$/mu;
+
+/** Whether the pane TEXT of Vibe asks the user whether to trust a folder. */
+export const vibeAsksTrust = (text: string): boolean => VIBE_TRUST.test(text);
 
 /** Whether the pane TEXT of Vibe shows that it waits for the user's answer. */
 export const vibeWaits = (text: string): boolean => VIBE_WAITS.test(text);
@@ -251,9 +254,10 @@ function vibeObstacle(
   if (session.connected !== true && VIBE_CLOSED.test(text)) {
     return `Vibe's app server ended, and its turn with it. Run ${start}`;
   }
-  return VIBE_TRUST.test(text)
-    ? `${PROMPT_REASONS.trust}. Answer it in the pane, or agree to it with ` +
-        `--trust ${shellWord(session.cwd)}, and run ${start}`
+  const path = shellWord(session.cwd);
+  return vibeAsksTrust(text)
+    ? `${PROMPT_REASONS.trust}. Ask the user whether to trust ${path}: they answer in the pane, or agree to ` +
+        `--trust ${path}. Then run ${start}`
     : null;
 }
 

@@ -113,6 +113,7 @@ async function startSession(
     return { ...label, state: "blocked", reason: decision.reason };
   }
   const { create } = decision;
+  const trusted = harness === "vibe" && trust.covers(entry.cwd);
   let session: Session;
   try {
     if (harness === "claude") {
@@ -129,7 +130,7 @@ async function startSession(
     if (harness === "pi") {
       await settlePi(context, name, trust, true);
     }
-    if (harness === "vibe" && failedVibe(context, name)) {
+    if (harness === "vibe" && failedVibe(context, name, trusted)) {
       // Nothing runs in it, and a launch opens the conversation again.
       await stopSessions(context, [name], true);
     }
@@ -137,7 +138,7 @@ async function startSession(
       create,
       fresh: create || fresh,
       name,
-      trusted: harness === "vibe" && trust.covers(entry.cwd),
+      trusted,
       ...(harness === "pi" ? { settle: () => settlePi(context, name, trust) } : {}),
       ...(harness === "pi-roam" ? { settle: () => settlePiRoam(context, name) } : {}),
       ...(harness === "vibe" ? { settle: () => settleVibe(context, name) } : {}),
@@ -750,7 +751,7 @@ function startPlan(ports: Ports, settings: WorkspaceSettings, request: StartRequ
     ({ conversation, harness, name }) =>
       harness === "vibe" &&
       vibeExists(ports.env ?? process.env, conversation) === false &&
-      (context.observe(name)?.state !== "live" || failedVibe(context, name)),
+      (context.observe(name)?.state !== "live" || failedVibe(context, name, true)),
   );
   const kept = filled.filter((address) => !unopened.some((entry) => entry.address === address));
   const created = createdSettings(settings, request, kept);
@@ -861,7 +862,9 @@ export async function startSessions(
     ...(await tellSessions(led, roles, check)),
     ...(await unconnectedProblems(
       ports,
-      names.flatMap((name) => observeCurrent(led, name) ?? []),
+      report
+        .filter(({ state }) => state === "live")
+        .flatMap(({ name }) => observeCurrent(led, name) ?? []),
     )),
   ];
   let wakes: Json | null = null;

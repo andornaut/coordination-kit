@@ -588,12 +588,14 @@ for (const dialog of VIBE_TRUST) {
     });
     const asked = await run(start, ...VIBE);
     const reason =
-      "Directory-trust prompt is waiting for the user. Answer it in the pane, or agree to it with " +
-      `--trust ${root}, and run session start ada --harness vibe`;
+      `Directory-trust prompt is waiting for the user. Ask the user whether to trust ${root}: they answer ` +
+      `in the pane, or agree to --trust ${root}. Then run session start ada --harness vibe`;
     const { reason: given, state } = asked.report.sessions[0];
     assert.deepEqual([asked.code, state, given], [1, "blocked", reason]);
     assert.deepEqual([frontend("ada").received, sent.length], [[], 0]);
     assert.equal((await run(readStatus, "ada")).report.sessions[0].reason, reason);
+    const again = await run(start, ...VIBE);
+    assert.deepEqual([again.code, again.report.sessions[0].reason], [1, reason]);
     // The user answers in the pane.
     frontend("ada").dialog = null;
     assert.equal((await run(start, ...VIBE)).code, 0);
@@ -630,9 +632,12 @@ test("a Vibe whose app server ended is blocked, and the next start resumes its c
 test("status says that a Vibe waits for the user's answer", async (t) => {
   const { frontend, run } = workspace(t, (cwd) => [role("ada", { cwd })]);
   await run(start, ...VIBE);
-  frontend("ada").said = "⠈⠃ User input required… (0s ↓5)";
-  const [session] = (await run(readStatus, "ada")).report.sessions;
-  assert.deepEqual([session.state, session.waitsForAnswer], ["live", true]);
+  for (const key of ["cancel", "reject"]) {
+    frontend("ada").said = `│   1. Red\n│ ↑↓/jk navigate  Enter select  Esc ${key}   \n└────`;
+    // eslint-disable-next-line no-await-in-loop
+    const [session] = (await run(readStatus, "ada")).report.sessions;
+    assert.deepEqual([session.state, session.waitsForAnswer], ["live", true]);
+  }
 });
 
 for (const harness of ["codex", "vibe", "pi"] as const) {
