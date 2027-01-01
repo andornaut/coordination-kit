@@ -1081,7 +1081,7 @@ keeps running and the command exits 1.
 `session start`, `stop`, `restart` and `regroup` hold one lock while they act, but not while they wait for a session.
 `start` waits up to 10 seconds for another command and then fails. The others wait 60, and then report the
 session as blocked or skipped. Their reports, in JSON, have `ok`, `sessions`, `problems`, `warnings` and the fields below. `ok` is true
-when `problems` is empty. Each session has its `name` and `harness`. `start` and `restart` add `address`, `state`,
+when `problems` is empty. Each session has its `name`, `address` and `harness`. `start` and `restart` add `state`,
 `pane?`, `tmuxSession`, `group` and what they did as `action`; `stop` and `regroup` add the fields below.
 
 When `stop`, `restart` or `regroup` selects the session that runs the command, it does the others first. Then a
@@ -1110,7 +1110,7 @@ all sessions restores only those that it stopped itself. A start also moves a se
 workspace, as after a rename of the workspace's folder, to the role's folder from its next turn. An archive of a session that the kit has not started since 0.45.0 counts
 as its own stop.
 
-`session start` without `ADDRESS` and `session restart --all` leave out the sessions that the user archived, each with the
+`session start` and `session restart` without `ADDRESS` leave out the sessions that the user archived, each with the
 warning `session-archived`.
 
 ### session start
@@ -1284,7 +1284,7 @@ coordination-kit session restart --all [--now]
 Stops each selected session once it is [idle](#run-sessions), or with `--now` at once, and starts it again, so that
 their conversations go on with the installed kit and the current settings, in the same tmux window. One that does not run is started too, except
 an [archived](#archived-sessions) one that no `ADDRESS` names. `--all` pauses wakes before it waits, and at the end
-restarts a managed runner and resumes the wakes. The report is that of [`session start`](#session-start), with
+restarts a managed runner. Any restart resumes paused wakes once its sessions are verified, as a start does. The report is that of [`session start`](#session-start), with
 `endedBy`, `interrupted` and `draftLost`. A session that did not stop is `blocked` and still runs. When the start fails
 as a whole, the error names the command that starts the stopped sessions.
 
@@ -1359,6 +1359,7 @@ fix as `subject`:
 | `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                       |
 | `codex-thread-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex or Pi Roam was removed, but its conversation was not archived. The message says how to do it.                                               |
 | `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                     |
+| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                   |
 | `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                           |
 | `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                          |
@@ -1368,24 +1369,23 @@ fix as `subject`:
 | `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                |
 | `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
-| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
 | `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
 | `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                          |
+| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
 | `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
 | `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
 | `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |
-| `session-archived`                                 | A warning: a start of all sessions left out one that the user [archived](#archived-sessions).                                                                                                       |
+| `session-archived`                                 | A warning: a start or restart without `ADDRESS` left out one that the user [archived](#archived-sessions).                                                                                          |
 | `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
 | `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
 | `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                               |
+| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                            |
 | `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
 | `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                |
-| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                          |
-| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                            |
-| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                            |
 | `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                       |
-| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
 | `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
+| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                          |
+| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                            |
 | `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                     |
 | `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                              |
 | `working-directory-unsupported`                    | Claude's `/cd` cannot name the directory: at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                 |
@@ -1399,7 +1399,8 @@ coordination-kit wake pause
 ```
 
 Waits for every wake in progress to finish, then pauses workspace wakes. The JSON is
-`{"schema": 1, "paused": true}`. Messages are still stored while wakes are paused.
+`{"schema": 1, "paused": true}`. Messages are still stored while wakes are paused. The pause lasts until
+[wake resume](#wake-resume), or until a [session start](#session-start) or [restart](#session-restart) verifies its sessions.
 
 ### wake resume
 
@@ -1675,8 +1676,10 @@ coordination-kit question answer ID [--work [PROJECT:]WORK_ID] (--text TEXT | --
 ```
 
 Records the user's exact answer, one line, and closes the question. [`--text-file`](#text-from-a-file) keeps quotes and other
-characters that the shell would change. An unknown ID is `question-unknown`. The work item defaults to the question's and must
-belong to the question role's project (`work-project-mismatch`). When the operator or another
+characters that the shell would change. An unknown ID is `question-unknown`. The work item defaults to the question's, and
+a different one is `work-mismatch`. For a question without an item, `--work` must name one of the question role's project
+(`work-project-mismatch`). An answer with a home-directory path, a UUID or this machine's host name is `text-not-public`,
+because its decision line goes into a work file. When the operator or another
 session records the answer, the session that asked gets it as a message. On success it attempts to wake each session
 of the question's role that has messages offered to it. When an answer fails and the question is
 still pending, the text says so.
@@ -1784,14 +1787,20 @@ coordination-kit work list --state closed [--since DATE] [--all]
 
 Lists the open work of the project holding the working directory, or of every configured project with `--all`
 or outside a project's checkout. `projects`, `items` and `complete` cover only the listed projects, in both
-formats. In the JSON each item has its project, title, owner, milestone,
-`blocked`, `plan`, `review`, `pr`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
-null, where `running` is null when it cannot be told; `started` is true once a session first took
-the item, and `startedBy` is the [author](store.md#work-records) of that start or null. `plan` is where the [plan](work-files.md#plans)
-of an open item stands: `missing`, `written` (not approved) or `approved`, and null for an item that needs none or is closed. `review` is where its [review](work-files.md#reviews)
-stands: `missing`, `changes-required`, `outdated` (the item's branch or the default branch has other content than the
-reviewed one, or Git cannot compare them) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. `pr` is `required` for an open item that needs a [pull request](work-files.md#pull-requests), else null;
-only [`status`](#status) asks GitHub about it. An open item is a work file on the default branch, or on the item's own branch before the merge of its pull request, joined with
+formats. In the JSON each item has its `project`, `id`, `title`, `owner`, [`milestone`](#milestones), `blocked`, `closedAt` and:
+
+- `assignee`: `{session, running}` or null, where `running` is null when it cannot be told.
+- `started`: true once a session first took the item. `startedBy` is the [author](store.md#work-records) of that start or null.
+- `plan`: where the [plan](work-files.md#plans) of an open item stands, `missing`, `written` (not approved) or `approved`.
+  It is null for an item that needs none or is closed.
+- `review`: where its [review](work-files.md#reviews) stands, `missing`, `changes-required`, `outdated` (the item's branch
+  or the default branch has other content than the reviewed one, or Git cannot compare them) or `passed`. It is null for an
+  item that needs none or is closed, or when the store cannot be read.
+- `pr`: `required` for an open item that needs a [pull request](work-files.md#pull-requests), else null. Only
+  [`status`](#status) asks GitHub about it.
+- `commit`: the released commit that [work close](#work-close) recorded for a done item, else null.
+
+An open item is a work file on the default branch, or on the item's own branch before the merge of its pull request, joined with
 its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
@@ -1817,7 +1826,6 @@ ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval
 [someone else](#work-show), and title, and a closing
 line when a project or the store could not be read or when other projects are left out.
 
-`commit` is the released commit [work close](#work-close) recorded for a done item, else null.
 `projects` lists each project as `{project, name, path, checkout, roles, status, reason, main}`,
 where `main` is the default branch's commit. Several projects may share a checkout. The command reads the
 local [default branch](configuration.md#remote-and-default-branch) and applicable item branches without
@@ -1900,7 +1908,7 @@ branch in the output before running `work take`. The kit writes no other project
   and branch. If it can't remove them safely, `work-file-unwritten` names what remains.
 
 `--scope` is one line. A scope from [`--scope-file`](#text-from-a-file) can have paragraphs and lists, but no line that
-starts with `#` or `##` and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
+is `#` or `##` alone or starts with one of them and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
 [Text limits](#text-limits) has the lengths.
 
 The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,
@@ -1970,19 +1978,24 @@ Prints the [work show](#work-show) fields and `warnings`, a list of `{code, mess
   without an author has `author: null`.
 - `work-published-unchecked`: the published work could not be read, so someone else may have started the item.
 
-For an item that needs a [pull request](work-files.md#pull-requests) and whose branch is not on the remote, `next` is the
-`git push`. The text adds the `gh pr create --draft` command, and then another `work take` prints the next step. A project
-without a GitHub remote is `project-forge-unconfigured`. The worktree's command
-comes before the steps of a plan, and brings a local branch that is behind the remote one up to it by a fast-forward.
+`next` is the first of these that applies:
 
-While the item's [plan](work-files.md#plans) is not approved, the text lists the steps to take before the building, and `next`
-is the `question open` command that asks the user, to run once the plan is committed. Otherwise
-`next` is the `git worktree add` command that creates
-`.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout when no worktree has that branch,
-preceded by `git worktree prune` when Git lists one whose folder is gone, else
-`work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed, or first
-`work review PROJECT:WORK_ID` while the item needs a [review](work-files.md#reviews) that has not passed, which the text
-also says. For a pull request the text says what comes before `work close`, with the command that marks the draft as ready.
+1. The `git push` of the item's branch, when the item needs a [pull request](work-files.md#pull-requests), the branch has a
+   commit of its own and the remote lacks it. The text adds the `gh pr create --draft` command, and then another `work take`
+   prints the next step.
+2. The `question open` command that asks the user to approve the [plan](work-files.md#plans), while that is not approved. Run
+   it once the plan is committed. The text lists the steps to take before the building. For an item that needs a pull request
+   this comes after the worktree, because its plan is written there.
+3. The `git worktree add` command that creates `.worktrees/WORK_ID` on branch `WORK_ID` in the project's checkout, when no
+   worktree has that branch. `git worktree prune` precedes it when Git lists one whose folder is gone. For a pull request, a
+   fast-forward brings a local branch that is behind the remote one up to it.
+4. `work take PROJECT:WORK_ID` again, for a pull request whose branch has no commit yet.
+5. `work review PROJECT:WORK_ID`, while the item needs a [review](work-files.md#reviews) that has not passed, which the text
+   also says.
+6. `work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed. For a pull request the text
+   says what comes before it, with the command that marks the draft as ready.
+
+An item that needs a pull request, in a project without a GitHub remote, is `project-forge-unconfigured`.
 
 ### work drop
 
@@ -2261,6 +2274,7 @@ These need handling and exit 3:
   published journal holds a file that is no journal item, or its tip is no commit ID.
 - `work-journal-invalid`: an item breaks the journal's rules. The `reason` names where it was read
   (the local store or the merged journal), the item and the rule.
+- `work-dependency-cycle`: an item is its own parent through the parents of its project. The `reason` names an item of the cycle.
 - `work-cursor-invalid`: the cursor file is not one of this project.
 
 The `reason` of a Git failure names the Git command and Git's first `fatal:` or `error:` line,
