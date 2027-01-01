@@ -215,7 +215,7 @@ describe("status", () => {
       addresses: [],
       changing: false,
       runner: { status: "not configured" },
-      schema: 8,
+      schema: 9,
       store: { status: "available" },
       wakes: { paused: false },
     });

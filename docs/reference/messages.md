@@ -139,7 +139,7 @@ The refusal codes for exit 3 include:
 | `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.           |
 | `empty-body`                 | The body file is empty.                                                   |
-| `body-encoding-invalid`      | The body file is not valid UTF-8.                                         |
+| `text-encoding-invalid`      | The body file is not valid UTF-8.                                         |
 | `body-too-large`             | The body is larger than 1 MiB.                                            |
 | `body-secret`                | The body matches a secret shape.                                          |
 | `link-invalid`               | A link kind or reference is malformed.                                    |

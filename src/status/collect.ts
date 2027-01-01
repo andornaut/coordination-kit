@@ -13,7 +13,7 @@ import { type ProjectDelivery, type ProjectWork, readProjectWork } from "./proje
 import type { StatusSession } from "./sessions.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 8;
+const STATUS_SCHEMA = 9;
 
 /** What waits in the store for the roles that a report covers. Null is unknown. */
 interface Attention {

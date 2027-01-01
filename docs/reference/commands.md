@@ -240,7 +240,7 @@ Each is one line, except a question, a body, a scope from `--scope-file` and a r
 
 `--body-file`, `--task-file`, `--scope-file` and `--text-file` read the text of `--body`, `--task`, `--scope` and `--text` from a
 file, or from standard input with `-`. Give one of the two. The path is relative to the working directory, and the file must be UTF-8
-(`body-encoding-invalid` for a body or task, else `text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
+(`text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
 
 ### Output and exit status
 
@@ -798,7 +798,7 @@ and what to do next. It queries GitHub only for required pull requests. A launch
 answer within five seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
-status to the user. The JSON of the report is schema 8:
+status to the user. The JSON of the report is schema 9:
 
 ```text
 addresses         the addresses given
@@ -1666,7 +1666,7 @@ session records the answer, the session that asked gets it as a message. On succ
 of the question's role that has messages offered to it. When an answer fails and the question is
 still pending, the text says so.
 
-The JSON is `{schema: 2, question, duplicate, decisionLine, wake}`. `decisionLine` is the
+The JSON is `{schema: 3, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
 unchanged. When the work file in the main checkout of the question role's project has one line that
 answers the question, that line is printed. Otherwise its number is one above the file's highest,
@@ -1689,7 +1689,7 @@ coordination-kit question list [ADDRESS...] [--state pending|answered|cancelled]
 ```
 
 Lists questions in opening order, optionally only those of the projects and roles named, each answered
-one with its answer. The JSON is `{schema: 2, questions: [{id, address, session, state, ...}]}`, with `address`
+one with its answer. The JSON is `{schema: 3, questions: [{id, address, session, state, ...}]}`, with `address`
 and `session` as in [status](#status).
 
 ## Instructions

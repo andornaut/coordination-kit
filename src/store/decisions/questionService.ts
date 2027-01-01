@@ -38,7 +38,7 @@ export interface AnswerContext extends StoreServiceContext {
 }
 
 export interface QuestionOutput {
-  readonly schema: 2;
+  readonly schema: 3;
   readonly question: QuestionView;
   readonly duplicate: boolean;
 }
@@ -83,7 +83,7 @@ export async function storeQuestionOpen(
   };
   return withStore(context, (store) => ({
     ...openQuestion(store, actor, input),
-    schema: 2,
+    schema: 3,
   }));
 }
 
@@ -146,7 +146,7 @@ export function storeQuestionAnswer(
         own.length === 1
           ? own[0]!.line
           : `- D${n} (${by}, ${at.slice(0, 10)}; answers ${id}): ${text}`,
-      schema: 2,
+      schema: 3,
       wake: await wakeOwner(context, store, result.question.address),
     };
   });
@@ -175,7 +175,7 @@ export async function storeQuestionCancel(
     const result = cancelQuestion(store, actor, id, reason);
     return {
       ...result,
-      schema: 2 as const,
+      schema: 3 as const,
       wake: await wakeOwner(context, store, result.question.address),
     };
   });
@@ -192,7 +192,7 @@ function selection(context: StoreServiceContext, addresses: readonly string[]) {
 export async function storeQuestionList(
   context: StoreServiceContext,
   filter: { readonly addresses: readonly string[]; readonly states?: readonly QuestionState[] },
-): Promise<{ readonly schema: 2; readonly questions: readonly QuestionView[] }> {
+): Promise<{ readonly schema: 3; readonly questions: readonly QuestionView[] }> {
   const selected = selection(context, filter.addresses);
   return withStore(
     context,
@@ -201,7 +201,7 @@ export async function storeQuestionList(
         ...selected,
         ...(filter.states === undefined ? {} : { states: filter.states }),
       }),
-      schema: 2 as const,
+      schema: 3 as const,
     }),
     { existingOnly: true },
   );

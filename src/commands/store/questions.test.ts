@@ -157,7 +157,7 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({
       duplicate: false,
       question: { address: TECH_ADDRESS, id: "q-archies-dog-walks-tech-1", state: "pending" },
-      schema: 2,
+      schema: 3,
     });
     const id = "q-archies-dog-walks-tech-1";
     const refusals = await Promise.all([

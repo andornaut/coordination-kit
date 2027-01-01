@@ -4,7 +4,6 @@ import { MAX_LABEL, MAX_REASON, MAX_TEXT } from "../core/limits.ts";
 
 export const REASONS: Readonly<Record<string, string>> = {
   "approval-invalid": `the approval must be one line of at most ${MAX_LABEL} characters`,
-  "body-encoding-invalid": "the body is not valid UTF-8",
   "body-secret": "the text has the shape of a secret; leave the value out",
   "body-too-large": "the body is over 1 MiB",
   "caller-ambiguous": "the environment has the session variables of two harnesses; unset one",
