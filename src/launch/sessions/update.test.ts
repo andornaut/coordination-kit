@@ -69,7 +69,7 @@ test("Grok is not updated while a window of the kit runs", async (t) => {
     "echo ready; read _",
     "grok",
     "--leader-socket",
-    "/h/leader-kit-10000000.sock",
+    "/h/leader-kit-10000000-mk3x9a1b.sock",
   ];
   const child = spawn(program, args, { stdio: ["pipe", "pipe", "inherit"] });
   await once(child.stdout, "data");

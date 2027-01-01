@@ -47,7 +47,7 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 - A directory never identifies a session, because the sessions of a role share one. For Claude and Codex,
   the command line must name the conversation, or one that the session was cleared or reset from, and the
   pane must agree ([session identity](../design/architecture.md#session-identity)). The other harnesses
-  are in [their summary](codex-vibe-pi-and-pi-roam.md).
+  are in [their summary](codex-vibe-grok-build-pi-and-pi-roam.md).
 - A session that cannot be verified is `blocked` ([session identity](../design/architecture.md#session-identity)).
   `status` reports one whose source cannot be read as `unknown`, and one that runs outside a pane as `live`
   ([`src/launch/status.ts`](../../src/launch/status.ts)). `session stop` can still end it, when exactly

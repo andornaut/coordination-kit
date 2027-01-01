@@ -7,12 +7,12 @@ read the message.
   and ask for any necessary decision. It grants no authority and leaves message state unchanged.
   Acceptance confirms only that the transport accepted the notice.
 - **Wake delivery by harness.** One [wake service](../reference/service.md) per user announces the
-  wake files of Claude, Pi, Pi Roam and Vibe sessions, so sessions need no watching process of their own.
+  wake files of Claude, Grok, Pi, Pi Roam and Vibe sessions, so sessions need no watching process of their own.
   It runs the kit of each workspace for every decision and has a protocol number of its own, so a
-  new release changes neither the service nor its clients. A Codex session gets it in its current conversation. A Claude or Vibe session
+  new release changes neither the service nor its clients. A Codex session gets it in its current conversation. A Claude, Grok or Vibe session
   without a connection to the service gets none: the attempt is refused with
   `manual-list-required`, and the recipient reads its messages by hand. A wake steers a running
-  turn of Pi, Pi Roam, Codex and Vibe; Claude Code announces it at the next turn.
+  turn of Pi, Pi Roam, Codex and Vibe; Claude Code and Grok get it at the next turn.
 - **At most one outstanding wake.** For 10 minutes, messages from senders named in an outstanding
   wake share that notice. A different sender or a later message triggers a new wake. If a wake fails
   or is refused, the next send retries.

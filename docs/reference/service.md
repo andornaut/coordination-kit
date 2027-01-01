@@ -1,6 +1,6 @@
 # Wake service
 
-One service per user delivers notices to Claude, Pi, Pi Roam and Vibe sessions across all workspaces.
+One service per user delivers notices to Claude, Grok, Pi, Pi Roam and Vibe sessions across all workspaces.
 If it stops, commands still work and messages stay in the store. Pending wakes resume when the service
 returns. Codex uses its own app server.
 
@@ -19,12 +19,13 @@ runs the command when there may be something to announce and passes on what it p
 - one service serves workspaces with different releases of the kit;
 - a change to messages, sessions or stores does not touch the service.
 
-| Client                                                                               | Connections                        |
-| ------------------------------------------------------------------------------------ | ---------------------------------- |
-| `dist/connect.js`, the [connector](messages.md#claude-connector) of a Claude session | One                                |
-| The [Pi extension](messages.md#pi-and-pi-roam), in the Pi process                    | One for the current session        |
-| The [Pi Roam plugin](messages.md#pi-and-pi-roam), in the Pi Roam server              | One for each session               |
-| `dist/vibe.js`, the [relay](messages.md#vibe-relay) of a Vibe session                | One while its conversation is open |
+| Client                                                                               | Connections                                    |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `dist/connect.js`, the [connector](messages.md#claude-connector) of a Claude session | One                                            |
+| The [Pi extension](messages.md#pi-and-pi-roam), in the Pi process                    | One for the current session                    |
+| The [Pi Roam plugin](messages.md#pi-and-pi-roam), in the Pi Roam server              | One for each session                           |
+| `dist/vibe.js`, the [relay](messages.md#vibe-relay) of a Vibe session                | One while its conversation is open             |
+| `dist/grok.js`, the [companion](messages.md#grok-companion) of a Grok session        | One while its window has one conversation open |
 
 ## Compatibility
 

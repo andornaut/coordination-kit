@@ -9,7 +9,7 @@
 | `schema`, `revision`, `updatedAt` | `3`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                                                       |
 | `sessions[]`                      | In joining order, except that a role's lead comes first among the sessions of its role: `name`, `address`, `harness`, `conversation`, `joinedAt`, and optional `clearedFrom` and `codexResetFrom`. |
 
-- `harness` is `claude`, `codex`, `pi`, `pi-roam` or `vibe`, and `conversation` a canonical UUID. No two
+- `harness` is `claude`, `codex`, `grok`, `pi`, `pi-roam` or `vibe`, and `conversation` a canonical UUID. No two
   sessions share a name, a harness and conversation, or an address and harness.
 - `address` is `PROJECT` for a project with one role and `PROJECT/ROLE` otherwise, plus `/task-N` for a
   [one-off task](commands.md#one-off-tasks) of the role or `/WORK_ID` for the
@@ -29,7 +29,7 @@
 ## Clear chain
 
 `clearedFrom` keeps up to 16 distinct predecessor conversation IDs (canonical UUIDs), oldest first.
-It retains the newest 16 after a verified Claude `/clear`, a Vibe `/clear` or a Pi `/new` in the same process.
+It retains the newest 16 after a verified Claude `/clear`, a Vibe `/clear`, a Grok `/new` or `/fork` or a Pi `/new` in the same process.
 Claude keeps its launch ID after `/clear`. A connection belongs to the session if its launch ID matches
 the current conversation or an entry in this list.
 

@@ -1,4 +1,5 @@
 // How Grok Build starts with the kit's companion (src/grok.ts) beside it, which gives it its wakes.
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { grokHome } from "../../adapters/grok/session.ts";
@@ -17,15 +18,24 @@ config=$("$node" "$kit" config "$models") && export GROK_CONFIG="$config"
 exec "$@"`;
 
 /**
- * The socket of the leader that the window of CONVERSATION shares with the second windows of its wakes
- * alone. The name is short, because the path of a socket has at most about 100 characters.
+ * The socket of the leader that the next window of CONVERSATION shares with the second windows of its wakes
+ * alone. Each launch has another one: a leader outlives its last window by about 11 seconds and keeps the
+ * model of its start, so a new window with another model would run without it. The name is short, because the
+ * path of a socket has at most about 100 characters.
  */
 function leaderSocket(env: Env, conversation: string): string {
   const home = grokHome(env);
   if (home === null) {
     throw new Error("Grok needs an absolute HOME or GROK_HOME");
   }
-  return join(home, `leader-kit-${conversation.slice(0, 8)}.sock`);
+  const own = `leader-kit-${conversation.slice(0, 8)}-`;
+  // A leader leaves its lock files.
+  for (const name of existsSync(home) ? readdirSync(home) : []) {
+    if (name.startsWith(own)) {
+      rmSync(join(home, name), { force: true });
+    }
+  }
+  return join(home, `${own}${Date.now().toString(36)}.sock`);
 }
 
 /**
@@ -52,4 +62,4 @@ export function grokLaunch(
 
 /** Whether the command line ARGV is of a Grok window that the kit opened. */
 export const ofKit = (argv: readonly string[]): boolean =>
-  argv.some((word) => /\/leader-kit-[0-9a-f]{8}\.sock$/u.test(word));
+  argv.some((word) => /\/leader-kit-[0-9a-f]{8}-[0-9a-z]+\.sock$/u.test(word));

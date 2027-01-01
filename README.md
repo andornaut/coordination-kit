@@ -34,7 +34,7 @@ Tell your agent what you want, or use the Bash examples to run the commands your
 ## Get started
 
 You need Node 26.15.1 or later, Git, tmux, `flock` on Linux and an agent harness. Coordination Kit runs Claude Code,
-Codex, Vibe and Pi sessions in tmux and Pi Roam sessions on a server.
+Codex, Grok Build, Vibe and Pi sessions in tmux and Pi Roam sessions on a server.
 
 Open an agent in your project and tell it:
 
@@ -53,10 +53,10 @@ npx --no-install coordination-kit session start --harness claude
 ```
 
 `init` creates a workspace with this repository as its first project. `session start` prints how to open
-the Claude session. To use another harness, replace `claude` with `codex`, `vibe`, `pi` or
+the Claude session. To use another harness, replace `claude` with `codex`, `grok`, `vibe`, `pi` or
 [`pi-roam`](docs/guides/run-sessions.md#set-up-pi-roam).
 
-For new message notices in Claude, Pi, Pi Roam and Vibe, [run the wake service](docs/guides/getting-started.md#run-the-wake-service)
+For new message notices in Claude, Grok Build, Pi, Pi Roam and Vibe, [run the wake service](docs/guides/getting-started.md#run-the-wake-service)
 once per user across all workspaces. Codex receives notices directly.
 
 Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
@@ -68,20 +68,21 @@ Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-l
 
 Every harness below can start, stop and resume sessions, exchange messages and take work items. They differ in this:
 
-| Harness     | New messages wake it | One-off sessions | Runs `work review` | Limitations                                                         |
-| ----------- | -------------------- | ---------------- | ------------------ | ------------------------------------------------------------------- |
-| Claude Code | Yes                  | Yes              | Yes                | A finished one-off session stays in the app's list                  |
-| Codex       | Yes                  | Yes              | Yes                | The lead of an archived session passes on only at its next stop     |
-| Pi Roam     | Yes                  | Yes              | Yes                | Needs the [plugin](#use-it-with-pi-and-pi-roam); you update Pi Roam |
-| Pi          | Yes                  | Yes              | No                 | Always runs without permission prompts                              |
-| Vibe        | Yes                  | Yes              | No                 | Only for sessions that `session start` opened                       |
+| Harness     | New messages wake it | One-off sessions | Runs `work review` | Limitations                                                                           |
+| ----------- | -------------------- | ---------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| Claude Code | Yes                  | Yes              | Yes                | A finished one-off session stays in the app's list                                    |
+| Codex       | Yes                  | Yes              | Yes                | The lead of an archived session passes on only at its next stop                       |
+| Pi Roam     | Yes                  | Yes              | Yes                | Needs the [plugin](#use-it-with-pi-and-pi-roam); you update Pi Roam                   |
+| Pi          | Yes                  | Yes              | No                 | Always runs without permission prompts                                                |
+| Vibe        | Yes                  | Yes              | No                 | Only for sessions that `session start` opened                                         |
+| Grok Build  | Yes, see below       | Yes              | No                 | Wakes only for sessions that `session start` opened; `/new` ends them until a restart |
 
 [Differences between the harnesses](docs/reference/commands.md#differences-between-the-harnesses) has the details
-and the reasons. Planned:
+and the reasons.
 
-- [Support for Grok Build](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0338.md), formerly the
-  Cursor CLI. It will not run `work review`, because it
-  returns no structured answers through a Cursor sign-in.
+[Grok Build](docs/guides/run-sessions.md#grok-build) was the Cursor CLI until November 2026. Its wakes are tested on Linux with a stand-in for
+the model, and not yet with a real one. macOS is untested. It cannot run `work review`, because it returns no
+structured answers through a Cursor sign-in.
 
 ## Use it with Pi and Pi Roam
 
@@ -139,7 +140,7 @@ For a team with a protected default branch,
   ([state](docs/reference/configuration.md#state)).
 - Keep credentials out of messages, work reasons and references. The kit rejects some
   [common secret formats](docs/reference/store.md#message-lifecycle).
-- Claude, Codex and Vibe sessions run in automatic permission mode by default. `bypass` turns their
+- Claude, Codex, Grok Build and Vibe sessions run in automatic permission mode by default. `bypass` turns their
   prompts off. Pi and Pi Roam always run in `bypass` and have no permission prompts
   ([permission mode](docs/reference/configuration.md#permission-mode)).
 

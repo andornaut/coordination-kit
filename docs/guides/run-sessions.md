@@ -63,7 +63,7 @@ and `Ctrl-b d` leaves tmux while the agents keep running.
 - **An old title in the Claude app.** A session gets its new title when it is launched again. Until then, run
   `/rename NAME` in the session.
 - **A root whose `origin` URL has a path segment named `.git`.** Claude Remote Control refuses it. Set another URL.
-- **A Vibe session without wakes.** `status` reports `session-not-connected`. If the window shows another conversation,
+- **A Grok or Vibe session without wakes.** `status` reports `session-not-connected`. If the window shows another conversation,
   go back to the session's own. Otherwise run the restart that it names.
 
 ## Codex conversations
@@ -102,6 +102,25 @@ conversation.
 A restart or a stop followed by a start normally resumes the new conversation. Two consecutive `/clear`
 commands without a turn between them leave an empty conversation. If you used `/resume` to switch
 conversations, restarting returns you to the registered one.
+
+## Grok Build
+
+Install [Grok Build](https://docs.x.ai/build/overview), until November 2026 the Cursor CLI (tested with version 2.0.31 on
+Linux), and sign in with `grok login`. The old `cursor-agent` command is not supported.
+
+Open Grok with `session start ADDRESS --harness grok`. The kit then wakes it for new messages through a
+[companion](../reference/messages.md#grok-companion). A Grok that you opened yourself can run
+`coordination-kit session join ADDRESS`, but no message wakes it until you exit it and run `session start`. The wakes
+are tested with a stand-in for the model, and not yet with a real one. macOS is untested.
+
+- **After `/new`** the first kit command of the new conversation moves the session to it. Grok keeps the earlier conversation open in
+  the window, so wakes end until `coordination-kit session restart ADDRESS --harness grok`. After `/fork` they go on.
+- **Model and effort.** A choice in the window that Grok saves for all sessions can end the wakes until a restart. Set
+  [`harnesses.grok`](../reference/configuration.md#model-and-effort) instead.
+- **Title.** Grok takes no title at launch. Use `/rename NAME` in the window.
+- **Reviews.** `work review` cannot run on Grok. Choose [another harness](../reference/configuration.md#review).
+- **Stopping.** `session stop` waits while the window shows a question or a draft. Each session takes a background process
+  of Grok that ends about 11 seconds after the window.
 
 ## Pi
 

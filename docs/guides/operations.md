@@ -127,7 +127,7 @@ of its own. The old folder stays and becomes an ordinary project when it was one
 
 6. In the new folder, run `check` and `session start`. With several projects the tmux sessions follow
    [the name of the workspace](../reference/configuration.md#the-name-of-the-workspace), such as `claude-NEW`, and a window
-   that is still open under an old name moves there. With one project they stay `claude`, `codex`, `vibe` and `pi`.
+   that is still open under an old name moves there. With one project they stay `claude`, `codex`, `grok`, `vibe` and `pi`.
 
 The Pi Roam project of the workspace moves along when the server runs with a plugin that fits the kit. Otherwise a warning
 says what to change on the server's page.

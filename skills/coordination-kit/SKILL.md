@@ -1,6 +1,6 @@
 ---
 name: coordination-kit
-description: Use Coordination Kit to exchange messages and share work between local Claude Code, Codex, Vibe, Pi and Pi Roam sessions. Use when the user wants to contact an agent, project, role or workspace, assign a one-off task in another harness, check activity, or start, stop, restart or move sessions. Also use to set up or upgrade the kit, add projects, roles or harnesses, or move a project between workspaces.
+description: Use Coordination Kit to exchange messages and share work between local Claude Code, Codex, Grok Build, Vibe, Pi and Pi Roam sessions. Use when the user wants to contact an agent, project, role or workspace, assign a one-off task in another harness, check activity, or start, stop, restart or move sessions. Also use to set up or upgrade the kit, add projects, roles or harnesses, or move a project between workspaces.
 ---
 
 # Coordination Kit

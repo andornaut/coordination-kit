@@ -56,24 +56,24 @@ Migrations use one-off scripts during planned downtime. There is no `migrate` co
 
 ## Vocabulary
 
-| Concept                                          | Term               |
-| ------------------------------------------------ | ------------------ |
-| Directory holding `coordination-kit.json`        | root               |
-| A repository, or a part of one, in the workspace | project            |
-| `PROJECT` or `PROJECT/ROLE`                      | address            |
-| What sessions of a project are responsible for   | role               |
-| One harness conversation                         | conversation       |
-| A registered conversation, at one address        | session            |
-| A stored message                                 | message            |
-| Recording a message's delivery                   | take (`taken`)     |
-| A wake a guard withholds                         | refused            |
-| The user's process that announces wakes          | wake service       |
-| What Claude Code starts to reach it              | connector          |
-| `claude`, `codex`, `pi`, `pi-roam` or `vibe`     | harness            |
-| The root's delivery process                      | runner             |
-| One authorized delivery                          | delivery (`--key`) |
-| Tracked unit of work                             | work item          |
-| What replaces old closed work files, by topic    | summary            |
-| Failing validation result                        | problems           |
-| Non-failing note                                 | warnings           |
-| Record reference                                 | `KIND:ID`          |
+| Concept                                              | Term               |
+| ---------------------------------------------------- | ------------------ |
+| Directory holding `coordination-kit.json`            | root               |
+| A repository, or a part of one, in the workspace     | project            |
+| `PROJECT` or `PROJECT/ROLE`                          | address            |
+| What sessions of a project are responsible for       | role               |
+| One harness conversation                             | conversation       |
+| A registered conversation, at one address            | session            |
+| A stored message                                     | message            |
+| Recording a message's delivery                       | take (`taken`)     |
+| A wake a guard withholds                             | refused            |
+| The user's process that announces wakes              | wake service       |
+| What Claude Code starts to reach it                  | connector          |
+| `claude`, `codex`, `grok`, `pi`, `pi-roam` or `vibe` | harness            |
+| The root's delivery process                          | runner             |
+| One authorized delivery                              | delivery (`--key`) |
+| Tracked unit of work                                 | work item          |
+| What replaces old closed work files, by topic        | summary            |
+| Failing validation result                            | problems           |
+| Non-failing note                                     | warnings           |
+| Record reference                                     | `KIND:ID`          |

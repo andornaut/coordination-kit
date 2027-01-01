@@ -1,6 +1,6 @@
 # Architecture
 
-Coordination Kit tracks agent sessions, requests and outcomes. Claude Code, Codex, Vibe and Pi run
+Coordination Kit tracks agent sessions, requests and outcomes. Claude Code, Codex, Grok Build, Vibe and Pi run
 in tmux. Pi Roam runs on a server. Projects use Git and can add
 [Delivery Kit](https://github.com/andornaut/delivery-kit) to manage pushes and deployments.
 
@@ -12,7 +12,7 @@ in tmux. Pi Roam runs on a server. Projects use Git and can add
 | Project   | A directory inside a Git checkout, with its own work files: a repository, or a part of one. One, by default that at `.`, is the [coordinator](../reference/configuration.md#coordinator), whose sessions administer the workspace. | [coordination](coordination.md)                            |
 | Role      | What sessions of a project are responsible for, such as `build` or `review`, with its own messages, work items and instructions. A project has one default role without a name, or several named ones.                             | [coordination](coordination.md)                            |
 | Address   | `PROJECT` or `PROJECT/ROLE`: where a session works and where a message goes. A one-off session adds `/task-N` or `/WORK_ID`. Unique among the user's workspaces on a machine.                                                      | [addresses](../reference/commands.md#addresses)            |
-| Session   | One conversation of one harness: Claude, Codex, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                                                            | [registry](registry.md)                                    |
+| Session   | One conversation of one harness: Claude, Codex, Grok, Pi, Pi Roam or Vibe. It works at one address, which has at most one session per harness. A plain shell is the operator.                                                      | [registry](registry.md)                                    |
 | Lead      | Gets its address's messages: the first to join, unless `session lead` or `session start --lead` chose another harness. Item messages go to the item's assignee instead.                                                            | [registry](registry.md)                                    |
 | Registry  | The sessions of each address, each a harness and a conversation.                                                                                                                                                                   | [registry](registry.md)                                    |
 | Store     | The append-only journal, outside Git, of messages, questions, decisions, sessions and work transitions.                                                                                                                            | [messages](messages.md), [work protocol](work-protocol.md) |
@@ -72,7 +72,7 @@ commands/      options, parsing and output of each command
 status/ work/  the status report; work verbs, summaries and Git sync
 store/         the journal, its projections, messages, questions, wakes
 launch/        tmux, processes, trust, startup instructions, groups, the runner
-adapters/      Claude, Codex, Vibe and forge transports, wake files
+adapters/      Claude, Codex, Grok, Vibe and forge transports, wake files
 workfiles/     the work-file convention and its checks
 registry/      sessions, locked updates, resolution
 service/       the wake service, which knows no sessions or messages
@@ -112,7 +112,7 @@ The session's title is the [base](../reference/commands.md#sessions) of its role
 window in the [tmux session](../reference/configuration.md#launch) of its harness, the Claude launch and Remote
 Control title, the Codex thread name, and the Pi and Pi Roam session name. Sessions of a role share it, each in its
 harness's tmux session or Pi Roam server. `session start` corrects the window, Codex and Pi Roam titles of running
-sessions too. Claude and Pi take theirs only at a launch. Vibe's conversation gets it when it is created.
+sessions too. Claude and Pi take theirs only at a launch. Vibe's conversation gets it when it is created, and Grok's none.
 
 Pi overwrites its command line, so the kit's extension records the conversation, process and directory. That names the
 session's frontend in a pane without markers too, as in a Pi that the user opened and that joined. After
@@ -128,18 +128,19 @@ the session's startup instructions into the new conversation and, in the backgro
 `/new`, the Pi extension moves the session and gives the new one the name of the earlier one. Vibe passes the
 environment of its launch to its shell also after `/clear`, so the session keeps the ID there while it runs. Vibe
 notes the new conversation as `cleared_into` in the saved `meta.json` of the earlier one, and the next launch follows
-that. No command of Vibe prints it. A Codex reset is observed by a hook on the pane's
+that. No command of Vibe prints it. After `/new` or `/fork` in Grok, the first command of the new conversation
+moves the session, when Grok lists that conversation for the process that was launched with the earlier one. A Codex reset is observed by a hook on the pane's
 title, which runs [`session observe`](../reference/commands.md#session-observe): an unnamed new thread shows its
 full UUID there, because launches request `tui.terminal_title=["thread-title","thread-id"]`.
 
-Claude, Vibe and Pi take a fresh ID on the command line, so a new session is registered before its launch. For
+Claude, Grok, Vibe and Pi take a fresh ID on the command line, so a new session is registered before its launch. For
 Codex the kit creates the thread through the control socket without a model turn, once the directories are
 trusted. It calls `thread/start`, then `thread/name/set`, because Codex saves only a thread that has content,
 and then a `thread/read` of its turns, which fails while it is not saved.
 
 ### Directory trust
 
-Claude, Codex, Pi and Vibe ask the user before they work in a new directory. The kit passes on a yes that the user gave,
+Claude, Codex, Grok, Pi and Vibe ask the user before they work in a new directory. The kit passes on a yes that the user gave,
 at the terminal, with `--trust PATH` or in advance with [`trustedParents`](../reference/configuration.md#user-configuration),
 and never answers without one. It covers the harnesses of that start and
 exactly the named directories, or those below a trusted parent, by real path, with the skills and plugins in them.
@@ -154,6 +155,7 @@ exactly the named directories, or those below a trusted parent, by real path, wi
   records are not read, so the question names every directory of the selected Claude sessions.
 - **Vibe** asks in its pane, in one of two dialogs. The kit answers neither. With the user's yes it launches Vibe with
   `--trust`, which Vibe does not save.
+- **Grok** asks in its pane. The kit does not answer, and launches it with `--trust` after the user's yes.
 
 **Decision:** an agent can pass `--trust`, because the user often answers in the agent's conversation and not at a
 terminal. The kit cannot verify that the agent asked. The message of `directory-not-trusted` tells it to.
@@ -180,12 +182,12 @@ waits.
 
 ### Session groups
 
-| Harness     | Group in its app                                                       | Correction                                                                        |
-| ----------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Claude      | The Git repository of the directory where it registered Remote Control | Disconnect and reconnect Remote Control in the root's repository                  |
-| Codex       | The conversation's native directory                                    | Set the directory through the control socket while no turn runs, and read it back |
-| Pi Roam     | The Pi Roam project that has it. New sessions of a workspace share one | None: the user may move a session                                                 |
-| Pi and Vibe | None                                                                   | None                                                                              |
+| Harness           | Group in its app                                                       | Correction                                                                        |
+| ----------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude            | The Git repository of the directory where it registered Remote Control | Disconnect and reconnect Remote Control in the root's repository                  |
+| Codex             | The conversation's native directory                                    | Set the directory through the control socket while no turn runs, and read it back |
+| Pi Roam           | The Pi Roam project that has it. New sessions of a workspace share one | None: the user may move a session                                                 |
+| Grok, Pi and Vibe | None                                                                   | None                                                                              |
 
 Claude shows a registration only in its pane, and a resumed conversation reattaches to its earlier one,
 wherever that was made. So the kit records each registration that it sees created, with the directory and the
@@ -284,6 +286,12 @@ wakes wait while the session is in one of them.
 Vibe has no command or hook that starts a turn in an idle session. So the kit launches it with a
 [relay](../reference/messages.md#vibe-relay) before its app server, through the launcher function of the installed Vibe,
 which is internal to it. When that fails, the launch runs plain Vibe, so an update of Vibe can end the wakes but not the start.
+
+Grok has none either, and no place for a relay. So a [companion](../reference/messages.md#grok-companion) beside it opens a
+second window on the same conversation with the notice as its launch argument.
+
+**Decision:** the kit presses no key in Grok and ends the second window only with SIGKILL. A key could answer a
+question that opens at that moment, and any other end cancels an open question of the user.
 
 `session stop --all` pauses wakes, unless a busy session keeps it from ending any, and a `session start` that verifies every selected session resumes them. One
 that leaves a session or the runner blocked keeps the pause and reports `wakes-not-resumed`.

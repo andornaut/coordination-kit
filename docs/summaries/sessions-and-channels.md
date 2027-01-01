@@ -44,7 +44,7 @@ announces wakes, and `status` diagnoses sessions. A session's wake file is
 - `--hold-in DIR` holds wakes while the Claude process works in DIR, for sessions that start outside their project
   folder (ck-0278 D12).
 - One process serves a session. Another one for the same session waits while the first lives (ck-0251).
-- `status` reports whether each session runs, and warns when the conversation of a Claude, Codex or Vibe session is
+- `status` reports whether each session runs, and warns when the conversation of a Claude, Codex, Grok or Vibe session is
   missing (ck-0251). A Codex
   control socket that exists but does not answer makes it exit 1, and a missing one is a warning.
 

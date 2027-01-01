@@ -675,15 +675,29 @@ test("Grok starts behind the companion of the kit, and resumes with the settings
   ]) {
     assert.ok(all.includes(setting), setting);
   }
-  const leader = join(root, "home", ".grok", `leader-kit-${conversation.slice(0, 8)}.sock`);
-  const begin = ["grok", "--leader", "--leader-socket", leader];
+  const home = join(root, "home", ".grok");
+  const own = `leader-kit-${conversation.slice(0, 8)}-`;
   const at = all.lastIndexOf("grok");
-  assert.deepEqual(all.slice(at, at + 6), [...begin, "--session-id", conversation]);
+  /** The socket of the last launch, whose command goes on with OPTION. */
+  const socketWith = (option: string) => {
+    const [name, leader, flag, socket, ...rest] = words().slice(at, at + 6);
+    assert.deepEqual([name, leader, flag], ["grok", "--leader", "--leader-socket"]);
+    assert.deepEqual(rest, [option, conversation]);
+    assert.ok(socket!.startsWith(join(home, own)), socket);
+    return socket!;
+  };
+  const first = socketWith("--session-id");
   assert.match(all[all.indexOf("--rules") + 1]!, /first run `.* session join`/);
   assert.ok(!all.includes("--trust"));
 
+  // The leader of the last launch can still run with the model of that one, and leaves its lock file.
+  mkdirSync(home, { recursive: true });
+  for (const file of [`${first}.lock`, join(home, "leader.sock.lock")]) {
+    writeFileSync(file, "");
+  }
   assert.equal((await run(restart, ...GROK)).code, 0);
-  assert.deepEqual(words().slice(at, at + 6), [...begin, "--resume", conversation]);
+  assert.notEqual(socketWith("--resume"), first);
+  assert.deepEqual(readdirSync(home), ["leader.sock.lock"]);
 });
 
 test("Grok's question whether to trust the folder is left to the user", async (t) => {

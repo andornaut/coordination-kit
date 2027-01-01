@@ -231,7 +231,7 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 
 | Key                              | Default           | Meaning                                                                                                            |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex and Vibe: `auto` or `bypass`.                             |
+| `mode`                           | `auto`            | The [permission mode](#permission-mode) of Claude, Codex, Grok Build and Vibe: `auto` or `bypass`.                 |
 | `harnesses.HARNESS.model`        | The harness's own | The [model](#model-and-effort) of the sessions that `session start` creates on that harness.                       |
 | `harnesses.HARNESS.effort`       | The harness's own | The reasoning [effort](#model-and-effort): `low`, `medium`, `high`, `xhigh` or `max`.                              |
 | `harnesses.claude.remoteControl` | `false`           | `true` launches Claude with `--remote-control NAME`. `false` also overrides Claude's own `remoteControlAtStartup`. |
@@ -239,7 +239,7 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 | `delivery.managed`               | `false`           | `true` when `session start` and `session stop --all` also run the delivery runner.                                 |
 | `delivery.notify`                | `[]`              | Distinct addresses that also get the runner's reports.                                                             |
 
-- The tmux sessions of a workspace of one project are `claude`, `codex`, `vibe` and `pi`. With several projects they get
+- The tmux sessions of a workspace of one project are `claude`, `codex`, `grok`, `vibe` and `pi`. With several projects they get
   [the name of the workspace](#the-name-of-the-workspace), such as `claude-NAME`. Workspaces with the same names share the
   tmux sessions, and each command touches only the windows of its own workspace.
 - `session start` and `session restart` move the window of a session that is in another tmux session, as after a move of
@@ -249,10 +249,10 @@ workspace does with [Delivery Kit](../guides/delivery.md). The key and each key 
 
 ### Permission mode
 
-| Mode     | Claude                           | Codex                                        | Vibe                              |
-| -------- | -------------------------------- | -------------------------------------------- | --------------------------------- |
-| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           | `--approval-policy smart-approve` |
-| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--approval-policy auto-approve`  |
+| Mode     | Claude                           | Codex                                        | Grok Build                            | Vibe                              |
+| -------- | -------------------------------- | -------------------------------------------- | ------------------------------------- | --------------------------------- |
+| `auto`   | `--permission-mode auto`         | `--approve-for-me`                           | `--permission-mode auto`              | `--approval-policy smart-approve` |
+| `bypass` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--permission-mode bypassPermissions` | `--approval-policy auto-approve`  |
 
 `auto` routes permission requests through the harness's automatic review, and Codex keeps its
 workspace-write sandbox. `bypass` disables the prompts, and for Codex also the sandbox, so the session runs
@@ -271,7 +271,7 @@ in `bypass`.
 ```
 
 `harnesses.HARNESS.model` is a nonempty line, and `harnesses.HARNESS.effort` is `low`, `medium`, `high`, `xhigh` or
-`max`, for each of `claude`, `codex`, `pi`, `pi-roam` and `vibe`. Each works without the other. Without a key the harness
+`max`, for each of `claude`, `codex`, `grok`, `pi`, `pi-roam` and `vibe`. Each works without the other. Without a key the harness
 uses its own default.
 
 [`session start --model MODEL --effort LEVEL`](commands.md#session-start) replaces them for the sessions that it creates.
@@ -288,6 +288,7 @@ conversation and are not kept. A failure is a warning in the pane. Claude keeps 
 | --------- | --------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
 | `claude`  | An alias or a model name                            | `--model`                            | `--effort`, at every launch                         |
 | `codex`   | A model name                                        | `model` of the new thread, `--model` | `model_reasoning_effort` of the new thread and `-c` |
+| `grok`    | A model ID of Grok Build                            | `models.default` in `GROK_CONFIG`    | `models.default_reasoning_effort` in `GROK_CONFIG`  |
 | `pi`      | A pattern or `PROVIDER/MODEL`, optionally `:LEVEL`  | `--model`                            | `--thinking`, which wins over `:LEVEL` of the model |
 | `pi-roam` | `MODEL`, or `PROVIDER/MODEL` with several providers | `model` of the plugin's `create`     | `thinking` of the plugin's `create`                 |
 | `vibe`    | An alias from Vibe's configuration                  | `--model`                            | `--thinking`                                        |
@@ -300,6 +301,10 @@ error in the session at its first turn.
   default. A live session with another effort is no problem to `status`. A level that the model does not support runs as
   the highest supported one below it. `CLAUDE_CODE_EFFORT_LEVEL` in Claude's environment
   [overrides the setting](https://code.claude.com/docs/en/model-config#adjust-effort-level).
+- **Grok Build.** `GROK_CONFIG` is Grok's variable for settings that go before `~/.grok/config.toml`. The kit adds both
+  keys to the one in your environment. A key that is not set keeps the value of your `GROK_CONFIG`, else that of
+  `config.toml`. Grok's options `--model` and `--effort` would change `config.toml`. When you set `GROK_CONFIG_PATH`
+  and no `GROK_CONFIG`, the kit adds nothing, and your file decides.
 - **Pi Roam.** `PROVIDER` is the provider's name on the server's page. `effort` without `model` applies to the server's
   default model. Without `effort` the model runs at the thinking level of the Session defaults, else `medium`.
 - **Session defaults of the Pi Roam project.** Each `session start`, `session restart` and `session join` of
@@ -349,13 +354,14 @@ machines or people that use the same workspace.
 
 `autoUpdate`, by default `true`, updates a harness before `session start` and `session restart` launch its sessions:
 
-| Harness   | Command                        | Not updated                                                          |
-| --------- | ------------------------------ | -------------------------------------------------------------------- |
-| `claude`  | `claude update`                |                                                                      |
-| `codex`   | `codex update`                 | While a conversation runs a turn, because its app server can restart |
-| `pi`      | `pi update --self`             |                                                                      |
-| `vibe`    | `uv tool upgrade mistral-vibe` |                                                                      |
-| `pi-roam` | None                           | Always: a restart of its server interrupts every session             |
+| Harness   | Command                        | Not updated                                                            |
+| --------- | ------------------------------ | ---------------------------------------------------------------------- |
+| `claude`  | `claude update`                |                                                                        |
+| `codex`   | `codex update`                 | While a conversation runs a turn, because its app server can restart   |
+| `grok`    | `grok update`                  | While a Grok that the kit started runs, because its leader can restart |
+| `pi`      | `pi update --self`             |                                                                        |
+| `vibe`    | `uv tool upgrade mistral-vibe` |                                                                        |
+| `pi-roam` | None                           | Always: a restart of its server interrupts every session               |
 
 A failed update, as without a network, is the warning `harness-not-updated`, and the installed version starts. So is one
 that takes more than 5 minutes, which is ended with every process that it started. A command that launches nothing or is refused updates nothing.

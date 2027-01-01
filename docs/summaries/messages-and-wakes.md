@@ -7,8 +7,8 @@ read-when: You change sending, reading, closing or how unread messages wake a re
 
 `msg send`, `msg list`, `msg show`, `msg close` and `msg history` form the one message path. A send
 stores the message first, then attempts a guarded wake unless it has `--fyi`. Recipients pull their messages. Each harness
-has one wake adapter: a wake file for Claude, Pi, Pi Roam and Vibe, which the wake service
-announces, and the control socket for Codex. A Claude or Vibe session without a connection to the service reads
+has one wake adapter: a wake file for Claude, Grok, Pi, Pi Roam and Vibe, which the wake service
+announces, and the control socket for Codex. A Claude, Grok or Vibe session without a connection to the service reads
 its messages by hand.
 
 ## Decisions

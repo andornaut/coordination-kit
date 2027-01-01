@@ -422,7 +422,7 @@ test("Grok gets a leader of its own, the rules, its mode, and no model or effort
     conversation: id(1),
     cwd: root,
     effort: "high",
-    leader: "/home/u/.grok/leader-kit-10000000.sock",
+    leader: "/home/u/.grok/leader-kit-10000000-mk3x9a1b.sock",
     model: "grok-4",
     rules: "first",
   };

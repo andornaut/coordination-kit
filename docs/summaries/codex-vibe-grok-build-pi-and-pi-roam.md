@@ -1,12 +1,12 @@
 ---
-title: Codex, Vibe, Pi and Pi Roam
+title: Codex, Vibe, Grok Build, Pi and Pi Roam
 read-when: You change what is specific to a harness other than Claude, or add a harness
 ---
 
 ## Current state
 
 Each harness is started, verified, instructed, named, grouped, woken and stopped as far as it allows.
-Codex, Vibe and Pi run in tmux. Pi Roam runs its sessions in a background server, without tmux. Pi and Pi Roam are two harnesses, because they share no process or
+Codex, Vibe, Grok Build and Pi run in tmux. Pi Roam runs its sessions in a background server, without tmux. Pi and Pi Roam are two harnesses, because they share no process or
 plugin API (wk-0022). Session groups are in
 [session groups and working directories](session-groups-and-working-directories.md).
 
@@ -41,6 +41,18 @@ plugin API (wk-0022). Session groups are in
   [Vibe relay](../reference/messages.md#vibe-relay)).
 - The relay reads only what it needs to know which conversation is open. It logs nothing, because sign-in data passes through it (ck-0341).
 
+### Grok Build
+
+- A companion beside Grok delivers each wake through a second, unseen window on the same leader, with the notice as its
+  launch argument. The kit presses no key in Grok, because a key could answer a question that opens at that moment (ck-0338,
+  [Grok companion](../reference/messages.md#grok-companion)).
+- The second window ends by SIGKILL alone, and the companion never touches the user's tmux server. Any other end cancels an
+  open question and runs the user's hooks (ck-0338).
+- Model and effort go into `GROK_CONFIG`, because Grok's options change the user's defaults, and a change of
+  those keeps the second window off the leader (ck-0338).
+- `work review` does not run on it: with a Cursor sign-in, Grok refuses structured answers. The xAI API key
+  that allows them is not supported (ck-0338).
+
 ### Pi
 
 - The kit chooses the session ID and name of Pi at the launch (wk-0022).
@@ -71,6 +83,9 @@ plugin API (wk-0022). Session groups are in
   creating, resuming, grouping and interrupting Codex conversations fail.
 - The launcher function and the protocol of Vibe's app server are internal to Vibe, so an update of Vibe can end its wakes.
   `status` then reports `session-not-connected` (ck-0341).
+- The leader and `active_sessions.json` of Grok can change with a release. Without the expected rows nothing is sent, and
+  `status` reports `session-not-connected` (ck-0338).
+- The wakes of Grok are untested with a real model, and Grok is untested on macOS (ck-0338).
 - Vibe was tested only offline, with a stand-in for the model (wk-0012, ck-0341). The live test of several sessions in a
   role left out Vibe and the turns of Codex (wk-0020).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`

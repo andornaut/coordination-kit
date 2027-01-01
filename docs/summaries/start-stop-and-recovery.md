@@ -35,7 +35,7 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 - For Claude, Codex and Pi, `session start` trusts no directory without the user's yes. At a terminal it
   asks. An agent gets the directory and the command with `--trust PATH`, to run once the user agrees (wk-0020).
   The kit cannot verify that the agent asked. The user can agree in advance to all directories below a folder with `trustedParents`;
-  Pi Roam asks nothing (ck-0297). Vibe asks in its window, which the kit reports and does not answer (ck-0341).
+  Pi Roam asks nothing (ck-0297). Vibe asks in its window, which the kit reports and does not answer (ck-0341), and so does Grok (ck-0338).
 - [Directory trust](../design/architecture.md#directory-trust) says what the yes covers and when a dialog stays
   for the user.
 
@@ -43,7 +43,7 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
 
 - `session stop`, `session restart` and `session regroup` wait up to 10 minutes for each session to be idle and leave
   one that stays busy alone. Only `--now` interrupts a turn. The user decided this, and that the time is not a setting
-  (ck-0289). Questions and approvals of Vibe are recognised (ck-0341). Dialogs of Pi are not, so a turn that waits at one can be ended
+  (ck-0289). Questions and approvals of Vibe and Grok are recognised (ck-0341, ck-0338). Dialogs of Pi are not, so a turn that waits at one can be ended
   (`paneReason` in [`src/launch/sessions/idle.ts`](../../src/launch/sessions/idle.ts)).
 - `session stop` ends a session in bounded steps: it exits the frontend, and
   sends SIGTERM and then SIGKILL to one that still runs. It needs no model turn, so it works without

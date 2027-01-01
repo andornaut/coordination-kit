@@ -7,7 +7,7 @@ covers: ck-0001 to ck-0168, ck-0172, ck-0181 to ck-0183, ck-0185, ck-0187 to ck-
 Each link says when to read it.
 
 - [CLI, packaging and source structure](cli-packaging-and-source-structure.md): You change commands, configuration, exports, docs, module layout, tests or checks
-- [Codex, Vibe, Pi and Pi Roam](codex-vibe-pi-and-pi-roam.md): You change what is specific to a harness other than Claude, or add a harness
+- [Codex, Vibe, Grok Build, Pi and Pi Roam](codex-vibe-grok-build-pi-and-pi-roam.md): You change what is specific to a harness other than Claude, or add a harness
 - [Kits and delivery runner](kits-and-delivery-runner.md): You change the calls to Delivery Kit, its supported versions or the delivery runner
 - [Messages and wakes](messages-and-wakes.md): You change sending, reading, closing or how unread messages wake a recipient
 - [Session groups and working directories](session-groups-and-working-directories.md): You change where Claude launches, the move to the working directory, `session regroup` or a session's group in its app

@@ -124,8 +124,10 @@ function accompany(pid: number, root: string, argv: readonly string[]): void {
       const { seq, text } = waiting;
       const conversation = shown();
       waiting = undefined;
-      // The next look closes the connection, and the one after it gets the notice again.
-      if (conversation === connection?.conversation && conversation !== undefined) {
+      if (conversation === undefined || conversation !== connection?.conversation) {
+        // The next connection gets the notice again.
+        disconnect();
+      } else {
         tried = seq;
         // eslint-disable-next-line no-await-in-loop
         over = !(await give(conversation, text).catch(() => false));

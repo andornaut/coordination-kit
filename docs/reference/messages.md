@@ -203,7 +203,7 @@ An answer wakes each session of the role that has messages offered to it.
 `msg send` wakes the role. A wake outcome never changes message state. A send with `--harness`
 wakes that session alone; any other wakes each session of the role that has messages offered to
 it, the session that has the item or the lead for the new message; see [wakes](store.md#wakes). A wake for a
-Claude, Pi, Pi Roam or Vibe session writes its [wake file](#wake-files), which the
+Claude, Grok, Pi, Pi Roam or Vibe session writes its [wake file](#wake-files), which the
 [wake service](#announcing-a-wake) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the
 conversation's queue. Both carry the same notice, text format
@@ -218,7 +218,7 @@ Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /s
 ```
 
 A stopped session's messages wait. `session start` and `session restart` wake each session that they start or keep
-for them, and a Claude, Pi, Pi Roam or Vibe session also gets them when it [connects](#announcing-a-wake).
+for them, and a Claude, Grok, Pi, Pi Roam or Vibe session also gets them when it [connects](#announcing-a-wake).
 When the connection of a Pi Roam session ends, as after an archive on its page, the messages wake another running
 session of the role.
 
@@ -238,7 +238,7 @@ latest outcome and reason. As text, the send says when no wake service answered 
 
 ## Wake files
 
-A wake file tells a Claude, Pi, Pi Roam or Vibe session that messages wait, without carrying them. Each session has
+A wake file tells a Claude, Grok, Pi, Pi Roam or Vibe session that messages wait, without carrying them. Each session has
 one, `.coordination-kit/wake/<name>.json` in the [state directory](configuration.md#state), named
 after the session, so the session `dashboard-builder` uses `wake/dashboard-builder.json`.
 
@@ -255,7 +255,7 @@ conversation. [session remove](commands.md#session-remove) removes it.
 
 ## Announcing a wake
 
-Each running Claude, Pi, Pi Roam or Vibe session has a connection to the user's [wake service](service.md). The service runs
+Each running Claude, Grok, Pi, Pi Roam or Vibe session has a connection to the user's [wake service](service.md). The service runs
 [`wake next`](commands.md#wake-next) of the workspace's kit when the connection opens, and when the registry, the
 session's wake file or the [pause](commands.md#wake-pause) changes. A run announces a wake when:
 
@@ -283,7 +283,7 @@ The service announces pending wakes when the client reconnects.
 ### Connection file
 
 A run records who holds the session's connection in `.coordination-kit/wake/<name>.connection.json`. The last run
-of a Pi, Pi Roam or Vibe session, after its client left, removes it; that of a Claude session stays and shows that it stopped. While the recorded process lives, the session [runs](commands.md#sessions),
+of a Grok, Pi, Pi Roam or Vibe session, after its client left, removes it; that of a Claude session stays and shows that it stopped. While the recorded process lives, the session [runs](commands.md#sessions),
 also while the service is stopped.
 
 ```json
@@ -297,7 +297,7 @@ also while the service is stopped.
 }
 ```
 
-`client` is Claude's connector, the Pi process, the Pi Roam server or Vibe's relay, and `id` is the service's name for the connection.
+`client` is Claude's connector, Grok's companion, the Pi process, the Pi Roam server or Vibe's relay, and `id` is the service's name for the connection.
 One process serves a session. A second one, for example after the user resumed an older conversation of the session,
 gets no wakes until the first has ended. A broken file is written again by the next run. After a restart of the service, the same process takes over from its earlier
 connection.
@@ -353,6 +353,30 @@ running turn gets the notice at its next step. A draft stays, and an open questi
 - It writes no log or file. It keeps the code that it started with until the session restarts. It takes 64 to 80 MB of memory.
 
 A Vibe that the user opened has no relay and gets no wakes.
+
+## Grok companion
+
+No hook of Grok Build wakes an idle session. So `session start` runs `dist/grok.js` beside Grok in the same pane. This
+companion holds the connection to the wake service. For each notice it opens a second Grok window on the same
+conversation, unseen, with the notice as its launch argument, and ends it 2 seconds after Grok lists it. Grok queues the
+notice: it starts a turn in an idle session, and else comes after the running turn and any open question. A draft stays. The kit presses no
+key in Grok.
+
+- The window and the second one share a leader, Grok's background process, with a socket of its own for the session:
+  `~/.grok/leader-kit-ID8-START.sock`.
+- The second window runs in a tmux server of its own, named `coordination-kit-grok-PID-N`, and not in yours. It ends itself after 30
+  seconds when the companion cannot.
+- The companion is connected only while the window has exactly one conversation open, as `~/.grok/active_sessions.json`
+  says. After `/new` the window has two, so no message wakes it until `session restart`. After `/fork` the
+  companion follows to the new one.
+- When Grok does not list the second window within 10 seconds, as when another model or effort was chosen for all
+  sessions, the notice was not sent and the wakes of that window end until `session restart`.
+- It reads `active_sessions.json` and writes no log or file. It ends with the window, and keeps the code that it
+  started with until then. It takes about 60 MB of memory, and the leader about 110 MB.
+
+In these cases `status` reports `session-not-connected`, and the messages wait for `msg list`. A Grok that the user
+opened has no companion and gets no wakes. The wakes are tested on Linux with a stand-in for the model, and not yet with
+a real one. macOS is untested.
 
 ## Pi and Pi Roam
 

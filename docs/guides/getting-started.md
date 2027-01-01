@@ -97,7 +97,7 @@ Tab then completes commands, options, projects, addresses, work items, messages 
 
 ### Run the wake service
 
-One [wake service](../reference/service.md) per user wakes the Claude, Pi, Pi Roam and Vibe sessions of every workspace. With
+One [wake service](../reference/service.md) per user wakes the Claude, Grok, Pi, Pi Roam and Vibe sessions of every workspace. With
 the release [on `PATH`](#install-on-path), have the system run it. On Linux with systemd:
 
 ```sh

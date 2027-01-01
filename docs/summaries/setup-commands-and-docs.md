@@ -39,7 +39,7 @@ report form, which [commands](../reference/commands.md) defines.
 - `session start` prints how to open each tmux session with a selected live session, from a terminal and from
   inside tmux. It names no address of a Pi Roam page, because `pi-roam start` prints a sign-in link
   ([session start](../reference/commands.md#session-start)).
-- One `mode` holds for Claude, Codex and Vibe, so that a workspace has one permission setting
+- One `mode` holds for Claude, Codex, Grok and Vibe, so that a workspace has one permission setting
   ([permission mode](../reference/configuration.md#permission-mode)).
 - Coordination Kit and Delivery Kit share the rules for refusals, problem lines, usage errors, exit codes, the help and
   `--version --format json` (wk-0030).

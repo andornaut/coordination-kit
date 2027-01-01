@@ -11,7 +11,8 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
   [wake service](../reference/service.md) serves all workspaces.
 - **Files a harness loads.** Claude starts `dist/connect.js`, its
   [connector](../reference/messages.md#claude-connector), and Vibe `dist/vibe.js`, its
-  [relay](../reference/messages.md#vibe-relay). `extensions/pi.ts`, the Pi extension, and
+  [relay](../reference/messages.md#vibe-relay). `dist/grok.js`, the
+  [companion](../reference/messages.md#grok-companion), runs beside Grok. `extensions/pi.ts`, the Pi extension, and
   `extensions/pi-roam/`, the Pi Roam plugin folder, are loaded by Pi and Pi Roam, not by the kit. They run
   `dist/cli.js`, which stays the only runtime entry point of the kit itself, and `harness extension` prints their paths.
   The Pi Roam plugin installs from `git:github.com/andornaut/coordination-kit@vX.Y.Z` and runs the `dist/cli.js` that
