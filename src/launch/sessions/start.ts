@@ -34,9 +34,7 @@ import type {
 } from "../coordination.ts";
 import {
   assertNotifyAddresses,
-  type RunnerPorts,
   type RunnerResult,
-  runnerVerified,
   startManagedRunner,
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
@@ -610,36 +608,28 @@ async function launchSessions(
   return launched;
 }
 
-const runnerPortsOf = ({ dk, env }: Ports, root: string): RunnerPorts => ({
-  dk: dk ?? workspaceDk(root),
-  env: env ?? process.env,
-});
-
 /** Start the runner of ROOT, or keep it. Null when the workspace does not manage it. */
 export const startRunnerOf = (
-  ports: Ports,
+  { dk, env = process.env }: Ports,
   root: string,
   { deliveryManaged, deliveryNotify }: WorkspaceSettings,
 ): RunnerResult | null =>
-  deliveryManaged ? startManagedRunner(runnerPortsOf(ports, root), root, deliveryNotify) : null;
+  deliveryManaged
+    ? startManagedRunner({ dk: dk ?? workspaceDk(root), env }, root, deliveryNotify)
+    : null;
 
-/** Resume the wakes once every one of the sessions NAMES and the runner are verified. */
+/** Resume the wakes once every one of the sessions NAMES is verified. */
 async function resumeWakes(
   ports: Ports,
   root: string,
   settings: WorkspaceSettings,
   names: string[],
-  runner: RunnerResult | null,
-  runnerPorts: RunnerPorts,
 ): Promise<{ wakes: Json; problems: Problem[] }> {
   try {
     const ready = (session: Session) =>
       session.state === "live" && unappliedSetting(settings, session) === null;
     if (!observeSessions(ports.coordination.sessionList(), settings, ports, names).every(ready)) {
       throw new Error("Could not verify that every started session is live");
-    }
-    if (runner && !runnerVerified(runnerPorts, root, runner.pid)) {
-      throw new Error("Could not verify the Delivery Kit runner");
     }
     await ports.coordination.setWakesPaused(false);
     return { wakes: { paused: false, resumed: true }, problems: [] };
@@ -680,7 +670,7 @@ export async function settleWakes(
       problems: [problem("wakes-not-resumed", message, "wakes")],
     };
   }
-  return resumeWakes(ports, root, settings, names, runner, runnerPortsOf(ports, root));
+  return resumeWakes(ports, root, settings, names);
 }
 
 /**

@@ -4,6 +4,7 @@ import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
 import type { WorkspaceConfig } from "../core/configuration/layout.ts";
+import { errorMessage } from "../core/errors.ts";
 import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
@@ -72,17 +73,18 @@ export function checkSessions(
   if (kit !== null) {
     return { problems: [...problems, kit], warnings };
   }
-  const delivery = deliveryCheck(ports, root);
-  if ("error" in delivery) {
-    const failed = `check failed: ${delivery.error}`;
+  const named = (found: Problem): Problem => ({ subject: "delivery-kit", ...found });
+  try {
+    const delivery = deliveryCheck(ports, root);
+    return {
+      problems: [...problems, ...delivery.problems.map(named)],
+      warnings: [...warnings, ...delivery.warnings.map(named)],
+    };
+  } catch (error) {
+    const failed = `check failed: ${errorMessage(error)}`;
     return {
       problems: [...problems, problem("delivery-check-failed", failed, "delivery-kit")],
       warnings,
     };
   }
-  const named = (found: Problem): Problem => ({ subject: "delivery-kit", ...found });
-  return {
-    problems: [...problems, ...delivery.problems.map(named)],
-    warnings: [...warnings, ...delivery.warnings.map(named)],
-  };
 }

@@ -16,13 +16,13 @@ export function whileReplaceable<T>(ports: SystemPorts, root: string, operation:
   return withLifecycleLock(workspaceLayout({ root }), () => {
     if (readWorkspaceSettings(root).deliveryManaged) {
       const { runner } = deliveryDiagnostics(ports, root);
-      if (runner.status === "running") {
+      if (runner.running === true) {
         throw new Refusal(
           "runner-running",
           "stop the delivery runner first, with delivery-kit runner stop; session start starts it again",
         );
       }
-      if (runner.status !== "not running" || runner.runnerLockHeld !== false) {
+      if (runner.running === null) {
         throw new Refusal(
           "runner-unknown",
           `cannot tell whether the delivery runner runs: ${String(runner.reason)}`,

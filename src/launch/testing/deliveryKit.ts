@@ -7,21 +7,9 @@ const NATIVE_ENV = {
   CLAUDE_CODE_SESSION_ID: "fixture-claude",
   CODEX_THREAD_ID: "fixture-codex",
 };
-export const STOPPED = {
-  runner: {
-    status: "not running",
-    runnerLockHeld: false,
-    identity: null,
-  },
-};
-export const RUNNER = {
-  status: "running",
-  runnerLockHeld: true,
-  identity: { pid: 5151 },
-  identityStatus: "current",
-};
-export const RUNNING = { runner: RUNNER };
-export const START_RECEIPT = { schema: 1, started: true, method: "spawn", pid: 5151 };
+export const STOPPED = { schema: 2, runner: { pid: null, running: false }, projects: [] };
+export const RUNNING = { schema: 2, runner: { pid: 5151, running: true }, projects: [] };
+export const START_RECEIPT = { schema: 2, pid: 5151, started: true, warnings: [] };
 
 /** Ports whose Delivery Kit prints REPLIES in order. */
 export function runnerPorts(replies: unknown[]) {

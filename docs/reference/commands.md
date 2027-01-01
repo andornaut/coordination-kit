@@ -213,8 +213,8 @@ digits, a dash and four or more digits (`name-reserved`, and `config-invalid` in
 A work item is `PROJECT:WORK_ID`, or `WORK_ID` alone for the project holding the working directory, else the
 only project. Every work reference takes this form: the item of a `work` verb, `--work`
 and `--parent`. A work file's `role` and `work new --role` are the name of a role of the item's project.
-When the project has no work file for the ID and another project of the workspace does, the reason of `work-file-missing` or
-`work-not-open` names the one to give.
+When the project has no work file for the ID and another project of the workspace does, the reason of `work-file-missing`
+names the one to give. That of `work-not-open`, as of `msg send`, does so only when that item is open.
 
 ### Selection
 
@@ -351,7 +351,7 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   `--workspace DIR` before the command. `COORDINATION_KIT_WORKSPACE` names the root too.
 - `--version --format json` exits 0 and prints `version` and `interface`.
 - [`session list --format json`](#session-list) prints `workspace`, an absolute path, and of each of `projects` the
-  `project`, its ID, and `path`, which Delivery Kit also accepts as null or relative to `workspace`.
+  `project`, its ID, and `path`, an absolute path or null.
   `session list PROJECT` prints the workspace that has the project, by the [rules of every command](#root), with that
   project only. Outside a workspace, as in `/`, `session list` runs the copy that was
   called, never the one of any folder, records no use, and prints `workspaces`, a list with a report for each known workspace or
@@ -520,8 +520,8 @@ project. Stop every session first with `session stop --all`, and run it from a p
   `msg history` reads it. Delete it when you no longer want it.
 - When `package.json` names Delivery Kit, its own `workspace move` takes `.delivery-kit/` along. It is asked before the first
   change, and what it refuses then refuses the move with its code. When it fails later, the move stays unfinished with
-  `move-pending`: settle the reason and repeat the command. An installed Delivery Kit without that command leaves
-  `.delivery-kit/` in the old folder, and the result says what to do; see
+  `move-pending`: settle the reason and repeat the command. When none is installed, `.delivery-kit/` stays
+  in the old folder, and the result says what to do; see
   [move the workspace](../guides/operations.md#move-the-workspace-to-another-folder). Other tools' folders stay.
 - When the workspace has a Pi Roam session, its Pi Roam project gets the new name and folder, and keeps its sessions and
   model. The server is not started for it. When that fails, the workspace still moves, and the warning
@@ -820,7 +820,7 @@ and what to do next. It queries GitHub only for required pull requests. A launch
 answer within five seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
-status to the user. The JSON of the report is schema 9:
+status to the user. The JSON of the report is schema 10:
 
 ```text
 addresses         the addresses given
@@ -830,8 +830,7 @@ pendingQuestions  [{id, address, session, text, work, options, state, openedAt, 
 unread            [{id, from, fromRoot, to, session, wake}], or null
 wakes             {paused}
 changing          whether a command that changes sessions is at work
-runner            {status: running | not running | not configured | unavailable, reason?, runnerLockHeld,
-                  idle, notify, identityStatus, deliveryKitVersion}
+runner            {running, reason?, version, idle, notify, identityStatus}, or null when delivery is not configured
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
                   reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?, archived?}]
 work              [{project, live: {commit, tag, at}, notLive, shipsNext, delivery: {mode, state, next, pushed, ci,
@@ -850,7 +849,8 @@ instructions      the command that prints how to report this
   `settings-not-applied` and `group-unverified` are left out, because the command can cause them. Run `status` again
   when it ends. A command that only waits for sessions to be idle does not count: with `--all` it pauses the wakes of the
   workspace meanwhile, and `next` can name `wake resume`.
-- Null means unknown. In `live`, all fields null means that nothing is deployed or tagged.
+- Null means unknown. When `running` of the runner is null, only `reason` is there too; the other fields are those of
+  `delivery-kit status`. In `live`, all fields null means that nothing is deployed or tagged.
 - `session` of a question is the asker, or the lead it passed to when the asker left; of a message, the
   session it was sent to with `--harness`, else null.
 - `live` is what Delivery Kit deployed last, else the newest tag on the default branch, and `shipsNext` has the
@@ -1160,7 +1160,7 @@ Without `ADDRESS` it takes every address, and also starts the delivery runner wh
 workspace [manages it](../guides/delivery.md). It resumes paused wakes once every selected session is verified,
 and gives each launched session its [startup instructions](../design/architecture.md#startup-instructions).
 
-The report adds `runner`, `{action: kept | started | blocked, reason?}` or null when it was left alone, and
+The report adds `runner`, `{action: kept | started | blocked, pid?, reason?}` or null when it was left alone, and
 `wakes`, `{paused, resumed, reason?}`. Under "Next" the text says how to open the tmux sessions.
 
 | `action`    | Meaning                                                                                                                      |
@@ -1377,6 +1377,7 @@ fix as `subject`:
 | `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                |
 | `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
 | `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
+| `notify-different`                                 | A warning of Delivery Kit: the running runner has other `notify` addresses. Its text says how to change them.                                                                                       |
 | `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
 | `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                          |
 | `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |

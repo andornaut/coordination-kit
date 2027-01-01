@@ -22,8 +22,7 @@ function workspace(t: TestContext) {
     dk: (args) => {
       calls.push(args);
       const ok = !delivery.problems.length;
-      const projects = [{ projectId: "example", config: root, ...delivery }];
-      const reply = { ok, problems: [], projects, schema: 1, warnings: [] };
+      const reply = { ...delivery, projects: [{ projectId: "example", config: root }], schema: 2 };
       return { status: ok ? 0 : 1, stdout: JSON.stringify(reply) };
     },
     env: { HOME: root, PATH: bin },
@@ -47,7 +46,7 @@ test("Delivery Kit is needed and called only when delivery is configured", (t) =
   const missing = {
     code: "kit-missing",
     message:
-      "delivery configuration needs it installed at the root (accepted versions >=0.37.0 <0.38.0)",
+      "delivery configuration needs it installed at the root (accepted versions >=0.38.0 <0.39.0)",
     subject: "delivery-kit",
   };
   assert.deepEqual(run({ delivery: { managed: false, notify: [] } }), none);
@@ -75,13 +74,18 @@ test("Delivery Kit is needed and called only when delivery is configured", (t) =
 test("the problems of Delivery Kit keep their code and path, and its failure is one", (t) => {
   const { delivery, ports, root, run } = workspace(t);
   installKit(root, "delivery-kit");
-  const invalid = { code: "config-invalid", message: "bad", path: join(root, "delivery-kit.json") };
+  const invalid = {
+    code: "config-invalid",
+    message: "bad",
+    path: join(root, "delivery-kit.json"),
+    subject: "example",
+  };
   delivery.problems = [invalid];
   delivery.warnings = [{ code: "gate-slow", message: "slow gate" }];
   const managed = { delivery: { managed: true } };
   assert.deepEqual(run(managed), {
-    problems: [{ ...invalid, subject: "example" }],
-    warnings: [{ code: "gate-slow", message: "slow gate", subject: "example" }],
+    problems: [invalid],
+    warnings: [{ code: "gate-slow", message: "slow gate", subject: "delivery-kit" }],
   });
   ports.dk = () => ({ status: 2, stderr: "store locked", stdout: "" });
   assert.deepEqual(run(managed).problems, [

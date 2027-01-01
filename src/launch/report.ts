@@ -140,9 +140,7 @@ function reportText(report: Row, about: string): string {
       ? [`Output of the detached command: ${report.detachedOutput}`]
       : []),
     ...(isRow(wakes) ? [`Wakes: ${wakes.paused ? "paused" : "running"}`] : []),
-    ...(isRow(runner)
-      ? [`Delivery runner: ${words(runner.status, runner.action, runner.reason)}`]
-      : []),
+    ...(isRow(runner) ? [`Delivery runner: ${words(runner.action, runner.reason)}`] : []),
     ...section(
       "Next:",
       openLines(sessions).map((command) => `  ${command}`),

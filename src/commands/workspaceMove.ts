@@ -499,7 +499,7 @@ function finishDelivery(env: NodeJS.ProcessEnv, from: string, to: string): Deliv
     if (moved !== null) {
       return moved;
     }
-    cause = `the one installed in ${to} lacks the command workspace move`;
+    cause = `${to} has none installed`;
   } catch (error) {
     cause = `${errorMessage(error)}${error instanceof LaunchRefusal ? ` (${error.code})` : ""}`;
   }

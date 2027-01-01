@@ -35,7 +35,7 @@ const report = {
   ],
   detachedOutput: "/s/detached-output.log",
   wakes: { paused: false },
-  runner: { status: "running" },
+  runner: { action: "kept" },
   problems: [{ code: "session-blocked", message: "a prompt waits", subject: "ada/tech (pi)" }],
   warnings: [],
 };
@@ -49,7 +49,7 @@ const TEXT = [
   "  ada/tech (pi): blocked",
   "Output of the detached command: /s/detached-output.log",
   "Wakes: running",
-  "Delivery runner: running",
+  "Delivery runner: kept",
 ];
 const ERROR = "error: ada/tech (pi): a prompt waits (session-blocked)";
 

@@ -120,8 +120,8 @@ of its own. The old folder stays and becomes an ordinary project when it was one
 5. Delivery Kit takes its own state along. Do what its warnings say: a runner that systemd or launchd runs needs its
    service set up for the new path. A runner that you start yourself needs its `--notify` addresses again.
 
-   When the result says that the state stayed, the installed Delivery Kit is too old. Before its runner starts in the new
-   folder, upgrade both kits there and run `delivery-kit workspace move NEW --workspace OLD`. Or run
+   When the result says that the state stayed, no Delivery Kit was installed in the old one. Before its runner starts in the new
+   folder, install both kits there and run `delivery-kit workspace move NEW --workspace OLD`. Or run
    `delivery-kit delivery pause PROJECT --reason TEXT` there for each project that was paused, which otherwise delivers as
    its `delivery-kit.json` says. Pending deployments, CI watches and unsent notices are then not taken up again.
 

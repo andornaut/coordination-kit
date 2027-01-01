@@ -5,7 +5,7 @@ import { test } from "vitest";
 import { runStart } from "./sessions/start.ts";
 import { command } from "./testing/command.ts";
 import { role } from "./testing/coordinationKit.ts";
-import { RUNNER, STOPPED } from "./testing/deliveryKit.ts";
+import { RUNNING, STOPPED } from "./testing/deliveryKit.ts";
 import { id, workspace } from "./testing/workspace.ts";
 import { whileReplaceable } from "./upgrade.ts";
 
@@ -26,29 +26,21 @@ test("the kit is replaced while sessions run, when no delivery is managed", asyn
 
 test("the kit is not replaced while the managed runner runs or may run", (t) => {
   const { ports, root } = workspace(t, ada, { delivery: { managed: true } });
-  let runner: unknown = { ...STOPPED, projects: [] };
+  let runner: unknown = STOPPED;
   let status = 0;
   ports.dk = () => ({ status, stdout: JSON.stringify(runner) });
   const replace = () => whileReplaceable(ports, root, () => "done");
   assert.equal(replace(), "done");
-  runner = { runner: RUNNER, projects: [] };
+  runner = RUNNING;
   assert.throws(replace, {
     code: "runner-running",
     message: /delivery-kit runner stop; session start/,
   });
-  runner = { runner: { ...RUNNER, runnerLockHeld: false }, projects: [] };
-  assert.throws(replace, { code: "runner-running" });
-  runner = {
-    ...STOPPED,
-    runner: { ...STOPPED.runner, runnerLockHeld: true },
-    projects: [],
-  };
-  assert.throws(replace, { code: "runner-unknown" });
-  runner = { ...STOPPED, projects: [] };
+  runner = STOPPED;
   status = 1;
   assert.throws(replace, { code: "runner-unknown" });
   status = 0;
-  runner = { runner: STOPPED.runner };
+  runner = { ...STOPPED, schema: 1 };
   assert.throws(replace, { code: "runner-unknown" });
   runner = {};
   assert.throws(replace, { code: "runner-unknown", message: /the delivery runner runs: / });

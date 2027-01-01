@@ -45,7 +45,8 @@ export interface Observation {
   /** A command that changes sessions is at work, so the problems that it causes are left out. */
   changing: boolean;
   sessions: ObservedSession[];
-  runner: DeliveryRunner;
+  /** Null when delivery is not configured. */
+  runner: DeliveryRunner | null;
   /** What Delivery Kit says about each project, or null when it supplied no report. */
   deliveries: ProjectDelivery[] | null;
   /** How to open each tmux session that has a session which waits for the user. */
@@ -140,13 +141,9 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
   const changing = busyBefore || (await lifecycleBusy(context));
   const passes = ({ problemCode, state }: Session): boolean =>
     changing && state === "blocked" && PASSING.has(problemCode ?? "session-blocked");
-  const delivery = (await asked) ?? {
-    runner: { status: "not configured" as const },
-    projects: [],
-    partial: false,
-  };
+  const delivery = (await asked) ?? { runner: null, projects: [], partial: false };
   const unfit = deliveryKitProblem(root);
-  const unanswered = delivery.runner.status === "unavailable";
+  const unanswered = delivery.runner?.running === null;
   const waiting = sessions.filter(
     (session) =>
       session.pane && (session.waitsForAnswer || (session.state === "blocked" && !passes(session))),
@@ -162,8 +159,8 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     open: [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))].map(attachLine),
     problems: [
       ...(failure === undefined ? [] : [problem("tmux-unavailable", failure, "tmux")]),
-      // With a managed runner the reason of its unknown state says it.
-      ...(unfit === null || unfit.code === "kit-missing" || asked !== null ? [] : [unfit]),
+      // The reason of an unknown runner says that none is installed.
+      ...(unfit === null || unfit.code === "kit-missing" ? [] : [unfit]),
       ...[
         ...sessions
           .filter(({ reason }) => reason !== OUTSIDE_PANE)
@@ -174,7 +171,7 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
         ? remoteOriginProblems(settings, root)
         : []),
       ...(unanswered
-        ? [problem("delivery-unavailable", String(delivery.runner.reason), "delivery-kit")]
+        ? [problem("delivery-unavailable", String(delivery.runner?.reason), "delivery-kit")]
         : []),
     ],
   };

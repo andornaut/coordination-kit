@@ -46,7 +46,7 @@ const UNOBSERVED: LaunchObservation = {
   deliveries: null,
   open: [],
   problems: [],
-  runner: { status: "unavailable" },
+  runner: { running: null },
   sessions: [],
 };
 

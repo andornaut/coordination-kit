@@ -13,7 +13,7 @@ import { type ProjectDelivery, type ProjectWork, readProjectWork } from "./proje
 import type { StatusSession } from "./sessions.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 9;
+const STATUS_SCHEMA = 10;
 
 /** What waits in the store for the roles that a report covers. Null is unknown. */
 interface Attention {
@@ -24,14 +24,15 @@ interface Attention {
 
 /** What the runner does; the launch layer adds its own fields. */
 interface Runner {
-  readonly status: "running" | "not running" | "not configured" | "unavailable";
+  /** Null when it is unknown. */
+  readonly running: boolean | null;
   readonly reason?: string;
 }
 
 /** What the commands gather for the report. */
 interface StatusParts {
   readonly sessions: readonly StatusSession[];
-  readonly runner: Runner;
+  readonly runner: Runner | null;
   /** Null when Delivery Kit could not say what is deployed. */
   readonly deliveries: readonly ProjectDelivery[] | null;
   readonly problems: readonly Problem[];
@@ -56,7 +57,8 @@ export interface StatusReport {
   readonly sessions: readonly StatusSession[];
   /** The roles of the report without a session. */
   readonly rolesWithoutSession: readonly string[];
-  readonly runner: Runner;
+  /** Null when delivery is not configured. */
+  readonly runner: Runner | null;
   readonly work: readonly ProjectWork[];
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];

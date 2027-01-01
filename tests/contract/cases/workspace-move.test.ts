@@ -53,9 +53,9 @@ it("answers Delivery Kit while a move, and its repeat, hold their locks", async 
   mkdirSync(join(modules, "delivery-kit"));
   writeFileSync(join(modules, "delivery-kit/cli.js"), DELIVERY);
   const name = "@andornaut/delivery-kit";
-  const metadata = { bin: { "delivery-kit": "cli.js" }, name, version: "0.37.1" };
+  const metadata = { bin: { "delivery-kit": "cli.js" }, name, version: "0.38.0" };
   writeFileSync(join(modules, "delivery-kit/package.json"), JSON.stringify(metadata));
-  const pins = { "@andornaut/coordination-kit": "0.50.0", [name]: "0.37.1" };
+  const pins = { "@andornaut/coordination-kit": "0.50.0", [name]: "0.38.0" };
   writeFileSync(join(old, "package.json"), JSON.stringify({ devDependencies: pins }));
   writeFileSync(join(old, ".gitignore"), "/.*-kit/\n/node_modules/\n");
   mkdirSync(join(old, ".delivery-kit"));

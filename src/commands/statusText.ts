@@ -167,9 +167,11 @@ export function statusText(report: Status, find: SessionLookup, { about }: Asked
       ...sessions.map((session) => sessionLine(session, report)),
       ...rolesWithoutSession.map((address) => `- ${address}: no session`),
     ]),
-    ...(runner.status === "not configured"
+    ...(runner === null
       ? []
-      : [`Delivery runner: ${runner.status === "unavailable" ? "unknown" : runner.status}`]),
+      : [
+          `Delivery runner: ${runner.running === null ? "unknown" : runner.running ? "running" : "not running"}`,
+        ]),
     ...section(
       "Work:",
       work.flatMap((project) => workLines(project, find)),

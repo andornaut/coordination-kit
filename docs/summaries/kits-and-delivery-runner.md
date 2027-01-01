@@ -23,9 +23,9 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
   delivery out (wk-0032).
 - With configured delivery and no Delivery Kit, `check` without `PROJECT` reports `kit-missing` with the accepted versions, and
   `session start` reports a managed runner as blocked (wk-0032).
-- `status` leaves out the process ID of the running runner. A `session start` that launches the runner verifies it
-  by the startup receipt and its lock (wk-0003). A stop counts only with a receipt that says
-  that the runner stopped, else the runner is `blocked` (`stopManagedRunner` in
+- `status` leaves out the process ID of the running runner. `runner start` of Delivery Kit exits 0 only
+  when the runner holds its lock with a current identity, so `session start` checks no more (ck-0336). A stop counts only
+  with a report that says that the runner stopped, else the runner is `blocked` (`stopManagedRunner` in
   [`src/launch/delivery/deliveryRunner.ts`](../../src/launch/delivery/deliveryRunner.ts)).
 - Only a `session start` without ADDRESS, `session stop --all` and `session restart --all` start or
   stop a managed runner ([delivery](../guides/delivery.md#who-does-what)).

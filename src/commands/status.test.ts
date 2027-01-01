@@ -214,8 +214,8 @@ describe("status", () => {
     expect(status).toMatchObject({
       addresses: [],
       changing: false,
-      runner: { status: "not configured" },
-      schema: 9,
+      runner: null,
+      schema: 10,
       store: { status: "available" },
       wakes: { paused: false },
     });
@@ -299,7 +299,7 @@ describe("status", () => {
     const status = JSON.parse(out) as Status;
     expect([code, codes(status)]).toEqual([EXIT_INVALID, ["session-panes-unavailable"]]);
     expect(status).toMatchObject({
-      runner: { status: "unavailable" },
+      runner: { running: null },
       sessions: [{ name: "sample-tech", state: "stopped" }],
       unread: [{ id: UNREAD }],
       work: [{ project: GAME, live: null }],
@@ -548,7 +548,7 @@ describe("status", () => {
     const shown: Status = {
       ...status,
       problems: [{ code: "delivery-unavailable", message: "no answer", subject: "delivery-kit" }],
-      runner: { reason: "no answer", status: "unavailable" },
+      runner: { reason: "no answer", running: null },
       sessions: [
         { ...facts, lead: true, pane: "%5", state: "live", waitsForAnswer: true },
         {

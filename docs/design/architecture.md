@@ -56,7 +56,7 @@ The kit reads its settings only from its own JSON files, never from prose.
   says so, and reads its state only through its CLI. It removes the SSH agent, the kit roots
   and the caller's session IDs from the runner's environment, so pushes use the repository's SSH configuration.
 - **Compatibility.** Delivery Kit uses only what the numbered [interface](../reference/commands.md#interface)
-  lists. The kit accepts the Delivery Kit versions `>=0.37.0 <0.38.0`, which `check` verifies.
+  lists. The kit accepts the Delivery Kit versions `>=0.38.0 <0.39.0`, which `check` verifies.
 - **Git changes and trust.** The kit commits only to the work sync journal branch.
   [`work new`](../reference/commands.md#work-new) creates a branch and worktree for an item that
   requires a pull request. You or your agent commit the work file. Only a person merges the pull request.

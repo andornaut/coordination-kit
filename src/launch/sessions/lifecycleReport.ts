@@ -48,14 +48,15 @@ export function lifecycleReport({
   wakes,
   warnings = [],
 }: LifecycleReport): Report {
+  const { warnings: warned = [], ...ran } = runner ?? {};
   return reported(6, {
     sessions: sessions.map((session) => reportedSession(session)),
-    runner,
+    runner: runner && ran,
     wakes,
     ...(leads ? { leads } : {}),
     ...(detachedOutput ? { detachedOutput } : {}),
     problems: saidOnce(problems),
-    warnings,
+    warnings: [...warnings, ...warned.map((found) => ({ subject: "runner", ...found }))],
   });
 }
 

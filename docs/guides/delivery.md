@@ -36,12 +36,12 @@ calls or names Delivery Kit.
 
 ## Who does what
 
-| Command                            | With a managed runner                                                                          |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `session start` without an address | Starts the runner when it does not run. A refusal is `runner-blocked`, and wakes wait.         |
-| `session stop --all`               | Stops the runner after the sessions, once every project is idle, for which it waits 15 minutes |
-| `session restart --all`            | Does both                                                                                      |
-| Any other selection                | Leaves the runner alone                                                                        |
+| Command                            | With a managed runner                                                                                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session start` without an address | Starts the runner when it does not run. A refusal is `runner-blocked`, and wakes wait. When the running one has other `notify` addresses, the warning `notify-different` says how to change them. |
+| `session stop --all`               | Stops the runner after the sessions, once every project is idle, for which it waits 15 minutes                                                                                                    |
+| `session restart --all`            | Does both                                                                                                                                                                                         |
+| Any other selection                | Leaves the runner alone                                                                                                                                                                           |
 
 `status` reports the runner, pending changes and scheduled deliveries for managed and unmanaged runners.
 The `live` version comes from the last recorded deployment or, without one, the newest tag on the default

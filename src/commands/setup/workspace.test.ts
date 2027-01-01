@@ -624,7 +624,8 @@ it("holds the init lock before the lifecycle lock during an upgrade", async () =
       return {
         status: 0,
         stdout: JSON.stringify({
-          runner: { status: "not running", runnerLockHeld: false, identity: null },
+          schema: 2,
+          runner: { running: false },
           projects: [],
         }),
         stderr: "",
@@ -947,7 +948,7 @@ it("refuses to upgrade beside a Delivery Kit that the release does not accept", 
   // Both installed together, as the refusal says.
   name(archive(VERSION));
   installed(VERSION);
-  deliveryKit("0.37.0");
+  deliveryKit("0.38.0");
   expect((await init()).json.kit).toBeNull();
 });
 

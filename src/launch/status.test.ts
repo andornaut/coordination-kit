@@ -36,7 +36,13 @@ const roles = (root: string) => [
   role("ops", { cwd: root }),
 ];
 const CODEX = ["--harness", "codex"];
-const RUNNER = { status: "not running", runnerLockHeld: false };
+const RUNNER = {
+  running: false,
+  version: null,
+  idle: true,
+  notify: null,
+  identityStatus: "absent",
+};
 
 test("status observes the selected sessions with their groups, and asks nothing else", async (t) => {
   const { ck, ports, run } = workspace(t, roles);
@@ -45,7 +51,7 @@ test("status observes the selected sessions with their groups, and asks nothing 
   ck.calls.length = 0;
   const { report } = await run(readStatus, "--name", "ada-tech");
   assert.deepEqual(report.problems, []);
-  assert.deepEqual([report.runner, report.deliveries], [{ status: "not configured" }, []]);
+  assert.deepEqual([report.runner, report.deliveries], [null, []]);
   assert.deepEqual(
     ck.calls.map(({ name }) => name),
     ["sessionList"],
@@ -243,18 +249,12 @@ test("status reports the workspace's delivery runner and each project's last out
   let stderr = "";
   ports.dk = (args) => {
     calls.push(args);
-    return { status: exit, stdout: JSON.stringify({ schema: 1, runner, projects }), stderr };
+    return { status: exit, stdout: JSON.stringify({ schema: 2, runner, projects }), stderr };
   };
   const { report } = await run(readStatus);
   assert.deepEqual(report.problems, []);
   assert.deepEqual(calls, [["status", "--workspace", root]]);
-  assert.deepEqual(report.runner, {
-    ...RUNNER,
-    idle: null,
-    notify: null,
-    identityStatus: "unknown",
-    deliveryKitVersion: null,
-  });
+  assert.deepEqual(report.runner, RUNNER);
   assert.deepEqual(report.deliveries, [
     {
       project: "ada",
@@ -269,7 +269,7 @@ test("status reports the workspace's delivery runner and each project's last out
   stderr = "project source unavailable";
   const partial = (await run(readStatus)).report;
   const partialReason = "delivery-kit status failed: project source unavailable";
-  assert.deepEqual(partial.runner, { status: "unavailable", reason: partialReason });
+  assert.deepEqual(partial.runner, { running: null, reason: partialReason });
   assert.deepEqual(partial.deliveries, report.deliveries);
   assert.deepEqual(partial.problems, [
     { code: "delivery-unavailable", message: partialReason, subject: "delivery-kit" },
@@ -291,7 +291,7 @@ test("status reports the workspace's delivery runner and each project's last out
   runner = {};
   const reason = "Delivery Kit status did not describe the runner";
   const failed = (await run(readStatus)).report;
-  assert.deepEqual([failed.runner, failed.deliveries], [{ status: "unavailable", reason }, null]);
+  assert.deepEqual([failed.runner, failed.deliveries], [{ running: null, reason }, null]);
   assert.deepEqual(failed.problems, [
     { code: "delivery-unavailable", message: reason, subject: "delivery-kit" },
   ]);
@@ -299,19 +299,23 @@ test("status reports the workspace's delivery runner and each project's last out
 
 test("status waits a bounded time for Delivery Kit", async (t) => {
   const { root } = workspace(t, roles);
-  const cli = installKit(root, "delivery-kit", "0.37.0");
+  const cli = installKit(root, "delivery-kit", "0.38.0");
   writeFileSync(cli, "setInterval(() => {}, 1000);");
   const { runner } = await observeDelivery({ env: {} }, root, 300);
   assert.deepEqual(runner, {
-    status: "unavailable",
+    running: null,
     reason: "delivery-kit status failed: no answer within 300 ms",
   });
 });
 
-test("status reports an installed Delivery Kit that does not fit also without delivery", async (t) => {
-  const { root, run } = workspace(t, roles);
+test("status reports an installed Delivery Kit that does not fit, with and without delivery", async (t) => {
+  const { ports, root, run } = workspace(t, roles);
   installKit(root, "delivery-kit", "0.1.0");
   const { report } = await run(readStatus);
   assert.deepEqual(codes(report), ["kit-unsupported"]);
-  assert.deepEqual(report.runner, { status: "not configured" });
+  assert.equal(report.runner, null);
+  writeSettings(root, { delivery: { managed: true } });
+  ports.dk = () => ({ status: 0, stdout: '{"schema":1}' });
+  const managed = (await run(readStatus)).report;
+  assert.deepEqual(codes(managed), ["kit-unsupported", "delivery-unavailable"]);
 });

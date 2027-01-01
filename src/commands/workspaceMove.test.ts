@@ -627,24 +627,23 @@ if (moved && dryRun === undefined) renameSync(state, target);
 const warnings = [{ code: "service-old-path", message: "Disable the old service." }];
 console.log(JSON.stringify({ schema: 1, from, workspace: to, moved, dryRun: dryRun !== undefined, warnings }));
 `;
-const OLDER = 'console.error("unknown command workspace");\nprocess.exitCode = 2;\n';
 
-/** The workspace of `workspace()` with a paused project in the Delivery Kit whose CLI is `cli`. */
-async function delivering(cli = DELIVERY) {
+/** The workspace of `workspace()` with a paused project in Delivery Kit. */
+async function delivering() {
   const fixture = await workspace();
   const { base, old } = fixture;
   const name = "@andornaut/delivery-kit";
   writeFixtureJson(join(old, "package.json"), {
-    devDependencies: { [KIT]: ARCHIVE, [name]: "0.37.1" },
+    devDependencies: { [KIT]: ARCHIVE, [name]: "0.38.0" },
   });
   const install = (root: string) => {
     installKit(root);
     const copy = join(root, "node_modules", name);
-    write(join(copy, "cli.js"), cli);
+    write(join(copy, "cli.js"), DELIVERY);
     writeFixtureJson(join(copy, "package.json"), {
       bin: { "delivery-kit": "cli.js" },
       name,
-      version: "0.37.1",
+      version: "0.38.0",
     });
   };
   install(old);
@@ -706,8 +705,9 @@ it("stays unfinished until Delivery Kit has moved its state", async () => {
   expect(paused(to)).toBe(true);
 });
 
-it("leaves the state of a Delivery Kit that does not know the command, and says so", async () => {
-  const { old, ports, to } = await delivering(OLDER);
+it("leaves the state of a Delivery Kit that is not installed, and says so", async () => {
+  const { old, ports, to } = await delivering();
+  rmSync(join(old, "node_modules/@andornaut/delivery-kit"), { recursive: true });
   const moved = await move(old, to, { ports });
   expect(moved).toMatchObject({ deliveryState: "stayed", warnings: [] });
   expect(paused(old)).toBe(true);

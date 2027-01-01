@@ -195,7 +195,7 @@ export function workspaceMoveText(result: WorkspaceMoveOutput): string {
       ? [
           `Delivery Kit did not move its state, which stays in ${from}/.delivery-kit:`,
           "  a paused project can deliver again, and pending deployments and notices are not taken up.",
-          "  Before you start sessions, pause those projects again, or upgrade both kits and run",
+          "  Before you start sessions, pause those projects again, or install both kits there and run",
           `  delivery-kit workspace move ${workspace} --workspace ${from}`,
         ]
       : []),

@@ -438,13 +438,13 @@ test("stop waits while the pane of a harness other than Claude is in copy mode",
 
 test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {
   const { frontends, ports, root, run, state } = await running(t, { delivery: { managed: true } });
-  const receipt = { method: "none", pid: null, problems: [], stopped: true, warnings: [] };
+  const receipt = { pid: null, problems: [], stopped: true };
   const calls: string[][] = [];
   ports.dk = (args, env = {}) => {
     calls.push(args);
     assert.ok(frontends.every((found) => !found.running));
     assert.equal(env.CODEX_THREAD_ID, undefined);
-    return { status: 0, stdout: JSON.stringify({ schema: 1, ...receipt }) };
+    return { status: 0, stdout: JSON.stringify({ schema: 2, ...receipt }) };
   };
   ports.env = { ...ports.env, CODEX_THREAD_ID: id(9) };
   const { code, report } = await run(stop, "--all");
@@ -457,7 +457,7 @@ test("stop --all pauses wakes, then stops the sessions and then the runner", asy
   const unverified = await run(stop, "--all");
   assert.equal(unverified.code, 1);
   assert.deepEqual(codes(unverified.report), ["runner-blocked"]);
-  assert.match(unverified.report.runner.reason, /no receipt of a stopped runner/);
+  assert.match(unverified.report.runner.reason, /printed an unexpected report/);
 });
 
 test("stop --all ends no session before all are idle", async (t) => {

@@ -11,7 +11,7 @@ import { owedInstructions, oweInstructions } from "../instructions/owedInstructi
 import { observeStatus } from "../status.ts";
 import { command } from "../testing/command.ts";
 import { callsOf, role } from "../testing/coordinationKit.ts";
-import { runnerPorts, RUNNING, START_RECEIPT, STOPPED } from "../testing/deliveryKit.ts";
+import { runnerPorts, START_RECEIPT } from "../testing/deliveryKit.ts";
 import { QUESTION_DIALOG } from "../testing/fakeClaude.ts";
 import { writeSettings } from "../testing/settings.ts";
 import { codes, Frontend, id, shellWords, SOCKET, workspace } from "../testing/workspace.ts";
@@ -339,7 +339,11 @@ test("only a start of the whole workspace manages the runner, and each one resum
     { delivery: { managed: true, notify: ["sample"] } },
   );
   state.paused = true;
-  const native = runnerPorts([STOPPED, START_RECEIPT, RUNNING, RUNNING]);
+  const different = { code: "notify-different", message: "the running runner notifies nobody" };
+  const native = runnerPorts([
+    START_RECEIPT,
+    { ...START_RECEIPT, started: false, warnings: [different] },
+  ]);
   Object.assign(ports, { dk: native.dk, env: { ...ports.env, ...native.env } });
   const scoped = await run(start, "sample", ...CODEX);
   assert.equal(scoped.code, 0, JSON.stringify(scoped.report.problems));
@@ -356,9 +360,12 @@ test("only a start of the whole workspace manages the runner, and each one resum
   assert.deepEqual(whole.report.runner, { pid: 5151, action: "started" });
   assert.deepEqual(whole.report.wakes, { paused: false, resumed: true });
   assert.equal(state.paused, false);
-  assert.deepEqual(native.calls[1]!.args, [
+  assert.deepEqual(native.calls[0]!.args, [
     ...["runner", "start", "--workspace", root, "--notify", "sample"],
   ]);
+  const again = (await run(start, ...CODEX)).report;
+  assert.deepEqual(again.runner, { pid: 5151, action: "kept" });
+  assert.deepEqual(again.warnings, [{ ...different, subject: "runner" }]);
   for (const { env } of native.calls) {
     assert.deepEqual([env?.SSH_AUTH_SOCK, env?.CODEX_THREAD_ID], [undefined, undefined]);
   }
@@ -373,7 +380,7 @@ test("wakes stay paused when a session is blocked or ends during start", async (
   state.paused = true;
   ports.dk = () => {
     frontend("ada").exit();
-    return { status: 0, stdout: JSON.stringify(RUNNING) };
+    return { status: 0, stdout: JSON.stringify(START_RECEIPT) };
   };
   const { code, report } = await run(start, ...CODEX);
   assert.equal(code, 1);
