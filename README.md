@@ -17,8 +17,10 @@ progress or direct the work yourself.
 - **Did my message reach the agent?** You and your agents share a durable [message bus](docs/reference/messages.md)
   across harnesses. Messages can wait in a queue across session restarts. Check who read or closed a message
   before you follow up.
-- **How do I make review routine?** Set a [project policy](docs/guides/getting-started.md#require-a-review) that
-  requires a passing review before an agent can close a work item as done.
+- **Can I approve the approach first?** Ask for a [plan](docs/guides/use-cases.md#agree-on-the-approach-before-the-agent-builds)
+  when you create a work item. The agent writes it down and waits for your approval before it builds.
+- **How do I make review routine?** Require a passing [review](docs/guides/getting-started.md#require-a-review) before an
+  agent can close a work item as done, for one item or for the whole project.
 - **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
   through Codex for a second opinion on the same change.
 - **Why did the agent change this?** Commit the request in Git first. Have the agent update the same work file

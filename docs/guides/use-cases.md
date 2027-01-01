@@ -20,8 +20,8 @@ Replace uppercase placeholders with the values described in each example.
 
 Use the default branch in the primary checkout. This example assumes a
 [running Claude Code session](getting-started.md#start-a-session) for the default role and the
-[wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and the project uses
-[Codex for review](getting-started.md#require-a-review) (`"review": { "harness": "codex", "required": true }`).
+[wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and Codex reviews it, which the
+project's entry in `coordination-kit.json` says with [`"review": { "harness": "codex" }`](getting-started.md#require-a-review).
 
 Adapt the scope to a fix you want the agent to make. Record your approval in the work file:
 
@@ -29,8 +29,12 @@ Adapt the scope to a fix you want the agent to make. Record your approval in the
 CK work new --title 'Fix shifted columns in invoice exports' \
   --approved "user, $(date +%F)" \
   --scope "Keep names with commas or quotes in one CSV field. Preserve column order. \
-Add a regression test. Commit the fix and completed work file together."
+Add a regression test. Commit the fix and completed work file together." \
+  --review
 ```
+
+With `--review`, the item can't close as done until a review passes. To require that for every item in the project
+instead, set `"review": { "harness": "codex", "required": true }` and leave out the flag.
 
 Use the full reference printed after `Wrote`, for example `shop:shop-0001`. `PROJECT` is the part before
 `:` and `WORK_ID` is the part after it.
@@ -39,12 +43,38 @@ Check the scope before committing. The item becomes available once the file is o
 
 ```bash
 git add -- "docs/work/WORK_ID.md" && \
-  git commit -m "Plan the invoice export fix (WORK_ID)" -- "docs/work/WORK_ID.md" && \
+  git commit -m "Request the invoice export fix (WORK_ID)" -- "docs/work/WORK_ID.md" && \
   CK work take WORK_ID --harness claude
 ```
 
 From a plain shell, `CK work take` starts the item and notifies the existing Claude session.
 Leave the `git worktree add` command it prints to the agent.
+
+## Agree on the approach before the agent builds
+
+Some requests have several reasonable solutions. Suppose you also want to replace the CSV writer, and want to know how
+before any code changes. Add `--plan`:
+
+```bash
+CK work new --title 'Replace the CSV writer' \
+  --approved "user, $(date +%F)" \
+  --scope "Use one CSV writer for every export. Keep the current columns and their order." \
+  --plan --review
+```
+
+Commit the file and have Claude Code take the item as before. The agent writes its approach, the alternatives it
+rejected and the risks in the `Plan` section of the work file, commits only that and asks you in its session. Until you
+answer, `CK status` shows that the plan waits for your approval. Read it in full, here with `main` as the default branch:
+
+```bash
+git show "main:docs/work/WORK_ID.md"
+```
+
+Ask for changes or approve it in the agent's session. The agent records your approval in the work file and then builds.
+The reviewer checks the change against the plan you approved, and the item can't close as done without your approval.
+
+To ask for a plan for every item, set `"plan": { "required": true }` in the project's entry in `coordination-kit.json`.
+Small fixes rarely need one, so the flag is usually enough.
 
 ## See what needs your attention
 
