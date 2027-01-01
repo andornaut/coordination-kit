@@ -191,6 +191,8 @@ If a run fails:
 - For a fault of a runner or a service, run `gh run rerun RUN_ID --failed`, which GitHub allows for 30 days. It repeats
   the failed jobs and those that depend on them. A version that is already published with the same bytes passes; one
   with other bytes fails and stays as it is.
+  After a rerun for an older version than the newest, run `gh release edit vNEWEST --latest`, because the rerun marked
+  its own as the latest.
 - For a fault of the commit, fix it and release the next patch version. A pushed tag is never moved.
 
 ### Set up npm
