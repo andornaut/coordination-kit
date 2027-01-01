@@ -511,7 +511,7 @@ it("upgrades the copy that package.json names, in place and once", async () => {
     to: VERSION,
   });
   expect(json("package.json")).toEqual({
-    dependencies: { [PACKAGE]: archive(VERSION), zod: "1.0.0" },
+    dependencies: { [PACKAGE]: VERSION, zod: "1.0.0" },
     name: "games",
   });
   expect(read("package.json")).toMatch(/^\{\n\t"name": "games",\n/);
@@ -584,9 +584,12 @@ it("holds the init lock before the lifecycle lock during an upgrade", async () =
   expect(lockHeld(lifecycleLock)).toBe(false);
 });
 
-it("never downgrades the copy that the root names or has", async () => {
+it.each([
+  ["version", "35.0.0"],
+  ["GitHub archive", archive("35.0.0")],
+])("never downgrades the copy that the root names by its %s or has", async (_form, spec) => {
   const { file, init, installed, installs, name } = repositories("games");
-  name(archive("35.0.0"));
+  name(spec);
   const refusal = (await init()).refusal;
   expect(refusal).toEqual({
     error: "kit-newer",
@@ -842,9 +845,11 @@ it("refuses to upgrade beside a Delivery Kit that the release does not accept", 
   const before = read("package.json");
   const { refusal } = await init();
   expect(refusal?.error).toBe("kit-unsupported");
-  expect(refusal?.reason).toContain(`Coordination Kit ${VERSION}: version 0.1.0 is outside`);
+  expect(refusal?.reason).toContain("Delivery Kit: version 0.1.0 is outside");
+  // The reason is not cut off before the end of the command.
   expect(refusal?.reason).toContain(
-    "--ignore-scripts COORDINATION_KIT_URL DELIVERY_KIT_URL, then init",
+    `Run npm install --save-dev --save-exact --ignore-scripts ${PACKAGE}@${VERSION} ` +
+      '"@andornaut/delivery-kit@>=0.38.0 <0.39.0", then init',
   );
   expect([installs, read("package.json")]).toEqual([[], before]);
   expect(existsSync(file("coordination-kit.json"))).toBe(false);

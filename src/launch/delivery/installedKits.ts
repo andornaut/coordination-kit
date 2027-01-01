@@ -8,6 +8,9 @@ import { type Problem, problem } from "../problems.ts";
 const deliveryKit = "@andornaut/delivery-kit";
 const deliveryRange = ">=0.38.0 <0.39.0";
 
+/** What npm installs as the newest Delivery Kit that this kit accepts, quoted for a shell. */
+export const ACCEPTED_DELIVERY_KIT = `"${deliveryKit}@${deliveryRange}"`;
+
 interface InstalledPackage {
   name: string;
   version: string;

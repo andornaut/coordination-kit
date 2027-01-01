@@ -1,9 +1,8 @@
 // What `instructions show setup` prints: how an agent sets up the kit, adds to a workspace and
-// upgrades it. Its version, archive and links are those of the running copy.
+// upgrades it. Its version and links are those of the running copy.
+import { PACKAGE, RUNNING_RELEASE } from "../core/cli/installed.ts";
 import { VERSION } from "../core/cli/version.ts";
-import { releaseArchive } from "./setup/pin.ts";
 
-const ARCHIVE = releaseArchive(VERSION);
 const DOCS = `https://github.com/andornaut/coordination-kit/blob/v${VERSION}/docs`;
 
 export const SETUP_INSTRUCTIONS = [
@@ -87,8 +86,7 @@ export const SETUP_INSTRUCTIONS = [
   "2. In the project that holds the workspace, unless it has the kit already, add the lines `/.*-kit/`",
   "   and `/node_modules/` to `.gitignore` where they are missing. Then run:",
   "",
-  "       npm install --save-dev --ignore-scripts \\",
-  `         ${ARCHIVE}`,
+  `       npm install --save-dev --save-exact --ignore-scripts ${RUNNING_RELEASE}`,
   "       npx --no-install coordination-kit init",
   "",
   "   For several roles from the start, run `npx --no-install coordination-kit init --role build",
@@ -173,29 +171,25 @@ export const SETUP_INSTRUCTIONS = [
   "",
   "## Upgrade",
   "",
-  "1. Each release has its own text. https://github.com/andornaut/coordination-kit/releases/latest names",
-  "   the latest one. Unless this text belongs to the version to install, read the text of that release,",
-  '   with its version for NEW, and follow its "Upgrade" instead:',
+  `1. Each release has its own text. \`npm view ${PACKAGE} version\` prints the newest`,
+  "   version. Unless this text belongs to the version to install, read the text of that release, with its",
+  '   version for NEW, and follow its "Upgrade" instead:',
   "",
-  "       npx --yes --ignore-scripts \\",
-  "         https://github.com/andornaut/coordination-kit/releases/download/vNEW/coordination-kit-NEW.tgz \\",
-  "         instructions show setup",
+  `       npx --yes --ignore-scripts ${PACKAGE}@NEW instructions show setup`,
   "",
   "2. A restart ends every running session once it is idle and resumes its conversation. Ask for the",
   "   user's yes. If your own session belongs to this workspace, the kit restarts it once your turn has",
   "   ended, so commit (step 4) before you restart.",
   "3. In the folder that holds the workspace, run the `init` of this release, and restart:",
   "",
-  "       npx --yes --ignore-scripts \\",
-  `         ${ARCHIVE} init`,
+  `       npx --yes --ignore-scripts ${RUNNING_RELEASE} init`,
   "       npx --no-install coordination-kit check",
   "       npx --no-install coordination-kit session restart --all",
   "",
   '   A workspace with `"kit": "path"` runs the command of the user, as all others with it do. Tell the user',
   "   so, and in place of the first command run:",
   "",
-  "       npm install --global --ignore-scripts \\",
-  `         ${ARCHIVE}`,
+  `       npm install --global --ignore-scripts ${RUNNING_RELEASE}`,
   "       coordination-kit init",
   "",
   "   For a changed configuration format, a managed delivery runner, a newer Delivery Kit or Pi Roam,",

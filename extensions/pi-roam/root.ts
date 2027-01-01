@@ -18,9 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 /** How the user installs or upgrades the `coordination-kit` command. */
 export const INSTALL_COMMAND =
-  "take the newest version from https://github.com/andornaut/coordination-kit/releases/latest and run " +
-  "npm install --global --ignore-scripts " +
-  "https://github.com/andornaut/coordination-kit/releases/download/vVERSION/coordination-kit-VERSION.tgz";
+  "run npm install --global --ignore-scripts @andornaut/coordination-kit@latest";
 
 /** The entry at `path`, or null only when absence is confirmed without a dangling parent. */
 function lstatIfExists(path: string): Stats | null {

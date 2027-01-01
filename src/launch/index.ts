@@ -3,7 +3,7 @@ export { checkSessions } from "./check.ts";
 export { runObserve } from "./codex/observe.ts";
 export type { Coordination, ItemStart, SessionEntry, SessionList } from "./coordination.ts";
 export { type DeliveryMove, moveDelivery } from "./delivery/deliveryRunner.ts";
-export { deliveryKitProblem } from "./delivery/installedKits.ts";
+export { ACCEPTED_DELIVERY_KIT, deliveryKitProblem } from "./delivery/installedKits.ts";
 export { configuredModel, followCleared } from "./instructions/cleared.ts";
 export { movePiRoamProject, piRoamRuns, placePiRoam } from "./pi/roam.ts";
 export type { Problem as LaunchProblem } from "./problems.ts";

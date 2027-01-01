@@ -5,12 +5,12 @@ import { join } from "node:path";
 
 import { PLUGIN_PROTOCOL } from "../../../extensions/pi-roam/protocol.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { PACKAGE } from "../../core/cli/installed.ts";
 import { olderVersion } from "../../core/cli/version.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 
 const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
-const RELEASES = "https://github.com/andornaut/coordination-kit/releases/download";
 /** Installs the plugin on SERVER. Without a terminal Pi Roam installs only with --yes. */
 const installCommand = (server: string): string =>
   `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`;
@@ -39,7 +39,7 @@ export class MissingPiRoam extends RoamRefusal {
 
 /** Upgrades the kit of the workspace to the release VERSION, as a newer plugin serves other workspaces too. */
 const upgradeCommands = (version: unknown): string => {
-  const release = `${RELEASES}/v${String(version)}/coordination-kit-${String(version)}.tgz`;
+  const release = `${PACKAGE}@${String(version)}`;
   return (
     "Upgrade Coordination Kit in this workspace: run in its root " +
     `npx --yes --ignore-scripts ${release} init, or with "kit": "path" ` +

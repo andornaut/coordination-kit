@@ -458,8 +458,10 @@ it("reports that Delivery Kit lacks the copy of the kit in a workspace with the 
       ({ code }) => code === "kit-missing",
     );
   const [found] = await missing();
-  expect(found!.message).toMatch(/run npm install --save-dev --ignore-scripts https:\S+\.tgz$/u);
-  expect(found!.message).toContain(`/coordination-kit-${VERSION}.tgz`);
+  const install = "npm install --save-dev --save-exact --ignore-scripts";
+  expect(found!.message).toMatch(
+    new RegExp(`: run ${install} @andornaut/coordination-kit@${VERSION}$`, "u"),
+  );
   // An installed one counts without its entry in package.json, and metadata alone is no copy.
   rmSync(join(root, "package.json"));
   expect(await missing()).toEqual([]);

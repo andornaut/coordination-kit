@@ -97,7 +97,7 @@ describe("dist/cli.js", () => {
       };
       expect([status, setup]).toEqual([
         0,
-        expect.stringContaining(`/v${version}/coordination-kit-${version}.tgz`),
+        expect.stringContaining(`@andornaut/coordination-kit@${version} init\n`),
       ]);
       expect(run(workspace, ["instructions", "show", "use"])[1]).toContain("pinned");
     } finally {

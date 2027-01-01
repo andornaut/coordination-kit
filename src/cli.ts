@@ -21,7 +21,6 @@ import { roleRemove } from "./commands/roleRemove.ts";
 import { serviceRun, serviceShow, serviceUnit } from "./commands/service.ts";
 import { sessionListCommand } from "./commands/sessionList.ts";
 import { init } from "./commands/setup/init.ts";
-import { releaseArchive } from "./commands/setup/pin.ts";
 import { projectAdd } from "./commands/setup/projectAdd.ts";
 import {
   type Command,
@@ -59,7 +58,7 @@ import {
 } from "./commands/work.ts";
 import { workSync } from "./commands/workJournal.ts";
 import { workspaceMove } from "./commands/workspaceMove.ts";
-import { PACKAGE, userCommand } from "./core/cli/installed.ts";
+import { PACKAGE, RUNNING_RELEASE, userCommand } from "./core/cli/installed.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io, type OutputFormat } from "./core/cli/io.ts";
 import { currentWorkspace, initRoot } from "./core/cli/root.ts";
 import { textOf } from "./core/cli/text.ts";
@@ -469,7 +468,7 @@ function pinnedCopy(root: string): Copy | undefined {
  * says how to install it.
  */
 function commandCopy(path: string | undefined, isInit: boolean): Copy {
-  const install = `npm install --global --ignore-scripts ${releaseArchive(VERSION)}`;
+  const install = `npm install --global --ignore-scripts ${RUNNING_RELEASE}`;
   const command = userCommand(path);
   if (command === undefined) {
     throw new Error(

@@ -13,7 +13,12 @@ import { errorMessage } from "../../core/errors.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import type { GitRunner } from "../../core/git.ts";
 import { isRecord, type Json } from "../../core/validate.ts";
-import { deliveryKitProblem, type SystemPorts, whileReplaceable } from "../../launch/index.ts";
+import {
+  ACCEPTED_DELIVERY_KIT,
+  deliveryKitProblem,
+  type SystemPorts,
+  whileReplaceable,
+} from "../../launch/index.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import type { File, Kit } from "./initText.ts";
 import { assertIgnored } from "./scaffold.ts";
@@ -26,20 +31,15 @@ export interface InitPorts {
   readonly launch: SystemPorts;
 }
 
-/**
- * What `init` installs: the archive that package.json is to name, or null when it names the
- * version.
- */
+/** What `init` installs: the running version in place of `from`, or what package.json names when that is null. */
 interface PinPlan {
-  readonly archive: string | null;
-  /** The version it replaces, or null without one. */
   readonly from: string | null;
 }
 
 /** What package.json is to say of each package. */
 type Packages = Readonly<Record<string, unknown>>;
 
-/** The version that a package.json entry names: the archive of a release, or an exact version. */
+/** The version that a package.json entry names: an exact one, or the archive of a release on GitHub. */
 const namedVersion = (spec: unknown): string | null =>
   /(?:^|\/v)(\d+\.\d+\.\d+)(?:$|\/[^/]+\.tgz$)/.exec(String(spec))?.[1] ?? null;
 
@@ -132,11 +132,6 @@ const DELIVERY_KIT = "@andornaut/delivery-kit";
 /** Whether `root` is the checkout of the kit itself, into which npm cannot install the kit. */
 export const isKitCheckout = (root: string): boolean => readPackage(root).name === PACKAGE;
 
-/** The archive of the release `version`. */
-export const releaseArchive = (version: string): string =>
-  `https://github.com/andornaut/coordination-kit/releases/download/v${version}/` +
-  `coordination-kit-${version}.tgz`;
-
 /**
  * What the copy `entry` of version `running` is to install at `root`, or null for nothing: always
  * for the root's own copy, a CLI run from source, a root whose package.json does not name the kit and one
@@ -156,10 +151,9 @@ function planPin(
   if (own || !isRelease(running) || named[PACKAGE] === undefined || usesCommand(root)) {
     return null;
   }
-  const archive = releaseArchive(running);
   const from = copy === undefined ? namedVersion(named[PACKAGE]) : copy.version;
   if (from !== null && olderVersion(from, running)) {
-    return { archive, from };
+    return { from };
   }
   if (copy !== undefined) {
     return null;
@@ -170,7 +164,7 @@ function planPin(
       "package.json names a newer Coordination Kit version than the running copy: run npm ci first",
     );
   }
-  return { archive: null, from: null };
+  return { from: null };
 }
 
 /** Install what the package.json at `root` names. */
@@ -300,11 +294,12 @@ function assertDeliveryKit(root: string, running: string): void {
   if (found !== null && found.code !== "kit-missing") {
     const cause =
       found.code === "kit-unsupported" ? found.message : "its package.json cannot be read";
-    // A refusal is one short line, which the URLs would not fit.
+    // A refusal is cut off after 260 characters, and the command has to fit.
     throw new ReasonedStoreError(
       found.code,
-      `the installed Delivery Kit does not go with Coordination Kit ${running}: ${cause}. Run ` +
-        "npm install --save-dev --ignore-scripts COORDINATION_KIT_URL DELIVERY_KIT_URL, then init",
+      `Delivery Kit: ${cause}. Run ` +
+        `npm install --save-dev --save-exact --ignore-scripts ${PACKAGE}@${running} ` +
+        `${ACCEPTED_DELIVERY_KIT}, then init`,
     );
   }
 }
@@ -331,7 +326,7 @@ export function pinning(
   }
   return () => {
     const install = () =>
-      applyPin(repo, plan.archive === null ? {} : { [PACKAGE]: plan.archive }, () => {
+      applyPin(repo, plan.from === null ? {} : { [PACKAGE]: ports.version }, () => {
         ports.install(repo, env);
         // Without node_modules, only the install shows which Delivery Kit package.json names.
         assertDeliveryKit(repo, ports.version);
@@ -349,7 +344,7 @@ const specAt = (spec: unknown, from: string, to: string): unknown => {
 };
 
 /**
- * Plan at `to` the kits that the package.json at `from` names, with the same archives, for a workspace that
+ * Plan at `to` the kits that the package.json at `from` names, with the same entries, for a workspace that
  * moves there; null when it names no kit, or one that the workspace does not use. The result installs them
  * and returns the version.
  */

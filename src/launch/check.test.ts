@@ -157,7 +157,7 @@ test("the Pi Roam plugin is a problem with another protocol, and a warning with 
   const replace =
     "Run pi-roam plugin sources --pi games to see its source, " +
     "pi-roam plugin remove SOURCE --pi games and then pi-roam plugin install \\S+ --yes --pi games$";
-  const release = String.raw`https://\S+/v99\.0\.0/coordination-kit-99\.0\.0\.tgz`;
+  const release = String.raw`@andornaut/coordination-kit@99\.0\.0`;
   const next = PLUGIN_PROTOCOL + 1;
   for (const [plugin, problems, warnings, message] of [
     [{}, ["pi-roam-unavailable"], [], `games is too old for this kit\\. ${replace}`],

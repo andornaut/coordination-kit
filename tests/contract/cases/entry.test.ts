@@ -222,9 +222,7 @@ describe("pinned entry", () => {
     const bin = join(ws.root, "global/bin");
     mkdirSync(bin, { recursive: true });
     const env = { ...ws.baseEnv(), PATH: `${bin}:${process.env.PATH}` };
-    const upgrade =
-      "npm install --global --ignore-scripts " +
-      `https://github.com/andornaut/coordination-kit/releases/download/v${version}/coordination-kit-${version}.tgz\n`;
+    const upgrade = `npm install --global --ignore-scripts @andornaut/coordination-kit@${version}\n`;
 
     // The first command found ends the search, so one of this machine plays no part.
     writeFileSync(join(bin, "coordination-kit"), "");

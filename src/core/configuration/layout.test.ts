@@ -107,7 +107,7 @@ describe("layout", () => {
       writeFixtureJson(join(root, "coordination-kit.json"), { ...projectConfig, kit, later: 1 });
     write("path");
     expect(() => loadLayout(root)).toThrow(
-      /too old for it: \S.* \S+\/releases\/latest .* --global \S+ \S+\/coordination-kit-VERSION\.tgz/u,
+      /too old for it: run npm install --global \S+ @andornaut\/coordination-kit@latest/u,
     );
     write("pinned");
     expect(() => loadLayout(root)).not.toThrow(/npm install/u);

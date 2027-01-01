@@ -441,8 +441,8 @@ read or is in another workspace too, where nothing is written.
 #### Upgrade
 
 When the root's `package.json` names Coordination Kit, `init` of a newer release installs that release there
-with npm and pins it by the URL of its GitHub archive. It changes no setting and no other package. Call the new release with `npx` or a
-newer copy on `PATH`, because the installed copy is the old one; see
+with npm and pins its exact version, also where `package.json` named the GitHub archive of a release. It changes no
+setting and no other package. Call the new release with `npx` or a newer copy on `PATH`, because the installed copy is the old one; see
 [upgrade](../guides/operations.md#upgrade). It creates no `package.json`: without the entry nothing is
 installed. A failed install restores `package.json` and the lock file. A workspace with
 [`"kit": "path"`](configuration.md#the-kit-that-runs) is upgraded with `npm install --global`, and `init` installs nothing.

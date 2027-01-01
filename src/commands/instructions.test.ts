@@ -10,7 +10,7 @@ const NOUNS = new Set(COMMANDS.map((name) => name.split(" ")[0]));
 
 /**
  * The commands of the kit that a text quotes, without what runs them: what follows
- * `coordination-kit` or the URL of an archive, and code that starts with a noun of the kit.
+ * `coordination-kit` or its package with a version, and code that starts with a noun of the kit.
  */
 function quoted(text: string): string[] {
   const joined = text.replaceAll(/\s*\\\n\s*/gu, " ");
@@ -19,7 +19,10 @@ function quoted(text: string): string[] {
   const blocks = joined.split("\n").filter((line) => /^ {4,}\S/u.test(line) && !line.includes("`"));
   return [...spans, ...blocks].flatMap((code) => {
     const line = code.replaceAll(/\s+/gu, " ").trim();
-    const [, run] = /(?:^|\s)(?:\S*\/)?coordination-kit(?:-\S+\.tgz)? (.+)$/u.exec(line) ?? [];
+    if (line.startsWith("npm view ")) {
+      return [];
+    }
+    const [, run] = /(?:^|\s)(?:\S*\/)?coordination-kit(?:@\S+)? (.+)$/u.exec(line) ?? [];
     return run !== undefined ? [run] : NOUNS.has(line.split(" ")[0]!) ? [line] : [];
   });
 }
@@ -64,8 +67,15 @@ describe("the instructions to use and to set up the kit", () => {
   });
 
   it("installs the release of the running copy in setup", () => {
-    const archive = `/releases/download/v${VERSION}/coordination-kit-${VERSION}.tgz`;
-    expect(SETUP_INSTRUCTIONS.split(archive)).toHaveLength(4);
+    const release = `@andornaut/coordination-kit@${VERSION}`;
+    const commands = [
+      `npm install --save-dev --save-exact --ignore-scripts ${release}`,
+      `npx --yes --ignore-scripts ${release} init`,
+      `npm install --global --ignore-scripts ${release}`,
+    ];
+    expect(SETUP_INSTRUCTIONS.split("\n").map((line) => line.trim())).toEqual(
+      expect.arrayContaining(commands),
+    );
     expect(SETUP_INSTRUCTIONS).toContain(`version ${VERSION}.`);
   });
 });

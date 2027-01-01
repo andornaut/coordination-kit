@@ -8,6 +8,9 @@ import { VERSION } from "./version.ts";
 
 export const PACKAGE = "@andornaut/coordination-kit";
 
+/** What npm installs as the release of the running copy. */
+export const RUNNING_RELEASE = `${PACKAGE}@${VERSION}`;
+
 interface InstalledCopy {
   /** Its CLI file, whether or not it exists. */
   readonly cli: string;
