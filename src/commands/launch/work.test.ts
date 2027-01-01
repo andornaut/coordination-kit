@@ -28,7 +28,8 @@ import { sessionCommands } from "./sessions.ts";
 // The wait of one second before a wake is tried again passes at once.
 vi.mock("node:timers/promises", async (original) => {
   const timers = await original<typeof import("node:timers/promises")>();
-  const setTimeout = (ms: number) => timers.setTimeout(ms === 1_000 ? 0 : ms);
+  const setTimeout: typeof timers.setTimeout = (ms, ...rest) =>
+    timers.setTimeout(ms === 1_000 ? 0 : ms, ...rest);
   return { ...timers, setTimeout };
 });
 
