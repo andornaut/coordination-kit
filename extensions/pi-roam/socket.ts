@@ -1,7 +1,8 @@
 // The private socket for Coordination Kit: it creates, lists, names, moves, archives and restores the
 // sessions of this server. The socket lies in the server's data folder, which only its user can
 // open. A connection sends one JSON line and gets one back: {"ok":true,...} or
-// {"ok":false,"error"}, each with the "version" of the plugin, that of the kit's release.
+// {"ok":false,"error"}, each with the "version" of the plugin, that of its release, and the "protocol"
+// of protocol.ts, which numbers these operations.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
 //                                               PROJECT, with the optional "model", MODEL or
@@ -28,10 +29,10 @@
 //   {"op":"move","session","folder"}            the session works in FOLDER from its next turn, unless
 //                                               its folder exists in the same workspace already; refused
 //                                               when it is in another one that has the session
-//   {"op":"archive","session","now"}            {"archived","interrupted"}: with NOW it stops the turn
-//                                               first, and "interrupted" is whether one ran. Without, a
-//                                               session that works stays as it is, and "archived" is
-//                                               false
+//   {"op":"archive","session","ifIdle"}         {"archived","interrupted"}: it stops the turn first, and
+//                                               "interrupted" is whether one ran. With IFIDLE a session
+//                                               that works stays as it is, and "archived" is false. Kits
+//                                               before 0.56.0 send no IFIDLE
 //   {"op":"restore","session"}
 //   {"op":"review","prompt","schema"}           {"report"}: one call of a model, whose answer has the form
 //                                               of the JSON schema SCHEMA, in a session of its own that
@@ -71,6 +72,7 @@ import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-
 import { findProject, moveProject, setDefaults } from "./defaults.ts";
 import manifest from "./plugin.json" with { type: "json" };
 import { coordinationKitPlugin, SessionWorker } from "./plugin.ts";
+import { PLUGIN_PROTOCOL } from "./protocol.ts";
 import { isReview, removeReview, review } from "./review.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
@@ -392,7 +394,7 @@ async function archive(request: Request, ctx: Root) {
   const working = async () =>
     (await things.factsOf({ rows: [session] }, ctx))[0]?.attention === "working";
   const interrupted = await working();
-  if (interrupted && request.now !== true) {
+  if (interrupted && request.ifIdle === true) {
     return { archived: false };
   }
   if (interrupted) {
@@ -486,7 +488,9 @@ export function converse(
         ok: false,
       }))
       .then((reply) =>
-        connection.end(`${JSON.stringify({ version: manifest.version, ...reply })}\n`),
+        connection.end(
+          `${JSON.stringify({ protocol: PLUGIN_PROTOCOL, version: manifest.version, ...reply })}\n`,
+        ),
       )
       .catch(() => connection.destroy());
   });

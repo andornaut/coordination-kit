@@ -9,7 +9,7 @@ import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
-import { pluginProblems } from "./pi/roam.ts";
+import { pluginFindings } from "./pi/roam.ts";
 import { type Problem, problem } from "./problems.ts";
 import type { Env, SystemPorts } from "./types.ts";
 import { workspaceSettings } from "./workspaceSettings.ts";
@@ -72,11 +72,14 @@ export function checkSessions(
     ...Object.values(sessions).map(({ harness }) => harness),
     ...Object.keys(config.launch.harnesses ?? {}),
   ]);
-  const warnings = commandWarnings(env, harnesses);
+  const plugin = harnesses.has("pi-roam")
+    ? pluginFindings(ports, settings)
+    : { problems: [], warnings: [] };
+  const warnings = [...commandWarnings(env, harnesses), ...plugin.warnings];
   const problems = [
     ...claudeLaunchProblems(settings, root, Object.values(sessions), env),
     ...notifyProblems(sessionList, settings.deliveryNotify),
-    ...(harnesses.has("pi-roam") ? pluginProblems(ports, settings) : []),
+    ...plugin.problems,
   ];
   const kit = deliveryKitProblem(root);
   const isConfigured = deliverySources(root, sessionList, settings).length > 0;

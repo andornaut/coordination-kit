@@ -234,13 +234,21 @@ test("a stop without --now cuts no turn that begins at its end, nor closes what 
 test("a server that is down or missing blocks the session", async (t) => {
   const { roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
   await run(start, ...ROAM);
-  roam.version = "0.1.0";
+  const { plugin } = roam;
+  roam.plugin = { ...plugin, version: "0.1.0" };
+  const { report: outdated } = await run(readStatus);
+  assert.deepEqual([outdated.problems, outdated.sessions[0].state], [[], "live"]);
+  assert.match(
+    outdated.warnings[0].message,
+    /games is version 0\.1\.0, older .* plugin install \S+ --yes --pi games$/,
+  );
+  roam.plugin = {};
   const other = (await run(readStatus)).report.problems[0];
   assert.match(
     other.message,
-    /games is version 0\.1\.0, not .* plugin install \S+ --yes --pi games$/,
+    /games is too old for this kit\. Run .* plugin install \S+ --yes --pi games$/,
   );
-  roam.version = workspacePackage.version;
+  roam.plugin = plugin;
   roam.failure = "its socket does not answer: ENOENT";
   const down = await run(readStatus);
   assert.deepEqual(codes(down.report).slice(0, 1), ["pi-roam-unavailable"]);

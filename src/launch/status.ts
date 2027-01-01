@@ -13,7 +13,7 @@ import {
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
 import { namePrompt } from "./panes/prompt.ts";
 import { tmuxWithin } from "./panes/tmux.ts";
-import { askPiRoam } from "./pi/roam.ts";
+import { askPiRoam, pluginFindings } from "./pi/roam.ts";
 import { type Problem, problem, type ProblemCode } from "./problems.ts";
 import { attachLine } from "./report.ts";
 import { selectedSessions } from "./sessionList.ts";
@@ -54,6 +54,7 @@ export interface Observation {
   /** How to open each tmux session that has a session which waits for the user. */
   open: string[];
   problems: Problem[];
+  warnings: Problem[];
 }
 
 /** PORTS with a time limit on what they ask. */
@@ -179,5 +180,11 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
         ? [problem("delivery-unavailable", String(delivery.runner?.reason), "delivery-kit")]
         : []),
     ],
+    // A server that could not be asked is a problem above already.
+    warnings: sessions.some(
+      ({ harness, problemCode }) => harness === "pi-roam" && problemCode !== "pi-roam-unavailable",
+    )
+      ? pluginFindings(context.ports, settings).warnings
+      : [],
   };
 }

@@ -39,6 +39,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 }));
 
 import coordinationKit from "../../../extensions/pi.ts";
+import { PLUGIN_PROTOCOL } from "../../../extensions/pi-roam/protocol.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
 import { CLI, wakeService } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
@@ -274,8 +275,8 @@ describe("Pi extension", () => {
 });
 
 const MAX_REQUEST = 4 * 1024 * 1024;
-/** That of the plugin, which each release gives the version of the kit. */
-const VERSION = workspacePackage.version;
+/** What each reply has. Each release gives the plugin the version of the kit. */
+const PLUGIN = { protocol: PLUGIN_PROTOCOL, version: workspacePackage.version };
 
 type Converse = (
   connection: Socket,
@@ -395,7 +396,7 @@ describe("Pi Roam socket requests", () => {
     expect(await reply(connection)).toEqual({
       error: "the request is too long",
       ok: false,
-      version: VERSION,
+      ...PLUGIN,
     });
     expect(answer).not.toHaveBeenCalled();
   });
@@ -410,7 +411,7 @@ describe("Pi Roam socket requests", () => {
 
     expect(answer).toHaveBeenCalledTimes(1);
     expect(answer).toHaveBeenCalledWith(line, expect.any(AbortSignal));
-    expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST, version: VERSION });
+    expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST, ...PLUGIN });
   });
 
   it("cancels the answer when the client ends the connection", () => {
@@ -435,7 +436,7 @@ describe("Pi Roam socket requests", () => {
     expect(await reply(connection)).toEqual({
       error: "the request is too long",
       ok: false,
-      version: VERSION,
+      ...PLUGIN,
     });
     expect(answer).not.toHaveBeenCalled();
   });

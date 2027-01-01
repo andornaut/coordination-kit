@@ -212,7 +212,7 @@ async function addSession(
       return await join();
     } catch (error) {
       // A session outside every role would stay in Pi Roam.
-      ask({ op: "archive", session: conversation, now: true });
+      ask({ op: "archive", session: conversation });
       throw error;
     }
   }

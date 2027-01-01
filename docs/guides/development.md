@@ -143,7 +143,8 @@ Remove or merge a rule when you add one.
 ## Release
 
 `VERSION`, `package.json`, and `plugin.json` and `package.json` in `extensions/pi-roam/` carry the version, and `make pack`
-refuses a mismatch. The CLI and its
+refuses a mismatch. Raise `PLUGIN_PROTOCOL` in `extensions/pi-roam/protocol.ts` only for an incompatible change of the
+plugin's operations: a kit refuses a plugin with another number. The CLI and its
 JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
 package exports only `./package.json`; Delivery Kit runs `dist/cli.js`. Below 1.0.0,
 an incompatible change needs a minor version and any other change a patch version.

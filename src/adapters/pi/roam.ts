@@ -3,11 +3,14 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+import { PLUGIN_PROTOCOL } from "../../../extensions/pi-roam/protocol.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
+import { olderVersion } from "../../core/cli/version.ts";
 import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 
 const PLUGIN_SOURCE = `git:github.com/andornaut/coordination-kit@v${workspacePackage.version}`;
+const RELEASES = "https://github.com/andornaut/coordination-kit/releases/download";
 /** Installs the plugin on SERVER. Without a terminal Pi Roam installs only with --yes. */
 const installCommand = (server: string): string =>
   `pi-roam plugin install ${PLUGIN_SOURCE} --yes --pi ${server}`;
@@ -34,12 +37,20 @@ export class MissingPiRoam extends RoamRefusal {
   }
 }
 
-/** The server runs the plugin of another release than this one. */
+/**
+ * The plugin of SERVER has another PROTOCOL than this kit: an older one is replaced, and a newer one, of the release
+ * VERSION, serves other workspaces, so this one is upgraded.
+ */
 export class OtherPlugin extends RoamRefusal {
-  constructor(server: string, version: unknown) {
+  constructor(server: string, protocol: number, version: unknown) {
+    const release = `${RELEASES}/v${String(version)}/coordination-kit-${String(version)}.tgz`;
     super(
-      `The plugin of Pi Roam server ${server} is ${typeof version === "string" ? `version ${version}` : "older"}, ` +
-        `not ${workspacePackage.version}. Run ${replaceCommands(server)}`,
+      protocol < PLUGIN_PROTOCOL
+        ? `The plugin of Pi Roam server ${server} is too old for this kit. Run ${replaceCommands(server)}`
+        : `The plugin of Pi Roam server ${server} needs a newer kit: protocol ${protocol}, this kit ` +
+            `${PLUGIN_PROTOCOL}. Upgrade Coordination Kit in this workspace: run in its root ` +
+            `npx --yes --ignore-scripts ${release} init, or with "kit": "path" ` +
+            `npm install --global --ignore-scripts ${release}`,
     );
   }
 }
@@ -121,15 +132,29 @@ export function roamError(server: string, error: unknown): Error {
   );
 }
 
-/** The REPLY of SERVER to a request with the operation OP, unless it refused or has another plugin. */
+/** The REPLY of SERVER to a request with the operation OP, unless it refused or its plugin has another protocol. */
 export function roamResult(server: string, op: string, reply: unknown): Record<string, unknown> {
   const answer = isRecord(reply) ? reply : {};
-  // Before 0.56.0 the plugin did not give its version.
-  if (answer.version !== workspacePackage.version) {
-    throw new OtherPlugin(server, answer.version);
+  // Before 0.56.0 the plugin gave neither protocol nor version.
+  const protocol = typeof answer.protocol === "number" ? answer.protocol : 0;
+  if (protocol !== PLUGIN_PROTOCOL) {
+    throw new OtherPlugin(server, protocol, answer.version);
   }
   if (answer.ok !== true) {
     throw new RoamRefusal(`Pi Roam server ${server} refused ${op}: ${String(answer.error)}`);
   }
   return answer;
 }
+
+/**
+ * What to do when the plugin that gave REPLY is older than this kit, or null. A newer one is right, because one plugin
+ * serves the workspaces of every release with its protocol.
+ */
+export const outdatedPlugin = (
+  server: string,
+  { version }: Record<string, unknown>,
+): string | null =>
+  olderVersion(String(version), workspacePackage.version)
+    ? `The plugin of Pi Roam server ${server} is version ${String(version)}, older than this kit, ` +
+      `${workspacePackage.version}. Run ${replaceCommands(server)}`
+    : null;

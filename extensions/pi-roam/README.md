@@ -8,7 +8,7 @@ One server can serve all your workspaces. The plugin finds each session's worksp
 runs the CLI pinned in that workspace's `node_modules`. With `"kit": "path"`, it looks for the user's
 `coordination-kit` command in `searchPath`, `PATH` and the usual folders. If the configured copy is missing,
 the plugin rejects that workspace. Update each workspace's pinned kit separately.
-Its release must be that of the plugin, or the kit refuses to manage sessions on the server.
+The plugin serves kits of several releases, so use the newest release among the workspaces.
 
 The plugin connects Pi Roam to the kit in three ways.
 

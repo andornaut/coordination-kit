@@ -1,3 +1,4 @@
+import { PLUGIN_PROTOCOL } from "../../../extensions/pi-roam/protocol.ts";
 import workspacePackage from "../../../package.json" with { type: "json" };
 import { MissingPiRoam } from "../../adapters/pi/roam.ts";
 import type { RoamRequest } from "../types.ts";
@@ -13,8 +14,8 @@ export function fakePiRoam() {
     refusal: undefined as string | undefined,
     /** Whether the server has the project of the workspace. */
     found: true,
-    /** That of its plugin; undefined as before 0.56.0. */
-    version: workspacePackage.version as string | undefined,
+    /** Those of its plugin, which gave none before 0.56.0. */
+    plugin: { protocol: PLUGIN_PROTOCOL, version: workspacePackage.version } as object,
     sessions: new Map<string, { name: string; folder: string; state: string; asks?: boolean }>(),
     /** Called before each request. */
     before: undefined as ((request: RoamRequest) => void) | undefined,
@@ -56,7 +57,7 @@ export function fakePiRoam() {
       session.state = "idle";
     } else {
       const interrupted = session.state === "working";
-      if (!request.now && interrupted) {
+      if (request.ifIdle && interrupted) {
         return ok({ archived: false });
       }
       session.state = "archived";
@@ -66,7 +67,7 @@ export function fakePiRoam() {
   };
   const piRoam = (_server: string, request: RoamRequest): unknown => ({
     ...answer(request),
-    version: roam.version,
+    ...roam.plugin,
   });
   return { piRoam, roam };
 }

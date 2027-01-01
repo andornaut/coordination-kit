@@ -291,7 +291,7 @@ class Stopper {
     const { archived, interrupted } = piRoam(ports, settings, {
       op: "archive",
       session: conversation,
-      now: this.#now,
+      ifIdle: !this.#now,
     });
     return archived === false
       ? null

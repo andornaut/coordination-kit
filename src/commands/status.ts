@@ -47,6 +47,7 @@ const UNOBSERVED: LaunchObservation = {
   problems: [],
   runner: { running: null },
   sessions: [],
+  warnings: [],
 };
 
 const facts = ({ address, conversation, harness, name }: SessionRecord) => ({
@@ -171,7 +172,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
             ? { ...session, archived: true as const }
             : session,
         ),
-        warnings: [...checks.problems.filter(noCodexServer), ...checks.warnings],
+        warnings: [...checks.problems.filter(noCodexServer), ...checks.warnings, ...seen.warnings],
       });
       const collected = await withPullRequests(io.env, git, layout, report);
       return {

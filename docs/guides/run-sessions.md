@@ -161,8 +161,9 @@ default model, skip to step 4. Replace `SERVER` with the server name in each com
 
    `OLD_SOURCE` and `NEW_SOURCE` are the full old and new
    `git:github.com/andornaut/coordination-kit@vX.Y.Z` sources. Update each workspace's pinned kit separately;
-   the plugin runs that copy for the workspace. The session commands and reviews of a workspace refuse a plugin of another
-   release than its kit, and `check` reports it, so workspaces that share a server need the same release.
+   the plugin runs that copy for the workspace. One plugin serves workspaces of several releases: use the newest release
+   among them. `check` and `status` warn when the plugin is older than the kit, and report one that does not fit it, with the
+   commands that replace the plugin or upgrade the kit.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 

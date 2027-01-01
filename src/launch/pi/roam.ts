@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 
 import {
   OtherPlugin,
+  outdatedPlugin,
   roamAnswer,
   roamCommand,
   roamError,
@@ -116,19 +117,29 @@ export function placePiRoam(
   return warnings.length ? warnings.join(". ") : undefined;
 }
 
-/** A problem when the server runs the plugin of another version. One that does not answer says nothing. */
-export function pluginProblems(
+/**
+ * What is wrong with the plugin of the server: a problem when it has another protocol, and a warning when it only is
+ * older than this kit. A server that does not answer says nothing.
+ */
+export function pluginFindings(
   ports: SystemPorts,
   settings: Pick<SessionSettings, "pi-roam">,
-): Problem[] {
+): { problems: Problem[]; warnings: Problem[] } {
+  const { server } = settings["pi-roam"];
   try {
-    piRoam(ports, settings, { op: "list", sessions: [] }, MOVE_MS);
+    const reply = piRoam(ports, settings, { op: "list", sessions: [] }, MOVE_MS);
+    const outdated = outdatedPlugin(server, reply);
+    return {
+      problems: [],
+      warnings: outdated === null ? [] : [problem("pi-roam-plugin-outdated", outdated, server)],
+    };
   } catch (error) {
-    if (error instanceof OtherPlugin) {
-      return [problem("pi-roam-unavailable", error.message, settings["pi-roam"].server)];
-    }
+    return {
+      problems:
+        error instanceof OtherPlugin ? [problem("pi-roam-unavailable", error.message, server)] : [],
+      warnings: [],
+    };
   }
-  return [];
 }
 
 /**
@@ -230,7 +241,7 @@ export function archivePiRoam(
     throw new Error("Unexpected reply of the Pi Roam server");
   }
   if (row.state !== "archived" && row.state !== "missing") {
-    piRoam(ports, settings, { op: "archive", session: conversation, now: true });
+    piRoam(ports, settings, { op: "archive", session: conversation });
   }
 }
 

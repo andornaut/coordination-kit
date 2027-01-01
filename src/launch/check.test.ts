@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
+import { PLUGIN_PROTOCOL } from "../../extensions/pi-roam/protocol.ts";
 import { validateConfig } from "../core/configuration/config.ts";
 import { checkSessions } from "./check.ts";
 import { installKit } from "./testing/installedKit.ts";
@@ -146,29 +147,42 @@ test("a missing tmux or harness is a warning when a session or a setting needs i
   assert.deepEqual(found({ harnesses: { vibe: {} } }), ["tmux-unavailable", "harness-unavailable"]);
 });
 
-test("the plugin of another release on the Pi Roam server is a problem, and a server that is down none", (t) => {
+test("the Pi Roam plugin is a problem with another protocol, and a warning only when it is older", (t) => {
   const { ports, run } = workspace(t);
   const { piRoam, roam } = fakePiRoam();
   ports.piRoam = piRoam;
-  const problems = () => run({ harnesses: { "pi-roam": { server: "games" } } }).problems;
-  assert.deepEqual(problems(), []);
-  for (const [version, said] of [
-    ["0.1.0", "version 0.1.0"],
-    [undefined, "older"],
+  const found = () => run({ harnesses: { "pi-roam": { server: "games" } } });
+  const none = { problems: [], warnings: [] };
+  assert.deepEqual(found(), none);
+  const replace =
+    "Run pi-roam plugin sources --pi games to see its source, " +
+    "pi-roam plugin remove SOURCE --pi games and then pi-roam plugin install \\S+ --yes --pi games$";
+  const release = String.raw`https://\S+/v99\.0\.0/coordination-kit-99\.0\.0\.tgz`;
+  const next = PLUGIN_PROTOCOL + 1;
+  for (const [plugin, problems, warnings, message] of [
+    [{}, ["pi-roam-unavailable"], [], `games is too old for this kit\\. ${replace}`],
+    [
+      { protocol: next, version: "99.0.0" },
+      ["pi-roam-unavailable"],
+      [],
+      `protocol ${next}, this kit ${PLUGIN_PROTOCOL}\\. Upgrade .* ${release} init, .* --global .* ${release}$`,
+    ],
+    [
+      { protocol: PLUGIN_PROTOCOL, version: "0.1.0" },
+      [],
+      ["pi-roam-plugin-outdated"],
+      `games is version 0\\.1\\.0, older than this kit, \\S+\\. ${replace}`,
+    ],
   ] as const) {
-    roam.version = version;
-    const [found, ...others] = problems();
-    assert.deepEqual([found!.code, found!.subject, others], ["pi-roam-unavailable", "games", []]);
-    assert.match(
-      found!.message,
-      new RegExp(
-        `games is ${said}, not \\S+\\. Run pi-roam plugin sources --pi games to see its source, ` +
-          "pi-roam plugin remove SOURCE --pi games and then pi-roam plugin install \\S+ --yes --pi games$",
-      ),
-    );
+    roam.plugin = plugin;
+    const result = found();
+    assert.deepEqual([codes(result), codes({ problems: result.warnings })], [problems, warnings]);
+    assert.match([...result.problems, ...result.warnings][0]!.message, new RegExp(message));
   }
+  roam.plugin = { protocol: PLUGIN_PROTOCOL, version: "99.0.0" };
+  assert.deepEqual(found(), none);
   roam.failure = "its socket does not answer: ENOENT";
-  assert.deepEqual(problems(), []);
+  assert.deepEqual(found(), none);
 });
 
 test("an installed Delivery Kit that does not fit is a problem also without delivery", (t) => {

@@ -4,7 +4,7 @@ import { delimiter, dirname, join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import workspacePackage from "../../package.json" with { type: "json" };
+import { PLUGIN_PROTOCOL } from "../../extensions/pi-roam/protocol.ts";
 import { scratchDirectory, writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
 import { workClose, workReview } from "./live.ts";
@@ -870,7 +870,7 @@ describe("work review and the review that work close needs", () => {
       const { at, seen } = await roam({
         ok: true,
         report: CHANGES,
-        version: workspacePackage.version,
+        protocol: PLUGIN_PROTOCOL,
       });
       const { code, err, out } = await at.review();
       expect([code, err]).toEqual([1, ""]);
@@ -887,11 +887,10 @@ describe("work review and the review that work close needs", () => {
     });
 
     it.each([
-      ["a plugin from before its replies had a version", undefined, /is older, not .*--yes /],
-      ["the plugin of another release", "0.1.0", /is version 0\.1\.0, not .*--yes /],
-      ["a model that fails", workspacePackage.version, /games refused review: the model gave/],
-    ])("says what to do about %s", async (_what, version, reason) => {
-      const { at } = await roam({ error: "the model gave no report: stop", ok: false, version });
+      ["a plugin without a protocol", undefined, /is too old for this kit\. Run .*--yes /],
+      ["a model that fails", PLUGIN_PROTOCOL, /games refused review: the model gave/],
+    ])("says what to do about %s", async (_what, protocol, reason) => {
+      const { at } = await roam({ error: "the model gave no report: stop", ok: false, protocol });
       const failed = await at.review();
       expect(failed).toMatchObject({ code: 3, out: "" });
       expect(failed.err).toContain("(review-failed)");

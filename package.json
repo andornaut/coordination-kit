@@ -27,6 +27,7 @@
     "extensions/pi-roam/package.json",
     "extensions/pi-roam/plugin.json",
     "extensions/pi-roam/plugin.ts",
+    "extensions/pi-roam/protocol.ts",
     "extensions/pi-roam/relay.ts",
     "extensions/pi-roam/review.ts",
     "extensions/pi-roam/reviewer.ts",

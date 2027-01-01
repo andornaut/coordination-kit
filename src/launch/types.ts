@@ -338,8 +338,8 @@ export type RoamRequest =
   | { op: "move"; session: string; folder: string }
   /** Whether the user has to answer a request of the session, which an idle one starts for. */
   | { op: "asks"; session: string }
-  /** Without NOW the server leaves a session alone that works. */
-  | { op: "archive"; session: string; now: boolean }
+  /** With IFIDLE the server leaves a session alone that works. */
+  | { op: "archive"; session: string; ifIdle?: boolean }
   | { op: "restore"; session: string };
 
 export type Tmux = (args: string[]) => string;
