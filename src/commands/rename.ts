@@ -65,7 +65,7 @@ import {
 } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
-import { exists, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { exists, withNotify, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { refuseTakenProjects } from "./namedWorkspace.ts";
 import { followInPiRoam } from "./piRoamProject.ts";
 import { renameText } from "./sessionText.ts";
@@ -245,7 +245,7 @@ async function checkSessions(
 function renamedConfig(raw: Record<string, unknown>, step: RenameStep): Record<string, unknown> {
   const { from, kind, to } = step;
   const projects = raw.projects as Record<string, unknown>;
-  const next: Record<string, unknown> = { ...raw };
+  const next = { ...withNotify(raw, (address) => renamedKey(step, address)) };
   if (kind === "project") {
     const entries = projects as Record<string, { short?: string }>;
     const renamed = { ...entries[from] };

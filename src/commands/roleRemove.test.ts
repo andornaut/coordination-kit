@@ -139,6 +139,17 @@ describe("role remove", () => {
     expect((await operator("store", "verify")).code).toBe(EXIT_OK);
   });
 
+  it("keeps launch.delivery.notify to the addresses that remain", async () => {
+    const { layout, operator } = setup();
+    const config = () => JSON.parse(readFileSync(layout.configFile, "utf8"));
+    const launch = { delivery: { notify: [ART, TECH_ROLE, GAME] } };
+    writeFileSync(layout.configFile, JSON.stringify({ ...config(), launch }));
+    expect((await operator("role", "remove", ART)).code).toBe(EXIT_OK);
+    expect(config().launch.delivery.notify).toEqual([TECH_ROLE, GAME]);
+    expect((await operator("role", "remove", GAMEPLAY)).code).toBe(EXIT_OK);
+    expect(config().launch.delivery.notify).toEqual([GAME]);
+  });
+
   it("adds a removed role again with its history, and refuses only a renamed name", async () => {
     const { operator, root } = setup();
     const kit = "game-kit";

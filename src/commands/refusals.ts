@@ -14,7 +14,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "forge-cli-unavailable": "install gh, the GitHub CLI, or put it on PATH",
   "id-conflict": "the ID already names a question with other content",
   "init-options-unsupported":
-    "this root has several projects; give the options with one PATH, or run init without them",
+    "this root has several projects; give the options to project add PATH, or run init without them",
   "journal-busy": "another process is writing to the store; run the command again",
   "move-same-workspace": "the projects are already in this workspace",
   "name-reserved":
@@ -39,7 +39,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "remote-missing": "add a Git remote to the project's checkout",
   "scope-invalid":
     `the scope has at most ${MAX_TEXT} characters; --scope is one line, and --scope-file has no ` +
-    "carriage return or NUL, and no line that starts with # or ## and a space",
+    "carriage return or NUL, and no line that is # or ##, or starts with either and a space",
   "sender-invalid": "the coordination-kit addresses are reserved; give --from another address",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",

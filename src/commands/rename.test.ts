@@ -134,6 +134,21 @@ describe("project rename and role rename", () => {
   });
 
   it.each([
+    [GAME, "game", [OLD, "game", "game/tech"]],
+    [OLD_TECH, NEW_TECH, [OLD, GAME, NEW_TECH]],
+  ])("renames %s to %s in launch.delivery.notify", async (from, to, notify) => {
+    const { configFile, operator } = setup();
+    const config = JSON.parse(readFileSync(configFile, "utf8"));
+    const launch = { delivery: { managed: true, notify: [OLD, GAME, OLD_TECH] } };
+    writeFileSync(configFile, JSON.stringify({ ...config, launch }));
+    const renamed = await operator(...rename(from, to));
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+    expect(JSON.parse(readFileSync(configFile, "utf8")).launch).toEqual({
+      delivery: { managed: true, notify },
+    });
+  });
+
+  it.each([
     ["makes a generated short name anew", "game", { from: "game", to: "games" }, "games"],
     ["keeps a short name that the user chose", "mine", null, "mine"],
   ])("%s", async (_name, former, short, now) => {

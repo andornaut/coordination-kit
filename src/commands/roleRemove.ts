@@ -1,10 +1,11 @@
 // `role remove PROJECT/ROLE`: remove a role from a project with several. It takes the steps of
 // `project remove`: the wake files and registry entries of the role's sessions, the `role` of its
-// work files, which then belong to the default role, and the role in coordination-kit.json. When one
-// role remains, that role becomes the only one of the project, addressed as PROJECT, through the
-// rename that `role add` applies the other way: its sessions keep their names and may run. A
-// `role.removed` event names that role first, so a rerun finishes an interrupted removal. Store
-// history and instructions files stay. The operator or a session of the coordinator may remove.
+// work files, which then belong to the default role, and the role in coordination-kit.json, with
+// its address in `launch.delivery.notify`. When one role remains, that role becomes the only one of
+// the project, addressed as PROJECT, through the rename that `role add` applies the other way: its
+// sessions keep their names and may run. A `role.removed` event names that role first, so a rerun
+// finishes an interrupted removal. Store history and instructions files stay. The operator or a
+// session of the coordinator may remove.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -17,7 +18,7 @@ import { writtenRegistry } from "../registry/store.ts";
 import { refuseOneOffName, refuseOneOffs } from "../store/addresses.ts";
 import { type StoreServiceContext, withStore } from "../store/context.ts";
 import type { Store } from "../store/db.ts";
-import { renameRecorded } from "../store/renames.ts";
+import { renamedKey, renameRecorded } from "../store/renames.ts";
 import { callerIn, rootCaller } from "../store/sessions/identity.ts";
 import {
   type Actor,
@@ -28,7 +29,7 @@ import {
 } from "../store/types.ts";
 import { renamedOwners } from "../workfiles/owner.ts";
 import { Usage } from "./args.ts";
-import { withSettings, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import { withNotify, withSettings, withUnchangedConfig, writeConfig } from "./configEdit.ts";
 import { type Entry, leftOpen, removeSessions } from "./remove.ts";
 import { renameNames, writeOwnerEdits } from "./rename.ts";
 import { roleRemoveText } from "./sessionText.ts";
@@ -124,9 +125,11 @@ function removeMultipleRoles(
   const { layout } = context;
   const { address, config } = base;
   const written = withUnchangedConfig(layout, configBytes, (raw, lock) => {
-    const next = withSettings(raw, project, {
-      roles: rest.map((each) => splitAddress(each).role!),
-    });
+    const next = withSettings(
+      withNotify(raw, (each) => (leaves(each) ? undefined : each)),
+      project,
+      { roles: rest.map((each) => splitAddress(each).role!) },
+    );
     validateConfig(next, layout.configFile);
     const edits = renamedOwners(resolve(layout.root, entry.path), [role], null);
     const done = removeSessions(context, registry, sessions, leaves, lock);
@@ -177,7 +180,12 @@ async function collapseRole(
       ).removed;
   const output = await renameNames(context, {
     caller,
-    config: (raw) => withSettings(raw, project, { defaultRole: undefined, roles: undefined }),
+    config: (raw) =>
+      withSettings(
+        withNotify(raw, (each) => (leaves(each) ? undefined : renamedKey(step, each))),
+        project,
+        { defaultRole: undefined, roles: undefined },
+      ),
     dropped: [role],
     plan(store) {
       if (!resumed) {

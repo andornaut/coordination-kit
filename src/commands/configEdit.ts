@@ -57,6 +57,23 @@ export function withSettings(
   return { ...raw, projects: { ...projects, [project]: Object.fromEntries(entry) } };
 }
 
+/**
+ * The raw configuration with each address of `launch.delivery.notify` as `current` gives it; an
+ * undefined one is removed.
+ */
+export function withNotify(
+  raw: Record<string, unknown>,
+  current: (address: string) => string | undefined,
+): Record<string, unknown> {
+  const launch = raw.launch as { delivery?: { notify?: string[] } } | undefined;
+  const addresses = launch?.delivery?.notify;
+  if (addresses === undefined) {
+    return raw;
+  }
+  const notify = [...new Set(addresses.flatMap((address) => current(address) ?? []))];
+  return { ...raw, launch: { ...launch, delivery: { ...launch!.delivery, notify } } };
+}
+
 /** The longest line on which `configText` puts an array, the default width of Prettier. */
 const LINE_WIDTH = 80;
 const SCALAR = String.raw`(?:"(?:[^"\\]|\\.)*"|[\w.+-]+)`;
