@@ -254,6 +254,9 @@ unavailable or wrong, only you can close the item, in a plain shell: `work close
 When your default branch is protected, add `--pr` to `work new`, or `"pr": { "required": true }` to the project in
 `coordination-kit.json` for every item. It needs a GitHub remote and the GitHub CLI, signed in with `gh auth login`.
 
+Before you turn the project setting on, close the items whose work already landed by a direct push: afterwards they cannot
+close as done, because no pull request brought them.
+
 The work file is then written on the item's own branch, and the agent opens a draft
 [pull request](../reference/work-files.md#pull-requests) with it before it writes code. A person merges it, and only then does
 the item close. [Work as a team](use-cases.md#work-as-a-team-with-pull-requests) follows one item from start to end.
