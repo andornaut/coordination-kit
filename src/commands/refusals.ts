@@ -4,6 +4,7 @@ import { MAX_LABEL, MAX_REASON, MAX_TEXT } from "../core/limits.ts";
 
 export const REASONS: Readonly<Record<string, string>> = {
   "approval-invalid": `the approval must be one line of at most ${MAX_LABEL} characters`,
+  "body-encoding-invalid": "the body is not valid UTF-8",
   "body-secret": "the text has the shape of a secret; leave the value out",
   "body-too-large": "the body is over 1 MiB",
   "caller-ambiguous": "the environment has the session variables of two harnesses; unset one",
@@ -39,7 +40,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "remote-missing": "add a Git remote to the project's checkout",
   "scope-invalid":
     `the scope has at most ${MAX_TEXT} characters; --scope is one line, and --scope-file has no ` +
-    "carriage return and no line that starts with # or ## and a space",
+    "carriage return or NUL, and no line that starts a level-one or level-two heading",
   "sender-invalid": "the coordination-kit addresses are reserved; give --from another address",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",
@@ -48,8 +49,8 @@ export const REASONS: Readonly<Record<string, string>> = {
     "name the item in supersedes of its successor's work file on the default branch",
   "text-encoding-invalid": "the text is not valid UTF-8",
   "text-invalid":
-    `the text has at most ${MAX_TEXT} characters; an answer is one line, and a question has no ` +
-    "carriage return",
+    `the text has at most ${MAX_TEXT} characters; an answer is one line, and neither it nor a question has a ` +
+    "carriage return or NUL",
   "text-not-public":
     "the text goes into a public work file; leave out home paths, UUIDs and host names",
   "text-secret": "the text has the shape of a secret; leave the value out",

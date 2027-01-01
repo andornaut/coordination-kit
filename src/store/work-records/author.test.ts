@@ -29,6 +29,7 @@ it("reads the author as bounded single lines and leaves out what is missing or s
 
 it("accepts only a name and an email as an author", () => {
   expect(isAuthor({ email: "ada@example.com" })).toBe(true);
+  expect(isAuthor({ name: `${"a".repeat(199)}\u{1F600}` })).toBe(true);
   for (const value of [
     {},
     null,

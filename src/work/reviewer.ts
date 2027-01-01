@@ -9,7 +9,7 @@ import { withoutCaller } from "../adapters/shared/caller.ts";
 import { launchSettings, type ReviewSettings } from "../core/configuration/launch.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, type Layout } from "../core/configuration/layout.ts";
 import type { UserConfig } from "../core/configuration/userConfig.ts";
-import { MAX_TEXT } from "../core/limits.ts";
+import { isWithin, MAX_TEXT } from "../core/limits.ts";
 import { GRACE_MS, runWithin } from "../core/runWithin.ts";
 import { isRecord } from "../core/validate.ts";
 import { secretShape } from "../store/secrets.ts";
@@ -151,7 +151,7 @@ function findingOf(value: unknown): Finding | undefined {
   if (!texts.every(([, text]) => typeof text === "string")) {
     return undefined;
   }
-  const long = texts.find(([, text]) => (text as string).length > MAX_TEXT);
+  const long = texts.find(([, text]) => !isWithin(text as string, MAX_TEXT));
   if (long !== undefined) {
     throw failed(`the ${long[0]} of a finding has more than ${MAX_TEXT} characters`);
   }

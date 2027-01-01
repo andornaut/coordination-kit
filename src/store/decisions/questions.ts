@@ -2,7 +2,7 @@
 // it and records the exact answer. Every writer trusts its `actor`: the CLI resolves it from the
 // session first, and these functions refuse any other owner's record unless the caller is the
 // operator.
-import { isLine, MAX_LABEL, MAX_REASON, MAX_TEXT } from "../../core/limits.ts";
+import { isLine, isWithin, MAX_LABEL, MAX_REASON, MAX_TEXT } from "../../core/limits.ts";
 import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
@@ -176,7 +176,7 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
   const address = ownerOf(actor);
   const { text } = input;
   ensure(
-    text.trim() !== "" && text.isWellFormed() && text.length <= MAX_TEXT && !/[\r\0]/.test(text),
+    text.trim() !== "" && text.isWellFormed() && isWithin(text, MAX_TEXT) && !/[\r\0]/.test(text),
     "text-invalid",
   );
   ensure(secretShape(text) === null, "body-secret");

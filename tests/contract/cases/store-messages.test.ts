@@ -182,4 +182,27 @@ describe("store messages", () => {
     const bodySha256 = createHash("sha256").update(BODY).digest("hex");
     expect(JSON.parse(sent.stdout)).toMatchObject({ message: { bodySha256 } });
   });
+
+  it("reads a question, its answer and a scope from stdin for -, without the last line feed", async () => {
+    const ws = workspace();
+    configure(ws);
+    const read = async (words: string[], input: string) => {
+      const command = bare(ws, ["--format=json", ...words, "-"]);
+      // The real Git, which the fake one does not model for a new item.
+      Object.assign(command.env, { CLAUDE_CODE_SESSION_ID: TECH, PATH: process.env.PATH });
+      const result = await execute(command, { input });
+      expect(result.code, result.stderr).toBe(0);
+      return JSON.parse(result.stdout) as Record<string, unknown>;
+    };
+    const lines = 'Which "one"?\n\n- One\n- Two';
+    const opened = await read(["question", "open", "q-1", "--text-file"], `${lines}\n`);
+    expect(opened).toMatchObject({ question: { text: lines } });
+    const answered = await read(["question", "answer", "q-1", "--text-file"], `It's "two".\n`);
+    expect(answered).toMatchObject({ question: { answer: { text: `It's "two".` } } });
+    const item = ["work", "new", "game-coordinator:", "--title", "Review", "--scope-file"];
+    const { path } = await read(item, `${lines}\n`);
+    expect(readFileSync(path as string, "utf8")).toContain(
+      `\n## Scope\n\n${lines}\n\n## Decisions\n`,
+    );
+  });
 });

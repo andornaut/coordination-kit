@@ -158,7 +158,7 @@ describe("msg send", () => {
     const toTech = ["msg", "send", "--to", TECH_ADDRESS];
     expect(await shell(...toTech, "--body-file", "key.txt")).toMatchObject(refused("body-secret"));
     expect(await shell(...toTech, "--body-file", "binary.bin")).toMatchObject(
-      refused("text-encoding-invalid"),
+      refused("body-encoding-invalid"),
     );
     expect(await shell("msg", "send", "--to", "kits/unknown", "--body", "x")).toMatchObject({
       ...refused("recipient-unknown"),

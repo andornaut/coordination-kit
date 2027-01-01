@@ -1,7 +1,7 @@
 // The person behind a work entry, as Git's `user.name` and `user.email` name them.
 import { oneLine } from "../../core/cli/text.ts";
 import { GitError, type GitRunner } from "../../core/git.ts";
-import { MAX_LABEL } from "../../core/limits.ts";
+import { isWithin, MAX_LABEL } from "../../core/limits.ts";
 import { isRecord } from "../../core/validate.ts";
 import { secretShape } from "../secrets.ts";
 
@@ -15,7 +15,7 @@ function isField(value: unknown): boolean {
   return (
     typeof value === "string" &&
     value !== "" &&
-    value.length <= MAX_LABEL &&
+    isWithin(value, MAX_LABEL) &&
     oneLine(value) === value
   );
 }

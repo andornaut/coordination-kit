@@ -325,7 +325,9 @@ describe("question commands", () => {
     const asked = await open("q-1", ...file("ask.txt", 'Which?\n\n- One\n- "Two"\n'));
     expect(asked.json).toMatchObject({ question: { text: 'Which?\n\n- One\n- "Two"' } });
     expect(await open("q-2", ...file("long.txt", "x".repeat(4001)))).toMatchObject(refused);
-    expect((await open("q-2", ...file("long.txt", `${"é".repeat(4000)}\n`))).code).toBe(EXIT_OK);
+    expect((await open("q-2", ...file("long.txt", `${"é".repeat(3999)}\u{1F600}\n`))).code).toBe(
+      EXIT_OK,
+    );
     expect((await open("a".repeat(65), "--text", "Which?")).code).toBe(EXIT_USAGE);
     expect((await open("a".repeat(64), "--text", "Which?")).code).toBe(EXIT_OK);
     expect((await open("q-3", "--text", "Which?", "--text-file", "ask.txt")).code).toBe(EXIT_USAGE);
@@ -333,7 +335,8 @@ describe("question commands", () => {
     expect(await answer(...file("blank.txt", "One\n\n"))).toMatchObject(refused);
     expect(await answer(...file("windows.txt", "One\r\n"))).toMatchObject(refused);
     expect(await answer(...file("long.txt", "x".repeat(4001)))).toMatchObject(refused);
-    const words = `It's "two", $HOME. ${"x".repeat(3981)}`;
+    expect(await answer(...file("nul.txt", "One\0"))).toMatchObject(refused);
+    const words = `It's "two", $HOME. ${"x".repeat(3980)}\u{1F600}`;
     const answered = await answer(...file("answer.txt", `${words}\n`));
     expect(answered.json).toMatchObject({ question: { answer: { text: words } } });
   });

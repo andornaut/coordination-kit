@@ -7,7 +7,7 @@ import { readUserConfig } from "../core/configuration/userConfig.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
-import { MAX_LABEL, MAX_TEXT } from "../core/limits.ts";
+import { isWithin, MAX_LABEL, MAX_TEXT } from "../core/limits.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { withStore } from "../store/context.ts";
 import { secretShape } from "../store/secrets.ts";
@@ -64,9 +64,9 @@ function publicText(hostname: string, option: string, value: string): void {
 function checkScope(scope: string): void {
   ensure(
     scope.trim() !== "" &&
-      scope.length <= MAX_TEXT &&
+      isWithin(scope, MAX_TEXT) &&
       !/[\r\0]/.test(scope) &&
-      !/^#{1,2}(?:\s|$)/mu.test(scope),
+      !/^ {0,3}#{1,2}(?:\s|$)/mu.test(scope),
     "scope-invalid",
   );
   ensure(secretShape(scope) === null, "text-secret");

@@ -224,7 +224,7 @@ such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
 ### Text limits
 
-New text has a limit by its kind. A longer text that the store already has still reads as before.
+New text has a limit by its kind. An emoji of one code point counts as one character. A longer text that the store already has still reads as before.
 
 | Kind   | Limit            | Texts                                                                                                            |
 | ------ | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -240,7 +240,7 @@ Each is one line, except a question, a body, a scope from `--scope-file` and a r
 
 `--body-file`, `--task-file`, `--scope-file` and `--text-file` read the text of `--body`, `--task`, `--scope` and `--text` from a
 file, or from standard input with `-`. Give one of the two. The path is relative to the working directory, and the file must be UTF-8
-(`text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
+(`body-encoding-invalid` for a body or task, else `text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
 
 ### Output and exit status
 
@@ -1885,7 +1885,7 @@ branch in the output before running `work take`. The kit writes no other project
   and branch. If it can't remove them safely, `work-file-unwritten` names what remains.
 
 `--scope` is one line. A scope from [`--scope-file`](#text-from-a-file) can have paragraphs and lists, but no line that
-starts with `#` or `##` and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
+starts a level-one or level-two heading, with up to three spaces before it, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
 [Text limits](#text-limits) has the lengths.
 
 The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,

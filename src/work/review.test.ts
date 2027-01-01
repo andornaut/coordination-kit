@@ -159,6 +159,15 @@ describe("work review and the review that work close needs", () => {
     expect((await at.close()).code).toBe(0);
   });
 
+  it("records a finding whose text ends with an emoji at the limit", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { ...DONE, "change.txt": "new\n" });
+    const actual = `${"x".repeat(3999)}\u{1F600}`;
+    at.says({ ...CHANGES, findings: [{ ...FINDING, actual }] });
+    const { code, err } = await at.review();
+    expect(code, err).toBe(1);
+  });
+
   it.each([
     ["exits with an error", 'console.error("no login"); process.exit(4);', "no login"],
     ["gives no report", "return undefined;", "invalid"],

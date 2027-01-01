@@ -142,7 +142,10 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       "# One",
       "a\n## Two\n",
       "```\n## Two\n```\n",
+      "a\n   ## Two\n",
+      " # One\n",
       "a\r\nb\n",
+      "a\0b\n",
       "x".repeat(4001),
     ]) {
       // eslint-disable-next-line no-await-in-loop
@@ -157,12 +160,16 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       err: refusalLine("approval-invalid"),
     });
     expect(await run(repo, "work", "new", ...scope.slice(0, 3), "a\nb")).toMatchObject(invalid);
-    const listed = `Check.\n\n- One: \`#2\`\n- Two\n\n### Part\n\n${"x".repeat(3950)}`;
-    expect(await fromFile(`${listed}\n`)).toMatchObject({ code: 0 });
+    const listed = `Check.\n\n- One: \`#2\`\n- Two\n\n### Part\n\n${"x".repeat(3000)}`;
+    const full = `${listed}${"x".repeat(3999 - listed.length)}\u{1F600}`;
+    expect(await fromFile(`${full}\n`)).toMatchObject({ code: 0 });
     const multiline = join(repo, "docs", "work", "sample-0008.md");
-    expect(readFileSync(multiline, "utf8")).toContain(`\n## Scope\n\n${listed}\n\n## Decisions\n`);
+    expect(readFileSync(multiline, "utf8")).toContain(`\n## Scope\n\n${full}\n\n## Decisions\n`);
     expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
     rmSync(multiline);
+    writeFileSync(join(scratch, "scope.md"), Buffer.from([0xff]));
+    const argv = ["work", "new", "sample-0008", "--title", "Review", "--scope-file", "../scope.md"];
+    expect(await run(repo, ...argv)).toMatchObject({ err: refusalLine("text-encoding-invalid") });
     const plain = readFileSync(path, "utf8");
     expect(await run(repo, "work", "new", "sample-0009", ...scope, "--plan")).toMatchObject({
       code: 0,

@@ -307,9 +307,10 @@ const STDIN = 0;
 
 /**
  * The text of FILE, which the option `what` names from `cwd`, or of standard input for `-`. One that
- * cannot be read is a usage error, like any other bad argument.
+ * cannot be read is a usage error, like any other bad argument, and one that is not UTF-8 is refused
+ * with the code `invalid`.
  */
-function fileText(cwd: string, what: string, file: string): string {
+function fileText(cwd: string, what: string, file: string, invalid: string): string {
   let bytes: Buffer;
   try {
     bytes = readFileSync(file === "-" ? STDIN : resolve(cwd, file));
@@ -319,23 +320,28 @@ function fileText(cwd: string, what: string, file: string): string {
     throw new Usage(`${what} cannot be read${code}`);
   }
   if (!isUtf8(bytes)) {
-    throw new StoreError("text-encoding-invalid");
+    throw new StoreError(invalid);
   }
   return bytes.toString("utf8");
 }
 
 /** The text that `--NAME` gives, or the file of `--NAME-file`: exactly one of the two. */
-export function textOrFile(cwd: string, values: Values, name: string): string {
+export function textOrFile(
+  cwd: string,
+  values: Values,
+  name: string,
+  invalid = "body-encoding-invalid",
+): string {
   const [given, file] = [text(values, name), text(values, `${name}-file`)];
   if ((given === undefined) === (file === undefined)) {
     throw new Usage(`give exactly one of --${name} or --${name}-file`);
   }
-  return given ?? fileText(cwd, `--${name}-file`, file!);
+  return given ?? fileText(cwd, `--${name}-file`, file!, invalid);
 }
 
 /** As `textOrFile`, for a text that is not kept byte for byte: a file loses its last line feed. */
 export function fieldText(cwd: string, values: Values, name: string): string {
-  const value = textOrFile(cwd, values, name);
+  const value = textOrFile(cwd, values, name, "text-encoding-invalid");
   return text(values, name) === undefined ? value.replace(/\n$/u, "") : value;
 }
 
