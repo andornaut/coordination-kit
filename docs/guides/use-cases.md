@@ -77,8 +77,7 @@ Ada and Sam work on the same project in separate clones. GitHub protects `main` 
 approval for each pull request. Ada wants to approve the plan and have Codex review the code before Sam
 reviews and merges it. Both teammates use the GitHub CLI and sign in with `gh auth login`.
 
-**Ada requests the change.** She adds `--pr` for this item. If `CK work new --help` doesn't list
-`--pr`, [upgrade the workspace](operations.md#upgrade) to a release that supports it.
+**Ada requests the change** and adds `--pr` for this item.
 
 ```bash
 CK work new --title 'Export invoices in the customer currency' \
@@ -106,7 +105,7 @@ git -C .worktrees/WORK_ID add -- "docs/work/WORK_ID.md" && \
 **The team discusses the scope.** Ada leaves the commands printed by `CK work take` to Claude Code.
 It pushes the branch and opens a draft pull request containing only the work file. Claude Code commits and
 pushes the plan, then asks Ada for approval. Sam can comment on the scope and plan in the draft. Ada approves
-the plan in the agent's session. Claude Code records her approval before writing code.
+the plan in the agent's session. Claude Code records the approval before writing code.
 
 **The agents finish the change.** Claude Code commits the fix and requests a review from Codex.
 It addresses blocking findings and repeats the review until it passes. Then it commits `status: done`,
