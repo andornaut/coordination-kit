@@ -172,12 +172,8 @@ also moves a Pi Roam session whose folder is gone.
    npm offers a release once it is approved there, which can be later than on GitHub.
 
    With a newer release [on `PATH`](getting-started.md#install-on-path), `coordination-kit init` does the same.
-   When Delivery Kit has to change with it, `init` refuses with `kit-unsupported` before it changes anything: install
-   both together, then run `init`:
-
-   ```sh
-   npm install --save-dev --save-exact --ignore-scripts @andornaut/coordination-kit@latest @andornaut/delivery-kit@latest
-   ```
+   When Delivery Kit has to change with it, `init` refuses with `kit-unsupported` before it changes anything. Run the
+   command in its message, which installs both together, and then `init` again.
 
    If `init` reports `config-invalid`, check the reported field against the new release's
    `docs/reference/configuration.md`. Correct the configuration, commit it and run `init` again.

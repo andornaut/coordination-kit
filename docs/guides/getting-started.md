@@ -142,8 +142,9 @@ curl -fsSLO "$release/coordination-kit-0.58.0.tgz" -O "$release/SOURCE_COMMIT" -
 sha256sum -c SHA256SUMS
 ```
 
-On macOS the last line is `shasum -a 256 -c SHA256SUMS`. To install the verified file, give `npm install` its path or the
-URL of the download in place of the package name.
+On macOS the last line is `shasum -a 256 -c SHA256SUMS`. To install this release in a project, give `npm install` the
+URL of the download in place of the package name. An entry with a local path works only on one machine, so use the path of
+the verified file only with `--global`.
 
 ## Start a session
 
