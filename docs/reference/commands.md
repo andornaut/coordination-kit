@@ -1790,7 +1790,7 @@ fetches before it records its change instead of after it.
 
 ```text
 coordination-kit work list [PROJECT...] [--match TEXT] [--state open|closed]
-coordination-kit work list [PROJECT...] [--match TEXT] --state closed [--since DATE]
+coordination-kit work list [PROJECT...] [--match TEXT] --state closed --since DATE
 ```
 
 Lists the open work of every project, or of the projects named. An unknown one is `project-unknown`. `projects`, `items` and `complete` cover only the listed projects, in both

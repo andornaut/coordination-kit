@@ -82,12 +82,11 @@ const GLOBAL_HELP = [
   "  --version           The version; with --format json, {schema, version, interface, distSha256}.",
 ].join("\n");
 
-/** The commands of TOPIC, without those that nobody types unless it has no others. */
-function commandsOf(topic: string): readonly Command[] {
-  const all = COMMANDS.filter((name) => name.startsWith(`${topic} `));
-  const typed = all.filter((name) => !NOT_BY_HAND.includes(name));
-  return typed.length === 0 ? all : typed;
-}
+/** The commands that a person types: only these make a topic and its verbs. */
+const TYPED = COMMANDS.filter((name) => !NOT_BY_HAND.includes(name));
+
+const commandsOf = (topic: string): readonly Command[] =>
+  TYPED.filter((name) => name.startsWith(`${topic} `));
 
 const verbsOf = (topic: string): string =>
   commandsOf(topic)
@@ -128,12 +127,8 @@ function helpOf(words: readonly string[]): string | undefined {
       ]);
 }
 
-/** The first words of the commands that a person types, and the verbs of each topic among them. */
-const TOPICS = [
-  ...new Set(
-    COMMANDS.filter((name) => !NOT_BY_HAND.includes(name)).map((name) => name.split(" ")[0]!),
-  ),
-];
+/** The first words of the commands that a person types. */
+const TOPICS = [...new Set(TYPED.map((name) => name.split(" ")[0]!))];
 
 const USAGE = textOf([
   `usage: ${BINARY} [GLOBAL] COMMAND [options]`,
@@ -320,12 +315,12 @@ function findWorkspace(
   return workspaceFor(env, place, found?.command ?? "instructions list", found?.rest ?? []);
 }
 
-/** The leading words of `words` that start some command: a command, a topic or nothing. */
+/** The leading words of `words` that start some command that a person types: a command, a topic or nothing. */
 function knownPrefix(words: readonly string[]): string[] {
   const prefix: string[] = [];
   for (const word of words) {
     const next = [...prefix, word].join(" ");
-    if (!COMMANDS.some((name) => name === next || name.startsWith(`${next} `))) {
+    if (!TYPED.some((name) => name === next || name.startsWith(`${next} `))) {
       break;
     }
     prefix.push(word);

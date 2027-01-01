@@ -981,6 +981,10 @@ describe("work commands", () => {
     expect(sent.err).toContain(
       `"work-not-open","reason":"project ${GAME} has no item sk-0001; for that of project ${KIT} give`,
     );
+    // A closed item of another project is no recipient either.
+    const late = await run(undefined, "msg", "send", "--to", `${GAME}:sk-0003`, "--body", "Hi.");
+    expect(late.err).toContain("work-not-open");
+    expect(late.err).not.toContain(KIT);
     const outside = liveIo(fixture, fixture.base);
     expect(await main(outside, ["--format=json", "work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(outside.output().err).toBe(refusalLine("work-project-required"));

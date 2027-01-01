@@ -139,7 +139,7 @@ look for `blocked` items and the latest commit on the fix branch.
 
 ```bash
 CK work list
-CK work show WORK_ID
+CK work show PROJECT:WORK_ID
 ```
 
 `CK work list` shows the open items of every project. If the fix is `in-progress` but `blocked`, `CK work show` gives the
@@ -225,10 +225,10 @@ CK work list --state closed
 CK work list --match 'invoice exports'
 ```
 
-Use just the ID after `:` on the matching line as `WORK_ID` to check how the item ended:
+Use `PROJECT:WORK_ID` from the matching line to check how the item ended:
 
 ```bash
-CK work show WORK_ID
+CK work show PROJECT:WORK_ID
 ```
 
 For an item closed as `done`, replace `RELEASE` with the commit after `released by commit`. Read `Verification`

@@ -65,7 +65,7 @@ import {
 } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { failureReason } from "./failure.ts";
-import { itemWorkFiles, readWorkFile } from "./itemFiles.ts";
+import { readWorkFile } from "./itemFiles.ts";
 import { type Pulled, pullJournal } from "./journalSync.ts";
 import { needs, planOf } from "./needs.ts";
 import { startWarning, type TakeWarning, UNCHECKED } from "./otherStart.ts";
@@ -93,16 +93,18 @@ import { REVIEW_NEEDS, reviewRequest, type ReviewState, reviewState } from "./re
 import { reviewerOf, runReviewer } from "./reviewer.ts";
 import { itemWorktree, listedWorktree, removalCommand } from "./worktree.ts";
 
-/** That another of `projects` than `project` has the item `id`, and what to give then, or null. */
+/** That another of `projects` than `project` has the item `id`, one that `fits`, and what to give then, or null. */
 function inOther(
   git: GitRunner,
   projects: readonly Project[],
   project: Project,
   id: string,
+  fits: (file: CommittedWorkFile) => boolean = () => true,
 ): string | null {
   const other = projects.find((each) => {
     try {
-      return each !== project && itemWorkFiles(git, each).files.has(id);
+      const file = each === project ? null : readWorkFile(git, each, id);
+      return file !== null && fits(file);
     } catch {
       // A project that cannot be read has nothing to suggest.
       return false;
@@ -124,7 +126,7 @@ export function openWorkTarget(
   projectCheckout(project);
   const file = readWorkFile(git, project, ref.id);
   if (file === null) {
-    const other = inOther(git, projects, project, ref.id);
+    const other = inOther(git, projects, project, ref.id, ({ status }) => isOpen(status));
     throw other === null
       ? new StoreError("work-not-open")
       : new ReasonedStoreError("work-not-open", other);

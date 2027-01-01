@@ -150,11 +150,36 @@ describe("dispatcher", () => {
     },
   );
 
-  it("leaves the commands that nobody types out of a topic's verbs, unless it has no others", async () => {
+  it("leaves the commands that nobody types out of the topics and their verbs", async () => {
     expect((await dispatch("help", "session")).out).not.toContain("session observe");
     expect((await dispatch("session", "nope")).err).not.toContain("observe");
-    expect((await dispatch("help", "harness")).out).toContain("harness extension pi|pi-roam");
+    for (const argv of [
+      ["help", "harness"],
+      ["harness", "--help"],
+      ["harness"],
+      ["harness", "x"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await dispatch(...argv)).toEqual({
+        code: EXIT_USAGE,
+        err: 'coordination-kit: unknown command "harness"\nHint: run coordination-kit --help\n',
+        out: "",
+      });
+    }
     expect((await dispatch("help", "session", "observe")).code).toBe(EXIT_OK);
+    expect((await dispatch("help", "harness", "extension")).code).toBe(EXIT_OK);
+  });
+
+  it("keeps the top-level help and that of every topic within 100 columns", async () => {
+    const nouns = Object.keys(SPECS).flatMap((name) =>
+      name.includes(" ") && name !== "harness extension" ? [name.split(" ")[0]!] : [],
+    );
+    for (const words of [[], ...[...new Set(nouns)].map((noun) => [noun])]) {
+      // eslint-disable-next-line no-await-in-loop
+      const { code, out } = await dispatch("help", ...words);
+      expect(code).toBe(EXIT_OK);
+      expect(out.split("\n").filter((line) => line.length > 100)).toEqual([]);
+    }
   });
 
   it("explains the placeholders of a usage line once, as the command takes them", async () => {
