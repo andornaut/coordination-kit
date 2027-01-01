@@ -67,7 +67,7 @@ export async function storeQuestionOpen(
   context: StoreServiceContext,
   request: {
     readonly id?: string;
-    readonly title: string;
+    readonly text: string;
     readonly work?: WorkItem;
     readonly options?: readonly string[];
   },
@@ -91,13 +91,13 @@ export async function storeQuestionOpen(
 function tellAsker(
   store: Store,
   actor: Actor,
-  { address, answer, id, session, title }: QuestionView,
+  { address, answer, id, session, text }: QuestionView,
 ): void {
   if (session !== null && "session" in actor && actor.session === session) {
     return;
   }
   sendMessage(store, actor, {
-    body: `The user answered your question ${id}.\nQuestion: ${title}\nAnswer: ${answer!.text}\n${
+    body: `The user answered your question ${id}.\nQuestion: ${text}\nAnswer: ${answer!.text}\n${
       answer!.work === null
         ? ""
         : `Add the decision line to the work file of ${answer!.work}, with "answers ${id}".\n`

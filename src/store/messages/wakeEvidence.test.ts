@@ -19,7 +19,7 @@ const ART_ACTOR = { conversation: ART, address: ART_ADDRESS, session: "archie-ar
 
 /** Open the art session's question `id`, which withholds its wakes until `settle` cancels it. */
 function ask(layout: Layout, id: string) {
-  withStore(layout, (store) => openQuestion(store, ART_ACTOR, { id, title: "Proceed?" }));
+  withStore(layout, (store) => openQuestion(store, ART_ACTOR, { id, text: "Proceed?" }));
   return () => withStore(layout, (store) => cancelQuestion(store, ART_ACTOR, id, "Settled"));
 }
 

@@ -51,9 +51,9 @@ export function cancelText(result: Closed): string {
 
 /** One listed question: its line, then its options, answer and reason. */
 export function questionLines(question: QuestionView): string[] {
-  const { address, answer, id, options, reason, state, title, work } = question;
+  const { address, answer, id, options, reason, state, text, work } = question;
   return [
-    `- ${id} of ${address}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(title)}`,
+    `- ${id} of ${address}, ${state}${work === null ? "" : `, for ${work}`}: ${oneLine(text)}`,
     ...(options ?? []).map(({ label }, index) => `    Option ${index + 1}: ${oneLine(label)}`),
     ...(answer === undefined ? [] : [`    Answer by ${answer.by}: ${oneLine(answer.text)}`]),
     ...(reason === null ? [] : [`    Reason: ${oneLine(reason)}`]),

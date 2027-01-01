@@ -222,6 +222,26 @@ The commands that [run sessions](#run-sessions) take `[ADDRESS...] [--harness HA
 An option that takes a length of time takes a whole number with a unit, `ms`, `s`, `m` or `h`,
 such as `30s`, `15m` or `2h`, or `0`. Any other value is a usage error.
 
+### Text limits
+
+New text has a limit by its kind. A longer text that the store already has still reads as before.
+
+| Kind   | Limit            | Texts                                                                                                            |
+| ------ | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Label  | 200 characters   | The title and approval of a work item, an option of a question, the Git author's name and email                  |
+| Reason | 1,000 characters | The reason of `work block`, `question cancel` and `work close --unreviewed`                                      |
+| Text   | 4,000 characters | The scope of a work item, a question, its answer, each field of a review finding                                 |
+| Body   | 1 MiB of UTF-8   | The body of a message, and a one-off task with the lines that the kit adds                                       |
+| ID     | 64 characters    | A project, role or question ID that you give. A question ID that the kit makes from a long address can be longer |
+
+Each is one line, except a question, a body, a scope from `--scope-file` and a review finding.
+
+### Text from a file
+
+`--body-file`, `--task-file`, `--scope-file` and `--text-file` read the text of `--body`, `--task`, `--scope` and `--text` from a
+file, or from standard input with `-`. Give one of the two. The path is relative to the working directory, and the file must be UTF-8
+(`text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
+
 ### Output and exit status
 
 Commands print short plain text: what happened, the item, address or message it concerns, and a `Next:`
@@ -784,7 +804,7 @@ status to the user. The JSON of the report is schema 8:
 addresses         the addresses given
 complete          false when a source could not be read
 store             {status: available | absent | unavailable, reason?}
-pendingQuestions  [{id, address, session, title, work, options, state, openedAt, ...}], or null
+pendingQuestions  [{id, address, session, text, work, options, state, openedAt, ...}], or null
 unread            [{id, from, fromRoot, to, session, wake}], or null
 wakes             {paused}
 changing          whether a command that changes sessions is at work
@@ -1513,8 +1533,7 @@ Stores a message for a role, an item or one session, then attempts its wake.
   names, which need not be configured or registered: a configured project's address must name one of its
   roles, `PROJECT` alone being its default role, and any other well-formed address except a reserved
   `coordination-kit` one is a declared sender label.
-- `--body-file` is read relative to the working directory, or from stdin when it is `-`, and must
-  be UTF-8. `--link` values are
+- `--body-file` reads the body [from a file](#text-from-a-file). `--link` values are
   `KIND:ID`, such as `work:ck-0017`; the kind ends at the first `:`. `--fyi` marks a message
   [for information only](messages.md#messages-for-information-only).
 
@@ -1621,11 +1640,12 @@ the limit left out; the text's first line names that count.
 ### question open
 
 ```text
-coordination-kit question open [ID] --title TEXT [--work [PROJECT:]WORK_ID] [--option LABEL]...
+coordination-kit question open [ID] (--text TEXT | --text-file FILE) [--work [PROJECT:]WORK_ID] [--option LABEL]...
 ```
 
 Records the session role's prompt before the prompt is shown. Choices are optional; when given
-there are 1 to 8, each one line of at most 200 characters (`options-invalid` otherwise).
+there are 1 to 8 (`options-invalid` otherwise). The question may have several lines (`text-invalid` when it is too long), and
+[a file](#text-from-a-file) can give it. [Text limits](#text-limits) has the lengths.
 The question records the asking session; a Codex session's question also has `codex` with its
 thread. `--work` names the item the answer's decision line belongs to, which must belong to the
 session role's project (`work-project-mismatch`). Needs a session.
@@ -1636,10 +1656,11 @@ A pending question holds back no work item. When an item must wait for the answe
 ### question answer
 
 ```text
-coordination-kit question answer ID [--work [PROJECT:]WORK_ID] --text TEXT
+coordination-kit question answer ID [--work [PROJECT:]WORK_ID] (--text TEXT | --text-file FILE)
 ```
 
-Records the user's exact answer and closes the question; an unknown ID is `question-unknown`. The work item defaults to the question's and must
+Records the user's exact answer, one line, and closes the question. [`--text-file`](#text-from-a-file) keeps quotes and other
+characters that the shell would change. An unknown ID is `question-unknown`. The work item defaults to the question's and must
 belong to the question role's project (`work-project-mismatch`). When the operator or another
 session records the answer, the session that asked gets it as a message. On success it attempts to wake each session
 of the question's role that has messages offered to it. When an answer fails and the question is
@@ -1850,7 +1871,7 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan] [--review] [--pr]
+coordination-kit work new [WORK] --title TEXT (--scope TEXT | --scope-file FILE) [--role ROLE] [--approved REF] [--plan] [--review] [--pr]
 ```
 
 Writes [`docs/work/<id>.md`](work-files.md#new-items) under the project's path. Commit the file on the
@@ -1862,6 +1883,10 @@ branch in the output before running `work take`. The kit writes no other project
   branch `WORK_ID` from the default branch and writes the file in the new worktree `.worktrees/WORK_ID`.
   A project without a GitHub remote gives `project-forge-unconfigured`. If the write fails, the kit removes the worktree
   and branch. If it can't remove them safely, `work-file-unwritten` names what remains.
+
+`--scope` is one line. A scope from [`--scope-file`](#text-from-a-file) can have paragraphs and lists, but no line that
+starts with `#` or `##` and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
+[Text limits](#text-limits) has the lengths.
 
 The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,
 for example `--approved "user, 2026-12-18"`. `--role` names a role of the project and defaults to its

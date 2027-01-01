@@ -39,13 +39,13 @@ import { type MessageLink, ReasonedStoreError, reasonLine, StoreError } from "..
 import { openWorkTarget } from "../../work/live.ts";
 import {
   fail,
-  fileText,
   harnessName,
   isoInstant,
   parseOptions,
   refuseBlankValues,
   systemClock,
   text,
+  textOrFile,
   Usage,
   usage,
   type Values,
@@ -91,12 +91,7 @@ function messageId(what: string, value: string): string {
 
 /** A question ID given as `what`. */
 export function questionId(what: string, value: string): string {
-  return wellFormed(
-    what,
-    value,
-    RECORD_ID,
-    "a question ID of lowercase letters, digits and '-', at most 128 characters",
-  );
+  return wellFormed(what, value, RECORD_ID, "a question ID of lowercase letters, digits and '-'");
 }
 
 function links(values: Values): MessageLink[] {
@@ -112,11 +107,6 @@ function links(values: Values): MessageLink[] {
 function sendRequest(args: readonly string[]) {
   const { values } = parseOptions(MSG_SEND_OPTIONS, args);
   refuseBlankValues(values as Values);
-  const file = text(values, "body-file");
-  const body = text(values, "body");
-  if ((file === undefined) === (body === undefined)) {
-    throw new Usage("give exactly one of --body or --body-file");
-  }
   const key = text(values, "key");
   if (key !== undefined && !MESSAGE_KEY.test(key)) {
     throw new Usage("--key takes 1 to 256 letters, digits, '.', '_', ':' or '-'");
@@ -136,8 +126,6 @@ function sendRequest(args: readonly string[]) {
     ...(harness === undefined ? {} : { harness: harnessName(harness) }),
   };
   return {
-    body,
-    file,
     // An item and a declared sender are of the root, which the commands of another do not read.
     own: from !== undefined || to.includes(":") || linked.some(isWork),
     send: {
@@ -147,6 +135,7 @@ function sendRequest(args: readonly string[]) {
       ...(key === undefined ? {} : { key }),
     },
     target,
+    values: values as Values,
   };
 }
 
@@ -304,7 +293,7 @@ export const msgSend: Handler = async (io, root, args) => {
   /** Where the address was searched, for a refusal. */
   let searched: Pick<Io, "nowhere" | "workspace"> = {};
   try {
-    const body = request.body ?? fileText(io.cwd, "--body-file", request.file!);
+    const body = textOrFile(io.cwd, request.values, "body");
     const own = ownLayout(io, root);
     const { to } = request.target;
     const project = to.includes(":") ? to.slice(0, to.indexOf(":")) : parseAddress(to).project;

@@ -284,10 +284,10 @@ pause stays in the native queue.
 
 ### Questions
 
-- `question open --title TEXT` records a pending question owned by the calling session's role,
+- `question open --text TEXT` records a pending question owned by the calling session's role,
   with its harness and conversation. Without an ID it gets the next `q-<address>-<n>`, with `/` and
   `_` in the address written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
-  owner, title, work and options is a no-op (`duplicate: true`); any other reuse is
+  owner, text, work and options is a no-op (`duplicate: true`); any other reuse is
   `id-conflict`.
 - `question answer Q [--work W] --text T` records the user's exact answer in
   `question.answer-recorded` and closes the question. The question's work ID is the default; a
@@ -307,10 +307,10 @@ pause stays in the native queue.
 The owning role, from any of its sessions, or the operator answers or cancels a
 question (`owner-mismatch` otherwise).
 
-A question title keeps its line breaks, up to 4096 UTF-8 bytes (`title-invalid`). Up to 8 options
-take a one-line label of at most 200 characters each (`options-invalid`). Cancellation reasons are one line of at most 1000 characters
-(`reason-invalid`). None may match a secret shape (`body-secret`). Decision text goes into a
-public work file, so it is one line of at most 1000 characters (`text-invalid`) with no secret
+A question keeps its line breaks (`text-invalid` when it is too long); its event and row call the text `title`. Up to 8 options
+take a one-line label each (`options-invalid`). A cancellation reason is one line (`reason-invalid`).
+[Text limits](commands.md#text-limits) has the lengths, which hold for new text only. None may match a secret shape (`body-secret`). Decision text goes into a
+public work file, so it is one line (`text-invalid`) with no secret
 shape and no home-directory path, UUID or this machine's host name as a whole word
 (`text-not-public`). The host name is read at run time and never stored.
 
@@ -432,7 +432,7 @@ The event stays while the item is open and moves with the project.
 or repeat the required review on the other machine to avoid `review-required`.
 
 `work.started`, `work.blocked`, `work.unblocked` and `work.finished` also record `author`, `{name, email}` from Git's
-`user.name` and `user.email` in the project's checkout. Each is one line of at most 200 characters; one that is not
+`user.name` and `user.email` in the project's checkout. Each is one line within the [limit](commands.md#text-limits) of a label; one that is not
 configured, longer or secret-shaped is left out, and without both there is no `author`. An imported
 entry loses a secret-shaped name or email in the same way.
 
@@ -440,7 +440,7 @@ A start that this clone records has `local: true`, which `work sync` does not sh
 of its own from an imported one. A start that an operator recorded with an earlier version has no such mark and counts
 as imported.
 
-A block reason is one line of at most 2000 characters (`reason-invalid`) and refused when secret-shaped
+A block reason is one line within its [limit](commands.md#text-limits) (`reason-invalid`) and refused when secret-shaped
 (`text-secret`).
 
 A new block naming a role other than the caller's sends that role a notice when it

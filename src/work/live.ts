@@ -10,6 +10,7 @@ import { command, shellWord } from "../core/cli/command.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { readUserConfig } from "../core/configuration/userConfig.ts";
 import type { GitRunner } from "../core/git.ts";
+import { MAX_REASON } from "../core/limits.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { leadAt, sessionNamed, sessionOnHarness } from "../registry/sessions.ts";
 import { oneSession, registeredRecipient } from "../store/addresses.ts";
@@ -271,7 +272,7 @@ export const planFile = (
 
 /** The command that asks the user to approve the plan of `item`. */
 const planQuestion = (item: string): string =>
-  `question open --work ${item} --title 'Approve the plan of ${item}?'`;
+  `question open --work ${item} --text 'Approve the plan of ${item}?'`;
 
 /**
  * What the agent does before it builds `item`, whose plan is in `file`; nothing when no plan is needed or it
@@ -314,7 +315,7 @@ function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null
   throw new ReasonedStoreError(
     "work-plan-unapproved",
     reasonLine(
-      `${first}ask the user with question open --work ${itemName(at)} --title TEXT, then set ` +
+      `${first}ask the user with question open --work ${itemName(at)} --text TEXT, then set ` +
         `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${branch}`,
     ),
   );
@@ -882,7 +883,7 @@ function requireReview(
         "only the user closes work without its review, in a plain shell",
       );
     }
-    workText(unreviewed, "reason-invalid");
+    workText(unreviewed, MAX_REASON, "reason-invalid");
   }
   const { commit, state = "passed" } =
     reviewState(context, reviewItem(at), readWorkRecord(store, at.ref)) ?? {};

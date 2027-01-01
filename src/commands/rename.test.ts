@@ -66,7 +66,7 @@ describe("project rename and role rename", () => {
     const fixture = setup();
     const { append, coordinator, operator, read, root, tech } = fixture;
     expect((await tech("msg", "send", "--to", OLD, "--body", "Ready.")).code).toBe(EXIT_OK);
-    expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
+    expect((await coordinator("question", "open", "--text", "Ship it?")).code).toBe(EXIT_OK);
     append({ conversation: COORDINATOR, address: OLD }, [
       {
         key: `work.started:${OLD}:gc-0001`,

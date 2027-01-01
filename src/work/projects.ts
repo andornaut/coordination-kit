@@ -14,12 +14,13 @@ import {
   worktreeAt,
 } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
+import { MAX_ID } from "../core/limits.ts";
 import type { Renames } from "../store/renames.ts";
 import { projectUnknown, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
-/** The IDs a work file may carry; a store record needs a work ID. */
-export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The IDs a work file may carry, and a new question; a store record needs a work ID. */
+export const ITEM_ID = new RegExp(`^[a-z0-9][a-z0-9-]{0,${MAX_ID - 1}}$`);
 
 export interface Project {
   readonly id: string;

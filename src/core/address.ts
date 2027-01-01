@@ -5,12 +5,13 @@
 // task, or plus `/WORK_ID` for a work item. That address exists only while the session is registered.
 // Project IDs and role names are slugs.
 import { WORK_ID_SOURCE } from "./ids.ts";
+import { MAX_ID } from "./limits.ts";
 
 /** The accepted characters of a project ID or role name, for validation diagnostics. */
 export const SLUG_FORM = "lowercase letters, digits, dashes and underscores";
 
-/** A project ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** A project ID or role name: lowercase letters, digits, dashes and underscores, at most MAX_ID. */
+const SLUG_PATTERN = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${MAX_ID - 1}}$`);
 
 /** The unanchored source of a slug, for patterns that embed one. */
 export const SLUG = SLUG_PATTERN.source.slice(1, -1);
@@ -108,8 +109,8 @@ export function slugProblem(value: string): string | null {
   if (value === "") {
     return "is empty";
   }
-  if (value.length > 64) {
-    return "is longer than 64 characters";
+  if (value.length > MAX_ID) {
+    return `is longer than ${MAX_ID} characters`;
   }
   if (/\s/.test(value)) {
     return "contains whitespace";

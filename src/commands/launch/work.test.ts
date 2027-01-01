@@ -175,7 +175,7 @@ it("tells the session to get a plan approved before it builds the item, and of i
     "It needs an approved plan before you build it. It needs a review before you close it.\n\n1. Run ",
   );
   expect(body).toContain("2. Write the approach");
-  expect(body).toMatch(/\n3\. Run `.* --workspace \S+ question open --work \S+:sk-0001 --title /u);
+  expect(body).toMatch(/\n3\. Run `.* --workspace \S+ question open --work \S+:sk-0001 --text /u);
   expect(body).toMatch(/\n4\. Once they approve it, .* --workspace \S+ work take \S+:sk-0001`/u);
   expect(body).toContain("\n5. Finish the item yourself");
   expect(body).not.toContain("worktree add");

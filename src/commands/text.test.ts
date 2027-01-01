@@ -72,7 +72,7 @@ describe("text output", () => {
   it("prints questions on lines that recorded text cannot break", async () => {
     const { art, coordinator, operator } = setup();
     expect(
-      await art("question", "open", "q-1", "--title", "Pick\none?\u001b[2K", "--option", "A"),
+      await art("question", "open", "q-1", "--text", "Pick\none?\u001b[2K", "--option", "A"),
     ).toBe(
       `Opened question q-1 of ${ART_ADDRESS}\nNext: question answer q-1 --text TEXT, with the user's exact reply\n`,
     );
@@ -93,7 +93,7 @@ describe("text output", () => {
     expect(await operator("question", "answer", "q-1", "--text", "A")).toMatch(
       /^Already recorded the answer to question q-1 of \S+\n/u,
     );
-    await art("question", "open", "q-2", "--title", "Again?");
+    await art("question", "open", "q-2", "--text", "Again?");
     expect(await operator("question", "cancel", "q-2", "--reason", "Moot")).toMatch(
       /^Cancelled question q-2 of \S+\n/u,
     );

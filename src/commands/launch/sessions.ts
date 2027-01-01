@@ -28,10 +28,10 @@ import { checkBody } from "../../store/messages/messages.ts";
 import type { LeadOutput } from "../../store/sessions/service.ts";
 import {
   type Asked,
-  fileText,
   harnessName,
   required,
   text,
+  textOrFile,
   Usage,
   type Values,
   verbFamily,
@@ -144,7 +144,7 @@ function oneOffOf(
       },
     };
   }
-  const task = text(values, "task") ?? fileText(cwd, "--task-file", text(values, "task-file")!);
+  const task = textOrFile(cwd, values, "task");
   if (task.trim() === "") {
     throw new Usage("the task is blank");
   }

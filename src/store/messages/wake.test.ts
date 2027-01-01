@@ -221,7 +221,7 @@ describe("wake targets", () => {
 
   it("withholds only the wakes of the session whose question is pending", async () => {
     const { context, seq, store } = await address(TECH_SESSION, TECH_2);
-    openQuestion(store, asker, { id: "q-b", title: "Proceed?" });
+    openQuestion(store, asker, { id: "q-b", text: "Proceed?" });
     sendMessage(store, SENDER, { body: "Role.", id: uuid(1), to: TECH_ADDRESS });
     expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({ status: "accepted" });
     expect(seq(TECH_SESSION)).toBe(1);
@@ -318,7 +318,7 @@ describe("wake targets", () => {
     openQuestion(
       store,
       { conversation: SECOND, address: TECH_ADDRESS },
-      { id: "q-c", title: "Role?" },
+      { id: "q-c", text: "Role?" },
     );
     sendMessage(store, SENDER, { body: "Role.", id: uuid(1), to: TECH_ADDRESS });
     expect(await wakeRecipient(context, TECH_ADDRESS)).toMatchObject({ status: "accepted" });
@@ -768,7 +768,7 @@ describe("Codex wakes", () => {
       connect: () => {
         const writer = Store.forLayout(TEST_CONTEXT, layout);
         const asker = { conversation: ART, address: ART_ADDRESS, session: ART_SESSION };
-        openQuestion(writer, asker, { id: "q-art-2", title: "Proceed?" });
+        openQuestion(writer, asker, { id: "q-art-2", text: "Proceed?" });
         writer.close();
         return Promise.resolve(codex.client);
       },

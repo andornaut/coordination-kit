@@ -156,12 +156,14 @@ describe("completion suggest", () => {
       ["pi", "pi-roam"],
     ],
     [["msg", "send", "--body-file", "a"], ["<FILE>"]],
+    [["question", "answer", "q-1", "--text-file", ""], ["<FILE>"]],
+    [["work", "new", "--scope-file", ""], ["<FILE>"]],
     [["--workspace", ""], ["<FILE>"]],
     [["project", "add", ""], ["<FILE>"]],
     [["msg", "send", "--body", ""], []],
     [
       ["question", "open", ""],
-      ["--title", "--work", "--option"],
+      ["--text", "--text-file", "--work", "--option"],
     ],
   ])("completes the fixed values and files of %j", async (words, expected) => {
     expect(await suggest(scratchDirectory("nowhere-"), words)).toEqual(expected);
@@ -329,8 +331,8 @@ describe("completion suggest", () => {
     };
     const [open, closed] = [await send("One"), await send("Two")];
     await cli("msg", "close", closed);
-    await cli("question", "open", "first", "--title", "Which?");
-    await cli("question", "open", "second", "--title", "Which?");
+    await cli("question", "open", "first", "--text", "Which?");
+    await cli("question", "open", "second", "--text", "Which?");
     await cli("question", "cancel", "first", "--reason", "Settled.");
     const batches = join(root, ".coordination-kit/coordination/journal/batches");
     const before = readdirSync(batches);

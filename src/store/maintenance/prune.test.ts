@@ -46,7 +46,7 @@ function populate(store: Store): void {
       version: "21.0.0",
     });
   }
-  openQuestion(store, TECH_ACTOR, { title: "Which palette?" });
+  openQuestion(store, TECH_ACTOR, { text: "Which palette?" });
   // An older release recorded holds; their events stay and project nothing.
   store.append({
     actor: TECH_ACTOR,

@@ -97,7 +97,7 @@ function buildFixture(): string {
       harness: "codex",
       id: "exact-question",
       options: ["First", "Second"],
-      title: "Choose a revision",
+      text: "Choose a revision",
       work: "sg-0001",
     },
   );

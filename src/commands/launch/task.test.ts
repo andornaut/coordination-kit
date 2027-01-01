@@ -245,7 +245,7 @@ it("gives a task none of the role's messages, lead or work", async () => {
     "question",
     "open",
     "q-maps",
-    "--title",
+    "--text",
     "Which?",
     "--option",
     "A",

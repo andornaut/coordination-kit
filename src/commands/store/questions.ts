@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { splitAddress } from "../../core/address.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
+import { MAX_ID } from "../../core/limits.ts";
 import { QUESTION_STATES, type QuestionState, RECORD_ID } from "../../store/decisions/questions.ts";
 import {
   type AnswerContext,
@@ -18,9 +19,23 @@ import {
   storeQuestionOpen,
   storeQuestionPending,
 } from "../../store/decisions/questionService.ts";
-import { listProjects, projectCheckout, projectNamed, workFilePath } from "../../work/projects.ts";
+import {
+  ITEM_ID,
+  listProjects,
+  projectCheckout,
+  projectNamed,
+  workFilePath,
+} from "../../work/projects.ts";
 import { parseDecisions } from "../../workfiles/decisions.ts";
-import { lenientPositionals, required, text, Usage, type Values } from "../args.ts";
+import {
+  fieldText,
+  lenientPositionals,
+  required,
+  text,
+  Usage,
+  type Values,
+  wellFormed,
+} from "../args.ts";
 import { storeContext, storeVerb, workItem } from "./context.ts";
 import { questionId, wellFormedAddress } from "./messages.ts";
 import { answerText, cancelText, listText, openText } from "./questionText.ts";
@@ -28,13 +43,15 @@ import { answerText, cancelText, listText, openText } from "./questionText.ts";
 export const QUESTION_OPEN_OPTIONS = {
   id: { type: "string" },
   option: { multiple: true, type: "string" },
-  title: { type: "string" },
+  text: { type: "string" },
+  "text-file": { type: "string" },
   work: { type: "string" },
 } as const;
 
 export const QUESTION_ANSWER_OPTIONS = {
   id: { type: "string" },
   text: { type: "string" },
+  "text-file": { type: "string" },
   work: { type: "string" },
 } as const;
 
@@ -85,8 +102,10 @@ function answerContext(context: ReturnType<typeof storeContext>): AnswerContext 
   };
 }
 
+const NEW_ID = `a question ID of lowercase letters, digits and '-', at most ${MAX_ID} characters`;
+
 /**
- * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
+ * Record the visible prompt and choices with `question open --text TEXT --option LABEL ...`,
  * then `question answer ID --text TEXT` for the exact user reply and permitted scope.
  */
 export const questionOpen: Handler = storeVerb(
@@ -97,8 +116,8 @@ export const questionOpen: Handler = storeVerb(
     const work = text(values, "work");
     const id = text(values, "id");
     return storeQuestionOpen(context, {
-      title: required(values, "title"),
-      ...(id === undefined ? {} : { id: questionId("ID", id) }),
+      text: fieldText(context.cwd, values, "text"),
+      ...(id === undefined ? {} : { id: wellFormed("ID", id, ITEM_ID, NEW_ID) }),
       ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
       ...(options === undefined ? {} : { options }),
     });
@@ -142,7 +161,7 @@ export const questionAnswer: Handler = pendingQuestionHint(
     (context, values) => {
       const work = text(values, "work");
       return storeQuestionAnswer(answerContext(context), questionId("ID", required(values, "id")), {
-        text: required(values, "text"),
+        text: fieldText(context.cwd, values, "text"),
         ...(work === undefined ? {} : { work: workItem(context, "--work", work) }),
       });
     },

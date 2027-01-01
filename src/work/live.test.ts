@@ -141,7 +141,7 @@ describe("work verbs on work-file items", () => {
     workUnblock(kit, item);
     const asker = Store.forLayout(TEST_CONTEXT, layout);
     const session = { ...recipient, session: "sample-tech" };
-    const { question } = openQuestion(asker, session, { title: "Hold for this answer" });
+    const { question } = openQuestion(asker, session, { text: "Hold for this answer" });
     asker.close();
     const later = await workBlock(kit, item, { ...blocked, reason: "New cause" });
     expect(later.notice?.recipient).toBe(ADDRESSES.tech);
@@ -382,6 +382,9 @@ describe("work verbs on work-file items", () => {
     const item = itemOf(kit, KIT, "sk-0001");
     await workTake(kit, item);
     // A bare PROJECT as the owner is the project's default role.
+    await expect(workBlock(kit, item, { reason: "x".repeat(1001) })).rejects.toThrow(
+      "reason-invalid",
+    );
     const blocked = await workBlock(kit, item, { owner: GAME, reason: "Needs a pin" });
     expect(blocked.record).toMatchObject({
       block: { owner: ADDRESSES.tech, reason: "Needs a pin" },
@@ -716,7 +719,7 @@ describe("the plan of an item", () => {
   const PLAN = "Replace the parser.";
   const APPROVED = "approved (user, 2026-12-31)";
   const ITEM = `${KIT}:sk-0001`;
-  const QUESTION = `question open --work ${ITEM} --title 'Approve the plan of ${ITEM}?'`;
+  const QUESTION = `question open --work ${ITEM} --text 'Approve the plan of ${ITEM}?'`;
   const planned = (status: string, plan: string, planText = "<!-- Describe it. -->") => ({
     "docs/work/sk-0001.md": workFile("sk-0001", "Planned item", status, { plan, planText }),
   });
@@ -784,7 +787,7 @@ describe("the plan of an item", () => {
     await expect(close()).rejects.toMatchObject({
       code: "work-plan-unapproved",
       reason:
-        `write the plan, ask the user with question open --work ${ITEM} --title TEXT, then set ` +
+        `write the plan, ask the user with question open --work ${ITEM} --text TEXT, then set ` +
         "plan: approved (user, YYYY-MM-DD) in docs/work/sk-0001.md on branch main",
     });
     commit(fixture.kit, "Write", planned("done", "required", PLAN));

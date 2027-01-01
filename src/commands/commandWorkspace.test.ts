@@ -292,7 +292,7 @@ describe("a command below a workspace that does not count", () => {
     const { depot, json, parent, runs, shop } = setup();
     const shared = workspace(join(parent, "shared"), "shared", STRANGER, false);
     const below = join(shared, "src");
-    const ask = ["question", "open", "colour", "--title", "Which?"];
+    const ask = ["question", "open", "colour", "--text", "Which?"];
     const answer = ["question", "answer", "colour", "--text", "Blue"];
     expect((await json(depot, claude(DESK), ...ask)).code).toBe(EXIT_OK);
     const sent = await json(depot, {}, "msg", "send", "--to", "depot", "--body", "Ready.");
@@ -346,7 +346,7 @@ describe("a command about the calling session", () => {
     for (const cwd of [parent, depot, shop, join(shop, "src")]) {
       for (const argv of [
         ["msg", "list"],
-        ["question", "open", "--title", "Which?"],
+        ["question", "open", "--text", "Which?"],
         ["session", "join"],
         ["session", "remove"],
         ["work", "take", "dp-0001"],
@@ -422,7 +422,7 @@ describe("a command that names a message or question", () => {
   it("says which workspace cannot be read, unless another has the message", async () => {
     const { depot, json, parent, runs, shop } = setup();
     const id = await sent(json, depot, "depot");
-    const ask = ["question", "open", "colour", "--title", "Which?"];
+    const ask = ["question", "open", "colour", "--text", "Which?"];
     expect((await json(depot, claude(DESK), ...ask)).code).toBe(EXIT_OK);
     await sent(json, shop, "shop");
     const batches = join(shop, ".coordination-kit/coordination/journal/batches");
@@ -444,7 +444,7 @@ describe("a command that names a message or question", () => {
 
   it("answers a question of another workspace, and the current one's first", async () => {
     const { depot, json, parent, runs, shop } = setup();
-    const open = ["question", "open", "colour", "--title", "Which?"];
+    const open = ["question", "open", "colour", "--text", "Which?"];
     expect((await json(depot, claude(DESK), ...open)).code).toBe(EXIT_OK);
     expect(runs(shop, {}, "question", "answer", "colour", "--text", "Blue")).toBe(depot);
     expect(runs(parent, {}, "question", "cancel", "colour", "--reason", "x")).toBe(depot);

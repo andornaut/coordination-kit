@@ -21,7 +21,7 @@ files. See the [walkthrough](../guides/getting-started.md#do-a-piece-of-work) or
 - `review: required` with `--review` or in a project that requires reviews; see [reviews](#reviews).
 - `pr: required` with `--pr` or in a project that requires pull requests; see [pull requests](#pull-requests).
 
-The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
+The sections are Scope (`--scope` or `--scope-file`), Decisions (`None yet.`), References (`None yet.`),
 Verification and Outcome. The file passes [`check`](#check) as written.
 
 To approve a proposed item, commit `status: approved` and an `approved` reference on the same branch.

@@ -58,8 +58,10 @@ const VALUES: Readonly<Record<string, string>> = {
   project: "ID",
   reason: "TEXT",
   role: "ROLE",
+  "scope-file": "FILE",
   since: "DATE",
   text: "TEXT",
+  "text-file": "FILE",
   title: "TEXT",
   to: "ADDRESS",
   work: "[PROJECT:]WORK_ID",
@@ -307,16 +309,16 @@ export const SPECS = {
     summary: "read message event metadata in order, optionally touching the addressed roles",
   },
   "question open": {
-    forms: [["id?", "title", "work?", "option?"]],
+    forms: [["id?", "text|text-file", "work?", "option?"]],
     options: QUESTION_OPEN_OPTIONS,
-    summary: "record your session role's prompt and choices",
+    summary: "record your session role's prompt and choices; --text-file - reads stdin",
   },
   "question answer": {
-    forms: [["id", "work?", "text"]],
+    forms: [["id", "work?", "text|text-file"]],
     options: QUESTION_ANSWER_OPTIONS,
     summary:
       "record the user's exact answer and close the question, and print the decision line for the answer's " +
-      "work file",
+      "work file; --text-file - reads stdin",
   },
   "question cancel": {
     forms: [["id", "reason"]],
@@ -369,7 +371,9 @@ export const SPECS = {
     summary: "print a work item's store events in order, also once its work file is deleted",
   },
   "work new": {
-    forms: [["[WORK]", "title", "scope", "role?", "approved?", "plan?", "review?", "pr?"]],
+    forms: [
+      ["[WORK]", "title", "scope|scope-file", "role?", "approved?", "plan?", "review?", "pr?"],
+    ],
     options: WORK_NEW_OPTIONS,
     summary:
       "write the work file of a new item, proposed or approved, without committing it; the item " +
@@ -377,7 +381,7 @@ export const SPECS = {
       "PROJECT: alone or nothing for the next free ID; with --plan, the item needs a plan that the user " +
       "approves before it is built; with --review, it needs a passing review before it closes; with " +
       "--pr, the file is written in a new worktree on a branch named after the item, which a person " +
-      "merges through a pull request on GitHub",
+      "merges through a pull request on GitHub; --scope-file, where - reads stdin, can have paragraphs and lists",
     values: { approved: "REF", scope: "TEXT" },
   },
   "work take": {

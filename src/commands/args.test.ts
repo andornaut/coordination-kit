@@ -82,7 +82,9 @@ describe("the verb wrapper", () => {
     const { root } = makeFixture();
     expect(await run({}, root, "question", "open", "--work", "DO_NOT_PRINT")).toEqual({
       code: EXIT_USAGE,
-      err: "coordination-kit: --title is required\nHint: run coordination-kit question open --help\n",
+      err:
+        "coordination-kit: give exactly one of --text or --text-file\n" +
+        "Hint: run coordination-kit question open --help\n",
       out: "",
     });
   });

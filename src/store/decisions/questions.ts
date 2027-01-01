@@ -2,6 +2,7 @@
 // it and records the exact answer. Every writer trusts its `actor`: the CLI resolves it from the
 // session first, and these functions refuse any other owner's record unless the caller is the
 // operator.
+import { isLine, MAX_LABEL, MAX_REASON, MAX_TEXT } from "../../core/limits.ts";
 import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
@@ -20,9 +21,9 @@ import {
 
 /**
  * Question IDs: role-scoped `q-<role>-<n>` when generated, else lower-case letters, digits
- * and `-`, so a decision line's `answers` names any question.
+ * and `-`, so a decision line's `answers` names any question. Without a limit, which only a new ID has.
  */
-export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
+export const RECORD_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MAX_OPTIONS = 8;
 
 export type QuestionState = "pending" | "answered" | "cancelled";
@@ -37,7 +38,7 @@ export interface QuestionView {
   readonly address: string;
   /** The session that asked, or the lead it passed to when that session left; else null. */
   readonly session: string | null;
-  readonly title: string;
+  readonly text: string;
   readonly work: string | null;
   readonly options: readonly QuestionOption[] | null;
   readonly state: QuestionState;
@@ -83,13 +84,7 @@ function nextQuestionId(store: Reader, address: string): string {
 
 /** One line of private store text: a reason or option. */
 function storeText(value: string, max: number, code: string): string {
-  ensure(
-    typeof value === "string" &&
-      value.trim() !== "" &&
-      value.length <= max &&
-      !/[\r\n]/.test(value),
-    code,
-  );
+  ensure(isLine(value, max), code);
   ensure(secretShape(value) === null, "body-secret");
   return value;
 }
@@ -100,7 +95,7 @@ function storeText(value: string, max: number, code: string): string {
  * stored.
  */
 export function publicText(hostname: string, value: string): string {
-  storeText(value, 1000, "text-invalid");
+  storeText(value, MAX_TEXT, "text-invalid");
   ensure(privateText(hostname, value).length === 0, "text-not-public");
   return value;
 }
@@ -140,7 +135,8 @@ function questionView(row: Row): QuestionView {
     reason: nullable("reason"),
     session: nullable("session"),
     state: row.state as QuestionState,
-    title: row.title as string,
+    // The event and its row have kept the name that the text had at first.
+    text: row.title as string,
     work: nullable("work"),
   };
 }
@@ -148,7 +144,7 @@ function questionView(row: Row): QuestionView {
 /** Options as a prompt shows them: 1 to 8 labels. */
 function questionOptions(labels: readonly string[]): QuestionOption[] {
   ensure(labels.length >= 1 && labels.length <= MAX_OPTIONS, "options-invalid");
-  return labels.map((label) => ({ label: storeText(label, 200, "options-invalid") }));
+  return labels.map((label) => ({ label: storeText(label, MAX_LABEL, "options-invalid") }));
 }
 
 /** A comparable form of an option list. */
@@ -160,7 +156,7 @@ interface OpenInput {
   /** The opener's harness, recorded on the event; a Codex one also records its thread. */
   readonly harness?: Harness;
   readonly id?: string;
-  readonly title: string;
+  readonly text: string;
   readonly work?: string;
   readonly options?: readonly string[];
 }
@@ -173,20 +169,17 @@ interface QuestionResult {
 
 /**
  * Record a pending prompt owned by the caller's role. Without `id` it gets the next role-scoped
- * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
+ * ID. Reopening an ID with identical owner, text, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
 export function openQuestion(store: Store, actor: Actor, input: OpenInput): QuestionResult {
   const address = ownerOf(actor);
-  const { title } = input;
+  const { text } = input;
   ensure(
-    title.trim() !== "" &&
-      title.isWellFormed() &&
-      Buffer.byteLength(title, "utf8") <= 4096 &&
-      !/[\r\0]/.test(title),
-    "title-invalid",
+    text.trim() !== "" && text.isWellFormed() && text.length <= MAX_TEXT && !/[\r\0]/.test(text),
+    "text-invalid",
   );
-  ensure(secretShape(title) === null, "body-secret");
+  ensure(secretShape(text) === null, "body-secret");
   const options = input.options === undefined ? null : questionOptions(input.options);
   return store.transaction(() => {
     const id = input.id ?? nextQuestionId(store, address);
@@ -194,7 +187,7 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
     if (existing !== undefined) {
       ensure(
         existing.address === address &&
-          existing.title === title &&
+          existing.title === text &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
           optionsKey(parseOptions(existing.options)) === optionsKey(options),
         "id-conflict",
@@ -212,7 +205,7 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
         id,
         options: options as unknown as Json,
         ...("session" in actor ? { session: (actor as SessionActor).session } : {}),
-        title,
+        title: text,
         work: input.work ?? null,
       },
     });
@@ -291,7 +284,7 @@ export function cancelQuestion(
   id: string,
   reason: string,
 ): QuestionResult {
-  const why = storeText(reason, 1000, "reason-invalid");
+  const why = storeText(reason, MAX_REASON, "reason-invalid");
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
     if (row.state !== "pending") {

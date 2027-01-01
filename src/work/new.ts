@@ -7,9 +7,11 @@ import { readUserConfig } from "../core/configuration/userConfig.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { type GitRunner, refTip } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
+import { MAX_LABEL, MAX_TEXT } from "../core/limits.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { withStore } from "../store/context.ts";
-import { ReasonedStoreError, reasonLine } from "../store/types.ts";
+import { secretShape } from "../store/secrets.ts";
+import { ensure, ReasonedStoreError, reasonLine } from "../store/types.ts";
 import { readWorkRecords, workText } from "../store/work-records/work.ts";
 import { readWorkFiles } from "../workfiles/files.ts";
 import { committedCovers, indexInvalid } from "./committed.ts";
@@ -53,6 +55,21 @@ function publicText(hostname: string, option: string, value: string): void {
       `${option} contains ${PRIVATE_TEXT[kind]}, and the work file is public; leave it out`,
     );
   }
+}
+
+/**
+ * Refuse a scope that a work file cannot hold: its parsers start a section at each level-two heading,
+ * also in a code block, and the sections of the kit are at that level.
+ */
+function checkScope(scope: string): void {
+  ensure(
+    scope.trim() !== "" &&
+      scope.length <= MAX_TEXT &&
+      !/[\r\0]/.test(scope) &&
+      !/^#{1,2}(?:\s|$)/mu.test(scope),
+    "scope-invalid",
+  );
+  ensure(secretShape(scope) === null, "text-secret");
 }
 
 /**
@@ -161,10 +178,10 @@ export async function workNew(
   { id: given, project }: { readonly project: Project; readonly id: string | undefined },
   input: NewWork,
 ) {
-  workText(input.title, "title-invalid");
-  workText(input.scope, "scope-invalid");
+  workText(input.title, MAX_LABEL, "title-invalid");
+  checkScope(input.scope);
   if (input.approved !== undefined) {
-    workText(input.approved, "approval-invalid");
+    workText(input.approved, MAX_LABEL, "approval-invalid");
     publicText(hostname, "--approved", input.approved);
   }
   const needed = (need: Need) => input[need] || projectRequires(context.layout, project.id, need);

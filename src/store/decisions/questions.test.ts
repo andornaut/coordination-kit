@@ -31,10 +31,10 @@ function codeOf(body: () => unknown): string | undefined {
 describe("questions", () => {
   it("allocates role-scoped IDs per role and keeps explicit IDs", () => {
     const store = memory();
-    const first = openQuestion(store, TECH_ACTOR, { title: "Pick a palette" });
-    const second = openQuestion(store, TECH_ACTOR, { title: "Pick a font", work: "ag-0001" });
-    const own = openQuestion(store, COORDINATOR_ACTOR, { title: "Policy wording" });
-    const explicit = openQuestion(store, TECH_ACTOR, { id: "q-custom-1", title: "Explicit" });
+    const first = openQuestion(store, TECH_ACTOR, { text: "Pick a palette" });
+    const second = openQuestion(store, TECH_ACTOR, { text: "Pick a font", work: "ag-0001" });
+    const own = openQuestion(store, COORDINATOR_ACTOR, { text: "Policy wording" });
+    const explicit = openQuestion(store, TECH_ACTOR, { id: "q-custom-1", text: "Explicit" });
     expect(first.question).toMatchObject({
       address: TECH_ADDRESS,
       id: "q-archies-dog-walks-tech-1",
@@ -43,40 +43,42 @@ describe("questions", () => {
     expect(second.question.id).toBe("q-archies-dog-walks-tech-2");
     expect(own.question.id).toBe("q-game-coordinator-1");
     expect(explicit.question.id).toBe("q-custom-1");
-    expect(openQuestion(store, TECH_ACTOR, { title: "Third" }).question.id).toBe(
+    expect(openQuestion(store, TECH_ACTOR, { text: "Third" }).question.id).toBe(
       "q-archies-dog-walks-tech-3",
     );
   });
 
-  it("refuses an unknown question with its ID", () => {
+  it("refuses an unknown question with its ID, and a long reason", () => {
     const store = memory();
     expect(() => cancelQuestion(store, TECH_ACTOR, "q-none", "No.")).toThrow(
       "question-unknown: q-none",
     );
+    const reason = "x".repeat(1001);
+    expect(() => cancelQuestion(store, TECH_ACTOR, "q-none", reason)).toThrow("reason-invalid");
   });
 
   it("treats a repeated open as a no-op and any other reuse as a conflict", () => {
     const store = memory();
     const options = ["Yes", "No"];
-    openQuestion(store, TECH_ACTOR, { id: "q-a", options, title: "Ship it?" });
-    expect(
-      openQuestion(store, TECH_ACTOR, { id: "q-a", options, title: "Ship it?" }),
-    ).toMatchObject({
-      duplicate: true,
-      question: { options: [{ label: "Yes" }, { label: "No" }] },
-    });
-    expect(codeOf(() => openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Other" }))).toBe(
+    openQuestion(store, TECH_ACTOR, { id: "q-a", options, text: "Ship it?" });
+    expect(openQuestion(store, TECH_ACTOR, { id: "q-a", options, text: "Ship it?" })).toMatchObject(
+      {
+        duplicate: true,
+        question: { options: [{ label: "Yes" }, { label: "No" }] },
+      },
+    );
+    expect(codeOf(() => openQuestion(store, TECH_ACTOR, { id: "q-a", text: "Other" }))).toBe(
       "id-conflict",
     );
     expect(
-      codeOf(() => openQuestion(store, COORDINATOR_ACTOR, { id: "q-a", title: "Ship it?" })),
+      codeOf(() => openQuestion(store, COORDINATOR_ACTOR, { id: "q-a", text: "Ship it?" })),
     ).toBe("id-conflict");
   });
 
   it("replays the answers and decisions of earlier releases", () => {
     const store = memory();
     for (const id of ["q-a", "q-b", "q-c"]) {
-      openQuestion(store, TECH_ACTOR, { id, title: id });
+      openQuestion(store, TECH_ACTOR, { id, text: id });
     }
     const old = (key: string, kind: string, payload: Record<string, string | number | null>) =>
       store.append({ actor: TECH_ACTOR, key, kind, payload });
@@ -141,7 +143,7 @@ describe("wake guard", () => {
   it("blocks the asker on its pending question, then clears", () => {
     const store = memory();
     const asker = { ...TECH_ACTOR, session: "tech-2" };
-    openQuestion(store, asker, { id: "q-a", title: "Ship it?" });
+    openQuestion(store, asker, { id: "q-a", text: "Ship it?" });
     expect(questionGuard(store, TECH_ADDRESS, "tech-2")).toEqual({
       blocker: { id: "q-a", kind: "question", owner: TECH_ADDRESS },
       reason: "recipient-question-pending",

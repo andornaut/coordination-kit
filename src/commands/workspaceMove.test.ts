@@ -104,7 +104,7 @@ async function workspace() {
   await ok(at(old, BUILD)("msg", "close", closed));
   const unread = await send(OPS, "shop/build", "Unread.");
   await ok(
-    at(old, BUILD)("question", "open", "--title", "Ship?", "--option", "Yes", "--option", "No"),
+    at(old, BUILD)("question", "open", "--text", "Ship?", "--option", "Yes", "--option", "No"),
   );
   write(
     join(shop, "docs/work/sh-0001.md"),

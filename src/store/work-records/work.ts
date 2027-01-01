@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import { WORK_ID } from "../../core/ids.ts";
+import { isLine, MAX_REASON } from "../../core/limits.ts";
 import type { Store } from "../db.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { closeWorkStarts } from "../messages/messages.ts";
@@ -29,10 +30,10 @@ type WorkState = "recorded" | "started" | "blocked" | "finished";
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
 export type FinishStatus = (typeof FINISH_STATUSES)[number];
+/** The project ID of a record, also of an old one: configured IDs are shorter and have fewer characters. */
 const REPOSITORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** A Git object name: abbreviated (7 or more) up to a full SHA-1 or SHA-256, lower case. */
 export const SHA = /^[0-9a-f]{7,64}$/;
-const MAX_TEXT = 2000;
 
 interface WorkBlock {
   readonly reason: string;
@@ -100,9 +101,9 @@ export interface WorkRecord extends WorkRef {
 type Row = ProjectionRow;
 type Reader = Pick<Store, "index" | "event">;
 
-/** One line of free text: non-empty, bounded and not secret-shaped. */
-export function workText(value: string, code: string): string {
-  ensure(value.trim() !== "" && value.length <= MAX_TEXT && !/[\r\n]/.test(value), code);
+/** One line of free text: non-empty, at most `max` characters and not secret-shaped. */
+export function workText(value: string, max: number, code: string): string {
+  ensure(isLine(value, max), code);
   ensure(secretShape(value) === null, "text-secret");
   return value;
 }
@@ -417,7 +418,7 @@ export function blockWork(
   },
 ): WorkWrite {
   const ref = checkRef(input.ref);
-  workText(input.reason, "reason-invalid");
+  workText(input.reason, MAX_REASON, "reason-invalid");
   return store.transaction(() => {
     const existing = readWorkRecord(store, ref);
     ensure(existing?.finishedAt == null, "work-finished");
@@ -522,7 +523,7 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
         ...(input.sha === undefined ? {} : { sha: input.sha }),
         ...(input.unreviewed === undefined
           ? {}
-          : { unreviewed: workText(input.unreviewed, "reason-invalid") }),
+          : { unreviewed: workText(input.unreviewed, MAX_REASON, "reason-invalid") }),
         ...(status === "done" ? {} : { status }),
         ...(status === "superseded" ? { successors } : {}),
       },

@@ -157,7 +157,7 @@ describe("dispatcher", () => {
   });
 
   it.each([
-    ["question", "open", "q1", "--title", "Title", "--id", "q2"],
+    ["question", "open", "q1", "--text", "Title", "--id", "q2"],
     ["msg", "close", "m", "--id=m"],
     ["work", "close", "one", "two"],
     ["status", "--repository-root", "repo"],

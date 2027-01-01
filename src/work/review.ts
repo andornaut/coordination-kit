@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 
 import type { UserConfig } from "../core/configuration/userConfig.ts";
 import { blobAt, GitError, type GitRunner, refTip } from "../core/git.ts";
+import { MAX_TEXT } from "../core/limits.ts";
 import { ReasonedStoreError, reasonLine } from "../store/types.ts";
 import type { WorkRecord, WorkReview } from "../store/work-records/work.ts";
 import { planState } from "../workfiles/files.ts";
@@ -13,7 +14,7 @@ import { type CommittedWorkFile, doneCommit } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
 import { needs } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
-import { MAX_FIELD, MAX_FINDINGS } from "./reviewer.ts";
+import { MAX_FINDINGS } from "./reviewer.ts";
 import { REVIEW_INSTRUCTIONS } from "./reviewInstructions.ts";
 
 /** The longest diff that a reviewer gets, in characters. */
@@ -335,7 +336,7 @@ export function reviewRequest(
     "Give the verdict changes-required exactly when a finding is blocking, else pass.",
     "Report each finding with a stable id that names its cause, its severity, its location as",
     "path:line, the condition, what was expected and the actual consequence. Report at most",
-    `${MAX_FINDINGS} findings, with at most ${MAX_FIELD} characters in each field.`,
+    `${MAX_FINDINGS} findings, with at most ${MAX_TEXT} characters in each field.`,
     "",
     guidance(context, item.project, user, base),
     section("scope", item.file.text),

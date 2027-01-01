@@ -9,11 +9,10 @@ import {
 } from "../../core/configuration/layout.ts";
 import { workspaceOf, WorkspaceUnknown } from "../../core/configuration/workspaceLink.ts";
 import { realpathIfExists } from "../../core/files/durable.ts";
+import { MAX_ID } from "../../core/limits.ts";
 import type { Json } from "../../core/validate.ts";
 import { ReasonedStoreError } from "../../store/types.ts";
 import { text, type Values } from "../args.ts";
-
-const MAX_ID_LENGTH = 64;
 
 /**
  * A short name for `id` that is not in `taken`. It leaves out the first words that `id` shares with
@@ -73,7 +72,7 @@ export const directoryId = (directory: string): string =>
     .toLowerCase()
     .replaceAll(/[^a-z0-9_-]+/g, "-")
     .replace(/^[-_]+/, "")
-    .slice(0, MAX_ID_LENGTH);
+    .slice(0, MAX_ID);
 
 /** The options whose value differs from the existing project `id`, each with what changes it. */
 export function optionConflicts(id: string, project: ProjectEntry, values: Values): string[] {

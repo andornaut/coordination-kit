@@ -77,7 +77,7 @@ describe("question commands", () => {
       "question",
       "open",
       id,
-      "--title",
+      "--text",
       "Choose?",
       "--option",
       "Proceed",
@@ -119,7 +119,7 @@ describe("question commands", () => {
   it("tells the asking session once the answer that the operator records", async () => {
     const { layout, reader, tech } = setup();
     await runningClient(layout, TECH_SESSION);
-    await tech("question", "open", "q-1", "--title", "Ship it?");
+    await tech("question", "open", "q-1", "--text", "Ship it?");
     expect((await reader("question", "answer", "q-1", "--text", "Yes")).json).toMatchObject({
       wake: { status: "accepted" },
     });
@@ -130,7 +130,7 @@ describe("question commands", () => {
       "The user answered your question q-1.\nQuestion: Ship it?\nAnswer: Yes\n",
     ]);
     // It knows the answers that it records itself.
-    await tech("question", "open", "q-2", "--title", "Again?");
+    await tech("question", "open", "q-2", "--text", "Again?");
     await tech("question", "answer", "q-2", "--text", "No");
     expect((await tech("msg", "list")).json).toMatchObject({
       messages: [{ session: TECH_SESSION }],
@@ -139,16 +139,16 @@ describe("question commands", () => {
 
   it("fences open, answer and cancel to the owning role's sessions", async () => {
     const { coordinator, reader, stranger, tech } = setup();
-    expect((await reader("question", "open", "--title", "Ship it?")).err).toContain(
+    expect((await reader("question", "open", "--text", "Ship it?")).err).toContain(
       "session-required",
     );
-    expect((await stranger("question", "open", "--title", "Ship it?")).err).toContain(
+    expect((await stranger("question", "open", "--text", "Ship it?")).err).toContain(
       "caller-unbound",
     );
     const opened = await tech(
       "question",
       "open",
-      "--title",
+      "--text",
       "Ship it?",
       "--work",
       `${GAME}:ag-0001`,
@@ -184,13 +184,13 @@ describe("question commands", () => {
 
   it("persists a Codex prompt before presentation and shows it on resume", async () => {
     const { art, coordinator, reader } = setup();
-    const title = "Choose the palette.\nWhich option should ship?";
+    const text = "Choose the palette.\nWhich option should ship?";
     const opened = await art(
       "question",
       "open",
       "q-codex",
-      "--title",
-      title,
+      "--text",
+      text,
       "--option",
       "Warm",
       "--option",
@@ -200,7 +200,7 @@ describe("question commands", () => {
       question: {
         codex: { thread: ART },
         options: [{ label: "Warm" }, { label: "Cool" }],
-        title,
+        text,
       },
     });
     await coordinator("msg", "send", "--to", ART_ADDRESS, "--body", "Independent work.");
@@ -215,7 +215,7 @@ describe("question commands", () => {
 
   it("lets another session of the role answer or cancel its Codex questions", async () => {
     const { art, base, coordinator, layout, root } = setup();
-    const open = (id: string) => art("question", "open", id, "--title", `${id}?`);
+    const open = (id: string) => art("question", "open", id, "--text", `${id}?`);
     const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
     expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
     registerSessions(layout, [{ conversation: ROTATED, address: ART_ADDRESS }]);
@@ -243,8 +243,8 @@ describe("question commands", () => {
   it("prints the decision line with the next free number and leaves the work file as is", async () => {
     const { base, coordinator, layout, reader, tech } = setup();
     await runningClient(layout, TECH_SESSION);
-    await tech("question", "open", "q-early", "--title", "Size?", "--work", `${GAME}:ag-0001`);
-    await tech("question", "open", "q-palette", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
+    await tech("question", "open", "q-early", "--text", "Size?", "--work", `${GAME}:ag-0001`);
+    await tech("question", "open", "q-palette", "--text", "Palette?", "--work", `${GAME}:ag-0001`);
     const answer = (id: string, text: string, ...rest: string[]) =>
       tech("question", "answer", id, "--text", text, ...rest);
     // Without the project's checkout the line has no number.
@@ -291,12 +291,12 @@ describe("question commands", () => {
       decisionLine: line.replace("- D2", "- D<n>"),
     });
     // An answer without a work item, or with a missing work file, has no number.
-    await tech("question", "open", "q-font", "--title", "Font?");
+    await tech("question", "open", "q-font", "--text", "Font?");
     expect((await answer("q-font", "Sans.")).json).toMatchObject({
       decisionLine: `- D<n> (user, ${at}; answers q-font): Sans.`,
       question: { answer: { work: null } },
     });
-    await tech("question", "open", "q-other", "--title", "Other?");
+    await tech("question", "open", "q-other", "--text", "Other?");
     expect((await answer("q-other", "Yes.", "--work", `${GAME}:ag-0002`)).json).toMatchObject({
       decisionLine: `- D<n> (user, ${at}; answers q-other): Yes.`,
       question: { answer: { work: "ag-0002" } },
@@ -313,9 +313,34 @@ describe("question commands", () => {
     });
   });
 
+  it("takes a question and an answer from files, and each within its limit", async () => {
+    const { base, reader, tech } = setup();
+    const file = (name: string, text: string) => {
+      writeFileSync(join(base, name), text);
+      return ["--text-file", name];
+    };
+    const open = (id: string, ...rest: string[]) => tech("question", "open", id, ...rest);
+    const answer = (...rest: string[]) => reader("question", "answer", "q-1", ...rest);
+    const refused = { code: EXIT_REFUSED, err: refusalLine("text-invalid") };
+    const asked = await open("q-1", ...file("ask.txt", 'Which?\n\n- One\n- "Two"\n'));
+    expect(asked.json).toMatchObject({ question: { text: 'Which?\n\n- One\n- "Two"' } });
+    expect(await open("q-2", ...file("long.txt", "x".repeat(4001)))).toMatchObject(refused);
+    expect((await open("q-2", ...file("long.txt", `${"é".repeat(4000)}\n`))).code).toBe(EXIT_OK);
+    expect((await open("a".repeat(65), "--text", "Which?")).code).toBe(EXIT_USAGE);
+    expect((await open("a".repeat(64), "--text", "Which?")).code).toBe(EXIT_OK);
+    expect((await open("q-3", "--text", "Which?", "--text-file", "ask.txt")).code).toBe(EXIT_USAGE);
+    expect(await answer(...file("lines.txt", "Two\nlines\n"))).toMatchObject(refused);
+    expect(await answer(...file("blank.txt", "One\n\n"))).toMatchObject(refused);
+    expect(await answer(...file("windows.txt", "One\r\n"))).toMatchObject(refused);
+    expect(await answer(...file("long.txt", "x".repeat(4001)))).toMatchObject(refused);
+    const words = `It's "two", $HOME. ${"x".repeat(3981)}`;
+    const answered = await answer(...file("answer.txt", `${words}\n`));
+    expect(answered.json).toMatchObject({ question: { answer: { text: words } } });
+  });
+
   it("says in text that a refused answer leaves its question pending", async () => {
     const { base, root, tech } = setup();
-    await tech("question", "open", "q-held", "--title", "Palette?");
+    await tech("question", "open", "q-held", "--text", "Palette?");
     const hint = "Hint: question q-held is still pending\n";
     const answer = (...rest: string[]) => tech("question", "answer", "q-held", ...rest);
     expect(await answer("--text", "See /home/fixture/notes.")).toMatchObject({

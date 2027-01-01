@@ -6,6 +6,7 @@ import { hostname } from "node:os";
 import { slugProblem } from "../core/address.ts";
 import type { Io, Rendered } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
+import { isLine, MAX_TEXT } from "../core/limits.ts";
 import { readRegistry } from "../registry/store.ts";
 import { findNamedWork } from "../status/discovery.ts";
 import {
@@ -52,6 +53,7 @@ import {
 import { roleAddress } from "../workfiles/owner.ts";
 import {
   duration,
+  fieldText,
   harnessName,
   incompleteFailure,
   isoInstant,
@@ -89,6 +91,7 @@ export const WORK_NEW_OPTIONS = {
   review: { type: "boolean" },
   role: { type: "string" },
   scope: { type: "string" },
+  "scope-file": { type: "string" },
   title: { type: "string" },
 } as const;
 export const WORK_TAKE_OPTIONS = {
@@ -204,6 +207,13 @@ function ownerOf(project: Project, value: string | undefined): string {
   return owner;
 }
 
+/** The scope, which only a file can give with several lines. */
+function scopeText(cwd: string, values: Values): string {
+  const scope = fieldText(cwd, values, "scope");
+  ensure(text(values, "scope") === undefined || isLine(scope, MAX_TEXT), "scope-invalid");
+  return scope;
+}
+
 export const workNew = work(
   "work new",
   WORK_NEW_OPTIONS,
@@ -225,7 +235,7 @@ export const workNew = work(
       plan: values.plan === true,
       pr: values.pr === true,
       review: values.review === true,
-      scope: required(values, "scope"),
+      scope: scopeText(cwd, values),
       title: required(values, "title"),
     };
     return endingItems(context.io, context, {}, async () =>

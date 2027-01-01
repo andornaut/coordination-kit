@@ -112,7 +112,7 @@ async function openItems(old: string) {
   const unread = await send(coordinator, TECH_ADDRESS, "Unread.");
   const own = await send(at(old), TECH_ADDRESS, "From the operator.");
   const stays = await send(tech, "game-coordinator", "Stays.");
-  await ok(tech("question", "open", "--title", "Ship?", "--option", "Yes", "--option", "No"));
+  await ok(tech("question", "open", "--text", "Ship?", "--option", "Yes", "--option", "No"));
   takeItem(old);
   return { own, stays, taken, unread };
 }
@@ -165,7 +165,7 @@ async function expectMoved(old: string, hub: string, ids: Awaited<ReturnType<typ
   expect((await ok(tech("msg", "list"))).messages).toEqual([]);
   const { questions } = (await ok(tech("question", "list"))) as { questions: { id: string }[] };
   expect(questions).toMatchObject([
-    { address: TECH_ADDRESS, options: [{ label: "Yes" }, { label: "No" }], title: "Ship?" },
+    { address: TECH_ADDRESS, options: [{ label: "Yes" }, { label: "No" }], text: "Ship?" },
   ]);
   await ok(tech("question", "answer", questions[0]!.id, "--text", "Yes."));
   withStore(loadLayout(hub), (store) => {
@@ -209,6 +209,36 @@ describe("moving projects", () => {
       expect(readWorkRecord(store, ref("adw-0002"))).toBeNull();
       expect(store.index.get("work", [GAME, "adw-0003"])!.review).toContain(sha);
     });
+  });
+
+  it("moves and reads a question and a block that are longer than new ones may be", async () => {
+    const { hub, old } = workspaces();
+    const id = `q-${"a".repeat(126)}`;
+    const [title, reason] = ["T".repeat(5000), "R".repeat(2000)];
+    const actor = { address: TECH_ADDRESS, conversation: TECH };
+    withStore(loadLayout(old), (store) => {
+      const question = {
+        address: TECH_ADDRESS,
+        id,
+        options: null,
+        session: null,
+        title,
+        work: null,
+      };
+      const kind = "question.opened";
+      store.append({ actor, key: `${kind}:${id}`, kind, payload: question });
+      const block = { blockOwner: null, id: "adw-0001", reason, repository: GAME };
+      store.record({ actor, key: "work.blocked:old", kind: "work.blocked", payload: block });
+    });
+    expect((await ok(at(old)("question", "list"))).questions).toMatchObject([{ id, text: title }]);
+    await move(old, hub, [GAME]);
+    await ok(at(hub)("store", "verify"));
+    withStore(loadLayout(hub), (store) => {
+      const record = readWorkRecord(store, { id: "adw-0001", repository: GAME });
+      expect(record?.block?.reason).toBe(reason);
+    });
+    const answered = await ok(at(hub)("question", "answer", id, "--text", "Yes."));
+    expect(answered.question).toMatchObject({ id, state: "answered", text: title });
   });
 
   it("moves a project with its settings, sessions and open items, and keeps its history", async () => {
@@ -409,9 +439,9 @@ describe("moving projects refusals", () => {
       "item-taken",
       "question q-1",
       async ({ hub, old }) => {
-        await ok(claude(old, TECH)("question", "open", "q-1", "--title", "A?"));
+        await ok(claude(old, TECH)("question", "open", "q-1", "--text", "A?"));
         registerSessions(loadLayout(hub), [{ conversation: GAMEPLAY, address: "hub" }]);
-        await ok(claude(hub, GAMEPLAY)("question", "open", "q-1", "--title", "B?"));
+        await ok(claude(hub, GAMEPLAY)("question", "open", "q-1", "--text", "B?"));
       },
     ],
     [

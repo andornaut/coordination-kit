@@ -9,6 +9,7 @@ import { withoutCaller } from "../adapters/shared/caller.ts";
 import { launchSettings, type ReviewSettings } from "../core/configuration/launch.ts";
 import { CONFIG_FILE_NAME, ConfigInvalid, type Layout } from "../core/configuration/layout.ts";
 import type { UserConfig } from "../core/configuration/userConfig.ts";
+import { MAX_TEXT } from "../core/limits.ts";
 import { GRACE_MS, runWithin } from "../core/runWithin.ts";
 import { isRecord } from "../core/validate.ts";
 import { secretShape } from "../store/secrets.ts";
@@ -19,7 +20,6 @@ import { errorText, failureReason } from "./failure.ts";
 const REVIEW_LIMITS = { grace: GRACE_MS, timeout: 15 * 60_000 };
 const MAX_OUTPUT = 64 * 1024 * 1024;
 export const MAX_FINDINGS = 50;
-export const MAX_FIELD = 4000;
 const FIELDS = ["id", "location", "condition", "expected", "actual"] as const;
 
 type ReviewConfig = Omit<ReviewSettings, "harness"> & Required<Pick<ReviewSettings, "harness">>;
@@ -151,9 +151,9 @@ function findingOf(value: unknown): Finding | undefined {
   if (!texts.every(([, text]) => typeof text === "string")) {
     return undefined;
   }
-  const long = texts.find(([, text]) => (text as string).length > MAX_FIELD);
+  const long = texts.find(([, text]) => (text as string).length > MAX_TEXT);
   if (long !== undefined) {
-    throw failed(`the ${long[0]} of a finding has more than ${MAX_FIELD} characters`);
+    throw failed(`the ${long[0]} of a finding has more than ${MAX_TEXT} characters`);
   }
   // A finding may quote a secret of the diff, which the store must not keep.
   const safe = texts.map(([field, text]) => [

@@ -279,7 +279,7 @@ describe("message lifecycle", () => {
     takeAll(store, TECH, "tech-2");
     openQuestion(store, { ...TECH, session: "tech-2" } as typeof TECH, {
       id: "q-left",
-      title: "?",
+      text: "?",
     });
     const claim = (session: string) =>
       store.append({

@@ -100,7 +100,7 @@ describe("session join", () => {
 
   it("resumes a member, records its start and prints counts, items and the next command", async () => {
     const { coordinator, kit, read, root } = setup();
-    await kit("question", "open", "--title", "Ship it?");
+    await kit("question", "open", "--text", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
     // An agent that knows nothing of the kit learns the command and its files from the join.
     const rules = join(root, "docs", "roles", `${KIT}.md`);
@@ -568,7 +568,7 @@ describe("one session per harness", () => {
     await operator("msg", "send", "--to", KIT, "--body", "Taken.");
     await operator("msg", "send", "--to", KIT, "--harness", "claude", "--body", "For you.");
     await kit("msg", "list");
-    await kit("question", "open", "--title", "Ship it?");
+    await kit("question", "open", "--text", "Ship it?");
     const before = readRegistry(layout).sessions.map(({ name }) => name);
     const next = claude(STRANGER);
     expect((await next("session", "join", KIT)).json).toMatchObject({

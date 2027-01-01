@@ -156,7 +156,7 @@ describe("wake recovery", () => {
     await refused("workspace-wake-paused");
     await setWorkspaceWakePaused(layout, false);
     const asker = { ...TECH_ACTOR, session: TECH_SESSION };
-    openQuestion(store, asker, { id: "q-tech-1", title: "Proceed?" });
+    openQuestion(store, asker, { id: "q-tech-1", text: "Proceed?" });
     await refused("recipient-question-pending");
     await refused("recipient-question-pending");
     expect(reports()).toEqual([]);

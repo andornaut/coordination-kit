@@ -103,7 +103,7 @@ describe("the rebind of a Codex reset", () => {
     read((store) => {
       openQuestion(store, actor, {
         id: "q-reset",
-        title: "Continue?",
+        text: "Continue?",
         harness: "codex",
       });
       takeAs(store, actor, { ref: REF, owner: ADDRESS, parent: null });

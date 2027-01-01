@@ -140,7 +140,7 @@ describe("projects sharing one checkout", () => {
       "question",
       "open",
       "q-alpha",
-      "--title",
+      "--text",
       "Pick?",
       "--work",
       "al-0001",
@@ -148,29 +148,11 @@ describe("projects sharing one checkout", () => {
     expect(opened.exit, opened.err).toBe(EXIT_OK);
     expect(JSON.parse(opened.out).question).toMatchObject({ address: "alpha", work: "al-0001" });
     expect(
-      await run(
-        inAlpha,
-        "question",
-        "open",
-        "q-beta",
-        "--title",
-        "Pick?",
-        "--work",
-        "beta:be-0001",
-      ),
+      await run(inAlpha, "question", "open", "q-beta", "--text", "Pick?", "--work", "beta:be-0001"),
     ).toMatchObject({ err: refusalLine("work-project-mismatch"), exit: EXIT_REFUSED });
     // A bare ID outside every project, with several projects, names no item.
     expect(
-      await run(
-        fixture.base,
-        "question",
-        "open",
-        "q-none",
-        "--title",
-        "Pick?",
-        "--work",
-        "al-0001",
-      ),
+      await run(fixture.base, "question", "open", "q-none", "--text", "Pick?", "--work", "al-0001"),
     ).toMatchObject({ err: refusalLine("work-project-required"), exit: EXIT_REFUSED });
     const answered = await run(fixture.root, "question", "answer", "q-alpha", "--text", "Yes.");
     expect(answered.exit, answered.err).toBe(EXIT_OK);

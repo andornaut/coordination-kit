@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { ELSEWHERE, roleOf } from "../../core/address.ts";
 import { isCanonicalUuid, sha256Hex } from "../../core/ids.ts";
+import { MAX_BODY_BYTES } from "../../core/limits.ts";
 import type { Registry, SessionRecord } from "../../registry/schema.ts";
 import { sessionNamesAt } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
@@ -34,8 +35,6 @@ import {
   type StoredEvent,
 } from "../types.ts";
 import { OPEN_MESSAGE_STATES } from "./states.ts";
-
-const MAX_BODY_BYTES = 1024 * 1024;
 
 type Row = ProjectionRow;
 

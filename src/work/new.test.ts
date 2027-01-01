@@ -131,6 +131,38 @@ it("writes a new item's work file for its owner and lists it from a linked workt
     expect(readFileSync(join(repo, "docs", "work", "sample-0002.md"), "utf8")).toContain(
       "status: approved\napproved: user, 2026-12-18\nrole: maintainer\n",
     );
+    // A scope from a file keeps its lines, but starts no section.
+    const fromFile = async (text: string, ...options: string[]) => {
+      writeFileSync(join(scratch, "scope.md"), text);
+      const argv = ["work", "new", "sample-0008", "--title", "Review", ...options];
+      return run(repo, ...argv, "--scope-file", "../scope.md");
+    };
+    const invalid = { code: 3, err: refusalLine("scope-invalid") };
+    for (const text of [
+      "# One",
+      "a\n## Two\n",
+      "```\n## Two\n```\n",
+      "a\r\nb\n",
+      "x".repeat(4001),
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await fromFile(text), text.slice(0, 20)).toMatchObject(invalid);
+    }
+    expect(await fromFile("Check.", "--scope", "Check.")).toMatchObject({ code: 2 });
+    const long = "x".repeat(201);
+    expect(await run(repo, "work", "new", "--title", long, ...scope.slice(2))).toMatchObject({
+      err: refusalLine("title-invalid"),
+    });
+    expect(await run(repo, "work", "new", ...scope, "--approved", long)).toMatchObject({
+      err: refusalLine("approval-invalid"),
+    });
+    expect(await run(repo, "work", "new", ...scope.slice(0, 3), "a\nb")).toMatchObject(invalid);
+    const listed = `Check.\n\n- One: \`#2\`\n- Two\n\n### Part\n\n${"x".repeat(3950)}`;
+    expect(await fromFile(`${listed}\n`)).toMatchObject({ code: 0 });
+    const multiline = join(repo, "docs", "work", "sample-0008.md");
+    expect(readFileSync(multiline, "utf8")).toContain(`\n## Scope\n\n${listed}\n\n## Decisions\n`);
+    expect(checkWork("test-host", repo)).toMatchObject({ findings: [], ok: true });
+    rmSync(multiline);
     const plain = readFileSync(path, "utf8");
     expect(await run(repo, "work", "new", "sample-0009", ...scope, "--plan")).toMatchObject({
       code: 0,

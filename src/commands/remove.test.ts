@@ -268,9 +268,7 @@ describe("project remove with work open", () => {
     const operator = cli(root);
     for (const id of ["q-1", "q-2"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await cli(root, TECH)("question", "open", id, "--title", "Ship?")).code).toBe(
-        EXIT_OK,
-      );
+      expect((await cli(root, TECH)("question", "open", id, "--text", "Ship?")).code).toBe(EXIT_OK);
     }
     const sent = await operator("msg", "send", "--to", TECH_ADDRESS, "--body", "Go.");
     expect(sent.code, sent.err).toBe(EXIT_OK);

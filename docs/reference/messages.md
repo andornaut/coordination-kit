@@ -139,7 +139,7 @@ The refusal codes for exit 3 include:
 | `sender-invalid`             | `--from` names a reserved identity, or no configured role of its project. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.           |
 | `empty-body`                 | The body file is empty.                                                   |
-| `body-encoding-invalid`      | The body file is not valid UTF-8.                                         |
+| `text-encoding-invalid`      | The body file is not valid UTF-8.                                         |
 | `body-too-large`             | The body is larger than 1 MiB.                                            |
 | `body-secret`                | The body matches a secret shape.                                          |
 | `link-invalid`               | A link kind or reference is malformed.                                    |
@@ -186,7 +186,7 @@ record the prompt and choices in a question, then record the user's exact
 answer. Close the message after acting within that answer, or after recording the decline.
 
 ```sh
-coordination-kit question open "$question_id" --title "$displayed_prompt" \
+coordination-kit question open "$question_id" --text "$displayed_prompt" \
   --option "$first_choice" --option "$second_choice"
 coordination-kit question answer "$question_id" --text "$user_reply"
 coordination-kit msg close "$message_id"

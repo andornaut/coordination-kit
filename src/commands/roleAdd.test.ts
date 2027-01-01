@@ -305,7 +305,7 @@ describe("role add", () => {
 
   it("finishes an add interrupted after the configuration was written", async () => {
     const { config, configFile, coordinator, operator, root, startWork, work } = setup();
-    expect((await coordinator("question", "open", "--title", "Ship it?")).code).toBe(EXIT_OK);
+    expect((await coordinator("question", "open", "--text", "Ship it?")).code).toBe(EXIT_OK);
     startWork();
     const written = config();
     written.projects[PROJECT] = {
@@ -322,7 +322,7 @@ describe("role add", () => {
     ).toBe(MAIN);
     expect(work()).toMatchObject({ key: WORK_KEY, row: { owner: MAIN } });
     expect((await coordinator("question", "list")).json).toMatchObject({
-      questions: [{ address: MAIN, title: "Ship it?" }],
+      questions: [{ address: MAIN, text: "Ship it?" }],
     });
     expect((await operator("role", "add", REVIEW)).err).toBe(
       `{"error":"role-exists","reason":"${REVIEW}"}\n`,
