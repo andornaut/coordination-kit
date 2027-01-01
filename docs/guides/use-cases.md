@@ -16,14 +16,13 @@ Replace uppercase placeholders with your own values. For example, if `CK work ne
 
 ## Start a work item
 
-Start on the default branch in the primary checkout. If your team requires pull requests,
-[skip to the team example](#work-as-a-team-with-pull-requests).
-
+Start on the default branch in the primary checkout.
 Both examples use a [running Claude Code session](getting-started.md#start-a-session) for the default role
 and the [wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and Codex reviews it.
 Set [`"review": { "harness": "codex" }`](getting-started.md#require-a-review) in the project's entry in `coordination-kit.json`.
 
-Adapt the scope to a fix you want the agent to make. Record your approval in the work file:
+If your team requires pull requests, [skip to the team example](#work-as-a-team-with-pull-requests).
+Otherwise, adapt the scope to your fix and record your approval.
 
 ```bash
 CK work new --title 'Fix shifted columns in invoice exports' \
@@ -60,7 +59,7 @@ CK work new --title 'Replace the CSV writer' \
 
 Commit the work file and assign the item to Claude Code as before. The agent describes its approach, alternatives
 and risks in the `Plan` section. It commits just the plan and asks for your approval in its session.
-While you decide, `CK status` shows the pending question. To read the plan on `main`, run
+While you decide, `CK status` shows the pending question. Read the plan on `main` with `git show`.
 
 ```bash
 git show "main:docs/work/WORK_ID.md"
@@ -78,7 +77,8 @@ Ada and Sam work on the same project in separate clones. GitHub protects `main` 
 approval for each pull request. Ada wants to approve the plan and have Codex review the code before Sam
 reviews and merges it. Both teammates use the GitHub CLI and sign in with `gh auth login`.
 
-**Ada requests the change.** She adds `--pr` to require a pull request for this item.
+**Ada requests the change.** She adds `--pr` for this item. If `CK work new --help` doesn't list
+`--pr`, [upgrade the workspace](operations.md#upgrade) to a release that supports it.
 
 ```bash
 CK work new --title 'Export invoices in the customer currency' \
@@ -125,7 +125,7 @@ the scope and plan on the branch. If Sam requests changes, Ada asks Claude Code 
 branch and repeat the review. Sam can merge, squash or rebase. Only a person merges the pull request.
 
 **Ada's agent closes the item.** It pulls `main` and runs [`CK work close`](../reference/commands.md#work-close).
-The kit checks that GitHub recorded the merge and that the review covers the merged change.
+The kit checks the merge against local Git history and verifies that the review covers the merged change.
 
 ## See what needs your attention
 

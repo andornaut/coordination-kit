@@ -46,12 +46,12 @@ The kit changes only its own workspace's windows.
 
 ## Steps that need you
 
-- **Directory trust.** At a terminal, `session start` asks you once for the directories of the harness. To an agent it
-  reports `directory-not-trusted` with the command to run once you agree. To agree in advance to every directory below
-  a folder, list it in [`trustedParents`](../reference/configuration.md#user-configuration). Claude's dialog stays for you when it lists
-  what the directory's settings run: answer it in the pane and run `session start` again.
-- **Sign-in and other first-run prompts.** `session start` and `status` name the prompt that waits in a pane. Answer it
-  there and run `session start` again.
+- **Directory trust.** In a terminal, `session start` asks you to approve directories the harness
+  needs to trust. Without a terminal, `directory-not-trusted` includes the command to run after approval.
+  To trust all directories below a folder, add it to [`trustedParents`](../reference/configuration.md#user-configuration).
+  If Claude shows what the directory's settings will run, answer in the pane and retry `session start`.
+- **Sign-in and other first-run prompts.** `session start` and `status` identify the prompt.
+  Answer in the pane and retry `session start`.
 - **A blocked session whose pane or process is not verified.** Inspect the pane. The kit never ends a process that it
   cannot identify.
 - **A session that worked in the workspace root.** It has loaded the root's instruction files. Only a new
@@ -104,7 +104,7 @@ conversations, restarting returns you to the registered one.
 - keeps the role, name, configured model and effort after `/new` and restores the role to the previous
   conversation if you resume it with `/resume`
 
-To let a Pi that you open yourself take part, load the extension and then tell the session to
+If you start Pi yourself, load the extension and tell the session to
 [join](getting-started.md#join-a-session-that-you-started):
 
 ```sh

@@ -27,7 +27,9 @@ instructions later to add a project, role or harness, or to upgrade the kit. For
 
 ## Set up a project by hand
 
-In the project's primary checkout, not a linked worktree:
+Work in the project's primary checkout. If you cloned a project that already pins the kit, run
+`npm ci` and `npx --no-install coordination-kit init` and [start a session](#start-a-session).
+For a new setup, follow these steps.
 
 1. Install the release, which pins it in `package.json`. A project without that file gets one.
 
@@ -53,8 +55,6 @@ In the project's primary checkout, not a linked worktree:
    ```
 
 4. Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
-
-If you cloned a project that already has these files, run `npm ci` and `npx --no-install coordination-kit init` instead.
 
 A project without a Git remote works, with the warning `remote-missing` from `check`. After `git remote add`, push the
 branch and run `git remote set-head origin --auto`, so that the
@@ -189,16 +189,20 @@ The agent usually runs these commands. In a plain shell, `work take` assigns the
 This example assumes you can push to `main` on `origin`. If your project requires pull requests,
 [follow the team example](use-cases.md#work-as-a-team-with-pull-requests) instead.
 
-1. Create the item on the default branch and commit its [work file](../reference/work-files.md).
-   Replace `my-0001` throughout with the ID that `work new` prints.
+1. Create the item on the default branch. Replace `my-0001` throughout with the ID that `work new` prints
+   before committing the [work file](../reference/work-files.md).
 
    ```sh
    coordination-kit work new --title "Validate service settings" \
-     --scope "Reject a blank service name and cover it with a test." --approved "user, 2026-12-18"
+     --scope "Reject a blank service name and cover it with a test." --approved "user, $(date +%F)"
+   ```
+
+   ```sh
    git add docs/work/my-0001.md && git commit -m "Add my-0001"
    ```
 
-2. Take it, and create its worktree with the command that `work take` prints.
+2. Take the item. From a plain shell, add `--harness claude` if the role has several sessions and you
+   want Claude to take it. The agent creates the worktree with the command that `work take` prints.
 
    ```sh
    coordination-kit work take my-0001
@@ -228,7 +232,6 @@ This example assumes you can push to `main` on `origin`. If your project require
 Use `work list` to see open items or `work list "service settings"` to search by ID or title, including closed items.
 
 - To assign the item to a session and notify it, run `work take ID --harness HARNESS`.
-  If the role has several sessions, include `--harness` in step 2 as well.
 - To record a delay, run `work block ID --reason TEXT`.
 - To cancel the item, commit `status: cancelled` in its work file on the default branch and run `work close ID`.
 
@@ -267,7 +270,7 @@ unavailable or wrong, only you can close the item, in a plain shell: `work close
 When your default branch is protected, add `--pr` to `work new`, or `"pr": { "required": true }` to the project in
 `coordination-kit.json` for every item. It needs a GitHub remote and the GitHub CLI, signed in with `gh auth login`.
 
-**Before enabling this for the project**, close any items you already pushed directly. The setting applies
+**Before enabling this for the project**, close any completed items you already pushed directly. The setting applies
 to open items too, and a direct push won't satisfy the merge check.
 
 `work new` creates the item's branch and worktree. Commit the work file there. The agent opens a draft
