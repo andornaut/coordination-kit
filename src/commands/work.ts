@@ -343,7 +343,7 @@ function listed(
   only: Project | undefined,
 ): {
   readonly items: Listed[];
-  readonly inventory: Pick<WorkInventory, "projects" | "store">;
+  readonly inventory: Pick<WorkInventory, "projects" | "store" | "warnings">;
   readonly complete: boolean;
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
@@ -351,7 +351,13 @@ function listed(
   const all = collectInventory(context.git, context.layout.root);
   const of = ({ project }: { readonly project: string }) =>
     only === undefined || project === only.id;
-  const inventory = { projects: all.projects.filter(of), store: all.store };
+  const inventory = {
+    projects: all.projects.filter(of),
+    store: all.store,
+    warnings: all.warnings.filter(
+      ({ subject }) => only === undefined || subject?.startsWith(`${only.id}:`) === true,
+    ),
+  };
   const failure: unknown = all[inventoryStoreFailure];
   return {
     complete: !incomplete(inventory) && failure === undefined,
@@ -457,6 +463,7 @@ export const workList = work(
       projects: inventory.projects,
       schema: 2,
       store: inventory.store,
+      warnings: inventory.warnings,
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };
     const selected = closed

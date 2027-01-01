@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -5,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
 import type { GitRunner } from "../core/git.ts";
-import { collectInventory } from "../status/inventory.ts";
 import { itemWorkFiles, readWorkFile } from "./itemFiles.ts";
 import { workClose } from "./live.ts";
 import {
@@ -54,7 +54,7 @@ function setup() {
   const found = () => {
     const at = itemOf(context(), KIT, ID);
     const one = readWorkFile(context().git, at.project, ID);
-    const all = itemWorkFiles(context().git, at.project).get(ID);
+    const all = itemWorkFiles(context().git, at.project).files.get(ID);
     expect(all).toEqual(one === null ? undefined : { branch: one.branch, text: one.text });
     return one && [one.title, one.branch];
   };
@@ -92,7 +92,7 @@ describe("the work file of an item that reaches the default branch through a pul
     at.branch("sk-0006", { [path("sk-0007")]: workFile("sk-0007", "Other", "approved") });
     at.branch("topic", { [path("sk-0008")]: workFile("sk-0008", "Other", "approved") });
     const { project } = itemOf(at.context(), KIT, ID);
-    expect([...itemWorkFiles(at.context().git, project).keys()]).toEqual(["sk-0001", ID]);
+    expect([...itemWorkFiles(at.context().git, project).files.keys()]).toEqual(["sk-0001", ID]);
   });
 
   it("is read from the branch that contains the other, and the local one when they diverged", () => {
@@ -122,27 +122,42 @@ describe("the work file of an item that reaches the default branch through a pul
     expect(at.found()).toBeNull();
   });
 
-  it("hides no other item when it is not valid or Git cannot read its branch", () => {
+  it("hides no other item when it is not valid or Git cannot read its branch, and warns", async () => {
     const at = setup();
     at.branch(ID, file("Good"));
     at.branch("sk-0006", { [path("sk-0006")]: "---\npr: required\nid: sk-0009\n---\n" });
-    at.branch("sk-0007", { [path("sk-0007")]: workFile("sk-0007", "Lost", "approved") });
-    // A commit whose tree is missing.
-    const lost = git(at.kit, "cat-file", "commit", "sk-0007").replace(/^tree .*/u, () => {
-      return `tree ${"1".repeat(40)}`;
+    for (const id of ["sk-0007", "sk-0008", "xx-0001"]) {
+      at.branch(id, { [path(id)]: workFile(id, "Lost", "approved") });
+    }
+    // A commit whose tree is missing, and a missing commit.
+    const text = join(at.base, "commit.txt");
+    const commitOf = git(at.kit, "cat-file", "commit", "sk-0007");
+    writeFileSync(text, `${commitOf.replace(/^tree .*/u, `tree ${"1".repeat(40)}`)}\n`);
+    const sha = git(at.kit, "hash-object", "-t", "commit", "-w", "--literally", text);
+    writeFileSync(join(at.kit, ".git/refs/heads/sk-0007"), `${sha}\n`);
+    writeFileSync(join(at.kit, ".git/refs/heads/sk-0008"), `${"2".repeat(40)}\n`);
+    // Another prefix than the project's is not its item.
+    writeFileSync(join(at.kit, ".git/refs/heads/xx-0001"), `${"3".repeat(40)}\n`);
+    const warning = (id: string, cause: string) => ({
+      code: "work-file-invalid",
+      message: `${path(id)} on refs/heads/${id}: ${cause}`,
+      subject: `${KIT}:${id}`,
     });
-    commit(at.game, "Text of the commit", { "commit.txt": `${lost}\n` });
-    const broken = join(at.game, "commit.txt");
-    const sha = git(at.kit, "hash-object", "-t", "commit", "-w", "--literally", broken);
-    git(at.kit, "update-ref", "refs/heads/sk-0007", sha);
-    const { items, projects } = collectInventory(at.context().git, at.root);
-    expect(items.filter(({ project }) => project === KIT).map(({ id }) => id)).toEqual([
-      "sk-0001",
-      ID,
-    ]);
-    expect(projects.find(({ project }) => project === KIT)).toMatchObject({ status: "available" });
-    const { project } = itemOf(at.context(), KIT, "sk-0006");
-    expect(() => readWorkFile(at.context().git, project, "sk-0006")).toThrow("work-file-invalid");
+    const warnings = [
+      warning("sk-0007", "Git cannot read the branch"),
+      warning("sk-0008", "Git cannot read the branch"),
+      warning("sk-0006", "id is sk-0009, not sk-0006"),
+    ];
+    const items = [{ id: "sk-0001" }, { id: ID }];
+    expect(await at.json("work", "list")).toMatchObject({ complete: true, items, warnings });
+    expect((await at.run("text", "work", "list")).out).toContain(
+      `\nwarning: ${KIT}:sk-0006: ${warnings[2]!.message} (work-file-invalid)\n`,
+    );
+    const status = JSON.parse((await at.run("json", "status", KIT)).out);
+    expect(status.warnings).toEqual(expect.arrayContaining(warnings));
+    const shown = async (id: string) => (await at.run("json", "work", "show", id)).err;
+    expect(await shown("sk-0006")).toContain("id is sk-0009, not sk-0006");
+    expect(await shown("sk-0007")).toContain("Git cannot read the branch");
   });
 
   it("starts no Git process for each branch", () => {
@@ -155,7 +170,7 @@ describe("the work file of an item that reaches the default branch through a pul
         return context.git(cwd, args);
       };
       const { project } = itemOf(context, KIT, ID);
-      return [itemWorkFiles(counting, project).size, count];
+      return [itemWorkFiles(counting, project).files.size, count];
     };
     at.branch(ID, file("One"));
     const [one, before] = calls();

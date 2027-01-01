@@ -71,6 +71,12 @@ function nextId(short: string, known: Iterable<string>, others: ReadonlySet<stri
   return id;
 }
 
+/** The IDs of the work files that count, also of those whose branch Git cannot read. */
+function itemIds({ git }: WorkContext, project: Project): string[] {
+  const { files, unreadable } = itemWorkFiles(git, project);
+  return [...files.keys(), ...unreadable];
+}
+
 /**
  * `work new`: write `docs/work/<id>.md` under the project's path without committing it. Without an
  * `id`, it takes the next free one. An ID with a work file that `readWorkFile` finds, or one in the
@@ -130,7 +136,7 @@ export async function workNew(
   // A new repository has no commit, so no work files on its default branch.
   const hasCommit = refTip(context.git, checkout, defaultBranchRef(project)) !== undefined;
   const known = (of: Project) => [
-    ...(hasCommit ? itemWorkFiles(context.git, of).keys() : []),
+    ...(hasCommit ? itemIds(context, of) : []),
     ...[top, checkout]
       .flatMap((root) => readWorkFiles(join(root, of.within)))
       .map(({ stem }) => stem),

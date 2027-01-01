@@ -35,7 +35,8 @@ export interface CommittedWorkFile {
   readonly title: string | null;
 }
 
-function invalidWorkFile(
+/** `work-file-invalid`: the work file of item `id` on `branch` cannot be read, because of `reason`. */
+export function invalidWorkFile(
   project: Project,
   id: string,
   reason: string,

@@ -144,7 +144,7 @@ function itemIds(git: GitRunner, project: Project, accepts: Accepts): string[] {
     return [];
   }
   try {
-    return [...itemWorkFiles(git, project)]
+    return [...itemWorkFiles(git, project).files]
       .filter(
         ([id, { text }]) =>
           WORK_ID.test(id) && accepts(project, id, parseFrontMatter(text)?.fields ?? {}),

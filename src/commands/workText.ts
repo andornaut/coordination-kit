@@ -2,7 +2,7 @@
 import { join } from "node:path";
 
 import { itemName } from "../core/address.ts";
-import type { Rendered } from "../core/cli/io.ts";
+import type { Problem, Rendered } from "../core/cli/io.ts";
 import {
   counted,
   nextLine,
@@ -426,6 +426,7 @@ interface Listing {
   /** The TEXT the items match; absent or null for a list by state. */
   readonly query?: string | null;
   readonly store: { readonly status: string; readonly reason?: string };
+  readonly warnings: readonly Problem[];
   readonly [onlyProject]: string | null;
 }
 
@@ -462,5 +463,8 @@ export function listText(
     }),
     ...(result.complete ? [] : [`Incomplete: could not read ${unread(result).join(", ")}`]),
     ...(only !== null ? ["Only this project's items; --all lists every project's"] : []),
+    ...result.warnings.map(({ code, message, subject }) =>
+      problemLine("warning", subject ?? "", message, code),
+    ),
   ]);
 }

@@ -72,6 +72,7 @@ function read(
       projects: [project("ada", checkout, main, null)],
       items: [item, { ...item, id: "ada-0001", milestone: "done" }, { ...item, project: "eve" }],
       store: { status: "available" },
+      warnings: [],
       ...inventory,
     },
     deliveries,

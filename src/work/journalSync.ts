@@ -107,14 +107,17 @@ function storeItems(run: Run): Journal {
  */
 function hasWorkFile(context: WorkContext, project: Project): (id: string) => boolean {
   const known = new Map<string, boolean>();
-  let own: ReadonlyMap<string, string> | undefined;
+  let own: ReadonlySet<string> | undefined;
+  const onBranches = () => {
+    const { files, unreadable } = branchWorkFiles(context.git, project, () => false);
+    return new Set([...files.keys(), ...unreadable]);
+  };
   return (id) => {
     if (!known.has(id)) {
       let present: boolean;
       try {
         present =
-          readMainWorkFile(context.git, project, id) !== null ||
-          (own ??= branchWorkFiles(context.git, project, () => false)).has(id);
+          readMainWorkFile(context.git, project, id) !== null || (own ??= onBranches()).has(id);
       } catch (error) {
         if (!(error instanceof StoreError && error.code === "work-file-invalid")) {
           throw error;

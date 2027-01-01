@@ -154,7 +154,7 @@ export function collectStatus(
     schema: STATUS_SCHEMA,
     sessions: parts.sessions,
     wakes: { paused: workspaceWakePaused(layout) },
-    warnings: parts.warnings,
+    warnings: [...parts.warnings, ...inventory.warnings],
     work,
   };
 }

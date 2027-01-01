@@ -2,15 +2,16 @@
 // record, the inventory `work list` reads, with two reads of work files per project, however many
 // branches it has, and one read of the store. Read-only; it reads Git history only for an open item
 // whose needed review passed.
+import type { Problem } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { GitError, type GitRunner, refTip } from "../core/git.ts";
 import { journalRenames } from "../store/context.ts";
-import { StoreError } from "../store/types.ts";
+import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import type { Author } from "../store/work-records/author.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
 import { type CommittedWorkFile, parseWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
-import { itemWorkFiles } from "../work/itemFiles.ts";
+import { itemWorkFiles, unreadableBranch } from "../work/itemFiles.ts";
 import { planOf } from "../work/needs.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { type ReviewState, reviewState } from "../work/review.ts";
@@ -76,11 +77,16 @@ export interface InventoryItem {
   readonly startedBy: Author | null;
 }
 
+/** Takes the item whose work file on its own branch cannot be read, and why. */
+type Warn = (id: string, error: unknown) => void;
+
 /** Every configured project's items, open and closed, by project and ID. */
 export interface WorkInventory {
   readonly store: StoreWorkSnapshot["state"];
   readonly projects: readonly ProjectStatus[];
   readonly items: readonly InventoryItem[];
+  /** The items left out because the work file on their own branch cannot be read. */
+  readonly warnings: readonly Problem[];
   readonly [inventoryStoreFailure]?: unknown;
 }
 
@@ -162,11 +168,15 @@ function listedReview(...args: Parameters<typeof reviewState>): ReviewState | nu
 }
 
 /**
- * The work files of the project, by ID. One that is not valid refuses on the default branch, and is left
- * out on an item's own, where it must not hide the others.
+ * The work files of the project, by ID. One that is not valid refuses on the default branch. On an
+ * item's own it must not hide the others, so `warn` gets it, as it gets a branch that Git cannot read.
  */
-function parsedFiles(git: GitRunner, project: Project) {
-  return [...itemWorkFiles(git, project)]
+function parsedFiles(git: GitRunner, project: Project, warn: Warn) {
+  const { files, unreadable } = itemWorkFiles(git, project);
+  for (const id of unreadable) {
+    warn(id, unreadableBranch(project, id));
+  }
+  return [...files]
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .flatMap(([id, { branch, text }]): { file: CommittedWorkFile; id: string }[] => {
       try {
@@ -175,6 +185,7 @@ function parsedFiles(git: GitRunner, project: Project) {
         if (branch === project.branch) {
           throw error;
         }
+        warn(id, error);
         return [];
       }
     });
@@ -186,8 +197,9 @@ function projectItems(
   layout: Layout,
   project: Project,
   storeWork: StoreWorkSnapshot,
+  warn: Warn,
 ): InventoryItem[] {
-  const works = parsedFiles(git, project);
+  const works = parsedFiles(git, project, warn);
   const supersededBy = new Set<string>();
   // A proposed file supersedes once a take started its item: the take approves it. One on the item's
   // own branch does not before the merge.
@@ -253,6 +265,7 @@ function readProject(
   layout: Layout,
   project: Project,
   storeWork: StoreWorkSnapshot,
+  warn: Warn,
 ): { readonly status: ProjectStatus; readonly items: InventoryItem[] } {
   const base = projectStatus(project);
   if (project.reason !== null || project.checkout === null) {
@@ -260,7 +273,7 @@ function readProject(
   }
   try {
     const main = refTip(git, project.checkout, defaultBranchRef(project)) ?? null;
-    const items = main === null ? [] : projectItems(git, layout, project, storeWork);
+    const items = main === null ? [] : projectItems(git, layout, project, storeWork, warn);
     return { items, status: { ...base, main, reason: null, status: "available" } };
   } catch (error) {
     return {
@@ -340,10 +353,20 @@ export function collectInventory(
         status: "unavailable",
       })),
       store: storeWork.state,
+      warnings: [],
       ...(failure === undefined ? {} : { [inventoryStoreFailure]: failure }),
     };
   }
-  const reports = projects.map((project) => readProject(git, layout, project, storeWork));
+  const warnings: Problem[] = [];
+  const reports = projects.map((project) =>
+    readProject(git, layout, project, storeWork, (id, error) => {
+      warnings.push({
+        code: "work-file-invalid",
+        message: error instanceof ReasonedStoreError ? error.reason : errorText(error),
+        subject: `${project.id}:${id}`,
+      });
+    }),
+  );
   const listed = new Set(
     reports.flatMap(({ items }) => items.map(({ id, project }) => `${project}\n${id}`)),
   );
@@ -379,6 +402,7 @@ export function collectInventory(
     items,
     projects: reported,
     store: storeWork.state,
+    warnings,
     ...(storeWork.failure === undefined ? {} : { [inventoryStoreFailure]: storeWork.failure }),
   };
 }

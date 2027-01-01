@@ -203,6 +203,7 @@ describe("text output", () => {
           items: [],
           [onlyProject]: null,
           store: { reason: "journal-corrupt", status: "unavailable" },
+          warnings: [],
         },
         () => undefined,
         { about: "hub", values: {} },

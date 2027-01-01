@@ -174,7 +174,7 @@ describe("work inventory", () => {
       calls.push(args[0]!);
       return real(cwd, args);
     });
-    // Two to resolve each checkout, then three to read it: its tip, its files and its branches.
+    // For each project its tip, its branches, and its files.
     expect(calls.filter((command) => command === "grep")).toHaveLength(3);
     expect(calls.filter((command) => command === "for-each-ref")).toHaveLength(6);
     const before = fingerprint(fixture.base);
