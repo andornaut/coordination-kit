@@ -55,8 +55,28 @@ export function pullRequestRepository(git: GitRunner, project: Project): string 
   }
 }
 
+/** The full name of the item's branch as last fetched. */
 const remoteBranch = (project: Project, id: string) =>
   `refs/remotes/${projectRemote(project)}/${id}`;
+
+/**
+ * The remote branch of the item, such as `origin/ID`, when it has every commit of the local one and more:
+ * the local one then only has to follow it. Null otherwise.
+ */
+export function newerRemote(git: GitRunner, project: Project, id: string): string | null {
+  if (project.remote === null) {
+    return null;
+  }
+  const checkout = projectCheckout(project);
+  const local = `refs/heads/${id}`;
+  const [here, there] = [local, remoteBranch(project, id)].map((ref) => refTip(git, checkout, ref));
+  return here !== undefined &&
+    there !== undefined &&
+    here !== there &&
+    contains(git, checkout, there, here)
+    ? `${project.remote}/${id}`
+    : null;
+}
 
 /** The commands for the pull request that the item needs, or null for an item that needs none. */
 export function pullRequestSteps(
@@ -189,8 +209,8 @@ export async function requireMerged(
     throw new ReasonedStoreError(
       "pull-request-required",
       reasonLine(
-        `commit ${commit.slice(0, 12)} set the item to done on ${project.branch}, and no merged pull ` +
-          `request of branch ${id} has it`,
+        `the release of the item has commit ${commit.slice(0, 12)}, which no merged pull request of ` +
+          `branch ${id} brought to ${project.branch}`,
       ),
     );
   }
@@ -198,22 +218,18 @@ export async function requireMerged(
 }
 
 /**
- * How to delete the branch of an item, whose merged pull request is PULL: `-D` when nothing is lost,
- * because GitHub merged its last commit, or the remote has every commit of a branch that is not merged.
- * Null when such a branch has a commit that is only here.
+ * How to delete the branch of an item, whose merged pull request is PULL: `-D` when GitHub merged its
+ * last commit. Null for an item that closes from its branch: nothing here says that its commits are
+ * anywhere else.
  */
 export function branchDeletion(
   git: GitRunner,
   { file, id, project }: Pick<PullRequestItem, "file" | "id" | "project">,
   pull: PullRequest | null,
 ): "-D" | "-d" | null {
-  const checkout = projectCheckout(project);
-  const local = `refs/heads/${id}`;
-  if (pull !== null && refTip(git, checkout, local) === pull.head) {
-    return "-D";
+  if (file.branch !== project.branch) {
+    return null;
   }
-  if (file.branch === project.branch) {
-    return "-d";
-  }
-  return contains(git, checkout, remoteBranch(project, id), local) ? "-D" : null;
+  const tip = refTip(git, projectCheckout(project), `refs/heads/${id}`);
+  return pull !== null && tip === pull.head ? "-D" : "-d";
 }

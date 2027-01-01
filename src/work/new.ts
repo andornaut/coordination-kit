@@ -14,6 +14,7 @@ import { readWorkRecords, workText } from "../store/work-records/work.ts";
 import { readWorkFiles } from "../workfiles/files.ts";
 import { committedCovers, indexInvalid } from "./committed.ts";
 import type { WorkContext } from "./context.ts";
+import { errorText } from "./failure.ts";
 import { itemWorkFiles, readWorkFile } from "./itemFiles.ts";
 import { type Need, projectRequires } from "./needs.ts";
 import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } from "./projects.ts";
@@ -87,14 +88,58 @@ function itemBranches(git: GitRunner, checkout: string): string[] {
     .filter((name) => WORK_ID.test(name));
 }
 
-/** Make the branch of the item from the default branch, and its worktree, whose folder this returns. */
-function addWorktree(git: GitRunner, project: Project, id: string): string {
+/**
+ * Run WRITE in a new worktree on the item's new branch, made from the default branch. When it fails, both are
+ * removed if nobody touched them, or else the refusal names what is left.
+ */
+function inNewWorktree<T>(
+  git: GitRunner,
+  project: Project,
+  id: string,
+  write: (top: string) => T,
+): T {
   const checkout = projectCheckout(project);
   const path = join(checkout, ".worktrees", id);
+  const start = refTip(git, checkout, defaultBranchRef(project)) ?? "";
   try {
     git(checkout, ["worktree", "add", "-q", "-b", id, path, defaultBranchRef(project)]);
   } catch (error) {
     throw projectGitFailed(error);
+  }
+  try {
+    return write(path);
+  } catch (error) {
+    let left = `worktree .worktrees/${id} and branch ${id}`;
+    try {
+      // Git refuses both for a changed worktree and a moved branch.
+      git(checkout, ["worktree", "remove", path]);
+      left = `branch ${id}`;
+      git(checkout, ["update-ref", "-d", `refs/heads/${id}`, start]);
+    } catch {
+      throw new ReasonedStoreError(
+        "work-file-unwritten",
+        reasonLine(`${errorText(error)}; remove ${left}, then retry`),
+      );
+    }
+    throw error;
+  }
+}
+
+/** Write CONTENT as the work file of item ID below the folder of its project, and return its path. */
+function writeWorkFile(projectDir: string, id: string, content: string): string {
+  let directory = projectDir;
+  for (const part of ["docs", "work"]) {
+    directory = join(directory, part);
+    ensureDirectory(directory);
+  }
+  const path = join(directory, `${id}.md`);
+  try {
+    writeDurable(path, content, { exclusive: true, mode: 0o644 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new ReasonedStoreError("work-file-exists", "the worktree has a work file for the item");
+    }
+    throw error;
   }
   return path;
 }
@@ -186,20 +231,11 @@ export async function workNew(
   const id = given ?? nextId(short, own, taken);
   const status = input.approved === undefined ? "proposed" : "approved";
   const content = workFile(project, { ...input, id, plan: needed("plan"), pr, review, status });
-  let directory = pr ? join(addWorktree(context.git, project, id), project.within) : projectDir;
-  for (const part of ["docs", "work"]) {
-    directory = join(directory, part);
-    ensureDirectory(directory);
-  }
-  const path = join(directory, `${id}.md`);
-  try {
-    writeDurable(path, content, { exclusive: true, mode: 0o644 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      throw new ReasonedStoreError("work-file-exists", "the worktree has a work file for the item");
-    }
-    throw error;
-  }
+  const path = pr
+    ? inNewWorktree(context.git, project, id, (worktree) =>
+        writeWorkFile(join(worktree, project.within), id, content),
+      )
+    : writeWorkFile(projectDir, id, content);
   return {
     // The item exists once its work file is committed to this branch.
     branch: pr ? id : project.branch,

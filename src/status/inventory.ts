@@ -9,13 +9,18 @@ import { journalRenames } from "../store/context.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import type { Author } from "../store/work-records/author.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { type CommittedWorkFile, parseWorkFile, summarizedItems } from "../work/committed.ts";
+import { parseWorkFile, summarizedItems } from "../work/committed.ts";
 import { errorText } from "../work/failure.ts";
 import { itemWorkFiles, unreadableBranch } from "../work/itemFiles.ts";
 import { needs, planOf } from "../work/needs.ts";
 import { defaultBranchRef, listProjects, type Project, projectNamed } from "../work/projects.ts";
 import { type ReviewState, reviewState } from "../work/review.ts";
-import { fieldIds, type FrontMatterValue, type PlanState } from "../workfiles/files.ts";
+import {
+  fieldIds,
+  type FrontMatterValue,
+  parseFrontMatter,
+  type PlanState,
+} from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
@@ -181,15 +186,16 @@ function parsedFiles(git: GitRunner, project: Project, warn: Warn) {
   }
   return [...files]
     .sort(([left], [right]) => (left < right ? -1 : 1))
-    .flatMap(([id, { branch, text }]): { file: CommittedWorkFile; id: string }[] => {
+    .flatMap(([id, { branch, main, text }]) => {
       try {
-        return [{ file: parseWorkFile(project, id, text, branch), id }];
+        const file = parseWorkFile(project, id, text, branch, main !== undefined);
+        return [{ file, id, main }];
       } catch (error) {
         if (branch === project.branch) {
           throw error;
         }
         warn(id, error);
-        return [];
+        return main === undefined ? [] : [{ file: parseWorkFile(project, id, main), id, main }];
       }
     });
 }
@@ -204,19 +210,13 @@ function projectItems(
 ): InventoryItem[] {
   const works = parsedFiles(git, project, warn);
   const supersededBy = new Set<string>();
-  // A proposed file supersedes once a take started its item: the take approves it. One on the item's
-  // own branch does not before the merge.
+  // A proposed file supersedes once a take started its item: the take approves it. Only the one on the
+  // default branch does.
   const started = (id: string) => storeWork.records.get(`${project.id}\n${id}`)?.startedAt != null;
-  for (const {
-    file: { branch, fields },
-    id,
-  } of works) {
+  for (const { id, main } of works) {
+    const fields = main === undefined ? {} : (parseFrontMatter(main)?.fields ?? {});
     const status = text(fields.status) ?? "proposed";
-    if (
-      branch === project.branch &&
-      status !== "cancelled" &&
-      (status !== "proposed" || started(id))
-    ) {
+    if (status !== "cancelled" && (status !== "proposed" || started(id))) {
       for (const id of fieldIds(fields.supersedes)) {
         supersededBy.add(id);
       }

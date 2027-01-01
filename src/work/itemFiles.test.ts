@@ -57,7 +57,9 @@ function setup() {
     const at = itemOf(context(), KIT, ID);
     const one = readWorkFile(context().git, at.project, ID);
     const all = itemWorkFiles(context().git, at.project).files.get(ID);
-    expect(all).toEqual(one === null ? undefined : { branch: one.branch, text: one.text });
+    expect(all && [all.branch, all.text]).toEqual(
+      one === null ? undefined : [one.branch, one.text],
+    );
     return one && [one.title, one.branch];
   };
   const run = async (format: string, ...argv: string[]) => {

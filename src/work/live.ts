@@ -2,6 +2,8 @@
 // names the owner role and status, and the store records live progress and the session each item
 // is assigned to. Each write is the caller's: a session of the item's owner role, or from a plain
 // shell the operator.
+import { join } from "node:path";
+
 import type { ForgeCi, PullRequest } from "../adapters/forge/index.ts";
 import { isOneOff, isTaskName, itemOf, roleOf, sessionNamer } from "../core/address.ts";
 import { command, shellWord } from "../core/cli/command.ts";
@@ -78,6 +80,7 @@ import {
 import {
   branchDeletion,
   landing,
+  newerRemote,
   openingSteps,
   pullRequestRepository,
   type PullRequestSteps,
@@ -259,24 +262,34 @@ export const reviewNeed = (review: ReviewState | null): string | null =>
 const planWaits = ({ layout }: WorkContext, at: Target, record: WorkRecord | null): boolean =>
   !["approved", null].includes(planOf(layout, at, record));
 
+/** Where the plan of item `id` is written: on its own branch when it needs a pull request. */
+export const planFile = (
+  { branch, path }: Pick<CommittedWorkFile, "branch" | "path">,
+  id: string,
+  pr: boolean,
+) => ({ branch: pr ? id : branch, path });
+
 /** The command that asks the user to approve the plan of `item`. */
 const planQuestion = (item: string): string =>
   `question open --work ${item} --title 'Approve the plan of ${item}?'`;
 
 /**
  * What the agent does before it builds `item`, whose plan is in `file`; nothing when no plan is needed or it
- * is approved. `kit` turns a command of the kit into one that the agent can run as it stands.
+ * is approved. `next` is the command of `work take`: the one that makes or updates the worktree comes first.
+ * `kit` turns a command of the kit into one that the agent can run as it stands.
  */
 export function planSteps(
   plan: PlanState | null,
   item: string,
   { branch, path }: Pick<CommittedWorkFile, "branch" | "path">,
+  next: string,
   kit: (args: string) => string = (args) => args,
 ): string[] {
   if (plan === null || plan === "approved") {
     return [];
   }
   return [
+    ...(next === planQuestion(item) ? [] : [`Run \`${next}\`.`]),
     ...(plan === "missing"
       ? [
           "Write the approach, what will change, the rejected alternatives and the risks in the section " +
@@ -296,12 +309,13 @@ function requirePlan(context: WorkContext, at: Target, record: WorkRecord | null
   if (!planWaits(context, at, record)) {
     return;
   }
+  const { branch } = planFile(at.file, at.ref.id, needs(context.layout, at, record, "pr"));
   const first = planState(at.file) === "missing" ? "write the plan, " : "";
   throw new ReasonedStoreError(
     "work-plan-unapproved",
     reasonLine(
       `${first}ask the user with question open --work ${itemName(at)} --title TEXT, then set ` +
-        `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${at.file.branch}`,
+        `plan: approved (user, YYYY-MM-DD) in ${at.file.path} on branch ${branch}`,
     ),
   );
 }
@@ -316,7 +330,10 @@ const prOf = (context: WorkContext, at: Target, record: WorkRecord | null) =>
  */
 function afterWork(context: WorkContext, at: Target, record: WorkRecord): string {
   const pr = prOf(context, at, record);
-  if (pr !== null && pr.open.length !== 1) {
+  if (
+    pr !== null &&
+    (pr.open.length !== 1 || newerRemote(context.git, at.project, at.ref.id) !== null)
+  ) {
     return `work take ${itemName(at)}`;
   }
   const waits = !["passed", null].includes(reviewOf(context, at, record));
@@ -519,9 +536,10 @@ function startBody(context: WorkContext, at: Target, id: string, record: WorkRec
   const next = nextStep(context, at, record);
   const kit = (args: string) => command(context.entry, context.layout.root, args);
   const item = itemName(at);
-  const plan = planSteps(planOf(context.layout, at, record), item, at.file, kit);
   const review = reviewNeed(reviewOf(context, at, record));
   const pr = prOf(context, at, record);
+  const file = planFile(at.file, at.ref.id, pr !== null);
+  const plan = planSteps(planOf(context.layout, at, record), item, file, next, kit);
   const build = `Run \`${next.startsWith("work ") ? kit(next) : next}\`${
     next.startsWith("work ") ? " once the work is done" : ""
   }. The rules of your work name the steps that follow.`;
@@ -555,30 +573,54 @@ function startBody(context: WorkContext, at: Target, id: string, record: WorkRec
 }
 
 /**
+ * The command that makes the item's worktree, and for one that needs a pull request brings its branch up to
+ * a newer remote one; null when there is nothing to do.
+ */
+function worktreeStep(
+  { git }: WorkContext,
+  at: Target,
+  pr: PullRequestSteps | null,
+): string | null {
+  const { id } = at.ref;
+  const checkout = at.project.checkout!;
+  const { branch, worktree } = itemWorktree(git, at.project, id);
+  const steps = [];
+  if (worktree === null) {
+    const add = `git -C ${shellWord(checkout)} worktree`;
+    // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
+    if (branch !== null && listedWorktree(git, checkout, id) !== undefined) {
+      steps.push(`${add} prune`);
+    }
+    // For a branch of the remote alone, Git makes the local one that follows it.
+    steps.push(
+      branch === null && pr?.open.length !== 1
+        ? `${add} add -b ${id} .worktrees/${id} ${shellWord(at.project.branch)}`
+        : `${add} add .worktrees/${id} ${id}`,
+    );
+  }
+  const newer = pr === null ? null : newerRemote(git, at.project, id);
+  if (newer !== null) {
+    const path = worktree?.path ?? join(checkout, ".worktrees", id);
+    steps.push(`git -C ${shellWord(path)} merge --ff-only ${shellWord(newer)}`);
+  }
+  return steps.length === 0 ? null : steps.join(" && ");
+}
+
+/**
  * The command after a take: the push that the item's pull request needs first, the question about a plan
- * that is not approved, the item's worktree, or with one what follows the work.
+ * that is not approved, the item's worktree, or with one what follows the work. The plan of an item that
+ * needs a pull request is written in its worktree, which so comes before the question.
  */
 function nextStep(context: WorkContext, at: Target, record: WorkRecord): string {
-  const open = prOf(context, at, record)?.open ?? [];
-  if (open.length === 2) {
-    return open[0]!;
+  const pr = prOf(context, at, record);
+  if (pr?.open.length === 2) {
+    return pr.open[0]!;
   }
-  if (planWaits(context, at, record)) {
-    return planQuestion(itemName(at));
+  const question = planWaits(context, at, record) ? planQuestion(itemName(at)) : null;
+  if (pr === null && question !== null) {
+    return question;
   }
-  const { id } = at.ref;
-  const { branch, worktree } = itemWorktree(context.git, at.project, id);
-  if (worktree !== null) {
-    return afterWork(context, at, record);
-  }
-  const git = `git -C ${shellWord(at.project.checkout!)} worktree`;
-  // For a branch of the remote alone, Git makes the local one that follows it.
-  if (branch === null && at.file.branch === at.project.branch) {
-    return `${git} add -b ${id} .worktrees/${id} ${shellWord(at.project.branch)}`;
-  }
-  // Git refuses to add a worktree for a branch while it lists one whose folder is gone.
-  const stale = listedWorktree(context.git, at.project.checkout!, id) !== undefined;
-  return `${stale ? `${git} prune && ` : ""}${git} add .worktrees/${id} ${id}`;
+  return worktreeStep(context, at, pr) ?? question ?? afterWork(context, at, record);
 }
 
 /** The journal that `work take` pulled, for the sync after it; kept out of the JSON report. */
@@ -793,6 +835,17 @@ export async function workReview(
     throw new StoreError("work-finished");
   }
   requirePlan(context, at, record);
+  const newer = needs(context.layout, at, record, "pr")
+    ? newerRemote(context.git, at.project, at.ref.id)
+    : null;
+  if (newer !== null) {
+    throw new ReasonedStoreError(
+      "review-branch-behind",
+      reasonLine(
+        `${newer} has commits that branch ${at.ref.id} here lacks; run work take ${itemName(at)}`,
+      ),
+    );
+  }
   const { change, prompt } = reviewRequest(context, reviewItem(at), record, user);
   const report = await runReviewer(context.env, reviewer, prompt, limits);
   const review = { ...change, ...report, harness: reviewer.harness };
@@ -952,6 +1005,10 @@ export async function workClose(
         `this item reaches ${at.project.branch} only through a pull request of branch ${at.ref.id}`,
       );
       pull = await requireMerged(context, reviewItem(at), done);
+      if (released !== done) {
+        // What the review covers can have come later, as by a second pull request.
+        pull = await requireMerged(context, reviewItem(at), released);
+      }
     } else {
       requirePushed(context.git, at.project, released);
     }

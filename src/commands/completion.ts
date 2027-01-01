@@ -17,10 +17,10 @@ import { listQuestions } from "../store/decisions/questions.ts";
 import { messageRows } from "../store/messages/messages.ts";
 import { OPEN_MESSAGE_STATES } from "../store/messages/states.ts";
 import { readWorkRecords } from "../store/work-records/work.ts";
-import { isClosed, isOpen } from "../work/committed.ts";
+import { isClosed, isOpen, parseWorkFile } from "../work/committed.ts";
 import { itemWorkFiles } from "../work/itemFiles.ts";
 import { listProjects, type Project, projectAt } from "../work/projects.ts";
-import { type FrontMatter, parseFrontMatter } from "../workfiles/files.ts";
+import type { FrontMatter } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
 import { fail, parseOptions } from "./args.ts";
 import { ruleOf, workspaceFor } from "./commandWorkspace.ts";
@@ -145,10 +145,18 @@ function itemIds(git: GitRunner, project: Project, accepts: Accepts): string[] {
   }
   try {
     return [...itemWorkFiles(git, project).files]
-      .filter(
-        ([id, { text }]) =>
-          WORK_ID.test(id) && accepts(project, id, parseFrontMatter(text)?.fields ?? {}),
-      )
+      .filter(([id, { branch, main, text }]) => {
+        if (!WORK_ID.test(id)) {
+          return false;
+        }
+        try {
+          const file = parseWorkFile(project, id, text, branch, main !== undefined);
+          return accepts(project, id, { ...file.fields, status: file.status ?? "" });
+        } catch {
+          // The commands refuse an item whose work file is not valid.
+          return false;
+        }
+      })
       .map(([id]) => id);
   } catch {
     return [];

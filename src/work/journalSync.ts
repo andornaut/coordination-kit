@@ -109,7 +109,7 @@ function hasWorkFile(context: WorkContext, project: Project): (id: string) => bo
   const known = new Map<string, boolean>();
   let own: ReadonlySet<string> | undefined;
   const onBranches = () => {
-    const { files, unreadable } = branchWorkFiles(context.git, project, () => false);
+    const { files, unreadable } = branchWorkFiles(context.git, project, () => undefined);
     return new Set([...files.keys(), ...unreadable]);
   };
   return (id) => {

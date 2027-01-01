@@ -1735,7 +1735,7 @@ its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
 [project remove](#project-remove), only the started, unfinished records are listed. The JSON is
 `{schema, status, match: null, query: null, items, projects, store, complete, warnings}`, where the warning `work-file-invalid` names an item
-that the list leaves out, because Git cannot read its branch or the work file there is not valid. The next two forms have `warnings` too.
+whose own branch Git cannot read, or whose work file there is not valid. The list shows such an item only when the default branch has it too. The next two forms have `warnings` too.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
 a normalized title, then all query tokens. The JSON is `{schema, status, match, query, items, projects,
@@ -1841,7 +1841,8 @@ When the item needs a review and no configuration names a [harness](configuratio
 with `config-invalid`.
 With `--pr`, or in a project that requires pull requests, the item needs a [pull request](work-files.md#pull-requests). The
 command then creates branch `WORK_ID` from the default branch and its worktree `.worktrees/WORK_ID`, and writes the file
-there. A project without a GitHub remote is `project-forge-unconfigured`.
+there. A project without a GitHub remote is `project-forge-unconfigured`. When the file cannot be written, both are removed again. If
+something changed them meanwhile, the command names them with `work-file-unwritten` instead.
 An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
 [summaries](#summaries) on the default branch cover is `work-exists`, as is an ID that another project in the same checkout has.
@@ -1899,7 +1900,8 @@ Prints the [work show](#work-show) fields and `warnings`, a list of `{code, mess
 
 For an item that needs a [pull request](work-files.md#pull-requests) and whose branch is not on the remote, `next` is the
 `git push`. The text adds the `gh pr create --draft` command, and then another `work take` prints the next step. A project
-without a GitHub remote is `project-forge-unconfigured`.
+without a GitHub remote is `project-forge-unconfigured`. The worktree's command
+comes before the steps of a plan, and brings a local branch that is behind the remote one up to it by a fast-forward.
 
 While the item's [plan](work-files.md#plans) is not approved, the text lists the steps to take before the building, and `next`
 is the `question open` command that asks the user, to run once the plan is committed. Otherwise
@@ -1979,16 +1981,17 @@ the fixes on branch `WORK_ID` and run it again, also for an item that already la
 
 These refusals record nothing:
 
-| Code                     | Meaning                                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `config-invalid`         | Neither the project nor the user names a `harness` for reviews.                                                           |
-| `work-plan-unapproved`   | The item needs a plan, which is missing or not approved. `reason` names the next step.                                    |
-| `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                     |
-| `review-diff-empty`      | No change is committed, or only the work file.                                                                            |
-| `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                |
-| `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed. |
-| `review-history-shallow` | The clone lacks the history before the item landed. Run `git fetch --unshallow`, then retry.                              |
-| `review-prompt-invalid`  | The file that `prompt` names is missing or empty.                                                                         |
+| Code                     | Meaning                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config-invalid`         | Neither the project nor the user names a `harness` for reviews.                                                                              |
+| `work-plan-unapproved`   | The item needs a plan, which is missing or not approved. `reason` names the next step.                                                       |
+| `review-failed`          | The reviewer failed, took too long or gave no valid report. `reason` gives the cause.                                                        |
+| `review-diff-empty`      | No change is committed, or only the work file.                                                                                               |
+| `review-diff-too-large`  | The diff has more than 250,000 characters.                                                                                                   |
+| `review-branch-diverged` | The item is `done`, and branch `WORK_ID` goes on without the commit that says so. Rebase it, or delete it once it landed.                    |
+| `review-branch-behind`   | The remote branch of an item that needs a pull request has commits that the local one lacks. `work take` prints the command that updates it. |
+| `review-history-shallow` | The clone lacks the history before the item landed. Run `git fetch --unshallow`, then retry.                                                 |
+| `review-prompt-invalid`  | The file that `prompt` names is missing or empty.                                                                                            |
 
 ### work close
 
@@ -2005,7 +2008,8 @@ Closes an item as its work file on the project's
 - `superseded`: when a successor on that branch names it (`successor-missing` otherwise).
 - `cancelled`: at once.
 
-A `superseded` or `cancelled` item that needed a pull request closes from its own branch.
+A `superseded` or `cancelled` item that needed a pull request closes from its own branch, or after the merge when the default
+branch has it too.
 
 A `done` item whose [plan](work-files.md#plans) is not approved is `work-plan-unapproved`, whose `reason` names the next step.
 The [one-off session](#one-off-sessions-for-work-items) that has the item then ends.
@@ -2021,7 +2025,7 @@ An item is released when all of these hold:
    and a status with `success`. A remote that names no forge has nothing to wait for.
 
 A `done` item that needs a [pull request](work-files.md#pull-requests) also needs a merged one, from branch `WORK_ID` of the same
-repository into the default branch, that brought the commit of condition 1, which the command asks GitHub. A merge
+repository into the default branch, that brought the commit of condition 1, which the command asks GitHub. When a review covers another released commit, that one needs a merged one too. A merge
 commit, a squash and a rebase all count. A direct push is `pull-request-required`. Before the merge the item is
 `work-not-done`, whose `reason` says what the pull request waits for, or that this clone has to pull the merge. Without an
 answer of GitHub it is `forge-request-failed` or `forge-cli-unavailable`, and stays open.
@@ -2074,9 +2078,8 @@ branch, so it sees a change only once that is on the branch in the checkout.
 The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.
 `next` is then the Git command that removes the item's worktree and branch, or null when the item has no
 branch or the primary checkout is on it. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
-For an item that needed a pull request, the command deletes with `-D` where nothing is lost: when the merged pull request ends
-at the branch's last commit, or when the item was given up and the remote has every commit of the branch. A branch that was
-given up with a commit that is only here gets no command.
+For an item that needed a pull request, the command deletes with `-D` when the merged pull request ends at the branch's last
+commit. An item that closes from its own branch gets no command, because its commits may be nowhere else.
 
 ### work sync
 

@@ -15,6 +15,7 @@ import {
 import { authorText, recordedAuthor } from "../store/work-records/author.ts";
 import type { SyncNote, SyncResult } from "../work/journalSync.ts";
 import {
+  planFile,
   planSteps,
   reviewNeed,
   type workBlock,
@@ -183,11 +184,14 @@ export function takeText(
   result: Awaited<ReturnType<typeof workTake>> & Synced,
   find: SessionLookup,
 ): Rendered {
-  const { assignee, duplicate, notice, plan, pr, project, review, sync, warnings, workFile } =
+  const { assignee, duplicate, next, notice, plan, pr, project, review, sync, warnings, workFile } =
     result;
   const taker = shownSession(find, assignee!.session);
   const opening = openingSteps(pr, `work take ${name(result)}`);
-  const steps = pr?.open.length === 2 ? [] : planSteps(plan, name(result), workFile);
+  const steps =
+    pr?.open.length === 2
+      ? []
+      : planSteps(plan, name(result), planFile(workFile, result.id, pr !== null), next!);
   const need = reviewNeed(review);
   return withCauses(
     [

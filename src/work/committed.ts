@@ -30,7 +30,10 @@ export interface CommittedWorkFile {
   readonly branch: string;
   readonly fields: Readonly<Record<string, FrontMatterValue>>;
   readonly text: string;
-  /** The status that counts: `done` on the item's own branch is still `approved`, until the merge. */
+  /**
+   * The status that counts. On the item's own branch `done` is still `approved` until the merge, and so
+   * is any closed status of an item that the default branch has.
+   */
   readonly status: string | null;
   readonly title: string | null;
 }
@@ -49,12 +52,16 @@ export function invalidWorkFile(
   );
 }
 
-/** Validate the work-file text committed on `branch`; null names a path that is not a regular file. */
+/**
+ * Validate the work-file text committed on `branch`; null names a path that is not a regular file.
+ * `onMain` says that the default branch has a work file of the item too.
+ */
 export function parseWorkFile(
   project: Project,
   id: string,
   text: string | null,
   branch = project.branch,
+  onMain = false,
 ): CommittedWorkFile {
   const invalid = (reason: string) => invalidWorkFile(project, id, reason, branch);
   if (text === null) {
@@ -77,7 +84,10 @@ export function parseWorkFile(
     branch,
     fields,
     path: workFilePath(project, id),
-    status: status === "done" && branch !== project.branch ? "approved" : status,
+    status:
+      branch !== project.branch && (status === "done" || (onMain && isClosed(status)))
+        ? "approved"
+        : status,
     text,
     title: value("title"),
   };

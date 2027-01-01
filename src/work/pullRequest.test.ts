@@ -1,6 +1,6 @@
 // Items that reach the default branch through a pull request, with a real Git history for each way to
 // merge and a stand-in `gh` that answers from a list of pull requests.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -234,6 +234,35 @@ describe("work new --pr", () => {
   });
 });
 
+describe("work new --pr that cannot write the work file", () => {
+  /** The default branch has a file in the place of the folder docs, which the checkout lacks. */
+  const blocked = () => {
+    const at = setup();
+    rmSync(join(at.kit, "docs"), { recursive: true });
+    commit(at.kit, "No folder", { docs: "a file\n" });
+    rmSync(join(at.kit, "docs"));
+    return at;
+  };
+
+  it("removes the worktree and the branch that it made", async () => {
+    const at = blocked();
+    expect((await at.create("--pr")).err).toContain("project-work-file-unavailable");
+    expect(existsSync(join(at.kit, ".worktrees/kit-0001"))).toBe(false);
+    expect(git(at.kit, "branch", "--list", "kit-*")).toBe("");
+  });
+
+  it("names what is left when somebody changed it", async () => {
+    const at = blocked();
+    const hook = join(at.kit, ".git/hooks/post-checkout");
+    mkdirSync(join(at.kit, ".git/hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\necho x > made-by-hook\n");
+    chmodSync(hook, 0o755);
+    const { err } = await at.create("--pr");
+    expect(err).toContain("remove worktree .worktrees/kit-0001 and branch kit-0001, then retry");
+    expect(existsSync(join(at.kit, ".worktrees/kit-0001/made-by-hook"))).toBe(true);
+  });
+});
+
 describe("an item that needs a pull request", () => {
   it("prints how to open the draft first, then the plan and the work, and how to land it", async () => {
     const at = setup();
@@ -372,16 +401,143 @@ describe("an item that needs a pull request", () => {
     expect((await at.close()).err).toContain("forge-request-failed");
   });
 
-  it("closes as cancelled from its branch, and deletes only what the remote has", async () => {
+  it("closes as cancelled from its branch, and names no command that deletes its commits", async () => {
     const at = await started();
     at.set("cancelled");
-    commit(at.tree, "Not pushed", {});
     at.forge(null);
+    // The remote can have lost the branch that the last fetch saw.
     const closed = await at.json("work", "close", ID);
     expect(closed).toMatchObject({ next: null, record: { finishedStatus: "cancelled" } });
-    at.push();
-    expect((await at.json("work", "close", ID)).next).toContain(`branch -D ${ID}`);
     expect(at.calls()).toBe(0);
+  });
+
+  it("does not close when a direct push brought what the review covers", async () => {
+    const at = await started("--review");
+    commit(at.tree, "Change", { "change.txt": "wrong\n" });
+    const done = at.set("done");
+    git(at.kit, "merge", "-q", "--ff-only", ID);
+    const fix = commit(at.tree, "Fix", { "change.txt": "right\n" });
+    expect((await at.run("work", "review", ID)).code).toBe(0);
+    git(at.kit, "merge", "-q", "--ff-only", ID);
+    git(at.kit, "push", "-q", "origin", "main");
+    const first = pull({ commits: [done], state: "MERGED" });
+    at.forge(first);
+    expect((await at.close()).err).toContain("(pull-request-required)");
+    at.forge(first, pull({ commits: [fix], headRefOid: fix, number: 43, state: "MERGED" }));
+    const closed = await at.json("work", "close", ID);
+    expect(closed.record.commit).toBe(fix);
+    expect(closed.next).toContain(`branch -D ${ID}`);
+  });
+
+  it("gets its worktree before its plan in a clone that has the branch of the remote only", async () => {
+    const at = setup();
+    await at.create("--pr", "--plan");
+    commit(at.tree, "Add the item", {});
+    at.push();
+    git(at.kit, "worktree", "remove", at.tree);
+    git(at.kit, "branch", "-q", "-D", ID);
+    const add = `git -C ${at.kit} worktree add .worktrees/${ID} ${ID}`;
+    expect((await at.json("work", "take", ID)).next).toBe(add);
+    expect((await at.run("work", "take", ID)).out).toContain(
+      `1. Run \`${add}\`.\n2. Write the approach`,
+    );
+    git(at.kit, "worktree", "add", "-q", `.worktrees/${ID}`, ID);
+    expect((await at.json("work", "take", ID)).next).toContain("question open");
+  });
+
+  it("is updated before it is reviewed or taken when its remote branch is ahead", async () => {
+    const at = await started();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    const old = git(at.tree, "rev-parse", "HEAD");
+    commit(at.tree, "Scope", {
+      [FILE]: readFileSync(join(at.tree, FILE), "utf8").replace("Do it.", "More."),
+    });
+    at.push();
+    git(at.tree, "reset", "-q", "--hard", old);
+    expect((await at.run("work", "review", ID)).err).toContain("(review-branch-behind)");
+    const merge = `git -C ${at.tree} merge --ff-only origin/${ID}`;
+    expect((await at.json("work", "take", ID)).next).toBe(merge);
+    // Without its worktree, both.
+    git(at.kit, "worktree", "remove", at.tree);
+    const both = `git -C ${at.kit} worktree add .worktrees/${ID} ${ID} && ${merge}`;
+    expect((await at.json("work", "take", ID)).next).toBe(both);
+    git(at.kit, "worktree", "add", "-q", at.tree, ID);
+    commit(at.tree, "Diverged", { "change.txt": "other\n" });
+    expect((await at.run("work", "review", ID)).code).toBe(0);
+  });
+
+  it("is open for completion until the merge", async () => {
+    const at = await started();
+    at.set("done");
+    const { out } = await at.run("completion", "suggest", "--", "work", "take", "sk-");
+    expect(out).toContain(ID);
+  });
+});
+
+describe("an item that the default branch had before its project required pull requests", () => {
+  const ON = "sk-0001";
+  const PATH = `docs/work/${ON}.md`;
+  const text = (status: string, options: object = {}) => workFile(ON, "On main", status, options);
+  const PLANNED = { plan: "approved (user, 2026-11-01)", planText: "Do it." };
+  /** The project, and the item's worktree on a new branch. */
+  const existing = () => {
+    const at = setup({ plan: { required: true }, pr: { required: true } });
+    const tree = join(at.kit, ".worktrees", ON);
+    const branch = () => git(at.kit, "worktree", "add", "-q", "-b", ON, tree, "main");
+    return { ...at, branch, tree };
+  };
+
+  it("is planned on its branch, whose work file counts until the merge", async () => {
+    const at = existing();
+    const add = `git -C ${at.kit} worktree add -b ${ON} .worktrees/${ON} main`;
+    const { out } = await at.run("work", "take", ON);
+    expect(out).toContain(`1. Run \`${add}\`.\n2. Write the approach`);
+    expect(out).toContain(`on branch ${ON}`);
+    expect(out).not.toContain("on branch main");
+    at.branch();
+    commit(at.tree, "Plan", { [PATH]: text("approved", PLANNED) });
+    const counted = { plan: "approved", workFile: { branch: ON, status: "approved" } };
+    expect(await at.json("work", "show", ON)).toMatchObject(counted);
+    expect((await at.json("work", "list")).items).toMatchObject([{ id: ON, plan: "approved" }]);
+    commit(at.kit, "Merged", { [PATH]: text("done", PLANNED) });
+    expect((await at.json("work", "show", ON)).workFile).toMatchObject({
+      branch: "main",
+      status: "done",
+    });
+    expect((await at.json("work", "list")).items).toEqual([]);
+  });
+
+  it.each(["done", "cancelled"])(
+    "is open until the merge with %s on its branch",
+    async (status) => {
+      const at = existing();
+      at.branch();
+      commit(at.tree, status, { [PATH]: text(status, PLANNED) });
+      expect((await at.json("work", "show", ON)).workFile).toMatchObject({ status: "approved" });
+      expect((await at.json("work", "list")).items).toMatchObject([{ milestone: "approved" }]);
+    },
+  );
+
+  it("keeps the work file of the default branch when its branch did not change it", async () => {
+    const at = existing();
+    at.branch();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    commit(at.kit, "Plan", { [PATH]: text("approved", PLANNED) });
+    expect(await at.json("work", "show", ON)).toMatchObject({
+      plan: "approved",
+      workFile: { branch: "main" },
+    });
+  });
+
+  it("supersedes what its file on the default branch says, until the merge changes it", async () => {
+    const at = existing();
+    commit(at.kit, "Supersede", {
+      "docs/work/sk-0004.md": workFile("sk-0004", "Old", "approved"),
+      [PATH]: text("approved", { supersedes: "sk-0004" }),
+    });
+    at.branch();
+    commit(at.tree, "Plan", { [PATH]: text("approved", PLANNED) });
+    expect((await at.json("work", "list")).items).toMatchObject([{ id: ON }]);
   });
 });
 

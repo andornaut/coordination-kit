@@ -118,11 +118,15 @@ Nothing of such an item is pushed to the default branch. Until the merge its wor
 6. Pull the default branch and run [`work close`](commands.md#work-close), which asks GitHub for the merged pull request.
 
 Another clone sees the item after a `git fetch`. Of a local and a remote branch the one that contains the other counts, and the
-local one when they diverged. Once the default branch has the work file, that file counts. So an item that was on the default branch
-before the project required pull requests keeps its scope and plan there, and only a pull request can change them.
+local one when they diverged. `work take` prints the command that updates a local branch that is behind, and `work review`
+refuses one.
 
-To give an item up, set `status: cancelled` on its branch, push it, run `work close` and close the pull request on GitHub. Its work
-file then never reaches the default branch, and the store keeps its record.
+An item can already be on the default branch, as from before the project required pull requests. While its status there is open, the
+work file on branch `WORK_ID` counts once the branch changes it, and a closed status there always counts. Write its plan on that branch.
+Any closed status on the branch counts only after the merge.
+
+To give up an item that the default branch does not have, set `status: cancelled` on its branch, push it, run `work close` and close the pull request on GitHub. Its work
+file then never reaches the default branch, and the store keeps its record. Delete the branch yourself.
 
 - The author of a change can also change its scope and plan on the branch. Look at the work file in the pull request before the
   merge. `work review` shows the reviewer what changed in it.
