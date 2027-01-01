@@ -144,6 +144,8 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       "```\n## Two\n```\n",
       "a\n   ## Two\n",
       " # One\n",
+      "Decisions\n---------\n",
+      "a\n\nOne\n  ===\nb",
       "a\r\nb\n",
       "a\0b\n",
       "x".repeat(4001),
@@ -160,7 +162,7 @@ it("writes a new item's work file for its owner and lists it from a linked workt
       err: refusalLine("approval-invalid"),
     });
     expect(await run(repo, "work", "new", ...scope.slice(0, 3), "a\nb")).toMatchObject(invalid);
-    const listed = `Check.\n\n- One: \`#2\`\n- Two\n\n### Part\n\n${"x".repeat(3000)}`;
+    const listed = `Check.\n\n- One: \`#2\`\n- Two\n\n---\n\n### Part\n\n${"x".repeat(3000)}`;
     const full = `${listed}${"x".repeat(3999 - listed.length)}\u{1F600}`;
     expect(await fromFile(`${full}\n`)).toMatchObject({ code: 0 });
     const multiline = join(repo, "docs", "work", "sample-0008.md");
