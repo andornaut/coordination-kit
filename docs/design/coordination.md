@@ -33,14 +33,15 @@ so their form is free.
 
 ## Checks and lists
 
-`check` applies the work-file conventions to every configured project and checks what sessions need to launch.
-`work list` reads work files at the project's local default branch and on the branches of items that need a pull request, with no history walk, and derives one
-milestone per item from front matter and store records. It lists the open items of the project holding the
-working directory, or of every project with `--all`, and with `--state closed` the closed history; `work show`
-prints one item's store record. `status` reads session checks and launch observation in parallel, with five
-seconds for launch sources, then reads Git and the remaining sources, and last GitHub when an item needs a pull request. It prints one report of questions,
-messages, sessions, the runner and work. A source that it cannot read is a problem in the report, so one
-failure hides nothing else.
+- `check` validates work files and launch requirements in each configured project.
+- `work list` combines committed work files and store records into one milestone per item.
+  It reads the default branch and branches of items requiring pull requests. For open items with a
+  passing required review, it checks whether the review still applies.
+  It lists open items for the current project by default. Use `--all` for every project or
+  `--state closed` for closed items. `work show` includes the store record for one item.
+- `status` checks sessions and launch state in parallel, allowing five seconds for launch sources.
+  It reads Git and the remaining sources, then queries GitHub for required pull requests.
+  It reports questions, messages, sessions, the runner and work even when one source fails.
 
 Reference: [work files](../reference/work-files.md),
 [work list](../reference/commands.md#work-list), [status](../reference/commands.md#status).

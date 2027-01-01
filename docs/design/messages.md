@@ -1,13 +1,11 @@
 # Messages
 
-The store, not the native transport, holds every message. `msg send` commits the message before
-anything native happens, so a lost or refused wake never loses a message, and the recipient pulls
-its messages rather than receiving a payload.
+`msg send` stores the message before attempting a wake. If the wake fails, the recipient can still
+read the message.
 
-- **Wakes carry no payload.** A wake is a notice that tells the recipient to run the exact command
-  that reads its messages, act within its existing authority and prompt only for a required user
-  decision. It grants no authority and never changes message state, so wake acceptance is evidence
-  of transport only.
+- **Wakes carry no payload.** A wake tells the recipient how to read messages, act within its authority
+  and ask for any necessary decision. It grants no authority and leaves message state unchanged.
+  Acceptance confirms only that the transport accepted the notice.
 - **Wake delivery by harness.** One [wake service](../reference/service.md) per user announces the
   wake files of Claude, Pi and Pi Roam sessions, so sessions need no watching process of their own.
   It runs the kit of each workspace for every decision and has a protocol number of its own, so a
@@ -15,14 +13,12 @@ its messages rather than receiving a payload.
   has no native wake: when the other guards clear, the attempt is refused with
   `manual-list-required`, and the recipient reads its messages by hand. A wake steers a running
   turn of Pi, Pi Roam and Codex; Claude Code announces it at the next turn.
-- **At most one outstanding wake.** While a wake is outstanding, a send coalesces behind it when
-  it already covers its sender; a send from another sender, or one 10 minutes later, gets a new wake, which
-  becomes the outstanding one. So a session whose turn failed, for example on a usage limit, is woken again. A refused or failed wake leaves nothing outstanding, so the next send tries again.
-- **Guards before transport.** Registry state, pending questions and a workspace wake pause
-  withhold a wake, so a waiting session is not interrupted. Repeated failed or refused wakes
-  that the recipient's own state does not explain alert the default role of the coordinator at
-  most once between the recipient's message reads, so a stuck session is noticed without a separate
-  monitor or a configured recipient.
+- **At most one outstanding wake.** For 10 minutes, messages from senders named in an outstanding
+  wake share that notice. A different sender or a later message triggers a new wake. If a wake fails
+  or is refused, the next send retries.
+- **Guards before transport.** A registry check, a pending question or a workspace pause can prevent
+  delivery. Repeated unexpected failures alert the coordinator's default role at most once between
+  the recipient's message reads.
 - **Declared senders.** A tool without a session, such as a delivery runner, names its sender
   with `--from`, configured or not. Each message records whether a session `verified` its sender
   or the sender was `declared`, so a recipient can weigh the request; work approval and owner

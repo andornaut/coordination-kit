@@ -1,9 +1,8 @@
 # Architecture
 
-Coordination Kit records who each agent session is, what it was asked and what it delivered, and runs Claude
-Code, Codex, Vibe and Pi sessions in tmux and Pi Roam sessions on a server. It builds on Git alone, and
-[Delivery Kit](https://github.com/andornaut/delivery-kit) builds on it. The other pages of the [design map](README.md)
-apply this model to one topic each.
+Coordination Kit tracks agent sessions, requests and outcomes. Claude Code, Codex, Vibe and Pi run
+in tmux. Pi Roam runs on a server. Projects use Git and can add
+[Delivery Kit](https://github.com/andornaut/delivery-kit) to manage pushes and deployments.
 
 ## Model
 
@@ -39,7 +38,7 @@ workspace                          the folder with coordination-kit.json
 | Record                                                                                | Location                                                                  | Why                                                                                                 |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `coordination-kit.json`, role instructions, work files and their decisions            | Tracked in Git                                                            | They are the lasting record of what was decided, where a later agent can read the project's history |
-| Messages, wakes, questions, sessions, the registry, work transitions and launch files | The ignored `.coordination-kit/` directory of the root's primary checkout | This state is transactional and has no value once the work ships                                    |
+| Messages, wakes, questions, sessions, the registry, work transitions and launch files | The ignored `.coordination-kit/` directory of the root's primary checkout | Each clone keeps its own session state, messages and work history                                   |
 | Which workspace a project outside the root's checkout belongs to                      | The ignored `.coordination-kit/workspace.json` of that checkout           | Commands find the root from inside the project, and a public repository does not name the others    |
 
 A project that sets `workSync` also shares its work records with its other clones on a
@@ -58,8 +57,10 @@ The kit reads its settings only from its own JSON files, never from prose.
   and the caller's session IDs from the runner's environment, so pushes use the repository's SSH configuration.
 - **Compatibility.** Delivery Kit uses only what the numbered [interface](../reference/commands.md#interface)
   lists. The kit accepts the Delivery Kit versions `>=0.37.0 <0.38.0`, which `check` verifies.
-- **The user's decisions.** The kit commits only to the journal branch of `work sync`, creates no worktree or
-  branch of an item, and answers no trust prompt without the user's yes.
+- **Git changes and trust.** The kit commits only to the work sync journal branch.
+  [`work new`](../reference/commands.md#work-new) creates a branch and worktree for an item that
+  requires a pull request. You or your agent commit the work file. Only a person merges the pull request.
+  Directory trust requires your approval.
 
 ## Source layers
 
@@ -207,10 +208,10 @@ Stopping archives a session, and a missing session is not replaced.
 
 ### Stopping
 
-`session stop`, `session restart` and `session regroup` share one wait (`src/launch/sessions/idle.ts`). It looks at every
-session every 2 seconds without the lifecycle lock. Those that are idle are looked at again under the lock and acted on
-together. So a wait keeps no other command from its work, and an idle session does not wait for a busy one. A Codex
-session is idle when neither its pane nor the app server has a turn. When the app server does not answer, the pane decides.
+`session stop`, `session restart` and `session regroup` check sessions every 2 seconds without holding the
+lifecycle lock (`src/launch/sessions/idle.ts`). They check idle sessions again under the lock before acting.
+Only `session stop --all` waits for every session to be idle. Codex is idle when neither its pane nor the app
+server has an active turn. If the app server doesn't answer, the pane decides.
 
 `session stop` then ends the idle sessions, for all at the same time:
 

@@ -1,12 +1,10 @@
 # Design
 
-Start with the [architecture](architecture.md): the model, the source layers and how sessions are run.
-Each area below records the current requirements and rationale of one topic. Work records and conventions are in
-[docs/work/](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md); what
-older ones decided, with its reasons and known gaps, is in the
-[summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md). The
-[simplification policy](https://github.com/andornaut/coordination-kit/blob/main/docs/design/simplification.md)
-sets the trust and upgrade rules every area follows; it is in the source repository only.
+[Architecture](architecture.md) explains the model, source layers and session lifecycle.
+The [simplification policy](https://github.com/andornaut/coordination-kit/blob/main/docs/design/simplification.md)
+covers trust and upgrades. See [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
+for individual decisions or [summaries](https://github.com/andornaut/coordination-kit/blob/main/docs/summaries/README.md)
+for older decisions and known gaps by topic. The policy, work records and summaries are in the source repository.
 
 | Area                              | Covers                                                                 | Topic docs                                                                            |
 | --------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |

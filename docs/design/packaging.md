@@ -4,11 +4,11 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
 
 - **One runtime entry point.** `dist/cli.js` imports only `node:` builtins, and the CLI with its
   JSON output is the only interface. The package exports only `./package.json`.
-- **The workspace's version runs.** A copy on `PATH` hands over to the one in the root's `node_modules`, or with
-  [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) every copy to the user's command, in the same
-  process, except when a newer copy runs `init` to upgrade the root, and for the `service` commands, because one
-  [wake service](../reference/service.md) serves every workspace. Routine commands therefore do not write one store with two
-  versions.
+- **The workspace's version runs.** Commands normally use the workspace's pinned copy in `node_modules`
+  or the installed command with [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs).
+  Other copies transfer control in the same process so routine writes use one version.
+  A newer `init` can upgrade the workspace. The `service` commands run independently because one
+  [wake service](../reference/service.md) serves all workspaces.
 - **Files a harness loads.** Claude starts `dist/connect.js`, its
   [connector](../reference/messages.md#claude-connector). `extensions/pi.ts`, the Pi extension, and
   `extensions/pi-roam/`, the Pi Roam plugin folder, are loaded by Pi and Pi Roam, not by the kit. They run
@@ -20,9 +20,9 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
   docs, the design pages other than the simplification policy, `LICENSE` and `SOURCE_COMMIT`. It ships no
   skills; the one of the repository only guides the setup. Work files are not packaged, so packaged docs link to
   them by their repository URL, and lint checks the packaged docs against `package.json` `files`.
-- **Isolated checks.** The `make` targets run the checks in stock containers with a Git-selected
-  snapshot of the checkout mounted read-only. CI runs the same `make` targets, and a
-  docs-only change runs lint alone.
+- **Isolated checks.** The local checks mount a Git-selected snapshot read-only in stock containers.
+  CI uses the same targets and a separate macOS runner. Only changes confined to `docs/` qualify for
+  [lint alone](../guides/development.md#ci).
 - **Exact releases.** Releases are cut from `main` only after every required CI workflow passes
   on the exact commit, and a published tag is never moved.
 

@@ -71,7 +71,7 @@ their own session IDs.
 
 | Harness | Add-on                                         | Install                                              |
 | ------- | ---------------------------------------------- | ---------------------------------------------------- |
-| Pi      | [Pi extension](docs/guides/run-sessions.md#pi) | `session start` loads it automatically         |
+| Pi      | [Pi extension](docs/guides/run-sessions.md#pi) | `session start` loads it automatically               |
 | Pi Roam | [Pi Roam plugin](extensions/pi-roam/README.md) | Once for each Pi Roam server, for all its workspaces |
 
 The Pi extension keeps the session's role after `/new`. The Pi Roam plugin lets the kit create, name and

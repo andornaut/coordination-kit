@@ -5,14 +5,14 @@ read-when: You change the status command, work list or how an item's milestone i
 
 ## Current state
 
-`status` is one report of questions, unread messages, sessions, the delivery runner, wakes and work, with what to do
-next. `work list` joins the work files on each project's
-default branch with the store records into one milestone per item. Both print text, or JSON with
-`--format json`.
+`status` reports questions, unread messages, sessions, delivery, wakes, work and next steps.
+`work list` combines committed work files and store records into one milestone per item.
+Both print text by default or JSON with `--format json`.
 
 ## Decisions
 
-- `status` writes nothing and performs no network access (ck-0020). It reads Git without a fetch. Session
+- `status` writes nothing and reads Git without fetching (ck-0020). It queries GitHub once per project
+  with an open item requiring a pull request ([`src/status/pullRequests.ts`](../../src/status/pullRequests.ts)). Session
   checks and launch observation run in parallel before the Git reads, and launch sources have five seconds
   to answer ([`src/commands/status.ts`](../../src/commands/status.ts),
   [`src/launch/status.ts`](../../src/launch/status.ts)).
@@ -31,8 +31,9 @@ default branch with the store records into one milestone per item. Both print te
   can clear it.
 - The store's close decides the milestone first, then supersession, then a closing status in the
   work file, then the store's start, then `approved`, else `proposed` (ck-0224).
-- The released commit that `work close` recorded is the only shipment evidence. `work list` walks no
-  Git history (ck-0224).
+- The released commit recorded by `work close` is the only shipment evidence (ck-0224).
+  `work list` reads the default branch and required pull request branches. It checks history for open items
+  with passing required reviews ([`src/status/inventory.ts`](../../src/status/inventory.ts)).
 - An item closed only in its work file has no close time or released commit in the store (ck-0224).
 - Coordination Kit records no deployment. Deployment and acceptance follow under the project's own
   process (ck-0224).

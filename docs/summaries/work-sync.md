@@ -33,11 +33,12 @@ last tip this clone saw and the unresolved conflicts. See [work sync](../referen
 - Each entry has the Git author of the clone that recorded it, as a commit does. It is optional, because earlier
   versions published entries without it, and nothing adds it later, because entries match by content
   ([`src/work/journal.ts`](../../src/work/journal.ts)).
-- An item without a work file on the default branch is neither newly published nor imported. It is reported only when its
-  parent did not sync (ck-0236 D2).
-- An item with something to publish or import syncs only when its work file on the default branch passes the field rules
-  of `check`, has the journal's owner and a status that fits the journal. Otherwise it is listed in `invalid` with its cause, and
-  the rest sync (ck-0229, ck-0236 D3).
+- Sync skips items without a committed work file unless a parent failed to sync (ck-0236 D2).
+  For a required pull request it can read the item's branch before merge
+  ([`src/work/journalSync.ts`](../../src/work/journalSync.ts)).
+- To publish or import changes, the work file must pass the field rules of `check`, match the journal's
+  owner and have a compatible status. Otherwise `invalid` lists the cause and unrelated items still
+  sync (ck-0229, ck-0236 D3).
 - A published item that breaks the journal rules for one item stays published as it is and takes no part in the sync, so
   that one old item does not stop every sync (ck-0236 D1). A valid local item with its ID replaces it. A published file
   that is no journal item refuses the sync.

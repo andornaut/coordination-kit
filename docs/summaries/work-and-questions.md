@@ -23,22 +23,23 @@ at `.`.
   only the session that has an item, or the operator, may drop it; a session of the coordinator may also assign with `work take --harness`
   ([`work take`](../reference/commands.md#work-take)). The owner is the front-matter `role`, else the
   default role (ck-0251).
-- `work take` reads the work file from the local default branch (ck-0199). It starts a `proposed` or
+- `work take` reads the local default branch (ck-0199) or the item's branch before a required
+  [pull request](../reference/work-files.md#pull-requests) merges. It starts a `proposed` or
   `approved` item and approves a proposed one (ck-0251).
 - A session keeps an item until it is known not to run. Then another session of the role may take it, and with
   `--reassign` at any time (ck-0251).
-- `work close` accepts a work file on the default branch that is `done`, `superseded` or `cancelled`
-  (ck-0251). A superseded item needs a successor there whose `supersedes` names it, otherwise it is
-  refused as `successor-missing` (ck-0046).
-- A `done` item closes once it is released: the commit that set `done` is on the remote's default
-  branch when a remote exists, and the latest CI run of each name on it passed. The close records that commit (ck-0224). No configuration
-  lists the required checks (ck-0213). A checkout has one remote or none, and nothing configures which to use (ck-0212,
-  [remote](../reference/configuration.md#remote-and-default-branch)). Only a remote on `github.com` has
-  CI to wait for (ck-0222). The wait ends before the close takes the store's writer lock, so that other commands can
-  write meanwhile (ck-0213, [`src/work/live.ts`](../../src/work/live.ts)). A commit decides when a run on it failed or is in progress, or when it has runs and none was cancelled. When the released
-  commit does not decide, the first of the next 20 commits that does is used (ck-0261, ck-0278 D4). With no runs on the released or later commits, the wait passes after
-  120 seconds, or at once with `--ci-timeout 0`; another timeout of 2 minutes or less leaves the item open, as does a
-  cancelled run without a deciding later commit ([`src/work/ci.ts`](../../src/work/ci.ts)).
+- [`work close`](../reference/commands.md#work-close) accepts `done`, `superseded` or `cancelled` (ck-0251).
+  A superseded item needs a successor on the default branch whose `supersedes` names it
+  (`successor-missing`, ck-0046).
+- Closing a `done` item records the released commit (ck-0224). With a remote, its default branch must
+  include that commit. A checkout has at most one remote (ck-0212). Only `github.com` requires a CI
+  check (ck-0222). The latest run of each name counts, without a configured list of checks.
+  The wait precedes the store's writer lock so other commands can still write (ck-0213,
+  [`src/work/live.ts`](../../src/work/live.ts)).
+- For a failed or cancelled result or no runs, the first of the next 20 commits with passing or pending
+  runs decides. Without a later result, failed or cancelled runs leave the item open. With no runs at all,
+  the wait passes after 120 seconds or immediately with `--ci-timeout 0`. A shorter positive timeout leaves
+  the item open ([`src/work/ci.ts`](../../src/work/ci.ts)).
 - Questions belong to the asking role on every harness. Any of its sessions or the operator can
   answer or cancel them, without native evidence (ck-0044). Another role is refused as
   `owner-mismatch` (ck-0184).

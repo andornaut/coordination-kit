@@ -1,36 +1,33 @@
 # Work protocol
 
-Work uses [tracked work files](../reference/work-files.md) and
-[store records](../reference/store.md) for scope, ownership and evidence. A work item belongs to
-a project and is named `PROJECT:WORK_ID`. A new item starts with its work file on the project's
-[default branch](../reference/configuration.md#remote-and-default-branch), which `work new` writes
-and the owner commits. Approval sets `status: approved` and `approved` there, or `work take` approves a
-proposed item without editing the file.
+A work item belongs to a project and has a reference such as `PROJECT:WORK_ID`.
+Its [work file](../reference/work-files.md) in Git records scope, ownership and evidence.
+[Store records](../reference/store.md#work-records) track progress.
 
-An item is done when it is released: with a remote, the commit that set its work file to `done` is on
-the remote's default branch, and every [CI](../reference/configuration.md#ci) run in the deciding
-result passed. When that commit has no runs, or failed or cancelled ones, the first later commit that
-passed decides. Without one, a commit with no runs can pass after the forge's
-settling wait. `work close` checks that and records the commit on the close; nothing records stages
-or shipment by hand, and `work list` reads the work files and those records. It reads Git history only for an open item whose
-needed review passed, to tell whether the pass still covers its branch. Deployment and acceptance follow under the project's own process.
+The owner commits the file that `work new` writes. Approval sets `status: approved` and `approved`
+in the file, or `work take` approves a proposed item without editing it.
 
-An item that needs a [review](../reference/work-files.md#reviews) closes only after a pass that covers the released change. It compares the content of the changed files, not commits, because a rebase or squash after the review keeps it.
-The first commit with that content, which a later fix can move past the one that set `done`, is checked and recorded.
+- Normally the owner commits the request on the project's
+  [default branch](../reference/configuration.md#remote-and-default-branch).
+- A protected branch can require a [pull request](../reference/work-files.md#pull-requests)
+  even for the initial work file. The item then starts on its own branch. The agent runs the commands
+  printed by `work take`, and a person merges. The kit writes nothing to GitHub.
 
-An item that needs a [pull request](../reference/work-files.md#pull-requests) has its work file on its own branch until the merge, because a
-protected default branch refuses a push of the file as of any other. `work close` asks GitHub for the merged pull requests of
-the branch, as a squash and a rebase leave no trace of it in Git. Local Git then tells whether one of them brought the commit that set the item to `done`, because
-GitHub links a commit to its pull request only some time after the merge. Nothing of the kit writes to
-GitHub: the agent runs the commands that `work take` prints, and a person merges.
+[`work close`](../reference/commands.md#work-close) verifies release and records the commit.
+It checks the completed work file on the default branch, the push if there's a remote, and
+[CI](../reference/configuration.md#ci) if the remote is on GitHub. The project handles deployment and acceptance.
 
-Items land through the forge or a fast-forward push of the default branch, by the project's own
-procedure, so no merge setting or check list is configured. Coordination Kit
-observes the landing with `work close`.
+A squash or rebase can erase the source branch from Git history. GitHub can take time to link a
+commit to its pull request. To verify a merge immediately, the kit gets the branch's merged pull
+requests from GitHub and checks local Git history to see which merge introduced the `done` commit.
+
+For a required [review](../reference/work-files.md#reviews), the kit compares file contents so that a
+squash or rebase can preserve a pass. The released commit is the first one at or after `done` with the
+reviewed content. A later fix can therefore change which commit the kit checks and records.
 
 ## One way to create an item
 
-Nothing creates a store-only item: `work new` writes the work file, and the store records only
-progress, as `work.*` events. `work show` and `work history` still read a record whose work file is
-absent, including an older store-only record; for a configured project, `work list` keeps it unless
+Only `work new` creates new items through the CLI. The store records progress as `work.*` events.
+If the work file disappears, `work show` and `work history` can still read the record, including older
+store-only records. For configured projects, `work list` keeps the item unless
 a summary covers it.
