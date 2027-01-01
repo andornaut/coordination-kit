@@ -7,6 +7,22 @@ You can also put `--help` or `-h` anywhere before `--`, as in `coordination-kit 
 If a command or verb is missing or unknown, the usage error points to the relevant help.
 An unknown verb also lists the topic's verbs.
 
+## Find a task
+
+| To                                    | See                                                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Set up or upgrade a workspace         | [`init`](#init), [`check`](#check), [`session start`](#session-start)                                          |
+| See what needs you                    | [`status`](#status), [`question list`](#question-list)                                                         |
+| Get a change made and released        | [`work new`](#work-new), [`work take`](#work-take), [`work review`](#work-review), [`work close`](#work-close) |
+| Ask another agent something           | [`msg send`](#msg-send), then [`msg show`](#msg-show) to see whether it was read                               |
+| Give another harness a one-off job    | [One-off tasks](#one-off-tasks), or [for a work item](#one-off-sessions-for-work-items)                        |
+| Switch a role to another harness      | [`session start --lead`](#session-start), then [`session stop`](#session-stop) for the old one                 |
+| Find out why a session does not start | [Problems of sessions](#problems-of-sessions)                                                                  |
+| Find out why a command was refused    | [Output and exit status](#output-and-exit-status), [`check`](#check)                                           |
+| Share work with teammates             | [`work sync`](#work-sync), and [pull requests](work-files.md#pull-requests)                                    |
+| Shorten a long list of old work files | [`summary start`](#summary-start), [`summary close`](#summary-close)                                           |
+| Move a project or the workspace       | [`project add --move`](#projects-of-another-workspace), [`workspace move`](#workspace-move)                    |
+
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git, on Linux
