@@ -29,6 +29,7 @@
     "extensions/pi-roam/plugin.ts",
     "extensions/pi-roam/relay.ts",
     "extensions/pi-roam/review.ts",
+    "extensions/pi-roam/reviewer.ts",
     "extensions/pi-roam/root.ts",
     "extensions/pi-roam/server.ts",
     "extensions/pi-roam/service.ts",

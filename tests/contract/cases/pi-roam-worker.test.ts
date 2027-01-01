@@ -13,7 +13,11 @@ export const ToolTask = "tool";
 export const contribute = (host, _id, body) => body(host);
 export const defineFacet = (facet) => facet;
 export const defineExtension = (extension) => extension;
-export const plugin = () => ({ id: (name) => name });
+export const plugin = () => ({ id: (name) => name, remote: () => "reviewer" });
+export const method = () => {}, obj = method, str = method, unknown = method;
+export const Session = method, SessionId = method, SessionHarness = method, until = method;
+export const allow = method, constant = method, deny = method;
+export const defineTask = (task) => task, normalizeContext = method;
 export const hook = (_task, handlers) => handlers;
 `)}`;
 
@@ -42,6 +46,7 @@ it("gives every program of the worker its session, and each command of the bash 
     facet({
       contribute: (_registry: string, extensions: Extension[]) => added.push(...extensions),
       registry: () => ({ value: { session: SESSION } }),
+      serve: () => {},
     });
   } finally {
     hooks.deregister();

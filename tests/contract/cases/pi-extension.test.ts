@@ -280,6 +280,13 @@ type Converse = (
 ) => void;
 
 const PEER_NAMES = [
+  "BACKGROUND_CONTEXT",
+  "method",
+  "obj",
+  "Session",
+  "SessionId",
+  "str",
+  "unknown",
   "contribute",
   "SelectionList",
   "sessionOf",
@@ -291,12 +298,7 @@ const PEER_NAMES = [
   "Workspace",
   "Project",
   "ThisDevice",
-  "ModelProvider",
   "SessionModels",
-  "clampThinkingLevel",
-  "loadProvider",
-  "normalizeContext",
-  "thingAs",
   "makeWorkspace",
   "OneThing",
   "ServerRuntime",
@@ -315,6 +317,7 @@ const RELAY_ERRORS_KEY = "coordination-kit.pi-extension.relayErrors";
 const PEER_STUB = dataModule(`
 export const plugin = () => ({
   id: (name) => name,
+  remote: (name) => name,
   selection: (name) => ({ name }),
 });
 export function reportError(...args) {

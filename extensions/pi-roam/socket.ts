@@ -27,10 +27,11 @@
 //                                               when it is in another one that has the session
 //   {"op":"archive","session"}                  stops its turn first
 //   {"op":"restore","session"}
-//   {"op":"review","prompt","schema"}           {"report"}: one call of a model without a session, whose
-//                                               answer has the form of the JSON schema SCHEMA. "model"
-//                                               and "thinking" as in "create", with the default of the
-//                                               server. The end of the connection cancels it
+//   {"op":"review","prompt","schema"}           {"report"}: one call of a model, whose answer has the form
+//                                               of the JSON schema SCHEMA, in a session of its own that
+//                                               is then removed. "model" and "thinking" as in "create",
+//                                               with the default of the server. The end of the
+//                                               connection cancels it
 import { randomBytes } from "node:crypto";
 import { lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, rename as renameFile } from "node:fs/promises";
@@ -40,6 +41,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import {
   type Context,
   contribute,
+  reportError,
   SelectionList,
   type SessionId,
   sessionOf,
@@ -55,20 +57,14 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import {
-  makeWorkspace,
-  OneThing,
-  ServerRuntime,
-  thingAs,
-  Things,
-} from "@earendil-works/pi-roam/v1/server";
+import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { findProject, moveProject, setDefaults } from "./defaults.ts";
 import { coordinationKitPlugin } from "./plugin.ts";
-import { reviewCall } from "./review.ts";
+import { isReview, removeReview, review } from "./review.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
 /** A review sends the whole diff. */
@@ -86,6 +82,12 @@ export const Agents = coordinationKitPlugin.selection("agents", {
 export const Projects = coordinationKitPlugin.selection("projects", {
   depth: "everything",
   kinds: [Project],
+  sort: [],
+});
+
+export const Sessions = coordinationKitPlugin.selection("sessions", {
+  depth: "everything",
+  kinds: [SessionWorkspace],
   sort: [],
 });
 
@@ -472,29 +474,27 @@ export function converse(
 export function serveSocket(host: Parameters<typeof contribute>[0]): void {
   contribute(host, coordinationKitPlugin.id("socket"), (self) => {
     const runtime = self.registry(ServerRuntime);
-    const asProvider = thingAs(self, ModelProvider);
     self.onLive(async (ctx: Context) => {
       const path = join(runtime.value.dataDir, "coordination-kit.sock");
       // One `create` at a time, so two for a new project make it once.
       let creating: Promise<unknown> = Promise.resolve();
-      const review = async (request: Request, context: Context) => {
+      const { host: roam } = runtime.value;
+      const report = async (request: Request, context: Context) => {
         const { schema } = request;
         if (typeof schema !== "object" || schema === null) {
           throw new Error("schema must be an object");
         }
         const prompt = text(request, "prompt");
-        const call = await runtime.value.host.root(async (server) => {
-          const pi = await (await server.get(Things, {})).pi({}, server);
-          const { model } = await nearestDefaults(pi, server);
-          return reviewCall(await modelChoice(request, model, pi, server), pi, asProvider, server);
+        const choice = await roam.root(async (root) => {
+          const pi = await (await root.get(Things, {})).pi({}, root);
+          return modelChoice(request, (await nearestDefaults(pi, root)).model, pi, root);
         }, context);
-        // The call is long, so it holds nothing of the server.
-        return { ok: true, report: await call(prompt, schema, context) };
+        return { ok: true, report: await review(choice, prompt, schema, roam, context) };
       };
       const run = async (line: string, signal: AbortSignal): Promise<object> => {
         const request = JSON.parse(line) as Request;
         if (request.op === "review") {
-          return review(request, withAbortSignal(signal, ctx));
+          return report(request, withAbortSignal(signal, ctx));
         }
         const operation = OPERATIONS.get(request.op);
         if (!operation) {
@@ -511,6 +511,16 @@ export function serveSocket(host: Parameters<typeof contribute>[0]): void {
         }
         return { ok: true, ...result };
       };
+      // The reviews that the last end of the server cut off.
+      await roam
+        .root(async (root) => {
+          const rows = await liveRows(Sessions, root);
+          return rows.filter(({ name }) => isReview(name)).map(({ row }) => row as WorkspaceId);
+        }, ctx)
+        .then((left) => Promise.all(left.map((session) => removeReview(session, roam))))
+        .catch((error: unknown) =>
+          reportError("andornaut.coordination-kit: old reviews cannot be removed", error, ctx),
+        );
       const connections = new Set<Socket>();
       const server = createServer((connection) => {
         connections.add(connection);

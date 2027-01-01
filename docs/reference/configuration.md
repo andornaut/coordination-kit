@@ -182,7 +182,7 @@ need one. The remaining keys configure the reviewer. You can set defaults for th
 | `prompt`  | The relative path of a text file            | The project, relative to its checkout and committed on the [default branch](#remote-and-default-branch); the user, relative to the folder of the user configuration; the kit's own text. |
 
 With `pi-roam`, the reviewer runs on the workspace's [Pi Roam server](#launch). Without a `model`, the server's default
-model reviews. A provider with its own address, headers, models or key command cannot review.
+model reviews.
 
 `prompt` replaces only what the reviewer looks for; [`instructions show review`](commands.md#instructions-show) prints the
 kit's text as a start. The project's file is read from the commit before the change, so

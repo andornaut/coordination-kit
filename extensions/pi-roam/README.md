@@ -15,4 +15,5 @@ The plugin connects Pi Roam to the kit in three ways.
 - The server delivers wake notices as input to sessions that have joined a role.
 - A Unix socket in the server's data folder is accessible only to its user. Through it, the kit can create,
   list, name, move, archive and restore sessions. It can also set the workspace project's name, folder,
-  default model and effort, and have a model review a work item without a session.
+  default model and effort, and have a model review a work item. A review has a session of its own, which
+  the plugin removes when the review ends, or at the next start of a server that stopped during it.
