@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs every job on the commit of a version tag.
+  workflow_call:
 permissions:
   contents: read
 env:
@@ -32,12 +34,12 @@ jobs:
           FORCED: ${{ github.event.forced }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # A forced push, a new branch (an all-zero before) or a base this clone does not
-          # have leaves base empty, which runs everything.
+          # A tag, a forced push, a new branch (an all-zero before) or a base this clone does not
+          # have runs everything.
           base=
           if [ "$EVENT" = pull_request ]; then
             base=$PR_BASE
-          elif [ "$EVENT" = push ] && [ "$FORCED" != true ]; then
+          elif [ "$EVENT" = push ] && [ "$GITHUB_REF_TYPE" != tag ] && [ "$FORCED" != true ]; then
             base=$BEFORE
           fi
           code=true
@@ -54,6 +56,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
@@ -68,6 +72,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
@@ -81,6 +87,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
@@ -94,6 +102,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
@@ -109,6 +119,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Docker
         uses: docker/setup-docker-action@v5.8.0
         with:
@@ -117,3 +129,11 @@ jobs:
       # container.
       - name: Build the npm release asset offline
         run: make pack COMMIT="$GITHUB_SHA" OUT="$RUNNER_TEMP/release"
+      - name: Hand the archive to the release workflow
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          overwrite: true

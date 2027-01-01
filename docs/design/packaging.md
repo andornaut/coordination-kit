@@ -23,8 +23,9 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
 - **Isolated checks.** The local checks mount a Git-selected snapshot read-only in stock containers.
   CI uses the same targets and a separate macOS runner. Only changes confined to `docs/` qualify for
   [lint alone](../guides/development.md#ci).
-- **Exact releases.** Releases are cut from `main` only after every required CI workflow passes
-  on the exact commit, and a published tag is never moved.
+- **Exact releases.** A version tag on a commit of `main` publishes the release, after every CI job passes on that
+  commit. The GitHub release and the npm package hold the same archive, built once by `make pack`. Publishing can be
+  repeated: it never replaces a published file, and a pushed tag is never moved.
 
 Reference: [checks](../guides/development.md#checks),
 [release](../guides/development.md#release).

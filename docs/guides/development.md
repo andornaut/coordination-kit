@@ -77,7 +77,7 @@ The `package` job runs `make pack` in a container without Node on the runner. Th
 and run the tests.
 
 Only lint runs when CI confirms a nonempty diff confined to `docs/` against an ancestor base.
-A change to the top-level README runs all jobs, as do forced pushes and new branches.
+A change to the top-level README runs all jobs, as do forced pushes, new branches and version tags.
 
 ## Source layout
 
@@ -163,6 +163,57 @@ three files:
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 
-The release owner pushes the release commit to `main`, verifies every required CI workflow
-succeeded for that exact commit, then tags `vVERSION` there and attaches the three files. A
-published tag is never moved.
+### Publish a version
+
+1. Push the release commit to `main` and wait until its CI workflows pass.
+2. Tag that commit and push the tag, which starts the `Release` workflow:
+
+   ```sh
+   git tag vVERSION COMMIT
+   git push origin vVERSION
+   ```
+
+3. When the workflow has passed, compare its files with a local build. `diff` prints nothing when they are the same:
+
+   ```sh
+   make pack COMMIT=vVERSION OUT=/tmp/local-VERSION
+   gh release download vVERSION --dir /tmp/release-VERSION
+   diff -r /tmp/local-VERSION /tmp/release-VERSION
+   ```
+
+The workflow refuses a tag that differs from `VERSION` or whose commit is not on `main`. It then runs every CI job and
+the AI attribution scan on the commit, creates the GitHub release from the files of the `package` job, with an empty
+text and marked as latest, and publishes the same archive to npm once that is [set up](#set-up-npm). A tag of any other
+form, such as a prerelease, starts nothing.
+
+If a run fails:
+
+- For a fault of a runner or a service, run `gh run rerun RUN_ID --failed`, which GitHub allows for 30 days. It repeats
+  the failed jobs and those that depend on them. A version that is already published with the same bytes passes; one
+  with other bytes fails and stays as it is.
+- For a fault of the commit, fix it and release the next patch version. A pushed tag is never moved.
+
+### Set up npm
+
+The `npm` job is skipped until the repository variable `NPM_PUBLISH` is `true`. It uses
+[trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token. npm accepts a
+trusted publisher only for a package that exists, so the owner of the npm scope publishes the first version by hand,
+with two-factor authentication on the npm account:
+
+1. Publish the archive of a GitHub release:
+
+   ```sh
+   gh release download vVERSION --repo andornaut/coordination-kit --dir /tmp/npm-VERSION
+   cd /tmp/npm-VERSION
+   sha256sum --check SHA256SUMS
+   npm login
+   npm publish ./coordination-kit-VERSION.tgz --access public
+   ```
+
+2. Shortly before the tag of the next version is pushed, open the package on npmjs.com, then **Settings** and **Trusted
+   publishing**, and add GitHub Actions with the owner `andornaut`, the repository `coordination-kit`, the workflow
+   `release.yml` and no environment. Allow `npm publish`. npm drops the entry if nothing is published through it within
+   two days; then delete it and add it again.
+3. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/coordination-kit`.
+4. After the workflow has published a version, open **Publishing access** in the package settings and select "Require
+   two-factor authentication and disallow tokens".

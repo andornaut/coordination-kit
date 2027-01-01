@@ -1,0 +1,105 @@
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+# A published version cannot be replaced, so runs for one tag never overlap.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+# Every job can run again: "Re-run failed jobs" finishes a release that stopped halfway.
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that the tag names the version of a commit on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(cat VERSION)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG differs from VERSION $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the commit of $TAG is not on main"
+            exit 1
+          fi
+  attributions:
+    needs: tag
+    uses: ./.github/workflows/ai-attributions.yml
+  # Runs every job for a tag. Its package job uploads the archive that the jobs below publish.
+  ci:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: [attributions, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: release
+      # gh uploads to a draft and then publishes it, so a draft is what an interrupted run left.
+      # A published release is never changed, only compared.
+      - name: Create the GitHub release, or compare the existing one
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft || true)
+          if [ "$draft" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          if [ "$draft" != false ]; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes "" --latest release/*
+          fi
+          gh release download "$TAG" --dir published
+          diff -r release published
+  # Skipped until the NPM_PUBLISH variable is true. npm trusts this workflow by its file name.
+  npm:
+    needs: release
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Trusted publishing needs npm 11.5.1 or later, which the pinned Node has.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Publish the archive to npm, or compare the published one
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          archive=./release/coordination-kit-$version.tgz
+          integrity=sha512-$(openssl dgst -sha512 -binary "$archive" | base64 -w0)
+          published=$(npm view "@andornaut/coordination-kit@$version" dist.integrity || true)
+          if [ -z "$published" ]; then
+            npm publish "$archive" --access public --ignore-scripts
+          elif [ "$published" != "$integrity" ]; then
+            echo "::error::npm has other bytes for $version: $published, not $integrity"
+            exit 1
+          fi
