@@ -4,7 +4,7 @@
 // `source.subagent.thread_spawn.parent_thread_id`. Thread IDs are UUIDv7, so the creation time in
 // the ID bounds the dated directory to the UTC day and the days either side of it.
 import { closeSync, openSync, readdirSync, readSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
 
@@ -27,6 +27,21 @@ export function codexSessionsDir(env: NodeJS.ProcessEnv): string | null {
   }
   const user = env.HOME;
   return user !== undefined && isAbsolute(user) ? join(user, ".codex", "sessions") : null;
+}
+
+/** Whether Codex has the thread in its archive, a folder beside `sessions` that an unarchive moves it out of. */
+export function codexArchived(env: NodeJS.ProcessEnv, threadId: string): boolean {
+  const sessions = codexSessionsDir(env);
+  try {
+    return (
+      sessions !== null &&
+      readdirSync(join(dirname(sessions), "archived_sessions")).some((name) =>
+        name.endsWith(`-${threadId}.jsonl`),
+      )
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** The dated directories, relative to the sessions directory, that can hold `threadId`. */

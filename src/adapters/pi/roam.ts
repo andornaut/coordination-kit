@@ -34,6 +34,16 @@ export class MissingPiRoam extends RoamRefusal {
   }
 }
 
+/** The server runs the plugin of another release than this one. */
+export class OtherPlugin extends RoamRefusal {
+  constructor(server: string, version: unknown) {
+    super(
+      `The plugin of Pi Roam server ${server} is ${typeof version === "string" ? `version ${version}` : "older"}, ` +
+        `not ${workspacePackage.version}. Run ${replaceCommands(server)}`,
+    );
+  }
+}
+
 /** The most bytes in the path of a Unix socket, which the system limits. */
 const SOCKET_BYTES = process.platform === "darwin" ? 103 : 107;
 
@@ -106,23 +116,20 @@ export function roamError(server: string, error: unknown): Error {
   }
   return new Error(
     `Pi Roam server ${server} is unavailable: ${errorMessage(error)}. Run pi-roam start --pi ${server}. ` +
-      `If it lacks Coordination Kit's plugin, run ${installCommand(server)}. ` +
-      `If it has another version of it, run ${replaceCommands(server)}`,
+      `If it lacks Coordination Kit's plugin, run ${installCommand(server)}`,
     { cause: error },
   );
 }
 
-/** The REPLY of SERVER to a request with the operation OP, unless it refused. */
+/** The REPLY of SERVER to a request with the operation OP, unless it refused or has another plugin. */
 export function roamResult(server: string, op: string, reply: unknown): Record<string, unknown> {
-  if (isRecord(reply) && reply.ok === true) {
-    return reply;
+  const answer = isRecord(reply) ? reply : {};
+  // Before 0.56.0 the plugin did not give its version.
+  if (answer.version !== workspacePackage.version) {
+    throw new OtherPlugin(server, answer.version);
   }
-  const reason = isRecord(reply) ? String(reply.error) : "unexpected reply";
-  // An older plugin lacks the operation, or refuses a long request before it reads the operation.
-  const isOutdated = reason.startsWith("unknown op ") || reason === "the request is too long";
-  throw new RoamRefusal(
-    isOutdated
-      ? `The plugin of Pi Roam server ${server} is older than this version. Run ${replaceCommands(server)}`
-      : `Pi Roam server ${server} refused ${op}: ${reason}`,
-  );
+  if (answer.ok !== true) {
+    throw new RoamRefusal(`Pi Roam server ${server} refused ${op}: ${String(answer.error)}`);
+  }
+  return answer;
 }

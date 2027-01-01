@@ -206,21 +206,28 @@ liveness: `idle` and `working` are live, including an idle session whose worker 
 message starts that. `archived` is stopped, while `missing`, an unknown state or an unreadable reply is blocked.
 Stopping archives a session, and a missing session is not replaced.
 
+The plugin gives its version with every answer, and the kit refuses one of another release, because the operations
+change with the releases. `check` and `status` then report the commands that replace the plugin. Only the worker of a
+session can read the requests that wait for the user, and asking an idle session starts its worker. So `session stop` asks for
+them, just before it would end an idle session, and `status` does not.
+
 ### Stopping
 
 `session stop`, `session restart` and `session regroup` check sessions every 2 seconds without holding the
 lifecycle lock (`src/launch/sessions/idle.ts`). They check idle sessions again under the lock before acting.
 Only `session stop --all` waits for every session to be idle. Codex is idle when neither its pane nor the app
-server has an active turn. If the app server doesn't answer, the pane decides.
+server has an active turn. If the app server doesn't answer, the pane decides. The server of a Pi Roam session says
+whether it is idle.
 
-`session stop` then ends the idle sessions, for all at the same time:
+`session stop` then ends the idle sessions, for all at the same time. It archives a Pi Roam session, which the server
+refuses without `--now` when a turn began meanwhile: then the kit waits again. The other sessions have a process:
 
 1. Exit the frontend with its own keys. Pi gets SIGTERM instead, because its keys can be bound differently. With
    `--now`, interrupt a running turn first. Without it, a session whose turn begins before the exit is waited for again.
 2. After 10 seconds send SIGTERM, and after 10 more SIGKILL.
 3. Close the dead pane, and with it its window. `session restart` keeps it for the start.
 
-The process alone identifies a session to stop, and a signal goes only to one that was read again just before
+The process alone identifies such a session, and a signal goes only to one that was read again just before
 and has the same PID, start time and conversation. With `--now`, drafts, dialogs and pending questions do not delay the
 exit; the report says when a draft was lost and never quotes it.
 

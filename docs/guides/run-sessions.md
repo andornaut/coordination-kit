@@ -18,7 +18,7 @@ lists all options and results.
 | Stop the former lead after switching                             | `coordination-kit session stop ADDRESS --harness OLD`                                  |
 | Move the whole workspace to another harness                      | `coordination-kit session start --harness H --lead`, then `session stop --harness OLD` |
 | Stop one harness, such as one whose quota runs out               | `coordination-kit session stop --harness H`                                            |
-| Retire a Claude session from the Claude app                      | Archive it there; see [archived sessions](../reference/commands.md#archived-sessions)  |
+| Retire a session from its app or page                            | Archive it there; see [archived sessions](../reference/commands.md#archived-sessions)  |
 | Stop everything before a reboot                                  | `coordination-kit session stop --all`                                                  |
 | Remove a stopped session for good                                | `coordination-kit session remove ADDRESS --harness H`                                  |
 | Apply a new release, permission mode or Remote Control setting   | `coordination-kit session restart --all`, or `ADDRESS --harness H`                     |
@@ -34,11 +34,15 @@ A [one-off task](../reference/commands.md#one-off-tasks) gets a separate session
 When the agent closes the task, the session ends once idle. To end it early, stop it and run `session remove`
 with the task's address. Either way, the conversation stays in the harness. Codex and Pi Roam archive it.
 
+[Differences between the harnesses](../reference/commands.md#differences-between-the-harnesses) lists what Claude, Codex
+and Pi Roam do differently.
+
 Use [`--work`](../reference/commands.md#one-off-sessions-for-work-items) for an existing work item.
 The session ends when the item closes, the agent drops it or another session takes it.
 Vibe can't run either kind of one-off session.
 
-`session start` prints how to open the sessions. Pi Roam sessions appear on the server's page.
+`session start` prints how to open the sessions. Pi Roam sessions appear on the page of the server
+that it names.
 Other harnesses use one tmux window per agent. For example, Claude windows share the `claude` tmux session
 across single-project workspaces. A multi-project workspace uses `claude-` followed by
 [the workspace name](../reference/configuration.md#the-name-of-the-workspace).
@@ -157,7 +161,8 @@ default model, skip to step 4. Replace `SERVER` with the server name in each com
 
    `OLD_SOURCE` and `NEW_SOURCE` are the full old and new
    `git:github.com/andornaut/coordination-kit@vX.Y.Z` sources. Update each workspace's pinned kit separately;
-   the plugin runs that copy for the workspace.
+   the plugin runs that copy for the workspace. The session commands and reviews of a workspace refuse a plugin of another
+   release than its kit, and `check` reports it, so workspaces that share a server need the same release.
 
 4. Run `coordination-kit session start --harness pi-roam`.
 

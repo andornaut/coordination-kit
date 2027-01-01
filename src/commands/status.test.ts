@@ -17,6 +17,7 @@ import {
 import { CLAUDE_COORDINATOR, CLAUDE_TECH, CODEX_TECH, TEST_CONTEXT } from "../core/testFixtures.ts";
 import type { SystemPorts } from "../launch/index.ts";
 import { withWorkspaceLifecycle } from "../launch/sessions/workspaceLifecycle.ts";
+import { fakePiRoam } from "../launch/testing/piRoam.ts";
 import { workspaceLayout } from "../launch/workspace.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions } from "../registry/testRegistry.ts";
@@ -215,7 +216,7 @@ describe("status", () => {
       addresses: [],
       changing: false,
       runner: null,
-      schema: 10,
+      schema: 11,
       store: { status: "available" },
       wakes: { paused: false },
     });
@@ -393,6 +394,21 @@ describe("status", () => {
       vi.mocked(connectControl).mockReset();
       server.close();
     }
+  });
+
+  it("replaces a Pi Roam session that its server no longer has", async () => {
+    const root = buildFixture();
+    const conversation = "01900000-0000-7000-8000-0000000000f1";
+    registerSessions(loadLayout(root), [
+      { address: `${GAME}/gameplay`, conversation, harness: "pi-roam" },
+    ]);
+    const { piRoam } = fakePiRoam();
+    const { out } = await run(root, [`${GAME}/gameplay`], { ...IDLE, piRoam });
+    const kit = `node ${ENTRY} --workspace ${root} session`;
+    expect((JSON.parse(out) as Status).next).toEqual([
+      `${kit} remove ${GAME}/gameplay --harness pi-roam`,
+      `${kit} start ${GAME}/gameplay --harness pi-roam`,
+    ]);
   });
 
   it("scopes the store sections by address", async () => {

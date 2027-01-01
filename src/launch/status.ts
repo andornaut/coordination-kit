@@ -49,6 +49,8 @@ export interface Observation {
   runner: DeliveryRunner | null;
   /** What Delivery Kit says about each project, or null when it supplied no report. */
   deliveries: ProjectDelivery[] | null;
+  /** The names of the sessions whose server no longer has their conversation. */
+  lost: string[];
   /** How to open each tmux session that has a session which waits for the user. */
   open: string[];
   problems: Problem[];
@@ -96,7 +98,7 @@ async function inspectSessions(
       const regroup = readLastRegroup(stateDir, session.conversation);
       return {
         ...session,
-        group: await inspectGroup(context, session),
+        ...(await inspectGroup(context, session)),
         ...(regroup ? { regroup } : {}),
       };
     }),
@@ -156,6 +158,9 @@ export async function observeStatus(ports: Ports, request: Request): Promise<Obs
     }),
     runner: delivery.runner,
     deliveries: unanswered && delivery.partial !== true ? null : delivery.projects,
+    lost: sessions
+      .filter(({ problemCode }) => problemCode === "conversation-missing")
+      .map(({ name }) => name),
     open: [...new Set(waiting.flatMap(({ tmuxSession }) => tmuxSession ?? []))].map(attachLine),
     problems: [
       ...(failure === undefined ? [] : [problem("tmux-unavailable", failure, "tmux")]),

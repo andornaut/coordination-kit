@@ -39,6 +39,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 }));
 
 import coordinationKit from "../../../extensions/pi.ts";
+import workspacePackage from "../../../package.json" with { type: "json" };
 import { CLI, wakeService } from "../lib/adapter.ts";
 import { workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
@@ -273,6 +274,8 @@ describe("Pi extension", () => {
 });
 
 const MAX_REQUEST = 4 * 1024 * 1024;
+/** That of the plugin, which each release gives the version of the kit. */
+const VERSION = workspacePackage.version;
 
 type Converse = (
   connection: Socket,
@@ -280,6 +283,7 @@ type Converse = (
 ) => void;
 
 const PEER_NAMES = [
+  "bool",
   "BACKGROUND_CONTEXT",
   "method",
   "obj",
@@ -388,7 +392,11 @@ describe("Pi Roam socket requests", () => {
     expect(connection.replies).toEqual([]);
     connection.emit("data", "x\n");
 
-    expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
+    expect(await reply(connection)).toEqual({
+      error: "the request is too long",
+      ok: false,
+      version: VERSION,
+    });
     expect(answer).not.toHaveBeenCalled();
   });
 
@@ -402,7 +410,7 @@ describe("Pi Roam socket requests", () => {
 
     expect(answer).toHaveBeenCalledTimes(1);
     expect(answer).toHaveBeenCalledWith(line, expect.any(AbortSignal));
-    expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST });
+    expect(await reply(connection)).toEqual({ ok: true, size: MAX_REQUEST, version: VERSION });
   });
 
   it("cancels the answer when the client ends the connection", () => {
@@ -424,7 +432,11 @@ describe("Pi Roam socket requests", () => {
 
     connection.emit("data", "x".repeat(MAX_REQUEST + 1));
 
-    expect(await reply(connection)).toEqual({ error: "the request is too long", ok: false });
+    expect(await reply(connection)).toEqual({
+      error: "the request is too long",
+      ok: false,
+      version: VERSION,
+    });
     expect(answer).not.toHaveBeenCalled();
   });
 });

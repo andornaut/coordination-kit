@@ -348,7 +348,7 @@ it.each([
   expect([code, addresses().includes(address)]).toEqual([EXIT_OK, false]);
   expect(json.warnings).toEqual([
     {
-      code: "codex-thread-not-archived",
+      code: "conversation-not-archived",
       message: expect.stringMatching(/no server.*/u),
       subject: `${address} (${harness})`,
     },

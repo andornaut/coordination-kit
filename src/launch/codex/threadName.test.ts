@@ -148,7 +148,12 @@ test("groups a conversation that records the workspace root's earlier path", asy
     const group = () => groupCodexThread(open, 1000, socket, target, async () => {});
     if (accepted) {
       // eslint-disable-next-line no-await-in-loop
-      assert.deepEqual(await read(), { directory: recorded, idle: true, unloaded: false });
+      assert.deepEqual(await read(), {
+        directory: recorded,
+        idle: true,
+        unloaded: false,
+        waitsForAnswer: false,
+      });
       // eslint-disable-next-line no-await-in-loop
       assert.equal(await group(), "set");
       assert.equal(cwd, root);

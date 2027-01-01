@@ -12,7 +12,6 @@ import { isOperator, type SessionActor } from "../sessions/identity.ts";
 import {
   type Actor,
   ADDRESS,
-  type CodexQuestionInput,
   ensure,
   type Json,
   ReasonedStoreError,
@@ -47,7 +46,6 @@ export interface QuestionView {
   /** The cancellation reason. */
   readonly reason: string | null;
   readonly answer?: RecordedAnswer;
-  readonly codex?: CodexQuestionInput;
 }
 
 interface RecordedAnswer {
@@ -123,12 +121,10 @@ function parseOptions(value: Cell | undefined): QuestionOption[] | null {
 function questionView(row: Row): QuestionView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   const answer = recordedAnswer(row);
-  const thread = nullable("codex_thread");
   return {
     ...(answer === undefined ? {} : { answer }),
-    closedAt: nullable("closed_at"),
-    ...(thread === null ? {} : { codex: { thread } }),
     address: row.address as string,
+    closedAt: nullable("closed_at"),
     id: row.id as string,
     openedAt: row.opened_at as string,
     options: parseOptions(row.options),
@@ -153,7 +149,7 @@ function optionsKey(options: readonly QuestionOption[] | null): string {
 }
 
 interface OpenInput {
-  /** The opener's harness, recorded on the event; a Codex one also records its thread. */
+  /** The opener's harness, recorded on the event. */
   readonly harness?: Harness;
   readonly id?: string;
   readonly text: string;
@@ -199,7 +195,6 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
       key: `question.opened:${id}`,
       kind: "question.opened",
       payload: {
-        ...(input.harness === "codex" ? { codex: { thread: actor.conversation } } : {}),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
         address,
         id,

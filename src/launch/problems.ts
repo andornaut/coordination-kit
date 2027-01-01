@@ -18,6 +18,7 @@ export type ProblemCode =
   | "settings-not-applied"
   | "connector-invalid"
   | "tmux-unavailable"
+  | "harness-unavailable"
   | "pi-roam-unavailable"
   | "harness-not-updated"
   | "pi-roam-defaults-not-set"
@@ -41,7 +42,8 @@ export type ProblemCode =
   | "directory-not-trusted"
   | "instructions-not-sent"
   | "codex-thread-name-failed"
-  | "codex-thread-not-archived"
+  | "conversation-missing"
+  | "conversation-not-archived"
   | "codex-pane-hook-failed"
   | "wakes-not-resumed";
 

@@ -4,6 +4,7 @@ import { delimiter, dirname, join } from "node:path";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import workspacePackage from "../../package.json" with { type: "json" };
 import { scratchDirectory, writeUserConfig } from "../core/testFixtures.ts";
 import { runCli } from "../testCli.ts";
 import { workClose, workReview } from "./live.ts";
@@ -866,7 +867,11 @@ describe("work review and the review that work close needs", () => {
     };
 
     it("records the report that the server's model gives on the change", async () => {
-      const { at, seen } = await roam({ ok: true, report: CHANGES });
+      const { at, seen } = await roam({
+        ok: true,
+        report: CHANGES,
+        version: workspacePackage.version,
+      });
       const { code, err, out } = await at.review();
       expect([code, err]).toEqual([1, ""]);
       expect(out).toContain("blank-input");
@@ -882,19 +887,11 @@ describe("work review and the review that work close needs", () => {
     });
 
     it.each([
-      [
-        "an older plugin",
-        "unknown op review",
-        /older than this version.* plugin install \S+ --yes /,
-      ],
-      ["an older plugin that takes no diff", "the request is too long", /older than this version/],
-      [
-        "a model that fails",
-        "the model gave no report: stop",
-        /games refused review: the model gave/,
-      ],
-    ])("says what to do about %s", async (_what, error, reason) => {
-      const { at } = await roam({ error, ok: false });
+      ["a plugin from before its replies had a version", undefined, /is older, not .*--yes /],
+      ["the plugin of another release", "0.1.0", /is version 0\.1\.0, not .*--yes /],
+      ["a model that fails", workspacePackage.version, /games refused review: the model gave/],
+    ])("says what to do about %s", async (_what, version, reason) => {
+      const { at } = await roam({ error: "the model gave no report: stop", ok: false, version });
       const failed = await at.review();
       expect(failed).toMatchObject({ code: 3, out: "" });
       expect(failed.err).toContain("(review-failed)");

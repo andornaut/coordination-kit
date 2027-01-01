@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 
 import {
+  OtherPlugin,
   roamAnswer,
   roamCommand,
   roamError,
@@ -9,6 +10,7 @@ import {
   roamSocket,
 } from "../../adapters/pi/roam.ts";
 import { withoutCaller } from "../../adapters/shared/caller.ts";
+import { lastAct } from "../../adapters/shared/kitAct.ts";
 import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { launchSettings, type LaunchValues } from "../../core/configuration/launch.ts";
 import { workspaceNameAt } from "../../core/configuration/layout.ts";
@@ -21,6 +23,7 @@ import { type Problem, problem } from "../problems.ts";
 import { sessionEntry } from "../sessionList.ts";
 import { harnessMode, isStopped } from "../sessions/plan.ts";
 import type { Env, Ports, RoamRequest, Session, SessionSettings, SystemPorts } from "../types.ts";
+import { workspaceLayout } from "../workspace.ts";
 import { readWorkspaceSettings } from "../workspaceSettings.ts";
 
 const START_MS = 60_000;
@@ -113,12 +116,32 @@ export function placePiRoam(
   return warnings.length ? warnings.join(". ") : undefined;
 }
 
-/** The sessions ENTRIES as their server reports them. An archived one is stopped. */
+/** A problem when the server runs the plugin of another version. One that does not answer says nothing. */
+export function pluginProblems(
+  ports: SystemPorts,
+  settings: Pick<SessionSettings, "pi-roam">,
+): Problem[] {
+  try {
+    piRoam(ports, settings, { op: "list", sessions: [] }, MOVE_MS);
+  } catch (error) {
+    if (error instanceof OtherPlugin) {
+      return [problem("pi-roam-unavailable", error.message, settings["pi-roam"].server)];
+    }
+  }
+  return [];
+}
+
+/**
+ * The sessions ENTRIES of the workspace at ROOT as their server reports them. An archived one is stopped.
+ * Without the server so is one that `session stop` ended, because only the server can bring it back.
+ */
 export function observePiRoam(
   ports: SystemPorts,
   settings: SessionSettings,
+  root: string,
   entries: SessionEntry[],
 ): Session[] {
+  const { server } = settings["pi-roam"];
   const sessions = entries.map(({ address, conversation, cwd, lead, name, title }) => ({
     name,
     title,
@@ -128,6 +151,7 @@ export function observePiRoam(
     conversation,
     cwd,
     mode: harnessMode(settings, "pi-roam"),
+    server,
   }));
   let found: unknown;
   try {
@@ -138,16 +162,22 @@ export function observePiRoam(
     }
   } catch (error) {
     const reason = errorMessage(error);
-    const [first] = sessions;
+    const { stateDir } = workspaceLayout({ root });
+    const isEnded = (session: Session) => lastAct(stateDir, session)?.act === "stopped";
+    const first = sessions.find((session) => !isEnded(session));
     // They share the server, so one of them says what to do.
     const cause = (session: Session): string =>
       session === first ? reason : `The cause is that of ${sessionLabel(first!)}`;
-    return sessions.map((session) => ({
-      ...session,
-      state: "blocked",
-      problemCode: "pi-roam-unavailable",
-      reason: `The session's state is unknown. ${cause(session)}`,
-    }));
+    return sessions.map((session) =>
+      isEnded(session)
+        ? { ...session, state: "dead" }
+        : {
+            ...session,
+            state: "blocked",
+            problemCode: "pi-roam-unavailable",
+            reason: `The session's state is unknown. ${cause(session)}`,
+          },
+    );
   }
   const rows = found as Record<string, unknown>[];
   return sessions.map((session): Session => {
@@ -169,8 +199,9 @@ export function observePiRoam(
         return {
           ...session,
           state: "blocked",
+          problemCode: "conversation-missing",
           reason:
-            `Pi Roam server ${settings["pi-roam"].server} has no session ${session.conversation}. If the session is ` +
+            `Pi Roam server ${server} has no session ${session.conversation}. If the session is ` +
             "on another server, name that one in launch.harnesses.pi-roam.server. If it was deleted, run " +
             `session remove ${sessionArgs(session)}, then session start to create another session`,
         };
@@ -199,14 +230,14 @@ export function archivePiRoam(
     throw new Error("Unexpected reply of the Pi Roam server");
   }
   if (row.state !== "archived" && row.state !== "missing") {
-    piRoam(ports, settings, { op: "archive", session: conversation });
+    piRoam(ports, settings, { op: "archive", session: conversation, now: true });
   }
 }
 
 /** Whether the Pi Roam server of ROOT says that the session NAME runs, null when it does not say. */
 export function piRoamRuns(ports: Ports, root: string, name: string): boolean | null {
   const entry = sessionEntry(ports.coordination.sessionList(), name);
-  const [session] = observePiRoam(ports, readWorkspaceSettings(root), [entry]);
+  const [session] = observePiRoam(ports, readWorkspaceSettings(root), root, [entry]);
   return session === undefined || session.state === "blocked" ? null : !isStopped(session);
 }
 

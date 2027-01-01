@@ -1,3 +1,4 @@
+import workspacePackage from "../../../package.json" with { type: "json" };
 import { MissingPiRoam } from "../../adapters/pi/roam.ts";
 import type { RoamRequest } from "../types.ts";
 
@@ -12,10 +13,15 @@ export function fakePiRoam() {
     refusal: undefined as string | undefined,
     /** Whether the server has the project of the workspace. */
     found: true,
-    sessions: new Map<string, { name: string; folder: string; state: string }>(),
+    /** That of its plugin; undefined as before 0.56.0. */
+    version: workspacePackage.version as string | undefined,
+    sessions: new Map<string, { name: string; folder: string; state: string; asks?: boolean }>(),
+    /** Called before each request. */
+    before: undefined as ((request: RoamRequest) => void) | undefined,
   };
-  const piRoam = (_server: string, request: RoamRequest): unknown => {
+  const answer = (request: RoamRequest): object => {
     roam.asked.push(request);
+    roam.before?.(request);
     if (roam.failure !== undefined) {
       throw roam.failure === "missing" ? new MissingPiRoam() : new Error(roam.failure);
     }
@@ -39,14 +45,28 @@ export function fakePiRoam() {
     if (!session) {
       return { ok: false, error: "no such session" };
     }
+    if (request.op === "asks") {
+      return ok({ asks: session.asks === true });
+    }
     if (request.op === "name") {
       session.name = request.name;
     } else if (request.op === "move") {
       session.folder = request.folder;
+    } else if (request.op === "restore") {
+      session.state = "idle";
     } else {
-      session.state = request.op === "archive" ? "archived" : "idle";
+      const interrupted = session.state === "working";
+      if (!request.now && interrupted) {
+        return ok({ archived: false });
+      }
+      session.state = "archived";
+      return ok({ archived: true, interrupted });
     }
     return ok({});
   };
+  const piRoam = (_server: string, request: RoamRequest): unknown => ({
+    ...answer(request),
+    version: roam.version,
+  });
   return { piRoam, roam };
 }

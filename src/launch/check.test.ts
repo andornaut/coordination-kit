@@ -7,6 +7,7 @@ import { test, type TestContext } from "vitest";
 import { validateConfig } from "../core/configuration/config.ts";
 import { checkSessions } from "./check.ts";
 import { installKit } from "./testing/installedKit.ts";
+import { fakePiRoam } from "./testing/piRoam.ts";
 import { codes, emptyRoot } from "./testing/workspace.ts";
 import type { Ports } from "./types.ts";
 
@@ -16,7 +17,9 @@ function workspace(t: TestContext) {
   const calls: string[][] = [];
   const bin = join(root, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "tmux"), "", { mode: 0o755 });
+  for (const name of ["claude", "codex", "pi-roam", "tmux"]) {
+    writeFileSync(join(bin, name), "", { mode: 0o755 });
+  }
   const delivery = { problems: [] as unknown[], warnings: [] as unknown[] };
   const ports: Omit<Ports, "coordination"> = {
     dk: (args) => {
@@ -125,7 +128,7 @@ test("a Claude session that moves needs readable settings in its working directo
   ]);
 });
 
-test("a missing tmux is a warning when a session or a setting needs it", (t) => {
+test("a missing tmux or harness is a warning when a session or a setting needs it", (t) => {
   const { bin, roles, run } = workspace(t);
   const session = (harness: string) => ({
     ...roles,
@@ -138,6 +141,34 @@ test("a missing tmux is a warning when a session or a setting needs it", (t) => 
   assert.deepEqual(found({ harnesses: { codex: { model: "m" } } }), ["tmux-unavailable"]);
   assert.deepEqual(found({}, session("pi-roam")), []);
   assert.deepEqual(found(), []);
+  rmSync(join(bin, "pi-roam"));
+  assert.deepEqual(found({}, session("pi-roam")), ["harness-unavailable"]);
+  assert.deepEqual(found({ harnesses: { vibe: {} } }), ["tmux-unavailable", "harness-unavailable"]);
+});
+
+test("the plugin of another release on the Pi Roam server is a problem, and a server that is down none", (t) => {
+  const { ports, run } = workspace(t);
+  const { piRoam, roam } = fakePiRoam();
+  ports.piRoam = piRoam;
+  const problems = () => run({ harnesses: { "pi-roam": { server: "games" } } }).problems;
+  assert.deepEqual(problems(), []);
+  for (const [version, said] of [
+    ["0.1.0", "version 0.1.0"],
+    [undefined, "older"],
+  ] as const) {
+    roam.version = version;
+    const [found, ...others] = problems();
+    assert.deepEqual([found!.code, found!.subject, others], ["pi-roam-unavailable", "games", []]);
+    assert.match(
+      found!.message,
+      new RegExp(
+        `games is ${said}, not \\S+\\. Run pi-roam plugin sources --pi games to see its source, ` +
+          "pi-roam plugin remove SOURCE --pi games and then pi-roam plugin install \\S+ --yes --pi games$",
+      ),
+    );
+  }
+  roam.failure = "its socket does not answer: ENOENT";
+  assert.deepEqual(problems(), []);
 });
 
 test("an installed Delivery Kit that does not fit is a problem also without delivery", (t) => {

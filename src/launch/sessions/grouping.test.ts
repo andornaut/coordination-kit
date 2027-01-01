@@ -625,8 +625,8 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   let idle = false;
   const writes: string[] = [];
   ports.codexThreadGroup = async () => ({ directory, idle });
-  recordEarlierRoot(root, "/first");
-  recordEarlierRoot(root, "/second");
+  recordEarlierRoot(root, "/first", "earlier-roots");
+  recordEarlierRoot(root, "/second", "project-roots");
   ports.codexThreadGrouping = async (_socket, target, verify) => {
     assert.deepEqual(target.earlierRoots, ["/first", "/second"]);
     verify();
@@ -734,6 +734,17 @@ test("regroup sets a Codex directory, skips a busy thread and reports Vibe as un
   // Its commands run under the app server, so only the thread ID identifies the caller.
   directory = codex.cwd;
   ports.env = { ...ports.env, CODEX_THREAD_ID: conversation(0) };
+  assert.equal((await run(regroup, "--name", "codex")).report.sessions[0].action, "scheduled");
+  // A subagent has a thread of its own, whose rollout names the one that spawned it.
+  const child = "01900000-0000-7000-8000-0000000000a1";
+  const day = join(ports.env!.HOME!, ".codex/sessions/2024/06/10");
+  mkdirSync(day, { recursive: true });
+  const source = { subagent: { thread_spawn: { parent_thread_id: conversation(0) } } };
+  writeFileSync(
+    join(day, `rollout-2024-06-10T02-35-18-${child}.jsonl`),
+    JSON.stringify({ payload: { id: child, source }, type: "session_meta" }),
+  );
+  ports.env = { ...ports.env, CODEX_THREAD_ID: child };
   assert.equal((await run(regroup, "--name", "codex")).report.sessions[0].action, "scheduled");
 });
 

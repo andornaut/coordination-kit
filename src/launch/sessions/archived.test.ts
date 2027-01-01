@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
@@ -44,6 +45,33 @@ test("stopping an archived lead passes the lead to the live session of its role"
     [["ada", "codex"]],
   );
   assert.deepEqual(leads(), ["ada-2", "ops"]);
+});
+
+test("a stop passes the lead also from an archived Codex or Pi Roam session", async (t) => {
+  for (const harness of ["codex", "pi-roam"]) {
+    const { roam, root, run, state } = workspace(t, (dir) => [
+      role("ada", { cwd: join(dir, "ada") }),
+    ]);
+    const leads = () => state.roles[0]!.sessions.map((session) => session.harness)[0];
+    for (const each of [harness, "claude"]) {
+      // eslint-disable-next-line no-await-in-loop -- the first session leads
+      const { code, report } = await run(start, "ada", "--harness", each);
+      assert.equal(code, 0, JSON.stringify(report.problems));
+    }
+    assert.equal(leads(), harness);
+    if (harness === "codex") {
+      const archive = join(root, "home/.codex/archived_sessions");
+      mkdirSync(archive, { recursive: true });
+      const { conversation } = state.roles[0]!.sessions[0]!;
+      writeFileSync(join(archive, `rollout-2026-12-25T10-00-00-${conversation}.jsonl`), "");
+    } else {
+      [...roam.sessions.values()][0]!.state = "archived";
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const { code, report } = await run(stop, "ada", "--harness", harness);
+    assert.equal(code, 0, JSON.stringify(report.problems));
+    assert.equal(leads(), "claude", harness);
+  }
 });
 
 test("stopping a lead that is not archived, or without a live successor, keeps it", async (t) => {

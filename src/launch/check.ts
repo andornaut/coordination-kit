@@ -1,5 +1,5 @@
-// The part of `check` that concerns sessions and delivery. It reads files only: no process, pane or
-// store.
+// The part of `check` that concerns sessions and delivery. Besides files it asks Delivery Kit and the Pi
+// Roam server.
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import { claudeLaunchProblems } from "./claude/launch.ts";
 import type { RoleEntry, SessionEntry } from "./coordination.ts";
 import { deliveryCheck, deliverySources, notifyProblems } from "./delivery/deliveryRunner.ts";
 import { deliveryKitProblem } from "./delivery/installedKits.ts";
+import { pluginProblems } from "./pi/roam.ts";
 import { type Problem, problem } from "./problems.ts";
 import type { Env, SystemPorts } from "./types.ts";
 import { workspaceSettings } from "./workspaceSettings.ts";
@@ -32,9 +33,9 @@ const hasCommand = ({ PATH = "" }: Env, name: string): boolean =>
     }
   });
 
-/** A warning when HARNESSES, those of the sessions and settings, need a tmux that is not there. */
-const tmuxWarnings = (env: Env, harnesses: string[]): Problem[] =>
-  harnesses.every((harness) => harness === "pi-roam") || hasCommand(env, "tmux")
+/** A warning for each command that HARNESSES, those of the sessions and settings, need and that is not there. */
+const commandWarnings = (env: Env, harnesses: ReadonlySet<string>): Problem[] => [
+  ...([...harnesses].every((harness) => harness === "pi-roam") || hasCommand(env, "tmux")
     ? []
     : [
         problem(
@@ -42,27 +43,40 @@ const tmuxWarnings = (env: Env, harnesses: string[]): Problem[] =>
           "tmux is not on the PATH, and session start runs every harness but Pi Roam in it: install tmux",
           "tmux",
         ),
-      ];
+      ]),
+  // The command of each harness has its name.
+  ...[...harnesses]
+    .filter((harness) => !hasCommand(env, harness))
+    .map((harness) =>
+      problem(
+        "harness-unavailable",
+        `${harness} is not on the PATH, and session start runs its sessions with it: install it`,
+        harness,
+      ),
+    ),
+];
 
 /**
  * The problems and warnings of session launch and configured delivery: what the Claude sessions need,
  * the notify addresses, Delivery Kit's version and its own `check`.
  */
 export function checkSessions(
-  ports: Pick<SystemPorts, "dk" | "env">,
+  ports: Pick<SystemPorts, "dk" | "env" | "piRoam">,
   sessionList: CheckedWorkspace,
   config: WorkspaceConfig,
 ): { problems: Problem[]; warnings: Problem[] } {
   const { root, sessions } = sessionList;
   const settings = workspaceSettings(root, config);
   const env = ports.env ?? process.env;
-  const warnings = tmuxWarnings(env, [
+  const harnesses = new Set([
     ...Object.values(sessions).map(({ harness }) => harness),
     ...Object.keys(config.launch.harnesses ?? {}),
   ]);
+  const warnings = commandWarnings(env, harnesses);
   const problems = [
     ...claudeLaunchProblems(settings, root, Object.values(sessions), env),
     ...notifyProblems(sessionList, settings.deliveryNotify),
+    ...(harnesses.has("pi-roam") ? pluginProblems(ports, settings) : []),
   ];
   const kit = deliveryKitProblem(root);
   const isConfigured = deliverySources(root, sessionList, settings).length > 0;

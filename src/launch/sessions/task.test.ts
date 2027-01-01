@@ -182,7 +182,7 @@ test("a conversation that cannot be archived is a warning, and its session is re
   const { code, report } = await run(stop, "ada/task-1");
   assert.deepEqual([code, report.problems, report.sessions[0].removed], [0, [], true]);
   assert.deepEqual(addresses(), ["ada", "game/art"]);
-  assert.deepEqual(codes({ problems: report.warnings }), ["codex-thread-not-archived"]);
+  assert.deepEqual(codes({ problems: report.warnings }), ["conversation-not-archived"]);
   assert.match(
     report.warnings[0].message,
     new RegExp(`exited 1\\. Run codex archive ${conversation}$`),

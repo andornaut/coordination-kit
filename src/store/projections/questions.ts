@@ -2,7 +2,7 @@
 // events, which project nothing.
 import { payloadText as text } from "../eventCodec.ts";
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
-import { type CodexQuestionInput, ensure, type Projection, type StoredEvent } from "../types.ts";
+import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
@@ -11,7 +11,6 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   index.put("questions", [id], {
     address: text(p, "address"),
     closed_at: null,
-    codex_thread: (p.codex as CodexQuestionInput | undefined)?.thread ?? null,
     id,
     opened_at: event.at,
     opened_seq: event.seq,

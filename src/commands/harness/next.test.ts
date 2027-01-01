@@ -282,16 +282,19 @@ describe("wake next", () => {
       expect(act()).toBe("started");
     });
 
-    it("gives what waits to the role's running session once an archive ended the connection", async () => {
-      const { layout, pi, send } = await setup();
-      const roamClient = client(layout, FIRST, { harness: "pi-roam" });
+    it("gives what waits, and the lead, to the role's running session after an archive", async () => {
+      const { layout, pi, record, roam, send } = await setup();
+      const stop = vi.fn();
+      const roamClient = client(layout, FIRST, { harness: "pi-roam", ports: { stop } });
       await roamClient.run("open");
       const piClient = client(layout, SECOND, { harness: "pi" });
       expect(await piClient.seqs("open")).toEqual([]);
       send();
       expect(await piClient.seqs()).toEqual([]);
       expect(readWakeFile(wakeFilePath(layout, pi.name))).toBe("absent");
+      record("started");
       await roamClient.run("close");
+      expect(stop).toHaveBeenCalledExactlyOnceWith(roam.name);
       expect(await piClient.seqs()).toHaveLength(1);
     });
   });

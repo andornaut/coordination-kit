@@ -19,7 +19,7 @@ export interface StatusSession extends SessionFacts {
   readonly reason?: string;
   readonly pane?: string;
   readonly waitsForAnswer?: boolean;
-  /** The user archived it in the Claude app or in Pi Roam, so only a start that names its address brings it back. */
+  /** The user archived it in the Claude app, Codex or Pi Roam, so only a start of its address restores it. */
   readonly archived?: true;
 }
 

@@ -159,11 +159,6 @@ export interface WorkItem {
   readonly id: string;
 }
 
-/** The Codex thread of a Codex session's question. */
-export interface CodexQuestionInput {
-  readonly thread: string;
-}
-
 /** Safe links to an exact blocker, or the wake event carrying unresolved evidence. */
 export interface WakeBlocker {
   readonly kind: "question" | "registry" | "wake";

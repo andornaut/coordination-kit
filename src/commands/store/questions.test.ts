@@ -93,7 +93,6 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       question: {
-        codex: { thread: ART },
         address: ART_ADDRESS,
         state: "pending",
       },
@@ -157,7 +156,7 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({
       duplicate: false,
       question: { address: TECH_ADDRESS, id: "q-archies-dog-walks-tech-1", state: "pending" },
-      schema: 3,
+      schema: 4,
     });
     const id = "q-archies-dog-walks-tech-1";
     const refusals = await Promise.all([
@@ -198,7 +197,6 @@ describe("question commands", () => {
     );
     expect(opened.json).toMatchObject({
       question: {
-        codex: { thread: ART },
         options: [{ label: "Warm" }, { label: "Cool" }],
         text,
       },

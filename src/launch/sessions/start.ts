@@ -151,7 +151,8 @@ async function startSession(
   }
   const { action, busy, group, hookReason, launchCwd, startupMessage, work } = session;
   const state = String(session.state);
-  const created = create && action === "started";
+  // Codex has the conversation of a new session before its launch.
+  const created = (create || fresh) && action === "started";
   return {
     ...label,
     created,
@@ -159,6 +160,7 @@ async function startSession(
     ...(action ? { action: created ? "created" : action } : {}),
     ...(session.pane ? { pane: session.pane } : {}),
     ...(session.tmuxSession ? { tmuxSession: session.tmuxSession } : {}),
+    ...(session.server ? { server: session.server } : {}),
     ...(state !== "live" && session.reason ? { reason: session.reason } : {}),
     ...(launchCwd ? { launchCwd } : {}),
     ...(startupMessage ? { startupMessage } : {}),
@@ -210,7 +212,7 @@ async function addSession(
       return await join();
     } catch (error) {
       // A session outside every role would stay in Pi Roam.
-      ask({ op: "archive", session: conversation });
+      ask({ op: "archive", session: conversation, now: true });
       throw error;
     }
   }

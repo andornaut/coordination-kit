@@ -19,6 +19,7 @@ import {
   writeFixtureJson,
   writeUserConfig,
 } from "../core/testFixtures.ts";
+import { earlierRoots } from "../launch/sessions/grouping.ts";
 import { readRegistry } from "../registry/store.ts";
 import { registerSessions, type SessionInput } from "../registry/testRegistry.ts";
 import { moveFile } from "../store/moves.ts";
@@ -279,6 +280,9 @@ describe("moving projects", () => {
       expect(store.index.get("messages", [ids.unread])).toMatchObject({ created_at: sentAt });
     });
     await expectMoved(old, hub, ids);
+    // Codex keeps the conversations of the project under the old root, which is no earlier root of this one.
+    expect(earlierRoots(join(hub, ".coordination-kit", "launch"))).toEqual([old]);
+    expect(await ok(at(hub)("session", "list"))).toMatchObject({ earlierRoots: [] });
 
     // The old workspace has nothing open of the project, but its history and what it sent.
     expect(await ok(at(old)("question", "list", "--state", "cancelled"))).toMatchObject({

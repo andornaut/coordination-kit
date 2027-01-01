@@ -217,7 +217,7 @@ export function observeSessions(
   }
   const inServer = (name: string) => sessionList.sessions[name]?.harness === "pi-roam";
   const entries = names.filter(inServer).map((name) => sessionEntry(sessionList, name));
-  const served = entries.length ? observePiRoam(ports, settings, entries) : [];
+  const served = entries.length ? observePiRoam(ports, settings, sessionList.root, entries) : [];
   if (served.length === names.length) {
     return served;
   }

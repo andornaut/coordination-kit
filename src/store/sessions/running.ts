@@ -1,14 +1,14 @@
 // Whether a session runs: the process that holds its connection to the wake service lives (Claude, Pi
 // and Pi Roam), the Codex control socket lists its thread as loaded (Codex), or a process that opened
 // its conversation lives (Vibe). A Claude session that never connected runs while its conversation
-// exists, and one that the user archived in the Claude app counts as stopped, although its process goes
-// on until it is stopped.
+// exists. One that the user archived in the Claude app or in Codex counts as stopped, although its process
+// goes on until it is stopped.
 // A Codex or Pi Roam session that `session stop` ended counts as stopped until it starts or joins again.
 import { accessSync, constants, statSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { claudeArchived } from "../../adapters/claude/archive.ts";
+import { userArchived } from "../../adapters/archive.ts";
 import { claudeProjectsDir, transcriptPath } from "../../adapters/claude/lineage.ts";
 import { loadedThreads } from "../../adapters/codex/rebind.ts";
 import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
@@ -91,9 +91,6 @@ export function offerTarget(
 }
 
 function claudeRunning(context: RunningContext, session: SessionRecord): RunState {
-  if (claudeArchived(context.env, context.layout.varDir, session.conversation)) {
-    return false;
-  }
   const state = connectionLive(context.layout, session.name);
   if (state !== false || readConnection(context.layout, session.name) !== "absent") {
     return state;
@@ -165,7 +162,11 @@ export async function sessionStates(
   }
   return new Map(
     sessions.map((session): [string, RunState] => {
-      if (stoppedByKit(context, session)) {
+      if (
+        stoppedByKit(context, session) ||
+        // That of a Pi Roam session ends its connection.
+        userArchived(context.env, layout.varDir, session, false)
+      ) {
         return [session.name, false];
       }
       switch (session.harness) {

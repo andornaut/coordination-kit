@@ -453,7 +453,7 @@ coordination-kit check [PROJECT...]
 ```
 
 Read-only validation of every configured project, or of the projects named. Without `PROJECT` it also checks what
-[sessions need](#problems-of-sessions) to launch, and when
+[sessions need](#problems-of-sessions) to launch, with the release of the plugin on a Pi Roam server that runs, and when
 [delivery is configured](../guides/delivery.md) runs Delivery Kit's check and lists its findings. For each project it checks work-file
 front matter in the working tree. Run from a linked worktree of a project's checkout, it reads that
 worktree's work files for each project in the checkout; every other project, and every project from anywhere
@@ -815,7 +815,7 @@ and what to do next. It queries GitHub only for required pull requests. A launch
 answer within five seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
-status to the user. The JSON of the report is schema 10:
+status to the user. The JSON of the report is schema 11:
 
 ```text
 addresses         the addresses given
@@ -864,9 +864,10 @@ instructions      the command that prints how to report this
 - `group` is `{state: verified | unverified | none | unsupported, directory, reason?}`, the
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`
   the last [regroup](#session-regroup) of its conversation.
-- `waitsForAnswer` is true for a live Claude session that shows a question to the user. A stopped session with
+- `waitsForAnswer` is true for a live Claude session that shows a question to the user, and for a Codex one that waits
+  for an answer or an approval. Pi Roam shows that only on the server's page. A stopped session with
   a `pane` crashed or was exited and left one behind. Its next start uses it again, and `session stop` closes it.
-- `archived` is true for a session that the user [archived](#archived-sessions) in the Claude app or in Pi Roam. `next` names no
+- `archived` is true for a session that the user [archived](#archived-sessions) in the Claude app, Codex or Pi Roam. `next` names no
   start of it.
 
 `status` exits 0 when it read every source, whatever it found, and 1 with `complete: false` when it could not.
@@ -875,7 +876,8 @@ Each unreadable source is a problem whose code ends in `-unavailable`. Without a
 and without a Codex server its sessions get a warning.
 
 A session whose harness does not have its conversation gets the warning `conversation-missing`, as before its
-first launch, unless it runs: Claude saves a conversation only at its first turn. One whose Claude or Codex conversation could not be read gets `conversation-unknown`.
+first launch, unless it runs: Claude saves a conversation only at its first turn. A Codex or Pi Roam session without its conversation cannot start, so `next` has the commands that
+replace it. One whose Claude or Codex conversation could not be read gets `conversation-unknown`.
 A broken [connection file](messages.md#connection-file) is `connection-invalid`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
 and `wake-service-incompatible` report [wake service problems](service.md#compatibility) for Claude, Pi and Pi Roam.
@@ -984,7 +986,7 @@ may name itself or a [one-off session](#one-off-tasks); naming another needs the
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
 
 The removal of a [one-off session](#one-off-tasks) also archives its conversation in Codex or Pi Roam. When that fails, the session
-is still removed, and `warnings`, `[{code, message, subject}]` and in text on stderr, has `codex-thread-not-archived`. The conversation
+is still removed, and `warnings`, `[{code, message, subject}]` and in text on stderr, has `conversation-not-archived`. The conversation
 stays unarchived when the session removes itself, because its turn still runs, and when a session of a role is removed.
 
 ### session list
@@ -1008,7 +1010,8 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
                       frontend}]}]}
 ```
 
-- `earlierRoots` lists the folders that the workspace [moved away from](#workspace-move). One that is a workspace again is
+- `earlierRoots` lists the folders that the workspace [moved away from](#workspace-move), not those that only a project
+  came from. One that is a workspace again is
   left out, except the old folder of a move that is unfinished.
 - `role` is null for a project's only role. `base` is the title of its sessions. `sessions` has
   the lead first; it is empty for a role without sessions.
@@ -1070,7 +1073,8 @@ They act on each idle session as soon as possible. `stop --all` waits until all 
 waits only to correct a Claude or Codex group.
 
 A session is busy during a turn or a command you typed after `!`, in copy mode or while it has a
-[pending question](#questions). These conditions also count as busy when the kit can detect them.
+[pending question](#questions). A Pi Roam session is also busy while a request of its tools waits for you, because an
+archive would close that. These conditions also count as busy when the kit can detect them.
 
 - A dialog in Claude, Codex or Pi. The kit can't detect Vibe dialogs.
 - An unsent draft in Claude, Codex or Pi. Drafts in other frontends of the same Codex conversation are invisible.
@@ -1091,6 +1095,23 @@ When `stop`, `restart` or `regroup` selects the session that runs the command, i
 detached process in the tmux server does that one, by the same rule. Its `state`, or for `regroup` its `action`, is `scheduled`,
 `detachedOutput` names the file with the output, and [`status`](#status) shows the outcome.
 
+### Differences between the harnesses
+
+Claude, Codex and Pi Roam sessions have the same commands and reports. These differences stay:
+
+| Subject                                           | Claude                               | Codex                                                     | Pi Roam                      | Reason                                                                               |
+| ------------------------------------------------- | ------------------------------------ | --------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------ |
+| Where a session runs                              | tmux                                 | tmux, with its turns in the app server                    | The server                   | Pi Roam has no terminal interface for a session                                      |
+| What `session stop` does                          | Ends the process                     | Ends the process, and with `--now` the turn in the server | Archives the session         | Only an archive ends the worker and the wakes of a Pi Roam session                   |
+| When the lead of an archived session passes       | At its next wake or within 5 minutes | At the next `session stop` of it                          | At once                      | Codex does not tell the kit of an archive                                            |
+| A start of an archived session                    | Resumes it                           | Codex asks in the window whether to unarchive it          | Restores it                  | Codex leaves that to the user                                                        |
+| `waitsForAnswer` in `status`                      | Yes                                  | Yes                                                       | No, but `session stop` waits | Only the worker of a Pi Roam session can read its requests, and `status` starts none |
+| [Group](../design/architecture.md#session-groups) | Corrected by `start` and `regroup`   | Corrected by `start` and `regroup`                        | Left as it is                | The user arranges the sessions on the server's page                                  |
+| Update before a start                             | Yes                                  | Yes                                                       | No                           | An update restarts the server, with the sessions of every workspace                  |
+| Configured effort of an existing session          | Applied                              | Left as it is                                             | Left as it is                | The others keep the effort in the conversation, where the user can change it         |
+| Directory trust                                   | Asked                                | Asked                                                     | Not asked                    | Pi Roam has no such question                                                         |
+| One-off session that ended                        | Stays in the list                    | Archived                                                  | Archived                     | The kit knows no command of Claude that archives one                                 |
+
 ### Archived sessions
 
 Archiving or ending a session in the Claude app only disconnects Remote Control, which Claude records in the transcript.
@@ -1099,7 +1120,7 @@ items are free. The [wake service](service.md) sees the archive at the next wake
 detached [`session stop`](#session-stop) end the process once it is idle, which keeps the conversation. A session that
 is no longer archived by then keeps running, and keeps its lead.
 
-The stop of an archived session makes the first other live session of the role the lead when the archived one led, and
+The stop of an archived session, of any harness, makes the first other live session of the role the lead when the archived one led, and
 adds the `leads` of [`session lead`](#session-lead). Without another live session the lead stays, the messages wait and
 a send reports `session-not-running`.
 
@@ -1107,8 +1128,11 @@ A launch by the kit after the archive, a reconnected Remote Control or a prompt 
 state. `session start ADDRESS --harness claude` brings the session back. When its process still runs, the start ends it
 first, or is blocked while it is busy: [`session restart`](#session-restart) waits until it is idle.
 
+A conversation that the user archives in Codex counts as stopped too, also while its window is open, until the user
+unarchives it. The kit reads that from Codex's `archived_sessions` folder. `session start ADDRESS --harness codex` opens it, and Codex asks there whether to unarchive it. `session stop` of it ends its process.
+
 A Pi Roam session that the user archives there is stopped too, and `session start ADDRESS --harness pi-roam` restores
-it. `session stop` also archives a Pi Roam session. The kit records which of the two it was, so a start of
+it. When it led its role, a detached `session stop` passes the lead. `session stop` also archives a Pi Roam session. The kit records which of the two it was, so a start of
 all sessions restores only those that it stopped itself. A start also moves a session whose folder is outside the
 workspace, as after a rename of the workspace's folder, to the role's folder from its next turn. An archive of a session that the kit has not started since 0.45.0 counts
 as its own stop.
@@ -1129,7 +1153,7 @@ Starts the [selected](#selection) sessions that do not run, which resumes their 
 when the addresses have no session. With `--harness` it creates one at each address that has none on that harness.
 Running sessions stay as they are, so it is also the command after a reboot or a crash. An
 [archived](#archived-sessions) session starts only when `ADDRESS` names it. The harnesses of the sessions that it
-launches are [updated](configuration.md#user-configuration) first.
+launches, except Pi Roam, are [updated](configuration.md#user-configuration) first.
 
 With `--lead` each of those sessions that is live then becomes the lead of its role, as [`session lead`](#session-lead)
 does, and the report adds the same `leads`. A role whose session is not live keeps its lead, which is the problem
@@ -1156,14 +1180,14 @@ workspace [manages it](../guides/delivery.md). It resumes paused wakes once ever
 and gives each launched session its [startup instructions](../design/architecture.md#startup-instructions).
 
 The report adds `runner`, `{action: kept | started | blocked, pid?, reason?}` or null when it was left alone, and
-`wakes`, `{paused, resumed, reason?}`. Under "Next" the text says how to open the tmux sessions.
+`wakes`, `{paused, resumed, reason?}`. Under "Next" the text says how to open the tmux sessions, and names the Pi Roam server, which a session has as `server`.
 
-| `action`    | Meaning                                                                                                                      |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `created`   | The launch began a new Claude, Pi, Pi Roam or Vibe conversation                                                              |
-| `started`   | The launch resumed the conversation. A new Codex session is `started` too, because its conversation exists before the launch |
-| `kept`      | The session ran already                                                                                                      |
-| `continued` | A Claude session that an earlier start left outside its working directory went on from there                                 |
+| `action`    | Meaning                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `created`   | The start made the conversation                                                              |
+| `started`   | The start resumed the conversation                                                           |
+| `kept`      | The session ran already                                                                      |
+| `continued` | A Claude session that an earlier start left outside its working directory went on from there |
 
 `--trust PATH` says that the user agreed that the harnesses of the selected sessions trust exactly this
 directory, with any skills and plugins in it. One below a [trusted parent](configuration.md#user-configuration)
@@ -1252,9 +1276,9 @@ coordination-kit session stop --all [--now]
 ```
 
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
-turn. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
+turn. Without it, a session whose turn begins just before the end is waited for again. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
 [one-off session](#one-off-tasks) is removed once its task is closed or its item is no longer its own, also when it had
-stopped already. Its conversation is then archived in Codex, where you can unarchive and resume it.
+stopped already. Its conversation is then archived in Codex or Pi Roam, where you can unarchive and resume it.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
@@ -1272,7 +1296,8 @@ when you interrupt the command, until the next `session start`.
 | `paneClosed`  | `true` when the pane that the session left was closed                                                               |
 | `removed`     | `true` when the session was removed, because its one-off task or work item is finished                              |
 
-A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
+A Pi Roam session that cannot be asked because the server does not answer is `blocked`, unless `session stop` ended it
+before. A session with several processes, or with one that cannot be read, is `blocked` and gets no key and no signal.
 `runner` has the `action` `stopped`, `already-stopped` or `blocked`, and `runner` and `wakes` are null without
 `--all`.
 
@@ -1300,7 +1325,7 @@ coordination-kit session regroup --all
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups) in the Claude or Codex app,
-without a launch or a stop, each once it is [idle](#run-sessions). It exits 1 when a session is `skipped` or `failed`, or its startup instructions were not sent.
+without a launch or a stop, and does nothing for the other harnesses, each once it is [idle](#run-sessions). It exits 1 when a session is `skipped` or `failed`, or its startup instructions were not sent.
 
 | `action`    | Meaning                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
@@ -1355,44 +1380,46 @@ verified ID, or empty. Hide it for a dead pane with `#{?pane_dead,,#{@codex-thre
 The commands above, `check` and `status` report these codes, each with the session, address, project or file to
 fix as `subject`:
 
-| Code                                               | Meaning                                                                                                                                                                                             |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`. |
-| `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                         |
-| `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                       |
-| `codex-thread-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex or Pi Roam was removed, but its conversation was not archived. The message says how to do it.                                               |
-| `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                     |
-| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                  |
-| `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                   |
-| `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                           |
-| `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                          |
-| `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                      |
-| `harness-not-updated`                              | A warning: the [update](configuration.md#user-configuration) of a harness failed, and its installed version started.                                                                                |
-| `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                     |
-| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                |
-| `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                     |
-| `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                |
-| `notify-different`                                 | A warning of Delivery Kit: the running runner has other `notify` addresses. Its text says how to change them.                                                                                       |
-| `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                   |
-| `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                          |
-| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, or reports a state that this version does not know.                                                                                                             |
-| `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                          |
-| `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                             |
-| `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                   |
-| `session-archived`                                 | A warning: a start or restart without `ADDRESS` left out one that the user [archived](#archived-sessions).                                                                                          |
-| `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                     |
-| `session-not-created`                              | An address got no new session.                                                                                                                                                                      |
-| `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                               |
-| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                            |
-| `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                               |
-| `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                |
-| `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                       |
-| `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                               |
-| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                          |
-| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                            |
-| `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                     |
-| `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                              |
-| `working-directory-unsupported`                    | Claude's `/cd` cannot name the directory: at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                 |
+| Code                                               | Meaning                                                                                                                                                                                                              |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`.                  |
+| `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                                          |
+| `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                                        |
+| `conversation-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex or Pi Roam was removed, but its conversation was not archived. The message says how to do it.                                                                |
+| `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                                      |
+| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                                   |
+| `conversation-missing`                             | The Pi Roam server has no such session. As a warning of `status`: the harness has no such conversation.                                                                                                              |
+| `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                                    |
+| `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                                            |
+| `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                                           |
+| `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                                       |
+| `harness-not-updated`                              | A warning: the [update](configuration.md#user-configuration) of a harness failed, and its installed version started.                                                                                                 |
+| `harness-unavailable`                              | A warning of `check`: the command of a harness that a session or a setting needs is not on the `PATH`.                                                                                                               |
+| `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                                      |
+| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                                 |
+| `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                                      |
+| `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                                 |
+| `notify-different`                                 | A warning of Delivery Kit: the running runner has other `notify` addresses. Its text says how to change them.                                                                                                        |
+| `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                                    |
+| `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                                           |
+| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, has the [plugin](../guides/run-sessions.md#set-up-pi-roam) of another release than the kit, or reports a state that this version does not know. `check` reports only the plugin. |
+| `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                                           |
+| `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                              |
+| `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                                    |
+| `session-archived`                                 | A warning: a start or restart without `ADDRESS` left out one that the user [archived](#archived-sessions).                                                                                                           |
+| `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                                      |
+| `session-not-created`                              | An address got no new session.                                                                                                                                                                                       |
+| `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                                                |
+| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                                             |
+| `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                                                |
+| `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                                 |
+| `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                                        |
+| `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                                                |
+| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                                           |
+| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                                             |
+| `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                                      |
+| `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                                               |
+| `working-directory-unsupported`                    | Claude's `/cd` cannot name the directory: at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                                  |
 
 ## Wakes
 
@@ -1667,8 +1694,7 @@ coordination-kit question open [ID] (--text TEXT | --text-file FILE) [--work WOR
 Records the session role's prompt before the prompt is shown. Choices are optional; when given
 there are 1 to 8 (`options-invalid` otherwise). The question may have several lines (`text-invalid` when it is too long), and
 [a file](#text-from-a-file) can give it. [Text limits](#text-limits) has the lengths.
-The question records the asking session; a Codex session's question also has `codex` with its
-thread. `--work` names the item the answer's decision line belongs to, which must belong to the
+The question records the asking session. `--work` names the item the answer's decision line belongs to, which must belong to the
 session role's project (`work-project-mismatch`). Needs a session.
 
 A pending question holds back no work item. When an item must wait for the answer, block it with
@@ -1689,7 +1715,7 @@ session records the answer, the session that asked gets it as a message. On succ
 of the question's role that has messages offered to it. When an answer fails and the question is
 still pending, the text says so.
 
-The JSON is `{schema: 3, question, duplicate, decisionLine, wake}`. `decisionLine` is the
+The JSON is `{schema: 4, question, duplicate, decisionLine, wake}`. `decisionLine` is the
 [decision line](work-files.md#decision-lines) for the answer's work file, which the command leaves
 unchanged. When the work file in the main checkout of the question role's project has one line that
 answers the question, that line is printed. Otherwise its number is one above the file's highest,
@@ -1712,7 +1738,7 @@ coordination-kit question list [ADDRESS...] [--state pending|answered|cancelled]
 ```
 
 Lists the pending questions, or those in the `--state` given, in opening order, each answered one with its answer. With
-addresses, it lists only those of the projects and roles named. The JSON is `{schema: 3, questions: [{id, address, session, state, ...}]}`, with `address`
+addresses, it lists only those of the projects and roles named. The JSON is `{schema: 4, questions: [{id, address, session, state, ...}]}`, with `address`
 and `session` as in [status](#status).
 
 ## Instructions

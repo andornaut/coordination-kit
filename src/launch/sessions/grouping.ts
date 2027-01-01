@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
+import { codexSessionsDir, spawnAncestor } from "../../adapters/codex/lineage.ts";
 import { CALLER_VARIABLES } from "../../adapters/shared/caller.ts";
 import { sessionArgs, sessionLabel } from "../../core/address.ts";
 import { shellWord } from "../../core/cli/command.ts";
@@ -19,13 +20,15 @@ import type { SessionContext } from "./context.ts";
 import { readProcesses } from "./observation.ts";
 import { frontendFile, readPrivateJson, writePrivate } from "./privateFile.ts";
 
+type Inspected = { group: Group } & Pick<Session, "waitsForAnswer">;
+
 /**
  * What each harness implements. SESSION is verified in its working directory, or stranded on its
  * way there; see isStranded.
  */
 interface HarnessGrouping {
-  /** The session's group, without a change. */
-  inspect: (context: SessionContext, session: Session) => Group | Promise<Group>;
+  /** The session's group, without a change, and whether its app says that it waits for the user. */
+  inspect: (context: SessionContext, session: Session) => Promise<Inspected>;
   /**
    * Put the session under its group and in its working directory. It never launches, stops or
    * restarts a session.
@@ -34,30 +37,36 @@ interface HarnessGrouping {
 }
 
 const claude: HarnessGrouping = {
-  inspect: inspectClaude,
+  inspect: async (context, session) => ({ group: await inspectClaude(context, session) }),
   apply: applyClaude,
 };
 
-const earlierRootsFile = (stateDir: string): string => resolve(stateDir, "earlier-roots.json");
+/** What came from another folder: the workspace itself, or only projects of the one there. */
+type Moved = "earlier-roots" | "project-roots";
 
-/** The folders that the workspace moved away from. */
-export function earlierRoots(stateDir: string): string[] {
-  const roots = readPrivateJson(earlierRootsFile(stateDir));
+function rootsIn(stateDir: string, moved: Moved): string[] {
+  const roots = readPrivateJson(resolve(stateDir, `${moved}.json`));
   return Array.isArray(roots) ? roots.filter((root) => typeof root === "string") : [];
 }
 
+/** The folders that the workspace and its projects moved away from. */
+export const earlierRoots = (stateDir: string): string[] => [
+  ...rootsIn(stateDir, "earlier-roots"),
+  ...rootsIn(stateDir, "project-roots"),
+];
+
 /** The folders that the workspace at ROOT moved away from. */
 export const earlierRootsOf = (root: string): string[] =>
-  earlierRoots(workspaceLayout({ root }).stateDir);
+  rootsIn(workspaceLayout({ root }).stateDir, "earlier-roots");
 
 /**
- * Record that the workspace, now at ROOT, was at EARLIER, where Codex keeps its conversations until
- * their next start.
+ * Record that what MOVED to the workspace at ROOT was at EARLIER, where Codex keeps its conversations
+ * until their next start.
  */
-export function recordEarlierRoot(root: string, earlier: string): void {
+export function recordEarlierRoot(root: string, earlier: string, moved: Moved): void {
   const { stateDir } = workspaceLayout({ root });
-  const roots = new Set([...earlierRoots(stateDir), earlier]);
-  writePrivate(earlierRootsFile(stateDir), `${JSON.stringify([...roots])}\n`);
+  const roots = new Set([...rootsIn(stateDir, moved), earlier]);
+  writePrivate(resolve(stateDir, `${moved}.json`), `${JSON.stringify([...roots])}\n`);
 }
 
 /** The control socket and target of a Codex session. */
@@ -121,16 +130,18 @@ const codex: HarnessGrouping = {
     try {
       const { socket, target } = codexTarget(context, session);
       const read = context.ports.codexThreadGroup ?? codexThreadGroup;
-      const { directory } = await read(socket, target);
-      return directory === target.root
-        ? { state: "verified", directory }
-        : {
-            state: "unverified",
-            directory,
-            reason: `The conversation is in ${directory}, not ${target.root}`,
-          };
+      const { directory, waitsForAnswer } = await read(socket, target);
+      const group: Group =
+        directory === target.root
+          ? { state: "verified", directory }
+          : {
+              state: "unverified",
+              directory,
+              reason: `The conversation is in ${directory}, not ${target.root}`,
+            };
+      return { group, ...(waitsForAnswer ? { waitsForAnswer } : {}) };
     } catch (error) {
-      return { state: "unverified", directory: null, reason: errorMessage(error) };
+      return { group: { state: "unverified", directory: null, reason: errorMessage(error) } };
     }
   },
   apply: applyCodex,
@@ -144,7 +155,7 @@ function ungrouped(reason: string): HarnessGrouping {
     reason,
   };
   return {
-    inspect: async () => group,
+    inspect: async () => ({ group }),
     apply: async () => ({ action: "unchanged", group }),
   };
 }
@@ -159,12 +170,14 @@ const GROUPINGS: Record<Harness, HarnessGrouping> = {
 
 export const groupingFor = (harness: Harness): HarnessGrouping => GROUPINGS[harness];
 
-/** The group that `status` reports for SESSION. A session that is not live has none. */
-export async function inspectGroup(context: SessionContext, session: Session): Promise<Group> {
-  return session.state === "live"
+/** What `status` reports for SESSION. A session that is not live has no group. */
+export const inspectGroup = async (
+  context: SessionContext,
+  session: Session,
+): Promise<Inspected> =>
+  session.state === "live"
     ? groupingFor(session.harness).inspect(context, session)
-    : { state: "none", directory: null, reason: "The session is not live" };
-}
+    : { group: { state: "none", directory: null, reason: "The session is not live" } };
 
 /** A problem for each of SESSIONS whose group is not verified. */
 export function unverifiedGroupProblems(
@@ -207,18 +220,25 @@ function runsUnder(all: ProcessInfo[], pid: number, session: Session): boolean {
   return false;
 }
 
-/** The names of those of SESSIONS that run the present command. */
+/** The names of those of SESSIONS that run the present command, themselves or in a subagent. */
 export function callersOf({ ports, sessionList }: SessionContext, sessions: Session[]): string[] {
   const all = readProcesses(ports, sessionList);
+  const { env = process.env } = ports;
+  // The app server, not the frontend, runs the commands of a Codex session, and its subagents have
+  // threads of their own.
+  const thread = env.CODEX_THREAD_ID;
+  const rollouts = codexSessionsDir(env);
+  const calls = ({ conversation, harness }: Session): boolean =>
+    harness === "codex" &&
+    thread !== undefined &&
+    (thread === conversation ||
+      (rollouts !== null && spawnAncestor(rollouts, thread, (id) => id === conversation) !== null));
   const calling = sessions.filter(
     (session) =>
       runsUnder(all, ports.pid ?? process.pid, session) ||
-      // The app server, not the frontend, runs the commands of a Codex session.
-      (session.harness === "codex" &&
-        (ports.env ?? process.env).CODEX_THREAD_ID === session.conversation) ||
+      calls(session) ||
       // The server's worker runs those of a Pi Roam session.
-      (session.harness === "pi-roam" &&
-        (ports.env ?? process.env).PI_ROAM_SESSION_ID === session.conversation),
+      (session.harness === "pi-roam" && env.PI_ROAM_SESSION_ID === session.conversation),
   );
   return calling.map(({ name }) => name);
 }

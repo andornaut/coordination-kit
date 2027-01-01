@@ -76,7 +76,7 @@ async function toCorrect(
   context: SessionContext,
   session: Session,
 ): Promise<{ group: Group } | { done: Regrouped }> {
-  const group = await groupingFor(session.harness).inspect(context, session);
+  const { group } = await groupingFor(session.harness).inspect(context, session);
   return group.state !== "unverified" && !isStranded(session)
     ? { done: { action: "unchanged", ...(group.reason ? { reason: group.reason } : {}), group } }
     : { group };

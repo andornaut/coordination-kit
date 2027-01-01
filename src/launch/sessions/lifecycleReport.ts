@@ -49,7 +49,7 @@ export function lifecycleReport({
   warnings = [],
 }: LifecycleReport): Report {
   const { warnings: warned = [], ...ran } = runner ?? {};
-  return reported(6, {
+  return reported(7, {
     sessions: sessions.map((session) => reportedSession(session)),
     runner: runner && ran,
     wakes,

@@ -68,16 +68,17 @@ test("a start names each tmux session that has a live session, and the page of P
     state,
     action: "kept",
     ...(tmuxSession ? { tmuxSession } : {}),
+    ...(harness === "pi-roam" ? { server: "games" } : {}),
   });
   const next = (sessions: object[]) =>
-    causeText({ schema: 6, ok: true, sessions, problems: [], warnings: [] }, "hub").out.split(
+    causeText({ schema: 7, ok: true, sessions, problems: [], warnings: [] }, "hub").out.split(
       "Next:\n",
     )[1];
   const claude = session("claude", "live", "claude-w");
   assert.equal(
     next([claude, claude, session("codex", "blocked", "codex-w"), session("pi-roam", "live")]),
     "  tmux attach -t claude-w (inside tmux: tmux switch-client -t claude-w)\n" +
-      "  The Pi Roam sessions are on the page of their server\n",
+      "  The Pi Roam sessions are on the page of the server games\n",
   );
   assert.equal(next([session("codex", "blocked", "codex-w")]), undefined);
 });

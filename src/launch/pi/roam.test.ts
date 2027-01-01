@@ -137,24 +137,11 @@ test("each start sets the configured model and effort in the project's Session d
   await run(start, ...ROAM);
   assert.deepEqual(sent(), [expected, expected]);
 
-  for (const [refusal, message] of [
-    [
-      "unknown op defaults",
-      new RegExp(
-        `older than this version.*plugin sources --pi default to see its source, ` +
-          `pi-roam plugin remove SOURCE --pi default and then ` +
-          `pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi default$`,
-      ),
-    ],
-    ["no provider of the server offers the model faux-1", /not set: .* offers the model faux-1$/],
-  ] as const) {
-    roam.refusal = refusal;
-    // eslint-disable-next-line no-await-in-loop -- each start uses the refusal set before it
-    const { code, report } = await run(start, ...ROAM);
-    assert.deepEqual([code, report.ok, report.sessions[0].action], [0, true, "kept"]);
-    assert.deepEqual(codes({ problems: report.warnings }), ["pi-roam-defaults-not-set"]);
-    assert.match(report.warnings[0].message, message);
-  }
+  roam.refusal = "no provider of the server offers the model faux-1";
+  const { code, report } = await run(start, ...ROAM);
+  assert.deepEqual([code, report.ok, report.sessions[0].action], [0, true, "kept"]);
+  assert.deepEqual(codes({ problems: report.warnings }), ["pi-roam-defaults-not-set"]);
+  assert.match(report.warnings[0].message, /not set: .* offers the model faux-1$/);
 });
 
 test("a restart sets the Session defaults once, a detached one by itself", async (t) => {
@@ -180,7 +167,7 @@ test("a restart sets the Session defaults once, a detached one by itself", async
   assert.match(String(tmuxCalls.at(-1)), /session restart bob\/art --harness pi-roam >.* 2>&1$/);
   delete ports.env.PI_ROAM_SESSION_ID;
   // eslint-disable-next-line require-atomic-updates -- the commands run one after another
-  roam.refusal = "unknown op defaults";
+  roam.refusal = "the folder has no project";
   const detached = await restarted("bob/art", ...ROAM);
   assert.deepEqual(detached.sent, [expected]);
   // The text goes to stderr, which the output file of the detached command holds.
@@ -223,18 +210,44 @@ test("stop waits for the turn, archives the session, and start restores it", asy
   assert.equal(now.report.sessions[0].interrupted, true);
 });
 
+test("a stop without --now cuts no turn that begins at its end, nor closes what the session asked", async (t) => {
+  const { clock, roam, run } = world(t);
+  await run(start, ...ROAM);
+  const [session] = [...roam.sessions.values()];
+  session!.asks = true;
+  const began = clock.now();
+  clock.at(began + 5000, () => (session!.asks = false));
+  let turn = 0;
+  roam.before = ({ op }) => {
+    if (op === "archive" && turn === 0) {
+      turn = clock.now();
+      session!.state = "working";
+      clock.at(turn + 5000, () => (session!.state = "idle"));
+    }
+  };
+  const { code, report } = await run(stop, "--name", "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.ok(turn - began >= 5000 && clock.now() - turn >= 5000);
+  assert.deepEqual([session!.state, report.sessions[0].interrupted], ["archived", undefined]);
+});
+
 test("a server that is down or missing blocks the session", async (t) => {
   const { roam, run } = world(t, { harnesses: { "pi-roam": { server: "games" } } });
   await run(start, ...ROAM);
+  roam.version = "0.1.0";
+  const other = (await run(readStatus)).report.problems[0];
+  assert.match(
+    other.message,
+    /games is version 0\.1\.0, not .* plugin install \S+ --yes --pi games$/,
+  );
+  roam.version = workspacePackage.version;
   roam.failure = "its socket does not answer: ENOENT";
   const down = await run(readStatus);
   assert.deepEqual(codes(down.report).slice(0, 1), ["pi-roam-unavailable"]);
   assert.match(down.report.problems[0].message, /Pi Roam server games is unavailable: .*ENOENT/);
   assert.match(
     down.report.problems[0].message,
-    new RegExp(
-      `lacks .*, run pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi games\\. `,
-    ),
+    new RegExp(`lacks .*, run pi-roam plugin install ${PLUGIN_SOURCE_PATTERN} --yes --pi games$`),
   );
   assert.equal((await run(stop, "--name", "ada")).code, 1);
   roam.failure = "missing";
@@ -243,6 +256,16 @@ test("a server that is down or missing blocks the session", async (t) => {
     missing,
     /state is unknown\. The pi-roam command is not on the PATH of this process$/,
   );
+});
+
+test("a stopped session needs no server to be stopped again", async (t) => {
+  const { roam, run } = world(t);
+  await run(start, ...ROAM);
+  await run(stop, ...ROAM);
+  roam.failure = "its socket does not answer: ENOENT";
+  const { code, report } = await run(stop, ...ROAM);
+  assert.deepEqual([code, report.sessions[0].action], [0, "already-stopped"]);
+  assert.deepEqual((await run(readStatus)).report.sessions[0].state, "stopped");
 });
 
 test("a start says once what several addresses need of the server", async (t) => {
@@ -269,6 +292,7 @@ test("a session that Pi Roam no longer has is not created again", async (t) => {
   roam.sessions.clear();
   const { code, report } = await run(start, ...ROAM);
   assert.equal(code, 1);
+  assert.deepEqual((await run(readStatus)).report.lost, ["ada"]);
   assert.match(
     report.problems[0].message,
     /Pi Roam server default has no session .* another server, .*pi-roam\.server\. .* session remove ada/,

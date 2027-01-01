@@ -2,10 +2,8 @@
 // live, in progress and next for each project. The report always prints, and what a source could
 // not tell is unknown in it. It exits 1 when a source could not be read, whatever the report found.
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
 
-import { claudeArchived } from "../adapters/claude/archive.ts";
-import { lastAct } from "../adapters/shared/kitAct.ts";
+import { userArchived } from "../adapters/archive.ts";
 import { sessionArgs } from "../core/address.ts";
 import { command } from "../core/cli/command.ts";
 import type { Handler, Io, Problem } from "../core/cli/io.ts";
@@ -44,6 +42,7 @@ async function read<T extends { readonly problems: readonly Problem[] }>(
 const UNOBSERVED: LaunchObservation = {
   changing: false,
   deliveries: null,
+  lost: [],
   open: [],
   problems: [],
   runner: { running: null },
@@ -74,8 +73,8 @@ const noCodexServer = ({ code, subject = "" }: Problem): boolean => {
 };
 
 /**
- * The commands that follow from the report. `lost` names the Codex sessions without a conversation,
- * which `session start` refuses: another session replaces each. `unused` says that the workspace has
+ * The commands that follow from the report. `lost` names the Codex and Pi Roam sessions without a
+ * conversation, which `session start` refuses: another session replaces each. `unused` says that the workspace has
  * no session yet. While another command changes sessions, it may do these itself.
  */
 function nextSteps(
@@ -91,8 +90,11 @@ function nextSteps(
   }
   // A start opens a terminal for a Codex conversation that only the app server has.
   const startable = sessions.filter(
-    ({ archived, harness, state }) =>
-      archived !== true && (state === "stopped" || (state === "unknown" && harness === "codex")),
+    ({ archived, harness, name, state }) =>
+      archived !== true &&
+      (state === "stopped" ||
+        (state === "unknown" && harness === "codex") ||
+        (state === "blocked" && lost.has(name))),
   );
   const replaced = startable
     .filter(({ name }) => lost.has(name))
@@ -165,12 +167,7 @@ export function statusCommand(system: SystemPorts = {}): Handler {
           seen.sessions,
           new Map(checks.sessions.map(({ record, run }) => [record.name, run])),
         ).map((session) =>
-          (session.harness === "claude" &&
-            claudeArchived(io.env, layout.varDir, session.conversation)) ||
-          // Only an archive stops a Pi Roam session, and `session stop` records its own.
-          (session.harness === "pi-roam" &&
-            session.state === "stopped" &&
-            lastAct(join(layout.varDir, "launch"), session)?.act === "started")
+          userArchived(io.env, layout.varDir, session, session.state === "stopped")
             ? { ...session, archived: true as const }
             : session,
         ),
@@ -186,11 +183,12 @@ export function statusCommand(system: SystemPorts = {}): Handler {
           collected,
           layout.root,
           seen,
-          new Set(
-            checks.sessions
+          new Set([
+            ...checks.sessions
               .filter(({ exists, record }) => record.harness === "codex" && exists === false)
               .map(({ record }) => record.name),
-          ),
+            ...seen.lost,
+          ]),
           registry.sessions.length === 0,
         ),
       };

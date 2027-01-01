@@ -150,7 +150,7 @@ async function archiveConversation(
 
 /** A warning that the conversation of the removed SESSION was not archived, for REASON. */
 export const archiveWarning = (session: Pick<Removed, "address" | "harness">, reason: string) =>
-  problem("codex-thread-not-archived", reason, sessionLabel(session));
+  problem("conversation-not-archived", reason, sessionLabel(session));
 
 /** Archive the conversation of the one-off session REMOVED before its work was finished. Returns warnings. */
 export async function archiveRemoved(

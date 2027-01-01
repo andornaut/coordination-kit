@@ -41,7 +41,12 @@ import { errorMessage } from "../../core/errors.ts";
 import { isRecord } from "../../core/validate.ts";
 import { configuredModel, followCleared, piRoamRuns, scheduleStop } from "../../launch/index.ts";
 import type { SessionRecord } from "../../registry/schema.ts";
-import { sessionNamed, sessionWithConversation } from "../../registry/sessions.ts";
+import {
+  isLead,
+  sessionNamed,
+  sessionsAt,
+  sessionWithConversation,
+} from "../../registry/sessions.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { clearedClaudeSession, moveClearedSession } from "../../store/context.ts";
 import { storeWaiting, storeWakeWaiting } from "../../store/messages/service.ts";
@@ -114,7 +119,7 @@ export interface NextPorts {
   readonly parentDirectory?: (client: number) => string | null;
   /** Whether the Pi Roam server says that the session NAME runs, null when it does not say. */
   readonly runs?: (name: string) => boolean | null;
-  /** Stops the session NAME once it is idle. */
+  /** Stops the session NAME, which the user archived, once it is idle. */
   readonly stop?: (name: string) => void;
 }
 
@@ -289,16 +294,34 @@ async function wakeWaiting(io: Io, root: string, address: string, session?: stri
 
 /**
  * Forget the connection ID of the session NAME. Messages for a Pi Roam session that the user archived go to
- * another session of its role, which a send before this did not wake.
+ * another session of its role, which a send before this did not wake. When it led, a stop passes the lead.
  */
-async function left(io: Io, root: string, harness: WakeHarness, name: string, id: string) {
+async function left(
+  io: Io,
+  root: string,
+  harness: WakeHarness,
+  name: string,
+  id: string,
+  stop: (name: string) => void,
+) {
   const layout = loadLayout(root);
   removeConnection(layout, name, id);
-  const session = harness === "pi-roam" ? sessionNamed(readRegistry(layout), name) : undefined;
+  const registry = readRegistry(layout);
+  const session = harness === "pi-roam" ? sessionNamed(registry, name) : undefined;
   if (session !== undefined && connectionLive(layout, name) === false) {
+    if (
+      isLead(registry, session) &&
+      sessionsAt(registry, session.address).length > 1 &&
+      lastAct(join(layout.varDir, "launch"), session)?.act === "started"
+    ) {
+      stop(name);
+    }
     await wakeWaiting(io, root, session.address);
   }
 }
+
+const stopOf = (io: Io, root: string, { stop }: NextPorts) =>
+  stop ?? ((name: string) => scheduleStop(launchPorts(io, root), root, name));
 
 async function next(
   io: Io,
@@ -343,7 +366,7 @@ async function next(
   ];
   const later = harness === "claude" ? { after: ARCHIVE_MS } : {};
   if (harness === "claude" && claudeArchived(io.env, layout.varDir, conversation)) {
-    (ports.stop ?? ((own) => scheduleStop(launchPorts(io, root), root, own)))(name);
+    stopOf(io, root, ports)(name);
     return { ...later, notices: [], state: base, watch };
   }
   const seen = same ? state.seen : undefined;
@@ -407,7 +430,8 @@ export const wakeNextWith =
         // The file of an ended connector shows that its Claude session stopped. Pi and the Pi Roam
         // server live on after a session that they leave.
         if (request.harness !== "claude" && input.state?.session !== undefined) {
-          await left(io, root, request.harness, input.state.session.name, input.id);
+          const { name } = input.state.session;
+          await left(io, root, request.harness, name, input.id, stopOf(io, root, ports));
         }
         io.out(`${JSON.stringify({ notices: [], state: input.state, watch: [] })}\n`);
         return EXIT_OK;

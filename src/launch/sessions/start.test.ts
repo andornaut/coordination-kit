@@ -48,8 +48,8 @@ test("start creates the first session of each role, and repeating it changes not
     const first = await run(start, "--harness", harness!);
     assert.equal(first.code, 0, JSON.stringify(first.report.problems));
     assert.deepEqual(work(first.report), [
-      ["ada-tech", "live", harness === "codex" ? "started" : "created"],
-      ["ops", "live", harness === "codex" ? "started" : "created"],
+      ["ada-tech", "live", "created"],
+      ["ops", "live", "created"],
     ]);
     assert.deepEqual(
       first.report.sessions.map(({ tmuxSession }: any) => tmuxSession),

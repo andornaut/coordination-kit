@@ -53,6 +53,13 @@ function checkPackage(
   if (manifest.version !== readFileSync(join(root, "VERSION"), "utf8").trim()) {
     throw new Error("package version differs from VERSION");
   }
+  // The plugin gives its version in each reply, and the kit refuses another one.
+  for (const file of ["plugin.json", "package.json"]) {
+    const plugin = readFileSync(join(pkg, "extensions/pi-roam", file), "utf8");
+    if ((JSON.parse(plugin) as { version: string }).version !== manifest.version) {
+      throw new Error(`extensions/pi-roam/${file} version differs from VERSION`);
+    }
+  }
   for (const doc of packagedDocs(root)) {
     if (!existsSync(join(pkg, doc))) {
       throw new Error(`package ${doc} is missing`);

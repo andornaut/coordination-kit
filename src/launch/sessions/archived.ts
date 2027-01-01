@@ -1,10 +1,10 @@
-// The sessions that the user archived in the Claude app or in Pi Roam.
+// The sessions that the user archived in the Claude app, Codex or Pi Roam.
 import { dirname } from "node:path";
 
-import { claudeArchived } from "../../adapters/claude/archive.ts";
+import { userArchived } from "../../adapters/archive.ts";
 import { lastAct } from "../../adapters/shared/kitAct.ts";
 import { sessionLabel } from "../../core/address.ts";
-import type { SessionEntry, SessionList } from "../coordination.ts";
+import type { SessionList } from "../coordination.ts";
 import { observePiRoam } from "../pi/roam.ts";
 import { type Problem, problem, startCommand } from "../problems.ts";
 import { selectedSessions, sessionEntry } from "../sessionList.ts";
@@ -12,38 +12,32 @@ import type { Ports, Selection, SessionSettings } from "../types.ts";
 import { workspaceLayout } from "../workspace.ts";
 import { isStopped } from "./plan.ts";
 
-/**
- * Whether the user archived the Claude SESSION in its app and it was not started since; see
- * claudeArchived.
- */
-export const isArchived = (
-  { env = process.env }: Pick<Ports, "env">,
-  { root }: Pick<SessionList, "root">,
-  { conversation, harness }: Pick<SessionEntry, "conversation" | "harness">,
-): boolean =>
-  harness === "claude" &&
-  claudeArchived(env, dirname(workspaceLayout({ root }).stateDir), conversation);
+interface Archive {
+  ports: Pick<Ports, "env" | "piRoam">;
+  sessionList: SessionList;
+  settings: SessionSettings;
+}
 
 /**
- * Those of the sessions NAMES that the user archived. `session stop` archives a Pi Roam session too, and
- * records it: an archived one that the kit last started is the user's.
+ * Those of the sessions NAMES that the user archived and that were not started since; see userArchived. The
+ * server is asked only about the Pi Roam sessions that the kit last started.
  */
-function archivedOf(
-  ports: Ports,
-  sessionList: SessionList,
-  settings: SessionSettings,
+export function archivedOf(
+  { ports, sessionList, settings }: Archive,
   names: string[],
 ): Set<string> {
+  const { env = process.env } = ports;
   const { stateDir } = workspaceLayout(sessionList);
   const entries = names.map((name) => sessionEntry(sessionList, name));
   const started = entries.filter(
     (entry) => entry.harness === "pi-roam" && lastAct(stateDir, entry)?.act === "started",
   );
+  const observed = started.length ? observePiRoam(ports, settings, sessionList.root, started) : [];
+  const stopped = new Set(observed.filter(isStopped).map(({ name }) => name));
   return new Set(
-    [
-      ...entries.filter((entry) => isArchived(ports, sessionList, entry)),
-      ...(started.length ? observePiRoam(ports, settings, started).filter(isStopped) : []),
-    ].map(({ name }) => name),
+    entries
+      .filter((entry) => userArchived(env, dirname(stateDir), entry, stopped.has(entry.name)))
+      .map(({ name }) => name),
   );
 }
 
@@ -63,7 +57,7 @@ export function startableSessions(
   if (namesSessions(selection)) {
     return names;
   }
-  const archived = archivedOf(ports, sessionList, settings, names);
+  const archived = archivedOf({ ports, sessionList, settings }, names);
   return names.filter((name) => !archived.has(name));
 }
 
@@ -78,7 +72,7 @@ export function archivedWarnings(
   }
   const sessionList = ports.coordination.sessionList();
   const names = selectedSessions(sessionList, selection);
-  return [...archivedOf(ports, sessionList, settings, names)].map((name) => {
+  return [...archivedOf({ ports, sessionList, settings }, names)].map((name) => {
     const entry = sessionEntry(sessionList, name);
     return problem(
       "session-archived",

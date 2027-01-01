@@ -239,7 +239,8 @@ export const SPECS = {
       `HARNESS: ${HARNESSES.join(", ")}; not vibe with --task and --work.`,
       "WORK: [PROJECT:]ID, such as ck-0001; PROJECT is by default that of ADDRESS.",
       "It resumes the conversations of stopped sessions and keeps those that run.",
-      "It first updates the harnesses that it launches, unless the user configuration turns autoUpdate off.",
+      "It first updates the harnesses that it launches, except Pi Roam, unless the user configuration turns " +
+        "autoUpdate off.",
       "--harness: only its sessions; a role that has none gets one.",
       "--lead: make those the leads. A former lead runs until session stop [ADDRESS...] --harness OLD.",
       "--model, --effort: for the sessions that it creates.",
@@ -286,6 +287,7 @@ export const SPECS = {
     notes: [
       "It restarts nothing. It waits up to 10 minutes for each session to be idle, and skips one that " +
         "stays busy.",
+      "Sessions of the other harnesses stay as they are.",
     ],
     options: REGROUP_OPTIONS,
     summary: "Put live sessions under their repository in the Claude or Codex app.",

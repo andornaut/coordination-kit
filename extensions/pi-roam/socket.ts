@@ -1,7 +1,7 @@
 // The private socket for Coordination Kit: it creates, lists, names, moves, archives and restores the
 // sessions of this server. The socket lies in the server's data folder, which only its user can
 // open. A connection sends one JSON line and gets one back: {"ok":true,...} or
-// {"ok":false,"error"}.
+// {"ok":false,"error"}, each with the "version" of the plugin, that of the kit's release.
 //
 //   {"op":"create","project","folder","name"}   {"session"}: a session in FOLDER, in the project
 //                                               PROJECT, with the optional "model", MODEL or
@@ -21,11 +21,17 @@
 //                                               have the folder FROM
 //   {"op":"list","sessions":[ID...]}            {"sessions":[{"session","name","state"}]}, the state
 //                                               idle, working, archived or missing
+//   {"op":"asks","session"}                     {"asks"}: whether the session waits for the user to answer
+//                                               a request of its tools. Only its worker may look, so an
+//                                               idle one starts
 //   {"op":"name","session","name"}
 //   {"op":"move","session","folder"}            the session works in FOLDER from its next turn, unless
-//                                               its folder is in the same workspace already; refused
+//                                               its folder exists in the same workspace already; refused
 //                                               when it is in another one that has the session
-//   {"op":"archive","session"}                  stops its turn first
+//   {"op":"archive","session","now"}            {"archived","interrupted"}: with NOW it stops the turn
+//                                               first, and "interrupted" is whether one ran. Without, a
+//                                               session that works stays as it is, and "archived" is
+//                                               false
 //   {"op":"restore","session"}
 //   {"op":"review","prompt","schema"}           {"report"}: one call of a model, whose answer has the form
 //                                               of the JSON schema SCHEMA, in a session of its own that
@@ -33,7 +39,7 @@
 //                                               with the default of the server. The end of the
 //                                               connection cancels it
 import { randomBytes } from "node:crypto";
-import { lstatSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, rename as renameFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
@@ -63,7 +69,8 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 
 import { findProject, moveProject, setDefaults } from "./defaults.ts";
-import { coordinationKitPlugin } from "./plugin.ts";
+import manifest from "./plugin.json" with { type: "json" };
+import { coordinationKitPlugin, SessionWorker } from "./plugin.ts";
 import { isReview, removeReview, review } from "./review.ts";
 import { hasSession, workspaceRoot } from "./root.ts";
 
@@ -307,6 +314,12 @@ async function list(request: Request, ctx: Root) {
   };
 }
 
+async function asks(request: Request, ctx: Root) {
+  const session = text(request, "session") as SessionId;
+  const worker = await ctx.get(SessionWorker, { session }, { readyTimeout: STOP_MS });
+  return { asks: await worker.asks({}, ctx) };
+}
+
 async function rename(request: Request, ctx: Root) {
   const workspace = text(request, "session") as WorkspaceId;
   const held = withTicks(await ctx.get(Workspace, { workspace }), "rename");
@@ -336,10 +349,12 @@ async function move(request: Request, ctx: Root) {
   }
   const root = now === null ? null : workspaceRoot(now.folder);
   const destination = workspaceRoot(folder);
-  if (root !== null && root === destination) {
-    return {};
-  }
-  if (root !== null && hasSession(root, [session])) {
+  if (now !== null && root !== null && root === destination) {
+    // A project can have moved within the workspace.
+    if (existsSync(now.folder)) {
+      return {};
+    }
+  } else if (root !== null && hasSession(root, [session])) {
     throw new Error(`session ${session} is registered in the workspace ${root}`);
   }
   const held = withTicks(agent, "configure");
@@ -365,7 +380,6 @@ async function moveArchive(
     throw new Error(`session ${workspace} cannot be archived or restored`);
   }
   await above.archiveWorkspace({ archived, workspace }, ctx);
-  return {};
 }
 
 async function archive(request: Request, ctx: Root) {
@@ -377,7 +391,11 @@ async function archive(request: Request, ctx: Root) {
   }
   const working = async () =>
     (await things.factsOf({ rows: [session] }, ctx))[0]?.attention === "working";
-  if (await working()) {
+  const interrupted = await working();
+  if (interrupted && request.now !== true) {
+    return { archived: false };
+  }
+  if (interrupted) {
     // A turn that only its worker's end cuts off would go on after a restore.
     let failed: Error | undefined;
     // A worker that hangs answers neither.
@@ -399,7 +417,8 @@ async function archive(request: Request, ctx: Root) {
       await sleep(100, ctx);
     }
   }
-  return moveArchive(info.parent, session, true, ctx);
+  await moveArchive(info.parent, session, true, ctx);
+  return { archived: true, interrupted };
 }
 
 async function restore(request: Request, ctx: Root) {
@@ -424,6 +443,7 @@ async function restore(request: Request, ctx: Root) {
 
 const OPERATIONS = new Map<unknown, (request: Request, ctx: Root) => Promise<object>>([
   ["archive", archive],
+  ["asks", asks],
   ["create", create],
   ["defaults", defaults],
   ["list", list],
@@ -465,7 +485,9 @@ export function converse(
         error: error instanceof Error ? error.message : String(error),
         ok: false,
       }))
-      .then((reply) => connection.end(`${JSON.stringify(reply)}\n`))
+      .then((reply) =>
+        connection.end(`${JSON.stringify({ version: manifest.version, ...reply })}\n`),
+      )
       .catch(() => connection.destroy());
   });
 }

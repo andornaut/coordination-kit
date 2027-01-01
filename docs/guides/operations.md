@@ -129,7 +129,7 @@ of its own. The old folder stays and becomes an ordinary project when it was one
    [the name of the workspace](../reference/configuration.md#the-name-of-the-workspace), such as `claude-NEW`, and a window
    that is still open under an old name moves there. With one project they stay `claude`, `codex`, `vibe` and `pi`.
 
-The Pi Roam project of the workspace moves along when the server runs with a plugin as new as the kit. Otherwise a warning
+The Pi Roam project of the workspace moves along when the server runs with the plugin of the same release. Otherwise a warning
 says what to change on the server's page.
 
 To remove the old folder from the workspace, set `coordinator` to another project and run `project remove`.
@@ -155,7 +155,8 @@ Use this procedure if the workspace root is also a project. Otherwise,
 9. A Vibe session whose folder was renamed is reported as blocked, because Vibe still works in the old one. In its
    pane, run `/cd ..` and then `/cd` with its new folder. Then run `session restart` with its address.
 
-Pi and Vibe need the same `session start` and `/cd` when only the checkout of a project was renamed.
+Pi and Vibe need the same `session start` and `/cd` when only the checkout of a project was renamed. `session start`
+also moves a Pi Roam session whose folder is gone.
 
 ## Upgrade
 
@@ -181,7 +182,8 @@ Pi and Vibe need the same `session start` and `/cd` when only the checkout of a 
 
 3. Run `check`.
 4. Run `session restart --all`, or `session start` after a stop. Wakes use the new release
-   at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) when the kit was updated.
+   at once, but a session keeps the rules it was told, and Pi the extension that it loaded. For Pi Roam, [move the plugin to the new release tag](run-sessions.md#set-up-pi-roam) before the restart:
+   the kit refuses the plugin of another release.
 5. Commit `package.json`, `package-lock.json` and `coordination-kit.json`.
 
 The [wake service](../reference/service.md#division-of-work) runs the copy of the kit that printed its unit. Upgrading a

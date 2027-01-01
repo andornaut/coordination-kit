@@ -537,7 +537,7 @@ function finish(
     }
     rmdirSync(arriving(to));
   }
-  recordEarlierRoot(to, from);
+  recordEarlierRoot(to, from, "earlier-roots");
   wrote("state");
   for (const copy of copies.filter((file) => !existsSync(file.to) && existsSync(file.from))) {
     checkCreatable(to, copy.to);

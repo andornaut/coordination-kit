@@ -51,7 +51,7 @@ test("stop exits only the selected session of a shared working directory, and st
   const { code, report } = await run(stop, "--name", "ada-2");
   assert.equal(code, 0);
   assert.deepEqual(report, {
-    schema: 6,
+    schema: 7,
     ok: true,
     sessions: [
       {

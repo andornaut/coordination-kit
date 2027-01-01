@@ -7,8 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 
 const STUB = `data:text/javascript,${encodeURIComponent(`
 const same = (value) => value;
-export const plugin = (name) => ({ id: same, name, remote: () => "reviewer" });
-export const method = same, obj = same, str = same, unknown = same, Session = same, SessionId = same;
+export const plugin = (name) => ({ id: same, name, remote: () => "session-worker" });
+export const bool = same, method = same, obj = same, str = same, unknown = same, Session = same, SessionId = same;
+export const SessionRequests = "requests";
 export const constant = same, allow = () => true, deny = () => false;
 export const defineTask = same, defineExtension = same, normalizeContext = same;
 export const SessionHarness = "harness";
@@ -42,9 +43,9 @@ describe("the worker of a review", () => {
   interface Task {
     readonly phases: { ask(task: object, runtime: object, context: string): Promise<void> };
   }
-  const { reviewExtension, serveReviewer } = load<{
+  const { reviewExtension, serveSession } = load<{
     reviewExtension: { readonly tasks: readonly [Task] };
-    serveReviewer(host: object): void;
+    serveSession(host: object): void;
   }>("reviewer.ts");
 
   /** Run the task with a model that gives the message ANSWER. */
@@ -95,10 +96,13 @@ describe("the worker of a review", () => {
 
   it("answers the server alone, with the outcome of the task", async () => {
     const serve = vi.fn<(...args: unknown[]) => void>();
-    serveReviewer({ serve });
+    serveSession({ serve });
     const [, implement, { admit }] = serve.mock.calls[0] as [
       unknown,
-      (...args: unknown[]) => { report(args: object, ctx: string): Promise<unknown> },
+      (...args: unknown[]) => {
+        asks(args: object, ctx: string): Promise<boolean>;
+        report(args: object, ctx: string): Promise<unknown>;
+      },
       { admit(params: object, principal: object): boolean },
     ];
     expect(["server", "person", "worker"].map((kind) => admit({}, { kind }))).toEqual([
@@ -110,7 +114,13 @@ describe("the worker of a review", () => {
     const commit = (change: (tx: object) => unknown) => change({ createTask: () => 7 });
     const durable = { root: async () => ({ commit }), waitForTask: settle };
     const value = { durable, ready: async () => {} };
-    const { report } = implement({}, {}, {}, { registry: () => ({ value }) });
+    const page = vi.fn<(page: object) => Promise<object>>(async () => ({ rows: [{}] }));
+    const self = { get: () => ({ page }), registry: () => ({ value }) };
+    const { asks, report } = implement({ session: "one" }, {}, {}, self);
+    expect(await asks({}, "ctx")).toBe(true);
+    expect(page).toHaveBeenCalledWith({ closed: false, limit: 1 }, "ctx");
+    page.mockResolvedValueOnce({ rows: [] });
+    expect(await asks({}, "ctx")).toBe(false);
     settle.mockResolvedValueOnce({ state: { outcome: { result: REPORT, status: "completed" } } });
     expect(await report({ prompt: "x", schema: SCHEMA }, "ctx")).toEqual(REPORT);
     settle.mockResolvedValueOnce({
@@ -134,7 +144,7 @@ describe("the session of a review", () => {
     const removeWorkspace = vi.fn<(args: object) => Promise<void>>(async () => {});
     const members: Record<string, object> = {
       one: { thing: { value: "machine" } },
-      reviewer: { report },
+      "session-worker": { report },
       things: { make, pi: async () => "pi" },
       workspace: { removeWorkspace },
     };

@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { isIdle } from "../../adapters/codex/queue.ts";
 import { CONVERSATION_ID_PATTERN, isRecord } from "../../core/validate.ts";
-import type { CodexTarget } from "../types.ts";
+import type { CodexTarget, CodexThreadState } from "../types.ts";
 import { codexProxy, type Transport, withCodexControl } from "./threadName.ts";
 
 type Read = () => Promise<Record<string, unknown> & { cwd: string }>;
@@ -13,8 +13,8 @@ type Call = (method: string, params: Record<string, unknown>) => Promise<unknown
 /**
  * Whether DIRECTORY, which a thread records, belongs to TARGET. One that records the
  * working directory stays there until it is moved to the root. After a rename of the workspace root
- * the recorded path no longer exists, or is a link to the new one. After `workspace move` it can
- * still exist, as one of the earlier roots.
+ * the recorded path no longer exists, or is a link to the new one. After `workspace move` or
+ * `project move` it can still exist, as one of the earlier roots.
  */
 function belongs(
   directory: unknown,
@@ -117,18 +117,23 @@ export async function groupCodexThread(
   });
 }
 
-/** Read where the thread is, and whether it is idle or not loaded, without a change. */
+/** Read where the thread is and what it does, without a change. */
 export function readCodexThreadGroup(
   open: (socket: string) => Transport,
   timeoutMs: number,
   socket: string,
   target: CodexTarget,
-): Promise<{ directory: string; idle: boolean; unloaded: boolean }> {
+): Promise<CodexThreadState> {
   return withThread(open, timeoutMs, socket, target, async (read) => {
     const thread = await read();
-    const { status } = thread;
-    const unloaded = isRecord(status) && status.type === "notLoaded";
-    return { directory: thread.cwd, idle: isIdle(thread), unloaded };
+    const status = isRecord(thread.status) ? thread.status : {};
+    return {
+      directory: thread.cwd,
+      idle: isIdle(thread),
+      unloaded: status.type === "notLoaded",
+      // The server flags a question and an approval, and nothing else.
+      waitsForAnswer: Array.isArray(status.activeFlags) && status.activeFlags.length > 0,
+    };
   });
 }
 

@@ -22,8 +22,16 @@ export interface CodexTarget {
   threadId: string;
   cwd: string;
   root: string;
-  /** The folders that the workspace moved away from, which can still exist. */
+  /** The folders that the workspace, or a project that moved to it, left, which can still exist. */
   earlierRoots: readonly string[];
+}
+
+/** Where a Codex thread is, and whether it is idle, is not loaded or waits for the user. */
+export interface CodexThreadState {
+  directory: string;
+  idle: boolean;
+  unloaded?: boolean;
+  waitsForAnswer?: boolean;
 }
 
 export interface Layout {
@@ -131,6 +139,8 @@ export interface Session {
   launchCwd?: string;
   /** Absent for a Pi Roam session, which has no terminal. */
   tmuxSession?: string;
+  /** The Pi Roam server that has the session. */
+  server?: string;
   /** The workspace's own tmux session, when the pane is in another one. */
   moveTo?: string;
   /** Claude only: launch with `--remote-control`. Codex sessions omit it. */
@@ -139,7 +149,7 @@ export interface Session {
   mode: PermissionMode;
   state?: SessionState;
   reason?: string;
-  /** Whether a live Claude session shows a question to the user. */
+  /** Whether a live Claude or Codex session waits for the answer of the user. */
   waitsForAnswer?: boolean;
   /** The problem code of a blocked session, when it has its own. */
   problemCode?: ProblemCode;
@@ -228,6 +238,7 @@ export interface StartResult extends Pick<
   | "problemCode"
   | "reason"
   | "regroup"
+  | "server"
   | "startupMessage"
   | "tmuxSession"
   | "work"
@@ -325,7 +336,11 @@ export type RoamRequest =
   | { op: "list"; sessions: string[] }
   | { op: "name"; session: string; name: string }
   | { op: "move"; session: string; folder: string }
-  | { op: "archive" | "restore"; session: string };
+  /** Whether the user has to answer a request of the session, which an idle one starts for. */
+  | { op: "asks"; session: string }
+  /** Without NOW the server leaves a session alone that works. */
+  | { op: "archive"; session: string; now: boolean }
+  | { op: "restore"; session: string };
 
 export type Tmux = (args: string[]) => string;
 export type Sleep = (ms: number) => Promise<unknown>;
@@ -358,11 +373,8 @@ export interface SystemPorts {
   codexThreadModel?: (socket: string, threadId: string, choice: ModelConfig) => Promise<void>;
   /** Archive a Codex conversation; see archiveThread. */
   codexThreadArchive?: (socket: string, threadId: string) => Promise<void>;
-  /** Read where a Codex thread is, and whether it is idle or not loaded, without a change. */
-  codexThreadGroup?: (
-    socket: string,
-    target: CodexTarget,
-  ) => Promise<{ directory: string; idle: boolean; unloaded?: boolean }>;
+  /** Read where a Codex thread is and what it does; see readCodexThreadGroup. */
+  codexThreadGroup?: (socket: string, target: CodexTarget) => Promise<CodexThreadState>;
   /** This process, whose ancestors show which session runs the command. */
   pid?: number;
   /** Start the Codex app server unless it runs; see startCodexServer. */

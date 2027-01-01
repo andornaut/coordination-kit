@@ -95,20 +95,28 @@ it("counts a Pi session without a connection as stopped", async () => {
 });
 
 it("counts a Codex session with a loaded thread as stopped from `session stop` to its next start", async () => {
-  const { layout } = claudeFixture();
+  const { base, layout } = claudeFixture();
   const found = readRegistry(layout).sessions.find(({ name }) => name === "game-coordinator")!;
   const session = { ...found, harness: "codex" as const };
   const client = {
     call: () => Promise.resolve({ data: [session.conversation], nextCursor: null }),
   } as unknown as RpcClient;
   const state = async () =>
-    (await sessionStates({ env: {}, layout }, [session], client)).get(session.name);
+    (
+      await sessionStates({ env: { CODEX_HOME: join(base, "codex") }, layout }, [session], client)
+    ).get(session.name);
   // As one that the user runs in a terminal, of which the kit has no record.
   expect(await state()).toBe(true);
   recordAct(join(layout.varDir, "launch"), session, "stopped");
   expect(await state()).toBe(false);
   recordAct(join(layout.varDir, "launch"), session, "started");
   expect(await state()).toBe(true);
+  // The user archives it.
+  const archive = join(base, "codex", "archived_sessions");
+  mkdirSync(archive, { recursive: true });
+  const rollout = `rollout-2026-12-25T10-00-00-${session.conversation}.jsonl`;
+  writeFileSync(join(archive, rollout), "");
+  expect(await state()).toBe(false);
 });
 
 it("counts a Pi Roam session as stopped while its server still holds the connection", async () => {

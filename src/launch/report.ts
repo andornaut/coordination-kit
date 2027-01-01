@@ -83,12 +83,13 @@ export const attachLine = (name: string): string =>
  */
 function openLines(sessions: Row[]): string[] {
   const live = sessions.filter(({ action, state }) => action && state === "live");
-  const tmuxSessions = [...new Set(live.flatMap(({ tmuxSession }) => tmuxSession ?? []))];
+  const tmuxSessions = new Set(live.flatMap(({ tmuxSession }) => tmuxSession ?? []));
+  const servers = new Set(live.flatMap(({ server }) => server ?? []));
   return [
-    ...tmuxSessions.map((name) => attachLine(String(name))),
-    ...(live.some(({ harness }) => harness === "pi-roam")
-      ? ["The Pi Roam sessions are on the page of their server"]
-      : []),
+    ...[...tmuxSessions].map((name) => attachLine(String(name))),
+    ...[...servers].map(
+      (name) => `The Pi Roam sessions are on the page of the server ${String(name)}`,
+    ),
   ];
 }
 

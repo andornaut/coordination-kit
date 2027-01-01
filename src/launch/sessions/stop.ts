@@ -15,14 +15,14 @@ import {
   workspaceDk,
 } from "../delivery/deliveryRunner.ts";
 import { viewEditor } from "../panes/editor.ts";
-import { namePrompt } from "../panes/prompt.ts";
+import { namePrompt, PROMPT_REASONS } from "../panes/prompt.ts";
 import { sendKeys } from "../panes/tmux.ts";
 import { piRoam } from "../pi/roam.ts";
 import { type Problem, problem, restartCommand } from "../problems.ts";
 import type { Report } from "../report.ts";
 import { codexSocket, roleEntry, selectedSessions, sessionEntry } from "../sessionList.ts";
 import type { Ports, ProcessInfo, Session, StopRequest, WorkspaceSettings } from "../types.ts";
-import { isArchived, startableSessions } from "./archived.ts";
+import { archivedOf, startableSessions } from "./archived.ts";
 import { requestContext, type SessionContext } from "./context.ts";
 import {
   callersOf,
@@ -279,22 +279,28 @@ class Stopper {
     return this.#endTurn(stopped, session);
   }
 
-  /** Archive a Pi Roam session, which ends its worker and its wakes. */
+  /** Archive a Pi Roam session, which ends its worker and its wakes. Null when it is busy again. */
   #archive(
-    { busy, conversation, reason, state }: Session,
+    { conversation, problemCode, reason, state }: Session,
     label: Pick<Session, "address" | "harness" | "name">,
-  ): StopResult {
+  ): StopResult | null {
     const { ports, settings } = this.#context;
     if (state !== "live") {
-      return { ...label, state: "blocked", ...(reason ? { reason } : {}) };
+      return { ...label, state: "blocked", reason, ...(problemCode ? { problemCode } : {}) };
     }
-    piRoam(ports, settings, { op: "archive", session: conversation });
-    return {
-      ...label,
-      state: "stopped",
-      endedBy: "archive",
-      ...(busy ? { interrupted: true } : {}),
-    };
+    const { archived, interrupted } = piRoam(ports, settings, {
+      op: "archive",
+      session: conversation,
+      now: this.#now,
+    });
+    return archived === false
+      ? null
+      : {
+          ...label,
+          state: "stopped",
+          endedBy: "archive",
+          ...(interrupted === true ? { interrupted } : {}),
+        };
   }
 
   /**
@@ -335,6 +341,16 @@ class Stopper {
   }
 }
 
+/** Why an idle Pi Roam SESSION waits, or null: an archive would close what it asked the user. */
+function askedReason({ ports, settings }: SessionContext, session: Session): string | null {
+  const { conversation, harness, state } = session;
+  return harness === "pi-roam" &&
+    state === "live" &&
+    piRoam(ports, settings, { op: "asks", session: conversation }).asks === true
+    ? PROMPT_REASONS.question
+    : null;
+}
+
 /** Stop the sessions NAMES at the same time, under the lifecycle lock of the caller. */
 export async function stopSessions(
   context: SessionContext,
@@ -357,7 +373,7 @@ export async function endArchived(context: SessionContext, name: string): Promis
   const { ports, sessionList, settings } = context;
   const entry = sessionEntry(sessionList, name);
   const [session] = observeSessions(sessionList, settings, ports, [name]);
-  if (!session || isStopped(session) || !isArchived(ports, sessionList, entry)) {
+  if (!session || isStopped(session) || !archivedOf(context, [name]).has(name)) {
     return;
   }
   const busy = await busyReason(context, target(session));
@@ -545,7 +561,8 @@ export async function endSessions<S extends SessionIdentity & { name: string; st
             (await returned?.(now, session.name).catch(() => false))
               ? null
               : // A job that a finished session left, such as a server, would keep it for good.
-                busyReason(now, target(session), { jobs: returned === undefined }),
+                ((await busyReason(now, target(session), { jobs: returned === undefined })) ??
+                askedReason(now, session)),
         }),
     patient: returned !== undefined,
     together: waitsForAll,
@@ -598,14 +615,16 @@ async function passLeads(
   const leads: LeadChange[] = [];
   const problems: Problem[] = [];
   const sessionList = ports.coordination.sessionList();
-  const archived = stopped.filter(({ name, state }) => {
-    const entry = Object.hasOwn(sessionList.sessions, name) ? sessionList.sessions[name]! : null;
-    return state === "stopped" && entry?.lead === true && isArchived(ports, sessionList, entry);
-  });
-  for (const { address, name } of archived) {
+  const archivedAmong = (names: string[]) => archivedOf({ ports, sessionList, settings }, names);
+  const ended = stopped
+    .filter(({ name, state }) => state === "stopped" && sessionList.sessions[name]?.lead === true)
+    .map(({ name }) => name);
+  for (const name of archivedAmong(ended)) {
+    const { address } = sessionEntry(sessionList, name);
     const others = roleEntry(sessionList, address).sessions.filter((other) => other !== name);
+    const left = archivedAmong(others);
     const next = observeSessions(sessionList, settings, ports, others).find(
-      (session) => session.state === "live" && !isArchived(ports, sessionList, session),
+      (session) => session.state === "live" && !left.has(session.name),
     );
     if (next) {
       try {
@@ -634,7 +653,7 @@ async function returnReason(
   entry: SessionEntry,
   mark: string | undefined,
 ): Promise<string | null> {
-  if (mark === WHILE_ARCHIVED && !isArchived(context.ports, context.sessionList, entry)) {
+  if (mark === WHILE_ARCHIVED && !archivedOf(context, [entry.name]).has(entry.name)) {
     return "The session is no longer archived. It keeps running";
   }
   return mark === WHILE_FINISHED && !(await isFinished(context, entry))
