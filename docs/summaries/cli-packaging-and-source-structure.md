@@ -20,7 +20,7 @@ layered; see [source layers](../design/architecture.md#source-layers).
   including the CLI, JSON output and work files. The package exports only `./package.json` (ck-0187).
   `coordinationKitInterface` in `package.json` counts incompatible changes to what Delivery Kit reads
   (ck-0288), which checks it instead of the version (ck-0257).
-- The root is `--root`, else `COORDINATION_KIT_ROOT`, else the working directory or the workspace that the link of its
+- The root is `--workspace`, else `COORDINATION_KIT_WORKSPACE`, else the working directory or the workspace that the link of its
   checkout names (ck-0287), else the workspace of the project that the command names
   ([root](../reference/commands.md#root)). Global options are accepted anywhere before `--` (ck-0217).
 - One specification gives the options of a command for both parsing and help (ck-0032). `--help` on a command prints its
@@ -38,7 +38,7 @@ layered; see [source layers](../design/architecture.md#source-layers).
   repeated single-value option exits 2, while list options repeat (ck-0050).
 - Surplus or blank positionals and blank values are usage errors. A usage error exits 2, names the option or the missing argument, though not a surplus or blank
   positional, never gives an option's value, and adds one `Hint:` line (ck-0217). A refusal exits
-  3 as `coordination-kit: REASON (CODE)` or `coordination-kit: CODE`, then a line for each blocker, or as one JSON
+  3 as `coordination-kit: WORKSPACE: REASON (CODE)` or `coordination-kit: WORKSPACE: CODE`, without the workspace when the message has its path, then a line for each blocker, or as one JSON
   line with `--format json`. Any other failure exits 1, such as a transient one, and so does a report that finds problems, except that
   `status` counts only the sources that it could not read (ck-0262).
 - A duration option takes a whole number with a unit, such as `30s` or `15m`, or `0`. Another bare number is a usage error
@@ -46,8 +46,8 @@ layered; see [source layers](../design/architecture.md#source-layers).
 - A Boolean that can be omitted should default to `false`, in options, configuration and code. Where the other default is
   wanted, it takes a positive name for the other state, or becomes an enum (ck-0233, ck-0234,
   [simplification policy](../design/simplification.md#trust-and-metadata)).
-- Commands print text by default and JSON with `--format json`, except `help`, `wake next`, `service unit`
-  and `harness extension`, which print one format (ck-0259). A closed stdout pipe keeps the exit
+- Commands print text by default and JSON with `--format json`, except `help`, `wake next`, `service unit`,
+  `harness extension` and the `completion` commands, which print one format (ck-0259). A closed stdout pipe keeps the exit
   result and prints no stack trace (ck-0130).
 - Library code takes the clock, environment and host name as explicit parameters or context fields (ck-0050). Only
   `commands/` reads the host name. [Source layout](../guides/development.md#source-layout) lists the few modules that

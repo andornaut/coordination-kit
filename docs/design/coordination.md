@@ -28,8 +28,8 @@ so their form is free.
 - A command that exists for agents, such as `summary start`, prints its instructions with the result
   that needs them. One that people also run only names the command below.
 - `instructions show NAME` prints separate ones and reads nothing, and `instructions list` names them: `use`, `setup`,
-  `work`, which `session join` also prints, `status` and `review`. Text for a joining session names the command instead of
-  repeating them.
+  `work`, which `session join` also prints, `status` and `review`. The startup message of `session start` names
+  `instructions show work` instead of repeating the rules.
 
 ## Checks and lists
 

@@ -66,7 +66,7 @@ last tip this clone saw and the unresolved conflicts. See [work sync](../referen
 
 - A version that does not know the author treats an item with one as breaking the journal rules: it leaves the item out, or
   replaces it with its own form ([share work through Git](../guides/operations.md#share-work-through-git)).
-- The journal has no sessions, assignments, messages or block reasons, which stay in each clone
+- The journal has no sessions, assignments, messages, reviews or block reasons, which stay in each clone
   ([share work through Git](../guides/operations.md#share-work-through-git)).
 - A clone whose cursor has an earlier tip than the one that a fresh branch names follows only when it holds the named commit
   too. Otherwise its sync is refused as `work-journal-diverged` (`fetch` in

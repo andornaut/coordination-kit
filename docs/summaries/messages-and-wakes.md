@@ -45,8 +45,8 @@ their messages by hand.
   accepted or ambiguous wake stays outstanding until its session reads its messages, is removed or renamed
   or moves to another conversation (ck-0253). A claim without a completion for 10 minutes counts as failed
   ([`src/store/messages/wake.ts`](../../src/store/messages/wake.ts)).
-- An outstanding wake covers later messages only from senders it already covers. A message from
-  another sender gets a new wake, because an accepted wake may never have reached the conversation
+- An outstanding wake covers later messages only from senders it already covers, and only for 10 minutes. A message from
+  another sender, or after that time, gets a new wake, because an accepted wake may never have reached the conversation
   (ck-0206). A wake while the service does not answer is refused, and announced
   when it returns ([wakes](../reference/store.md#wakes)).
 - The Codex adapter requires a root thread that takes direct input and waits on no question or

@@ -40,7 +40,7 @@ Every root has the same layout: `coordination-kit.json` at the root and the stat
   events with live state to a fresh journal and swaps it in by rename. An interrupted prune leaves
   the old or the new journal whole, and the next writer finishes or discards the swap (ck-0221).
 - A prune keeps open messages, outstanding wakes, the latest start of each session, open work
-  records, the finish of each finished item, and every event of the other kinds, such as questions, renames and moves (ck-0221). The finish keeps an item closed
+  records, the finish of each finished item, the task or item of each registered one-off session, and every event of the other kinds, such as questions, renames and moves (ck-0221). The finish keeps an item closed
   whose work file still has an open status. With
   `--before`, it removes only records that ended before that time (ck-0265).
 - Event keys hold no sequence number, because a prune keeps the keys and renumbers the events
