@@ -1,12 +1,18 @@
 # Messages
 
-Roles exchange messages through the coordination store. Sending stores the message, then attempts
-a wake that tells a session of the role to read its messages. A wake names the senders, never what they
-wrote. The session
-that reads a message with `msg list` takes it, and any session of the role closes it once handled.
+`msg send` stores the message before attempting to notify the recipient. A wake names senders and
+asks the session to read its messages. It never includes the message text.
+
+Send a message from one session.
 
 ```sh
 coordination-kit msg send --to dashboard/builder --body-file note.md --link work:dashboard:dash-0017
+```
+
+In the receiving session, preview with `--peek`, then take the message. Once you've handled it,
+close it using the actual ID from `msg list`.
+
+```sh
 coordination-kit msg list --peek
 coordination-kit msg list
 coordination-kit msg close 00000000-0000-4000-8000-000000000001
@@ -14,22 +20,16 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001
 
 ## Send a message
 
-[`msg send`](commands.md#msg-send) gives the addressee, sender, body and link options. A message
-goes to one of:
+Choose a recipient for [`msg send`](commands.md#msg-send).
 
-- a role, `--to PROJECT/ROLE`, or `--to PROJECT` for the project's default role: it is offered to the role's
-  lead;
-- an item, `--to PROJECT:WORK_ID`: it goes to the role that owns the open item and is offered to the
-  session that has the item while that session runs, whoever took the message before. So an open message follows the item
-  to its next session. When that session does not run, no session has the item, or the item is closed, the message is
-  offered as one to the role;
-- one session, `--to PROJECT/ROLE --harness HARNESS`, or `--to PROJECT` for the default role: it is offered to and wakes
-  only the role's session on that harness, whether it leads or not. Any
-  caller may send it, also to another session of its own role. While that session does not run, the
-  message waits for it; to reach whoever runs, send to the role.
-
-When the lead does not run, the first session of the role that runs, in the order of `session list`, may take a message
-to the role.
+- **Role.** Use `--to PROJECT/ROLE` or `--to PROJECT` for the default role. The lead gets the message.
+  If the lead isn't running, the first running session in `session list` order can take it.
+- **Work item.** Use `--to PROJECT:WORK_ID` for an open item. The message follows the item to its
+  running assignee, even if someone else already took the message. If the assignee stops, the item
+  has no assignee or the item closes, the message goes to the owning role.
+- **Session.** Add `--harness HARNESS` to either role address to wake only that session.
+  The message waits for it even if another session leads. Any caller can use this option,
+  including another session of the same role.
 
 Each message reports `senderVerification`:
 

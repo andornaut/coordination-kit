@@ -1,18 +1,17 @@
 # Commands
 
-The commands follow the [CLI principles](cli.md), which also define the terms.
+See [CLI principles](cli.md) for terms and conventions. Use `coordination-kit --help` for topics and examples,
+`coordination-kit help work` for a topic's verbs and `coordination-kit help work list` for one command.
+You can also put `--help` or `-h` anywhere before `--`, as in `coordination-kit work list --help`.
 
-`coordination-kit --help` shows examples and the topics. `coordination-kit help work` lists a
-topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
-one command's syntax. `--help` or `-h` anywhere before `--` prints the help of the command or topic
-the other words name. A missing command, a topic without its verb and an unknown command word are
-usage errors that name the problem and the help to read; an unknown verb also lists the topic's verbs.
+If a command or verb is missing or unknown, the usage error points to the relevant help.
+An unknown verb also lists the topic's verbs.
 
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git, on Linux
-`flock`, tmux or a Pi Roam server for the [sessions it runs](#run-sessions), and `gh` for the optional CI wait of
-[work close](#work-close).
+`flock`, tmux or a Pi Roam server for the [sessions it runs](#run-sessions), and `gh` for [pull requests](work-files.md#pull-requests) and
+[GitHub CI checks](#work-close).
 
 | Command                                                                                                 | Does                                                               |
 | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -757,8 +756,8 @@ coordination-kit status [ADDRESS...]
 
 Read-only report of every project, or of the projects and roles named: pending questions, unread messages (without
 those [for information only](messages.md#messages-for-information-only)), sessions, the delivery runner, work,
-and what to do next. It uses no network and changes nothing. A launch source that does not answer within five
-seconds counts as unreadable.
+and what to do next. It queries GitHub only for required pull requests. A launch source that doesn't
+answer within five seconds counts as unreadable.
 
 The last line of the text names [`instructions show status`](#instructions-show), which tells an agent how to report the
 status to the user. The JSON of the report is schema 8:
@@ -1010,12 +1009,21 @@ These commands run sessions in tmux, or on a Pi Roam server, as [running session
 describes. Sessions that you start yourself and that run [`session join`](#session-join) need none of them.
 [Launch design](../design/architecture.md#launch) has the reasons.
 
-`session stop`, `restart` and `regroup` wait up to 10 minutes for each selected session to be idle, all at once, and
-act on each as soon as it is, except that `stop --all` ends all or none. `regroup` waits only to correct a group, which only Claude and Codex sessions have. A session is busy while it runs a turn or a command that the user typed after `!`, shows a dialog, holds a draft, is in copy mode
-or has a [pending question](#questions). Claude is also busy while it runs a background job, such as a shell, a monitor or a subagent, except to `regroup` and at the end of a [one-off session](#one-off-tasks), since only its exit stops the job. Only Claude, Codex and Pi show a draft, and one in another frontend of the same Codex conversation cannot be seen. An open dialog of Codex or Pi keeps its session busy too, and one of Vibe is not recognized. One
-that stays busy keeps running, untouched, and makes the command exit 1. After 5 seconds stderr has a line
-with the reason for each busy session, such as `waiting for ada (claude): The session has a pending question`, in text
-format only.
+`session stop`, `restart` and `regroup` wait up to 10 minutes for the selected sessions in parallel.
+They act on each idle session as soon as possible. `stop --all` waits until all are idle, and `regroup`
+waits only to correct a Claude or Codex group.
+
+A session is busy during a turn or a command you typed after `!`, in copy mode or while it has a
+[pending question](#questions). These conditions also count as busy when the kit can detect them.
+
+- A dialog in Claude, Codex or Pi. The kit can't detect Vibe dialogs.
+- An unsent draft in Claude, Codex or Pi. Drafts in other frontends of the same Codex conversation are invisible.
+- A Claude background job such as a shell, monitor or subagent. This doesn't delay `regroup` or the end of a
+  [one-off session](#one-off-tasks), since only exiting Claude stops the job.
+
+After 5 seconds in text mode, stderr lists each busy session and the reason, for example
+`waiting for ada (claude): The session has a pending question`. A session still busy at the timeout
+keeps running and the command exits 1.
 
 `session start`, `stop`, `restart` and `regroup` hold one lock while they act, but not while they wait for a session.
 `start` waits up to 10 seconds for another command and then fails. The others wait 60, and then report the
@@ -1757,9 +1765,9 @@ line when a project or the store could not be read or when other projects are le
 
 `commit` is the released commit [work close](#work-close) recorded for a done item, else null.
 `projects` lists each project as `{project, name, path, checkout, roles, status, reason, main}`,
-where `main` is the default branch's commit. Several projects may share a checkout. Each checkout is
-read at its local [default branch](configuration.md#remote-and-default-branch) with no fetch and no
-history walk. The command writes nothing, exits 1 with `status-incomplete` when the store or a
+where `main` is the default branch's commit. Several projects may share a checkout. The command reads the
+local [default branch](configuration.md#remote-and-default-branch) and applicable item branches without
+fetching. It checks Git history for open items with a passing required review to see if the pass still applies. The command writes nothing, exits 1 with `status-incomplete` when the store or a
 project is unavailable, or, after the output, refuses with the store's own code when a retry cannot
 clear it, as [status](#status) does.
 
@@ -1827,37 +1835,44 @@ work file nor a store record is `work-file-missing`.
 coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan] [--review] [--pr]
 ```
 
-Writes the work file of a new item at `docs/work/<id>.md` under the project's
-path, in the caller's Git worktree when it belongs to the project's checkout, else in the checkout,
-as [work files](work-files.md#new-items) describes. It writes no other file and commits nothing:
-commit the file and land the commit, and the item exists once the file is on the default branch.
-The file is
-`status: proposed`, or with `--approved REF` `status: approved` and `approved: REF`, such as
-`--approved "user, 2026-12-18"`. `--role` takes the name of a role of the item's project, by default its default
-role; a name that is no role of the project is `project-owner-unconfigured`.
-`--plan` asks for a [plan](work-files.md#plans) that is approved before the item is built, and `--review` for a
-[review](work-files.md#reviews) that passes before it closes. The file also gets the field of each that the project requires.
-When the item needs a review and no configuration names a [harness](configuration.md#review) for it, the command refuses
-with `config-invalid`.
-With `--pr`, or in a project that requires pull requests, the item needs a [pull request](work-files.md#pull-requests). The
-command then creates branch `WORK_ID` from the default branch and its worktree `.worktrees/WORK_ID`, and writes the file
-there. A project without a GitHub remote is `project-forge-unconfigured`. When the file cannot be written, both are removed again. If
-something changed them meanwhile, the command names them with `work-file-unwritten` instead.
-An ID with a work file on the default branch
-or in the worktree is `work-file-exists`, and one the store records as work or the
-[summaries](#summaries) on the default branch cover is `work-exists`, as is an ID that another project in the same checkout or a local branch has. Only in the worktree of that branch may an item without a pull request still take its ID.
-An invalid index of those
-summaries is `summary-index-invalid`.
-The JSON is `{schema, project, id, branch, path, status, next, sync}`, where `next` is `work take PROJECT:WORK_ID`, to
-run once the file is committed on `branch`.
+Writes [`docs/work/<id>.md`](work-files.md#new-items) under the project's path. Commit the file on the
+branch in the output before running `work take`. The kit writes no other project file and commits nothing.
 
-`WORK` is `[PROJECT:]PREFIX-NNNN`. Without it, or as `PROJECT:` alone, the item gets the next free ID, which the
-output names: the number after the project's highest, with that item's prefix. It counts the work files on the default branch, in the
-checkout and in the caller's worktree, the items in the store and those the summaries cover, and
-skips an ID that another project in the same checkout has, because the
-branch and worktree of an item have its ID alone. It also skips the ID of a local branch, whose item may not be committed yet. The first item of
-a project takes its prefix from the project's [`short`](configuration.md#projects-and-roles) name, without dashes,
-underscores and leading digits, and uses `work` when nothing remains.
+- By default, commit to the project's default branch. The file goes in the caller's worktree if it belongs
+  to the project's checkout, otherwise in the primary checkout.
+- With `--pr` or a project that requires [pull requests](work-files.md#pull-requests), the command creates
+  branch `WORK_ID` from the default branch and writes the file in the new worktree `.worktrees/WORK_ID`.
+  A project without a GitHub remote gives `project-forge-unconfigured`. If the write fails, the kit removes the worktree
+  and branch. If it can't remove them safely, `work-file-unwritten` names what remains.
+
+The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,
+for example `--approved "user, 2026-12-18"`. `--role` names a role of the project and defaults to its
+default role. An unknown role gives `project-owner-unconfigured`.
+
+`--plan` requires an approved [plan](work-files.md#plans) before implementation. `--review` requires
+a passing [review](work-files.md#reviews) to close as done. The file includes each requirement set by the
+project even if you omit its flag. A required review without a configured [harness](configuration.md#review)
+gives `config-invalid`.
+
+`WORK` is `[PROJECT:]PREFIX-NNNN`. Omit it or supply just `PROJECT:` for the next free ID. The kit keeps
+the prefix of the project's highest numbered item and increments its number. It counts work files on
+the default branch and applicable item branches, in the checkout and in the caller's worktree, plus
+store records and [summarized items](#summaries). The first ID uses the project's
+[`short`](configuration.md#projects-and-roles) name without dashes, underscores or leading digits,
+or `work` if nothing remains.
+
+IDs must be unique across projects in a checkout because they also name branches and worktrees.
+Automatic selection skips IDs used by other projects or local branches.
+
+- `work-file-exists` means the ID already has a work file on the default branch or an applicable item
+  branch. An uncommitted file in the primary checkout or the caller's worktree also reserves the ID.
+- `work-exists` means the store or summaries already record the ID, another project in this checkout
+  uses it or a local branch has that name. You may explicitly reuse a branch name from its own worktree
+  for an item that doesn't require a pull request.
+- `summary-index-invalid` means the summary index on the default branch is invalid.
+
+The JSON is `{schema, project, id, branch, path, status, next, sync}`. Run `next` (`work take PROJECT:WORK_ID`)
+after committing the file on `branch`.
 
 A title, scope or approval that holds a home-directory path, a UUID or this machine's host name is
 `text-not-public`, because [check](#check) rejects it in a work file. Name an approval by person and
@@ -1872,9 +1887,8 @@ coordination-kit work take WORK [--parent [PROJECT:]WORK_ID] [--harness HARNESS]
 Assigns an open item, one whose work file is `proposed` or `approved` (`work-not-open`), to the
 calling session. The first take starts the item and approves a proposed one. Taking an item the
 session already has writes nothing. `--parent` links
-the parent, an item of a configured project whose work file is on its default branch
-(`parent-missing`); the item itself or a malformed reference is `parent-invalid`, and another parent
-is `parent-conflict`.
+a parent item in a configured project. Its [work file](#work) must be committed (`parent-missing`).
+The item itself or a malformed reference gives `parent-invalid`, and a different parent gives `parent-conflict`.
 
 An item another session has is `work-taken`, whose `reason` names that session, while that session
 runs, and `work-assignee-unknown` when that cannot be told. An item whose session does not run is
@@ -1949,30 +1963,35 @@ open yet. The JSON adds `pr`, as in [work show](#work-show).
 coordination-kit work review WORK
 ```
 
-Runs the review of an item: a fresh Claude or Codex process, which [`review`](configuration.md#review)
-configures, judges the item's committed change against the scope in its work file on the default branch. The store
-records the verdict and findings. An item that [needs a review](work-files.md#reviews) closes only after a pass; any other
-can have one too. Run it from any worktree of the project.
-It takes minutes, and is stopped after 15, or by Ctrl-C, with every process that it started.
+A fresh Claude or Codex process checks the committed change against the scope in the [work file](#work).
+The project's [review settings](configuration.md#review) select the reviewer. The store records its verdict
+and findings. You can review any item, even when a [review](work-files.md#reviews) is optional.
 
-The change is what branch `WORK_ID` has, without the item's own work file:
+Run the command from any project worktree. A review can take several minutes. Ctrl-C or the 15-minute
+timeout stops the review and all processes it started.
 
-- Before the item is `done`: from the merge base with the default branch.
-- Once it is `done`: from before the commit that added its work file. The branch must have the `done` commit. When it is
-  gone or landed, the change is read to the end of the default branch. This includes what other items landed since, which
-  is the price of a review after the landing.
+The diff excludes the item's work file.
 
-Without a change on that branch before `done`, there is nothing to review (`review-diff-empty`). Land an item whole, once
-its review passed: a part that landed before `done` is not in the diff. A part that must land earlier is an item of its own.
+- Before `done`, the diff starts at the merge base of `WORK_ID` and the default branch.
+  An empty diff gives `review-diff-empty`. Merge the whole change after review. Anything merged earlier
+  falls outside the diff and needs a separate item.
+- After `done`, the diff starts just before the commit that added the work file. Branch `WORK_ID`
+  must contain the `done` commit. If the branch has merged or disappeared, the diff ends at the
+  tip of the default branch and includes any intervening changes.
 
-An item whose [plan](work-files.md#plans) is not approved on the default branch is `work-plan-unapproved`. An approval only
-on the item's branch does not count, unless the item needs a [pull request](work-files.md#pull-requests). The reviewer checks the change against an approved plan.
+The reviewer checks the change against any approved [plan](work-files.md#plans). If a required plan
+lacks approval, the command returns `work-plan-unapproved`.
 
-The reviewer has no shell, no web search, no session identity and an empty folder, so it cannot write to the checkout. It gets the
-diff, the scope, the work file on the branch when it differs, the findings of the previous review and its
-[prompt](configuration.md#review). In the branch's work file only decisions that name the user or an answered question
-count, so a decision made during the work needs no commit of its own on the default branch. For an item that needs a pull
-request the scope is the file on its branch, and the reviewer gets what changed in it since the commit that added it. The kit marks the diff as material with a random mark, and takes the report only from the structured output of the harness.
+- Normally the default branch supplies the scope and plan approval. The reviewer also sees the branch's
+  work file if it differs. Only decisions there that name the user or an answered question count.
+- For a pending [pull request](work-files.md#pull-requests), the item's branch supplies the scope and
+  plan approval. The reviewer sees changes to the work file since its first commit. A change in scope
+  or an approved plan needs a decision naming the user or an answered question. A small deviation
+  from the plan only needs a recorded decision.
+
+The reviewer gets the diff, previous findings and [prompt](configuration.md#review) in an empty directory
+with no shell, web search or session identity. It cannot write to the checkout. The kit delimits the
+diff with a random marker and accepts only the harness's structured report.
 
 Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
 `{schema, project, id, base, head, verdict, findings, next, pr, workFile}`, with `pr` as in [work show](#work-show), `verdict` `pass` or `changes-required`, and each
@@ -1999,20 +2018,21 @@ These refusals record nothing:
 coordination-kit work close WORK [--ci-timeout DURATION] [--unreviewed REASON]
 ```
 
-Closes an item as its work file on the project's
-[default branch](configuration.md#remote-and-default-branch) says; any other status is
-`work-not-done`:
+Closes an item according to its committed work file on the
+[default branch](configuration.md#remote-and-default-branch), with the branch exception below.
+Any other status gives `work-not-done`.
 
 - `done`: once the item is released, as below. The close records the released commit, which
   [work list](#work-list) and [work show](#work-show) report as `commit`.
 - `superseded`: when a successor on that branch names it (`successor-missing` otherwise).
 - `cancelled`: at once.
 
-A `superseded` or `cancelled` item that needed a pull request closes from its own branch, or after the merge when the default
-branch has it too.
+For a required pull request, a `superseded` or `cancelled` item can close from its own branch if the
+default branch has no work file for it. Otherwise merge the status change first.
 
-A `done` item whose [plan](work-files.md#plans) is not approved is `work-plan-unapproved`, whose `reason` names the next step.
-The [one-off session](#one-off-sessions-for-work-items) that has the item then ends.
+A `done` item missing required [plan](work-files.md#plans) approval gives `work-plan-unapproved`.
+Its `reason` names the next step. A successful close ends the item's
+[one-off session](#one-off-sessions-for-work-items).
 
 An item is released when all of these hold:
 
@@ -2024,11 +2044,18 @@ An item is released when all of these hold:
    count, and the latest run of each name decides. A check run passes with `success` or `skipped`,
    and a status with `success`. A remote that names no forge has nothing to wait for.
 
-A `done` item that needs a [pull request](work-files.md#pull-requests) also needs a merged one, from branch `WORK_ID` of the same
-repository into the default branch, that brought the commit of condition 1. The command reads the newest 20 of the branch from GitHub and looks for the commit in Git. When a review covers another released commit, that one needs a merged one too. A merge
-commit, a squash and a rebase on GitHub all count. A direct push is `pull-request-required`, also when GitHub then takes the pull request for merged. Before the merge the item is
-`work-not-done`, whose `reason` says what the pull request waits for, or that this clone has to pull the merge. Without an
-answer of GitHub it is `forge-request-failed` or `forge-cli-unavailable`, and stays open.
+For a required [pull request](work-files.md#pull-requests), the kit asks GitHub for the newest 20 pull
+requests from branch `WORK_ID` into the default branch of the same repository, with the last 100 commits
+of each. It checks local Git history to verify that a merge brought in the commit from step 1.
+If the review covers a different released commit, the kit checks that commit too. GitHub merges,
+squashes and rebases all count.
+
+- `work-not-done` means the merge is pending or missing locally. The `reason` tells you what remains
+  or when to pull the default branch.
+- `pull-request-required` means no qualifying merge brought in the commit. A direct push doesn't count
+  even if GitHub marks the pull request as merged.
+- `forge-request-failed` or `forge-cli-unavailable` means the kit couldn't verify the merge with GitHub.
+  The item stays open.
 
 A `done` item that needs a [review](work-files.md#reviews) also needs a pass of [work review](#work-review)
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review covers it
@@ -2051,7 +2078,7 @@ when both of these hold, before and after the CI wait:
 While a run is still running, the command reads the forge every 30 seconds for up to `--ci-timeout`,
 a [duration](#durations): `30m` by default, at most `24h`, and `0` reads once.
 
-- A commit with a run in progress is waited for, also when another run was cancelled.
+- The command waits for a run in progress even if another run was cancelled.
 - When the released commit did not pass, as when a push of several commits ran CI only on its last one, a
   newer push cancelled its runs or a run failed, the first of the next 20 commits on the remote's
   default branch that passed or still runs decides. The commits of a branch that was merged into it do not count, only
@@ -2071,15 +2098,17 @@ wait, the item stays open and the command exits 1. In the JSON, `commit` is then
 commit, `ci` is `{sha, state, runs}` with the commit whose runs were read, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
-After the wait the command reads the work file again. With another status, state of the plan or need of a review or pull request, or another commit that set `done`, it refuses with
-the transient `work-local-changed`, and a repeat closes the item as the file then says. It does not fetch the default
-branch, so it sees a change only once that is on the branch in the checkout.
+After the wait, the command rereads the work file. If the status, plan state, review or pull request
+requirement, or commit that set `done` changed, it returns the transient `work-local-changed`.
+Retry to use the latest local state. The command doesn't fetch the default branch.
 
-The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.
-`next` is then the Git command that removes the item's worktree and branch, or null when the item has no
-branch or the primary checkout is on it. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
-For an item that needed a pull request, the command deletes with `-D` when the merged pull request ends at the branch's last
-commit. An item that closes from its own branch gets no command, because its commits may be nowhere else.
+If `work take --parent` named a parent that is still open, its owner gets a message identified by `notice`.
+
+`next` suggests a Git command to remove the worktree and branch. The kit never runs it.
+Git normally refuses to remove uncommitted changes or delete an unmerged branch. For a required pull
+request whose merged head matches the branch tip, the command uses `-D` so deletion works after a squash
+or rebase. `next` is null if the branch is missing, the primary checkout uses it or the item closed
+from its own branch and those commits may exist nowhere else.
 
 ### work sync
 
@@ -2110,11 +2139,10 @@ The JSON is `{schema, repository, items, tip, newJournal, conflicts, invalid, re
 
 `conflicts` and `invalid` exit 1 when nonempty; the other items synced.
 
-A work item exists only while its work file is on the default branch: sync neither publishes nor
-imports an item without one, and does not report it. A published item stays published, and a
-clone imports it once its default branch has the file. A published item that breaks the current
-journal rules, such as one whose ID is not a work ID, stays published as it is and takes no part
-in the sync.
+Sync skips items without a committed [work file](#work) and leaves published entries intact.
+To import an item in another clone, pull the default branch or fetch the item's branch for a pending
+[pull request](work-files.md#pull-requests). Published items that break the current journal rules,
+such as those with invalid work IDs, stay published and don't participate in sync.
 
 #### Sync conflicts
 
@@ -2138,8 +2166,7 @@ A conflicting item keeps its local form, which is not published, and imports not
 `--resolve` names only items the cursor holds as conflicts; any other ID refuses with
 `work-resolve-unneeded`, whose `reason` names it, before any Git work. A resolved item stays held
 until the sync that applies it publishes: a sync that fails after applying it reports the item as
-a conflict again, and the next `--resolve` applies it again. A resolution whose item's work file on
-the default branch does not match is not applied.
+a conflict again, and the next `--resolve` applies it again. The resolution applies only if the item's committed work file matches.
 
 #### Fresh journal branch
 

@@ -399,15 +399,17 @@ and `replaced` set to the conversation it left. The kit reads no Pi or Pi Roam s
 
 ## Work records
 
-Owner, scope and decisions stay in the work file, `<project path>/docs/work/<id>.md` on its
-checkout's [default branch](configuration.md#remote-and-default-branch). The store holds each
-item's live progress, keyed by project ID and work ID. Commands name an item by a
-[work reference](work-files.md#work-references).
+The [work file](work-files.md) records the owner, scope and decisions in
+`<project path>/docs/work/<id>.md`. Commands read the local
+[default branch](configuration.md#remote-and-default-branch) or, before a required
+[pull request](work-files.md#pull-requests) merges, the item's branch. The store tracks progress by
+project ID and work ID. Commands accept a [work reference](work-files.md#work-references).
 
-The owner is the role that the work file's `role` names, else the project's default role; a `role` that names no role of the project is `owner-unresolved`. The owner or the
-operator writes (`owner-mismatch` otherwise). The work file is read from the checkout's local default
-branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
-valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
+The `role` field names the owner. Omit it to use the project's default role. An unknown role gives
+`owner-unresolved`. Only the owner or operator can write (`owner-mismatch`).
+
+A missing file gives `work-file-missing`. If Git can't read it, it isn't a regular file, its front
+matter is invalid or its ID differs, `work-file-invalid` includes the cause in `reason`.
 
 | Verb                                       | Event                        | Rule                                                                                                                        |
 | ------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -422,10 +424,12 @@ valid front matter or names another ID, or Git cannot read it, with the cause as
 `{repository, id, session}`. A take from another session, a drop and `session.left` move the
 assignee to the record's `previous`. `work sync` shares `work.started` without the session.
 
-`work.reviewed` records `{repository, id, verdict, findings, base, head, paths, harness}`, where `paths` are the files that the
-reviewed change touches. A finding's text that has the shape of a secret is left out. The event stays while the item is open and moves with
-its project. `work sync` does not share it: on another machine an item that needs a review is `review-required` until it is reviewed
-there, while a close on the machine that has the review is shared.
+`work.reviewed` records `{repository, id, verdict, findings, base, head, paths, harness}`.
+`paths` lists the files changed. The kit omits finding text that matches a secret format.
+The event stays while the item is open and moves with the project.
+
+`work sync` shares the close but keeps reviews local. Close the item on the machine where it passed
+or repeat the required review on the other machine to avoid `review-required`.
 
 `work.started`, `work.blocked`, `work.unblocked` and `work.finished` also record `author`, `{name, email}` from Git's
 `user.name` and `user.email` in the project's checkout. Each is one line of at most 200 characters; one that is not

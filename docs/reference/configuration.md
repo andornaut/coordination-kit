@@ -1,9 +1,8 @@
 # Configuration
 
-The root's committed `coordination-kit.json` and where the kit keeps mutable state.
-
-Configuration never holds secret values. Use the operator's existing authentication and credential
-references.
+Commit shared settings in `coordination-kit.json`. Keep personal defaults in your
+[user configuration](#user-configuration) and mutable [state](#state) outside Git.
+Use existing authentication or credential references. Keep secret values out of configuration files.
 
 ## The configuration file
 
@@ -61,11 +60,11 @@ With `"kit": "pinned"`, or without the key, a workspace runs the copy in the roo
   With Delivery Kit it has to, because Delivery Kit calls the copy in `node_modules`, which hands over to the command.
   That copy has to be of a release that knows this key.
 
-It costs the independence of the workspaces: one upgrade reaches every workspace with this setting at once. A global npm
-install belongs to one Node version, so after a change of Node install the kit again. CI needs an install of its own.
+One global upgrade affects every workspace using `"kit": "path"`. Reinstall the kit when you switch
+Node versions. CI needs its own installation.
 
-After a change of the key run `init`, then `session restart --all`: a running session keeps the command that it was
-told.
+After changing `kit`, run `init` and then `session restart --all`. Running sessions keep the command
+they received at startup.
 
 ### Remote and default branch
 
@@ -168,10 +167,10 @@ and leaves others.
 }
 ```
 
-With `"required": true`, every `done` item of the project needs a pass of [work review](commands.md#work-review) to close,
-also an item that was open before. Without it, by default, only the items that [ask for a review](work-files.md#reviews) do.
-The other keys say how to review and require nothing. The [user configuration](#user-configuration) can hold them too, as
-defaults, but not `required`.
+Set `"required": true` to require a passing [work review](commands.md#work-review) before closing any
+item as done, including items already open. By default, only items that [request a review](work-files.md#reviews)
+need one. The remaining keys configure the reviewer. You can set defaults for those keys in your
+[user configuration](#user-configuration), but only the project can set `required`.
 
 | Key       | Value                                       | Taken from the first that sets it                                                                                                                                                        |
 | --------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -399,12 +398,10 @@ role has no session, no report is sent.
 
 ## CI
 
-[work close](commands.md#work-close) waits for every CI run the forge reports on the released
-commit and requires each to pass. There is nothing to configure.
-
-The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
-A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for.
-`gh` must be authenticated by the operator.
+For a GitHub remote (`github.com/OWNER/REPO`), sign in to `gh` as the operator.
+[work close](commands.md#work-close) checks CI on the released commit and can use a later commit's
+results if the release has no runs or its runs failed or were cancelled. There's no list of checks
+to configure. With no remote or a non-GitHub remote, the command skips CI.
 
 ## State
 

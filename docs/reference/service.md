@@ -1,12 +1,13 @@
 # Wake service
 
-One service per user wakes the Claude, Pi and Pi Roam sessions of every workspace on a machine. Only wakes need it:
-every command works without it, and messages wait in the store. A wake that comes while it is stopped is announced when
-it returns. Codex sessions are woken through their app server, without the service.
+One service per user delivers notices to Claude, Pi and Pi Roam sessions across all workspaces.
+If it stops, commands still work and messages stay in the store. Pending wakes resume when the service
+returns. Codex uses its own app server. Vibe sessions check for messages with `msg list`.
 
-[`service run`](commands.md#service-run) is the service, [`service unit`](commands.md#service-unit) prints a systemd unit
-or launchd agent for it and [`service show`](commands.md#service-show) tells whether it runs. To install it, see
-[Run the wake service](../guides/getting-started.md#run-the-wake-service).
+See [installation](../guides/getting-started.md#run-the-wake-service) for how to run the service.
+[`service unit`](commands.md#service-unit) prints a systemd unit or launchd agent,
+[`service run`](commands.md#service-run) starts the service and
+[`service show`](commands.md#service-show) reports its status.
 
 ## Division of work
 
@@ -26,13 +27,13 @@ runs the command when there may be something to announce and passes on what it p
 
 ## Compatibility
 
-The protocol has a number of its own, apart from the version of the kit. It covers every line on the socket and what a
-command reads and prints. Any change to them is a new number, and a release may speak several. The service and a client
-use the highest number that both speak.
+The protocol version covers every socket line and the command's input and output. Changing any of
+these requires a new protocol number. A kit release can support several versions. The client and
+service use the highest version they share.
 
-Without a common number the client sends nothing. Then each wake is `refused` with `wake-service-incompatible`, and
-`status` and [`service show`](commands.md#service-show) report the protocols of both sides. Install the newer release
-for the service and restart it.
+If there's no common version, the client sends nothing. Each wake is `refused` with
+`wake-service-incompatible`. `status` and [`service show`](commands.md#service-show) list the versions
+each side supports. Install the newer release for the service and restart it.
 
 `service show` compares the service with the kit that runs the command. Run it with each workspace's own copy to compare
 that one. It reports `unreachable` if the service fails to answer or sends an invalid greeting or status. A valid

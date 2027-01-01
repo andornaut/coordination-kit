@@ -1,16 +1,13 @@
 # Work files
 
-A work file records one request, its approved scope, decisions and outcome in Git. Each project keeps
-its work files in `<project path>/docs/work/<id>.md` on its checkout's
-[default branch](configuration.md#remote-and-default-branch). Live progress (start, blocks
-and finish) is recorded in the coordination store with the `work` verbs
-([work records](store.md#work-records)). [`check`](#check) validates the files. See the
-[work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
-this repository follows.
+A work file records a request, its approved scope, decisions and outcome in Git.
+[`work new`](commands.md#work-new) writes `<project path>/docs/work/<id>.md`.
+Commit it on the [default branch](configuration.md#remote-and-default-branch) or, for a required
+[pull request](#pull-requests), on the item's branch. Other work commands read the committed file.
 
-An item is described by its work file on the default branch, which
-[`work new`](commands.md#work-new) writes ([walkthrough](../guides/getting-started.md#do-a-piece-of-work)). The file of an
-item that needs a [pull request](#pull-requests) is on the item's own branch until the merge.
+The [store](store.md#work-records) records starts, blocks and finishes. [`check`](#check) validates the
+files. See the [walkthrough](../guides/getting-started.md#do-a-piece-of-work) or this repository's
+[work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md).
 
 ## New items
 
@@ -25,12 +22,11 @@ item that needs a [pull request](#pull-requests) is on the item's own branch unt
 - `pr: required` with `--pr` or in a project that requires pull requests; see [pull requests](#pull-requests).
 
 The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
-Verification and Outcome. The file passes [`check`](#check) as written, and it is the only file
-`work new` writes. Commit it to the default branch, or with `pr: required` to the branch that `work new` made; until then the item does not exist for the
-other `work` verbs. Approve a `proposed` item by setting
-`status: approved` and `approved` on the default branch, or take it with
-[work take](commands.md#work-take): a take approves the item without editing the work file. A taken proposed item's
-`supersedes` counts as an approved one's does.
+Verification and Outcome. The file passes [`check`](#check) as written.
+
+To approve a proposed item, commit `status: approved` and an `approved` reference on the same branch.
+Alternatively, [`work take`](commands.md#work-take) approves the item without editing the file.
+Only the default branch's `supersedes` takes effect, including for a proposed item once taken.
 
 ## Work references
 
@@ -45,11 +41,9 @@ as `ck-0001`. The prefix need not match the project ID.
 
 ## Work-item structure
 
-Work files have Scope, Decisions, References, Verification and Outcome sections, the sections
-`work new` writes, and optionally a [Plan](#plans). Scope describes the required behaviour. Decisions state what was decided and
-why, in the [decision-line format](#decision-lines). Front matter identifies the item. In
-References, link to related or superseded records and any other documents using paths relative
-to the work file. Keep related and superseded IDs in front matter for tools that read them.
+Scope describes the required behaviour. Use [decision lines](#decision-lines) to record what you
+decided and why. In References, use relative links to related or superseded records and other documents.
+Keep the IDs in front matter too so tools can read them.
 
 | Front matter | Content                                                                                     |
 | ------------ | ------------------------------------------------------------------------------------------- |
@@ -69,10 +63,9 @@ roles is refused with `owner-unresolved`, and `check` reports it as `field-inval
 
 ## Plans
 
-An item can need a plan: how the agent will do the work, approved before the work starts. `work new --plan` asks for one,
-and so does `plan: required` in the front matter of an open item. With `"plan": { "required": true }` in
-[`coordination-kit.json`](configuration.md#projects-and-roles) every open item of the project needs one, also without the
-field.
+To require approval before coding, use `work new --plan` or set `plan: required` on an open item.
+Set `"plan": { "required": true }` in [`coordination-kit.json`](configuration.md#projects-and-roles)
+to cover all open items in the project, including those without the field.
 
 1. The agent that takes the item writes the approach, what will change, the rejected alternatives and the risks in the
    section `## Plan`, and commits it on the default branch, or on the item's own when it needs a
@@ -92,41 +85,42 @@ A small deviation from the plan is a [decision](#decision-lines). Another approa
 
 ## Reviews
 
-An item can need a review: a pass of [`work review`](commands.md#work-review) that covers the change, without which
-[`work close`](commands.md#work-close) refuses a `done` item with `review-required`. `work new --review` asks for one, and so
-does `review: required` in the front matter of an open item. With `"required": true` in the project's
-[`review`](configuration.md#review) every open item of the project needs one, also without the field. A `cancelled` or
-`superseded` item closes without a review.
+Use `work new --review` or set `review: required` on an open item. Setting `"required": true` in the project's
+[`review`](configuration.md#review) applies to all open items, including those without the field.
+
+[`work close`](commands.md#work-close) returns `review-required` for a `done` item unless a passing
+[`work review`](commands.md#work-review) covers the change or the operator uses `--unreviewed REASON`.
+Cancelled and superseded items need no review.
 
 ## Pull requests
 
-An item can need a pull request on GitHub, for a team that protects its default branch. `work new --pr` asks for one, and so
-does `pr: required` in the front matter of an open item. With `"pr": { "required": true }` in
-[`coordination-kit.json`](configuration.md#projects-and-roles) every open item of the project needs one, also without the field.
-It needs `gh`, installed and signed in, and a remote on github.com.
+Use `work new --pr` or set `pr: required` on an open item. Setting `"pr": { "required": true }` in
+[`coordination-kit.json`](configuration.md#projects-and-roles) applies to all open items, including those
+without the field. You need a remote on github.com and an authenticated `gh`.
 
-Nothing of such an item is pushed to the default branch. Until the merge its work file counts on branch `WORK_ID`:
+Keep all commits on branch `WORK_ID` until a person merges the pull request.
 
-1. [`work new`](commands.md#work-new) makes the branch and its worktree, and writes the work file there. Commit it on that branch.
-2. [`work take`](commands.md#work-take) prints the commands that push the branch and open a draft pull request with the work
-   file alone. The team can discuss the scope and the plan there before any code. The agent runs them: the kit itself
-   writes nothing to GitHub.
-3. The plan, the work and `work review` go on as for any item, on that branch. Push after each commit.
-4. Once the change is finished, commit `status: done` on the branch, push it and mark the pull request as ready. Until the merge
-   every command treats the item as `approved`, and what it `supersedes` stays open.
-5. A person reviews and merges it on GitHub, with a merge commit, a squash or a rebase. The kit never merges.
-6. Pull the default branch and run [`work close`](commands.md#work-close), which asks GitHub for the merged pull request. It works right after the merge.
+1. [`work new`](commands.md#work-new) creates the branch and worktree. Commit the work file there.
+2. The agent runs the commands printed by [`work take`](commands.md#work-take) to push the branch
+   and open a draft with just the work file. The kit itself writes nothing to GitHub.
+3. Discuss the scope and any plan in the draft before coding. Complete the work and any required
+   `work review` on that branch. Push after each commit.
+4. Commit `status: done`, push and mark the draft ready for review. Until the merge, the kit treats
+   that status as `approved`. The branch's `supersedes` has no effect yet.
+5. A person reviews and merges on GitHub with a merge commit, squash or rebase. The kit never merges.
+6. Pull the default branch and run [`work close`](commands.md#work-close). You can do this immediately
+   after the merge. The kit checks GitHub's pull request data against local Git history.
 
-Another clone sees the item after a `git fetch`. Of a local and a remote branch the one that contains the other counts, and the
-local one when they diverged. `work take` prints the command that updates a local branch that is behind, and `work review`
-refuses one.
+**Which branch counts?** Other clones see the item after `git fetch`. If one branch contains the other,
+the kit reads the newer one. If they diverge, it prefers the local branch. When the local branch is
+behind, `work take` prints the command to update it and `work review` refuses to proceed.
 
-An item can already be on the default branch, as from before the project required pull requests. While its status there is open, the
-work file on branch `WORK_ID` counts once the branch changes it, and a closed status there always counts. Write its plan on that branch.
-Any closed status on the branch counts only after the merge.
+If the default branch already has an open work file, the kit uses the item's branch once it changes
+that file. Write the plan there. A closed status on the default branch takes precedence.
 
-To give up an item that the default branch does not have, set `status: cancelled` on its branch, push it, run `work close` and close the pull request on GitHub. Its work
-file then never reaches the default branch, and the store keeps its record. Delete the branch yourself.
+**Cancelling before merge.** If the item exists only on its own branch, commit `status: cancelled`
+there, push, run `work close` and close the pull request on GitHub. The store keeps the record.
+Delete the branch yourself. If the default branch already has the file, merge the cancellation first.
 
 - The author of a change can also change its scope and plan on the branch. Look at the work file in the pull request before the
   merge. `work review` shows the reviewer what changed in it.
@@ -191,16 +185,16 @@ The reasons for its rules are in the [summary of work sync](https://github.com/a
 
 ## Close on release
 
-An item is done once it is released: its work file says `done` on the default branch, that commit is
-on the remote's default branch when a remote exists, and the CI wait of [work close](commands.md#work-close)
-passes. An item that needs a [review](#reviews) also needs its pass, and one that needs a [pull request](#pull-requests) its merge. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
+Run [`work close`](commands.md#work-close) for `done`, `superseded` and `cancelled` items.
+For `done`, the default branch must contain the completed work file. If there's a remote, its default
+branch must include the released commit. The command checks CI and any required [review](#reviews)
+or [pull request](#pull-requests).
 
 ## Summaries
 
-`docs/summaries/` states what holds now of the work whose files were deleted. An agent that learns
-the project reads the summaries first, then the remaining work files. One that closed later wins where
-they differ, and one that is not closed is planned work. An agent writes them as [`summary start`](commands.md#summary-start) tells it, and
-[`summary close`](commands.md#summary-close) deletes the work files they cover.
+`docs/summaries/` states what holds now of the work whose files were deleted. Read the summaries first, then the remaining work files. If records disagree, the one that closed later
+takes precedence. Open items describe planned work. Follow [`summary start`](commands.md#summary-start) to
+write summaries. [`summary close`](commands.md#summary-close) deletes the files they cover.
 
 Each summary covers one topic, which its title names, and its file name is that title in lowercase
 with dashes. Its front matter has `title` and `read-when` (what a reader is about to change). Its

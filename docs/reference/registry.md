@@ -28,12 +28,13 @@
 
 ## Clear chain
 
-`clearedFrom` lists the conversations a Claude session was cleared from by proven `/clear`, a
-Vibe session by `/clear`, or a Pi session by `/new` in the same Pi process, oldest first: distinct canonical UUIDs, at most 16, keeping the newest. A Claude process keeps the ID it
-was launched with after `/clear`, so a connection whose launch ID is the session's conversation or
-in this list is of that session. `codexResetFrom` records proven Codex reset predecessors from
-[session observe](commands.md#session-observe) the same way; its last entry proves the source of an
-exact retry.
+`clearedFrom` keeps up to 16 distinct predecessor conversation IDs (canonical UUIDs), oldest first.
+It retains the newest 16 after a verified Claude `/clear`, a Vibe `/clear` or a Pi `/new` in the same process.
+Claude keeps its launch ID after `/clear`. A connection belongs to the session if its launch ID matches
+the current conversation or an entry in this list.
+
+`codexResetFrom` uses the same rules for predecessors verified by
+[session observe](commands.md#session-observe). The last entry proves the source of an exact retry.
 
 ## How sessions change
 

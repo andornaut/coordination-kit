@@ -1,8 +1,6 @@
 # CLI principles
 
-Coordination Kit's commands share one command-line grammar, the same global options, the same
-output and error format, and one vocabulary. The [command reference](commands.md) describes the
-commands; this page states the rules they follow.
+See the [command reference](commands.md) for individual commands and their results.
 
 ## Principles
 
@@ -47,11 +45,11 @@ commands; this page states the rules they follow.
 12. **Shared flags.** `--reason TEXT`, `--key KEY`, `--harness HARNESS`. Usage shows a repeatable flag as
     `[--flag VALUE]...`, and help starts with lowercase `usage:`.
 
-`check` is static validation of configuration and files, with no network. A destructive bulk
-action needs an explicit `ADDRESS...` or `--all`. The only question, at the start of a session, is whether a harness may trust a directory. Commands that
-rewrite or delete state act directly.
+`check` validates configuration and files offline. Destructive bulk actions require explicit
+`ADDRESS...` arguments or `--all`. Commands that rewrite or delete state act without confirmation.
+The only interactive question concerns directory trust at session startup.
 
-There is no `migrate` command. A migration is a one-off script run in a planned offline window.
+Migrations use one-off scripts during planned downtime. There is no `migrate` command.
 
 ## Vocabulary
 
