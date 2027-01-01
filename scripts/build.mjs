@@ -25,8 +25,9 @@ const OUTPUT = {
 
 for (const [entry, name] of [
   ["src/bin.ts", "cli.js"],
-  // A process per Claude session runs this one, so it holds only what it needs.
+  // A process per Claude or Vibe session runs these, so they hold only what they need.
   ["src/connect.ts", "connect.js"],
+  ["src/vibe.ts", "vibe.js"],
 ]) {
   // eslint-disable-next-line no-await-in-loop -- the first build empties the folder
   await build({

@@ -156,7 +156,7 @@ describe("packed package", () => {
       [],
     );
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
-    expect(dist).toEqual(["dist/cli.js", "dist/connect.js"]);
-    expect(readdirSync(join(root, "dist")).sort()).toEqual(["cli.js", "connect.js"]);
+    expect(dist).toEqual(["dist/cli.js", "dist/connect.js", "dist/vibe.js"]);
+    expect(readdirSync(join(root, "dist")).sort()).toEqual(["cli.js", "connect.js", "vibe.js"]);
   });
 });
