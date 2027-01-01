@@ -228,11 +228,14 @@ function vibeFailure(text: string): string | null {
 }
 
 /** How Vibe shows that its app server ended, with which its turn ended too. */
-const VIBE_CLOSED = /^\W*App server closed unexpectedly\. Press Ctrl\+C to exit\.\s*$/mu;
-/** The title of both forms of Vibe's question whether to trust a folder, which takes the place of its prompt. */
-const VIBE_TRUST = /^\W*Trust (?:this folder|folder or repository)\?\W*$(?![\s\S]*^>)/mu;
+const VIBE_CLOSED = /^[^\w\n>]*App server closed unexpectedly\. Press Ctrl\+C to exit\.[^\w\n]*$/mu;
+/**
+ * The title of both forms of Vibe's question whether to trust a folder, which takes the place of its prompt.
+ * With a prompt at or below it, the title is a quote.
+ */
+const VIBE_TRUST = /^[^\w\n>]*Trust (?:this folder|folder or repository)\?[^\w\n]*$(?![\s\S]*^>)/mu;
 /** The keys in the last line of Vibe's box with a question or an approval. */
-const VIBE_WAITS = /^\W*↑↓\/jk navigate +Enter select +Esc (?:cancel|reject)\W*$/mu;
+const VIBE_WAITS = /^[^\w\n>]*↑↓\/jk navigate +Enter select +Esc (?:cancel|reject)[^\w\n]*$/mu;
 
 /** Whether the pane TEXT of Vibe asks the user whether to trust a folder. */
 export const vibeAsksTrust = (text: string): boolean => VIBE_TRUST.test(text);

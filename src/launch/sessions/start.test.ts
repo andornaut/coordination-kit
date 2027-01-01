@@ -609,6 +609,25 @@ for (const dialog of VIBE_TRUST) {
   });
 }
 
+test("a quoted title of Vibe's trust question is no question", async (t) => {
+  const { frontend, launches, root, run } = workspace(t, (cwd) => [role("ada", { cwd })]);
+  assert.equal((await run(start, ...VIBE)).code, 0);
+  const rule = "─".repeat(20);
+  for (const title of ["Trust this folder?", "Trust folder or repository?"]) {
+    for (const said of [
+      `└ ${title}\n\n${rule}\n>\n${rule}\n ~/w   ctx`,
+      `└ Done\n${rule}\n> ${title}\n${rule}\n ~/w   ctx`,
+    ]) {
+      frontend("ada").dialog = said;
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal((await run(readStatus, "ada")).report.sessions[0].state, "live", said);
+      // eslint-disable-next-line no-await-in-loop
+      assert.equal((await run(start, ...VIBE, "--trust", root)).code, 0);
+    }
+  }
+  assert.equal(launches().length, 1);
+});
+
 test("a Vibe whose app server ended is blocked, and the next start resumes its conversation", async (t) => {
   const { frontend, launches, run, state } = workspace(t, (cwd) => [role("ada", { cwd })]);
   assert.equal((await run(start, ...VIBE)).code, 0);

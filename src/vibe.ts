@@ -63,7 +63,7 @@ function serve(args: string[]) {
   });
   started.on("error", () => process.exit(1));
   started.on("close", (code) => {
-    // The exit code for a wrong option.
+    // The exit code of its option parser for a wrong option. Another end is not repeated.
     if (code !== 2 || early === null || args.length === 0) {
       process.exit(code ?? 1);
     }

@@ -187,7 +187,7 @@ describe("dispatcher", () => {
     expect(start.match(/^ {2}(?:ADDRESS|FILE|HARNESS|WORK): /gmu)).toHaveLength(4);
     expect(start).toContain("  HARNESS: claude, codex, pi, pi-roam, vibe.\n");
     expect((await dispatch("help", "wake", "next")).out).toContain(
-      "  HARNESS: claude, pi or pi-roam.\n",
+      "  HARNESS: claude, pi, pi-roam or vibe.\n",
     );
   });
 

@@ -541,7 +541,7 @@ export const SPECS = {
   "wake next": {
     forms: [["harness", "conversation", "client", "from?", "hold-in?"]],
     notes: [
-      "HARNESS: claude, pi or pi-roam.",
+      "HARNESS: claude, pi, pi-roam or vibe.",
       "It reads the last state as JSON from stdin, and prints the wakes to announce and the files to watch.",
     ],
     options: {
