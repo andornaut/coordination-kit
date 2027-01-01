@@ -1,6 +1,6 @@
 // The work file of an item, wherever it counts: on the default branch, or for an item that reaches it
 // through a pull request on the item's own branch until the merge. Nothing is fetched.
-import { GitError, type GitRunner, grepFiles, refTip } from "../core/git.ts";
+import { existingFiles, GitError, type GitRunner, grepFiles, refTip } from "../core/git.ts";
 import { WORK_ID } from "../core/ids.ts";
 import type { ReasonedStoreError } from "../store/types.ts";
 import { parseFrontMatter } from "../workfiles/files.ts";
@@ -25,8 +25,9 @@ const idOf = (ref: string) => ref.slice(ref.lastIndexOf("/") + 1);
 
 /**
  * The text of the work file that each of `refs`, item branches, has for its own item, by ref: absent
- * without one, and null when Git cannot read the branch. One Git call reads them all. A branch that it
- * cannot read fails that call, and the halves are then read apart to find it.
+ * without one, empty for an empty or binary one, and null when Git cannot read the branch. One Git call
+ * reads them all, and one more looks for those without text. A branch that Git cannot read fails the
+ * call, and the halves are then read apart to find it.
  */
 function readBranches(
   git: GitRunner,
@@ -38,10 +39,16 @@ function readBranches(
   }
   const pathOf = (ref: string) => workFilePath(project, idOf(ref));
   try {
-    const files = grepFiles(git, projectCheckout(project), refs, [...new Set(refs.map(pathOf))]);
+    const checkout = projectCheckout(project);
+    const nameOf = (ref: string) => `${ref}:${pathOf(ref)}`;
+    const paths = (of: readonly string[]) => [...new Set(of.map(pathOf))];
+    const files = grepFiles(git, checkout, refs, paths(refs));
+    const without = refs.filter((ref) => !files.has(nameOf(ref)));
+    const left =
+      without.length === 0 ? null : existingFiles(git, checkout, without, paths(without));
     return new Map(
       refs.flatMap((ref) => {
-        const text = files.get(`${ref}:${pathOf(ref)}`);
+        const text = files.get(nameOf(ref)) ?? (left?.has(nameOf(ref)) === true ? "" : undefined);
         return text === undefined ? [] : [[ref, text]];
       }),
     );
@@ -129,7 +136,8 @@ export function branchWorkFiles(
     const merged = new Set(all.length === 0 ? [] : list(`--merged=${defaultBranchRef(project)}`));
     const refs = all.filter((ref) => !merged.has(ref));
     const texts = readBranches(git, project, refs);
-    const asks = (text: string | null | undefined) => asksPr(project, text);
+    // An empty file says nothing of what the item needs, and counts as one that is not valid.
+    const asks = (text: string | null | undefined) => text === "" || asksPr(project, text);
     const changed = (id: string, ref: string) =>
       !holds(git, checkout, [
         ...["diff", "--quiet", `${defaultBranchRef(project)}...${ref}`],

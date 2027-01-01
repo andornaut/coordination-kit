@@ -164,6 +164,22 @@ describe("the work file of an item that reaches the default branch through a pul
     expect(await shown("sk-0007")).toContain("Git cannot read the branch");
   });
 
+  it.each([
+    ["an empty", ""],
+    ["a binary", "a\0b\n"],
+  ])("warns about %s work file on a branch, and refuses the item", async (_kind, text) => {
+    const at = setup();
+    configureKit(at.root, { pr: { required: true } });
+    // One that the default branch has too, and one that it does not.
+    at.branch("sk-0001", { [path("sk-0001")]: text });
+    at.branch(ID, { [path(ID)]: text });
+    const { items, warnings } = await at.json("work", "list");
+    expect(items).toMatchObject([{ id: "sk-0001", title: "On main" }]);
+    expect(warnings).toMatchObject([{ subject: `${KIT}:sk-0001` }, { subject: `${KIT}:${ID}` }]);
+    expect((await at.run("json", "work", "show", ID)).err).toContain("work-file-invalid");
+    expect((await at.run("json", "work", "show", "sk-0001")).err).toContain("work-file-invalid");
+  });
+
   it("starts no Git process for each branch", () => {
     const at = setup();
     const calls = () => {

@@ -142,6 +142,7 @@ function setup(settings: object = {}, sessions: SessionInput[] = []) {
         "user",
         ...flags,
       ),
+    env,
     forge,
     json,
     prompt: () => readFileSync(`${state}.prompt`, "utf8"),
@@ -208,8 +209,21 @@ describe("work new --pr", () => {
     expect(git(at.tree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(ID);
     expect(git(at.tree, "rev-parse", "HEAD")).toBe(git(at.kit, "rev-parse", "main"));
     expect(existsSync(join(at.kit, FILE))).toBe(false);
-    // The branch alone says that the ID is taken.
+    // The branch alone says that the ID is taken, also for an item without a pull request.
     expect((await at.create("--pr")).out).toContain("sk-0003");
+    expect((await at.create()).out).toContain("sk-0004");
+    const again = ["--title", "X", "--scope", "X."];
+    expect((await at.run("work", "new", ID, ...again)).err).toContain("(work-exists)");
+    expect(existsSync(join(at.kit, FILE))).toBe(false);
+  });
+
+  it("leaves an item without a pull request its branch that was made first", async () => {
+    const at = setup();
+    git(at.kit, "worktree", "add", "-q", "-b", ID, at.tree);
+    const argv = ["--workspace", at.root, "work", "new", ID, "--title", "X", "--scope", "X."];
+    const { code, err } = await runCli(at.tree, at.env, argv);
+    expect(code, err).toBe(0);
+    expect(existsSync(join(at.tree, FILE))).toBe(true);
   });
 
   it("is what a project can ask for of each item", async () => {
@@ -376,7 +390,9 @@ describe("an item that needs a pull request", () => {
       return (await at.close()).err;
     };
     expect(await reason()).toContain(`branch ${ID} has no pull request into main`);
-    expect(await reason(pull({ isDraft: true }))).toContain("#42 is a draft");
+    expect(await reason(pull({ isDraft: true }))).toContain(
+      `#42 is a draft; push status: done on branch ${ID}, run gh pr ready ${ID} ${REPO}, and wait`,
+    );
     expect(await reason(pull())).toContain("#42 is not merged yet");
     expect(await reason(pull({ state: "CLOSED" }))).toContain("#42 was closed without a merge");
     expect(await reason(null)).toContain("forge-request-failed");

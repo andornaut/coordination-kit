@@ -21,7 +21,7 @@ import { defaultBranchRef, type Project, projectCheckout, projectGitFailed } fro
 import { pullRequestRepository } from "./pullRequest.ts";
 import { reviewerOf } from "./reviewer.ts";
 import { ensureDirectory, workFile } from "./workFile.ts";
-import { callerWorktree, worktreeFor } from "./worktree.ts";
+import { callerWorktree, listedWorktree, worktreeFor } from "./worktree.ts";
 
 interface NewWork {
   readonly title: string;
@@ -227,8 +227,13 @@ export async function workNew(
   }
   const { short } = context.layout.config.projects[project.id]!;
   // A branch can have an item whose work file is not committed yet.
-  const taken = pr ? new Set([...others, ...itemBranches(context.git, checkout)]) : others;
-  const id = given ?? nextId(short, own, taken);
+  const branches = itemBranches(context.git, checkout);
+  // Somebody can make the branch first, and write its work file there.
+  const onIt = !pr && given !== undefined && listedWorktree(context.git, checkout, given) === top;
+  if (given !== undefined && branches.includes(given) && !onIt) {
+    throw new ReasonedStoreError("work-exists", reasonLine(`the checkout has a branch ${given}`));
+  }
+  const id = given ?? nextId(short, own, new Set([...others, ...branches]));
   const status = input.approved === undefined ? "proposed" : "approved";
   const content = workFile(project, { ...input, id, plan: needed("plan"), pr, review, status });
   const path = pr

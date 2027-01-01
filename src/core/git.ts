@@ -184,6 +184,25 @@ export function grepFiles(
   return new Map([...lines].map(([path, text]) => [path, `${text.join("\n")}\n`]));
 }
 
+/** The regular files among `paths` on each of `refs`, as `ref:path`, also those that `grepFiles` leaves out. */
+export function existingFiles(
+  git: GitRunner,
+  repository: string,
+  refs: readonly string[],
+  paths: readonly string[],
+): Set<string> {
+  try {
+    // No line matches the inverted empty pattern, so every file is one without a match.
+    const args = ["grep", "-z", "-L", "-v", "-e", "", ...refs, "--", ...paths];
+    return new Set(git(repository, args).split("\0"));
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) {
+      return new Set();
+    }
+    throw error;
+  }
+}
+
 /** The files that `grepFiles` finds under `directory` on `ref`, by path. */
 export function readFilesAt(
   git: GitRunner,

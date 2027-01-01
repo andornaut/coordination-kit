@@ -78,6 +78,10 @@ export function newerRemote(git: GitRunner, project: Project, id: string): strin
     : null;
 }
 
+/** The command that marks the draft of item `id` as ready, with the option for its repository if known. */
+const readyCommand = (id: string, repository?: string) =>
+  `gh pr ready ${id}${repository === undefined ? "" : ` --repo ${repository}`}`;
+
 /** The commands for the pull request that the item needs, or null for an item that needs none. */
 export function pullRequestSteps(
   { git, layout }: Pick<WorkContext, "git" | "layout">,
@@ -91,20 +95,20 @@ export function pullRequestSteps(
   const checkout = projectCheckout(project);
   let repository: string;
   try {
-    repository = `--repo ${pullRequestRepository(git, project)}`;
+    repository = pullRequestRepository(git, project);
   } catch (error) {
     if (
       error instanceof StoreError &&
       (error.code === "project-forge-unconfigured" || error.code === "remote-ambiguous")
     ) {
       // `work take` refuses the item with the reason.
-      return { base: project.branch, open: [], ready: `gh pr ready ${id}` };
+      return { base: project.branch, open: [], ready: readyCommand(id) };
     }
     throw error;
   }
   const title = shellWord(file.title === null ? id : `${id}: ${file.title}`);
   const create =
-    `gh pr create --draft ${repository} --base ${shellWord(project.branch)} --head ${id} ` +
+    `gh pr create --draft --repo ${repository} --base ${shellWord(project.branch)} --head ${id} ` +
     `--title ${title} --body ${shellWord(`Work file: ${file.path}`)}`;
   const push = `git -C ${shellWord(checkout)} push -u ${shellWord(projectRemote(project))} ${id}`;
   const local = `refs/heads/${id}`;
@@ -115,7 +119,7 @@ export function pullRequestSteps(
           contains(git, checkout, defaultBranchRef(project), local)
         ? []
         : [push, create];
-  return { base: project.branch, open, ready: `gh pr ready ${id} ${repository}` };
+  return { base: project.branch, open, ready: readyCommand(id, repository) };
 }
 
 /**
@@ -147,6 +151,7 @@ export async function unmergedReason(
   { id, project }: Pick<PullRequestItem, "id" | "project">,
 ): Promise<string> {
   const { branch } = project;
+  const ready = readyCommand(id, pullRequestRepository(context.git, project));
   const pull = (await readBranches(context.env, context.git, project, [id]))[0]!;
   if (pull === null) {
     return reasonLine(
@@ -157,7 +162,7 @@ export async function unmergedReason(
   switch (pull.state) {
     case "draft":
       return reasonLine(
-        `${name} is a draft; push status: done on branch ${id}, run gh pr ready ${id}, and wait until a ` +
+        `${name} is a draft; push status: done on branch ${id}, run ${ready}, and wait until a ` +
           "person merged it",
       );
     case "merged":
