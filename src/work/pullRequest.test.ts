@@ -225,6 +225,14 @@ describe("work new --pr", () => {
     expect(existsSync(join(at.kit, FILE))).toBe(false);
   });
 
+  it("refuses an ID whose work file the checkout has without a commit", async () => {
+    const at = setup();
+    writeFileSync(join(at.kit, FILE), "not committed\n");
+    const { err } = await at.run("work", "new", ID, "--title", "T", "--scope", "S", "--pr");
+    expect(err).toContain("(work-file-exists)");
+    expect(git(at.kit, "branch", "--list", ID)).toBe("");
+  });
+
   it("leaves an item without a pull request its branch that was made first", async () => {
     const at = setup();
     git(at.kit, "worktree", "add", "-q", "-b", ID, at.tree);

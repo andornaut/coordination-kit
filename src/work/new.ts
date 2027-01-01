@@ -207,11 +207,14 @@ export async function workNew(
   const projectDir = join(top, project.within);
   // A new repository has no commit, so no work files on its default branch.
   const hasCommit = refTip(context.git, checkout, defaultBranchRef(project)) !== undefined;
+  const written = (of: Project) =>
+    [top, checkout].flatMap((root) => readWorkFiles(join(root, of.within)).map(({ stem }) => stem));
+  if (given !== undefined && written(project).includes(given)) {
+    throw new ReasonedStoreError("work-file-exists", "the worktree has a work file for the item");
+  }
   const known = (of: Project) => [
     ...(hasCommit ? itemIds(context, of) : []),
-    ...[top, checkout]
-      .flatMap((root) => readWorkFiles(join(root, of.within)))
-      .map(({ stem }) => stem),
+    ...written(of),
     ...(committedCovers(context.git, of) ?? []),
     ...recorded(of),
   ];
