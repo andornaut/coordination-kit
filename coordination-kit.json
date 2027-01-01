@@ -13,7 +13,12 @@
     },
     "delivery-kit": {
       "short": "delivery",
-      "path": "../delivery-kit"
+      "path": "../delivery-kit",
+      "review": {
+        "required": true,
+        "harness": "claude",
+        "model": "opus"
+      }
     },
     "faramir": {
       "path": "../faramir"
