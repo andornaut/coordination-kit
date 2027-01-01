@@ -27,8 +27,10 @@ The package is `@andornaut/coordination-kit`. Public interfaces and on-disk form
   [lint alone](../guides/development.md#ci).
 - **Exact releases.** A version tag on a commit of `main` publishes the release, after every CI job passes on that
   commit. The GitHub release and the npm package hold the same archive, built once by `make pack`. The workflow only
-  stages the npm package, and the owner approves it with two-factor authentication. Publishing can be repeated: it
-  never replaces a published file, and a pushed tag is never moved.
+  stages the npm package, and the owner approves it with two-factor authentication. The workflow can run
+  again, but it sees only published npm versions, so a staged one has to be
+  [approved or rejected](../guides/development.md#approve-a-version-on-npm) first. It never replaces a published file,
+  and a pushed tag is never moved.
 
 Reference: [checks](../guides/development.md#checks),
 [release](../guides/development.md#release).

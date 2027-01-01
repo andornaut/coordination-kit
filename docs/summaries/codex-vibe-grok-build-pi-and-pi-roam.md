@@ -86,7 +86,7 @@ plugin API (wk-0022). Session groups are in
 - The leader and `active_sessions.json` of Grok can change with a release. Without the expected rows nothing is sent, and
   `status` reports `session-not-connected` (ck-0338).
 - The wakes of Grok are untested with a real model, and Grok is untested on macOS (ck-0338).
-- Vibe was tested only offline, with a stand-in for the model (wk-0012, ck-0341). The live test of several sessions in a
+- Vibe was tested with a real model only in the mode `bypass`. An installation by pipx and macOS are untested (ck-0341). The live test of several sessions in a
   role left out Vibe and the turns of Codex (wk-0020).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`
   ([permission mode](../reference/configuration.md#permission-mode)).

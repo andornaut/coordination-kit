@@ -395,7 +395,7 @@ The commands that use these settings, such as `session start`, `status` and `che
 - a trusted parent is relative, or is the home folder or one that holds it, such as `/`;
 - the file is a link, is not yours, or is writable by its group or others.
 
-Messages, wakes and work commands do not read the file, other than `work review`, and `work new` for an item that needs a
+Messages, wakes and work commands do not refuse because of the file, other than `work review`, and `work new` for an item that needs a
 review.
 
 ## Wake failure reports

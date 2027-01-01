@@ -39,8 +39,7 @@ Each message reports `senderVerification`:
   operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
 
 `fromSession` is the [key](commands.md#sessions) of the session that sent a message, in the root it was sent from, null for
-a `declared` sender without that session, the operator, the watchdog and a message stored before
-release 30.2.0. `fromConversation` is the conversation that sent a `verified` message, null for a
+a `declared` sender without that session, the operator and the watchdog. `fromConversation` is the conversation that sent a `verified` message, null for a
 `declared` one and for the watchdog. `fromRoot` is the root of the other workspace whose role `from`
 is, null for a message from this root.
 
@@ -433,13 +432,15 @@ next step. Pi takes none during `/compact` and `/tree`, so its extension sends t
 - The plugin also serves a private socket, with which the kit runs Pi Roam sessions:
   `<server data folder>/coordination-kit.sock`, mode `0600`. The system allows its path at most 107 bytes, on macOS 103.
   A connection sends one JSON line and gets one back,
-  `{"ok": true, ...}` or `{"ok": false, "error"}`. The request's `op` is `create` (`project`, `folder`, `name`, optional
+  `{"ok": true, ...}` or `{"ok": false, "error"}`, each with the plugin's `version` and `protocol`, now 1. The kit
+  refuses a plugin with another `protocol`. The request's `op` is `create` (`project`, `folder`, `name`, optional
   `projectFolder`, `model` and `thinking`; gives `session`), `defaults` (`project`, `folder`, optional `model` and
   `thinking`; sets them in the Session defaults of the workspace's Pi Roam project), `list` (`sessions`; gives each
-  `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null for the last two), `name`
+  `session`, `name` and `state`: `idle`, `working`, `archived` or `missing`, the name null for the last two, and for a live one `asks`, whether a request of its tools waits for the user), `name`
   (`session`, `name`), `move` (`session`, `folder`; from its next turn the session works in `folder`, unless its folder
-  is in the same workspace; refused when its folder is in another workspace whose registry has the session), `archive`
-  (`session`; stops a running turn first), `restore` (`session`; can bring back an archived Pi Roam project with it),
+  exists in the same workspace; refused when its folder is in another workspace whose registry has the session), `archive`
+  (`session`, optional `ifIdle`; stops a running turn first, or with `ifIdle` leaves a working session as it is; gives
+  `archived`, and `interrupted`, whether a turn ran), `restore` (`session`; can bring back an archived Pi Roam project with it),
   `project` (`project`, `folder`, `from`; gives the Pi Roam project whose folder is `from` the folder `folder` and the
   name `project`, after a move or rename of the workspace, and answers `found`, whether a project has them now; refused
   when several have the folder `from`, or when that is another folder and still a workspace) or

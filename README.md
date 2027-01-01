@@ -74,7 +74,7 @@ Every harness below can start, stop and resume sessions, exchange messages and t
 | Codex       | Yes                  | Yes              | Yes                | The lead of an archived session passes on only at its next stop                       |
 | Pi Roam     | Yes                  | Yes              | Yes                | Needs the [plugin](#use-it-with-pi-and-pi-roam); you update Pi Roam                   |
 | Pi          | Yes                  | Yes              | No                 | Always runs without permission prompts                                                |
-| Vibe        | Yes                  | Yes              | No                 | Only for sessions that `session start` opened                                         |
+| Vibe        | Yes                  | Yes              | No                 | Wakes only for sessions that `session start` opened                                   |
 | Grok Build  | Yes, see below       | Yes              | No                 | Wakes only for sessions that `session start` opened; `/new` ends them until a restart |
 
 [Differences between the harnesses](docs/reference/commands.md#differences-between-the-harnesses) has the details

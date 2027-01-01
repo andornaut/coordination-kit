@@ -217,7 +217,8 @@ Its conversations stay in their harnesses, and its work files and instructions i
    project has started work and says how to clear each item. Settle the open questions and messages that it lists.
 4. Commit `coordination-kit.json`.
 
-The project at the root cannot be removed.
+The [coordinator](../reference/configuration.md#coordinator), by default the project at the root, cannot be removed: set
+`coordinator` to another project first.
 
 ## Remove the kit
 
@@ -230,7 +231,7 @@ Work files and role instructions are the project's own and stay.
 | The package and its pin                                                          | `npm uninstall @andornaut/coordination-kit`, then commit                                                                                                                          |
 | `coordination-kit.json`                                                          | `git rm`, then commit                                                                                                                                                             |
 | `.coordination-kit/` of the root, which holds every message, question and record | Delete it: Git has no copy                                                                                                                                                        |
-| The lines of `init` in each `.git/info/exclude`                                  | Delete `/.worktrees/` and `/.coordination-kit/`                                                                                                                                   |
+| The lines of the kit in each `.git/info/exclude`                                 | Delete `/.worktrees/` and `/.coordination-kit/`                                                                                                                                   |
 | A connector entry in your own Claude MCP configuration                           | Delete the `coordination-kit` entry                                                                                                                                               |
 | The wake service, when no other workspace uses it                                | `systemctl --user disable --now coordination-kit`, or on macOS `launchctl bootout gui/$(id -u)/coordination-kit`, then delete its [file](getting-started.md#run-the-wake-service) |
 | `coordination-kit/` in `~/.config` and `~/.local/state`                          | Delete them when no other workspace uses the kit                                                                                                                                  |

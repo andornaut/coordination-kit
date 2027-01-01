@@ -67,7 +67,7 @@ The kit reads its settings only from its own JSON files, never from prose.
 `src/` is layered, and a module imports only from its own layer or a lower one:
 
 ```text
-src/*.ts       the processes: bin.ts with cli.ts, connect.ts and vibe.ts
+src/*.ts       the processes: bin.ts with cli.ts, connect.ts, grok.ts and vibe.ts
 commands/      options, parsing and output of each command
 status/ work/  the status report; work verbs, summaries and Git sync
 store/         the journal, its projections, messages, questions, wakes
@@ -82,7 +82,7 @@ core/          configuration, addresses, files, locks, Git reads
 `launch/` handles processes and panes, and everything else handles records. ESLint keeps the two apart:
 
 - only `commands/` imports `launch/`, and only through `launch/index.ts`;
-- `launch/` imports only `core/`, `registry/` and `adapters/`. Joins, messages, wakes and work reach it through
+- `launch/` imports only `core/`, `service/`, `registry/` and `adapters/`. Joins, messages, wakes and work reach it through
   the `Coordination` interface in `launch/coordination.ts`, which `commands/` supplies. `status/` in turn gets
   what `launch/` observed as data.
 
@@ -230,8 +230,9 @@ whether it is idle.
 `session stop` then ends the idle sessions, for all at the same time. It archives a Pi Roam session, which the server
 refuses without `--now` when a turn began meanwhile: then the kit waits again. The other sessions have a process:
 
-1. Exit the frontend with its own keys. Pi gets SIGTERM instead, because its keys can be bound differently. With
-   `--now`, interrupt a running turn first. Without it, a session whose turn begins before the exit is waited for again.
+1. Exit the frontend with its own keys. Pi and Grok get SIGTERM instead, because Pi's keys can be bound differently and
+   the kit presses no key in Grok. With `--now`, interrupt a running turn first. Without it, a session whose turn begins
+   before the exit is waited for again.
 2. After 10 seconds send SIGTERM, and after 10 more SIGKILL.
 3. Close the dead pane, and with it its window. `session restart` keeps it for the start.
 

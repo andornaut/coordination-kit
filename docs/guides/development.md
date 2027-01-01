@@ -95,7 +95,7 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | 2     | `service/`         | The [wake service](../reference/service.md), which imports only `core/` and its protocol in `extensions/pi-roam/service.ts`                                    |
 | 3     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                                                        |
 | 4     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                                                |
-| 5     | `adapters/`        | Claude, Codex, Grok, Vibe and forge transports, harness session lineage and endpoint selection                                                                 |
+| 5     | `adapters/`        | Claude, Codex, Grok, Pi Roam, Vibe and forge transports, harness session lineage and endpoint selection                                                        |
 | 6     | `launch/`          | tmux panes and processes, launching and stopping, trust, startup instructions, groups, the delivery runner, `launch/index.ts`                                  |
 | 7     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                                                         |
 | 8     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                                                       |
@@ -110,8 +110,8 @@ Only `commands/` reads the host name. The process environment is read in `src/*.
 `core/cli/command.ts`, `core/configuration/findWorkspace.ts` and, for the socket of the wake service,
 `store/messages/wake.ts`. `core/configuration/userConfig.ts` gets the path of the user configuration from
 `extensions/pi-roam/root.ts`, which reads the environment too. The wall clock is read in `commands/` and `launch/`, by
-default in `work/ci.ts`, in `service/server.ts` for its start time and in `core/runWithin.ts` for the grace period of a
-process that it ends. The remaining layers take these inputs as explicit leading parameters or context fields.
+default in `work/ci.ts`, in `service/server.ts` for its start time, in `grok.ts` for the wait for a second window and in
+`core/runWithin.ts` for the grace period of a process that it ends. The remaining layers take these inputs as explicit leading parameters or context fields.
 
 Within `store/`, `types.ts`, `eventCodec.ts` and the projections in `projections/` sit below
 `db.ts`, so every record module can take a `Store`. The store opens through `context.ts`. Its
@@ -142,10 +142,12 @@ Remove or merge a rule when you add one.
 
 ## Release
 
-`VERSION`, `package.json`, and `plugin.json` and `package.json` in `extensions/pi-roam/` carry the version, and `make pack`
-refuses a mismatch. Raise `PLUGIN_PROTOCOL` in `extensions/pi-roam/protocol.ts` only for an incompatible change of the
-plugin's operations: a kit refuses a plugin with another number. The CLI and its
-JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
+`VERSION`, `package.json`, `package-lock.json`, and `plugin.json` and `package.json` in `extensions/pi-roam/` carry the
+version, and so do the install commands in `README.md` and `docs/guides/getting-started.md`. `make pack` refuses a
+`package.json` that differs from `VERSION`, and `make build` also the two files of the plugin. No check covers the install commands.
+
+Raise `PLUGIN_PROTOCOL` in `extensions/pi-roam/protocol.ts` only for an incompatible change of the plugin's operations: a kit
+refuses a plugin with another number. The CLI and its JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
 package exports only `./package.json`; Delivery Kit runs `dist/cli.js`. Below 1.0.0,
 an incompatible change needs a minor version and any other change a patch version.
 For incompatible changes to the [interface](../reference/commands.md#interface), also increment

@@ -70,6 +70,6 @@ at `.`.
 
 ## Limits
 
-- The CLI does not link a recorded question to a native prompt. `status` shows only that a live Claude session waits for
-  an answer. The
+- The CLI does not link a recorded question to a native prompt. `status` shows only that a live session waits for
+  an answer, except in Pi. The
   agent checks the owning conversation and presents the recorded question again (ck-0029).

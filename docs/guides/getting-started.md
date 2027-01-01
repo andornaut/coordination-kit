@@ -174,6 +174,8 @@ Without a [wake connection](../reference/messages.md#announcing-a-wake), the age
 - **Claude** needs [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json)
   and `--dangerously-load-development-channels server:coordination-kit`. `session start` supplies both.
 - **Pi** needs the [extension](run-sessions.md#pi) that [`harness extension pi`](../reference/commands.md#harness-extension) locates.
+- **Grok Build** and **Vibe** get notices only in a session that `session start` opened. A Vibe that you opened yourself
+  cannot join either: exit it and run `session start ADDRESS --harness vibe`.
 
 An agent that only has to send a message or see the status needs no role: tell it to run
 `npx --no-install coordination-kit instructions show use` in the root.

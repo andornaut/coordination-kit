@@ -34,8 +34,8 @@ A [one-off task](../reference/commands.md#one-off-tasks) gets a separate session
 When the agent closes the task, the session ends once idle. To end it early, stop it and run `session remove`
 with the task's address. Either way, the conversation stays in the harness. Codex, Pi Roam and Vibe archive it.
 
-[Differences between the harnesses](../reference/commands.md#differences-between-the-harnesses) lists what Claude, Codex
-and Pi Roam do differently.
+[Differences between the harnesses](../reference/commands.md#differences-between-the-harnesses) lists what Claude, Codex,
+Pi Roam and Grok Build do differently.
 
 Use [`--work`](../reference/commands.md#one-off-sessions-for-work-items) for an existing work item.
 The session ends when the item closes, the agent drops it or another session takes it.

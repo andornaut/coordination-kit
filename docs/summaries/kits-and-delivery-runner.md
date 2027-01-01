@@ -14,7 +14,9 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 
 ### Launch layer
 
-- The commands of `src/launch/` act as the operator, not as the calling session (ck-0287).
+- The commands of `src/launch/` act as the operator, not as the calling session (ck-0287), except that
+  `session start` gives the work of `--task` and `--work` as the caller
+  ([`src/launch/coordination.ts`](../../src/launch/coordination.ts)).
 
 ### Delivery Kit
 
@@ -32,6 +34,6 @@ See [boundaries](../design/architecture.md#boundaries) and [delivery](../guides/
 
 ## Limits
 
-- A `check` without `PROJECT` reports an unsupported Delivery Kit version when delivery is configured,
+- A `check` without `PROJECT` reports an unsupported Delivery Kit version, also when delivery is not configured,
   but calls to the runner do not enforce the range ([`src/launch/check.ts`](../../src/launch/check.ts),
   [`src/launch/delivery/installedKits.ts`](../../src/launch/delivery/installedKits.ts)).

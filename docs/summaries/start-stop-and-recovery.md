@@ -47,7 +47,7 @@ See [session start](../reference/commands.md#session-start), [session stop](../r
   (`paneReason` in [`src/launch/sessions/idle.ts`](../../src/launch/sessions/idle.ts)).
 - `session stop` ends a session in bounded steps: it exits the frontend, and
   sends SIGTERM and then SIGKILL to one that still runs. It needs no model turn, so it works without
-  quota (wk-0020). Pi gets SIGTERM without the exit keys
+  quota (wk-0020). Pi and Grok get SIGTERM without the exit keys
   ([stopping](../design/architecture.md#stopping)), and a Pi Roam session is archived
   ([Pi Roam sessions](../design/architecture.md#pi-roam)).
 - [Stopping](../design/architecture.md#stopping) has the time limits, the check before each signal and the turns

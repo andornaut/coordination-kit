@@ -51,6 +51,8 @@ Only these write the registry:
   to `clearedFrom`.
 - The start of a stopped Vibe session in which `/clear` started a new conversation moves the session to that and
   appends the old ID to `clearedFrom`.
+- The first command of a Grok conversation that a `/new` or `/fork` opened in the window of a session moves that session
+  to it and appends the old ID to `clearedFrom`.
 - A Pi `/new` moves the session whose recorded [connection](messages.md#connection-file) is of the same Pi process,
   and appends the old ID to `clearedFrom`; see [wake next](commands.md#wake-next).
 - [`session observe`](commands.md#session-observe) moves a Codex session after a proven reset.

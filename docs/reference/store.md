@@ -182,9 +182,9 @@ session to read its messages, and it grants no authority. A send to one session 
 alone. Any other wake of a role, after a send to the role or an item, an answered or cancelled
 question or a removal, wakes each session of the role that has messages offered to
 it, once each, the lead first, with the role probed once for all of them. A message to an item is offered to the
-session that has the item while that session is known to run or is a Codex session whose state is unknown. Any other is offered to the lead when it is known to run or is a Codex
-session whose state is unknown; else to the role's first session that is, in the order of `session list`; else to the
-lead; a message taken by a session that has stopped is offered again. A Claude session
+session that has the item while that session is known to run or its state is unknown. Any other is offered to the lead when it is known to run or its
+state is unknown; else to the role's first session that is, in the order of `session list`; else to the
+lead; a message taken by a session that has stopped is offered again. A Claude or Grok session
 without a connection to the wake service is only assumed to run: it keeps what it took, but a wake to it is `refused`
 with `manual-list-required`. A stopped session's wake, also that of one [archived in the Claude
 app](commands.md#archived-sessions), is `refused` with `session-not-running`.
@@ -338,7 +338,7 @@ of the project. An absent store reads as empty.
 [`session join`](commands.md#session-join) runs at a session's startup or resume, unless `session start`
 joined the session. Each join appends `session.started`
 (address, session name, harness, conversation and CLI version, plus `replaced`, the previous
-conversation, after a `/clear`, a Pi `/new` or a Codex reset). The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
+conversation, after a `/clear`, a Grok or Pi `/new`, a Grok `/fork` or a Codex reset). The kit keeps no checkpoint; a session rebuilds its state from `git worktree list`,
 `work list`, `status ADDRESS` and the reasons of blocked items.
 
 ### Rebind after /clear
@@ -444,8 +444,7 @@ configured, longer or secret-shaped is left out, and without both there is no `a
 entry loses a secret-shaped name or email in the same way.
 
 A start that this clone records has `local: true`, which `work sync` does not share. `work take` uses it to tell a start
-of its own from an imported one. A start that an operator recorded with an earlier version has no such mark and counts
-as imported.
+of its own from an imported one. Without the mark, a start that names no conversation counts as imported.
 
 A block reason is one line within its [limit](commands.md#text-limits) (`reason-invalid`) and refused when secret-shaped
 (`text-secret`).
@@ -466,4 +465,4 @@ The `work.finished` payload is `{repository, id, author, owner, sha}` for `done`
 the project ID and `sha` the released commit; it adds `status` for `cancelled`, and `status` and
 `successors` for `superseded`. `unreviewed` is the user's reason for a close without the review that the item needs. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, the
-assignment, the branch and the worktree. `work history` prints the item's events in order.
+assignment, the branch, the worktree and the state of its plan, review and pull request. `work history` prints the item's events in order.

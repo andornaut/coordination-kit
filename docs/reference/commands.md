@@ -379,7 +379,7 @@ the number `interface` of `--version --format json`, which is `coordinationKitIn
   value of finished work.
 - The variables that identify a session, which Delivery Kit removes from the processes it starts, are
   `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_PI_SESSION_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
-  `PI_SESSION_FILE`, `PI_SESSION_ID` and `VIBE_SESSION`.
+  `PI_SESSION_ID` and `VIBE_SESSION`.
 
 New fields, commands, options and refusal codes do not change the number.
 
@@ -424,7 +424,8 @@ for a workspace of one project and for one of several:
 ```
 
 `kit` is `{files, from, to}` after an install, else null. `commit` lists the tracked files that `init` wrote. `join` is
-the command with which such an agent joins. An `action` is `create`, `update` or `preserve`. `unavailable` names each project whose checkout cannot be read, where nothing is written.
+the command with which such an agent joins. An `action` is `create`, `update` or `preserve`. `unavailable` names each project whose checkout cannot be
+read or is in another workspace too, where nothing is written.
 
 | Refusal                   | Meaning                                                                                                               |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -845,8 +846,8 @@ instructions      the command that prints how to report this
 - A role without a session is no problem. Only when the workspace has no session at all does `next` name
   `session start --harness HARNESS`.
 - While `changing` is true, as during a [`session restart`](#session-restart), the text says so in one line. `next`
-  names no start and no `wake resume`, and the problems `session-blocked`, `working-directory-not-reached`,
-  `settings-not-applied` and `group-unverified` are left out, because the command can cause them. Run `status` again
+  names no start and no `wake resume`, and the problems `session-blocked`, `session-not-connected`,
+  `working-directory-not-reached`, `settings-not-applied` and `group-unverified` are left out, because the command can cause them. Run `status` again
   when it ends. A command that only waits for sessions to be idle does not count: with `--all` it pauses the wakes of the
   workspace meanwhile, and `next` can name `wake resume`.
 - Null means unknown. When `running` of the runner is null, only `reason` is there too; the other fields are those of
@@ -921,8 +922,9 @@ precedence: `idle` and `working` are live, `archived` is stopped, and `missing`,
 or an unknown state is blocked. A Claude session
 without a connection file is assumed to run while its conversation exists or
 its transcripts cannot be read: it keeps its items and taken messages, but messages are offered to, and wakes
-go to, a session known to run first, and a wake to it is refused with `manual-list-required`. It does not
-keep a rename or `project remove` from proceeding. For Codex, the state is unknown while the control
+go to, a session known to run first, and a wake to it is refused with `manual-list-required`. The same holds for a
+Grok session whose process lives without a connection. Neither
+keeps a rename or `project remove` from proceeding. For Codex, the state is unknown while the control
 socket does not answer; for a connection, it is unknown while its file or process cannot be read.
 The kit checks this only when it is needed.
 
@@ -970,7 +972,7 @@ the rules, for a session that `session start` joined or whose context was compac
 - A role has at most one session per harness. A new conversation takes the place of a session on its harness that
   has stopped: it keeps the session's key, lead, messages, items and questions, and the JSON adds
   `replaced: {from}`. While the session runs, or a Codex session may run, the join is `session-running`. A Claude
-  session only assumed to run hands over, and its next command is `caller-unbound`.
+  or Grok session only assumed to run hands over, and its next command is `caller-unbound`.
 - Sessions may join at the same moment. `registry-conflict` means that the same conversation did, or
   that the registry changed while a session was moved; run the command again.
 
@@ -1178,7 +1180,7 @@ Without `--lead` no lead changes.
 `--model` and `--effort` choose the [model and effort](configuration.md#model-and-effort) of the sessions that this start
 creates, before the settings, which stay as they are. An existing session keeps its own, so when a selected role has one
 on that harness, the command starts nothing and refuses with `session-exists`: change the model inside that session.
-A Vibe session that never opened its conversation, as with an unknown model, has none to keep and takes the new one.
+A Grok or Vibe session that never opened its conversation, as with an unknown model, has none to keep and takes the new one.
 
 A start waits up to 10 seconds until Vibe opened its conversation, which takes about 2. When Vibe says instead that it
 could not, the start and `status` report the session as `blocked` with what Vibe says. Correct that and run the start
@@ -1315,7 +1317,7 @@ when you interrupt the command, until the next `session start`.
 | `action`      | `already-stopped` when the session did not run                                                                      |
 | `endedBy`     | The step that ended the session: `exit`, `sigterm` or `sigkill`, or `archive` for Pi Roam                           |
 | `interrupted` | `true` when `--now` interrupted a turn                                                                              |
-| `draftLost`   | `true` when `--now` ended Claude, Codex or Pi with text at its prompt, or in a dialog of Pi, that was not submitted |
+| `draftLost`   | `true` when `--now` ended Claude, Codex, Grok or Pi with text at its prompt, or in a dialog of Pi, left unsubmitted |
 | `paneClosed`  | `true` when the pane that the session left was closed                                                               |
 | `removed`     | `true` when the session was removed, because its one-off task or work item is finished                              |
 
@@ -1408,10 +1410,10 @@ fix as `subject`:
 | `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`.                                                                             |
 | `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                                                                                                     |
 | `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                                                                                                   |
-| `conversation-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex, Pi Roam or Vibe was removed, but its conversation was not archived. The message says how to do it.                                                                                                                     |
 | `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                                                                                                 |
 | `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                                                                                              |
 | `conversation-missing`                             | The Pi Roam server has no such session. As a warning of `status`: the harness has no such conversation.                                                                                                                                                                         |
+| `conversation-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex, Pi Roam or Vibe was removed, but its conversation was not archived. The message says how to do it.                                                                                                                     |
 | `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                                                                                               |
 | `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                                                                                                       |
 | `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                                                                                                      |
@@ -1962,7 +1964,7 @@ branch in the output before running `work take`. The kit writes no other project
 
 `--scope` is one line. A scope from [`--scope-file`](#text-from-a-file) can have paragraphs and lists, but no line that
 is `#` or `##` alone or starts with one of them and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
-[Text limits](#text-limits) has the lengths.
+[Text limits](#text-limits) has the lengths. A title or an approval is one line (`title-invalid`, `approval-invalid`).
 
 The file starts with `status: proposed`. `--approved TEXT` sets `status: approved` and `approved: TEXT`,
 for example `--approved "user, 2026-12-18"`. `--role` names a role of the project and defaults to its
@@ -2328,8 +2330,11 @@ These need handling and exit 3:
   published journal holds a file that is no journal item, or its tip is no commit ID.
 - `work-journal-invalid`: an item breaks the journal's rules. The `reason` names where it was read
   (the local store or the merged journal), the item and the rule.
+- `work-journal-conflict`: this store already holds an entry to import. The `reason` names the item.
 - `work-dependency-cycle`: an item is its own parent through the parents of its project. The `reason` names an item of the cycle.
 - `work-cursor-invalid`: the cursor file is not one of this project.
+
+In the [`sync` of a transition](#sync-after-a-transition), an error without a code of its own is `work-sync-failed`.
 
 The `reason` of a Git failure names the Git command and Git's first `fatal:` or `error:` line,
 without credentials in a URL.
