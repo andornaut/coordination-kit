@@ -49,5 +49,5 @@ branch. It is not a check of the running service.
 
 Start and stop an unmanaged runner with `delivery-kit runner start` and `delivery-kit runner stop`.
 
-A release changes together with Delivery Kit when the installed one does not accept it; see
-[upgrade](operations.md#upgrade).
+If the installed Delivery Kit doesn't support the new Coordination Kit release,
+[upgrade both kits together](operations.md#upgrade).

@@ -7,8 +7,8 @@ checkout of a project. [Commands](../reference/commands.md) gives each command's
 
 | Question                                   | Command                         | Reports                                                                   |
 | ------------------------------------------ | ------------------------------- | ------------------------------------------------------------------------- |
-| What waits, runs, is live and comes next?  | `coordination-kit status`       | Questions, unread messages, sessions, work, the runner and the next step  |
-| Is the setup sound?                        | `coordination-kit check`        | Problems of the configuration, the work files and what sessions need      |
+| What needs my attention now?               | `coordination-kit status`       | Questions, unread messages, sessions, work, the runner and the next step  |
+| Is the setup sound?                        | `coordination-kit check`        | Configuration errors, invalid work files and missing prerequisites        |
 | Which work items are open?                 | `coordination-kit work list`    | The project's open items with their milestones; `--all` for every project |
 | What is the state of one item?             | `coordination-kit work show ID` | Owner, state, store record, assignee, branch and worktree                 |
 | What happened to one message and its wake? | `coordination-kit msg show ID`  | The message, who has it, and the outcome and reason of its latest wake    |
@@ -18,25 +18,26 @@ items, so record a wait with `work block ID --reason TEXT`.
 
 ## Recover a wake
 
-A wake only prompts a recipient: the message stays open whatever the outcome, and the
-recipient can run `coordination-kit msg list` at any time. Read the outcome with `coordination-kit msg show ID`.
+A wake is a notice that a message is waiting. If the notice fails, the message stays open.
+The recipient can still read it with `coordination-kit msg list`. To check the latest delivery attempt,
+run `coordination-kit msg show ID` and look up the reason below.
 
 | Reason                       | Action                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------ |
-| `recipient-question-pending` | None: the wake follows when the question is answered or cancelled.                         |
-| `session-not-running`        | None: start a session at the address, or wait for one; the messages wait.                  |
+| `recipient-question-pending` | The wake follows once the question is answered or cancelled.                               |
+| `session-not-running`        | Start a session at the address or wait for one to start.                                   |
+| `manual-list-required`       | Have the recipient run `coordination-kit msg list`.                                        |
 | `workspace-wake-paused`      | Run `coordination-kit wake resume` when wakes should start again.                          |
 | `wake-service-unreachable`   | Check `service show` and the [log](../reference/service.md#log). Restart it if it stopped. |
 | `wake-service-incompatible`  | [Update the service](../reference/service.md#compatibility) and restart it.                |
 
-An `accepted` wake stays outstanding until the recipient reads its messages. Further messages from
-the senders it covers coalesce into it for 10 minutes; a later one, or a message from any other sender, gets a new wake.
-So after a turn that failed, for example on a usage limit, the next message wakes the session for all that waits. A failed wake,
-or a refused wake for any reason other than `recipient-question-pending`, `session-not-running`,
-`workspace-wake-paused` or `manual-list-required`, counts toward a streak since the recipient last read
-its messages. At three, the watchdog sends one
-[wake failure report](../reference/store.md#wake-failure-reports) to the default role of the
-[coordinator](../reference/configuration.md#coordinator). [Wakes](../reference/store.md#wakes) lists every guard and outcome.
+An `accepted` wake means the notice went through. Until the recipient reads its messages, the kit groups
+new messages from the same senders under that notice for 10 minutes. A different sender or a message
+after 10 minutes triggers a new notice for all waiting messages.
+
+After three failures since the last read, the watchdog sends one
+[wake failure report](../reference/store.md#wake-failure-reports) to the
+[coordinator's](../reference/configuration.md#coordinator) default role. A pending question, a stopped session, paused wakes and manual retrieval don't count. See [Wakes](../reference/store.md#wakes) for all outcomes.
 
 ## Pause wakes
 
@@ -77,11 +78,12 @@ rename also updates the work files whose `role` names the former role.
 
 ### A rename that another clone made
 
-Another clone of the workspace has its own registry and history, which do not follow the renamed configuration that it
-pulls: its commands refuse with `registry-role-unconfigured`. Messages and questions are kept.
+Pulling a rename updates the configuration but leaves the local registry and history under the old name.
+Commands can then fail with `registry-role-unconfigured`. The messages and questions are still there.
 
-1. Stop the sessions of the renamed project or role before you pull. After the pull, `session stop` works again while
-   the configuration from before is back: `git restore --source ORIG_HEAD coordination-kit.json`.
+1. Stop the affected sessions before pulling. If you already pulled, temporarily restore the old configuration
+   with `git restore --source ORIG_HEAD coordination-kit.json`, stop the sessions, then run
+   `git restore coordination-kit.json` to reapply the new configuration.
 2. When the pull has one rename, run the same command. It finishes the rename here and reports it as `Finished`.
 3. When it has several, list the commits with
    `git log --reverse --oneline ORIG_HEAD..HEAD -- coordination-kit.json`. For each one with a rename, in this order, run
@@ -133,9 +135,8 @@ To remove the old folder from the workspace, set `coordinator` to another projec
 
 ## Rename the workspace root
 
-This is for a root that is a project. The folder of a workspace that is none moves as above.
-
-Run every command from a plain shell outside the workspace's sessions.
+Use this procedure if the workspace root is also a project. Otherwise,
+[move the workspace](#move-the-workspace-to-another-folder). Run shell commands outside the workspace's sessions.
 
 1. When a project is at the root, run `/cd` with another trusted directory in its idle Claude session. It is the only
    session that you have to move before the rename.
@@ -170,9 +171,8 @@ Pi and Vibe need the same `session start` and `/cd` when only the checkout of a 
    When Delivery Kit has to change with it, `init` refuses with `kit-unsupported` before it changes anything: install
    both together with `npm install --save-dev --ignore-scripts NEW_RELEASE_URL DELIVERY_KIT_URL`, then run `init`.
 
-   When `init` refuses the configuration with `config-invalid`, the release changed its format, and nothing was changed.
-   Read the new format in that release's `docs/reference/configuration.md` and in its work file. Convert the
-   configuration, commit it and run `init` again.
+   If `init` reports `config-invalid`, check the reported field against the new release's
+   `docs/reference/configuration.md`. Correct the configuration, commit it and run `init` again.
 
    A workspace with [`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) is upgraded, with all others like it, by
    `npm install --global --ignore-scripts NEW_RELEASE_URL`. Do step 1 for each of them first, and the other steps in each,
@@ -233,28 +233,29 @@ Work files and role instructions are the project's own and stay.
 
 ## Share work through Git
 
-For a team, or one person with several machines, the work records of a project can travel between clones on a [journal branch](../reference/work-files.md#journal-branch)
-of its remote. Every reader of the repository can read them, with the name and email of the person behind each entry, as
-with commits. Trust its writers with work decisions. To enable it,
-set `"workSync": true` on the project in `coordination-kit.json`, commit that, and run `init` in each clone. Then:
+Use [work sync](../reference/work-files.md#journal-branch) to share progress across clones, including your own
+on another machine. The remote journal branch records starts, parents, blocks and finishes. Anyone with read
+access can see each author's Git name and email. Enable sync only if you trust the repository's writers
+with work decisions. Sessions, assignments, messages and block reasons stay local.
+
+Set `"workSync": true` on the project in `coordination-kit.json` and commit it. In each clone, run `init` and then
 
 ```sh
 coordination-kit work sync
 ```
 
-After that, every work command that records a change also syncs it. A failed sync never undoes the change, and the next
-one retries a transient failure ([outcomes](../reference/commands.md#sync-after-a-transition)). The journal has the start,
-parent, blocks and finish of each item, each with its author, Git's `user.name` and `user.email` in the project's
-checkout. Sessions, assignments, messages and block reasons stay local.
+Work commands sync changes automatically. A [sync failure](../reference/commands.md#sync-after-a-transition)
+leaves the local change intact. The next sync retries transient failures.
 
-`work take` first imports what the others published. When someone else started the item it says who and when, and still
-takes it; when the remote cannot be reached it says so and goes on. Agree with that person who continues.
+`work take` imports published changes first. It warns if someone else started the item or the remote is
+unreachable, but still takes the item. Agree on who will continue before you both start work.
 
 Upgrade every clone to a version that records authors before one of them records work: an earlier version leaves an item
 with an author out of its sync, and replaces it with its own form when it has the item too.
 
-Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
-branch first. For an item that needs a [pull request](../reference/work-files.md#pull-requests), fetch its branch. When sync reports conflicts or invalid items, it exits 1, syncs unrelated items and lists the others:
+Pull the default branch before syncing. For a pending [pull request](../reference/work-files.md#pull-requests),
+fetch the item's branch too. Sync checks the work file's role and status against the journal.
+If it finds conflicts or invalid items, it lists them, syncs unrelated items and exits 1.
 
 - **`work-journal-conflict`**: both sides changed the item. Settle it with
   `work sync --resolve ID=published`, which takes the published entries, or `ID=local`, which publishes this clone's form.
@@ -303,24 +304,18 @@ from the newer work files.
 
 ## Clean up temporary artifacts
 
-Record a verified reference in the existing work item or message when consumers can resolve it for
-as long as needed, such as a commit and path, a published asset and checksum, or an evidence
-record. Verify the match and consumer access before releasing a copy.
+If everyone can retrieve the same artifact from a commit and path, a published asset and checksum or an
+evidence record, put that reference in the work item or message. Verify the contents and access before
+deleting a copy.
 
-Keep a disposable payload only for a current need that a reference cannot serve. Each payload has
-one owner, linked to its work or operation, with its consumer, purpose and release boundary visible
-there. When the last consumer releases it, verify that no live work or job still
-needs it, keep the small durable evidence that verifies the result, then let the owner remove the
-exact payload. The owner stays responsible until that release.
-
-Before removing the resource of a session or a worker, such as a worktree, branch or scratch folder, check
-`coordination-kit session list` and `coordination-kit work show ID` for a consumer. Close or continue each linked message as
-[read and close messages](../reference/messages.md#read-and-close-messages) describes.
+If someone still needs a temporary copy, record its owner, who needs it, why and when the owner can delete
+it. Before removing a worktree, branch or scratch folder, check `coordination-kit session list` and
+`coordination-kit work show ID` for active users and jobs. [Handle linked messages](../reference/messages.md#read-and-close-messages).
+Once the last user or job finishes, the owner records the result and removes only that copy.
 
 ### After release
 
-Record the work ID, project, released Git revision, compact outcome and relevant check and delivery IDs
-in the [work record](../reference/work-files.md#verification). Retire generated proof files, logs, screenshots,
-input snapshots and build outputs once their current use ends. Keep published distribution
-assets, required recovery copies and payloads with a current consumer, or open decision, each
-with its owner, reason and release boundary.
+In the [work record](../reference/work-files.md#verification), note the project, work ID, released Git revision,
+outcome and relevant check and delivery IDs. Remove generated proofs, logs, screenshots, input snapshots and
+build outputs once they're no longer needed. Keep published assets, required recovery copies and anything an
+active user, job or pending decision still needs. Record who owns each copy, why and when it can be removed.

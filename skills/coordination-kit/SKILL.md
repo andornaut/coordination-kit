@@ -1,22 +1,22 @@
 ---
 name: coordination-kit
-description: Use or set up Coordination Kit, the command through which agent sessions (Claude Code, Codex, Vibe, Pi, Pi Roam) on this machine exchange messages, share work and run in tmux. Use when the user wants to message, ask or hand something to another agent, project, role or workspace, give a one-off task to an agent in another harness, see what agents run or work on, or start, stop, restart or move sessions. Also use to set up the kit, add a project, a role or a harness to a workspace, bring in a project of another workspace, or upgrade the kit.
+description: Use Coordination Kit to exchange messages and share work between local Claude Code, Codex, Vibe, Pi and Pi Roam sessions. Use when the user wants to contact an agent, project, role or workspace, assign a one-off task in another harness, check activity, or start, stop, restart or move sessions. Also use to set up or upgrade the kit, add projects, roles or harnesses, or move a project between workspaces.
 ---
 
 # Coordination Kit
 
-The kit prints its own guides for agents. Read the one that fits, and follow it:
+Read and follow the kit's guide for the task.
 
-- `coordination-kit instructions show use`: messages, one-off tasks, status and sessions.
-- `coordination-kit instructions show setup`: set up the kit, add to a workspace or upgrade the kit.
+- Run `coordination-kit instructions show use` for messages, one-off tasks, status and sessions.
+- Run `coordination-kit instructions show setup` to set up, expand or upgrade a workspace.
 
-Use the first of these commands that you have:
+For `coordination-kit`, substitute the first available command below.
 
 1. The exact command in the startup instructions that the kit gave you.
 2. `coordination-kit`, when it is on `PATH`.
 3. `npx --no-install coordination-kit`, in a folder with a `coordination-kit.json`.
-4. None of them: the kit is not installed. This prints the setup guide of the latest release and installs nothing in the
-   project. It needs Node.js 26.15.1 or later with npm:
+4. If none is available, use Node.js 26.15.1 or later with npm to print the latest release's setup guide.
+   This installs nothing in the project.
 
    ```sh
    tag=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/andornaut/coordination-kit/releases/latest)")

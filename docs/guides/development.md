@@ -2,8 +2,8 @@
 
 ## Set up
 
-Clone the repository with Node 26.15.1 or later, Git and Docker, then install the dependencies and
-the Git hooks. Node 26.15.1 or later is required for development and the packaged CLI:
+Development requires Git, Docker and Node 26.15.1 or later. The packaged CLI has the same Node requirement.
+After cloning the repository, install the dependencies and Git hooks.
 
 ```sh
 npm ci --ignore-scripts && npm run prepare
@@ -18,22 +18,20 @@ preserve Git's staged/unstaged workflow.
 | -------------------- | ----------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: types, lint, build, unit and contract tests and package inspection |
 | `make lint`          | Types, Prettier, ESLint, Markdown lint, packaged docs and ShellCheck                      |
-| `make shellcheck`    | ShellCheck on `tests/container/admit`, `tests/container/check` and `tests/container/pack` |
+| `make shellcheck`    | ShellCheck on the scripts in `tests/container/` and `tests/macos/`                        |
 | `make test`          | Build, then unit and contract tests                                                       |
 | `make build`         | Build, then package inspection                                                            |
 | `make pack`          | The release archive of one commit; see [release](#release)                                |
 
-Except for `pack`, each target first runs `tests/container/admit`, which exits 75 unless the one-minute load is
-below twice the CPU count. The `check`, `lint`, `shellcheck`, `test` and `build` targets use a temporary
-working-tree snapshot from tracked files and untracked files Git does not ignore, created by a supported Node
-version on the host; they refuse outside a Git checkout. The snapshot includes staged and unstaged edits and omits
-deleted files. Node steps use the image pinned by `.nvmrc`, while ShellCheck steps use `SHELLCHECK_IMAGE`. These
-containers mount the snapshot read-only and run as the host user with four CPUs, a fixed 4 GiB memory ceiling, a
-read-only root filesystem and no capabilities. Node steps copy the snapshot into tmpfs, then
-`tests/container/check` installs the dependencies with `npm ci` and runs the npm scripts below; ShellCheck steps read
-the snapshot directly. The lint and check targets also run ShellCheck on the container scripts from the same read-only
-snapshot. `pack` instead builds the exact-commit archive described under [release](#release). `npm run verify` runs
-`make check`.
+`npm run verify` runs `make check`. Except for `pack`, the targets above use the same procedure.
+
+1. `tests/container/admit` exits 75 unless the one-minute load is below twice the CPU count.
+2. Node on the host takes a snapshot of the Git checkout, including staged and unstaged changes and
+   untracked files Git does not ignore. It omits deleted files.
+3. Containers mount the snapshot read-only and run as the host user with four CPUs, a 4 GiB memory
+   limit, a read-only root filesystem and no capabilities. ShellCheck reads the snapshot directly
+   using `SHELLCHECK_IMAGE`. The Node image pinned by `.nvmrc` copies it to tmpfs, where
+   `tests/container/check` runs `npm ci` and the requested scripts.
 
 WORKAROUND: a root override keeps `@earendil-works/pi-roam`, a development dependency, on a patched `ws` for
 [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) and
@@ -45,8 +43,7 @@ WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 `micromark-extension-math` 3.1.0 requires `katex` ^0.16.0. Remove it when upstream resolves a
 patched `katex` without the override.
 
-The npm scripts name each check step. The Make targets run them, locally and in CI, so the steps
-are listed once, in `package.json`:
+The Make targets use the same scripts from `package.json` locally and in CI.
 
 | Script                  | Checks                                                              |
 | ----------------------- | ------------------------------------------------------------------- |
@@ -73,12 +70,14 @@ archive and its checksums when a consumer needs the verified release bytes.
 
 ## CI
 
-CI runs `make lint`, `make build` and `make test` in separate jobs for pull requests and pushes to
-`main`, each in the same admitted check container as a local run; the runner's pinned Node only
-creates the source snapshot. A separate `package` job builds the release archive with `make pack`,
-in a container and without Node on the runner. CI
-skips `build`, `test` and `package` only when it can confirm a nonempty diff confined to `docs/`
-against an ancestor base. Forced pushes and new branches run every job.
+For pull requests and pushes to `main`, separate jobs run `make lint`, `make build` and `make test`
+in the same containers as local checks. Node on the runner only creates the snapshot.
+The `package` job runs `make pack` in a container without Node on the runner. The `macos` job runs
+`make macos` directly on a disposable macOS runner to build, exercise the wake service under launchd
+and run the tests.
+
+Only lint runs when CI confirms a nonempty diff confined to `docs/` against an ancestor base.
+A change to the top-level README runs all jobs, as do forced pushes and new branches.
 
 ## Source layout
 
@@ -103,9 +102,9 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | 8     | `commands/`        | Each command's options, parsing and output                                                                                     |
 | 9     | `src/*.ts`         | `bin.ts` and `cli.ts`, and `connect.ts`, the connector of a Claude session                                                     |
 
-`launch/` has a narrower place than its layer: only `commands/` imports it, and only `launch/index.ts`, and it imports
-neither `workfiles/` nor, through a type, anything above it. It gets joins, messages, wakes and work through the
-`Coordination` interface of `launch/coordination.ts`, whose implementation is in `commands/launch/`.
+Only `commands/` can import `launch/`, and only through `launch/index.ts`. The launch layer cannot import
+`workfiles/` or any higher layer, even for types. It uses the `Coordination` interface in
+`launch/coordination.ts` for joins, messages, wakes and work. The implementation is in `commands/launch/`.
 
 Only `commands/` reads the host name. The process environment is read in `src/*.ts`, `commands/`, `launch/`,
 `core/configuration/userConfig.ts`, `core/configuration/findWorkspace.ts` and, for the socket of the wake service,
@@ -146,7 +145,7 @@ Remove or merge a rule when you add one.
 JSON output, `coordination-kit.json`, the registry schema and on-disk formats follow semver. The
 package exports only `./package.json`; Delivery Kit runs `dist/cli.js`. Below 1.0.0,
 an incompatible change needs a minor version and any other change a patch version.
-One to what the [interface](../reference/commands.md#interface) covers also raises
+For incompatible changes to the [interface](../reference/commands.md#interface), also increment
 `coordinationKitInterface` in `package.json`.
 
 `make pack COMMIT=REV OUT=DIR` is the one way to build a release. `REV` is any revision Git

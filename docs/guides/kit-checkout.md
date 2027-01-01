@@ -1,7 +1,7 @@
 # Use the kit's checkout as the workspace
 
-How to run a workspace from the checkout of Coordination Kit itself, and how to move one there. Any other folder needs
-only [move the workspace](operations.md#move-the-workspace-to-another-folder).
+Use this guide only if the Coordination Kit source checkout will be your workspace root.
+For any other destination, see [Move the workspace](operations.md#move-the-workspace-to-another-folder).
 
 ## Which copy runs
 
@@ -19,8 +19,8 @@ test. The checks and `make pack` do not use the workspace.
 
 ## Move a workspace there
 
-The checkout has to be a project of the workspace. One move takes the sessions of all harnesses along: each keeps its
-address, conversation and lead.
+First [add the checkout to the workspace](getting-started.md#add-a-project) if needed.
+The move preserves each session's address, conversation and lead.
 
 1. In the old root, add these keys to `coordination-kit.json`, with the ID of the kit's project, and commit. The project
    administers the workspace from then on; without the second key the old root still does.
@@ -31,13 +31,11 @@ address, conversation and lead.
    ```
 
 2. Run `coordination-kit init` there. `check` warns with `kit-unused` until step 7.
-3. Open a plain shell: one outside the sessions of the workspace, without the
-   [variables that identify a session](../reference/commands.md#interface). A new tmux window can inherit them, when an agent's shell started the
-   tmux server. `workspace move` refuses such a shell, also that of an agent of another workspace. An agent of another
-   workspace can open a plain shell in tmux when the user asks it to.
+3. Use a shell outside all agent sessions. A new tmux window can inherit
+   [session variables](../reference/commands.md#interface) if an agent started the tmux server.
 
-   Run the move once while the sessions still run. It changes nothing then. `session-running` means that the shell is
-   right, and `caller-unbound` that it is not. Then stop the sessions and run it again:
+   With sessions still running, try the move. It should make no changes and report `session-running`.
+   If it reports `caller-unbound`, switch to a plain shell. Then stop the sessions and repeat the move.
 
    ```sh
    coordination-kit --workspace OLD workspace move KIT_CHECKOUT   # refused with session-running
