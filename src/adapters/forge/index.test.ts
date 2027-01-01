@@ -22,8 +22,9 @@ describe("exact-commit CI runs", () => {
       .mockReturnValueOnce(
         JSON.stringify({
           check_runs: [
-            run(5, "build", "completed", "failure"),
             run(6, "build", "completed", "success"),
+            run(5, "build", "completed", "failure"),
+            run(4, "docs", "completed", "failure"),
             run(7, "docs", "completed", "skipped"),
             run(9, "lint", "in_progress", null),
           ],
@@ -52,6 +53,37 @@ describe("exact-commit CI runs", () => {
     expect(runner.mock.calls[1]?.[1][5]).toBe(
       `repos/${repository}/commits/${mergeSha}/status?page=1&per_page=100`,
     );
+  });
+
+  it("reads a failed run that is on the second page", () => {
+    const check_runs = Array.from({ length: 101 }, (_, index) => ({
+      conclusion: index === 100 ? "failure" : "success",
+      head_sha: mergeSha,
+      id: index + 1,
+      name: `run-${index}`,
+      status: "completed",
+    }));
+    const runner = vi
+      .fn<ForgeRunner>()
+      .mockReturnValueOnce(JSON.stringify({ check_runs: check_runs.slice(0, 100) }))
+      .mockReturnValueOnce(JSON.stringify({ check_runs: check_runs.slice(100) }))
+      .mockReturnValueOnce(JSON.stringify({ sha: mergeSha, statuses: [] }));
+    expect(createForge(target, runner).readCi(mergeSha).state).toBe("failed");
+    expect(runner.mock.calls[1]?.[1][5]).toContain("&page=2&");
+  });
+
+  it("fails on any other state of a commit status than success or pending", () => {
+    const state = (status: string) => {
+      const statuses = [{ context: "deploy", id: 1, state: status }];
+      const runner = vi
+        .fn<ForgeRunner>()
+        .mockReturnValueOnce(JSON.stringify({ check_runs: [] }))
+        .mockReturnValueOnce(JSON.stringify({ sha: mergeSha, statuses }));
+      return createForge(target, runner).readCi(mergeSha).state;
+    };
+    expect(state("pending")).toBe("pending");
+    expect(state("failure")).toBe("failed");
+    expect(state("error")).toBe("failed");
   });
 
   it("reads a cancelled run as cancelled unless another run failed or still runs", () => {
@@ -92,7 +124,7 @@ describe("exact-commit CI runs", () => {
     }
   });
 
-  it("passes a commit without CI runs and rejects runs for a different commit", () => {
+  it("passes a commit without CI runs and rejects runs and statuses for a different commit", () => {
     const runner = vi
       .fn<ForgeRunner>()
       .mockReturnValueOnce(JSON.stringify({ check_runs: [] }))
@@ -109,9 +141,12 @@ describe("exact-commit CI runs", () => {
             },
           ],
         }),
-      );
+      )
+      .mockReturnValueOnce(JSON.stringify({ check_runs: [] }))
+      .mockReturnValueOnce(JSON.stringify({ sha: otherSha, statuses: [] }));
     const forge = createForge(target, runner);
     expect(forge.readCi(mergeSha)).toEqual({ runs: [], sha: mergeSha, state: "passed" });
+    expect(() => forge.readCi(mergeSha)).toThrow("forge-response-invalid");
     expect(() => forge.readCi(mergeSha)).toThrow("forge-response-invalid");
   });
 

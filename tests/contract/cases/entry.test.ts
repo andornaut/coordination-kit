@@ -352,6 +352,7 @@ await import(${JSON.stringify(pathToFileURL(CLI).href)});`;
     const ws = workspace();
     const root = gitRoot(ws.root, "same-pin");
     const pinned = install(root, JSON.stringify({ version }), "");
+    writeFileSync(join(root, "coordination-kit.json"), "{}");
     copyFileSync(CLI, pinned);
     const result = await run(root, ws.baseEnv(), ["--version"], pinned);
     expect(result).toMatchObject({ code: 0, stdout: `${version}\n`, stderr: "" });

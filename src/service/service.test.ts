@@ -36,7 +36,7 @@ console.log(JSON.stringify({
 }));
 `;
 
-async function fixture() {
+async function fixture({ sweepMs }: { sweepMs?: number } = {}) {
   const base = scratchDirectory("coordination-kit-service-");
   const path = join(base, "run", "service.sock");
   const cwd = join(base, "work");
@@ -48,6 +48,7 @@ async function fixture() {
       log: (level, line) => log.push(`${level} ${line}`),
       path,
       retryMs: 20,
+      ...(sweepMs === undefined ? {} : { sweepMs }),
       version: "9.9.9",
     });
   const service = { current: await start() };
@@ -73,7 +74,31 @@ async function fixture() {
   };
 }
 
-function client({ path, subscription }: Awaited<ReturnType<typeof fixture>>) {
+type Served = Awaited<ReturnType<typeof fixture>>;
+
+/**
+ * SERVED with another command: SCRIPT, which can use `run`, the number of this run, and prints the OUTPUT
+ * that it makes. Each run records its input and announces its number.
+ */
+const running = (served: Served, output: string, script = ""): Served => ({
+  ...served,
+  subscription: {
+    ...served.subscription,
+    command: [
+      process.execPath,
+      "-e",
+      `const { appendFileSync, readFileSync } = require("node:fs");
+      const input = readFileSync(0, "utf8");
+      appendFileSync("runs", input);
+      const run = (JSON.parse(input).state ?? 0) + 1;
+      ${script}
+      const notices = [{ seq: run, text: "ran" }];
+      console.log(JSON.stringify({ notices, state: run, watch: [], ...${output} }));`,
+    ],
+  },
+});
+
+function client({ path, subscription }: Served) {
   const notices: Notice[] = [];
   const { close } = subscribe(subscription, (notice) => notices.push(notice), {
     path,
@@ -87,6 +112,8 @@ function client({ path, subscription }: Awaited<ReturnType<typeof fixture>>) {
 // services and clients of other kit versions do not take for this one.
 it("speaks protocol 1 as published", async () => {
   const { cwd, path, runs, subscription } = await fixture();
+  // Whoever can connect runs commands as the user.
+  expect(lstatSync(path).mode & 0o777).toBe(0o600);
   writeFileSync(join(cwd, "note"), "hello");
   const socket = connect(path);
   let received = "";
@@ -120,9 +147,89 @@ it("runs the command at the start, for each change and at the end, with its last
   await vi.waitFor(() => expect(served.runs().at(-1)!.event).toBe("close"));
   const runs = served.runs();
   expect(runs[0]).toMatchObject({ event: "open", state: null });
+  expect(new Set(runs.slice(1, -1).map(({ event }) => event))).toEqual(new Set(["change"]));
   expect(runs.at(-1)).toMatchObject({ state: { seq: 2, text: "two" } });
   expect(new Set(runs.map(({ id }) => id)).size).toBe(1);
 });
+
+it("runs the command again after the time that it asked for", async () => {
+  const served = running(await fixture(), "{ after: 1 }");
+  client(served);
+  await vi.waitFor(() => expect(served.runs().length).toBeGreaterThan(2), 4000);
+});
+
+it("sees a change of a file that came during the first run to name it", async () => {
+  const served = running(
+    await fixture(),
+    '{ watch: [process.cwd() + "/note"] }',
+    'if (run === 1) { appendFileSync("note", "changed after it was read"); }',
+  );
+  const { notices } = client(served);
+  await vi.waitFor(() => expect(notices).toHaveLength(2), 4000);
+});
+
+it("sees a file in a folder that did not exist when it was named", async () => {
+  const served = running(
+    await fixture({ sweepMs: 20 }),
+    '{ watch: [process.cwd() + "/new/note"] }',
+  );
+  const { notices } = client(served);
+  // The second run reads again what the first one named.
+  await vi.waitFor(() => expect(notices).toHaveLength(2), 4000);
+  mkdirSync(join(served.cwd, "new"));
+  writeFileSync(join(served.cwd, "new", "note"), "here");
+  await vi.waitFor(() => expect(notices.length).toBeGreaterThan(2), 4000);
+}, 10_000);
+
+it("runs at most four commands at once, and the others after them", async () => {
+  const served = running(
+    await fixture(),
+    "{}",
+    `appendFileSync("log", "+");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    appendFileSync("log", "-");`,
+  );
+  const clients = Array.from({ length: 6 }, () => client(served));
+  await vi.waitFor(
+    () => expect(clients.map(({ notices }) => notices.length)).toEqual(Array(6).fill(1)),
+    4000,
+  );
+  let most = 0;
+  let now = 0;
+  for (const mark of readFileSync(join(served.cwd, "log"), "utf8")) {
+    now += mark === "+" ? 1 : -1;
+    most = Math.max(most, now);
+  }
+  expect(most).toBeLessThanOrEqual(4);
+});
+
+it("ends a command that prints more than 1 MiB", async () => {
+  const served = running(
+    await fixture(),
+    "{}",
+    `process.stdout.write(" ".repeat(1024 * 1024 + 1));
+    setTimeout(() => undefined, 6000);`,
+  );
+  const { notices } = client(served);
+  await vi.waitFor(
+    () => expect(served.log.join("\n")).toContain("the command ended with SIGTERM"),
+    4000,
+  );
+  expect(notices).toEqual([]);
+}, 10_000);
+
+it("closes a connection that subscribes twice, and ends its first subscription", async () => {
+  const { path, runs, subscription } = await fixture();
+  const socket = connect(path);
+  onTestFinished(() => void socket.destroy());
+  let closed = false;
+  socket.on("close", () => (closed = true)).resume();
+  const frame = `${JSON.stringify({ protocol: 1, subscribe: subscription })}\n`;
+  socket.write(frame + frame);
+  await vi.waitFor(() => expect(closed).toBe(true), 4000);
+  await vi.waitFor(() => expect(runs().at(-1)?.event).toBe("close"), 4000);
+  expect(new Set(runs().map(({ id }) => id)).size).toBe(1);
+}, 10_000);
 
 it("tries a command that fails again, and says why", async () => {
   const served = await fixture();

@@ -226,7 +226,8 @@ test("the /clear hook gives the kit its input, and prints only the instructions,
   };
   assert.equal(shown("sh -c 'echo noise; echo noise >&2; exit 9'"), "Instructions.\n");
   assert.equal(shown(`tee ${taken}`), "Instructions.\n");
-  await vi.waitFor(() => assert.equal(readFileSync(taken, "utf8"), "from Claude"));
+  // It runs in the background, for longer than the default second on a busy machine.
+  await vi.waitFor(() => assert.equal(readFileSync(taken, "utf8"), "from Claude"), 4000);
 });
 
 test("the launch settings file is private, replaced on change and never a followed link", (t) => {

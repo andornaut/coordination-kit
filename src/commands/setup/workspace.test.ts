@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  chownSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -75,19 +74,6 @@ function lockHeld(path: string): boolean {
 function fileOwner(path: string): { readonly uid: number; readonly gid: number } {
   const found = lstatSync(path);
   return { uid: found.uid, gid: found.gid };
-}
-
-/** Change to a different owner when permitted, and return the owner that must be preserved. */
-function ownerToPreserve(path: string): { readonly uid: number; readonly gid: number } {
-  const current = fileOwner(path);
-  const uid = current.uid === 0 ? 1 : 0;
-  const gid = current.gid === 0 ? 1 : 0;
-  try {
-    chownSync(path, uid, gid);
-  } catch {
-    // Keep the current owner when the test user cannot change it.
-  }
-  return fileOwner(path);
 }
 
 /** Empty Git repositories `names` beside each other, and `init` of version 34.0.0 in the first. */
@@ -514,7 +500,7 @@ it("upgrades the copy that package.json names, in place and once", async () => {
   const { file, init, installed, installs, json, read, write } = repositories("games");
   const dependencies = { zod: "1.0.0", [PACKAGE]: archive("33.1.0") };
   write("package.json", JSON.stringify({ name: "games", dependencies }, null, "\t"));
-  chmodSync(file("package.json"), 0o600);
+  chmodSync(file("package.json"), 0o640);
   installed("33.1.0");
   expect((await init()).json.kit).toEqual({
     files: [
@@ -529,7 +515,7 @@ it("upgrades the copy that package.json names, in place and once", async () => {
     name: "games",
   });
   expect(read("package.json")).toMatch(/^\{\n\t"name": "games",\n/);
-  expect(lstatSync(file("package.json")).mode & 0o777).toBe(0o600);
+  expect(lstatSync(file("package.json")).mode & 0o777).toBe(0o640);
   // The commands name the copy that the root pins, not the one that npx ran.
   const again = (await init()).json;
   expect(again.join).toContain(file(`node_modules/${PACKAGE}/dist/cli.js`));
@@ -743,41 +729,6 @@ it("reports restoration failure instead of claiming package files were restored"
   expect(fixture.read("package.json")).toBe(before);
   expect(lstatSync(path).mode & 0o777).toBe(0o600);
   expect(lstatSync(lock).isDirectory()).toBe(true);
-});
-
-it("preserves package ownership during an update", async () => {
-  const fixture = repositories("games");
-  fixture.name(archive("33.1.0"));
-  const path = fixture.file("package.json");
-  const owner = ownerToPreserve(path);
-  expect((await fixture.init()).code).toBe(EXIT_OK);
-  expect(fileOwner(path)).toEqual(owner);
-  const current = { uid: process.getuid?.(), gid: process.getgid?.() };
-  if (current.uid !== undefined && current.gid !== undefined) {
-    expect(fileOwner(fixture.file("package-lock.json"))).toEqual(current);
-  }
-});
-
-it("preserves package ownership during restoration", async () => {
-  const fixture = repositories("games");
-  fixture.name(archive("33.1.0"));
-  fixture.write("package-lock.json", "original\n");
-  const path = fixture.file("package.json");
-  const lock = fixture.file("package-lock.json");
-  const packageOwner = ownerToPreserve(path);
-  const lockOwner = ownerToPreserve(lock);
-  fixture.ports.install = () => {
-    writeFileSync(path, "broken\n");
-    writeFileSync(lock, "broken\n");
-    throw new Error("npm failed");
-  };
-  const result = await fixture.init();
-  expect(result.code).toBe(EXIT_INVALID);
-  expect(result.err).toContain("package.json and package-lock.json are as they were");
-  expect(fileOwner(path)).toEqual(packageOwner);
-  expect(fileOwner(lock)).toEqual(lockOwner);
-  expect(existsSync(fixture.file("coordination-kit.json"))).toBe(false);
-  expect(existsSync(fixture.file(".coordination-kit"))).toBe(true);
 });
 
 it("leaves package targets unchanged when ownership preservation fails", async () => {

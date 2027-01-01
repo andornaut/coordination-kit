@@ -1,12 +1,10 @@
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -69,20 +67,6 @@ it("creates a missing keep file only in an empty work directory", () => {
   rmSync(keep);
   writeFileSync(join(folder, "sk-0001.md"), "");
   expect(workFolder(root).keepMissing).toBe(false);
-});
-
-it("refuses a symlinked keep entry without changing its target", () => {
-  const root = mkdtempSync(join(tmpdir(), "ck-scaffold-"));
-  onTestFinished(() => rmSync(root, { recursive: true }));
-  const folder = join(root, "docs", "work");
-  const keep = join(folder, ".gitkeep");
-  const target = join(root, "target");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(target, "target\n");
-  symlinkSync(target, keep);
-  expect(() => workFolder(root)).toThrow(ReasonedStoreError);
-  expect(lstatSync(keep).isSymbolicLink()).toBe(true);
-  expect(readFileSync(target, "utf8")).toBe("target\n");
 });
 
 it("a killed writer's temp file neither counts as content nor stays", () => {

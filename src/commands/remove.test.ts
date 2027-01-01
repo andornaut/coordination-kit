@@ -25,7 +25,7 @@ import {
 } from "../store/testStore.ts";
 import { DetailedStoreError } from "../store/types.ts";
 import { cliAt, refusalLine } from "../testCli.ts";
-import { ADDRESSES, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
+import { ADDRESSES, commit, GAME as SAMPLE, git, IDS, KIT, liveFixture } from "../work/testLive.ts";
 import { removeProject } from "./remove.ts";
 
 function cli(root: string, session?: string) {
@@ -326,6 +326,18 @@ describe("project remove with work open", () => {
       error: "remove-blocked",
     });
     expect(readFileSync(layout.configFile, "utf8")).toBe(before);
+  });
+
+  it("removes a project whose started work a summary covers", async () => {
+    const fixture = liveFixture();
+    append(fixture.root, work(SAMPLE, "sg-0001", ADDRESSES.tech, false));
+    const remove = () => cli(fixture.root)("project", "remove", SAMPLE);
+    expect((await remove()).err).toContain("remove-blocked");
+    commit(fixture.game, "Summarize sg-0001", {
+      "docs/summaries/README.md": "---\ncovers: sg-0001\n---\n",
+    });
+    const removed = await remove();
+    expect(removed.code, removed.err).toBe(EXIT_OK);
   });
 
   it("refuses while a session of the project runs and changes nothing", async () => {

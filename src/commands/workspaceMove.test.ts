@@ -379,6 +379,20 @@ it("finishes after the new workspace was used, but not pruned, and keeps the old
   expect(readFileSync(join(retired, ".coordination-kit/registry.old.json"), "utf8")).toBe(registry);
 });
 
+it("keeps the old state when a command made a folder of it again after the interruption", async () => {
+  const fixture = await workspace();
+  const { base, old } = fixture;
+  const to = join(base, "new");
+  await interrupted(old, to, "old state");
+  const again = "launch/session-frontends/again.json";
+  write(join(old, ".coordination-kit", again), "{}\n");
+  const { retired } = await move(old, to);
+  await expectWhole(to, fixture);
+  const state = join(retired, ".coordination-kit");
+  expect(existsSync(join(state, `launch/session-frontends/${BUILD}.act.json`))).toBe(true);
+  expect(existsSync(join(state, again))).toBe(false);
+});
+
 it("does not write an instruction file through a link that was made meanwhile", async () => {
   const { base, old } = await workspace();
   const [to, outside] = [join(base, "new"), join(base, "outside")];

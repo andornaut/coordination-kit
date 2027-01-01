@@ -86,7 +86,7 @@ describe("work inventory", () => {
         "sk-0003": workFile("sk-0003", "Started", "approved"),
         "sk-0005": workFile("sk-0005", "Blocked", "approved"),
         "sk-0006": workFile("sk-0006", "Done in its file", "done"),
-        "sk-0008": workFile("sk-0008", "Cancelled", "cancelled"),
+        "sk-0008": workFile("sk-0008", "Cancelled", "cancelled", { supersedes: "sk-0002" }),
         "sk-0009": workFile("sk-0009", "Replaced", "approved"),
         "sk-0010": workFile("sk-0010", "Successor", "approved", { supersedes: "sk-0009" }),
         "sk-0011": workFile("sk-0011", "Released", "done"),

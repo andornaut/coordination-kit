@@ -708,14 +708,6 @@ describe("the first command after /clear", () => {
       transcript(KIT_CLAUDE);
       const first = await cleared(...argv);
       expect(first.code, first.err).toBe(EXIT_OK);
-      if (argv[0] === "role") {
-        expect(first.json).toMatchObject({
-          cleared: { from: KIT_CLAUDE },
-          address: KIT,
-          joined: false,
-          session: { conversation: CLEARED, name: KIT },
-        });
-      }
       expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({
         clearedFrom: [KIT_CLAUDE],
         conversation: CLEARED,
@@ -732,7 +724,12 @@ describe("the first command after /clear", () => {
     const { cleared, layout, transcript } = clearSetup();
     transcript([MIDDLE, KIT_CLAUDE]);
     const first = await cleared("session", "join");
-    expect(first.json).toMatchObject({ cleared: { from: KIT_CLAUDE }, session: { name: KIT } });
+    expect(first.json).toMatchObject({
+      address: KIT,
+      cleared: { from: KIT_CLAUDE },
+      joined: false,
+      session: { conversation: CLEARED, name: KIT },
+    });
     expect(sessionNamed(readRegistry(layout), KIT)).toMatchObject({
       clearedFrom: [KIT_CLAUDE, MIDDLE],
       conversation: CLEARED,

@@ -179,6 +179,7 @@ test("a session's pane needs its exact conversation, not only its name or window
   assert.deepEqual([unmarked.state, unmarked.missingMarkers], ["live", true]);
   for (const [name, change, running, state] of [
     ["markers of another session", { name: "ada-tech-2" }, true, "blocked"],
+    ["markers of another harness", { harness: "codex" }, true, "blocked"],
     ["another conversation", { conversation: id(9) }, true, "blocked"],
     ["another directory", { frontends: [{ ...process, cwd: "/other" }] }, true, "blocked"],
     ["an unknown child", { frontends: [] }, true, "blocked"],
@@ -513,13 +514,4 @@ test("a Pi session is identified only by the proof of its process", () => {
     elsewhere.reason!,
     /runs in \/other, not in .* \/fixture\/ada, .* start Pi in \/fixture\/ada and run session join ada there$/,
   );
-});
-
-test("a Codex pane that shows another conversation names the restart that returns to its own", () => {
-  const codex = run("ada-tech-3", "codex", id(3), 3);
-  codex.pane.title = codexTitle("20000000-0000-4000-8000-000000000001", "elsewhere");
-  const [, , session] = observe([codex]);
-  assert.equal(session!.state, "blocked");
-  assert.match(session!.reason!, /another conversation/);
-  assert.match(session!.reason!, /run session restart ada\/tech --harness codex\./);
 });

@@ -68,13 +68,14 @@ it("archives each saved conversation through an app server of its own", async ()
 
 it.each([
   [
+    "a refusal",
     `if (method === "session/archive") {
        console.log(JSON.stringify({ id, error: { code: "conflict", message: "it is open" } }));
      } else { ${ANSWER} }`,
     "it is open",
   ],
-  ["process.exit(3);", "exited 3"],
-])("says why an archive failed", async (answers, reason) => {
+  ["an exit of the app server", "process.exit(3);", "exited 3"],
+])("says why an archive failed after %s", async (_name, answers, reason) => {
   await expect(archiveVibe(installed(answers).env, [FIRST])).rejects.toThrow(reason);
 });
 

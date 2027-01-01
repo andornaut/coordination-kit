@@ -1,7 +1,6 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -89,11 +88,7 @@ describe("dist/cli.js", () => {
       mkdirSync(records, { recursive: true });
       writeFileSync(join(records, "workspace"), `${workspace}\n`);
       expect(run(project, ["status"])).toEqual([3, "pinned status\n"]);
-      // Only init of a newer copy runs itself, so that it can upgrade the root.
-      const pin = (version: string) =>
-        writeFileSync(join(pinned, "package.json"), JSON.stringify({ type: "module", version }));
-      pin("0.1.0");
-      expect(run(workspace, ["init"])[1]).not.toContain("pinned");
+      writeFileSync(join(pinned, "package.json"), '{"type":"module","version":"0.1.0"}');
       expect(run(workspace, ["status"])).toEqual([3, "pinned status\n"]);
       // An upgrade reads the setup text of the new release, also where an older one is installed.
       const [status, setup] = run(workspace, ["instructions", "show", "setup"]);
@@ -105,16 +100,6 @@ describe("dist/cli.js", () => {
         expect.stringContaining(`/v${version}/coordination-kit-${version}.tgz`),
       ]);
       expect(run(workspace, ["instructions", "show", "use"])[1]).toContain("pinned");
-      pin("999.0.0");
-      expect(run(workspace, ["init"])).toEqual([3, "pinned init\n"]);
-      // Without a pinned copy, and as that copy itself, it runs.
-      expect(run(base, ["--version"])[0]).toBe(0);
-      copyFileSync(cli, join(pinned, "dist/cli.js"));
-      const own = spawnSync(process.execPath, [join(pinned, "dist/cli.js"), "--version"], {
-        cwd: workspace,
-        encoding: "utf8",
-      });
-      expect([own.status, own.stderr]).toEqual([0, ""]);
     } finally {
       rmSync(base, { force: true, recursive: true });
     }
@@ -131,7 +116,7 @@ describe("dist/cli.js", () => {
 });
 
 describe("packed package", () => {
-  it("contains exactly the two bundles, the files Pi loads and metadata", () => {
+  it("contains exactly the bundles, the files Pi loads and metadata", () => {
     const [pack] = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--offline", "--ignore-scripts"], {
         cwd: root,

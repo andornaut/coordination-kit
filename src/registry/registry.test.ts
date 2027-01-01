@@ -28,7 +28,13 @@ import {
 import { ValidationError } from "../core/validate.ts";
 import { type Registry, validateRegistry } from "./schema.ts";
 import { nextSessionName, sessionBase } from "./sessions.ts";
-import { readRegistry, RevisionConflict, updateRegistry, writtenRegistry } from "./store.ts";
+import {
+  readRegistry,
+  removeFromRegistry,
+  RevisionConflict,
+  updateRegistry,
+  writtenRegistry,
+} from "./store.ts";
 import { fixtureSessions, sessionRecords } from "./testRegistry.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -239,6 +245,7 @@ describe("updateRegistry", () => {
     updateRegistry(TEST_CLOCK, layout, 1, () => undefined);
     const before = readFileSync(layout.registryFile);
     expect(() => updateRegistry(TEST_CLOCK, layout, 1, () => undefined)).toThrow(RevisionConflict);
+    expect(() => removeFromRegistry(TEST_CLOCK, layout, 1, () => true)).toThrow(RevisionConflict);
     expect(readFileSync(layout.registryFile)).toEqual(before);
   });
 

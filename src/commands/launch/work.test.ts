@@ -25,6 +25,13 @@ import { workSync } from "../workJournal.ts";
 import * as itemStart from "./itemStart.ts";
 import { sessionCommands } from "./sessions.ts";
 
+// The wait of one second before a wake is tried again passes at once.
+vi.mock("node:timers/promises", async (original) => {
+  const timers = await original<typeof import("node:timers/promises")>();
+  const setTimeout = (ms: number) => timers.setTimeout(ms === 1_000 ? 0 : ms);
+  return { ...timers, setTimeout };
+});
+
 const HARNESS = ["--harness", "pi-roam"];
 const ITEM = `${KIT}:sk-0001`;
 const ADDRESS = `${KIT}/sk-0001`;
@@ -346,6 +353,15 @@ it("reports the item that the session has when what follows its assignment fails
   ]);
   const shown = await cli(OPERATOR_ENV)("work", "show", ITEM);
   expect(shown.json).toMatchObject({ assignee: { harness: "pi-roam" } });
+});
+
+it("wakes the session again when its first wake fails", async () => {
+  const { start } = setup();
+  const wake = vi.spyOn(wakes, "wakeOneOff").mockRejectedValueOnce(new Error("no wake"));
+  const { problems } = (await start()).json;
+  expect(wake).toHaveBeenCalledTimes(2);
+  wake.mockRestore();
+  expect(problems).toEqual([]);
 });
 
 it("reports a session that its wake cannot reach, and none that sees the message later", async () => {

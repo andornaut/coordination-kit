@@ -146,6 +146,7 @@ describe("work review and the review that work close needs", () => {
     const { args, cwd, files, prompt, session } = at.lastRun();
     expect(args).toEqual(expect.arrayContaining(["--model", "opus", "--effort", "high"]));
     expect(args[args.indexOf("--tools") + 1]).toBe("");
+    expect(args).toEqual(expect.arrayContaining(["--safe-mode", "--strict-mcp-config"]));
     expect(cwd).not.toContain(at.base);
     expect(files).toEqual(["schema.json"]);
     expect(session).toBeNull();
@@ -163,6 +164,9 @@ describe("work review and the review that work close needs", () => {
     at.land();
     commit(at.kit, "Complete sk-0001", DONE);
     expect(await at.close()).toMatchObject({ code: 0, err: "" });
+    // Refused before a reviewer runs.
+    at.reviewer("process.exit(4);");
+    expect((await at.review()).err).toContain("(work-finished)");
   });
 
   it("requires a fix of blocking findings, which the next reviewer gets", async () => {
@@ -174,10 +178,17 @@ describe("work review and the review that work close needs", () => {
     expect(found.out).toContain(
       "- blocking blank-input at change.txt:1: Blank input is dropped.\n",
     );
-    expect(at.lastRun().args).toEqual(
+    const { args } = at.lastRun();
+    expect(args).toEqual(
       expect.arrayContaining([
         ...["read-only", "never", "model_reasoning_effort=low", "web_search=disabled"],
+        "--ignore-user-config",
       ]),
+    );
+    // What a prompt in the diff could make the reviewer do.
+    const off = args.filter((_: string, index: number) => args[index - 1] === "--disable");
+    expect(off.sort().join(" ")).toBe(
+      "apps browser_use computer_use hooks multi_agent plugins shell_tool",
     );
     commit(at.tree, "Fix", { "change.txt": "right\n" });
     at.land();
@@ -199,9 +210,27 @@ describe("work review and the review that work close needs", () => {
     expect(code, err).toBe(1);
   });
 
+  it("leaves out the text of a finding that has the shape of a secret", async () => {
+    const at = reviewed();
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    const condition = `ghp_${"a".repeat(36)}`;
+    at.says({ ...CHANGES, findings: [{ ...FINDING, condition }] });
+    const { err, out } = await at.review();
+    expect(err).toBe("");
+    expect(out).toContain("(left out: it has the shape of a secret)");
+    await at.review();
+    expect(at.lastRun().prompt).not.toContain(condition);
+  });
+
   it.each([
     ["exits with an error", 'console.error("no login"); process.exit(4);', "no login"],
     ["gives no report", "return undefined;", "invalid"],
+    [
+      "reports an error beside a pass",
+      `console.log(JSON.stringify(${JSON.stringify({ is_error: true, structured_output: PASS, subtype: "success" })}));
+      process.exit(0);`,
+      "claude reported an error",
+    ],
     ["passes a blocking finding", `return ${JSON.stringify({ ...CHANGES, verdict: "pass" })};`, ""],
     [
       "gives a finding without its fields",

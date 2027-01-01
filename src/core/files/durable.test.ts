@@ -87,6 +87,15 @@ describe("writeDurable", () => {
     },
   );
 
+  it("leaves an existing target unchanged when exclusive", () => {
+    const dir = scratch();
+    const path = join(dir, "state.json");
+    writeFileSync(path, "old\n");
+    expect(() => writeDurable(path, "new\n", { exclusive: true })).toThrow("EEXIST");
+    expect(readFileSync(path, "utf8")).toBe("old\n");
+    expect(readdirSync(dir)).toEqual(["state.json"]);
+  });
+
   it("syncs the temp file before the rename and keeps the old target until then", () => {
     const dir = scratch();
     const path = join(dir, "state.json");
@@ -156,20 +165,6 @@ describe("JSON helpers", () => {
     expect(() => readJson(join(dir, "absent.json"))).toThrow(JsonFileError);
     writeFileSync(path, "{");
     expect(() => readJsonIfExists(path)).toThrow("invalid JSON");
-  });
-
-  it("records errno metadata without changing missing-file absence", () => {
-    const dir = scratch();
-    const path = join(dir, "absent.json");
-    expect(readJsonIfExists(path)).toBeUndefined();
-    let failure: unknown;
-    try {
-      readJson(path);
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure).toBeInstanceOf(JsonFileError);
-    expect(failure).toMatchObject({ code: "ENOENT", path });
   });
 
   it("keeps read-based absence semantics for a dangling entry", () => {

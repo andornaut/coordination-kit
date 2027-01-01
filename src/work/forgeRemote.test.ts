@@ -4,14 +4,14 @@ import { GitError, type GitRunner } from "../core/git.ts";
 import { parseRemote, remoteForge, repositoryPath } from "./forgeRemote.ts";
 
 it("names the GitHub repository from HTTPS, SSH and scp-style remote URLs", () => {
-  expect(parseRemote("https://github.com/example/product.git")).toEqual({
-    provider: "github",
-    repository: "example/product",
-  });
-  expect(parseRemote("git@github.com:example/product.git")).toEqual({
-    provider: "github",
-    repository: "example/product",
-  });
+  for (const url of [
+    "https://github.com/example/product.git",
+    "https://www.github.com/example/product",
+    "ssh://git@github.com:22/example/product.git",
+    "git@github.com:example/product.git",
+  ]) {
+    expect(parseRemote(url), url).toEqual({ provider: "github", repository: "example/product" });
+  }
 });
 
 it("names no forge for local paths, other schemes, other hosts and malformed project paths", () => {

@@ -326,7 +326,7 @@ describe("project rename and role rename", () => {
   });
 
   it("finishes the registry of a rename the configuration already names", async () => {
-    const { configFile, operator, root } = setup();
+    const { configFile, operator, read, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     const { [OLD]: entry, ...projects } = config.projects;
     const recorded = { projects: { ...projects, [NEW]: entry } };
@@ -341,6 +341,7 @@ describe("project rename and role rename", () => {
     expect((await operator(...rename(OLD, NEW))).json).toMatchObject({
       registry: { revision: 2 },
     });
+    expect(read((store) => store.renameSteps())).toHaveLength(1);
   });
 
   it.each([
@@ -459,6 +460,8 @@ describe("rename sequences and races", () => {
     expect((await operator(...rename("brush-kit", "art-kit"))).err).toBe(
       '{"error":"name-taken","reason":"art-kit"}\n',
     );
+    // That name belongs to paint-kit, so this finishes no interrupted rename.
+    expect((await operator(...rename("art-kit", "brush-kit"))).err).toContain("project-unknown");
   });
 
   it("finishes a rename interrupted after the configuration was written", async () => {

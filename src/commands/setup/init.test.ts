@@ -517,6 +517,18 @@ describe("single-project init", () => {
     expect(readFileSync(target, "utf8")).toBe("target\n");
   });
 
+  it("refuses a registry whose configuration is gone, and writes no new configuration", async () => {
+    const root = fixture();
+    const registry = join(root, ".coordination-kit", "registry.json");
+    mkdirSync(join(root, ".coordination-kit"));
+    writeFileSync(registry, "{}\n");
+    const refused = await run(init, root, "--project", "sample");
+    expect(refused.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(refused.err).error).toBe("registry-without-config");
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(readFileSync(registry, "utf8")).toBe("{}\n");
+  });
+
   it("refuses a state folder Git does not ignore and never writes .gitignore", async () => {
     const root = fixture();
     const ignore = join(root, ".gitignore");

@@ -203,6 +203,16 @@ describe("journal validation", () => {
     expect(check({ ...started, crew: "other-role" })).toBeNull();
   });
 
+  it("refuses items that are each other's parent", () => {
+    const child = (id: string, parent: string) =>
+      item(id, { ...started, data: { owner: OWNER, parent: { id: parent, repository: PROJECT } } });
+    const check = (...items: Item[]) =>
+      reason(() => validate(journal(...items), PROJECT, "the merged journal"));
+    const first = child("sk-0001", "sk-0002");
+    expect(check(first, item("sk-0002", started))).toBeNull();
+    expect(check(first, child("sk-0002", "sk-0001"))).toContain("work-dependency-cycle");
+  });
+
   it("names an item whose ID is not a work ID, and keeps only the valid items", () => {
     const slug = { ...item("sk-0001", started), id: "dns-renewal" };
     const items = new Map([
@@ -251,23 +261,19 @@ describe("Git query statuses", () => {
     }
   }
 
-  it("returns false only for the expected status 1", () => {
+  it("reads a commit as missing only when a quiet revision query ends with status 1", () => {
     withGit(0, (git) => expect(git.has(tip)).toBe(true));
-    withGit(1, (git) => expect(git.has(tip)).toBe(false));
-    for (const status of [2, 128]) {
-      withGit(status, (git) =>
-        expect(reason(() => git.has(tip))).toBe("work-git-failed: git rev-parse"),
-      );
-    }
-  });
-
-  it("uses a quiet revision query that confirms a missing commit with status 1", () => {
     withGit(1, (git, root) => {
       expect(git.has(tip)).toBe(false);
       expect(readFileSync(join(root, "args"), "utf8").trim()).toBe(
         `rev-parse --verify --quiet ${tip}^{commit}`,
       );
     });
+    for (const status of [2, 128]) {
+      withGit(status, (git) =>
+        expect(reason(() => git.has(tip))).toBe("work-git-failed: git rev-parse"),
+      );
+    }
   });
 
   it("propagates a spawn failure", () => {

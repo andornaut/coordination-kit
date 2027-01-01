@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { test } from "vitest";
 
+import { lastAct } from "../../adapters/shared/kitAct.ts";
 import { writeUserConfig } from "../../core/testFixtures.ts";
 import { owedInstructions, oweInstructions } from "../instructions/owedInstructions.ts";
 import { observeStatus } from "../status.ts";
@@ -240,17 +241,30 @@ test("a start or restart wakes each session for the messages that waited, unless
     ["ada-3", true],
   ]);
 
+  // The message itself woke the session.
+  state.send = () => ({ state: "unread", wake: "accepted" });
+  await run(stop, "ada");
+  await run(start);
+  assert.deepEqual(woken().slice(-3), [
+    ["ada", false],
+    ["ada-2", false],
+    ["ada-3", false],
+  ]);
+
   ck.wakeSession = async () => {
     throw new Error("unreadable store");
   };
   await run(stop, "ada");
   assert.equal((await run(start)).code, 0);
 
-  ck.wakeSession = async () => assert.fail("woken while paused");
+  // The start goes on after a failed wake, so this counts the wakes instead of failing one.
+  let wakes = 0;
+  ck.wakeSession = async () => void (wakes += 1);
   state.paused = true;
   await run(stop, "ada");
   ck.setWakesPaused = async () => undefined;
-  await run(start);
+  assert.equal((await run(start)).report.sessions[0].state, "live");
+  assert.equal(wakes, 0);
 });
 
 test("a conversation that its harness lost gets the instructions whole when it begins again", async (t) => {
@@ -777,7 +791,7 @@ test("status says that a Vibe waits for the user's answer", async (t) => {
 for (const harness of ["codex", "grok", "vibe", "pi"] as const) {
   test(`a ${harness} session that ends right after its launch is blocked, and the wakes stay paused`, async (t) => {
     for (const paneLeft of [true, false]) {
-      const { clock, frontends, onLaunch, run, state } = workspace(t, (dir) => [
+      const { clock, frontends, onLaunch, root, run, state } = workspace(t, (dir) => [
         role("ada", { cwd: dir }, { harness, conversation: id(1) }),
       ]);
       state.paused = true;
@@ -818,6 +832,9 @@ for (const harness of ["codex", "grok", "vibe", "pi"] as const) {
         },
       ]);
       assert.deepEqual([report.wakes.paused, state.paused], [true, true]);
+      const act = lastAct(join(root, ".coordination-kit/launch"), { conversation: id(1) });
+      // Only the app server of Codex keeps the thread of a session that ended.
+      assert.equal(act?.act, harness === "codex" ? "stopped" : undefined);
     }
   });
 }

@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 import { test, vi } from "vitest";
 
@@ -155,8 +155,16 @@ test("a start and a restart that another command keeps out update nothing", asyn
   ports.updateHarness = async (harness) => {
     updated.push(harness);
   };
+  // Shortens the wait for the lock. macOS takes it without a command, so it waits in full there.
+  const bin = scratchDirectory("ck-flock-");
+  const { PATH = "" } = process.env;
+  writeFileSync(join(bin, "flock"), `#!/bin/sh\nPATH='${PATH}' exec flock -x -E 75 -w 0.1 3\n`, {
+    mode: 0o755,
+  });
   const state = workspaceLayout({ root });
   await withWorkspaceLifecycle(state, async () => {
+    vi.stubEnv("PATH", `${bin}${delimiter}${PATH}`);
+    t.onTestFinished(() => void vi.unstubAllEnvs());
     const refusal = /Another command is changing sessions/;
     await Promise.all([
       assert.rejects(run(start, "ada"), refusal),
@@ -237,7 +245,7 @@ test.each(["SIGHUP", "SIGINT", "SIGTERM"] as const)(
       import { updateHarness } from ${JSON.stringify(join(import.meta.dirname, "update.ts"))};
       const env = { PATH: ${JSON.stringify(`${bin}:/usr/bin:/bin`)} };
       await Promise.allSettled(
-        ["codex", "claude"].map((name) => updateHarness(name, env, 60_000, 1000)),
+        ["codex", "claude"].map((name) => updateHarness(name, env, 60_000, 300)),
       );
       console.log("went on");
     `;

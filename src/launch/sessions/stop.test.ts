@@ -11,7 +11,7 @@ import { role } from "../testing/coordinationKit.ts";
 import { installKit } from "../testing/installedKit.ts";
 import { codes, type Frontend, id, SOCKET, workspace } from "../testing/workspace.ts";
 import type { ProcessInfo } from "../types.ts";
-import { showsTurn } from "./idle.ts";
+import { actWaitSeconds, showsTurn } from "./idle.ts";
 import { runRestart } from "./restart.ts";
 import { runStart } from "./start.ts";
 import { runStop } from "./stop.ts";
@@ -188,6 +188,11 @@ test("a draft, a dialog and a question keep a session running, unless --now ends
       /pending question/,
     ],
     [
+      "ada",
+      ({ state }) => (state.store = { status: "unavailable", reason: "locked" }),
+      /pending question is unknown: locked/,
+    ],
+    [
       "ada-3",
       ({ ports }) =>
         (ports.codexThreadGroup = async () => ({ directory: "/elsewhere", idle: false })),
@@ -279,6 +284,17 @@ test("a signal goes only to the process that was verified", async (t) => {
   assert.equal(report.sessions[1].state, "blocked");
   assert.match(report.sessions[1].reason, /could not be verified again before SIGTERM/);
   assert.deepEqual(signals, []);
+});
+
+test("a process that ends just before its signal is stopped", async (t) => {
+  const { frontend, ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  assert.equal((await run(start, "--harness", "pi")).code, 0);
+  ports.signal = () => {
+    frontend("ada").exit();
+    throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+  };
+  const { code, report } = await run(stop, "ada");
+  assert.deepEqual([code, report.sessions[0].state], [0, "stopped"]);
 });
 
 test("stopping a Codex session interrupts the turn that its app server still runs", async (t) => {
@@ -393,8 +409,12 @@ for (const harness of ["codex", "pi"]) {
       assert.deepEqual([frontend("ada").running, signals.length], [true, 0]);
       assert.doesNotMatch(JSON.stringify(kept.report), /SECRET/);
     }
-    const { code, report } = await run(stop, "ada", "--now");
-    assert.deepEqual([code, report.sessions[0].draftLost], [0, true]);
+    for (const verb of [restart, stop]) {
+      frontend("ada").draft = "SECRET";
+      // eslint-disable-next-line no-await-in-loop
+      const { code, report } = await run(verb, "ada", "--now");
+      assert.deepEqual([code, report.sessions[0].draftLost], [0, true]);
+    }
   });
 }
 
@@ -424,22 +444,41 @@ for (const harness of ["codex", "pi"]) {
   });
 }
 
-test("stop waits while the pane of a harness other than Claude is in copy mode", async (t) => {
-  const { clock, ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
-  assert.equal((await run(start, "--harness", "pi")).code, 0);
-  const { tmux } = ports;
-  let mode = "1";
-  ports.tmux = (args) =>
-    args.some((arg) => arg.startsWith("#{pane_in_mode}"))
-      ? tmux!(args).replace(/^0/, mode)
-      : tmux!(args);
-  const notices: string[] = [];
-  ports.notice = (line) => notices.push(line);
+for (const harness of ["pi", "vibe"]) {
+  test(`stop waits while the pane of ${harness} is in copy mode`, async (t) => {
+    const { clock, ports, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+    assert.equal((await run(start, "--harness", harness)).code, 0);
+    const { tmux } = ports;
+    let mode = "1";
+    ports.tmux = (args) =>
+      args.some((arg) => arg.startsWith("#{pane_in_mode}"))
+        ? tmux!(args).replace(/^0/, mode)
+        : tmux!(args);
+    const notices: string[] = [];
+    ports.notice = (line) => notices.push(line);
+    const began = clock.now();
+    clock.at(began + 20000, () => (mode = "0"));
+    assert.equal((await run(stop, "--name", "ada")).code, 0);
+    assert.ok(clock.now() - began >= 20000);
+    assert.deepEqual(notices, [`waiting for ada (${harness}): The pane is in copy mode`]);
+  });
+}
+
+test("a verified session whose conversation quotes a dialog stops without waiting", async (t) => {
+  const { clock, frontend, run } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  assert.equal((await run(start, "--harness", "vibe")).code, 0);
+  frontend("ada").said = "Do you trust the contents of this directory?";
   const began = clock.now();
-  clock.at(began + 20000, () => (mode = "0"));
-  assert.equal((await run(stop, "--name", "ada")).code, 0);
-  assert.ok(clock.now() - began >= 20000);
-  assert.deepEqual(notices, ["waiting for ada (pi): The pane is in copy mode"]);
+  const { code, report } = await run(stop, "ada");
+  assert.equal(code, 0, JSON.stringify(report.problems));
+  assert.ok(clock.now() - began < 10_000);
+});
+
+test("only a detached command waits for the lock for as long as another one can hold it", (t) => {
+  const { ports } = workspace(t, (dir) => [role("ada", { cwd: dir })]);
+  assert.ok(actWaitSeconds(ports) < 600);
+  const env = { ...ports.env, COORDINATION_KIT_DETACHED: "1" };
+  assert.ok(actWaitSeconds({ ...ports, env }) >= 3600);
 });
 
 test("stop --all pauses wakes, then stops the sessions and then the runner", async (t) => {

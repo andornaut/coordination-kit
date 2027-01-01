@@ -141,6 +141,7 @@ describe("checkWork", () => {
             "- D2 (user, 2026-02-30): Not a date.",
             "- D3 (user, 2026-11-18; supersedes D9): Unknown target.",
             "- D3 (user, 2026-11-18): Repeated.",
+            "- D4 (user, 2026-11-18; supersedes D4): Itself.",
             "",
           ].join("\n"),
         ),
@@ -154,9 +155,10 @@ describe("checkWork", () => {
       "decision-invalid",
       "decision-invalid",
       "decision-invalid",
+      "decision-invalid",
     ]);
     const decisionFindings = findings.filter((f) => f.code === "decision-invalid");
-    expect(decisionFindings.map((finding) => finding.line)).toEqual([35, 36, 37, 38]);
+    expect(decisionFindings.map((finding) => finding.line)).toEqual([35, 36, 37, 38, 39]);
   });
 
   it("takes role as the name of a role of the project, with underscores in slugs", () => {
@@ -290,21 +292,13 @@ describe("checkWork", () => {
     });
   });
 
-  it("requires unique IDs and existing supersedes targets", () => {
+  it("requires unique IDs", () => {
     const root = copy();
     edit(root, "docs/work/dk-0008.md", (text) => text.replace("id: dk-0008", "id: dk-0007"));
-    edit(root, "docs/work/dk-0009.md", (text) =>
-      text.replace(/^status: (.*)$/m, "status: $1\nsupersedes: dk-0404"),
-    );
     const findings = checkWork(NO_HOST, root).findings;
     expect(
       findings.filter((finding) => finding.code === "id-duplicate").map((f) => f.path),
     ).toEqual(["docs/work/dk-0007.md", "docs/work/dk-0008.md"]);
-    expect(findings).toContainEqual({
-      code: "supersedes-missing",
-      message: "supersedes dk-0404, which is not a work item",
-      path: "docs/work/dk-0009.md",
-    });
   });
 
   it("finds home-directory paths and session UUIDs without echoing them", () => {

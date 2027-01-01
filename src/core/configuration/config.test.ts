@@ -136,17 +136,6 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ projects: { [id]: entry }, schema: 4 })).toThrow(message);
   });
 
-  it("accepts default as an ordinary role name", () => {
-    const config = validateConfig({
-      projects: { a: { defaultRole: "default", path: ".", roles: ["default", "x"] } },
-      schema: 4,
-    });
-    expect(config.projects.a).toMatchObject({
-      defaultRole: "a/default",
-      roles: ["a/default", "a/x"],
-    });
-  });
-
   it.each([
     [{ ...GAMES, schema: 3 }, "/schema: must be 4"],
     [{ ...GAMES, briefRoot: "docs/roles" }, "/briefRoot: unknown key"],

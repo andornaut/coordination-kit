@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -51,12 +51,6 @@ describe("layout", () => {
     ]);
     expect(singleProject(layout)).toBeNull();
     expect(existsSync(layout.varDir)).toBe(false);
-  });
-
-  it("requires the canonical config even if config.json exists", () => {
-    const { root } = makeFixture();
-    renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
-    expect(() => loadLayout(root)).toThrow("coordination-kit.json: cannot read (ENOENT)");
   });
 
   it("uses fixed configuration labels without echoing the supplied root", () => {

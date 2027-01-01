@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { wakeFilePath, writeWakeFile } from "../adapters/shared/wakeFile.ts";
 import { OPERATOR } from "../core/address.ts";
 import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import {
@@ -183,6 +184,14 @@ async function expectMoved(old: string, hub: string, ids: Awaited<ReturnType<typ
 }
 
 describe("moving projects", () => {
+  it("removes the wake file of a moved session from the workspace that it leaves", async () => {
+    const { hub, old } = workspaces();
+    const layout = loadLayout(old);
+    writeWakeFile(TEST_CLOCK, layout, { count: 1, session: "archie-tech" });
+    await move(old, hub, [GAME]);
+    expect(existsSync(wakeFilePath(layout, "archie-tech"))).toBe(false);
+  });
+
   it("takes along the block and the review of an item that nobody took", async () => {
     const { hub, old } = workspaces();
     const actor = { address: OPERATOR, conversation: null };
@@ -455,6 +464,13 @@ describe("moving projects refusals", () => {
       },
     ],
     [
+      "session-name-taken",
+      "hub",
+      ({ hub }) => {
+        registerSessions(loadLayout(hub), [{ conversation: TECH, address: "hub" }]);
+      },
+    ],
+    [
       "item-taken",
       "question q-1",
       async ({ hub, old }) => {
@@ -693,13 +709,39 @@ describe("moving projects interruptions", () => {
     expect(messages).toContainEqual(expect.objectContaining({ body: "Late.", id: late }));
   });
 
+  it("takes along a session that joined after the interruption", async () => {
+    const { hub, old } = workspaces();
+    await interrupted(old, hub, "source journal");
+    registerSessions(loadLayout(old), [{ address: `${GAME}/gameplay`, conversation: GAMEPLAY }]);
+    await move(old, hub, [GAME]);
+    expect(names(hub)).toEqual(["archie-tech", "archie-tech-pi", "archie-gameplay"]);
+  });
+
+  it("keeps a copied instruction file that was edited after the interruption", async () => {
+    const { hub, old } = workspaces();
+    await interrupted(old, hub, "instruction files");
+    const copy = join(hub, "docs", "roles", "tech.md");
+    writeFileSync(copy, "# Edited\n");
+    await move(old, hub, [GAME]);
+    expect(readFileSync(copy, "utf8")).toBe("# Edited\n");
+  });
+
   it("plans a follow-up again when the interruption comes before the store has it", async () => {
     const { hub, old } = workspaces();
     await openItems(old);
     await interrupted(old, hub, "target configuration");
     await send(claude(old, COORDINATOR), TECH_ADDRESS, "Late.");
+    const closed = await send(claude(old, COORDINATOR), TECH_ADDRESS, "Closed.");
     await interrupted(old, hub, "plan");
+    await ok(claude(old, TECH)("msg", "list"));
+    await ok(claude(old, TECH)("msg", "close", closed));
     await move(old, hub, [GAME]);
-    expect((await ok(claude(hub, TECH)("msg", "list"))).messages).toHaveLength(4);
+    const { messages } = await ok(claude(hub, TECH)("msg", "list"));
+    expect((messages as { body: string }[]).map(({ body }) => body)).toEqual([
+      "Taken.",
+      "Unread.",
+      "From the operator.",
+      "Late.",
+    ]);
   });
 });

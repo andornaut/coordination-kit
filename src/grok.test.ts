@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -69,6 +70,19 @@ console.log(child.pid + " " + socket);
 process.exit();
 `;
 
+// Moves the clock of the companion forward by the milliseconds in the file "later", when there is one.
+const CLOCK = `
+import { readFileSync } from "node:fs";
+if (process.argv[2] === "wake") {
+  const { now } = Date;
+  Date.now = () => {
+    let later = 0;
+    try { later = Number(readFileSync(process.env.HOME + "/later", "utf8")); } catch {}
+    return now() + later;
+  };
+}
+`;
+
 /** A window with one conversation, opened as a launch of the kit does, and its companion. */
 async function opened({ sleep }: { sleep?: string } = {}) {
   const base = realpathSync(scratchDirectory("ck-grok-"));
@@ -90,11 +104,14 @@ async function opened({ sleep }: { sleep?: string } = {}) {
   }
   const mode = (name: string) => writeFileSync(join(base, "mode"), name);
   mode("attach");
+  const clock = join(base, "clock.mjs");
+  writeFileSync(clock, CLOCK);
   const service = await testService(base);
   const env = {
     COORDINATION_KIT_SERVICE_SOCKET: service.path,
     GROK_CONFIG: '{"ui":{"a":1}}',
     HOME: base,
+    NODE_OPTIONS: `--import=${clock}`,
     PATH: `${bin}:${process.env.PATH}`,
     TMUX: "/user/tmux,1,0",
   };
@@ -133,6 +150,12 @@ async function opened({ sleep }: { sleep?: string } = {}) {
     bin,
     /** The process of the companion. */
     client: () => Number(service.subscribed[0]!.at(-1)),
+    /** Move the clock of the companion to MS after the time. */
+    later: (ms: number) => {
+      // In one step, because the companion reads the file at any time.
+      writeFileSync(join(base, "next"), String(ms));
+      renameSync(join(base, "next"), join(base, "later"));
+    },
     leader: leader!,
     mode,
     read,
@@ -226,12 +249,17 @@ it.each(["none", "other"])(
     found.mode(mode);
     found.notify("notice lost");
     await vi.waitFor(() => expect(found.seconds()).toHaveLength(1), 5_000);
-    await pause(5_000);
+    // It has 10 seconds to open the conversation.
+    found.later(5_000);
+    await pause(300);
     expect(processIdentity(found.seconds()[0]!.pid)).not.toBeNull();
-    await vi.waitFor(gone(found.seconds()[0]!.pid), 8_000);
+    found.notify("notice behind it", 2);
+    found.later(10_000);
+    await vi.waitFor(gone(found.seconds()[0]!.pid), 5_000);
     await vi.waitFor(() => expect(found.connections()).toBe(0));
-    await pause(2_500);
-    expect(found.subscribed).toHaveLength(1);
+    // Longer than until the next look at the window.
+    await pause(1_500);
+    expect([found.subscribed.length, found.seconds().length]).toEqual([1, 1]);
     untouched(found);
     // It still ends with the window.
     const client = found.client();
