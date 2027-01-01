@@ -8,6 +8,16 @@
     ]
   },
   "description": "Project and role coordination, durable messaging and agent task tracking.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "coding-agents",
+    "mistral-vibe",
+    "pi",
+    "pi-roam",
+    "pi-roam-plugin",
+    "tmux"
+  ],
   "license": "MIT",
   "type": "module",
   "engines": {
