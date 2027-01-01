@@ -67,7 +67,7 @@ The kit reads its settings only from its own JSON files, never from prose.
 `src/` is layered, and a module imports only from its own layer or a lower one:
 
 ```text
-src/*.ts       the processes: bin.ts with cli.ts, and connect.ts
+src/*.ts       the processes: bin.ts with cli.ts, connect.ts and vibe.ts
 commands/      options, parsing and output of each command
 status/ work/  the status report; work verbs, summaries and Git sync
 store/         the journal, its projections, messages, questions, wakes
@@ -112,7 +112,7 @@ The session's title is the [base](../reference/commands.md#sessions) of its role
 window in the [tmux session](../reference/configuration.md#launch) of its harness, the Claude launch and Remote
 Control title, the Codex thread name, and the Pi and Pi Roam session name. Sessions of a role share it, each in its
 harness's tmux session or Pi Roam server. `session start` corrects the window, Codex and Pi Roam titles of running
-sessions too. Claude and Pi take theirs only at a launch, and Vibe has only the window.
+sessions too. Claude and Pi take theirs only at a launch. Vibe's conversation gets it when it is created.
 
 Pi overwrites its command line, so the kit's extension records the conversation, process and directory. That names the
 session's frontend in a pane without markers too, as in a Pi that the user opened and that joined. After
@@ -139,7 +139,7 @@ and then a `thread/read` of its turns, which fails while it is not saved.
 
 ### Directory trust
 
-Claude, Codex and Pi ask the user before they work in a new directory. The kit passes on a yes that the user gave,
+Claude, Codex, Pi and Vibe ask the user before they work in a new directory. The kit passes on a yes that the user gave,
 at the terminal, with `--trust PATH` or in advance with [`trustedParents`](../reference/configuration.md#user-configuration),
 and never answers without one. It covers the harnesses of that start and
 exactly the named directories, or those below a trusted parent, by real path, with the skills and plugins in them.
@@ -152,6 +152,8 @@ exactly the named directories, or those below a trusted parent, by real path, wi
   middle and gives the number of hidden characters: both ends and the length must then match. The kit sends Enter only when the accepting option is highlighted. A
   dialog that says more, such as one that lists hooks and permissions, stays for the user. Claude's trust
   records are not read, so the question names every directory of the selected Claude sessions.
+- **Vibe** asks in its pane, in one of two dialogs. The kit answers neither. With the user's yes it launches Vibe with
+  `--trust`, which Vibe does not save.
 
 **Decision:** an agent can pass `--trust`, because the user often answers in the agent's conversation and not at a
 terminal. The kit cannot verify that the agent asked. The message of `directory-not-trusted` tells it to.
@@ -278,6 +280,10 @@ Each Claude frontend gets its [connector](../reference/messages.md#claude-connec
 [wake service](../reference/service.md) announces an outstanding wake when it connects, which would start a turn with the root's instructions and permissions in a
 session that has yet to move. So the configuration passes `--hold-in` with the root and the group directory, and
 wakes wait while the session is in one of them.
+
+Vibe has no command or hook that starts a turn in an idle session. So the kit launches it with a
+[relay](../reference/messages.md#vibe-relay) before its app server, through the launcher function of the installed Vibe,
+which is internal to it. When that fails, the launch runs plain Vibe, so an update of Vibe can end the wakes but not the start.
 
 `session stop --all` pauses wakes, unless a busy session keeps it from ending any, and a `session start` that verifies every selected session resumes them. One
 that leaves a session or the runner blocked keeps the pause and reports `wakes-not-resumed`.

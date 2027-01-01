@@ -32,8 +32,7 @@ finds each session's process and tmux pane, or asks the Pi Roam server, and repo
 
 ### Names
 
-- A session has one title in tmux, the Claude app, Codex, Pi and Pi Roam (wk-0016, wk-0022). Vibe has only
-  the window title ([session names](../design/architecture.md#session-identity)).
+- A session has one title in tmux, the Claude app, Codex, Pi, Pi Roam and Vibe (wk-0016, wk-0022, ck-0341) ([session names](../design/architecture.md#session-identity)).
 - The title is the project ID, or the project's short name and the role when the project has several roles, without the harness.
   A role has one session per harness, so commands and text name a session by role and harness. Only JSON shows the
   registry's unique key, and no command takes it (ck-0291). A title has no

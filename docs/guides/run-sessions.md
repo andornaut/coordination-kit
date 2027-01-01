@@ -32,14 +32,13 @@ idle. Answer any pending questions first. Adding `--now` to `stop` or `restart` 
 A [one-off task](../reference/commands.md#one-off-tasks) gets a separate session at an address like
 `PROJECT/task-3`. It replies to the requesting agent, or to the role if you started it from a shell.
 When the agent closes the task, the session ends once idle. To end it early, stop it and run `session remove`
-with the task's address. Either way, the conversation stays in the harness. Codex and Pi Roam archive it.
+with the task's address. Either way, the conversation stays in the harness. Codex, Pi Roam and Vibe archive it.
 
 [Differences between the harnesses](../reference/commands.md#differences-between-the-harnesses) lists what Claude, Codex
 and Pi Roam do differently.
 
 Use [`--work`](../reference/commands.md#one-off-sessions-for-work-items) for an existing work item.
 The session ends when the item closes, the agent drops it or another session takes it.
-Vibe can't run either kind of one-off session.
 
 `session start` prints how to open the sessions. Pi Roam sessions appear on the page of the server
 that it names.
@@ -64,8 +63,8 @@ and `Ctrl-b d` leaves tmux while the agents keep running.
 - **An old title in the Claude app.** A session gets its new title when it is launched again. Until then, run
   `/rename NAME` in the session.
 - **A root whose `origin` URL has a path segment named `.git`.** Claude Remote Control refuses it. Set another URL.
-- **Vibe messages.** Vibe has no transport for wakes, so the session collects its messages with
-  `coordination-kit msg list`.
+- **A Vibe session without wakes.** `status` reports `session-not-connected`. If the window shows another conversation,
+  go back to the session's own. Otherwise run the restart that it names.
 
 ## Codex conversations
 
@@ -83,14 +82,18 @@ to return to the registered conversation. Codex keeps the other one.
 ## Vibe
 
 Install [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli)
-(qualified with version 3.2.7) and configure its models in Vibe's own
+(tested with versions 3.2.9 and 3.2.10) and configure its models in Vibe's own
 configuration. [`harnesses.vibe.model`](../reference/configuration.md#model-and-effort) can choose
 one of them for new sessions. Leave `session_logging.save_dir` at its default, where the kit looks for saved
 conversations.
 
 Open Vibe with `session start ADDRESS --harness vibe`. Vibe does not tell its shell which session it is, so the kit
 chooses the ID and passes it on. In a Vibe that you opened yourself, a command that needs a session is refused
-(`caller-unbound`).
+(`caller-unbound`), and no message wakes it.
+
+The kit wakes the session through a [relay](../reference/messages.md#vibe-relay) in front of Vibe's app server. Install Vibe with
+`uv tool install mistral-vibe`, which puts the files that it needs beside `vibe`. While you have another conversation open
+in the window, messages wait until you return. In the mode `auto`, Vibe can ask you about a risky command that follows from a message.
 
 After `/clear`, Vibe keeps the session's address, messages and work items. Tell the new conversation to run
 `coordination-kit session join` to read the rules. Until the next restart, `session list` shows the previous

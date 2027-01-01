@@ -36,6 +36,10 @@ plugin API (wk-0022). Session groups are in
 - The kit starts Vibe with a conversation ID that it chose, and gives it the same ID in the environment, which Vibe
   passes on to its shell. Vibe needs no hooks (ck-0319, [identity](../reference/commands.md#identity)).
 - In the shell of a Vibe that runs a model of Pi or Pi Roam, a command acts as that Pi or Pi Roam session (ck-0319).
+- A relay of the kit between Vibe's window and its app server delivers the wakes, because no hook of Vibe starts a turn in
+  an idle session. The kit starts it through Vibe's own launcher function, and plain Vibe when that fails (ck-0341,
+  [Vibe relay](../reference/messages.md#vibe-relay)).
+- The relay reads only what it needs to know which conversation is open. It logs nothing, because sign-in data passes through it (ck-0341).
 
 ### Pi
 
@@ -65,8 +69,9 @@ plugin API (wk-0022). Session groups are in
 - The kit needs a release of the Codex app server from 0.179.0 on, the first that its exchanges were tested with
   (`requireQualified` in [`src/launch/codex/grouping.ts`](../../src/launch/codex/grouping.ts)). With an earlier one,
   creating, resuming, grouping and interrupting Codex conversations fail.
-- Vibe has no transport for wakes, so its sessions collect their messages themselves (wk-0012).
-- Vibe was tested only offline, without model traffic (wk-0012). The live test of several sessions in a
+- The launcher function and the protocol of Vibe's app server are internal to Vibe, so an update of Vibe can end its wakes.
+  `status` then reports `session-not-connected` (ck-0341).
+- Vibe was tested only offline, with a stand-in for the model (wk-0012, ck-0341). The live test of several sessions in a
   role left out Vibe and the turns of Codex (wk-0020).
 - Pi and Pi Roam have no permission prompts, so their sessions always run in the mode `bypass`
   ([permission mode](../reference/configuration.md#permission-mode)).

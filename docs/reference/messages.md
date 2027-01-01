@@ -203,7 +203,7 @@ An answer wakes each session of the role that has messages offered to it.
 `msg send` wakes the role. A wake outcome never changes message state. A send with `--harness`
 wakes that session alone; any other wakes each session of the role that has messages offered to
 it, the session that has the item or the lead for the new message; see [wakes](store.md#wakes). A wake for a
-Claude, Pi or Pi Roam session writes its [wake file](#wake-files), which the
+Claude, Pi, Pi Roam or Vibe session writes its [wake file](#wake-files), which the
 [wake service](#announcing-a-wake) announces. A wake for a Codex session goes
 through the Codex control socket: it steers a running turn, else it adds one input to the
 conversation's queue. Both carry the same notice, text format
@@ -218,7 +218,7 @@ Coordination Kit notice: 2 messages from dashboard/builder and ops. Run `node /s
 ```
 
 A stopped session's messages wait. `session start` and `session restart` wake each session that they start or keep
-for them, and a Claude, Pi or Pi Roam session also gets them when it [connects](#announcing-a-wake). Vibe gets no wakes.
+for them, and a Claude, Pi, Pi Roam or Vibe session also gets them when it [connects](#announcing-a-wake).
 When the connection of a Pi Roam session ends, as after an archive on its page, the messages wake another running
 session of the role.
 
@@ -238,7 +238,7 @@ latest outcome and reason. As text, the send says when no wake service answered 
 
 ## Wake files
 
-A wake file tells a Claude, Pi or Pi Roam session that messages wait, without carrying them. Each session has
+A wake file tells a Claude, Pi, Pi Roam or Vibe session that messages wait, without carrying them. Each session has
 one, `.coordination-kit/wake/<name>.json` in the [state directory](configuration.md#state), named
 after the session, so the session `dashboard-builder` uses `wake/dashboard-builder.json`.
 
@@ -255,7 +255,7 @@ conversation. [session remove](commands.md#session-remove) removes it.
 
 ## Announcing a wake
 
-Each running Claude, Pi or Pi Roam session has a connection to the user's [wake service](service.md). The service runs
+Each running Claude, Pi, Pi Roam or Vibe session has a connection to the user's [wake service](service.md). The service runs
 [`wake next`](commands.md#wake-next) of the workspace's kit when the connection opens, and when the registry, the
 session's wake file or the [pause](commands.md#wake-pause) changes. A run announces a wake when:
 
@@ -283,7 +283,7 @@ The service announces pending wakes when the client reconnects.
 ### Connection file
 
 A run records who holds the session's connection in `.coordination-kit/wake/<name>.connection.json`. The last run
-of a Pi or Pi Roam session, after its client left, removes it; that of a Claude session stays and shows that it stopped. While the recorded process lives, the session [runs](commands.md#sessions),
+of a Pi, Pi Roam or Vibe session, after its client left, removes it; that of a Claude session stays and shows that it stopped. While the recorded process lives, the session [runs](commands.md#sessions),
 also while the service is stopped.
 
 ```json
@@ -297,7 +297,7 @@ also while the service is stopped.
 }
 ```
 
-`client` is Claude's connector, the Pi process or the Pi Roam server, and `id` is the service's name for the connection.
+`client` is Claude's connector, the Pi process, the Pi Roam server or Vibe's relay, and `id` is the service's name for the connection.
 One process serves a session. A second one, for example after the user resumed an older conversation of the session,
 gets no wakes until the first has ended. A broken file is written again by the next run. After a restart of the service, the same process takes over from its earlier
 connection.
@@ -334,6 +334,25 @@ code it started with, but every decision is made by `wake next`, which is the in
 With `--hold-in DIR` after the root, repeatable, no wake is announced while the working directory of the Claude process
 is one of the directories, compared as resolved paths, or cannot be read. The run repeats every second until the wake
 goes out. A held wake stays outstanding while its messages wait, and is no problem in `status`.
+
+## Vibe relay
+
+Vibe's window runs its app server as a child process and exchanges JSON lines with it. `session start` names
+`dist/vibe.js` as that server. This relay starts the real `vibe-app-server`, passes everything on unchanged, holds the
+connection to the wake service, and adds a request of its own for each notice. An idle session starts a turn, and a
+running turn gets the notice at its next step. A draft stays, and an open question or approval is answered first.
+
+- The relay connects only while the window shows the session's conversation, or one that a `/clear` of it started. While
+  another conversation is open, `status` has the problem `session-not-connected` and the messages wait for the return.
+- It needs `python3` and `vibe-app-server` beside the real file of `vibe`, as `uv tool install` puts them. Without them, or
+  when Vibe's launcher changed, Vibe starts without the relay, and the session reads its messages with `msg list`.
+- When Vibe's app server speaks an unknown protocol or refuses a request of the relay, the wakes of that Vibe end, and
+  the relay only passes on what it gets.
+- When the relay or the app server ends, the window cannot go on. `status` reports the session as `blocked`, and
+  `session start` opens the conversation again. An unfinished turn and a draft are lost.
+- It writes no log or file. It keeps the code that it started with until the session restarts. It takes 64 to 80 MB of memory.
+
+A Vibe that the user opened has no relay and gets no wakes.
 
 ## Pi and Pi Roam
 

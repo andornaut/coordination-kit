@@ -56,8 +56,8 @@ npx --no-install coordination-kit session start --harness claude
 the Claude session. To use another harness, replace `claude` with `codex`, `vibe`, `pi` or
 [`pi-roam`](docs/guides/run-sessions.md#set-up-pi-roam).
 
-For new message notices in Claude, Pi and Pi Roam, [run the wake service](docs/guides/getting-started.md#run-the-wake-service)
-once per user across all workspaces. Codex receives notices directly. In Vibe, ask the agent to run `msg list`.
+For new message notices in Claude, Pi, Pi Roam and Vibe, [run the wake service](docs/guides/getting-started.md#run-the-wake-service)
+once per user across all workspaces. Codex receives notices directly.
 
 Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
@@ -74,12 +74,11 @@ Every harness below can start, stop and resume sessions, exchange messages and t
 | Codex       | Yes                  | Yes              | Yes                | The lead of an archived session passes on only at its next stop     |
 | Pi Roam     | Yes                  | Yes              | Yes                | Needs the [plugin](#use-it-with-pi-and-pi-roam); you update Pi Roam |
 | Pi          | Yes                  | Yes              | No                 | Always runs without permission prompts                              |
-| Vibe        | No                   | No               | No                 | Ask the agent to run `msg list`; start it with `session start`      |
+| Vibe        | Yes                  | Yes              | No                 | Only for sessions that `session start` opened                       |
 
 [Differences between the harnesses](docs/reference/commands.md#differences-between-the-harnesses) has the details
 and the reasons. Planned:
 
-- [Wakes and one-off sessions for Vibe](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0341.md)
 - [Support for Grok Build](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0338.md), formerly the
   Cursor CLI. It will not run `work review`, because it
   returns no structured answers through a Cursor sign-in.

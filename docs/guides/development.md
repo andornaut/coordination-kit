@@ -95,12 +95,12 @@ module, so `@typescript-eslint/no-import-type-side-effects` requires it as `impo
 | 2     | `service/`         | The [wake service](../reference/service.md), which imports only `core/` and its protocol in `extensions/pi-roam/service.ts`    |
 | 3     | `registry/`        | Registry schema, locked updates, resolution and lineage                                                                        |
 | 4     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file checks behind `check`                                |
-| 5     | `adapters/`        | Claude, Codex and forge transports, harness session lineage and endpoint selection                                             |
+| 5     | `adapters/`        | Claude, Codex, Vibe and forge transports, harness session lineage and endpoint selection                                       |
 | 6     | `launch/`          | tmux panes and processes, launching and stopping, trust, startup instructions, groups, the delivery runner, `launch/index.ts`  |
 | 7     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
 | 8     | `status/`, `work/` | `status`, projects and work references, the work verbs and Git work sync                                                       |
 | 9     | `commands/`        | Each command's options, parsing and output                                                                                     |
-| 10    | `src/*.ts`         | `bin.ts` and `cli.ts`, and `connect.ts`, the connector of a Claude session                                                     |
+| 10    | `src/*.ts`         | `bin.ts` and `cli.ts`, `connect.ts`, the connector of a Claude session, and `vibe.ts`, the relay of a Vibe session             |
 
 Only `commands/` can import `launch/`, and only through `launch/index.ts`. The launch layer cannot import
 `workfiles/` or any higher layer, even for types. It uses the `Coordination` interface in

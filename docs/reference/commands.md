@@ -188,7 +188,7 @@ caller is the first of these that is set:
 
 Without any the caller is `caller-unbound`, and the `reason` says to start Vibe with `session start`.
 
-A wake whose target is a Vibe session, or a Claude session without a connection to the wake service, is `refused` with
+A wake whose target is a Claude or Vibe session without a connection to the wake service is `refused` with
 `manual-list-required` when the other guards clear. Pending messages stay open.
 
 ### Addresses
@@ -864,7 +864,7 @@ instructions      the command that prints how to report this
 - `group` is `{state: verified | unverified | none | unsupported, directory, reason?}`, the
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`
   the last [regroup](#session-regroup) of its conversation.
-- `waitsForAnswer` is true for a live Claude session that shows a question to the user, and for a Codex one that waits
+- `waitsForAnswer` is true for a live Claude or Vibe session that shows a question to the user, and for a Codex one that waits
   for an answer or an approval. For a Pi Roam one it is true while a request of its tools is in the Inbox of the server's
   owner. A stopped session with
   a `pane` crashed or was exited and left one behind. Its next start uses it again, and `session stop` closes it.
@@ -881,7 +881,7 @@ first launch, unless it runs: Claude saves a conversation only at its first turn
 replace it. One whose Claude or Codex conversation could not be read gets `conversation-unknown`.
 A broken [connection file](messages.md#connection-file) is `connection-invalid`.
 The sessions' other findings are in [problems of sessions](#problems-of-sessions). `wake-service-unreachable`
-and `wake-service-incompatible` report [wake service problems](service.md#compatibility) for Claude, Pi and Pi Roam.
+and `wake-service-incompatible` report [wake service problems](service.md#compatibility) for Claude, Pi, Pi Roam and Vibe.
 
 `status` and `check` report `state-missing` when the workspace was in use and its [state](configuration.md#state) is
 gone: the registry, although the store has sessions, the store, although the registry has sessions, or the content of `.coordination-kit/`, although `init`
@@ -986,7 +986,7 @@ may name itself or a [one-off session](#one-off-tasks); naming another needs the
 `session-running`. The operator must give an address (`session-required`). An address with several
 sessions needs `--harness` (`harness-required`), and one without such a session is `session-missing`. A removal that stopped part way finishes when repeated.
 
-The removal of a [one-off session](#one-off-tasks) also archives its conversation in Codex or Pi Roam. When that fails, the session
+The removal of a [one-off session](#one-off-tasks) also archives its conversation in Codex, Pi Roam or Vibe. When that fails, the session
 is still removed, and `warnings`, `[{code, message, subject}]` and in text on stderr, has `conversation-not-archived`. The conversation
 stays unarchived when the session removes itself, because its turn still runs, and when a session of a role is removed.
 
@@ -1031,7 +1031,7 @@ kits derive their state folders from `workspace` as `<workspace>/.<kit>/`
   revision 0 with no sessions.
 - `clearedFrom` lists the conversations a Claude, Vibe or Pi session was cleared from and
   `codexResetFrom` the proven Codex reset predecessors, oldest first, each at most 16. `frontend` is
-  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Pi session the Pi process that its connection
+  the process that shows the session, `{conversation, cwd, pid, startTime}`: for a Vibe session its [relay](messages.md#vibe-relay), for a Pi session the Pi process that its connection
   recorded for its current conversation, for a Pi Roam session the server that connected it; else null. The kit uses it to find
   a session's terminal and to see that a session is connected. A project's `branch` is its checkout's
   [default branch](configuration.md#remote-and-default-branch). All paths are absolute.
@@ -1077,7 +1077,7 @@ A session is busy during a turn or a command you typed after `!`, in copy mode o
 [pending question](#questions). A Pi Roam session is also busy while a request of its tools waits for you, because an
 archive would close that. These conditions also count as busy when the kit can detect them.
 
-- A dialog in Claude, Codex or Pi. The kit can't detect Vibe dialogs.
+- A dialog in Claude, Codex or Pi, and a question or approval in Vibe.
 - An unsent draft in Claude, Codex or Pi. Drafts in other frontends of the same Codex conversation are invisible.
 - A Claude background job such as a shell, monitor or subagent. This doesn't delay `regroup` or the end of a
   [one-off session](#one-off-tasks), since only exiting Claude stops the job.
@@ -1167,7 +1167,10 @@ A Vibe session that never opened its conversation, as with an unknown model, has
 
 A start waits up to 10 seconds until Vibe opened its conversation, which takes about 2. When Vibe says instead that it
 could not, the start and `status` report the session as `blocked` with what Vibe says. Correct that and run the start
-again: it ends that Vibe and opens the conversation.
+again: it ends that Vibe and opens the conversation. The same holds when Vibe's app server ended.
+
+The start also waits that long until the Vibe session is connected to the [wake service](service.md). One that is not
+is the problem `session-not-connected`. Each start of a Vibe session puts the kit's [relay](messages.md#vibe-relay) into it.
 
 `--task`, or `--task-file` with `-` for standard input, starts a [one-off task](#one-off-tasks). `--work`
 starts a [one-off session for a work item](#one-off-sessions-for-work-items).
@@ -1194,7 +1197,11 @@ directory, with any skills and plugins in it. One below a [trusted parent](confi
 counts as named. When Claude, Codex or Pi does not trust a directory, `session start`
 asks in a terminal, and only `y` or `yes` agrees. Without a terminal the session is not started, and
 `directory-not-trusted` gives the command to run once the user agrees. A PATH that no selected session uses is
-refused with `trust-unused`. Vibe and Pi Roam ask nothing.
+refused with `trust-unused`. Pi Roam asks nothing.
+
+Vibe asks in its own window, and the session is `blocked` until the user answers there, which Vibe saves, or agrees to
+`--trust PATH`. Vibe does not save a directory that `--trust` or a trusted parent names, so the yes holds for that launch.
+A later start needs it again.
 
 Each launched Claude pane is watched for up to 60 seconds. The kit confirms Claude's development-channels
 warning when it names exactly the `coordination-kit` server; any other prompt blocks the session until the
@@ -1206,8 +1213,8 @@ server connected it to the [wake service](service.md), for which the start waits
 `session start ADDRESS --harness HARNESS --task TEXT` runs a task in a session of its own, whether or not the role has a
 session on that harness. `ADDRESS` is one role, `PROJECT` alone being the [default role](#addresses). The task gets the
 address of the role plus `/task-N`, such as `dashboard/task-3` in a project with a single role and `game/art/task-4` in one
-with several, and the report prints it. `N` counts up in a project and is not used again. Vibe cannot run a task, because no
-message wakes it.
+with several, and the report prints it. `N` counts up in a project and is not used again. With Vibe, a task needs an
+installation that the [relay](messages.md#vibe-relay) can use, else the start is refused with `session-not-connected`.
 
 The session has the working directory, instructions and settings of the role, but gets none of its messages and work items.
 In the harness's app and as its tmux window it is called like a session of the role with `-task-N`, as in
@@ -1217,7 +1224,7 @@ The task is a message from the caller, whose ID the session has as `task` in the
 result to the sender, or to the role when the operator started it, and then to close the message. One that stops earlier
 sends the reason and leaves the message open. `msg close` of it, by
 anyone who may close it, has a detached [`session stop`](#session-stop) end the session once it is idle, however long
-that takes. That stop also removes the session and its address. The conversation stays in its harness, in Codex and Pi Roam in the archive. A task that
+that takes. That stop also removes the session and its address. The conversation stays in its harness, in Codex, Pi Roam and Vibe in the archive. A task that
 is not closed stays: idleness does not end it, and after a stop or a crash the next start resumes it. `session restart`
 never removes it. To end a task early, any session of the workspace, or the operator, can run `session stop` and then
 [`session remove`](#session-remove) with its address, which archives the conversation too.
@@ -1278,7 +1285,7 @@ coordination-kit session stop --all [--now]
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
 turn. Without it, a session whose turn begins just before the end is waited for again. Pi Roam has no archive with a condition, so a turn that begins in the instant of the archive is cut. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
 [one-off session](#one-off-tasks) is removed once its task is closed or its item is no longer its own, also when it had
-stopped already. Its conversation is then archived in Codex or Pi Roam, where you can unarchive and resume it.
+stopped already. Its conversation is then archived in Codex, Pi Roam or Vibe, where you can unarchive and resume it.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
 session left when it crashed or you exited it, which stays open until then so that you can read it. A pane whose own shell
 goes on, where you started the session yourself, stays.
@@ -1380,47 +1387,48 @@ verified ID, or empty. Hide it for a dead pane with `#{?pane_dead,,#{@codex-thre
 The commands above, `check` and `status` report these codes, each with the session, address, project or file to
 fix as `subject`:
 
-| Code                                               | Meaning                                                                                                                                                                                                                                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`.                                                                            |
-| `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                                                                                                    |
-| `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                                                                                                  |
-| `conversation-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex or Pi Roam was removed, but its conversation was not archived. The message says how to do it.                                                                                                                          |
-| `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                                                                                                |
-| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                                                                                             |
-| `conversation-missing`                             | The Pi Roam server has no such session. As a warning of `status`: the harness has no such conversation.                                                                                                                                                                        |
-| `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                                                                                              |
-| `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                                                                                                      |
-| `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                                                                                                     |
-| `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                                                                                                 |
-| `harness-not-updated`                              | A warning: the [update](configuration.md#user-configuration) of a harness failed, and its installed version started.                                                                                                                                                           |
-| `harness-unavailable`                              | A warning of `check`: the command of a harness that a session or a setting needs is not on the `PATH`.                                                                                                                                                                         |
-| `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                                                                                                |
-| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                                                                                           |
-| `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                                                                                                |
-| `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                                                                                           |
-| `notify-different`                                 | A warning of Delivery Kit: the running runner has other `notify` addresses. Its text says how to change them.                                                                                                                                                                  |
-| `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                                                                                              |
-| `pi-roam-plugin-different`                         | A warning of `check` and `status`: the [plugin](../guides/run-sessions.md#set-up-pi-roam) of the Pi Roam server works but is of another release than the kit. The message has the commands that replace an older one, or that upgrade the kit of the workspace to a newer one. |
-| `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                                                                                                     |
-| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, has a [plugin](../guides/run-sessions.md#set-up-pi-roam) that is too old or too new for the kit, or reports a state that this version does not know. `check` reports only the plugin.                                                      |
-| `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                                                                                                     |
-| `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                                                                                        |
-| `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                              |
-| `session-archived`                                 | A warning: a start or restart without `ADDRESS` left out one that the user [archived](#archived-sessions).                                                                                                                                                                     |
-| `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                                                                                                |
-| `session-not-created`                              | An address got no new session.                                                                                                                                                                                                                                                 |
-| `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                                                                                                          |
-| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                                                                                                       |
-| `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                                                                                                          |
-| `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                                                                                           |
-| `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                                                                                                  |
-| `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                                                                                                          |
-| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                                                                                                     |
-| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                                                                                                       |
-| `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                                                                                                |
-| `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                                                                                                         |
-| `working-directory-unsupported`                    | Claude's `/cd` cannot name the directory: at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                                                                                            |
+| Code                                               | Meaning                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-settings-invalid`                          | A Claude settings file that a [launch from the root](../design/architecture.md#working-and-launch-directories) needs is invalid or has an unsupported `SessionStart` hook or `autoMemoryDirectory`.                                                                             |
+| `codex-pane-hook-failed`                           | The hook of [`session observe`](#session-observe) could not be installed. The session runs.                                                                                                                                                                                     |
+| `codex-thread-name-failed`                         | A Codex thread was not named.                                                                                                                                                                                                                                                   |
+| `conversation-not-archived`                        | A warning: a [one-off session](#one-off-tasks) of Codex, Pi Roam or Vibe was removed, but its conversation was not archived. The message says how to do it.                                                                                                                     |
+| `codex-turn-not-interrupted`                       | A stopped session's turn can still run in the Codex app server.                                                                                                                                                                                                                 |
+| `connector-invalid`                                | A Claude session's connector cannot be configured.                                                                                                                                                                                                                              |
+| `conversation-missing`                             | The Pi Roam server has no such session. As a warning of `status`: the harness has no such conversation.                                                                                                                                                                         |
+| `delivery-check-failed`                            | Delivery Kit's check did not run.                                                                                                                                                                                                                                               |
+| `delivery-unavailable`                             | Delivery Kit did not describe the runner.                                                                                                                                                                                                                                       |
+| `directory-not-trusted`                            | The harness does not trust a directory, and the user has not agreed to it. The other sessions still start.                                                                                                                                                                      |
+| `group-unverified`                                 | The [group](../design/architecture.md#session-groups) of a live session cannot be verified. The session works.                                                                                                                                                                  |
+| `harness-not-updated`                              | A warning: the [update](configuration.md#user-configuration) of a harness failed, and its installed version started.                                                                                                                                                            |
+| `harness-unavailable`                              | A warning of `check`: the command of a harness that a session or a setting needs is not on the `PATH`.                                                                                                                                                                          |
+| `instructions-not-sent`                            | A session's startup instructions were not sent.                                                                                                                                                                                                                                 |
+| `kit-missing`, `kit-unreadable`, `kit-unsupported` | Delivery is configured, but the root has no Delivery Kit. Or, also without delivery, that one is unreadable, has an unaccepted version, or lacks the copy of this kit that it calls.                                                                                            |
+| `lead-not-changed`                                 | `session start --lead` left the lead as it was.                                                                                                                                                                                                                                 |
+| `notify-address-unknown`                           | An entry of `launch.delivery.notify` is no address of the workspace.                                                                                                                                                                                                            |
+| `notify-different`                                 | A warning of Delivery Kit: the running runner has other `notify` addresses. Its text says how to change them.                                                                                                                                                                   |
+| `pi-roam-defaults-not-set`                         | A warning: the [model and effort](configuration.md#model-and-effort) were not set in the Session defaults of the Pi Roam project.                                                                                                                                               |
+| `pi-roam-plugin-different`                         | A warning of `check` and `status`: the [plugin](../guides/run-sessions.md#set-up-pi-roam) of the Pi Roam server works but is of another release than the kit. The message has the commands that replace an older one, or that upgrade the kit of the workspace to a newer one.  |
+| `pi-roam-project-not-changed`                      | A warning of [`workspace move`](#workspace-move) and [`project rename`](#project-rename-and-role-rename): the Pi Roam project of the workspace has its old name or folder.                                                                                                      |
+| `pi-roam-unavailable`                              | The Pi Roam server cannot be asked, has a [plugin](../guides/run-sessions.md#set-up-pi-roam) that is too old or too new for the kit, or reports a state that this version does not know. `check` reports only the plugin.                                                       |
+| `regroup-failed`, `regroup-skipped`                | See [`session regroup`](#session-regroup).                                                                                                                                                                                                                                      |
+| `remote-control-origin-rejected`                   | Remote Control is on, a Claude session launches in the root, and the root's `origin` URL has a path segment named `.git`, which Remote Control refuses.                                                                                                                         |
+| `runner-blocked`                                   | Delivery Kit's runner is blocked.                                                                                                                                                                                                                                               |
+| `session-archived`                                 | A warning: a start or restart without `ADDRESS` left out one that the user [archived](#archived-sessions).                                                                                                                                                                      |
+| `session-blocked`                                  | A session is blocked, or ended right after its launch. The message has the reason and the command that goes on.                                                                                                                                                                 |
+| `session-not-connected`                            | A running Vibe session has no connection to the wake service, so no message wakes it: its window shows another conversation, or the kit cannot wake the installed Vibe. The message says what to do. As a refusal, with exit 3: `--task` or `--work` with such an installation. |
+| `session-not-created`                              | An address got no new session.                                                                                                                                                                                                                                                  |
+| `session-not-removed`                              | A [one-off session](#one-off-tasks) whose work is finished stopped, but was not removed. The message has the command that repeats it.                                                                                                                                           |
+| `session-not-woken`                                | A one-off session has its [work item](#one-off-sessions-for-work-items), but its wake failed. The same command wakes it.                                                                                                                                                        |
+| `settings-not-applied`                             | A live session runs without a [setting](configuration.md#settings-of-a-live-session).                                                                                                                                                                                           |
+| `task-not-sent`                                    | A session did not get its one-off task. The message says what to do.                                                                                                                                                                                                            |
+| `tmux-unavailable`                                 | tmux could not be inspected. As a warning of `check`: tmux is not on the `PATH`, and a session or a harness setting needs it.                                                                                                                                                   |
+| `wakes-not-resumed`                                | Wakes stay paused, because another problem is left to fix first or the resume failed.                                                                                                                                                                                           |
+| `work-not-assigned`                                | A one-off session did not get its [work item](#one-off-sessions-for-work-items). The same command goes on.                                                                                                                                                                      |
+| `work-not-synced`                                  | The item of a one-off session is assigned, but [work sync](#work-sync) did not share it.                                                                                                                                                                                        |
+| `working-directory-missing`                        | A working directory is missing.                                                                                                                                                                                                                                                 |
+| `working-directory-not-reached`                    | A Claude session launched in the root is not in its working directory.                                                                                                                                                                                                          |
+| `working-directory-unsupported`                    | Claude's `/cd` cannot name the directory: at most 200 characters, only letters, digits, `.`, `_`, `+`, `-` and `/`.                                                                                                                                                             |
 
 ## Wakes
 
@@ -1450,12 +1458,12 @@ present when the wake was not accepted and N messages to the role wait unread.
 ### wake next
 
 ```text
-coordination-kit wake next --harness claude|pi|pi-roam --conversation ID --client PID [--from ID]... [--hold-in DIR]...
+coordination-kit wake next --harness claude|pi|pi-roam|vibe --conversation ID --client PID [--from ID]... [--hold-in DIR]...
 ```
 
 What the [wake service](service.md) runs for a session; not for use by hand. It reads and prints the objects of a
-[run](service.md#runs), and announces wakes by the rules in [announcing a wake](messages.md#announcing-a-wake). For `pi`
-and `pi-roam` it serves the session with that harness whose current conversation is `ID`, for `claude` also one that was
+[run](service.md#runs), and announces wakes by the rules in [announcing a wake](messages.md#announcing-a-wake). For `pi`,
+`pi-roam` and `vibe` it serves the session with that harness whose current conversation is `ID`, for `claude` also one that was
 cleared from it. `PID` is the process that holds the connection. A noncanonical ID is a usage error.
 
 `--hold-in`, an absolute path that need not exist, is for a session that starts outside its working directory; see

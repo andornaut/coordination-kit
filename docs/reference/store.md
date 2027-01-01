@@ -194,7 +194,7 @@ the running check. Each wake counts the messages offered to its session that its
 takes, less work notices no longer current. A command reports one wake: the first accepted, else
 the last attempted, else `none`. One adapter per harness delivers the wake:
 
-- Claude, Pi and Pi Roam: the session's [wake file](messages.md#wake-files) advances by one, and the
+- Claude, Pi, Pi Roam and Vibe: the session's [wake file](messages.md#wake-files) advances by one, and the
   [wake service](service.md) announces it. See [announcing a wake](messages.md#announcing-a-wake) for
   refusals and recovery when the service is unreachable or incompatible.
 - Codex: the claimed notice, sent once on the control socket, whose outcome the completion
@@ -385,9 +385,10 @@ reuses the latest start of the session. Questions keep their original native pro
 
 ### Vibe harness
 
-Mistral Vibe sessions use the same registry, work and message records. A wake whose target is a
-Vibe session records `wake.refused` with `manual-list-required`. This expected guard does not
-count toward the wake failure streak. There is no native delivery attempt.
+Mistral Vibe sessions use the same registry, work and message records. Their
+wakes are [wake files](messages.md#wake-files) that the [relay](messages.md#vibe-relay) of the session announces. A wake
+whose target has no connection records `wake.refused` with `manual-list-required`. This expected guard does not
+count toward the wake failure streak.
 
 ### Pi and Pi Roam harnesses
 
