@@ -118,8 +118,8 @@ All other commands take only the current one. So does a `WORK_ID` alone, which i
 directory.
 
 When some other workspace cannot be read, a question that the current one does not have is `workspace-unreadable`, with the
-unreadable ones as `workspaces`, because they may have a question of the same ID. A message is so only when no other
-workspace has it.
+unreadable ones as `workspaces`, because they may have a question of the same ID. For a message this
+happens only when no workspace that can be read has it.
 
 A report on every workspace has the usual form for each, in text below the line `Workspace PATH`, in JSON as
 `{"schema": 1, "workspaces": [REPORT, ...]}`. A workspace that gives no report, for example because its configuration cannot be
@@ -144,18 +144,27 @@ that was called runs itself, because it [upgrades](#upgrade) the root, and the [
 
 ### Identity
 
-The caller is the calling session in the [registry](registry.md): the session whose harness and
-conversation are `CLAUDE_CODE_SESSION_ID` on Claude, `CODEX_THREAD_ID` on Codex, `COORDINATION_KIT_PI_SESSION_ID`
-or else `PI_SESSION_ID` on Pi, `PI_ROAM_SESSION_ID` on Pi Roam or `COORDINATION_KIT_VIBE_SESSION_ID` on Vibe. It acts for its address. A Claude subagent shares its parent's session ID, and so does one of Pi with the kit's extension. A Codex child thread acts as its nearest
+The caller is the calling session in the [registry](registry.md), and acts for its address. An environment variable
+has the ID of its conversation:
+
+| Harness | Variable                                                  |
+| ------- | --------------------------------------------------------- |
+| Claude  | `CLAUDE_CODE_SESSION_ID`                                  |
+| Codex   | `CODEX_THREAD_ID`                                         |
+| Pi      | `COORDINATION_KIT_PI_SESSION_ID`, or else `PI_SESSION_ID` |
+| Pi Roam | `PI_ROAM_SESSION_ID`                                      |
+| Vibe    | `COORDINATION_KIT_VIBE_SESSION_ID`                        |
+
+A Claude subagent shares its parent's session ID, and so does one of Pi with the kit's extension. A Codex child thread acts as its nearest
 spawn ancestor registered on Codex, as its rollout under `$CODEX_HOME/sessions` (default
 `~/.codex/sessions`) records it. A Claude conversation that no session has, whose transcript proves
 its `/clear` from a session's conversation, is that session: its first command records the new
 conversation. A plain shell, with no such variable set, is the operator, recorded as the reserved
-identity `coordination-kit/operator`. No command but `msg send`, with `--from`, takes an identity flag.
+identity `coordination-kit/operator`. Only [`msg send`](#msg-send) has an option that names the caller, `--from ADDRESS`.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`owner-mismatch`, `recipient-mismatch`); the operator may act on any record.
-- `session join`, `msg list` and `question open`
+- `session join` without `--conversation`, `msg list` and `question open`
   need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered session is `caller-unbound`, with the join command as `reason`.
   With two session variables
@@ -177,12 +186,8 @@ caller is the first of these that is set:
 
 Without any the caller is `caller-unbound`, and the `reason` says to start Vibe with `session start`.
 
-A wake whose
-target is a Vibe session, or a Claude session without a connection to the wake service, is `refused` with
-`manual-list-required` when the other guards clear. Pending messages
-stay open.
-
-`msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
+A wake whose target is a Vibe session, or a Claude session without a connection to the wake service, is `refused` with
+`manual-list-required` when the other guards clear. Pending messages stay open.
 
 ### Addresses
 
@@ -521,8 +526,8 @@ It commits nothing, and prints what to commit and which lines `.gitignore` at PA
 `.git/info/exclude` of that clone has them.
 
 The old workspace works unchanged until PATH has a verified copy of the state. A move that stopped part way finishes
-when repeated, from the old root or the checkout of any project. From that copy on, the old store refuses each write with
-`move-pending` until then.
+when repeated, from the old root or the checkout of any project. From that copy on until the move ends, the old store
+refuses each write with `move-pending`.
 
 A repeat needs stopped sessions too, so `session start` and `session restart` at PATH are refused with `move-pending`
 until the move ends. It touches the old state only when PATH still has the whole store and the registry,
@@ -563,12 +568,17 @@ what `init` creates in the root's, with the [workspace link](configuration.md#on
 The operator and any registered session of the workspace may run it, also a [one-off session](#one-off-tasks). Any other session is
 `caller-unbound`. It works while sessions run, and commits nothing.
 
-One that is here already changes nothing, and options that differ from its settings are
+A project that the workspace has already stays as it is, and options that differ from its settings are
 `init-config-conflict`. The JSON is
-`{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next, join}`, where `files` lists
-what it did with each file, `commit` the files to commit, `next` the commands to run, among them a plain `session start`
-with the second project, which moves the windows to the [new tmux sessions](configuration.md#launch), `join` the one of an
-agent that you opened yourself, and `moved` is null without `--move`.
+`{schema, projects: [{project, path, duplicate}], config, duplicate, files, commit, moved, next, join}`:
+
+- `files` lists what it did with each file, and `commit` the files to commit.
+- `next` lists the commands to run. With the second project they include a plain `session start`, which moves the windows
+  to the [new tmux sessions](configuration.md#launch).
+- `join` is the command with which an agent joins that you opened yourself.
+- `moved` is null without `--move`.
+
+Refusals (exit 3):
 
 - `project-root-conflict`: the project is in another workspace. Add `--move` to bring it over.
 - `project-id-unavailable`: another project has the ID, or the directory's name gives none. Add the project alone, with
@@ -581,8 +591,9 @@ agent that you opened yourself, and `moved` is null without `--move`.
 
 `--move` brings the projects at each PATH over from their workspace, and with `--from PATH`, instead of the
 PATHs, every project of the workspace there. Only the operator or a session of the
-[coordinator](configuration.md#coordinator) of the receiving workspace may do this (`caller-unauthorized`). Stop the sessions of the projects first. The options that name a project
-do not go with it.
+[coordinator](configuration.md#coordinator) of the receiving workspace may do this (`caller-unauthorized`). Stop the sessions of the projects first.
+A moved project keeps its ID, names and roles, so `--project`, `--name`, `--short` and `--role` are usage errors. A PATH that is
+in no workspace is added as without `--move`, and PATHs of several other workspaces are a usage error.
 
 Moved are the project's entry in the configuration, its sessions, pending questions, open messages and started
 work, with their IDs and times. Its older history and the `launch` settings stay in the old
@@ -597,6 +608,7 @@ copied, unavailable, history, config, removedConfig, next, resumed}`.
 | Refusal                 | Meaning                                                                                                                                |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `session-running`       | A session of the projects runs, or that cannot be told.                                                                                |
+| `task-open`             | A project has a [one-off session](#one-off-tasks). The reason has the commands that end it.                                            |
 | `move-blocked`          | A project cannot leave alone, as when it shares a checkout with one that stays, or `coordinator` or `launch.delivery.notify` names it. |
 | `move-pending`          | An earlier move is unfinished; the reason has its command. Renames and `project remove` refuse with it too.                            |
 | `move-same-workspace`   | The projects are in this workspace already.                                                                                            |
@@ -615,7 +627,7 @@ Removes a project from the workspace, for a project that has ended or goes on al
 workspace with its open state, use [`project add --move`](#projects-of-another-workspace) there.
 It removes:
 
-- The state directory: the project's sessions' wake files, connection files and wake locks.
+- The state directory: the wake files, connection files and wake locks of the project's sessions.
 - The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 - The registry: the project's sessions.
 - `coordination-kit.json`: the project's entry.
@@ -727,6 +739,7 @@ names and may run. It reads only the project's instructions, so its own instruct
 
 - The default role is `default-role` while several others remain: set another `defaultRole` first.
 - The only role is `only-role`: use `project remove`.
+- A project with a [one-off session](#one-off-tasks) is `task-open`. The reason has the commands that end it.
 - A later `role add` gives the remaining role its former name again, so the histories of the two roles never mix. The
   removed role may be added again too.
 
@@ -743,8 +756,9 @@ coordination-kit role rename PROJECT/OLD PROJECT/NEW
 
 Renames a project, or one role of a project, everywhere in one step:
 
-- `coordination-kit.json`: the project key, or the role in `roles` and `defaultRole`. A `short` that the kit made from
-  the former ID is made anew, and one that you chose stays.
+- `coordination-kit.json`: the project key and `coordinator`, or the role in `roles` and `defaultRole`. A `short` that the
+  kit made from the former ID is made anew, and one that you chose stays. An entry of `launch.delivery.notify` with the
+  former name stays. Change it yourself, because `session start` and `session restart` fail until then.
 - For the project at the root, the [name of the workspace](configuration.md#the-name-of-the-workspace): its Pi Roam project
   is renamed, or the warning `pi-roam-project-not-changed` says what to change on the server's page. With several projects
   `next` is a plain `session start`, which moves the windows to the new tmux sessions.
@@ -774,7 +788,8 @@ never configured again.
   in the store, as a [removed](#project-remove) project did; `name-taken` with the folder, a project of another
   workspace has the ID `NEW`; `session-name-taken` with the
   key as `reason`, a session at another address has the new [key](#sessions) of one; `session-running` with the
-  sessions as `reason`, a session to rename is known to run or its state is unknown; `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
+  sessions as `reason`, a session to rename is known to run or its state is unknown; `task-open`, the project has a
+  [one-off session](#one-off-tasks); `instructions-conflict`, both `OLD.md` and `NEW.md` exist.
 - `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
   during the command; run it again.
 
@@ -826,8 +841,8 @@ instructions      the command that prints how to report this
 - While `changing` is true, as during a [`session restart`](#session-restart), the text says so in one line. `next`
   names no start and no `wake resume`, and the problems `session-blocked`, `working-directory-not-reached`,
   `settings-not-applied` and `group-unverified` are left out, because the command can cause them. Run `status` again
-  when it ends. A command that only waits for sessions to be idle does not count: with `--all` its wakes are paused
-  meanwhile, and `next` can name `wake resume`.
+  when it ends. A command that only waits for sessions to be idle does not count: with `--all` it pauses the wakes of the
+  workspace meanwhile, and `next` can name `wake resume`.
 - Null means unknown. In `live`, all fields null means that nothing is deployed or tagged.
 - `session` of a question is the asker, or the lead it passed to when the asker left; of a message, the
   session it was sent to with `--harness`, else null.
