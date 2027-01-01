@@ -183,7 +183,7 @@ three files:
 
 The workflow refuses a tag that differs from `VERSION` or whose commit is not on `main`. It then runs every CI job and
 the AI attribution scan on the commit, creates the GitHub release from the files of the `package` job, with an empty
-text and marked as latest, and publishes the same archive to npm once that is [set up](#set-up-npm). A tag of any other
+text and marked as latest, and stages the same archive on npm once that is [set up](#set-up-npm). A tag of any other
 form, such as a prerelease, starts nothing.
 
 If a run fails:
@@ -197,25 +197,37 @@ If a run fails:
 
 ### Set up npm
 
-The `npm` job is skipped until the repository variable `NPM_PUBLISH` is `true`. It uses
-[trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token. npm accepts a
-trusted publisher only for a package that exists, so the owner of the npm scope publishes the first version by hand,
-with two-factor authentication on the npm account:
+The `npm` job is skipped until the repository variable `NPM_PUBLISH` is `true`. It
+[stages](https://docs.npmjs.com/staged-publishing) each version, which is public only after the owner of the npm scope
+approved it with two-factor authentication. It signs in by [trusted publishing](https://docs.npmjs.com/trusted-publishers),
+so the repository holds no npm token. npm accepts a trusted publisher only for a package that exists, so the owner
+stages the first version from their own sign-in:
 
-1. Publish the archive of a GitHub release:
+1. Stage the archive of a GitHub release, with npm 11.15.0 or later. For a new package, npm also publishes an empty
+   version `0.0.0-stage`.
 
    ```sh
    gh release download vVERSION --repo andornaut/coordination-kit --dir /tmp/npm-VERSION
    cd /tmp/npm-VERSION
    sha256sum --check SHA256SUMS
    npm login
-   npm publish ./coordination-kit-VERSION.tgz --access public
+   npm stage publish ./coordination-kit-VERSION.tgz --access public
    ```
 
-2. Shortly before the tag of the next version is pushed, open the package on npmjs.com, then **Settings** and **Trusted
+2. [Approve it](#approve-a-version-on-npm).
+3. Shortly before the tag of the next version is pushed, open the package on npmjs.com, then **Settings** and **Trusted
    publishing**, and add GitHub Actions with the owner `andornaut`, the repository `coordination-kit`, the workflow
-   `release.yml` and no environment. Allow `npm publish`. npm drops the entry if nothing is published through it within
-   two days; then delete it and add it again.
-3. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/coordination-kit`.
-4. After the workflow has published a version, open **Publishing access** in the package settings and select "Require
-   two-factor authentication and disallow tokens".
+   `release.yml` and no environment. Leave `npm publish` off: staging is always allowed. npm drops the entry if nothing
+   is published through it within two days, so approve that version by then. Otherwise delete the entry and add it again.
+4. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/coordination-kit`.
+5. After the first version of the workflow is public, open **Publishing access** in the package settings and select
+   "Require two-factor authentication and disallow tokens".
+
+### Approve a version on npm
+
+Open **Staged Packages** on npmjs.com, or run `npm stage list @andornaut/coordination-kit`. Compare the file with the
+GitHub release: `npm stage download STAGE_ID`, then `sha256sum`. Approve it on the site or with
+`npm stage approve STAGE_ID`. `npm stage reject STAGE_ID` removes it.
+
+The `npm` job sees only published versions. Before you run it again, reject a version that it has already staged, or
+approve that one instead.
