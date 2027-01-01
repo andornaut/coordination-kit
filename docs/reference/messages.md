@@ -372,7 +372,7 @@ key in Grok.
 - When Grok does not list the second window within 10 seconds, as when another model or effort was chosen for all
   sessions, the notice was not sent and the wakes of that window end until `session restart`.
 - It reads `active_sessions.json` and writes no log or file. It ends with the window, and keeps the code that it
-  started with until then. It takes about 60 MB of memory, and the leader about 110 MB.
+  started with until then. It takes about 50 MB of memory, and the leader about 110 MB.
 
 In these cases `status` reports `session-not-connected`, and the messages wait for `msg list`. A Grok that the user
 opened has no companion and gets no wakes. The wakes are tested on Linux with a stand-in for the model, and not yet with

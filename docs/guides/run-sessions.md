@@ -117,6 +117,8 @@ are tested with a stand-in for the model, and not yet with a real one. macOS is 
   the window, so wakes end until `coordination-kit session restart ADDRESS --harness grok`. After `/fork` they go on.
 - **Model and effort.** A choice in the window that Grok saves for all sessions can end the wakes until a restart. Set
   [`harnesses.grok`](../reference/configuration.md#model-and-effort) instead.
+- **Approvals.** In the mode `auto`, Grok can ask you about the command of a notice. `status` then says that the session
+  waits for an answer.
 - **Title.** Grok takes no title at launch. Use `/rename NAME` in the window.
 - **Reviews.** `work review` cannot run on Grok. Choose [another harness](../reference/configuration.md#review).
 - **Stopping.** `session stop` waits while the window shows a question or a draft. Each session takes a background process
