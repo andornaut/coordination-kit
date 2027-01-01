@@ -245,7 +245,8 @@ Each is one line, except a question, a body, a scope from `--scope-file` and a r
 
 `--body-file`, `--task-file`, `--scope-file` and `--text-file` read the text of `--body`, `--task`, `--scope` and `--text` from a
 file, or from standard input with `-`. Give one of the two. The path is relative to the working directory, and the file must be UTF-8
-(`text-encoding-invalid`). A scope, question or answer loses the last line feed of the file.
+(`text-encoding-invalid`). A scope, question or answer loses the last line feed of the file, and is refused with a
+carriage return in it (`scope-invalid`, `text-invalid`), so save the file with LF line ends.
 
 ### Output and exit status
 
@@ -575,7 +576,7 @@ A project that the workspace has already stays as it is, and options that differ
 - `files` lists what it did with each file, and `commit` the files to commit.
 - `next` lists the commands to run. With the second project they include a plain `session start`, which moves the windows
   to the [new tmux sessions](configuration.md#launch).
-- `join` is the command with which an agent joins that you opened yourself.
+- `join` is the command that an agent you opened yourself runs to join.
 - `moved` is null without `--move`.
 
 Refusals (exit 3):
