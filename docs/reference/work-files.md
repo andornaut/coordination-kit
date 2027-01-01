@@ -9,7 +9,8 @@ and finish) is recorded in the coordination store with the `work` verbs
 this repository follows.
 
 An item is described by its work file on the default branch, which
-[`work new`](commands.md#work-new) writes ([walkthrough](../guides/getting-started.md#do-a-piece-of-work)).
+[`work new`](commands.md#work-new) writes ([walkthrough](../guides/getting-started.md#do-a-piece-of-work)). The file of an
+item that needs a [pull request](#pull-requests) is on the item's own branch until the merge.
 
 ## New items
 
@@ -21,10 +22,11 @@ An item is described by its work file on the default branch, which
 - `plan: required` with `--plan` or in a project that requires plans, with an empty Plan section after Scope; see
   [plans](#plans).
 - `review: required` with `--review` or in a project that requires reviews; see [reviews](#reviews).
+- `pr: required` with `--pr` or in a project that requires pull requests; see [pull requests](#pull-requests).
 
 The sections are Scope (`--scope`), Decisions (`None yet.`), References (`None yet.`),
 Verification and Outcome. The file passes [`check`](#check) as written, and it is the only file
-`work new` writes. Commit it to the default branch; until then the item does not exist for the
+`work new` writes. Commit it to the default branch, or with `pr: required` to the branch that `work new` made; until then the item does not exist for the
 other `work` verbs. Approve a `proposed` item by setting
 `status: approved` and `approved` on the default branch, or take it with
 [work take](commands.md#work-take): a take approves the item without editing the work file. A taken proposed item's
@@ -57,6 +59,7 @@ to the work file. Keep related and superseded IDs in front matter for tools that
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.   |
 | `plan`       | Optional. `required`, or `approved (user, YYYY-MM-DD)`; no one else approves a plan.        |
 | `review`     | Optional. `required`. The store records the review, so the field never says that it passed. |
+| `pr`         | Optional. `required`. GitHub has the state, so the field never says that it was merged.     |
 | `related`    | A list of related work IDs.                                                                 |
 | `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                |
 | `role`       | The name of the owning role, such as `builder`, without its project; optional.              |
@@ -72,14 +75,15 @@ and so does `plan: required` in the front matter of an open item. With `"plan": 
 field.
 
 1. The agent that takes the item writes the approach, what will change, the rejected alternatives and the risks in the
-   section `## Plan`, and commits it on the default branch.
+   section `## Plan`, and commits it on the default branch, or on the item's own when it needs a
+   [pull request](#pull-requests).
 2. It asks the user with [`question open --work`](commands.md#question-open) and waits. A change that the user wants goes
    into the plan, and the agent asks again.
 3. Once the user approves the plan, the agent sets `plan: approved (user, 2026-12-31)` in the front matter on the
-   default branch and builds.
+   same branch and builds.
 
 [`work review`](commands.md#work-review) and [`work close`](commands.md#work-close) refuse the item with
-`work-plan-unapproved` until the work file on the default branch has the approval and a plan. The kit does not refuse edits
+`work-plan-unapproved` until the work file on that branch has the approval and a plan. The kit does not refuse edits
 before that, because it cannot see them. A `cancelled` or `superseded` item closes without a plan. The reviewer checks the
 change against an approved plan.
 
@@ -93,6 +97,37 @@ An item can need a review: a pass of [`work review`](commands.md#work-review) th
 does `review: required` in the front matter of an open item. With `"required": true` in the project's
 [`review`](configuration.md#review) every open item of the project needs one, also without the field. A `cancelled` or
 `superseded` item closes without a review.
+
+## Pull requests
+
+An item can need a pull request on GitHub, for a team that protects its default branch. `work new --pr` asks for one, and so
+does `pr: required` in the front matter of an open item. With `"pr": { "required": true }` in
+[`coordination-kit.json`](configuration.md#projects-and-roles) every open item of the project needs one, also without the field.
+It needs `gh`, installed and signed in, and a remote on github.com.
+
+Nothing of such an item is pushed to the default branch. Until the merge its work file counts on branch `WORK_ID`:
+
+1. [`work new`](commands.md#work-new) makes the branch and its worktree, and writes the work file there. Commit it on that branch.
+2. [`work take`](commands.md#work-take) prints the commands that push the branch and open a draft pull request with the work
+   file alone. The team can discuss the scope and the plan there before any code. The agent runs them: the kit itself
+   writes nothing to GitHub.
+3. The plan, the work and `work review` go on as for any item, on that branch. Push after each commit.
+4. Once the change is finished, commit `status: done` on the branch, push it and mark the pull request as ready. Until the merge
+   every command treats the item as `approved`, and what it `supersedes` stays open.
+5. A person reviews and merges it on GitHub, with a merge commit, a squash or a rebase. The kit never merges.
+6. Pull the default branch and run [`work close`](commands.md#work-close), which asks GitHub for the merged pull request.
+
+Another clone sees the item after a `git fetch`. Of a local and a remote branch the one that contains the other counts, and the
+local one when they diverged. Once the default branch has the work file, that file counts. So an item that was on the default branch
+before the project required pull requests keeps its scope and plan there, and only a pull request can change them.
+
+To give an item up, set `status: cancelled` on its branch, push it, run `work close` and close the pull request on GitHub. Its work
+file then never reaches the default branch, and the store keeps its record.
+
+- The author of a change can also change its scope and plan on the branch. Look at the work file in the pull request before the
+  merge. `work review` shows the reviewer what changed in it.
+- Two clones can choose the same ID before either pushes. The second push then fails, and that item needs a new ID.
+- A pull request from a fork does not count.
 
 ## Verification
 
@@ -154,7 +189,7 @@ The reasons for its rules are in the [summary of work sync](https://github.com/a
 
 An item is done once it is released: its work file says `done` on the default branch, that commit is
 on the remote's default branch when a remote exists, and the CI wait of [work close](commands.md#work-close)
-passes. An item that needs a [review](#reviews) also needs its pass. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
+passes. An item that needs a [review](#reviews) also needs its pass, and one that needs a [pull request](#pull-requests) its merge. Its owner closes it, and a `superseded` or `cancelled` item, with the same command.
 
 ## Summaries
 
@@ -192,20 +227,20 @@ status and its other problems are described there. The project's work items are 
 other than `docs/work/README.md`. Other files, such as a hand-written index under
 `docs/work/index/` or a design page, are ordinary documentation.
 
-| Code                                              | Rule                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                                                                                                                               |
-| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `plan` (one of its two forms, and with a Plan section that has text once approved), `review` (`required`), `related`, `supersedes` (one ID or a list), and `role` (a role of the project) are optional; any other field is `field-unknown`. |
-| `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                                                                                                                        |
-| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `cancelled` or `superseded`.                                                                                                                                                                                                                                                               |
-| `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                                                                                                                           |
-| `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                                                                                                                         |
-| `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                                                                                                          |
-| `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                                                                                                                   |
-| `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                                                                                                                       |
-| `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                                                                                                                                          |
-| `summary-too-large`, `summaries-too-large`        | The summaries are within the project's [size limits](configuration.md#projects-and-roles).                                                                                                                                                                                                                                             |
-| `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                                                                                                                |
+| Code                                              | Rule                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `front-matter-missing`, `front-matter-invalid`    | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`, and `status` is not quoted.                                                                                                                                                                                                                                        |
+| `field-missing`, `field-invalid`, `field-unknown` | `id`, `title` and `status` are present and non-empty; `approved` (non-empty when present), `plan` (one of its two forms, and with a Plan section that has text once approved), `review` and `pr` (`required`), `related`, `supersedes` (one ID or a list), and `role` (a role of the project) are optional; any other field is `field-unknown`. |
+| `decision-invalid`                                | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                                                                                                                                 |
+| `status-invalid`                                  | `status` is `proposed`, `approved`, `done`, `cancelled` or `superseded`.                                                                                                                                                                                                                                                                        |
+| `id-invalid`, `id-mismatch`, `id-duplicate`       | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                                                                                                                                    |
+| `supersedes-missing`                              | Every `supersedes` target is an existing work item or one the summaries cover.                                                                                                                                                                                                                                                                  |
+| `home-path`, `session-uuid`, `host-name`          | No work file, summary or the convention document contains a home-directory absolute path, a UUID or this machine's host name as a whole word.                                                                                                                                                                                                   |
+| `summary-invalid`                                 | A [summary](#summaries) has the front matter, file name and sections described above, each bullet of Decisions and Limits cites a work ID or a link, and its relative links resolve.                                                                                                                                                            |
+| `summary-index-invalid`                           | The index of the summaries has a valid `covers`.                                                                                                                                                                                                                                                                                                |
+| `summary-unlisted`                                | The index links every summary, unless covered work files still exist, and `docs/README.md`, if there is one, links the index.                                                                                                                                                                                                                   |
+| `summary-too-large`, `summaries-too-large`        | The summaries are within the project's [size limits](configuration.md#projects-and-roles).                                                                                                                                                                                                                                                      |
+| `work-files-missing`                              | `docs/work/` exists, unless the [summaries](#summaries) cover any work.                                                                                                                                                                                                                                                                         |
 
 A problem never echoes the matched path or UUID.
 

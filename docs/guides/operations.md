@@ -254,7 +254,7 @@ Upgrade every clone to a version that records authors before one of them records
 with an author out of its sync, and replaces it with its own form when it has the item too.
 
 Sync accepts an item only when its work file on this clone's default branch agrees in role and status, so pull that
-branch first. When sync reports conflicts or invalid items, it exits 1, syncs unrelated items and lists the others:
+branch first. For an item that needs a [pull request](../reference/work-files.md#pull-requests), fetch its branch. When sync reports conflicts or invalid items, it exits 1, syncs unrelated items and lists the others:
 
 - **`work-journal-conflict`**: both sides changed the item. Settle it with
   `work sync --resolve ID=published`, which takes the published entries, or `ID=local`, which publishes this clone's form.

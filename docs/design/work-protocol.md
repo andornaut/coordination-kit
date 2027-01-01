@@ -18,6 +18,11 @@ needed review passed, to tell whether the pass still covers its branch. Deployme
 An item that needs a [review](../reference/work-files.md#reviews) closes only after a pass that covers the released change. It compares the content of the changed files, not commits, because a rebase or squash after the review keeps it.
 The first commit with that content, which a later fix can move past the one that set `done`, is checked and recorded.
 
+An item that needs a [pull request](../reference/work-files.md#pull-requests) has its work file on its own branch until the merge, because a
+protected default branch refuses a push of the file as of any other. `work close` asks GitHub which merged pull request brought
+the commit that set it to `done`, as a squash and a rebase leave no trace of the branch in Git. Nothing of the kit writes to
+GitHub: the agent runs the commands that `work take` prints, and a person merges.
+
 Items land through the forge or a fast-forward push of the default branch, by the project's own
 procedure, so no merge setting or check list is configured. Coordination Kit
 observes the landing with `work close`.

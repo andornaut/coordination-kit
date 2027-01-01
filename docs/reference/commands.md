@@ -776,7 +776,7 @@ runner            {status: running | not running | not configured | unavailable,
 sessions          [{name, address, lead, harness, conversation, state: live | stopped | blocked | unknown,
                   reason?, cwd, launchCwd?, pane?, tmuxSession, mode, group, regroup?, waitsForAnswer?, archived?}]
 work              [{project, live: {commit, tag, at}, notLive, shipsNext, delivery: {mode, state, next, pushed, ci,
-                  deployment, gateFailed}, branches, items: [{id, title, milestone, blocked, plan, review, session}]}]
+                  deployment, gateFailed}, branches, items: [{id, title, milestone, blocked, plan, review, pr, session}]}]
 rolesWithoutSession
                   the roles of the report that have no session
 next              the commands that are left to run
@@ -801,6 +801,12 @@ instructions      the command that prints how to report this
   local branches with their own commits or worktree. Git is read without a fetch.
 - `plan` and `review` of an item are as in [work list](#work-list). The text says that an item needs a plan or a review, that
   its plan waits for the user's approval, or that its review requires changes.
+- `pr` of an item that needs a [pull request](work-files.md#pull-requests) is `{number, state}`, else null. `state` is `draft`,
+  `waits-for-review`, `changes-requested`, `approved`, `merged`, `closed`, `none` or `unknown`. It is that of the open pull
+  request from the item's branch in the same repository into the default branch, else of the merged one, else of the newest.
+  `status` asks GitHub once for each project with such an open item, for at most 10 seconds, and else not at all. Without an
+  answer, as offline or without `gh`, the state is `unknown`, a warning gives the cause, and the report stays complete.
+- The warning `work-file-invalid` is as in [work list](#work-list).
 - `group` is `{state: verified | unverified | none | unsupported, directory, reason?}`, the
   [group](../design/architecture.md#session-groups) of the session in the Claude or Codex app, and `regroup`
   the last [regroup](#session-regroup) of its conversation.
@@ -1676,10 +1682,12 @@ npx --yes --ignore-scripts RELEASE_URL instructions show setup
 ## Work
 
 A work item is described by its work file on the project's default branch (see
-[work files](work-files.md)), which [work new](#work-new) writes. An absent work file is
+[work files](work-files.md)), which [work new](#work-new) writes. For an item that needs a
+[pull request](work-files.md#pull-requests) it is the one on the item's own branch until the merge. An absent work file is
 `work-file-missing`, whose `reason` says when the [summaries](#summaries) on that branch cover the
 item; one that is not a regular file, lacks valid front matter or names another ID,
-or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. Writes accept a
+or that Git cannot read, is `work-file-invalid`, whose `reason` names the cause. `workFile.branch` in the JSON is the branch whose
+file counts. Writes accept a
 session of the item's owner role or the operator (`owner-mismatch`). Each write names the
 item, what happened to it and the next command, and says when it changed nothing. Its JSON has
 `duplicate`, the item's store `record` and `next`, the next command for the caller or null.
@@ -1687,8 +1695,8 @@ item, what happened to it and the next command, and says when it changed nothing
 An item is assigned to at most one session, and a session may hold several items. The assignment
 belongs to the session while it runs: an item whose session does not run, or has left, is free for
 another session of the role to take. Nothing is written when a session stops. A blocked item keeps
-its session. Assignments stay in this store; [work sync](#work-sync) does not share them. No command
-creates, resets or deletes an item's branch or worktree.
+its session. Assignments stay in this store; [work sync](#work-sync) does not share them. `work new` of an item
+that needs a pull request creates the item's branch and worktree. No other command creates, resets or deletes one.
 
 ### Sync after a transition
 
@@ -1715,17 +1723,19 @@ coordination-kit work list --state closed [--since DATE] [--all]
 Lists the open work of the project holding the working directory, or of every configured project with `--all`
 or outside a project's checkout. `projects`, `items` and `complete` cover only the listed projects, in both
 formats. In the JSON each item has its project, title, owner, milestone,
-`blocked`, `plan`, `review`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
+`blocked`, `plan`, `review`, `pr`, `closedAt`, `commit`, `assignee`, `started` and `startedBy`. `assignee` is `{session, running}` or
 null, where `running` is null when it cannot be told; `started` is true once a session first took
 the item, and `startedBy` is the [author](store.md#work-records) of that start or null. `plan` is where the [plan](work-files.md#plans)
 of an open item stands: `missing`, `written` (not approved) or `approved`, and null for an item that needs none or is closed. `review` is where its [review](work-files.md#reviews)
 stands: `missing`, `changes-required`, `outdated` (the item's branch or the default branch has other content than the
-reviewed one, or Git cannot compare them) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. An open item is a work file on the default branch, joined with
+reviewed one, or Git cannot compare them) or `passed`, and null for an item that needs none or is closed, or when the store cannot be read. `pr` is `required` for an open item that needs a [pull request](work-files.md#pull-requests), else null;
+only [`status`](#status) asks GitHub about it. An open item is a work file on the default branch, or on the item's own branch before the merge of its pull request, joined with
 its [store work record](store.md), whose milestone is not `done`, `cancelled` or
 `superseded`. A store record of a configured project without a work file keeps its item, unless the
 [summaries](#summaries) on the default branch cover it. Of a project that is not configured, as after
 [project remove](#project-remove), only the started, unfinished records are listed. The JSON is
-`{schema, status, match: null, query: null, items, projects, store, complete}`.
+`{schema, status, match: null, query: null, items, projects, store, complete, warnings}`, where the warning `work-file-invalid` names an item
+that the list leaves out, because Git cannot read its branch or the work file there is not valid. The next two forms have `warnings` too.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
 a normalized title, then all query tokens. The JSON is `{schema, status, match, query, items, projects,
@@ -1741,7 +1751,7 @@ default) or `closed`; `TEXT` takes no `--state`, and `--since` needs
 `--state closed`.
 
 The text is a count, then one line per item with its project,
-ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval, whether it needs a review (also when `outdated`) or the review requires changes, assignee (marked `stopped` when it does not run), the person who started an open item when that is
+ID, milestone, `blocked`, whether it needs a plan or the plan waits for approval, whether it needs a review (also when `outdated`) or the review requires changes, `needs a PR`, assignee (marked `stopped` when it does not run), the person who started an open item when that is
 [someone else](#work-show), and title, and a closing
 line when a project or the store could not be read or when other projects are left out.
 
@@ -1772,8 +1782,8 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree, plan, review}`:
-the item's owner, its work file's `{path, status, title}` and its store record, null without one.
+The JSON is `{schema, project, id, owner, workFile, record, assignee, previous, branch, worktree, plan, review, pr}`:
+the item's owner, its work file's `{branch, path, status, title}` and its store record, null without one.
 The record is `{repository, id, owner, state, parent, children, startedAt, startedBy,
 finishedAt, finishedStatus, successors, block, commit, updatedAt}`. A store record whose
 work file is no longer on the default branch prints with `workFile: null`; without a record, that
@@ -1797,6 +1807,9 @@ takenAt, droppedAt}`. Harness and conversation identify a session, since a name 
 - `plan`: as in [work list](#work-list), also for a `done` item that is not closed.
 - `review`: as in [work list](#work-list), also for a `done` item that is not closed. The record's `review` holds the latest
   review, also of an item that needs none. The text lists the findings to fix.
+- `pr`: the commands for the [pull request](work-files.md#pull-requests) that the item needs, as `{base, open, ready}`, or null.
+  `base` is the default branch and `ready` marks the draft as ready. `open` has the push of the branch and the command
+  that opens the draft, only the second once the remote has the branch, and nothing while the branch has no commit of its own.
 
 ### work history
 
@@ -1811,7 +1824,7 @@ work file nor a store record is `work-file-missing`.
 ### work new
 
 ```text
-coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan] [--review]
+coordination-kit work new [WORK] --title TEXT --scope TEXT [--role ROLE] [--approved REF] [--plan] [--review] [--pr]
 ```
 
 Writes the work file of a new item at `docs/work/<id>.md` under the project's
@@ -1826,19 +1839,22 @@ role; a name that is no role of the project is `project-owner-unconfigured`.
 [review](work-files.md#reviews) that passes before it closes. The file also gets the field of each that the project requires.
 When the item needs a review and no configuration names a [harness](configuration.md#review) for it, the command refuses
 with `config-invalid`.
+With `--pr`, or in a project that requires pull requests, the item needs a [pull request](work-files.md#pull-requests). The
+command then creates branch `WORK_ID` from the default branch and its worktree `.worktrees/WORK_ID`, and writes the file
+there. A project without a GitHub remote is `project-forge-unconfigured`.
 An ID with a work file on the default branch
 or in the worktree is `work-file-exists`, and one the store records as work or the
 [summaries](#summaries) on the default branch cover is `work-exists`, as is an ID that another project in the same checkout has.
 An invalid index of those
 summaries is `summary-index-invalid`.
-The JSON is `{schema, project, id, path, status, next, sync}`, where `next` is `work take PROJECT:WORK_ID`, to
-run once the file is committed.
+The JSON is `{schema, project, id, branch, path, status, next, sync}`, where `next` is `work take PROJECT:WORK_ID`, to
+run once the file is committed on `branch`.
 
 `WORK` is `[PROJECT:]PREFIX-NNNN`. Without it, or as `PROJECT:` alone, the item gets the next free ID, which the
 output names: the number after the project's highest, with that item's prefix. It counts the work files on the default branch, in the
 checkout and in the caller's worktree, the items in the store and those the summaries cover, and
 skips an ID that another project in the same checkout has, because the
-branch and worktree of an item have its ID alone. The first item of
+branch and worktree of an item have its ID alone. For an item that needs a pull request it also skips the ID of a local branch. The first item of
 a project takes its prefix from the project's [`short`](configuration.md#projects-and-roles) name, without dashes,
 underscores and leading digits, and uses `work` when nothing remains.
 
@@ -1881,6 +1897,10 @@ Prints the [work show](#work-show) fields and `warnings`, a list of `{code, mess
   without an author has `author: null`.
 - `work-published-unchecked`: the published work could not be read, so someone else may have started the item.
 
+For an item that needs a [pull request](work-files.md#pull-requests) and whose branch is not on the remote, `next` is the
+`git push`. The text adds the `gh pr create --draft` command, and then another `work take` prints the next step. A project
+without a GitHub remote is `project-forge-unconfigured`.
+
 While the item's [plan](work-files.md#plans) is not approved, the text lists the steps to take before the building, and `next`
 is the `question open` command that asks the user, to run once the plan is committed. Otherwise
 `next` is the `git worktree add` command that creates
@@ -1888,7 +1908,7 @@ is the `question open` command that asks the user, to run once the plan is commi
 preceded by `git worktree prune` when Git lists one whose folder is gone, else
 `work close PROJECT:WORK_ID`, to run once the default branch with `status: done` is pushed, or first
 `work review PROJECT:WORK_ID` while the item needs a [review](work-files.md#reviews) that has not passed, which the text
-also says.
+also says. For a pull request the text says what comes before `work close`, with the command that marks the draft as ready.
 
 ### work drop
 
@@ -1918,7 +1938,8 @@ coordination-kit work unblock WORK
 
 Clears the item's open block. `next` is `work take PROJECT:WORK_ID` for an item that no session ever
 took or whose [plan](work-files.md#plans) is not approved, else `work close PROJECT:WORK_ID`, or `work review PROJECT:WORK_ID` while the item
-needs a [review](work-files.md#reviews) that has not passed.
+needs a [review](work-files.md#reviews) that has not passed. It is also `work take` for an item whose [pull request](work-files.md#pull-requests) cannot be
+open yet. The JSON adds `pr`, as in [work show](#work-show).
 
 ### work review
 
@@ -1943,15 +1964,16 @@ Without a change on that branch before `done`, there is nothing to review (`revi
 its review passed: a part that landed before `done` is not in the diff. A part that must land earlier is an item of its own.
 
 An item whose [plan](work-files.md#plans) is not approved on the default branch is `work-plan-unapproved`. An approval only
-on the item's branch does not count. The reviewer checks the change against an approved plan.
+on the item's branch does not count, unless the item needs a [pull request](work-files.md#pull-requests). The reviewer checks the change against an approved plan.
 
 The reviewer has no shell, no web search, no session identity and an empty folder, so it cannot write to the checkout. It gets the
 diff, the scope, the work file on the branch when it differs, the findings of the previous review and its
 [prompt](configuration.md#review). In the branch's work file only decisions that name the user or an answered question
-count, so a decision made during the work needs no commit of its own on the default branch. The kit marks the diff as material with a random mark, and takes the report only from the structured output of the harness.
+count, so a decision made during the work needs no commit of its own on the default branch. For an item that needs a pull
+request the scope is the file on its branch, and the reviewer gets what changed in it since the commit that added it. The kit marks the diff as material with a random mark, and takes the report only from the structured output of the harness.
 
 Exits 0 when the review passes and 1 when it requires changes, which is when a finding is `blocking`. The JSON is
-`{schema, project, id, base, head, verdict, findings, next}`, with `verdict` `pass` or `changes-required`, and each
+`{schema, project, id, base, head, verdict, findings, next, pr, workFile}`, with `pr` as in [work show](#work-show), `verdict` `pass` or `changes-required`, and each
 finding's `id`, `severity`, `location`, `condition`, `expected` and `actual`. After a review that requires changes, commit
 the fixes on branch `WORK_ID` and run it again, also for an item that already landed.
 
@@ -1983,6 +2005,8 @@ Closes an item as its work file on the project's
 - `superseded`: when a successor on that branch names it (`successor-missing` otherwise).
 - `cancelled`: at once.
 
+A `superseded` or `cancelled` item that needed a pull request closes from its own branch.
+
 A `done` item whose [plan](work-files.md#plans) is not approved is `work-plan-unapproved`, whose `reason` names the next step.
 The [one-off session](#one-off-sessions-for-work-items) that has the item then ends.
 
@@ -1995,6 +2019,12 @@ An item is released when all of these hold:
 3. Every [CI](configuration.md#ci) run on that commit passed. GitHub's check runs and commit statuses
    count, and the latest run of each name decides. A check run passes with `success` or `skipped`,
    and a status with `success`. A remote that names no forge has nothing to wait for.
+
+A `done` item that needs a [pull request](work-files.md#pull-requests) also needs a merged one, from branch `WORK_ID` of the same
+repository into the default branch, that brought the commit of condition 1, which the command asks GitHub. A merge
+commit, a squash and a rebase all count. A direct push is `pull-request-required`. Before the merge the item is
+`work-not-done`, whose `reason` says what the pull request waits for, or that this clone has to pull the merge. Without an
+answer of GitHub it is `forge-request-failed` or `forge-cli-unavailable`, and stays open.
 
 A `done` item that needs a [review](work-files.md#reviews) also needs a pass of [work review](#work-review)
 that covers its release, else it is `review-required`, whose `reason` names the command to run. The latest review covers it
@@ -2037,13 +2067,16 @@ wait, the item stays open and the command exits 1. In the JSON, `commit` is then
 commit, `ci` is `{sha, state, runs}` with the commit whose runs were read, `failed`, `cancelled` or
 `pending`, and each run's `name` and `state`, and `next` repeats the command.
 
-After the wait the command reads the work file again. With another status, state of the plan or need of a review, or another commit that set `done`, it refuses with
+After the wait the command reads the work file again. With another status, state of the plan or need of a review or pull request, or another commit that set `done`, it refuses with
 the transient `work-local-changed`, and a repeat closes the item as the file then says. It does not fetch the default
 branch, so it sees a change only once that is on the branch in the checkout.
 
 The owner of an open parent, given with `work take --parent`, gets a message about the close, which `notice` names.
 `next` is then the Git command that removes the item's worktree and branch, or null when the item has no
 branch or the primary checkout is on it. The kit never runs it, and Git refuses it for uncommitted changes or an unmerged branch.
+For an item that needed a pull request, the command deletes with `-D` where nothing is lost: when the merged pull request ends
+at the branch's last commit, or when the item was given up and the remote has every commit of the branch. A branch that was
+given up with a commit that is only here gets no command.
 
 ### work sync
 

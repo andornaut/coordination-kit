@@ -112,6 +112,7 @@ A project has its own work files. Its key in `projects` is the project ID, which
   1024 bytes: `maxFileKB` for one summary, default 10, and `maxTotalKB` for all of them without the
   index, default 100. Both are positive integers, and `maxFileKB` may not exceed `maxTotalKB`.
 - `plan`: `{ "required": true }` makes every work item need an approved [plan](work-files.md#plans). Default `false`.
+- `pr`: `{ "required": true }` makes every work item need a [pull request](work-files.md#pull-requests) on GitHub. Default `false`.
 - `review`: how to [review](#review) work items, and with `"required": true` that every one needs it.
 - `workSync`: `true` lets [work sync](commands.md#work-sync) share the project's work on its
   [journal branch](work-files.md#journal-branch), with the Git name and email of who recorded it. Default `false`.

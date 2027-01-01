@@ -76,6 +76,59 @@ The reviewer checks the change against the plan you approved, and the item can't
 To ask for a plan for every item, set `"plan": { "required": true }` in the project's entry in `coordination-kit.json`.
 Small fixes rarely need one, so the flag is usually enough.
 
+## Work as a team with pull requests
+
+Ada and Sam work on the shop. Its default branch `main` is protected on GitHub: nobody pushes to it, and each pull request needs
+a teammate's approval. Ada asks for a change and approves how it is done. Sam reviews the code and merges it.
+
+**Ada asks.** Ada has signed in to GitHub with `gh auth login` and wants a plan, a review by another agent and a pull request:
+
+```bash
+CK work new --title 'Export invoices in the customer currency' \
+  --approved "user, $(date +%F)" \
+  --scope "Add a currency column. Keep the current columns and their order." \
+  --plan --review --pr
+```
+
+To require all three for every item instead, leave out the flags and add this to the project in `coordination-kit.json`:
+
+```json
+"plan": { "required": true },
+"review": { "harness": "codex", "required": true },
+"pr": { "required": true }
+```
+
+`--pr` writes the work file in a new worktree on a branch named after the item. Ada commits it there, not on `main`:
+
+```bash
+git -C .worktrees/WORK_ID add -- "docs/work/WORK_ID.md" && \
+  git -C .worktrees/WORK_ID commit -m "Request invoices in the customer currency (WORK_ID)" && \
+  CK work take WORK_ID --harness claude
+```
+
+Leave the commands that it prints to the agent.
+
+**The team sees the request.** Ada's agent pushes the branch and opens a draft pull request. It has no code yet, only the
+work file with the scope. The agent adds its plan, commits, pushes and asks Ada. Sam can comment on both in the draft while a
+change of mind is still cheap. Once Ada approves the plan in the agent's session, the agent records that and builds.
+
+**The agents finish.** Codex reviews the change, and Claude Code fixes what it finds. Then the agent commits `status: done`, pushes and
+marks the pull request as ready. Either of them can see where it stands. Sam runs `git fetch` first, because the item is only on
+its branch so far:
+
+```bash
+CK status
+```
+
+Under `Work`, the item shows `PR #42 is a draft`, `PR #42 waits for review` or `PR #42 has changes requested`.
+
+**Sam reviews and merges on GitHub.** The pull request has the scope, the approved plan, what was checked and the code.
+Sam looks at the changes of the work file too, since the agent can edit it on the branch. If Sam requests changes, Ada asks
+the agent to fix them on the same branch and to run the review again. Any merge method works. Agents never merge.
+
+**Ada's agent closes the item** after it pulled `main`. [`CK work close`](../reference/commands.md#work-close) checks with GitHub that the
+pull request was merged, and that the review still covers the change.
+
 ## See what needs your attention
 
 Check the whole workspace without opening each session. This works even when no agents are running:

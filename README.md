@@ -21,6 +21,9 @@ progress or direct the work yourself.
   when you create a work item. The agent writes it down and waits for your approval before it builds.
 - **How do I make review routine?** Require a passing [review](docs/guides/getting-started.md#require-a-review) before an
   agent can close a work item as done, for one item or for the whole project.
+- **How does it fit a protected branch?** Have each change arrive as a
+  [pull request](docs/guides/use-cases.md#work-as-a-team-with-pull-requests) that a teammate reviews and merges on GitHub.
+  The team sees the request and the plan there before any code.
 - **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
   through Codex for a second opinion on the same change.
 - **Why did the agent change this?** Commit the request in Git first. Have the agent update the same work file
@@ -104,6 +107,9 @@ Git carries what the team shares:
   else already started the item.
 
 Sessions, messages, questions and which session has an item stay on each member's machine.
+
+For a team with a protected default branch,
+[this example](docs/guides/use-cases.md#work-as-a-team-with-pull-requests) follows one item from the request to the merge.
 
 ## Safety
 

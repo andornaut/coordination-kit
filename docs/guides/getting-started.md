@@ -200,7 +200,8 @@ must survive a restart. The agent usually runs these commands; in a plain shell,
    commit both together.
 
 4. In the project's primary checkout, run the project's checks and land it by the project's own procedure:
-   a pull request, or a fast-forward push of the default branch. The kit takes no action in the forge.
+   a pull request, or a fast-forward push of the default branch. The kit takes no action in the forge. To
+   make it a pull request every time, see [require a pull request](#require-a-pull-request).
 
    ```sh
    git merge --ff-only my-0001 && git push origin main
@@ -247,6 +248,15 @@ coordination-kit work review my-0001
 
 It fixes the blocking findings on the item's branch and runs the command again until it passes. When the reviewer is
 unavailable or wrong, only you can close the item, in a plain shell: `work close my-0001 --unreviewed REASON`.
+
+### Require a pull request
+
+When your default branch is protected, add `--pr` to `work new`, or `"pr": { "required": true }` to the project in
+`coordination-kit.json` for every item. It needs a GitHub remote and the GitHub CLI, signed in with `gh auth login`.
+
+The work file is then written on the item's own branch, and the agent opens a draft
+[pull request](../reference/work-files.md#pull-requests) with it before it writes code. A person merges it, and only then does
+the item close. [Work as a team](use-cases.md#work-as-a-team-with-pull-requests) follows one item from start to end.
 
 ## Add a role
 
