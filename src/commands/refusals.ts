@@ -39,7 +39,7 @@ export const REASONS: Readonly<Record<string, string>> = {
   "remote-missing": "add a Git remote to the project's checkout",
   "scope-invalid":
     `the scope has at most ${MAX_TEXT} characters; --scope is one line, and --scope-file has no ` +
-    "carriage return or NUL, and no line that starts a level-one or level-two heading",
+    "carriage return or NUL, and no line that starts with # or ## and a space",
   "sender-invalid": "the coordination-kit addresses are reserved; give --from another address",
   "session-required": "run the command in an agent session; a plain shell is the operator",
   "state-dir-tracked": "remove .coordination-kit/ from Git: git rm -r --cached .coordination-kit",

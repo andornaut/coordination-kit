@@ -1885,7 +1885,7 @@ branch in the output before running `work take`. The kit writes no other project
   and branch. If it can't remove them safely, `work-file-unwritten` names what remains.
 
 `--scope` is one line. A scope from [`--scope-file`](#text-from-a-file) can have paragraphs and lists, but no line that
-starts a level-one or level-two heading, with up to three spaces before it, also in a code block, because a new section starts there (`scope-invalid`). Text with a line of `---` or `===` directly below it is such a heading; leave a blank line between them.
+starts with `#` or `##` and a space, also in a code block, because the kit takes such a line for a new section (`scope-invalid`).
 [Text limits](#text-limits) has the lengths.
 
 The file starts with `status: proposed`. `--approved REF` sets `status: approved` and `approved: REF`,

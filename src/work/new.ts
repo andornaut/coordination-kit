@@ -58,17 +58,15 @@ function publicText(hostname: string, option: string, value: string): void {
 }
 
 /**
- * Refuse a scope that a work file cannot hold: its parsers start a section at each level-two heading,
- * also in a code block, and the sections of the kit are at that level. A line of text over one of
- * dashes or equals signs is such a heading too.
+ * Refuse a scope that a work file cannot hold: its parsers start a section at each line that starts
+ * with `## `, also in a code block. They take no other form of heading for a section.
  */
 function checkScope(scope: string): void {
   ensure(
     scope.trim() !== "" &&
       isWithin(scope, MAX_TEXT) &&
       !/[\r\0]/.test(scope) &&
-      !/^ {0,3}#{1,2}(?:\s|$)/mu.test(scope) &&
-      !/\S[^\n]*\n {0,3}(?:-+|=+)[ \t]*$/mu.test(scope),
+      !/^#{1,2}(?:\s|$)/mu.test(scope),
     "scope-invalid",
   );
   ensure(secretShape(scope) === null, "text-secret");
