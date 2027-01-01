@@ -60,6 +60,27 @@ Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-l
 [Getting started](docs/guides/getting-started.md) explains each step and how to
 [add a role](docs/guides/getting-started.md#add-a-role) or [another project](docs/guides/getting-started.md#add-a-project).
 
+## Use it with Pi and Pi Roam
+
+Pi and Pi Roam take part through an add-on that comes with the kit. It tells a session about new messages, also while
+it works, and lets the session run the kit's commands as itself.
+
+| Harness | Add-on                                         | Install                                              |
+| ------- | ---------------------------------------------- | ---------------------------------------------------- |
+| Pi      | [Pi extension](docs/guides/run-sessions.md#pi) | Nothing to install: `session start` loads it         |
+| Pi Roam | [Pi Roam plugin](extensions/pi-roam/README.md) | Once for each Pi Roam server, for all its workspaces |
+
+The Pi extension also keeps the session's role after `/new`. The Pi Roam plugin also lets the kit create, name and
+archive sessions on the server. Install it from the release tag:
+
+```sh
+pi-roam plugin install git:github.com/andornaut/coordination-kit@v0.52.0 --yes
+npx --no-install coordination-kit session start --harness pi-roam
+```
+
+[Set up Pi Roam](docs/guides/run-sessions.md#set-up-pi-roam) covers the sign-in, the choice of a model and upgrades. Both
+add-ons need the [wake service](docs/guides/getting-started.md#run-the-wake-service) to deliver notices.
+
 ## Use it with Delivery Kit
 
 With [Delivery Kit](https://github.com/andornaut/delivery-kit#readme), agents merge reviewed changes locally

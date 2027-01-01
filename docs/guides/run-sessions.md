@@ -89,6 +89,28 @@ read the kit's rules: tell it to run `coordination-kit session join`. `session l
 next `session restart` or stop and start, which resumes the new one. After two `/clear` in a row without a turn between
 them it opens an empty conversation. After `/resume` in Vibe it returns to the session's own.
 
+## Pi
+
+`session start --harness pi` opens Pi with the kit's [extension](../../extensions/pi.ts), so there is nothing to install. The
+extension:
+
+- puts the notice of a new message in front of the session, also during a turn
+- gives the commands that the session and its subagents run the session's ID, so that they act for its role
+- keeps the role, the name and the configured model and effort after `/new`, and moves the role back when you `/resume` the
+  conversation before it
+
+To let a Pi that you open yourself take part, load the extension and then tell the session to
+[join](getting-started.md#join-a-session-that-you-started):
+
+```sh
+pi --extension "$(coordination-kit harness extension pi)"
+```
+
+Do not add it with `pi install`: subagents would load it too, and the kit would take one of them for the session.
+
+Without the extension such a session can still run the kit's commands, but hears of no new messages. The extension belongs
+to the kit that prints its path, so an upgrade of the kit brings the new one: restart the session to load it.
+
 ## Set up Pi Roam
 
 One server serves all workspaces, with one page and one sign-in. When it already serves another
@@ -100,7 +122,9 @@ workspace, only step 4 is left.
    model provider there or install the plugin of a local one, and choose a model in the server's Session defaults or in
    [`harnesses.pi-roam.model`](../reference/configuration.md#model-and-effort). Without either,
    `start` creates no session. Pi Roam does not use the sign-ins of the `pi` program.
-3. Install the plugin once for all workspaces from the latest release tag. Find the tag with
+3. Install the [plugin](../../extensions/pi-roam/README.md) once for all workspaces. It delivers the kit's notices to the
+   sessions of the server, lets them act for their roles and lets the kit create, name, move and archive sessions. Install it
+   from the latest release tag. Find the tag with
    `gh release view -R andornaut/coordination-kit --json tagName`, or on the
    [releases page](https://github.com/andornaut/coordination-kit/releases). Replace `vX.Y.Z` in this
    source with that tag:
