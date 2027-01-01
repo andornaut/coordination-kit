@@ -19,6 +19,7 @@ import { grokLaunch } from "./launch/grok/companion.ts";
 import { testService } from "./service/testService.ts";
 
 const COMPANION = fileURLToPath(new URL("grok.ts", import.meta.url));
+const PROCESS = new URL("adapters/shared/process.ts", import.meta.url).href;
 const OWN = "00000000-0000-4000-8000-0000000000e1";
 const OTHER = "00000000-0000-4000-8000-0000000000e2";
 
@@ -26,6 +27,7 @@ const OTHER = "00000000-0000-4000-8000-0000000000e2";
 const GROK = `#!${process.execPath}
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
+import { processIdentity } from ${JSON.stringify(PROCESS)};
 const { GROK_CONFIG, HOME } = process.env;
 const argv = process.argv.slice(2);
 const second = argv.at(-1).startsWith("notice");
@@ -41,8 +43,8 @@ if (mode !== "none") {
   const file = HOME + "/.grok/active_sessions.json";
   let rows = [];
   try { rows = JSON.parse(readFileSync(file, "utf8")); } catch {}
-  const start = readFileSync("/proc/self/stat", "utf8").split(") ").at(-1).split(" ")[19];
-  rows.push({ pid: process.pid, pid_start: Number(start), session_id: mode === "other" ? "${OTHER}" : "${OWN}" });
+  const { startTime } = processIdentity(process.pid);
+  rows.push({ pid: process.pid, pid_start: Number(startTime), session_id: mode === "other" ? "${OTHER}" : "${OWN}" });
   writeFileSync(file, JSON.stringify(rows));
 }
 setInterval(() => {}, 1000);
