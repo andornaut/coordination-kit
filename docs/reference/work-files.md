@@ -115,7 +115,7 @@ Nothing of such an item is pushed to the default branch. Until the merge its wor
 4. Once the change is finished, commit `status: done` on the branch, push it and mark the pull request as ready. Until the merge
    every command treats the item as `approved`, and what it `supersedes` stays open.
 5. A person reviews and merges it on GitHub, with a merge commit, a squash or a rebase. The kit never merges.
-6. Pull the default branch and run [`work close`](commands.md#work-close), which asks GitHub for the merged pull request.
+6. Pull the default branch and run [`work close`](commands.md#work-close), which asks GitHub for the merged pull request. It works right after the merge.
 
 Another clone sees the item after a `git fetch`. Of a local and a remote branch the one that contains the other counts, and the
 local one when they diverged. `work take` prints the command that updates a local branch that is behind, and `work review`

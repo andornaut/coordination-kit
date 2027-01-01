@@ -12,7 +12,12 @@ import {
 } from "./types.ts";
 
 export { forgeRunner } from "./api.ts";
-export { branchPullRequests, mergedPullRequest, type PullRequest } from "./pullRequests.ts";
+export {
+  branchPullRequests,
+  type MergedPullRequest,
+  mergedPullRequests,
+  type PullRequest,
+} from "./pullRequests.ts";
 export type { ForgeCi, ForgeRunner } from "./types.ts";
 export { ForgeError } from "./types.ts";
 

@@ -28,7 +28,7 @@ const FILE = `docs/work/${ID}.md`;
 const URL = "https://github.com/owners/sample-kit.git";
 const REPO = "--repo owners/sample-kit";
 
-/** A pull request as GitHub gives it, and the commits that it says it has. */
+/** A pull request as GitHub gives it. */
 interface Pull {
   readonly number: number;
   readonly state: "CLOSED" | "MERGED" | "OPEN";
@@ -39,12 +39,22 @@ interface Pull {
   readonly headRefName: string;
   readonly headRefOid: string;
   readonly mergeCommit: { readonly oid: string } | null;
-  readonly commits: readonly string[];
+  readonly commits: { readonly nodes: readonly object[] };
 }
+
+/** The commits of RANGE as GitHub gives those of a pull request. */
+const commitsOf = (at: string, range: string) => ({
+  nodes: git(at, "rev-list", "--reverse", range)
+    .split("\n")
+    .map((oid) => {
+      const [authoredDate, ...message] = git(at, "show", "-s", "--format=%aI%n%B", oid).split("\n");
+      return { commit: { authoredDate, message: message.join("\n"), oid } };
+    }),
+});
 
 const pull = (fields: Partial<Pull> = {}): Pull => ({
   baseRefName: "main",
-  commits: [],
+  commits: { nodes: [] },
   headRefName: ID,
   headRefOid: "a".repeat(40),
   isCrossRepository: false,
@@ -70,12 +80,10 @@ if (sha !== undefined) {
     asked.includes("check-runs") ? { check_runs: [run] } : { sha, statuses: [] }));
 } else {
   const repository = {};
-  const heads = /(b\\d+): pullRequests\\(headRefName: "([^"]*)", baseRefName: "([^"]*)"/gu;
+  const heads = /(\\w+): pullRequests\\(headRefName: "([^"]*)", baseRefName: "([^"]*)"/gu;
   for (const [, alias, head, base] of asked.matchAll(heads)) {
     repository[alias] = nodes((p) => p.headRefName === head && p.baseRefName === base);
   }
-  const oid = /object\\(oid: "(\\w+)"/u.exec(asked)?.[1];
-  repository.object = { associatedPullRequests: nodes((p) => p.commits.includes(oid)) };
   console.log(JSON.stringify({ data: { repository } }));
 }
 `;
@@ -175,26 +183,26 @@ async function started(...flags: string[]) {
 }
 
 /** Merge the branch into the default branch of the remote as GitHub does, and return the pull request. */
-function mergeBy(at: Awaited<ReturnType<typeof started>>, how: string): Pull {
-  const hub = join(at.base, `hub-${how}`);
+function mergeBy(at: Awaited<ReturnType<typeof started>>, how: string, number = 42): Pull {
+  const hub = join(at.base, `hub-${number}`);
   git(at.base, "clone", "-q", at.remote, hub);
   const head = git(hub, "rev-parse", `origin/${ID}`);
-  const own = git(hub, "rev-list", `origin/main..origin/${ID}`).split("\n");
-  const before = commit(hub, "Another change", { "other.txt": "x\n" });
+  const commits = commitsOf(hub, `origin/main..origin/${ID}`);
   if (how === "merge") {
     git(hub, "merge", "-q", "--no-ff", "-m", "Merged", `origin/${ID}`);
   } else if (how === "squash") {
     git(hub, "merge", "-q", "--squash", `origin/${ID}`);
     commit(hub, "Squashed", {});
   } else {
-    git(hub, "cherry-pick", `origin/main..origin/${ID}`);
+    // Always as new commits, as GitHub makes them.
+    git(hub, "-c", "user.name=GitHub", "cherry-pick", `origin/main..origin/${ID}`);
   }
   git(hub, "push", "-q", "origin", "HEAD:main");
-  const made = git(hub, "rev-list", `${before}..HEAD`).split("\n");
   return pull({
-    commits: [...new Set([...own, ...made])],
+    commits,
     headRefOid: head,
-    mergeCommit: { oid: made[0]! },
+    mergeCommit: { oid: git(hub, "rev-parse", "HEAD") },
+    number,
     state: "MERGED",
   });
 }
@@ -402,16 +410,15 @@ describe("an item that needs a pull request", () => {
   it("does not close after a push of its work file to the default branch", async () => {
     const at = await started();
     const done = at.set("done");
+    const commits = commitsOf(at.kit, `origin/main..${ID}`);
     git(at.kit, "merge", "-q", "--ff-only", ID);
-    at.forge(pull({ commits: [done] }));
+    at.forge(pull({ commits }));
     expect((await at.close()).err).toContain("(work-not-pushed)");
     git(at.kit, "push", "-q", "origin", "main");
     expect((await at.close()).err).toContain("(pull-request-required)");
-    // Neither another branch's pull request nor one from a fork brought it as this item's.
-    at.forge(
-      pull({ commits: [done], headRefName: "topic", state: "MERGED" }),
-      pull({ commits: [done], isCrossRepository: true, number: 43, state: "MERGED" }),
-    );
+    // GitHub takes the pull request for merged when a direct push brought its last commit.
+    const merged = { commits, mergeCommit: { oid: done }, state: "MERGED" } as const;
+    at.forge(pull({ ...merged, headRefOid: done }));
     expect((await at.close()).err).toContain("(pull-request-required)");
     at.forge(null);
     expect((await at.close()).err).toContain("forge-request-failed");
@@ -427,23 +434,95 @@ describe("an item that needs a pull request", () => {
     expect(at.calls()).toBe(0);
   });
 
-  it("does not close when a direct push brought what the review covers", async () => {
-    const at = await started("--review");
-    commit(at.tree, "Change", { "change.txt": "wrong\n" });
-    const done = at.set("done");
+  it("closes after a rebase with a commit after the one that set it to done", async () => {
+    const at = await started();
+    at.set("done");
+    commit(at.tree, "Fix\n\nIt was wrong.", { "change.txt": "right\n" });
+    at.push();
+    at.forge(mergeBy(at, "rebase"));
+    at.pull();
+    expect((await at.json("work", "close", ID)).record).toMatchObject({ finishedStatus: "done" });
+  });
+
+  it("does not count the merge of another branch or of a fork", async () => {
+    const at = await started();
+    at.set("done");
+    const merged = mergeBy(at, "squash");
+    at.pull();
+    at.forge({ ...merged, headRefName: "topic" }, { ...merged, isCrossRepository: true });
+    expect((await at.close()).err).toContain("(pull-request-required)");
+  });
+
+  it.each(["merge", "squash", "rebase"])(
+    "does not close when a direct push brought its work file just before a %s",
+    async (how) => {
+      const at = await started();
+      const done = at.set("done");
+      git(at.kit, "merge", "-q", "--ff-only", ID);
+      commit(at.tree, "Fix", { "change.txt": "right\n" });
+      commit(at.tree, "Fix more", { "change.txt": "all right\n" });
+      at.push();
+      // The list of GitHub can still have the commits that the push brought.
+      const commits = commitsOf(at.tree, `origin/main..${ID}`);
+      git(at.kit, "push", "-q", "origin", "main");
+      const merged = { ...mergeBy(at, how), commits };
+      at.pull();
+      at.forge(merged);
+      expect((await at.close()).err).toContain(`has commit ${done.slice(0, 12)}, which no merged`);
+    },
+  );
+
+  it("does not close when a direct push brought the merge of main into its branch", async () => {
+    const at = await started();
     git(at.kit, "merge", "-q", "--ff-only", ID);
-    const fix = commit(at.tree, "Fix", { "change.txt": "right\n" });
-    expect((await at.run("work", "review", ID)).code).toBe(0);
+    const text = readFileSync(join(at.kit, FILE), "utf8").replace(/^status: .*/mu, "status: done");
+    commit(at.kit, "Set done", { [FILE]: text });
+    commit(at.tree, "Change", { "change.txt": "new\n" });
+    git(at.tree, "merge", "-q", "--no-edit", "main");
+    const tip = git(at.tree, "rev-parse", "HEAD");
+    at.push();
     git(at.kit, "merge", "-q", "--ff-only", ID);
     git(at.kit, "push", "-q", "origin", "main");
-    const first = pull({ commits: [done], state: "MERGED" });
-    at.forge(first);
+    at.forge(pull({ headRefOid: tip, mergeCommit: { oid: tip }, state: "MERGED" }));
     expect((await at.close()).err).toContain("(pull-request-required)");
-    at.forge(first, pull({ commits: [fix], headRefOid: fix, number: 43, state: "MERGED" }));
-    const closed = await at.json("work", "close", ID);
-    expect(closed.record.commit).toBe(fix);
-    expect(closed.next).toContain(`branch -D ${ID}`);
   });
+
+  it("does not close when copies of its commits were pushed just before a squash", async () => {
+    const at = await started();
+    at.set("done");
+    git(at.kit, "commit", "-q", "--allow-empty", "-m", "Another change");
+    git(at.kit, "cherry-pick", "--allow-empty", `origin/main..${ID}`);
+    git(at.kit, "push", "-q", "origin", "main");
+    commit(at.tree, "Fix", { "change.txt": "right\n" });
+    at.push();
+    const merged = mergeBy(at, "squash");
+    at.pull();
+    at.forge(merged);
+    expect((await at.close()).err).toContain("(pull-request-required)");
+  });
+
+  it.each(["merge", "squash", "rebase"])(
+    "closes with a fix that its second pull request brought by a %s, and not by a direct push",
+    async (how) => {
+      const at = await started("--review");
+      commit(at.tree, "Change", { "change.txt": "wrong\n" });
+      at.set("done");
+      const first = mergeBy(at, how);
+      at.pull();
+      git(at.tree, "reset", "-q", "--hard", "main");
+      const fix = commit(at.tree, "Fix", { "change.txt": "right\n" });
+      expect((await at.run("work", "review", ID)).code).toBe(0);
+      git(at.tree, "push", "-q", "--force", "origin", ID);
+      const second = mergeBy(at, how, 43);
+      at.pull();
+      at.forge(first);
+      expect((await at.close()).err).toContain("(pull-request-required)");
+      at.forge(first, second);
+      const closed = await at.json("work", "close", ID);
+      expect(closed.record.commit).not.toBe(fix);
+      expect(closed.next).toContain(`branch -D ${ID}`);
+    },
+  );
 
   it("gets its worktree before its plan in a clone that has the branch of the remote only", async () => {
     const at = setup();

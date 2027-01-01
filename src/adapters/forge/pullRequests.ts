@@ -1,5 +1,4 @@
 // The pull requests of a GitHub repository, read with one GraphQL query: a query changes nothing.
-import { GIT_OBJECT_ID } from "../../core/ids.ts";
 import { runWithin } from "../../core/runWithin.ts";
 import { isSha, number, object, text } from "./api.ts";
 import { ForgeError, HOST } from "./types.ts";
@@ -23,9 +22,22 @@ export interface PullRequest {
   readonly merged: string | null;
 }
 
+/** A commit of a pull request, as it was on its branch. */
+interface PullRequestCommit {
+  readonly id: string;
+  /** When it was written, in seconds since the epoch. */
+  readonly authored: number;
+  readonly message: string;
+}
+
+export interface MergedPullRequest extends PullRequest {
+  /** The last 100. */
+  readonly commits: readonly PullRequestCommit[];
+}
+
 const FIELDS =
-  "nodes { number state isDraft reviewDecision isCrossRepository baseRefName headRefName headRefOid " +
-  "mergeCommit { oid } }";
+  "number state isDraft reviewDecision isCrossRepository baseRefName headRefName headRefOid " +
+  "mergeCommit { oid }";
 
 /** What QUERY gives of REPOSITORY, `OWNER/REPO`. */
 async function repositoryQuery(
@@ -77,6 +89,28 @@ function stateOf(row: Record<string, unknown>): PullRequestState {
       : "waits-for-review";
 }
 
+/** The query of the newest pull requests of BRANCH into BASE, each with FIELDS. */
+function branchQuery(branch: string, base: string, fields: string): string {
+  const names = `headRefName: ${JSON.stringify(branch)}, baseRefName: ${JSON.stringify(base)}`;
+  const order = "first: 20, orderBy: { field: CREATED_AT, direction: DESC }";
+  return `pullRequests(${names}, ${order}) { nodes { ${fields} } }`;
+}
+
+function commitsOf(row: Record<string, unknown>): PullRequestCommit[] {
+  const { nodes } = object(row.commits);
+  if (!Array.isArray(nodes)) {
+    throw new ForgeError("forge-response-invalid");
+  }
+  return nodes.map((node) => {
+    const commit = object(object(node).commit);
+    const authored = Date.parse(text(commit.authoredDate)) / 1000;
+    if (!isSha(commit.oid) || Number.isNaN(authored) || typeof commit.message !== "string") {
+      throw new ForgeError("forge-response-invalid");
+    }
+    return { authored, id: commit.oid, message: commit.message };
+  });
+}
+
 /** The pull requests of CONNECTION from a branch of the repository itself into BASE, in its order. */
 function pullRequests(connection: unknown, base: string) {
   const { nodes } = object(connection);
@@ -97,7 +131,7 @@ function pullRequests(connection: unknown, base: string) {
         number: number(row.number),
         state: stateOf(row),
       };
-      return { branch: text(row.headRefName), pull };
+      return { pull, row };
     });
 }
 
@@ -111,16 +145,10 @@ export async function branchPullRequests(
   base: string,
   branches: readonly string[],
 ): Promise<(PullRequest | null)[]> {
-  const order = "first: 20, orderBy: { field: CREATED_AT, direction: DESC }";
   const found = await repositoryQuery(
     env,
     repository,
-    branches
-      .map((branch, index) => {
-        const names = `headRefName: ${JSON.stringify(branch)}, baseRefName: ${JSON.stringify(base)}`;
-        return `b${index}: pullRequests(${names}, ${order}) { ${FIELDS} }`;
-      })
-      .join(" "),
+    branches.map((branch, index) => `b${index}: ${branchQuery(branch, base, FIELDS)}`).join(" "),
   );
   return branches.map((_, index) => {
     const pulls = pullRequests(found[`b${index}`], base).map(({ pull }) => pull);
@@ -133,23 +161,17 @@ export async function branchPullRequests(
   });
 }
 
-/** The merged pull request of BRANCH that brought COMMIT to BASE, or null. */
-export async function mergedPullRequest(
+/** The merged pull requests of BRANCH into BASE, the newest first. */
+export async function mergedPullRequests(
   env: NodeJS.ProcessEnv,
   repository: string,
   base: string,
   branch: string,
-  commit: string,
-): Promise<PullRequest | null> {
-  if (!GIT_OBJECT_ID.test(commit)) {
-    throw new ForgeError("forge-input-invalid");
-  }
-  const query = `object(oid: "${commit}") { ... on Commit { associatedPullRequests(first: 20) { ${FIELDS} } } }`;
-  const found = (await repositoryQuery(env, repository, query)).object;
-  // GitHub does not have a commit that was never pushed.
-  return found === null
-    ? null
-    : (pullRequests(object(found).associatedPullRequests, base).find(
-        ({ branch: from, pull }) => from === branch && pull.state === "merged",
-      )?.pull ?? null);
+): Promise<MergedPullRequest[]> {
+  const commits = "commits(last: 100) { nodes { commit { oid authoredDate message } } }";
+  const query = `pulls: ${branchQuery(branch, base, `${FIELDS} ${commits}`)}`;
+  const found = await repositoryQuery(env, repository, query);
+  return pullRequests(found.pulls, base).flatMap(({ pull, row }) =>
+    pull.state === "merged" ? [{ ...pull, commits: commitsOf(row) }] : [],
+  );
 }

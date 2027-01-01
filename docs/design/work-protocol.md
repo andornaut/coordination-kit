@@ -19,8 +19,9 @@ An item that needs a [review](../reference/work-files.md#reviews) closes only af
 The first commit with that content, which a later fix can move past the one that set `done`, is checked and recorded.
 
 An item that needs a [pull request](../reference/work-files.md#pull-requests) has its work file on its own branch until the merge, because a
-protected default branch refuses a push of the file as of any other. `work close` asks GitHub which merged pull request brought
-the commit that set it to `done`, as a squash and a rebase leave no trace of the branch in Git. Nothing of the kit writes to
+protected default branch refuses a push of the file as of any other. `work close` asks GitHub for the merged pull requests of
+the branch, as a squash and a rebase leave no trace of it in Git. Local Git then tells whether one of them brought the commit that set the item to `done`, because
+GitHub links a commit to its pull request only some time after the merge. Nothing of the kit writes to
 GitHub: the agent runs the commands that `work take` prints, and a person merges.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own

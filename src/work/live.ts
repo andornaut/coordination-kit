@@ -1004,11 +1004,8 @@ export async function workClose(
         released,
         `this item reaches ${at.project.branch} only through a pull request of branch ${at.ref.id}`,
       );
-      pull = await requireMerged(context, reviewItem(at), done);
-      if (released !== done) {
-        // What the review covers can have come later, as by a second pull request.
-        pull = await requireMerged(context, reviewItem(at), released);
-      }
+      // What the review covers can have come later, as by a second pull request.
+      pull = await requireMerged(context, reviewItem(at), [done, released]);
     } else {
       requirePushed(context.git, at.project, released);
     }

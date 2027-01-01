@@ -2,7 +2,8 @@
 // GitHub says about the merge. Only people merge, and the kit opens no pull request itself.
 import {
   branchPullRequests,
-  mergedPullRequest,
+  type MergedPullRequest,
+  mergedPullRequests,
   type PullRequest,
 } from "../adapters/forge/index.ts";
 import { shellWord } from "../core/cli/command.ts";
@@ -197,29 +198,70 @@ export async function readBranches(
   }
 }
 
-/** The merged pull request that brought COMMIT to the default branch; without one it refuses. */
+/**
+ * Whether the merge of PULL brought COMMIT, which the default branch has. A commit that is on the default
+ * branch as the pull request had it came by a merge commit or by a direct push, because GitHub makes
+ * new commits for a squash and a rebase. A rebase keeps the author date and the message of each.
+ */
+function brought(
+  git: GitRunner,
+  checkout: string,
+  { commits, head, merged }: MergedPullRequest,
+  commit: string,
+): boolean {
+  if (merged === null || merged === head || !contains(git, checkout, merged, commit)) {
+    return false;
+  }
+  const [first, second] = git(checkout, ["show", "-s", "--format=%P", merged]).trim().split(" ");
+  if (second !== undefined) {
+    return !contains(git, checkout, first!, commit);
+  }
+  if (commits.some(({ id }) => id === commit)) {
+    return false;
+  }
+  if (commit === merged) {
+    return true;
+  }
+  const key = (authored: number, message: string) => `${authored}\n${message.trim()}`;
+  const own = new Set(commits.map(({ authored, message }) => key(authored, message)));
+  // A squash has a date of its own, so the commits before it do not count as the pull request's.
+  const range = [`--max-count=${commits.length + 1}`, `${commit}~1..${merged}`];
+  const entries = git(checkout, ["log", "-z", "--format=%at%n%B", ...range])
+    .split("\0")
+    .filter((entry) => entry !== "");
+  return entries.length <= commits.length && entries.every((entry) => own.has(entry.trim()));
+}
+
+/**
+ * The merged pull request that brought the last of COMMITS to the default branch; it refuses when none
+ * brought one of them.
+ */
 export async function requireMerged(
   { env, git }: WorkContext,
   { id, project }: Pick<PullRequestItem, "id" | "project">,
-  commit: string,
-): Promise<PullRequest> {
+  commits: readonly string[],
+): Promise<PullRequest | null> {
   const repository = pullRequestRepository(git, project);
-  let pull: PullRequest | null;
+  let pulls: readonly MergedPullRequest[];
   try {
-    pull = await mergedPullRequest(env, repository, project.branch, id, commit);
+    pulls = await mergedPullRequests(env, repository, project.branch, id);
   } catch (error) {
     throw forgeFailed(error);
   }
-  if (pull === null) {
-    throw new ReasonedStoreError(
-      "pull-request-required",
-      reasonLine(
-        `the release of the item has commit ${commit.slice(0, 12)}, which no merged pull request of ` +
-          `branch ${id} brought to ${project.branch}`,
-      ),
-    );
+  let last: PullRequest | null = null;
+  for (const commit of commits) {
+    last = pulls.find((pull) => brought(git, projectCheckout(project), pull, commit)) ?? null;
+    if (last === null) {
+      throw new ReasonedStoreError(
+        "pull-request-required",
+        reasonLine(
+          `the release of the item has commit ${commit.slice(0, 12)}, which no merged pull request of ` +
+            `branch ${id} brought to ${project.branch}`,
+        ),
+      );
+    }
   }
-  return pull;
+  return last;
 }
 
 /**

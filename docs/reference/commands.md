@@ -2025,8 +2025,8 @@ An item is released when all of these hold:
    and a status with `success`. A remote that names no forge has nothing to wait for.
 
 A `done` item that needs a [pull request](work-files.md#pull-requests) also needs a merged one, from branch `WORK_ID` of the same
-repository into the default branch, that brought the commit of condition 1, which the command asks GitHub. When a review covers another released commit, that one needs a merged one too. A merge
-commit, a squash and a rebase all count. A direct push is `pull-request-required`. Before the merge the item is
+repository into the default branch, that brought the commit of condition 1. The command reads the newest 20 of the branch from GitHub and looks for the commit in Git. When a review covers another released commit, that one needs a merged one too. A merge
+commit, a squash and a rebase on GitHub all count. A direct push is `pull-request-required`, also when GitHub then takes the pull request for merged. Before the merge the item is
 `work-not-done`, whose `reason` says what the pull request waits for, or that this clone has to pull the merge. Without an
 answer of GitHub it is `forge-request-failed` or `forge-cli-unavailable`, and stays open.
 
