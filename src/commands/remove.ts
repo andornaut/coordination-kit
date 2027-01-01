@@ -1,12 +1,12 @@
 // `project remove PROJECT`: remove a project from this root. It removes the wake files and registry
-// entries of its sessions, then the project from coordination-kit.json, so an interrupted run
-// leaves a valid state that a rerun finishes. It refuses while a session of the project runs or its
-// state is unknown, and while work of the project is started, which `work close` settles only for a
-// configured project. It prints the questions and messages the project leaves open with the command
-// that settles each. The link of its checkout goes with the last project there. Store history
-// stays; work files, instructions and the rest of the checkout are unchanged. The operator or a
-// session of the coordinator may remove. `role remove` shares the checks and the removal of
-// sessions.
+// entries of its sessions, then the project from coordination-kit.json, with its addresses in
+// `launch.delivery.notify`, so an interrupted run leaves a valid state that a rerun finishes. It
+// refuses while a session of the project runs or its state is unknown, and while work of the
+// project is started, which `work close` settles only for a configured project. It prints the
+// questions and messages the project leaves open with the command that settles each. The link of
+// its checkout goes with the last project there. Store history stays; work files, instructions and
+// the rest of the checkout are unchanged. The operator or a session of the coordinator may remove.
+// `role remove` shares the checks and the removal of sessions.
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -38,7 +38,13 @@ import { readWorkRecords } from "../store/work-records/work.ts";
 import { summarizedItems } from "../work/committed.ts";
 import { listProjects } from "../work/projects.ts";
 import { Usage } from "./args.ts";
-import { exists, withoutProjects, withUnchangedConfig, writeConfig } from "./configEdit.ts";
+import {
+  exists,
+  withNotify,
+  withoutProjects,
+  withUnchangedConfig,
+  writeConfig,
+} from "./configEdit.ts";
 import { removeText } from "./sessionText.ts";
 import { lastingEntry } from "./setup/pin.ts";
 import { storeVerb } from "./store/context.ts";
@@ -232,7 +238,9 @@ export async function removeProject(
       link === null ? [] : [link],
     );
     if (configured) {
-      const next = withoutProjects(raw, [project]);
+      const next = withNotify(withoutProjects(raw, [project]), (address) =>
+        projectKey(project, address) ? undefined : address,
+      );
       validateConfig(next, layout.configFile);
       writeConfig(layout, next);
     }

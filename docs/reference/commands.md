@@ -631,7 +631,7 @@ It removes:
 - The state directory: the wake files, connection files and wake locks of the project's sessions.
 - The [workspace link](configuration.md#one-workspace-per-project) of its checkout, when no other project of the workspace is there.
 - The registry: the project's sessions.
-- `coordination-kit.json`: the project's entry.
+- `coordination-kit.json`: the project's entry, and its addresses in `launch.delivery.notify`.
 
 It removes them in that order, so a run that stops in between leaves a valid root, and running it
 again finishes the removal. The project's history stays in the journal and reads as before;
@@ -728,13 +728,15 @@ coordination-kit role remove PROJECT/ROLE
 ```
 
 Removes a role from a project with several: its sessions with their wake files, connection files and wake locks from the
-state directory and the registry, and the role from `coordination-kit.json`. The caller, the blockers of
+state directory and the registry, and the role from `coordination-kit.json`, with its address in
+`launch.delivery.notify`. The caller, the blockers of
 `remove-blocked` and `open` are those of [`project remove`](#project-remove), for this role only; the refusal names the
 role in `address`. Its history stays readable. Its work files lose their `role`, so they belong to the default role. Its
 [instructions file](configuration.md#instructions) stays, and the output names it.
 
 When one role remains, it becomes the only role of the project, addressed as `PROJECT`: the reverse of
-[`role add`](#role-add). The configuration loses `roles` and `defaultRole`, the registry and the store's history follow
+[`role add`](#role-add). The configuration loses `roles` and `defaultRole`, the address of the role in
+`launch.delivery.notify` becomes `PROJECT`, the registry and the store's history follow
 as in a [role rename](#project-rename-and-role-rename), and its work files lose their `role`. Its sessions keep their
 names and may run. It reads only the project's instructions, so its own instructions file is named too.
 
@@ -757,9 +759,9 @@ coordination-kit role rename PROJECT/OLD PROJECT/NEW
 
 Renames a project, or one role of a project, everywhere in one step:
 
-- `coordination-kit.json`: the project key and `coordinator`, or the role in `roles` and `defaultRole`. A `short` that the
-  kit made from the former ID is made anew, and one that you chose stays. An entry of `launch.delivery.notify` with the
-  former name stays. Change it yourself, because `session start` and `session restart` fail until then.
+- `coordination-kit.json`: the project key and `coordinator`, or the role in `roles` and `defaultRole`, and for both
+  the addresses in `launch.delivery.notify`. A `short` that the kit made from the former ID is made anew, and one that you
+  chose stays.
 - For the project at the root, the [name of the workspace](configuration.md#the-name-of-the-workspace): its Pi Roam project
   is renamed, or the warning `pi-roam-project-not-changed` says what to change on the server's page. With several projects
   `next` is a plain `session start`, which moves the windows to the new tmux sessions.

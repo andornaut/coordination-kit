@@ -192,6 +192,17 @@ describe("project remove", () => {
     expect((await coordinator("project", "remove", SAMPLE)).code).toBe(EXIT_OK);
   });
 
+  it("removes the project's addresses from launch.delivery.notify", async () => {
+    const { root } = liveFixture();
+    const { configFile } = loadLayout(root);
+    const config = () => JSON.parse(readFileSync(configFile, "utf8"));
+    const launch = { delivery: { notify: [SAMPLE, KIT, ADDRESSES.tech] } };
+    writeFileSync(configFile, JSON.stringify({ ...config(), launch }));
+    const removed = await cli(root)("project", "remove", SAMPLE);
+    expect(removed.code, removed.err).toBe(EXIT_OK);
+    expect(config().launch.delivery.notify).toEqual([KIT]);
+  });
+
   it("removes a project under the name an earlier rename gave it", async () => {
     const { root } = liveFixture();
     const operator = cli(root);
