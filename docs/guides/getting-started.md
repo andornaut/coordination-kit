@@ -35,7 +35,7 @@ For a new setup, follow these steps.
 
    ```sh
    npm install --save-dev --ignore-scripts \
-     https://github.com/andornaut/coordination-kit/releases/download/v0.55.0/coordination-kit-0.55.0.tgz
+     https://github.com/andornaut/coordination-kit/releases/download/v0.56.0/coordination-kit-0.56.0.tgz
    ```
 
    To verify it first, see [verify a release](#verify-a-release).
@@ -66,7 +66,7 @@ To type `coordination-kit` in any project, install the release globally as well:
 
 ```sh
 npm install --global --ignore-scripts \
-  https://github.com/andornaut/coordination-kit/releases/download/v0.55.0/coordination-kit-0.55.0.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v0.56.0/coordination-kit-0.56.0.tgz
 ```
 
 The global command runs [the version pinned by the workspace](../reference/commands.md#root).
@@ -137,9 +137,9 @@ Then run the last three lines of the installation again.
 ### Verify a release
 
 ```sh
-release=https://github.com/andornaut/coordination-kit/releases/download/v0.55.0
+release=https://github.com/andornaut/coordination-kit/releases/download/v0.56.0
 cd "$(mktemp -d)"
-curl -fsSLO "$release/coordination-kit-0.55.0.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
+curl -fsSLO "$release/coordination-kit-0.56.0.tgz" -O "$release/SOURCE_COMMIT" -O "$release/SHA256SUMS"
 sha256sum -c SHA256SUMS
 ```
 

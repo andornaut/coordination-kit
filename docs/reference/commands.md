@@ -1276,7 +1276,7 @@ coordination-kit session stop --all [--now]
 ```
 
 Ends each selected session once it is [idle](#run-sessions). With `--now` it does not wait, and interrupts a running
-turn. Without it, a session whose turn begins just before the end is waited for again. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
+turn. Without it, a session whose turn begins just before the end is waited for again. Pi Roam has no archive with a condition, so a turn that begins in the instant of the archive is cut. It needs no model turn. The sessions stay registered, and the next start resumes their conversations, except that a
 [one-off session](#one-off-tasks) is removed once its task is closed or its item is no longer its own, also when it had
 stopped already. Its conversation is then archived in Codex or Pi Roam, where you can unarchive and resume it.
 It then closes the session's tmux window, or only its pane when the window has others. That includes the window that a
@@ -1325,7 +1325,7 @@ coordination-kit session regroup --all
 ```
 
 Puts live sessions under their [group](../design/architecture.md#session-groups) in the Claude or Codex app,
-without a launch or a stop, and does nothing for the other harnesses, each once it is [idle](#run-sessions). It exits 1 when a session is `skipped` or `failed`, or its startup instructions were not sent.
+without a launch or a stop, each once it is [idle](#run-sessions). It does nothing for the other harnesses. It exits 1 when a session is `skipped` or `failed`, or its startup instructions were not sent.
 
 | `action`    | Meaning                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------- |
