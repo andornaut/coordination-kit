@@ -236,6 +236,24 @@ describe("msg send to another workspace", () => {
     expect(messages(there.layout)).toBe(0);
   });
 
+  it("sends nothing from a checkout that can be of a workspace that cannot be read", async () => {
+    const { outside, parent, there } = workspaces();
+    const twin = workspace(parent, "twin");
+    known(there.root, twin.root);
+    const checkout = join(parent, "checkout");
+    mkdirSync(join(checkout, ".git"), { recursive: true });
+    mkdirSync(join(checkout, "src"));
+    writeFileSync(join(twin.root, "coordination-kit.json"), "{");
+    const send = ["--format=json", ...sent("--to", "depot")];
+    const { code, err } = await runCli(join(checkout, "src"), { HOME }, send);
+    expect(code).toBe(EXIT_REFUSED);
+    expect(err).toContain('"error":"workspace-unreadable"');
+    expect(err).toContain(twin.root);
+    expect(messages(there.layout)).toBe(0);
+    // A folder in no checkout is of no project.
+    expect((await runCli(outside, { HOME }, send)).code).toBe(EXIT_OK);
+  });
+
   it("reads no other workspace for a command inside one whose configuration is broken", async () => {
     const { parent } = workspaces();
     const twin = workspace(parent, "twin");

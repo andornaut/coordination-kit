@@ -9,6 +9,7 @@ import { command } from "../../core/cli/command.ts";
 import type { Handler } from "../../core/cli/io.ts";
 import { textOf } from "../../core/cli/text.ts";
 import {
+  CheckoutAmbiguous,
   otherWorkspacesOf,
   withProjectNames,
   workspacesOf,
@@ -179,9 +180,16 @@ function addProjects(
 
 /** The one workspace other than `root` that has some of `checkouts`, or null. */
 function otherWorkspace(root: string, checkouts: readonly string[]): string | null {
-  const owners = new Set(checkouts.flatMap((checkout) => otherWorkspacesOf(checkout, root)));
+  const owners = new Set<string>();
+  for (const checkout of checkouts) {
+    const roots = otherWorkspacesOf(checkout, root);
+    if (roots.length > 1) {
+      throw new CheckoutAmbiguous(checkout, roots);
+    }
+    roots.forEach((owner) => owners.add(owner));
+  }
   if (owners.size > 1) {
-    throw new Usage("the PATHs are in several workspaces: move those of one at a time");
+    throw new Usage("the PATHs are in different workspaces: move those of one at a time");
   }
   return [...owners][0] ?? null;
 }

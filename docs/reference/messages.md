@@ -64,6 +64,7 @@ that several workspaces have is `project-ambiguous`, also from inside one of the
   [session without a role](#sessions-without-a-role).
 - A root that `--workspace` or `COORDINATION_KIT_WORKSPACE` gives, or that the working directory lies in, must have a configuration
   that can be read, else the send is `workspace-missing` or `workspace-unreadable`: the address could be of that root.
+  So is a send from a Git checkout of no known workspace while a recorded one cannot be read: it could have the checkout.
 - When the configuration of some other recorded workspace cannot be read, a send to another workspace prints a warning
   that names it on stderr, and the refusal of an address that none has names it too.
 - `--key`, `--body-file` and `--fyi` work as within a root; a key is the sender's own in its root,

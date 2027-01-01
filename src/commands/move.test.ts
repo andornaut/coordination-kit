@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -594,10 +594,19 @@ describe("project add --move", () => {
     const separate = await add(hub, game, third, "--move");
     expect(separate.code).toBe(EXIT_USAGE);
     expect(separate.err).toContain(
-      "the PATHs are in several workspaces: move those of one at a time",
+      "the PATHs are in different workspaces: move those of one at a time",
     );
     expect(separate.err).not.toContain(game);
     expect(separate.err).not.toContain(third);
+    // One PATH that two workspaces have.
+    const both = config(third);
+    writeFixtureJson(join(third, "coordination-kit.json"), {
+      ...both,
+      projects: { ...both.projects, twice: { path: relative(third, game) } },
+    });
+    const shared = await add(hub, game, "--move");
+    expect(shared.err).toContain("workspace-ambiguous");
+    expect(shared.err).toContain("several workspaces have the checkout");
   });
 });
 

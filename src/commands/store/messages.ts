@@ -9,7 +9,11 @@ import { withoutCaller } from "../../adapters/shared/caller.ts";
 import { parseAddress } from "../../core/address.ts";
 import { EXIT_OK, type Handler, type Io, print } from "../../core/cli/io.ts";
 import { currentWorkspace, rootAt } from "../../core/cli/root.ts";
-import { hasProject, isRecorded } from "../../core/configuration/findWorkspace.ts";
+import {
+  hasProject,
+  isRecorded,
+  unreadableWorkspaces,
+} from "../../core/configuration/findWorkspace.ts";
 import {
   CONFIG_FILE_NAME,
   ConfigInvalid,
@@ -18,7 +22,7 @@ import {
   loadLayout,
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
-import { systemGit } from "../../core/git.ts";
+import { repositoryTop, systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { SystemPorts } from "../../launch/index.ts";
 import { RegistryInvalid, RegistryRoleUnconfigured } from "../../registry/store.ts";
@@ -211,8 +215,8 @@ function enclosingWorkspace(folder: string): string | null {
 
 /**
  * The caller's own workspace, or null outside one. A root that was given, or that the working
- * directory lies in, and that cannot be read is an error: its projects are unknown, so an address
- * could find the project of another workspace instead.
+ * directory lies in or can belong to, and that cannot be read is an error: its projects are
+ * unknown, so an address could find the project of another workspace instead.
  */
 function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
   try {
@@ -226,6 +230,9 @@ function ownLayout(io: Parameters<Handler>[0], root: string): Layout | null {
   const around = enclosingWorkspace(realpathSync(root));
   if (around !== null) {
     workspaceLayout(io.env, around);
+  } else if (repositoryTop(root) !== null && unreadableWorkspaces().length > 0) {
+    const reason = `the checkout can be of a workspace that cannot be read: ${unreadableNote()}`;
+    throw new ReasonedStoreError("workspace-unreadable", reasonLine(reason));
   }
   return null;
 }
