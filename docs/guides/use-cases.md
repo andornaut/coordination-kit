@@ -1,11 +1,8 @@
 # Use cases
 
-Agents normally run most of these commands directly. You don't need to repeat their steps. Use the Bash
-examples to inspect an agent's work or request a review yourself.
-
-You want an agent to fix an invoice export. A comma in `Lee, Sam` shifts the total one column to the right.
-Record the request before the agent starts so you can later check both why it changed the code and whether the
-export works.
+A comma in `Lee, Sam` shifts the invoice total one column to the right in a CSV export.
+Here's how to ask an agent for a fix, get a review and check the result. Agents normally run these
+commands for you. Use the examples to follow their work or run a step yourself.
 
 Open interactive Bash outside any agent session at the root of a
 [project with Coordination Kit installed](getting-started.md#set-up-a-project-by-hand). Use the same shell throughout:
@@ -14,14 +11,17 @@ Open interactive Bash outside any agent session at the root of a
 alias CK='npx --no-install coordination-kit'
 ```
 
-Replace uppercase placeholders with the values described in each example.
+Replace uppercase placeholders with your own values. For example, if `CK work new` prints
+`Wrote shop:shop-0001`, use `shop` for `PROJECT` and `shop-0001` for `WORK_ID`.
 
 ## Start a work item
 
-Use the default branch in the primary checkout. This example assumes a
-[running Claude Code session](getting-started.md#start-a-session) for the default role and the
-[wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and Codex reviews it, which the
-project's entry in `coordination-kit.json` says with [`"review": { "harness": "codex" }`](getting-started.md#require-a-review).
+Start on the default branch in the primary checkout. If your team requires pull requests,
+[skip to the team example](#work-as-a-team-with-pull-requests).
+
+Both examples use a [running Claude Code session](getting-started.md#start-a-session) for the default role
+and the [wake service](getting-started.md#run-the-wake-service). Claude Code makes the fix and Codex reviews it.
+Set [`"review": { "harness": "codex" }`](getting-started.md#require-a-review) in the project's entry in `coordination-kit.json`.
 
 Adapt the scope to a fix you want the agent to make. Record your approval in the work file:
 
@@ -36,9 +36,6 @@ Add a regression test. Commit the fix and completed work file together." \
 With `--review`, the item can't close as done until a review passes. To require that for every item in the project
 instead, set `"review": { "harness": "codex", "required": true }` and leave out the flag.
 
-Use the full reference printed after `Wrote`, for example `shop:shop-0001`. `PROJECT` is the part before
-`:` and `WORK_ID` is the part after it.
-
 Check the scope before committing. The item becomes available once the file is on the default branch.
 
 ```bash
@@ -52,8 +49,7 @@ Leave the `git worktree add` command it prints to the agent.
 
 ## Agree on the approach before the agent builds
 
-Some requests have several reasonable solutions. Suppose you also want to replace the CSV writer, and want to know how
-before any code changes. Add `--plan`:
+Suppose you want to replace the CSV writer and approve the approach first. Add `--plan` when you create the item.
 
 ```bash
 CK work new --title 'Replace the CSV writer' \
@@ -62,15 +58,15 @@ CK work new --title 'Replace the CSV writer' \
   --plan --review
 ```
 
-Commit the file and have Claude Code take the item as before. The agent writes its approach, the alternatives it
-rejected and the risks in the `Plan` section of the work file, commits only that and asks you in its session. Until you
-answer, `CK status` shows that the plan waits for your approval. Read it in full, here with `main` as the default branch:
+Commit the work file and assign the item to Claude Code as before. The agent describes its approach, alternatives
+and risks in the `Plan` section. It commits just the plan and asks for your approval in its session.
+While you decide, `CK status` shows the pending question. To read the plan on `main`, run
 
 ```bash
 git show "main:docs/work/WORK_ID.md"
 ```
 
-Ask for changes or approve it in the agent's session. The agent records your approval in the work file and then builds.
+Ask for changes or approve it in the agent's session. The agent records your approval in the work file before changing the code.
 The reviewer checks the change against the plan you approved, and the item can't close as done without your approval.
 
 To ask for a plan for every item, set `"plan": { "required": true }` in the project's entry in `coordination-kit.json`.
@@ -78,10 +74,11 @@ Small fixes rarely need one, so the flag is usually enough.
 
 ## Work as a team with pull requests
 
-Ada and Sam work on the shop. Its default branch `main` is protected on GitHub: nobody pushes to it, and each pull request needs
-a teammate's approval. Ada asks for a change and approves how it is done. Sam reviews the code and merges it.
+Ada and Sam work on the same project in separate clones. GitHub protects `main` and requires a teammate's
+approval for each pull request. Ada wants to approve the plan and have Codex review the code before Sam
+reviews and merges it. Both teammates use the GitHub CLI and sign in with `gh auth login`.
 
-**Ada asks.** Ada has signed in to GitHub with `gh auth login` and wants a plan, a review by another agent and a pull request:
+**Ada requests the change.** She adds `--pr` to require a pull request for this item.
 
 ```bash
 CK work new --title 'Export invoices in the customer currency' \
@@ -106,15 +103,16 @@ git -C .worktrees/WORK_ID add -- "docs/work/WORK_ID.md" && \
   CK work take WORK_ID --harness claude
 ```
 
-Leave the commands that it prints to the agent.
+**The team discusses the scope.** Ada leaves the commands printed by `CK work take` to Claude Code.
+It pushes the branch and opens a draft pull request containing only the work file. Claude Code commits and
+pushes the plan, then asks Ada for approval. Sam can comment on the scope and plan in the draft. Ada approves
+the plan in the agent's session. Claude Code records her approval before writing code.
 
-**The team sees the request.** Ada's agent pushes the branch and opens a draft pull request. It has no code yet, only the
-work file with the scope. The agent adds its plan, commits, pushes and asks Ada. Sam can comment on both in the draft while a
-change of mind is still cheap. Once Ada approves the plan in the agent's session, the agent records that and builds.
+**The agents finish the change.** Claude Code commits the fix and requests a review from Codex.
+It addresses blocking findings and repeats the review until it passes. Then it commits `status: done`,
+pushes and marks the pull request ready for review.
 
-**The agents finish.** Codex reviews the change, and Claude Code fixes what it finds. Then the agent commits `status: done`, pushes and
-marks the pull request as ready. Either of them can see where it stands. Sam runs `git fetch` first, because the item is only on
-its branch so far:
+Either teammate can check the status. Sam first runs `git fetch` to get the item's branch.
 
 ```bash
 CK status
@@ -122,12 +120,12 @@ CK status
 
 Under `Work`, the item shows `PR #42 is a draft`, `PR #42 waits for review` or `PR #42 has changes requested`.
 
-**Sam reviews and merges on GitHub.** The pull request has the scope, the approved plan, what was checked and the code.
-Sam looks at the changes of the work file too, since the agent can edit it on the branch. If Sam requests changes, Ada asks
-the agent to fix them on the same branch and to run the review again. Any merge method works. Agents never merge.
+**Sam reviews and merges on GitHub.** Sam checks the code and the work file, since the agent can edit
+the scope and plan on the branch. If Sam requests changes, Ada asks Claude Code to fix them on the same
+branch and repeat the review. Sam can merge, squash or rebase. Only a person merges the pull request.
 
-**Ada's agent closes the item** after it pulled `main`. [`CK work close`](../reference/commands.md#work-close) checks with GitHub that the
-pull request was merged, and that the review still covers the change.
+**Ada's agent closes the item.** It pulls `main` and runs [`CK work close`](../reference/commands.md#work-close).
+The kit checks that GitHub recorded the merge and that the review covers the merged change.
 
 ## See what needs your attention
 
@@ -247,8 +245,7 @@ should occupy one cell, quotes included, and the total should still be 42 in the
 
 ## Get a second opinion on the last commit
 
-The invoice fix changed the shared CSV writer. While the fix is the latest commit, ask a model available to you
-in Codex but not in Claude Code to check the other exports. Replace `MODEL` with the
+While the invoice fix is the latest commit, ask a Codex model to check the other exports. Replace `MODEL` with the
 [model name](../reference/configuration.md#model-and-effort) you use in Codex:
 
 ```bash
@@ -256,12 +253,12 @@ CK session start PROJECT --harness codex --model MODEL \
   --task 'Check the last commit for regressions in other CSV exports. Give steps to reproduce any you find. No edits or tests.'
 ```
 
-The [one-off task](../reference/commands.md#one-off-tasks) runs in a separate Codex session without changing the
-Claude Code session or the project's review settings. It works even without a work item and gives you a message,
-not a verdict for `CK work close`.
+This [one-off task](../reference/commands.md#one-off-tasks) runs in a separate Codex session. It needs no work
+item and leaves Claude Code and the project's review settings unchanged. Its reply doesn't count as a passing
+review for `CK work close`.
 
-Note the new address ending in `/task-` and a number. The reviewer sends the result to the project's default role and
-closes the task. The review session then ends when idle. You can still read the result from your terminal:
+Note the address ending in `/task-` and a number. The reviewer sends its result to the project's default role
+and closes the task. Its session ends when idle. To find the reply from your terminal, run
 
 ```bash
 CK msg history PROJECT

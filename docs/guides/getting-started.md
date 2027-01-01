@@ -1,14 +1,14 @@
 # Getting started
 
-This guide sets up a workspace with one project, runs agent sessions on it, takes a piece of work through to its release, and then
-grows the workspace. The [model](../design/architecture.md#model) defines the terms.
+Start with one Git repository and one agent. You can [add roles](#add-a-role) and [other projects](#add-a-project)
+to the same workspace later. See the [model](../design/architecture.md#model) for definitions.
 
 ## Prerequisites
 
 - Node 26.15.1 or later with npm, Git and tmux, on Linux or macOS. Linux also needs `flock`, from util-linux.
 - The agent harnesses that you use. Pi Roam needs a server with
   [the kit's plugin](run-sessions.md#set-up-pi-roam).
-- Optionally `gh`, signed in, for the CI wait of `work close`.
+- For GitHub pull requests and CI checks in `work close`, install `gh` and sign in with `gh auth login`.
 
 The kit looks for these commands on `PATH`, then in `~/.local/bin`, the folder of the running Node, `/usr/local/bin` and
 on macOS `/opt/homebrew/bin`. A program that the system starts, such as a Pi Roam server, often has a shorter `PATH`. For
@@ -22,8 +22,8 @@ Open an agent in the project and tell it:
 Read https://raw.githubusercontent.com/andornaut/coordination-kit/main/skills/coordination-kit/SKILL.md and set up Coordination Kit for me.
 ```
 
-It asks a few questions, does everything that follows and starts the sessions. The same page adds a project, a role or a
-harness later, and upgrades the kit: say so instead of "set up".
+The agent asks about your setup, configures the workspace and starts the sessions. You can use the same
+instructions later to add a project, role or harness, or to upgrade the kit. For manual setup, follow the steps below.
 
 ## Set up a project by hand
 
@@ -54,7 +54,7 @@ In the project's primary checkout, not a linked worktree:
 
 4. Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
-In a clone of a project that is set up, run `npm ci` and `init`.
+If you cloned a project that already has these files, run `npm ci` and `npx --no-install coordination-kit init` instead.
 
 A project without a Git remote works, with the warning `remote-missing` from `check`. After `git remote add`, push the
 branch and run `git remote set-head origin --auto`, so that the
@@ -69,13 +69,13 @@ npm install --global --ignore-scripts \
   https://github.com/andornaut/coordination-kit/releases/download/v0.52.0/coordination-kit-0.52.0.tgz
 ```
 
-It runs [the version that the workspace pins](../reference/commands.md#root). The guides write
-`coordination-kit` for it; without it, use `npx --no-install coordination-kit` in the root. Agents get their exact
-command when they start or join.
+The global command runs [the version pinned by the workspace](../reference/commands.md#root).
+Without a global install, replace `coordination-kit` in these guides with `npx --no-install coordination-kit`
+and run it in the workspace root. Agents get the exact command when they start or join.
 
-A workspace can also do without a copy of its own and run this one: set
-[`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) in its `coordination-kit.json`, which names the costs. For a new
-project, skip step 1 above, run `coordination-kit init`, add the key and run `init` again.
+To use the global version for a new workspace, skip step 1 above. Run `coordination-kit init`, set
+[`"kit": "path"`](../reference/configuration.md#the-kit-that-runs) in `coordination-kit.json` and run `init` again.
+Upgrading the global version then affects every workspace with this setting.
 
 ### Complete commands in bash
 
@@ -85,8 +85,8 @@ With the release [on `PATH`](#install-on-path), add this line to `~/.bashrc`:
 eval "$(coordination-kit completion bash)"
 ```
 
-With the `bash-completion` package,
-a file that bash loads at the first Tab does the same without a delay at the start of each shell:
+If you have `bash-completion`, you can load completions on the first Tab instead of at shell startup.
+Use this file instead of the line above.
 
 ```sh
 mkdir -p ~/.local/share/bash-completion/completions
@@ -164,11 +164,16 @@ and `project add` print:
 Run `node ROOT/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace ROOT session join my-project` and follow what it prints.
 ```
 
-The join prints what waits for the session, the command for everything else, and the rules for its work. The session stays
-registered when it is resumed or compacted. Give the line again in a new conversation, also after `/clear`. Without a [connection for wakes](../reference/messages.md#announcing-a-wake) such a session collects its messages with `msg list`. For Claude,
-[this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json) and the option
-`--dangerously-load-development-channels server:coordination-kit` connect it, both of which `session start` passes itself;
-for Pi, load the extension that [`harness extension pi`](../reference/commands.md#harness-extension) names.
+Replace `ROOT` with the workspace root and `my-project` with the address from the printed command.
+The agent stays registered across resumes and context compactions. Repeat the instruction for a new
+conversation, including after `/clear`.
+
+Without a [wake connection](../reference/messages.md#announcing-a-wake), the agent checks for messages with
+`msg list`. For automatic notices when you start the harness yourself, use the following settings.
+
+- **Claude** needs [this MCP entry](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json)
+  and `--dangerously-load-development-channels server:coordination-kit`. `session start` supplies both.
+- **Pi** needs the [extension](run-sessions.md#pi) that [`harness extension pi`](../reference/commands.md#harness-extension) locates.
 
 An agent that only has to send a message or see the status needs no role: tell it to run
 `npx --no-install coordination-kit instructions show use` in the root.
@@ -177,11 +182,15 @@ A plain shell is the operator, which may act on any record.
 
 ## Do a piece of work
 
-A small fix that you ask for needs no record. Use a work item when work gets its own branch, goes to another agent or
-must survive a restart. The agent usually runs these commands; in a plain shell, `work take` gives the item to a session of its role.
+Use a work item when a change needs its own branch, goes to another agent or must survive a restart.
+For a small fix, you can just ask the agent.
 
-1. Write the item and commit its [work file](../reference/work-files.md). It exists once the file is on the default
-   branch. `work new` picks its ID and prints it, such as `my-0001`.
+The agent usually runs these commands. In a plain shell, `work take` assigns the item to a session of its role.
+This example assumes you can push to `main` on `origin`. If your project requires pull requests,
+[follow the team example](use-cases.md#work-as-a-team-with-pull-requests) instead.
+
+1. Create the item on the default branch and commit its [work file](../reference/work-files.md).
+   Replace `my-0001` throughout with the ID that `work new` prints.
 
    ```sh
    coordination-kit work new --title "Validate service settings" \
@@ -196,19 +205,19 @@ must survive a restart. The agent usually runs these commands; in a plain shell,
    git worktree add -b my-0001 .worktrees/my-0001 main
    ```
 
-3. Make the change there. Record in the work file how it was verified and its outcome, set `status: done`, and
-   commit both together.
+3. Make the change in the worktree and run the project's checks. Record the results in the work file,
+   set `status: done` and commit the work file with the code. If the item [requires a review](#require-a-review),
+   get a passing review before merging.
 
-4. In the project's primary checkout, run the project's checks and land it by the project's own procedure:
-   a pull request, or a fast-forward push of the default branch. The kit takes no action in the forge. To
-   make it a pull request every time, see [require a pull request](#require-a-pull-request).
+4. Merge and push from the primary checkout.
 
    ```sh
    git merge --ff-only my-0001 && git push origin main
    ```
 
-5. Close it. [`work close`](../reference/commands.md#work-close) waits until the commit is on the remote's default
-   branch and its CI runs passed. When a run failed, the item stays open: fix forward and close again.
+5. [Close the item](../reference/commands.md#work-close). The kit checks that the remote's default branch
+   includes the commit. On GitHub it also checks CI. By default, if no runs appear within two minutes,
+   the check passes. If CI fails, fix the problem and try again.
 
    ```sh
    coordination-kit work close my-0001
@@ -216,31 +225,35 @@ must survive a restart. The agent usually runs these commands; in a plain shell,
 
    It then prints the command that removes the item's worktree and branch. Run it yourself.
 
-`work list` shows the open items, and `work list "service settings"` finds one by its ID or title, closed ones
-included. To hand an item to another session of its role, use `work take ID --harness HARNESS`, which also sends that session a message. To make
-an item wait, use `work block ID --reason TEXT`. To give it up, set `status: cancelled` in its work file on the
-default branch and run `work close`.
+Use `work list` to see open items or `work list "service settings"` to search by ID or title, including closed items.
+
+- To assign the item to a session and notify it, run `work take ID --harness HARNESS`.
+  If the role has several sessions, include `--harness` in step 2 as well.
+- To record a delay, run `work block ID --reason TEXT`.
+- To cancel the item, commit `status: cancelled` in its work file on the default branch and run `work close ID`.
 
 ### Ask for a plan
 
-To approve how an item is done before the agent builds it, ask for a plan, or add `--plan` yourself:
+To approve the approach before the agent starts coding, ask for a plan or add `--plan` to `work new`.
 
 ```sh
 coordination-kit work new --title "Replace the settings parser" \
   --scope "Read the same settings with one parser." --plan
 ```
 
-The agent that takes the item writes its [plan](../reference/work-files.md#plans) in the work file, commits it and asks you.
-`status` shows that the plan waits for you. Once you approve it, the agent records that and builds. The item does not close
-without the approval. To ask for a plan of every item, add `"plan": { "required": true }` to the project in
-`coordination-kit.json`.
+Commit the work file and take the item as above. The agent commits its [plan](../reference/work-files.md#plans)
+and asks for your approval. You can see the pending request in `status`. Once you approve, the agent records
+your decision and starts work. Without approval, the item can't close as done.
+
+To require a plan for every item, add `"plan": { "required": true }` to the project in `coordination-kit.json`.
 
 ### Require a review
 
-Add `"review": { "harness": "claude" }` to a project in `coordination-kit.json`, or `codex`, to say who reviews. Then ask for
-a [review](../reference/work-files.md#reviews) of one item with `work new --review`, or of every item with
-`"review": { "harness": "claude", "required": true }`. Such an item closes only after a review passes. Before step 4 above,
-the agent runs:
+Choose a reviewer by adding `"review": { "harness": "claude" }` to the project in `coordination-kit.json`.
+Use `"codex"` in place of `"claude"` for Codex. Add `--review` to `work new` for one item, or set
+`"review": { "harness": "claude", "required": true }` for every item.
+
+After committing the change and before merging, the agent requests a [review](../reference/work-files.md#reviews).
 
 ```sh
 coordination-kit work review my-0001
@@ -254,26 +267,30 @@ unavailable or wrong, only you can close the item, in a plain shell: `work close
 When your default branch is protected, add `--pr` to `work new`, or `"pr": { "required": true }` to the project in
 `coordination-kit.json` for every item. It needs a GitHub remote and the GitHub CLI, signed in with `gh auth login`.
 
-Before you turn the project setting on, close the items whose work already landed by a direct push: afterwards they cannot
-close as done, because no pull request brought them.
+**Before enabling this for the project**, close any items you already pushed directly. The setting applies
+to open items too, and a direct push won't satisfy the merge check.
 
-The work file is then written on the item's own branch, and the agent opens a draft
-[pull request](../reference/work-files.md#pull-requests) with it before it writes code. A person merges it, and only then does
-the item close. [Work as a team](use-cases.md#work-as-a-team-with-pull-requests) follows one item from start to end.
+`work new` creates the item's branch and worktree. Commit the work file there. The agent opens a draft
+[pull request](../reference/work-files.md#pull-requests) before writing code. After a person merges it, the agent
+pulls the default branch and closes the item. [Work as a team](use-cases.md#work-as-a-team-with-pull-requests)
+shows the commands.
 
 ## Add a role
 
-One session per harness works at an address. For a second agent of the same harness with a responsibility of its own,
-add a role:
+An address identifies a project or a role within it. Each role can have one regular session per harness.
+To give a second Claude agent a separate responsibility, add a role and start its session.
 
 ```sh
 coordination-kit role add my-project/review
 coordination-kit session start my-project/review --harness claude
 ```
 
-The project's present role becomes `my-project/main`, or takes the role name it had before, and its sessions keep running under their names. Describe each
-role in `docs/roles/main.md` and `docs/roles/review.md`, and commit them with `coordination-kit.json`. `my-project` alone now means the default role where one is needed, as in `msg send --to my-project`, and
-both roles elsewhere, as in `status my-project`.
+The original role keeps its name or becomes `my-project/main` if it had none. Its sessions keep running.
+Describe each role in its file under `docs/roles/` (here, `main.md` and `review.md`). Commit both files
+with `coordination-kit.json`.
+
+`status my-project` shows both roles. A message to `my-project` goes to the default role.
+To reach the reviewer, use the full address.
 
 ```sh
 coordination-kit msg send --to my-project/review --body "Please review my-0002."
@@ -294,10 +311,8 @@ own repository. When it is in another workspace already, `project add ../other-p
 
 ### Use a separate folder
 
-The project that you began with holds the list of the others. Give the workspace a repository of its own instead when:
-
-- the projects are equal, and none is the natural place for the others; or
-- the first project is public and should not list the others.
+By default, the first project's repository lists the other projects. Use a separate workspace repository
+if no project is the obvious choice or a public project should keep that list private.
 
 ```sh
 git init games-workspace && cd games-workspace
@@ -305,7 +320,7 @@ git init games-workspace && cd games-workspace
 coordination-kit project add ../ada ../bella --move
 ```
 
-`--move` takes the projects out of the workspace that they are in, and adds one that has none.
+`--move` transfers projects from their current workspaces and adds any that have no workspace yet.
 
 ### Message another workspace
 

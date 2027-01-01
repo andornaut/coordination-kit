@@ -4,26 +4,24 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit makes work across coding agents more predictable. Agents in different harnesses can work in
-parallel, exchange messages and follow the same review rules. You can trace a request from approval to the
-commit that fulfilled it, even after the sessions end.
+Use Coordination Kit to assign work, exchange messages and review changes across coding agents.
+For example, you can ask Claude Code to fix a bug and Codex to review the patch against your request.
+The work file in Git records what you approved and how the agent checked the fix.
 
-Tell your agent what you want. It normally runs the commands for you. The Bash examples show how to check
-progress or direct the work yourself.
+Tell your agent what you want, or use the Bash examples to run the commands yourself.
 
 ## When to use Coordination Kit
 
 - **What needs my attention?** See which agent took each item, what's blocked and which questions need an answer.
-- **Did my message reach the agent?** You and your agents share a durable [message bus](docs/reference/messages.md)
-  across harnesses. Messages can wait in a queue across session restarts. Check who read or closed a message
-  before you follow up.
+- **Did my message reach the agent?** [Messages](docs/reference/messages.md) survive session restarts.
+  Check who read or closed a message before you follow up.
 - **Can I approve the approach first?** Ask for a [plan](docs/guides/use-cases.md#agree-on-the-approach-before-the-agent-builds)
   when you create a work item. The agent writes it down and waits for your approval before it builds.
 - **How do I make review routine?** Require a passing [review](docs/guides/getting-started.md#require-a-review) before an
   agent can close a work item as done, for one item or for the whole project.
 - **How does it fit a protected branch?** Have each change arrive as a
   [pull request](docs/guides/use-cases.md#work-as-a-team-with-pull-requests) that a teammate reviews and merges on GitHub.
-  The team sees the request and the plan there before any code.
+  Your team can discuss the scope and any plan in the draft before coding starts.
 - **What if I need a model my harness doesn't offer?** Keep working in Claude Code and ask a model available
   through Codex for a second opinion on the same change.
 - **Why did the agent change this?** Commit the request in Git first. Have the agent update the same work file
@@ -54,9 +52,12 @@ npx --no-install coordination-kit init
 npx --no-install coordination-kit session start --harness claude
 ```
 
-`init` makes the repository a workspace with itself as its first project, and `session start` creates a Claude session
-and prints how to open it. For Claude, Pi and Pi Roam sessions to hear of new messages, have the system run the
-[wake service](docs/guides/getting-started.md#run-the-wake-service), one for all your workspaces.
+`init` creates a workspace with this repository as its first project. `session start` prints how to open
+the Claude session. To use another harness, replace `claude` with `codex`, `vibe`, `pi` or
+[`pi-roam`](docs/guides/run-sessions.md#set-up-pi-roam).
+
+For new message notices in Claude, Pi and Pi Roam, [run the wake service](docs/guides/getting-started.md#run-the-wake-service)
+once per user across all workspaces. Codex receives notices directly. In Vibe, ask the agent to run `msg list`.
 
 Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-lock.json` and `.gitignore`.
 
@@ -65,48 +66,45 @@ Commit `coordination-kit.json`, `docs/work/.gitkeep`, `package.json`, `package-l
 
 ## Use it with Pi and Pi Roam
 
-Pi and Pi Roam take part through an add-on that comes with the kit. It tells a session about new messages, also while
-it works, and lets the session run the kit's commands as itself.
+Both add-ons notify agents of new messages even during a turn. They also let agents run kit commands under
+their own session IDs.
 
 | Harness | Add-on                                         | Install                                              |
 | ------- | ---------------------------------------------- | ---------------------------------------------------- |
-| Pi      | [Pi extension](docs/guides/run-sessions.md#pi) | Nothing to install: `session start` loads it         |
+| Pi      | [Pi extension](docs/guides/run-sessions.md#pi) | `session start` loads it automatically         |
 | Pi Roam | [Pi Roam plugin](extensions/pi-roam/README.md) | Once for each Pi Roam server, for all its workspaces |
 
-The Pi extension also keeps the session's role after `/new`. The Pi Roam plugin also lets the kit create, name and
-archive sessions on the server. Install it from the release tag:
+The Pi extension keeps the session's role after `/new`. The Pi Roam plugin lets the kit create, name and
+archive sessions on the server. To install the plugin and start a session, run
 
 ```sh
 pi-roam plugin install git:github.com/andornaut/coordination-kit@v0.52.0 --yes
 npx --no-install coordination-kit session start --harness pi-roam
 ```
 
-[Set up Pi Roam](docs/guides/run-sessions.md#set-up-pi-roam) covers the sign-in, the choice of a model and upgrades. Both
-add-ons need the [wake service](docs/guides/getting-started.md#run-the-wake-service) to deliver notices.
+[Set up Pi Roam](docs/guides/run-sessions.md#set-up-pi-roam) covers sign-in, model selection and upgrades.
 
 ## Use it with Delivery Kit
 
-With [Delivery Kit](https://github.com/andornaut/delivery-kit#readme), agents merge reviewed changes locally
-instead of pushing each one. Think of a project's scheduled delivery as a **delivery bus**: commits ready at
-departure can travel together in one push. Later commits wait for the next delivery. Fewer pushes can reduce
-GitHub API use when monitoring CI and deployments.
+With [Delivery Kit](https://github.com/andornaut/delivery-kit#readme), agents merge reviewed changes locally.
+The runner pushes them together on a schedule. Changes merged after a delivery starts wait for the next one.
+Fewer pushes can reduce GitHub API use when monitoring CI and deployments.
 
 With [delivery enabled](docs/guides/delivery.md), `coordination-kit status` shows the reported version and pending changes.
 Ask your agent which push included a fix, whether CI passed and whether a deployment containing the fix was recorded.
 
 ## Work as a team
 
-Coordination Kit is for one person and for teams. Each member runs their own agent sessions in their own clone, and
-Git carries what the team shares:
+Each teammate runs agents in a separate clone. You share the following through Git.
 
-- **Settings:** `coordination-kit.json`, with the projects, roles and launch settings. A member's own defaults stay in
-  their [user configuration](docs/reference/configuration.md#user-configuration).
-- **Work:** the work files, with the scope and decisions of each item, and the summaries of old work.
-- **Progress:** which role and person started, blocked or finished an item and when, once the project turns on
-  [work sync](docs/guides/operations.md#share-work-through-git). It is off by default. `work take` then warns when someone
-  else already started the item.
+- **Settings.** `coordination-kit.json` lists projects, roles and launch settings. Keep personal defaults in your
+  [user configuration](docs/reference/configuration.md#user-configuration).
+- **Work.** Work files record each request and the decisions you made. Summaries cover older items.
+- **Progress.** Enable [work sync](docs/guides/operations.md#share-work-through-git) to share who started,
+  blocked or finished an item and when, including their role. Then `work take` warns if someone else started
+  the item. Sync is off by default.
 
-Sessions, messages, questions and which session has an item stay on each member's machine.
+Sessions, assignments, messages and questions stay on each teammate's machine.
 
 For a team with a protected default branch,
 [this example](docs/guides/use-cases.md#work-as-a-team-with-pull-requests) follows one item from the request to the merge.
@@ -120,9 +118,8 @@ For a team with a protected default branch,
 - The state directory, `.coordination-kit/`, stays out of Git: the store refuses to write unless
   Git ignores it. Keep store backups outside the checkout
   ([state](docs/reference/configuration.md#state)).
-- Message bodies, and work reasons and references, that match a common secret shape are refused
-  ([secret shapes](docs/reference/store.md#message-lifecycle)). The check is a safeguard; do not
-  put credentials in messages.
+- Keep credentials out of messages, work reasons and references. The kit rejects some
+  [common secret formats](docs/reference/store.md#message-lifecycle).
 - Claude, Codex and Vibe sessions run in automatic permission mode by default. `bypass` turns their
   prompts off. Pi and Pi Roam always run in `bypass` and have no permission prompts
   ([permission mode](docs/reference/configuration.md#permission-mode)).
