@@ -219,8 +219,12 @@ describe("checkWork", () => {
     ["approved (user, 2026-12-31)", "## Plan\n\nReplace the parser.\n", null],
     ["approved (user, 2026-12-31)", "", "the Plan section is empty"],
     ["approved (user, 2026-12-31)", "## Plan\n\n<!-- To\ndo -->\n\n## X\n\nY\n", "is empty"],
+    ["approved (user, 2026-12-31)", "```md\n## Plan\n\nAn example.\n```\n", "is empty"],
+    ["approved (user, 2026-12-31)", "````md\n```\n## Plan\n\nX\n````\n", "is empty"],
+    ["approved (user, 2026-12-31)", "~~~\n## X\n~~~\n\n## Plan\n\nReplace it.\n", null],
     ["approved (user, 2026-02-30)", "## Plan\n\nReplace it.\n", "plan must be required or"],
     ["approved", "## Plan\n\nReplace it.\n", "plan must be required or"],
+    ["approved (ada/tech, 2026-12-31)", "## Plan\n\nReplace it.\n", "plan must be required or"],
     ["approved (, 2026-12-31)", "## Plan\n\nReplace it.\n", "plan must be required or"],
     ["[required]", "", "plan must be required or"],
   ])("checks plan: %s with the section %j", (plan, section, problem) => {

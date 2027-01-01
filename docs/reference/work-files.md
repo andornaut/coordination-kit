@@ -47,16 +47,16 @@ why, in the [decision-line format](#decision-lines). Front matter identifies the
 References, link to related or superseded records and any other documents using paths relative
 to the work file. Keep related and superseded IDs in front matter for tools that read them.
 
-| Front matter | Content                                                                                       |
-| ------------ | --------------------------------------------------------------------------------------------- |
-| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                       |
-| `title`      | A short imperative title.                                                                     |
-| `status`     | `proposed` or `approved` (both open), `done`, `cancelled` or `superseded`.                    |
-| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.     |
-| `plan`       | Optional. `required`, or `approved (WHO, YYYY-MM-DD)`, such as `approved (user, 2026-12-31)`. |
-| `related`    | A list of related work IDs.                                                                   |
-| `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.                  |
-| `role`       | The name of the owning role, such as `builder`, without its project; optional.                |
+| Front matter | Content                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                   |
+| `title`      | A short imperative title.                                                                 |
+| `status`     | `proposed` or `approved` (both open), `done`, `cancelled` or `superseded`.                |
+| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present. |
+| `plan`       | Optional. `required`, or `approved (user, YYYY-MM-DD)`; no one else approves a plan.      |
+| `related`    | A list of related work IDs.                                                               |
+| `supersedes` | The ID, or a list of IDs, of the items this one replaces; omitted otherwise.              |
+| `role`       | The name of the owning role, such as `builder`, without its project; optional.            |
 
 Without `role` the item belongs to the project's default role. An item whose `role` names none of the project's
 roles is refused with `owner-unresolved`, and `check` reports it as `field-invalid`.
@@ -70,7 +70,7 @@ and so does `plan: required` in the front matter of an open item.
    section `## Plan`, and commits it on the default branch.
 2. It asks the user with [`question open --work`](commands.md#question-open) and waits. A change that the user wants goes
    into the plan, and the agent asks again.
-3. Once the plan is approved, the agent sets `plan: approved (user, 2026-12-31)` on the default branch and builds.
+3. Once the user approves the plan, the agent sets `plan: approved (user, 2026-12-31)` on the default branch and builds.
 
 [`work review`](commands.md#work-review) and [`work close`](commands.md#work-close) refuse the item with
 `work-plan-unapproved` until the work file on the default branch has the approval and a plan. The kit does not refuse edits

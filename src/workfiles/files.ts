@@ -151,23 +151,35 @@ export function field(file: WorkFile, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** `approved (WHO, YYYY-MM-DD)`, the value of `plan` once somebody approved the plan. */
-const PLAN_APPROVED = /^approved \([^\s(),](?:[^(),]*[^\s(),])?, (\d{4}-\d{2}-\d{2})\)$/;
+/** The value of `plan` once the user approved the plan. */
+const PLAN_APPROVED = /^approved \(user, (\d{4}-\d{2}-\d{2})\)$/;
 
 function planApproved(value: FrontMatterValue): boolean {
   const date = typeof value === "string" ? PLAN_APPROVED.exec(value)?.[1] : undefined;
   return date !== undefined && validDate(date);
 }
 
-/** Whether VALUE is one of the two forms of `plan`: `required`, or approved by somebody. */
+/** Whether VALUE is one of the two forms of `plan`: `required`, or approved by the user. */
 export const validPlan = (value: FrontMatterValue): boolean =>
   value === "required" || planApproved(value);
 
-/** Whether the Plan section has text. A comment, as `work new --plan` writes, is none. */
+/** The start of a fenced code block, or its end. */
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
+
+/**
+ * Whether the Plan section has text. A comment, as `work new --plan` writes, is none. A heading in a
+ * fenced code block is code.
+ */
 function hasPlan(text: string): boolean {
+  let fence = "";
   let inSection = false;
   const lines = text.split("\n").filter((line) => {
-    if (/^## /.test(line)) {
+    const mark = FENCE.exec(line)?.[1];
+    if (mark !== undefined && fence === "") {
+      fence = mark;
+    } else if (mark?.startsWith(fence) === true && line.trim() === mark) {
+      fence = "";
+    } else if (fence === "" && /^## /.test(line)) {
       inSection = line.trimEnd() === "## Plan";
       return false;
     }

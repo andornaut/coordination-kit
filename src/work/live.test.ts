@@ -790,6 +790,12 @@ describe("the plan of an item", () => {
     await expect(close()).rejects.toMatchObject({
       reason: expect.stringMatching(/^ask the user with /u),
     });
+    commit(
+      fixture.kit,
+      "Approve it itself",
+      planned("done", `approved (${KIT}, 2026-12-31)`, PLAN),
+    );
+    expect(await refusal(close)).toBe("work-plan-unapproved");
     commit(fixture.kit, "Approve nothing", planned("done", APPROVED));
     expect(await refusal(close)).toBe("work-plan-unapproved");
     commit(fixture.kit, "Approve", planned("done", APPROVED, PLAN));

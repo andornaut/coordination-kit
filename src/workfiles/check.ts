@@ -120,7 +120,7 @@ function frontMatterFindings(file: WorkFile, project: OwnerProject | undefined):
   }
   const { plan } = fields;
   if (plan !== undefined && !validPlan(plan)) {
-    const message = "plan must be required or approved (WHO, YYYY-MM-DD)";
+    const message = "plan must be required or approved (user, YYYY-MM-DD)";
     findings.push({ code: "field-invalid", message, path });
   } else if (plan !== "required" && planState({ fields, text: file.text }) === "missing") {
     const message = "plan is approved, but the Plan section is empty";
