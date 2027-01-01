@@ -35,6 +35,11 @@ the snapshot directly. The lint and check targets also run ShellCheck on the con
 snapshot. `pack` instead builds the exact-commit archive described under [release](#release). `npm run verify` runs
 `make check`.
 
+WORKAROUND: a root override keeps `@earendil-works/pi-roam`, a development dependency, on a patched `ws` for
+[GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) and
+[GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525): version 1.12.0 pins `ws` 8.23.2. Remove it when
+Pi Roam uses 8.23.4 or later.
+
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
 `micromark-extension-math` 3.1.0 requires `katex` ^0.16.0. Remove it when upstream resolves a
